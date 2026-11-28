@@ -316,10 +316,15 @@ async function orbitGif(page, opts) {
     const [cx, , cz] = cams.find((c) => c.id === "topDown")?.target ?? [
         0, 0, 0,
     ];
+    const [radius, height] = opts.orbit ?? [110, 40];
     for (let i = 0; i < frames; i++) {
         const a = (i / frames) * Math.PI * 2;
         const pose = {
-            position: [cx - Math.sin(a) * 110, 40, cz + Math.cos(a) * 110],
+            position: [
+                cx - Math.sin(a) * radius,
+                height,
+                cz + Math.cos(a) * radius,
+            ],
             target: [cx, 0, cz],
             fovDeg: 45,
         };

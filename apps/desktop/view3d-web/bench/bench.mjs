@@ -10,6 +10,7 @@
 //   --batches 5 --warm-ms 1500 --performers 300 --page 8 --fraction 0.5 --label <name>
 //   --out <dir> --no-shots --no-gif --quick (1 round, 1x, high, press box)
 //   --hero <venue> (the orbit GIF's venue) --gif (a GIF even with --quick)
+//   --orbit 110,40 (the GIF orbit's radius and height, m)
 // cspell:ignore Chipset machdep pmset
 import fs from "node:fs";
 import os from "node:os";
@@ -72,6 +73,7 @@ function options() {
         shots: !flag("no-shots"),
         gif: flag("gif") || (!flag("no-gif") && !quick),
         hero: opt("hero", HERO.venue),
+        orbit: list("orbit", [110, 40], Number),
         ffmpeg: FFMPEG,
     };
     for (const v of [...o.venues, o.hero])

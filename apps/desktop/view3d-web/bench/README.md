@@ -54,7 +54,7 @@ shadow detail, and `horizon`, out over the home stands to the horizon), `--round
 `--synced-frames 30`, `--batches 5`, `--warm-ms 1500`, `--performers 300`,
 `--page 8 --fraction 0.5` (the paused moment), `--label`, `--out`,
 `--no-shots`, `--no-gif`, `--gif` (a GIF even with `--quick`), `--hero
-college-day` (the GIF's venue). Defaults are in `scenarios.mjs`.
+college-day` (the GIF's venue), `--orbit 110,40` (its radius and height, m). Defaults are in `scenarios.mjs`.
 
 ## What it measures
 
