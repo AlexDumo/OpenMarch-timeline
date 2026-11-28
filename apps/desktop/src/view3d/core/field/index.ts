@@ -31,6 +31,7 @@ import { planTheme } from "./themePlan";
 import { withFootballEndZones } from "./regulation";
 import { planTurf } from "./turfPlan";
 import { applyTurfSheen } from "./turfSheen";
+import { applyLightPools, type LightPool } from "./lightPools";
 
 /**
  * Field surface (P2.1, design.md section 4). Framework-free: three.js only
@@ -57,6 +58,7 @@ export type {
 export { END_ZONE_STYLES } from "./plan";
 export { paintPlan, textureLayout, textureLongSide } from "./paint";
 export { venueFootprint, withFootballEndZones } from "./regulation";
+export { lightPoolsOf, lampsToWorld, type LightPool } from "./lightPools";
 export type { TextureLayout } from "./paint";
 
 /** Height of the surface above the kits' ground and floors. */
@@ -90,6 +92,11 @@ export interface FieldSurface {
     plan: FieldPlan;
     /** Resolves after the surface is repainted with the loaded web font. */
     ready: Promise<void>;
+    /**
+     * Paints the lamps' pools of light (`lightPools.ts`, world space) at
+     * `level` (0 by day). Only turf has them; elsewhere it does nothing.
+     */
+    setLightPools(pools: readonly LightPool[], level: number): void;
     dispose(): void;
 }
 
@@ -156,6 +163,9 @@ export function buildFieldSurface(input: FieldSurfaceInput): FieldSurface {
     // Synthetic turf shades its 5-yard rolls by the view (`turfSheen.ts`).
     if (input.style === "turf" && input.turf?.surface === "synthetic")
         applyTurfSheen(material);
+    // Night: the floodlights' pools of light, painted (`lightPools.ts`).
+    const setLightPools =
+        input.style === "turf" ? applyLightPools(material) : () => {};
     const geometry = new PlaneGeometry(f.maxX - f.minX, f.maxZ - f.minZ);
     const mesh = new Mesh(geometry, material);
     mesh.name = "fieldSurface";
@@ -183,6 +193,7 @@ export function buildFieldSurface(input: FieldSurfaceInput): FieldSurface {
         mesh,
         plan,
         ready,
+        setLightPools,
         dispose() {
             disposed = true;
             texture.dispose();

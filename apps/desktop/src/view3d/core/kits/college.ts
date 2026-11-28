@@ -19,6 +19,7 @@ import {
     type Vector3Tuple,
 } from "three";
 import {
+    buildLampGlare,
     createSharedMaterials,
     ft,
     GROUND_LAYER,
@@ -29,6 +30,7 @@ import {
     SIGN_RIBBON,
     signRibbonTexture,
     videoBoard,
+    type GlareSprite,
 } from "../environment";
 import type {
     CameraSeat,
@@ -137,6 +139,14 @@ export const COLLEGE_BAND_ROWS: [number, number] = [1, 21];
 const COLLEGE_CROWD_DENSITY = { high: 0.7, low: 0.5 };
 const SEATED_EYE = 1.2;
 const LAMP_SPOT = 1.6;
+/**
+ * A lit lamp bank's face against white: over the bloom threshold, so each
+ * lamp in the bank's texture glows on its own at high quality.
+ */
+const LAMP_FACE = 6;
+/** Glare sprites along a 30 m bank, and each one's core radius (m). */
+const BANK_GLARES = 6;
+const BANK_GLARE_SIZE = 1.1;
 
 const PRESETS: LightingPreset[] = [...OUTDOOR_PRESETS];
 
@@ -546,6 +556,12 @@ export const buildCollege: KitBuilder = ({ footprint, params, quality }) => {
         return spot;
     });
     disposers.push(() => spots.forEach((s) => s.dispose()));
+    // The banks' glare, one draw call; the field paints their pools.
+    const glare = buildLampGlare(banks.flatMap(bankGlares), {
+        halo: !shadows,
+    });
+    root.add(glare.mesh);
+    disposers.push(() => glare.dispose());
 
     if (!shadows) root.traverse((o) => (o.castShadow = false));
 
@@ -556,7 +572,8 @@ export const buildCollege: KitBuilder = ({ footprint, params, quality }) => {
         spots.forEach((s) =>
             setLightIntensity(s, k.lampsOn ? LAMP_SPOT * k.lampScale : 0),
         );
-        lampMat.emissiveIntensity = k.lampsOn ? 2.4 : 0.05;
+        lampMat.emissiveIntensity = k.lampsOn ? LAMP_FACE * k.lampScale : 0.05;
+        glare.setLevel(night);
         glassMat.emissiveIntensity = k.lampsOn
             ? 0.45 + 0.45 * k.lampScale
             : 0.2;
@@ -583,6 +600,11 @@ export const buildCollege: KitBuilder = ({ footprint, params, quality }) => {
         ],
         pickTargets: [seating, seatBacks].filter((m): m is Mesh => m !== null),
         crowdDensity: COLLEGE_CROWD_DENSITY[quality],
+        lamps: banks.map((b) => ({
+            position: b.at,
+            target: b.aim,
+            power: 1.4,
+        })),
         lightingPresets: [...PRESETS],
         defaultLighting,
         setLighting,
@@ -681,6 +703,28 @@ function addConcourse(
 interface Bank {
     at: Vector3Tuple;
     aim: Vector3Tuple;
+}
+
+/** A bank's glare: sprites spread along its 30 m face, each aimed at the bank's target. */
+function bankGlares(bank: Bank): GlareSprite[] {
+    const out: GlareSprite[] = [];
+    for (let i = 0; i < BANK_GLARES; i++) {
+        const position: Vector3Tuple = [
+            bank.at[0] + (i - (BANK_GLARES - 1) / 2) * (28 / BANK_GLARES),
+            bank.at[1] + 1,
+            bank.at[2],
+        ];
+        const aim = new Vector3(...bank.aim)
+            .sub(new Vector3(...position))
+            .normalize();
+        out.push({
+            position,
+            aim: [aim.x, aim.y, aim.z],
+            size: BANK_GLARE_SIZE,
+            power: 0.8,
+        });
+    }
+    return out;
 }
 
 /**

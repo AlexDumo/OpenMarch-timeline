@@ -86,4 +86,30 @@ describe("warmLightingPresets", () => {
         env.dispose();
         kit.dispose();
     });
+
+    it("binds each preset's target before its compile, then the current one's", async () => {
+        const { scene, env, kit, gl } = setup();
+        env.setLighting("day", kit.focus);
+        kit.setLighting("day");
+        const bound: string[] = [];
+        const compiled: string[] = [];
+        const tracking: ShaderCompiler = {
+            compileAsync: (s) => {
+                compiled.push(bound[bound.length - 1]);
+                return gl.compileAsync(s, new PerspectiveCamera());
+            },
+        };
+
+        await warmLightingPresets(tracking, scene, new PerspectiveCamera(), {
+            env,
+            kit,
+            current: "day",
+            bindTargetFor: (preset) => bound.push(preset),
+        });
+
+        expect(compiled).toEqual(["dusk", "night"]);
+        expect(bound[bound.length - 1]).toBe("day");
+        env.dispose();
+        kit.dispose();
+    });
 });
