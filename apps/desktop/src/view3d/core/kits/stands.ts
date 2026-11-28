@@ -9,11 +9,15 @@ import {
 } from "three";
 import {
     createSharedMaterials,
+    disposeDecals,
     ft,
     GROUND_LAYER,
     lightingValues,
     lightPole,
+    OCCLUSION,
+    OcclusionDecals,
     setGroundLayer,
+    skirtWidth,
     videoBoard,
     type LightPole,
     type SharedMaterials,
@@ -248,6 +252,41 @@ export interface StandsKitConfig {
 
 const FRONT_ROW_OFFSET = -ft(36);
 
+/** Height of the occlusion decals: over the track (and its paint). */
+const DECAL_Y = 0.025;
+/** Radius of a light pole's foot, for its skirt. */
+const POLE_FOOT = ft(1.2);
+
+/**
+ * The ground occlusion of one stand: a skirt round its footprint, and under
+ * an open stand (bleachers on a frame) the shaded ground below it.
+ */
+export function standSkirt(
+    decals: OcclusionDecals,
+    spec: StandSpec,
+    placement: StandPlacement,
+): void {
+    const deep = spec.rows * spec.depth;
+    const top = spec.base + (spec.rows - 1) * spec.rise;
+    // The stand's own frame has its front at z = 0, rising toward +z.
+    const c = Math.cos(placement.yaw);
+    const s = Math.sin(placement.yaw);
+    const mid = deep / 2;
+    decals.rect(
+        placement.x + mid * s,
+        placement.z + mid * c,
+        spec.length,
+        deep,
+        placement.yaw,
+        DECAL_Y,
+        {
+            width: skirtWidth(top),
+            alpha: OCCLUSION.skirt.alpha,
+            under: OCCLUSION.underStand.alpha,
+        },
+    );
+}
+
 /**
  * Shared builder for the rectangular-stand kits. Builds the ground, the
  * stands, extras and poles, then returns the
@@ -283,6 +322,9 @@ export function buildStandsKit(
     }
 
     const stands: Stand[] = [];
+    // Baked occlusion on the ground: under and round each stand, and at the
+    // foot of every pole and board leg (one draw call).
+    const decals = new OcclusionDecals();
     const addStand = (
         spec: Omit<StandSpec, "side">,
         side: SeatRow["side"],
@@ -292,6 +334,7 @@ export function buildStandsKit(
         const stand = dress.buildStand(full, placement);
         root.add(stand.group);
         stands.push(stand);
+        standSkirt(decals, full, placement);
         return stand;
     };
     const front = addStand(cfg.front.spec, "home", {
@@ -331,11 +374,20 @@ export function buildStandsKit(
         );
         pole.object.position.set(x, 0, z);
         root.add(pole.object);
+        decals.disc(x, z, POLE_FOOT, DECAL_Y, {
+            width: skirtWidth(ft(4)),
+            alpha: OCCLUSION.skirt.alpha,
+        });
         return pole;
     });
 
     root.add(...dress.finish());
     disposables.push(dress);
+    const skirt = decals.build(`kit:${cfg.id}.occlusion`);
+    if (skirt) {
+        root.add(skirt);
+        disposables.push({ dispose: () => disposeDecals(skirt) });
+    }
 
     const seatRows = stands.flatMap((s) => s.seatRows);
 

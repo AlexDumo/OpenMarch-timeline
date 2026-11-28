@@ -153,6 +153,12 @@ export interface KitCrowdOptions {
      * spill); multiplies the person's colors. "people" only.
      */
     shade?(x: number, y: number, z: number): number;
+    /**
+     * Baked occlusion at a seat, 0 to 1 (`occlusion.ts`): how much a deck
+     * or roof over the row darkens the people in it. Multiplies a block's
+     * color, or a person's light. Every style.
+     */
+    occlusion?(x: number, y: number, z: number): number;
     /** Fraction of people standing, 0 to 1. "people" only. Default 0. */
     standing?: number;
     /** Clothing colors (hex) for every row, instead of the team palette. */
