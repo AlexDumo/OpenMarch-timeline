@@ -11,6 +11,7 @@ import {
     type Vector3Tuple,
 } from "three";
 import {
+    applyDetailMaps,
     createRng,
     ft,
     setFlushBacking,
@@ -367,6 +368,14 @@ export function buildSchoolStand(input: SchoolStandInput): SchoolStand {
         metalness: kind === "aluminum" ? 0.4 : 0,
         side: kind === "aluminum" ? DoubleSide : FrontSide,
     });
+    // Aluminum: ribbed planks with streaked roughness, 0.3 to 0.55, which
+    // the sky's environment map picks out. Tiles about 0.6 m square (u runs
+    // STAND_TILE meters, v about 2.1 m).
+    if (kind === "aluminum")
+        applyDetailMaps(surfaceMat, "aluminum", {
+            repeat: [12, 3.5],
+            normalScale: 0.3,
+        });
     // Behind the stand's front and rear walls, a few centimeters in front.
     setFlushBacking(surfaceMat);
     owned.push(surfaceGeo, surfaceMap, surfaceMat);

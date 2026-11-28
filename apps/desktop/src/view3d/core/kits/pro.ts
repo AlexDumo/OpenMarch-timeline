@@ -18,6 +18,7 @@ import {
     type Vector3Tuple,
 } from "three";
 import {
+    applyDetailMaps,
     calmTeamColor,
     createRng,
     createSharedMaterials,
@@ -570,7 +571,12 @@ function addBowl(ctx: ProContext) {
     );
     ctx.addMesh(
         bandGeometry(concrete),
-        ctx.mat({ map: concreteTexture(), roughness: 0.95, ...side }),
+        // Joints, pitting and stains in the maps, on the albedo's tile.
+        applyDetailMaps(
+            ctx.mat({ map: concreteTexture(), roughness: 0.97, ...side }),
+            "concrete",
+            { repeat: [1, 1], normalScale: 0.6 },
+        ),
         "pro.concrete",
     );
     ctx.addMesh(
