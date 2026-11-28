@@ -8,8 +8,9 @@
  *   horizon and land (high quality only), hemisphere light, shadow-casting
  *   sun and fog. The scene adds `env.root`,
  *   sets `scene.fog = env.fog` and, after `env.setLighting(preset, focus)`,
- *   `renderer.toneMappingExposure = env.exposure`. The camera's far plane must
- *   exceed `SKY_RADIUS` (1524 m).
+ *   `renderer.toneMappingExposure = env.exposure`, and fits the sun's shadow
+ *   with `env.setShadowRegion(shadowRegionForField(footprint))`. The camera's
+ *   far plane must exceed `SKY_RADIUS` (1524 m).
  * - `lightingValues(preset)` -> `LightingValues`: every preset's numbers.
  *   `values.kit` holds what kits drive themselves: `lampsOn` and `lampScale`
  *   for poles, `barEmissive`, `roofSpotIntensity` and `roofOpen` for the pro
@@ -36,12 +37,14 @@
 export * from "./units";
 export * from "./random";
 export * from "./lighting";
+export * from "./fog";
 export * from "./skyShader";
 export * from "./sky";
 export * from "./horizon";
 export * from "./land";
 export * from "./groundLayers";
 export * from "./envMap";
+export * from "./sunShadow";
 export * from "./rig";
 export * from "./materials";
 export * from "./textures";

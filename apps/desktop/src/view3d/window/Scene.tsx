@@ -60,6 +60,8 @@ import {
     createEnvironmentMap,
     defaultCrowdPalette,
     lightingValues,
+    includePoints,
+    shadowRegionForField,
     type Environment,
     type LightingValues,
 } from "@/view3d/core/environment";
@@ -306,6 +308,30 @@ function SceneContents({
             setEnv(null);
         };
     }, [scene, quality]);
+
+    // The sun's shadow map covers the field and the stands, about 6 cm a
+    // texel where the old map was 12 (fidelity.md §6).
+    useEffect(() => {
+        if (!env || !kit) return;
+        kit.root.updateMatrixWorld(true);
+        const p = new Vector3();
+        const seats = kit.seatRows.flatMap((row) =>
+            row.points.map(
+                (pt) =>
+                    kit.root
+                        .localToWorld(p.set(...pt))
+                        .toArray() as Vector3Tuple,
+            ),
+        );
+        env.setShadowRegion(
+            includePoints(
+                shadowRegionForField(
+                    JSON.parse(footprintKey) as FieldFootprint,
+                ),
+                seats,
+            ),
+        );
+    }, [env, kit, footprintKey]);
 
     // The show's camera lists. Set before the kit, so a new kit opens on
     // the show's first camera.
