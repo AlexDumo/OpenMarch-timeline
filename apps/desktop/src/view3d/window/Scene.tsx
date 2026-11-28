@@ -55,7 +55,9 @@ import { useVenueSettings } from "@/hooks/queries/useVenueSettings";
 import { useShowCameras } from "@/hooks/queries/useShowCameras";
 import type { ShowVenueCameras } from "@/view3d/core/cameraList";
 import {
+    blobLightOf,
     buildCrowd,
+    collectBlobLamps,
     createEnvironment,
     createEnvironmentMap,
     defaultCrowdPalette,
@@ -435,7 +437,10 @@ function SceneContents({
         if (kit !== litKitRef.current || prefersReducedMotion())
             snapRef.current = true;
         litKitRef.current = kit;
-        useView3dSceneStore.getState()._setLighting(preset);
+        const store = useView3dSceneStore.getState();
+        store._setLighting(preset);
+        // the performers' blob shadows fall from the sun or the lit lamps
+        store._setBlobLight(blobLightOf(values, collectBlobLamps(kit.root)));
     }, [gl, env, kit, settings.lighting]);
 
     // Shaders for the kit's other lighting presets, compiled in the
