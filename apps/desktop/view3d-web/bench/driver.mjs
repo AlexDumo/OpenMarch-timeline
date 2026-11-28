@@ -282,7 +282,11 @@ export async function measureContext(browser, tree, show, combo, opts, round) {
             }
             out.push({ ...s, ...timings, info });
         }
-        if (round === 0 && opts.gif && sameCombo(combo, HERO))
+        if (
+            round === 0 &&
+            opts.gif &&
+            sameCombo(combo, { ...HERO, venue: opts.hero })
+        )
             await orbitGif(page, opts);
         return {
             ...combo,

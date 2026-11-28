@@ -9,6 +9,8 @@ export const VENUES = {
     "hs-day": { kit: "hs", lighting: "day" },
     "college-night": { kit: "college", lighting: "night" },
     "markDiesel-dome": { kit: "markDiesel", lighting: "roofClosed" },
+    "hs-dusk": { kit: "hs", lighting: "dusk" },
+    "pro-day": { kit: "pro", lighting: "day" },
 };
 export const DEFAULT_VENUES = ["hs-night", "college-day", "pro-dome"];
 
@@ -26,6 +28,15 @@ export const CAMERAS = {
     },
     wide: {
         pose: { position: [-58, 30, 42], target: [0, 0, 0], fovDeg: 50 },
+    },
+    // Not in the default set. Out over the home stands to the horizon, for
+    // the sky, land and fog meeting; and close over a few marchers, for
+    // shadow detail.
+    horizon: {
+        pose: { position: [0, 70, 0], target: [0, 50, 800], fovDeg: 60 },
+    },
+    close: {
+        pose: { position: [-8, 7, 12], target: [0, 0.6, 0], fovDeg: 35 },
     },
 };
 export const DEFAULT_CAMERAS = ["pressBox", "field", "wide"];
