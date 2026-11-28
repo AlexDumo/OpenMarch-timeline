@@ -9,6 +9,10 @@ export const VENUES = {
     "hs-day": { kit: "hs", lighting: "day" },
     "college-night": { kit: "college", lighting: "night" },
     "markDiesel-dome": { kit: "markDiesel", lighting: "roofClosed" },
+    "bighs-night": { kit: "bighs", lighting: "night" },
+    // No press box seat: ask for them with --cameras field,wide.
+    "gym-house": { kit: "gym", lighting: "house" },
+    "arena-show": { kit: "arena", lighting: "show" },
 };
 export const DEFAULT_VENUES = ["hs-night", "college-day", "pro-dome"];
 
@@ -30,8 +34,18 @@ export const CAMERAS = {
 };
 export const DEFAULT_CAMERAS = ["pressBox", "field", "wide"];
 
-/** The hero scene of the orbit GIF. */
-export const HERO = { venue: "hs-night", quality: "high", dpr: 1 };
+/**
+ * The hero scene of the orbit GIF, and the orbit: radius and height in
+ * meters round the field's center. `VIEW3D_BENCH_HERO=college-night` and
+ * `VIEW3D_BENCH_ORBIT=70,22` pick another venue or orbit.
+ */
+export const HERO = {
+    venue: process.env.VIEW3D_BENCH_HERO || "hs-night",
+    quality: "high",
+    dpr: 1,
+};
+const orbit = (process.env.VIEW3D_BENCH_ORBIT || "110,40").split(",");
+export const ORBIT = { radius: Number(orbit[0]), height: Number(orbit[1]) };
 
 export const DEFAULTS = {
     venues: DEFAULT_VENUES,

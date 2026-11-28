@@ -4,7 +4,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
-import { CAMERAS, HERO, VENUES } from "./scenarios.mjs";
+import { CAMERAS, HERO, ORBIT, VENUES } from "./scenarios.mjs";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export const median = (xs) => {
@@ -315,7 +315,11 @@ async function orbitGif(page, opts) {
     for (let i = 0; i < frames; i++) {
         const a = (i / frames) * Math.PI * 2;
         const pose = {
-            position: [cx - Math.sin(a) * 110, 40, cz + Math.cos(a) * 110],
+            position: [
+                cx - Math.sin(a) * ORBIT.radius,
+                ORBIT.height,
+                cz + Math.cos(a) * ORBIT.radius,
+            ],
             target: [cx, 0, cz],
             fovDeg: 45,
         };

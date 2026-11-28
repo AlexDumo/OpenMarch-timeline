@@ -48,7 +48,8 @@ tree has uncommitted changes.
 ### Options
 
 `--venues hs-night,college-day,pro-dome` (also `hs-day`, `college-night`,
-`markDiesel-dome`), `--quality high,low`, `--dpr 1,2`,
+`markDiesel-dome`, `bighs-night`; `gym-house` and `arena-show` have no press
+box seat, so give them `--cameras field,wide`), `--quality high,low`, `--dpr 1,2`,
 `--cameras pressBox,field,wide`, `--rounds 3`, `--frames 60`,
 `--synced-frames 30`, `--batches 5`, `--warm-ms 1500`, `--performers 300`,
 `--page 8 --fraction 0.5` (the paused moment), `--label`, `--out`,
@@ -101,7 +102,9 @@ band moves, with paused poses set to the actual step. The canvas is exactly
   power source).
 - `sheet.jpg`: the 1x shots on one small sheet.
 - `large/` (ignored by git): full-size PNGs per scenario and camera, and
-  `orbit.gif`, an orbit of the hero scene (hs at night, high, 1x).
+  `orbit.gif`, an orbit of the hero scene (hs at night, high, 1x; set
+  `VIEW3D_BENCH_HERO` and `VIEW3D_BENCH_ORBIT=radius,height` for another,
+  in a run that includes that venue at high and 1x without `--quick`).
 - `compare/compare.md`: deltas, flagged "within spread" when no bigger than
   either run's spread over rounds or 2%; `compare/side-by-side/`: base and
   feature shots next to each other.
