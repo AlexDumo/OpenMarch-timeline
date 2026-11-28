@@ -87,6 +87,8 @@ export function summaryMarkdown(result) {
     const lines = [
         `# 3D View bench: ${meta.label}`,
         "",
+        "<!-- cspell:ignore Renderbuffer readPixels -->",
+        "",
         `- Tree: \`${meta.tree.branch}\` at \`${meta.tree.sha.slice(0, 10)}\`${meta.tree.dirty ? " (uncommitted changes)" : ""}`,
         `- Machine: ${meta.machine.cpu}, ${meta.machine.gpuCores}-core GPU, macOS ${meta.machine.macos}, ${meta.machine.power}`,
         `- Browser: Chromium ${meta.chromium}; WebGL: ${meta.renderer}`,
@@ -123,7 +125,7 @@ export function summaryMarkdown(result) {
             .filter((s) => s.camera === scenarios[0].camera)
             .map(
                 (s) =>
-                    `| ${s.venue} | ${s.quality} | ${s.dpr} | ${s.info.geometries} | ${s.info.textures} | ${s.info.programs} | ${s.info.textureMB} | ${s.info.renderbufferMB} | ${s.info.bufferMB} | ${s.info.canvasMB} | ${s.info.callsWithShadowPass} |`,
+                    `| ${s.venue} | ${s.quality} | ${s.dpr} | ${s.info.geometries} | ${s.info.textures} | ${s.info.programs} | ${s.info.textureMB} | ${s.info.renderBufferMB} | ${s.info.bufferMB} | ${s.info.canvasMB} | ${s.info.callsWithShadowPass} |`,
             ),
         "",
         "## Load and idle",

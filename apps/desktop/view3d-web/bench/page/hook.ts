@@ -278,7 +278,7 @@ class MemoryTracker {
         return {
             textureMB: mb(textures),
             textureCount: this.textures.size,
-            renderbufferMB: mb(renderbuffers),
+            renderBufferMB: mb(renderbuffers),
             bufferMB: mb(buffers),
         };
     }

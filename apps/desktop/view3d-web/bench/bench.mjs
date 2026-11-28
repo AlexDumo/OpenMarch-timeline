@@ -177,9 +177,10 @@ function machineInfo() {
     };
 }
 
+/** What a run records of a tree: no absolute paths, they name the user. */
 function treeInfo(dir) {
     return {
-        dir,
+        name: path.basename(sh("git rev-parse --show-toplevel", dir) || dir),
         sha: sh("git rev-parse HEAD", dir),
         branch: sh("git rev-parse --abbrev-ref HEAD", dir),
         dirty: sh("git status --porcelain --untracked-files=no", dir) !== "",
@@ -461,7 +462,7 @@ async function main() {
             `this Mac is ${machine.power}: GPU clocks may differ from AC power`,
         );
     for (const t of [self, otherInfo].filter(Boolean))
-        if (t.dirty) warnings.push(`${t.dir} has uncommitted changes`);
+        if (t.dirty) warnings.push(`${t.name} has uncommitted changes`);
     for (const w of warnings) console.log(`warning: ${w}`);
 
     // Builds and the generated show live outside the tree, so formatters

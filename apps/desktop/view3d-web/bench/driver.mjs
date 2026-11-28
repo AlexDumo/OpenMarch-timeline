@@ -308,11 +308,15 @@ async function orbitGif(page, opts) {
     fs.rmSync(dir, { recursive: true, force: true });
     fs.mkdirSync(dir, { recursive: true });
     const frames = 72;
+    const cams = await page.evaluate(() => window.__bench.cameras());
+    const [cx, , cz] = cams.find((c) => c.id === "topDown")?.target ?? [
+        0, 0, 0,
+    ];
     for (let i = 0; i < frames; i++) {
         const a = (i / frames) * Math.PI * 2;
         const pose = {
-            position: [Math.sin(a) * -110, 40, Math.cos(a) * 110],
-            target: [0, 0, 0],
+            position: [cx - Math.sin(a) * 110, 40, cz + Math.cos(a) * 110],
+            target: [cx, 0, cz],
             fovDeg: 45,
         };
         await page.evaluate((p) => window.__bench.setPose(p), pose);
