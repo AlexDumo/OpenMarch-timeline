@@ -677,6 +677,96 @@ a flat silk needs few cells, and `guard.test.ts` pins their own budgets.
   its own copy statement by statement, skipping what already exists; the
   demo file itself is unchanged.
 
+### 2026-11-28 · trevor (3d/venue-occlusion) · baked venue occlusion (fork #1267 item 3)
+
+- Change: venues darken where light can't reach, worked out once while the
+  kit builds (`core/environment/occlusion.ts`, fidelity.md §6 item 8).
+  - Treads shade into the crevice under the next riser and risers rise out
+    of it (0.78 at the crevice); a first riser and a back wall darken at
+    their foot. In every kit's seating: `bowlTiers` (pro, arena), the high
+    school stands, the college tiers and the Mark Diesel bowl (which keeps
+    its own baked spill and gains only the crevices).
+  - Rows, soffits and the people in them darken with the sky they see past
+    an upper deck or the college canopy: a cosine-weighted half circle past
+    the deck's lip, at most 50% darker, easing out over one clearance past
+    a deck's ends (`KitCrowdOptions.occlusion`, pro and college).
+  - Soft black ground skirts, one transparent mesh per kit on a new ground
+    layer between the paint and the field: under and round the high school
+    stands and at the poles' feet; at the foot of the pro, college and arena
+    field walls and round the pro's outer wall; round the gym's walls,
+    bleachers and folded bleachers, with a band in each bleacher crevice.
+    The frame under an open bleacher is tinted into its shade.
+- Cost by design: vertex and instance colors, plus one transparent draw in
+  the kits with skirts (hs, bighs, college, pro, arena, gym) of 38–592
+  triangles. No material is shared differently and instancing is unchanged.
+- GPU A/B (`pnpm run view3d-bench -- --compare 3d/perf-harness`, the full
+  default run: 3 rounds alternating the trees, 300 performers). Synced ms,
+  still, feature minus base; "~" is within the rounds' spread or 2%:
+
+  | High, synced still Δ | 1x press box | 1x field | 1x wide | 2x press box | 2x field | 2x wide |
+  | -------------------- | -----------: | -------: | ------: | -----------: | -------: | ------: |
+  | hs night             |        −0.32 |   ~+0.02 |   ~0.00 |       ~−0.25 |   ~−0.04 |  ~−0.03 |
+  | college day          |       ~−0.02 |   ~−0.06 |  ~−0.01 |        ~0.00 |   ~+0.02 |  ~+0.04 |
+  | pro dome             |        +0.28 |    +0.25 |  ~+0.03 |       ~+0.24 |   ~+0.17 |  ~+0.18 |
+
+  Low, every venue, camera and pixel ratio: −0.03 to +0.14 ms, all within
+  spread. Playing (shadow map redrawn) tracks still within 0.17 ms. Draws
+  +1 everywhere (the skirt mesh); triangles +98 (college), +196 (hs), +592
+  (pro). Pro at high is the one venue above spread, 3% at 1x (back to back
+  +0.07 to +0.10, within spread). Not the skirt: the same commit with the
+  pro's skirt left out (`c0bd1fd4`, a probe, 3 rounds, high 1x) measured
+  +0.00 press box and +0.03 field against it. It is the bowl's vertex colors: the
+  same commit with the pro's treads and concrete drawn without them
+  (`a5178630`, a probe, 3 rounds) measured +0.34 press box and +0.26 field
+  against it, synced (+0.06 and +0.09 back to back). Why a vertex color on
+  those two meshes costs 0.3 ms synced is not understood; dropping the pro
+  bowl's shading is the fallback if it matters on an integrated GPU.
+
+- Quick passes (1 round, high, 1x, base always first, so ±0.5 ms of order
+  noise): bighs night, hs by day, college at night, Mark Diesel, gym and
+  arena all +1 draw (Mark Diesel 0) with no change beyond that noise. Mark
+  Diesel's press box and wide frames also drew about 100 fewer calls and
+  1.3–1.6M fewer triangles in the feature run: unexplained, and not this
+  change's meshes (it adds none there); worth a recheck.
+- Kit build (CPU, Vitest in Node with canvas painting off, base and feature
+  alternating, median of 22 builds each; kit, then crowd, ms):
+
+  | Kit         | High base → feature        | Low base → feature         |
+  | ----------- | -------------------------- | -------------------------- |
+  | hs          | 7.6 → 7.4, 1.8 → 1.9       | 1.3 → 1.5, 1.0 → 1.1       |
+  | bighs       | 11.1 → 11.2, 3.8 → 4.1     | 2.2 → 2.4, 2.4 → 2.5       |
+  | college     | 47.7 → 50.9, 11.2 → 13.3   | 34.2 → 36.3, 5.3 → 6.6     |
+  | pro         | 37.0 → 38.6, 21.3 → 24.3   | 34.4 → 36.9, 13.6 → 14.3   |
+  | gym         | 0.2 → 0.3, 0.7 → 0.8       | 0.2 → 0.3, 0.4 → 0.5       |
+  | arena       | 56.0 → 56.5, 12.6 → 12.8   | 54.1 → 55.4, 10.1 → 10.6   |
+  | Mark Diesel | 165.4 → 167.0, 53.9 → 55.6 | 137.4 → 133.9, 34.3 → 35.9 |
+
+  At most about 5 ms more for a kit and its crowd (college, pro); the
+  budget is 400 ms in all. The first version cost pro 16 ms: `bandGeometry`
+  pushed each new color into a plain array; it now fills a typed array, and
+  the college strips work each point's shade out once.
+
+- Idle: 0 render calls in 3 s in every venue, quality, pixel ratio and
+  round: frame on demand holds.
+- Look, from the bench's side-by-side shots of all nine venues the bench can open
+  and an orbit of college by day: subtle by intent. The crowd hides most
+  treads, so the crevices read on the high school bleachers and empty
+  sections; the skirts read at the foot of the high school stands and the
+  field walls; the rows under the college and pro decks sit darker than
+  the open rows. At night, in the dome and in the arenas the change is hard
+  to see.
+- Not done: three's `ProgressiveLightMap` spike (needs a second UV set) and
+  a `LightProbeGrid` for performers under a roof; skirts round the college
+  exterior, trees and buildings. Unverified: Iris Xe and a base M1; the
+  owner's eye on strength (crevice 0.78, skirt opacity 0.34, deepest cover
+  50%).
+- Machine and commit: Apple M1 Pro (14-core GPU), macOS 26.6.2, on AC
+  power, load average 3.0 at start (10 CPUs; other agents were working).
+  `3d/venue-occlusion` `21bc6529` on `3d/perf-harness` `67ab4571`. Results:
+  `view3d-web/bench/results/occlusion-ab-2026-11-28/` (`compare/compare.md`,
+  each tree's `summary.md`); shots, crops and the orbit GIF are in its
+  ignored `large/`.
+
 ## Packaging
 
 ### 2026-10-11 · 3d-worker (3d/c1-sharp) · C1.5 sharp, macOS arm64
