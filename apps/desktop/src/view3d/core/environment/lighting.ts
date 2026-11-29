@@ -244,17 +244,20 @@ export const NIGHT_BLOOM: BloomSettings = {
  * A lit stadium in a town: the sky is dark but the world isn't black. The
  * hemisphere stays low enough to leave the pole-lit field brightest, a faint
  * moon gives walls a lit side (the sun slot, without a shadow map), and light
- * bouncing off the turf comes up from below.
+ * bouncing off the turf comes up from below. Hemisphere, moon and land are
+ * low enough that the field reads as a lit island against the land, trees
+ * and parking around it (fork #1267 integration): the stands stay readable
+ * from the lamps' spill and the crowd's own shading.
  */
 const night: LightingValues = {
     skyVisible: true,
     skyTop: 0x050812,
     skyBottom: 0x1c2540,
     fog: 0x1c2540,
-    hemisphere: { sky: 0x5f7199, ground: 0x4c4c3e, intensity: 1.25 },
+    hemisphere: { sky: 0x5f7199, ground: 0x4c4c3e, intensity: 0.35 },
     sun: {
         color: 0xa5b8ea,
-        intensity: 0.75,
+        intensity: 0.4,
         offset: [
             MOON_DIRECTION[0] * 500,
             MOON_DIRECTION[1] * 500,
@@ -286,7 +289,7 @@ const night: LightingValues = {
         nearHaze: 0.14,
         farHaze: 0.42,
         windows: 1,
-        landLight: 0.16,
+        landLight: 0.06,
         landSpill: 0.05,
     },
     envGround: 0x6f8058,
