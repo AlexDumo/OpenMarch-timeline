@@ -198,11 +198,9 @@ export async function runLadder(browser, tree, show, opts, plan) {
     return { lines, samples, logs: logs.slice(0, 20) };
 }
 
-export function writeExtra(dir, name, data, md) {
+/** Writes `<name>.json` and `<name>.md` with `write` (bench.mjs's formatter). */
+export async function writeExtra(dir, name, data, md, write) {
     fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(
-        path.join(dir, `${name}.json`),
-        JSON.stringify(data, null, 2),
-    );
-    if (md) fs.writeFileSync(path.join(dir, `${name}.md`), md);
+    await write(path.join(dir, `${name}.json`), JSON.stringify(data, null, 2));
+    if (md) await write(path.join(dir, `${name}.md`), md);
 }

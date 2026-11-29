@@ -600,7 +600,7 @@ async function main() {
                 results.push({ name: run.label, rows });
             }
             const md = switchMarkdown(results);
-            writeExtra(outRoot, "switch", results, md);
+            await writeExtra(outRoot, "switch", results, md, writeFormatted);
             console.log(md);
             return;
         }
@@ -631,7 +631,7 @@ async function main() {
                 ),
                 "",
             ].join("\n");
-            writeExtra(outRoot, "ladder", r, md);
+            await writeExtra(outRoot, "ladder", r, md, writeFormatted);
             console.log(md);
             return;
         }
