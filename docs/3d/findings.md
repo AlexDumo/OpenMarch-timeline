@@ -1062,6 +1062,107 @@ college-day,hs-day,hs-night,pro-dome`, 3 rounds, M1 Pro (14-core GPU), AC
 - Unverified: Iris Xe and base M1; the preset switch hitch in the real
   window; bighs and pro at night (not in the bench's venues).
 
+### 2026-11-29 · trevor (3d/lighting-pass) · the five #1267 branches together
+
+<!-- cspell:ignore renderbuffer roughnessmap luma -->
+
+- Change: `3d/venue-occlusion`, `3d/blob-shadows`, `3d/sun-shadow-fog`,
+  `3d/detail-maps` and `3d/night-lights` merged onto `3d/perf-harness`, in
+  that order. What had to be reconciled:
+  - One ground contact system. The old contact disc is gone (blob-shadows
+    replaced it). Where the marchers cast real sun shadows (high quality,
+    a sun with `castShadow`), the blobs keep only the round contact blob,
+    no sun streak (`BlobLight` kind `contact`, from the rig's
+    `sun.castShadow`); low quality, no sun and the moon keep the streaks,
+    and night keeps the lamp streaks.
+  - Turf shader stacking: the field is turf detail and lay
+    (`applyTurfShader`), then light pools (`applyLightPools`). The pools
+    hooked `map_fragment`, which put them before the turf's own albedo
+    terms, so the paint test read the pooled color; they now scale the
+    albedo just before `roughnessmap_fragment`. A test compiles every
+    combination (grass or synthetic, with or without detail, with pools):
+    each chunk once, each patch once and in order, four distinct program
+    keys. The haze (`installHaze`) patches three's fog chunk globally and
+    nothing else touches it.
+  - Night is sun-shadow-fog's haze density with night-lights' bloom.
+  - Darker night surroundings: the shared night hemisphere 1.25 → 0.35,
+    moon 0.75 → 0.4, land light 0.16 → 0.06. Mean luma in the bench shots,
+    before → after: hs night wide, field 114 → 109, land 55 → 40, trees 56
+    → 50; bighs night, field 167 → 164, land 47 → 35; college night press
+    box, field 146 → 141, stands 124 → 120. The field is lit by the pole
+    spots and its pools, so it hardly moves. Day presets unchanged.
+  - Bench: the union of every branch's venues and cameras. `--hero` and
+    `--orbit` are canonical; `VIEW3D_BENCH_HERO` and `VIEW3D_BENCH_ORBIT`
+    set their defaults.
+- GPU A/B, `pnpm run view3d-bench -- --compare 3d/perf-harness`, full
+  default run (3 rounds alternating, 300 performers), M1 Pro,
+  `results/lighting-pass-ab`. Load average 4.1 at start but 24.5 at the
+  end: other apps (a browser) loaded the machine during the run, so many
+  low-quality synced rows have 13–44% round spread and most deltas below
+  ~0.7 ms are noise. Synced ms, base → integrated (Δ; "~" within spread):
+
+  | Venue, quality, DPR, camera  |           Still synced |         Playing synced |   Draws | Δ texture MB |
+  | ---------------------------- | ---------------------: | ---------------------: | ------: | -----------: |
+  | hs-night high 1x pressBox    |    6.71 → 8.20 (+1.49) |    6.69 → 8.12 (+1.43) | 69 → 83 |        +37.3 |
+  | hs-night high 1x field       |    7.64 → 9.24 (+1.60) |    7.74 → 9.08 (+1.34) | 73 → 86 |        +37.3 |
+  | hs-night high 1x wide        |    6.09 → 7.96 (+1.87) |    6.04 → 7.85 (+1.81) | 70 → 84 |        +37.3 |
+  | hs-night high 2x pressBox    | 14.62 → 14.12 (~−0.50) | 14.60 → 14.05 (~−0.55) | 69 → 83 |       +108.4 |
+  | hs-night high 2x field       | 15.71 → 15.88 (~+0.17) | 15.86 → 15.85 (~−0.01) | 73 → 86 |       +108.4 |
+  | hs-night high 2x wide        | 14.18 → 14.67 (~+0.49) | 14.17 → 14.47 (~+0.30) | 70 → 84 |       +108.4 |
+  | hs-night low 1x pressBox     |   4.40 → 4.36 (~−0.04) |                      – | 42 → 46 |           +3 |
+  | hs-night low 1x field        |   4.67 → 4.16 (~−0.51) |                      – | 39 → 42 |           +3 |
+  | hs-night low 1x wide         |   4.71 → 4.32 (~−0.39) |                      – | 42 → 46 |           +3 |
+  | hs-night low 2x pressBox     |   4.57 → 4.93 (~+0.36) |                      – | 42 → 46 |           +3 |
+  | hs-night low 2x field        |   4.49 → 4.74 (~+0.25) |                      – | 39 → 42 |           +3 |
+  | hs-night low 2x wide         |   4.41 → 5.00 (~+0.59) |                      – | 42 → 46 |           +3 |
+  | college-day high 1x pressBox |   6.84 → 6.96 (~+0.12) |   7.15 → 7.77 (~+0.62) | 62 → 63 |        +49.8 |
+  | college-day high 1x field    |   7.93 → 8.08 (~+0.15) |   8.13 → 8.91 (~+0.78) | 67 → 68 |        +49.8 |
+  | college-day high 1x wide     |   6.63 → 6.70 (~+0.07) |   6.90 → 7.51 (~+0.61) | 62 → 63 |        +49.8 |
+  | college-day high 2x pressBox | 12.12 → 12.60 (~+0.48) | 12.34 → 13.30 (~+0.96) | 62 → 63 |        +49.8 |
+  | college-day high 2x field    | 12.99 → 13.39 (~+0.40) | 13.16 → 14.12 (~+0.96) | 67 → 68 |        +49.8 |
+  | college-day high 2x wide     | 11.80 → 12.47 (~+0.67) | 12.00 → 13.20 (~+1.20) | 62 → 63 |        +49.8 |
+  | college-day low 1x pressBox  |   3.89 → 4.15 (~+0.26) |                      – | 44 → 45 |           +3 |
+  | college-day low 1x field     |   3.74 → 3.93 (~+0.19) |                      – | 42 → 43 |           +3 |
+  | college-day low 1x wide      |   3.88 → 3.76 (~−0.12) |                      – | 44 → 45 |           +3 |
+  | college-day low 2x pressBox  |   3.91 → 4.05 (~+0.14) |                      – | 44 → 45 |           +3 |
+  | college-day low 2x field     |   3.47 → 3.89 (~+0.42) |                      – | 42 → 43 |           +3 |
+  | college-day low 2x wide      |   3.84 → 3.99 (~+0.15) |                      – | 44 → 45 |           +3 |
+  | pro-dome high 1x pressBox    |   9.29 → 10.01 (+0.72) |   9.35 → 9.99 (~+0.64) | 70 → 71 |           +3 |
+  | pro-dome high 1x field       | 10.16 → 10.84 (~+0.68) | 10.15 → 10.86 (~+0.71) | 77 → 78 |           +3 |
+  | pro-dome high 1x wide        |   8.89 → 9.41 (~+0.52) |   8.87 → 9.43 (~+0.56) | 72 → 73 |           +3 |
+  | pro-dome high 2x pressBox    | 17.33 → 18.17 (~+0.84) | 17.28 → 18.11 (~+0.83) | 70 → 71 |           +3 |
+  | pro-dome high 2x field       | 18.13 → 18.78 (~+0.65) | 18.07 → 18.68 (~+0.61) | 77 → 78 |           +3 |
+  | pro-dome high 2x wide        |  16.39 → 17.69 (+1.30) |  16.41 → 17.76 (+1.35) | 72 → 73 |           +3 |
+  | pro-dome low 1x pressBox     |   5.77 → 5.82 (~+0.05) |                      – | 40 → 41 |         +3.1 |
+  | pro-dome low 1x field        |   5.56 → 5.49 (~−0.07) |                      – | 42 → 43 |         +3.1 |
+  | pro-dome low 1x wide         |   5.80 → 5.96 (~+0.16) |                      – | 42 → 43 |         +3.1 |
+  | pro-dome low 2x pressBox     |   5.84 → 6.49 (~+0.65) |                      – | 40 → 41 |         +3.1 |
+  | pro-dome low 2x field        |   5.48 → 6.08 (~+0.60) |                      – | 42 → 43 |         +3.1 |
+  | pro-dome low 2x wide         |   5.97 → 6.57 (~+0.60) |                      – | 42 → 43 |         +3.1 |
+
+- Reading it: hs at night, high 1x, is the one clear cost, +1.3–1.9 ms
+  synced, which is night-lights' bloom (it measured +1.3–1.4 alone); at 2x
+  the bloom's cheaper path keeps it within spread. College by day and the
+  pro dome are +0.1–0.7 synced at 1x (within spread except pro press box
+  +0.72) and up to +1.3 at 2x (pro wide), as the branches measured
+  separately (occlusion's pro bowl colors, detail maps, the fitted shadow).
+  College by day playing is +0.6–1.2 (marchers now cast into the shadow
+  pass). Low: within spread everywhere.
+- Memory at high: hs night 1x +37.3 MB textures and +94.8 MB multisampled
+  renderbuffer (the bloom target), 2x +108.4 MB textures; college day +49.8
+  MB (detail maps, fitted shadow map); pro dome +3 MB. Low +3 MB.
+- Draws: hs night high +13–14 (bloom chain, glare, skirt, blob), others
+  +1; triangles −3.6k to −6.5k. Programs +3 to +13. Idle: 0 draws in 3 s
+  in every scenario and round: frame on demand holds.
+- Look (quick capture of all 11 venues, every camera, high 1x, base beside
+  integrated): forms read from the press box in every venue; no bloom or
+  haze over the band; day marchers show one posed sun shadow plus a round
+  blob, no doubled streak; night reads as a lit field in darker land.
+- Unverified: Iris Xe and base M1; low-quality and battery playback in the
+  Electron window; a clean, unloaded rerun of the A/B; pro at night; the
+  pole spots still reach trees and land past the far side (no cutoff
+  distance), which this pass left alone.
+
 ## Packaging
 
 ### 2026-10-11 · 3d-worker (3d/c1-sharp) · C1.5 sharp, macOS arm64
