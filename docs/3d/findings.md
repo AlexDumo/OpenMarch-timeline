@@ -767,6 +767,63 @@ a flat silk needs few cells, and `guard.test.ts` pins their own budgets.
   each tree's `summary.md`); shots, crops and the orbit GIF are in its
   ignored `large/`.
 
+### 2026-11-29 · trevor (3d/blob-shadows) · blob shadows under performers (fork #1267 item 1)
+
+- Change measured: the round contact disc under each marcher (0.38 m,
+  opacity 0.35) replaced by blob shadows on every tier, one instanced quad
+  mesh, still one draw call (`window/performers/marchers/blobShadows.ts`). A
+  round blob at the feet, plus, by day, one streak the way the sun's shadow
+  falls, and at night a faint streak away from each of up to four lamps (the
+  kit's lit spot lights, clustered by farthest-point picking,
+  `core/environment/blobLight.ts`). Streak length follows the light's height
+  (1.75 m shadow, clamped 0.5–2.4 m by day and 0.5–2.0 m at night); everything
+  together darkens at most 0.45 near the feet. The quads follow the bodies in
+  `MarcherBodies.writeFrame`, stand on platforms (`lift`) and collapse for a
+  hidden performer. Nothing runs while the show is paused and the camera is
+  still.
+- Method: `pnpm run view3d-bench -- --compare 3d/perf-harness` (3 rounds,
+  hs night, college day, pro dome; high and low; 1x and 2x; press box, field
+  and wide). Results: `view3d-web/bench/results/blob-ab-2026-11-29/`
+  (`compare/compare.md`; side-by-side shots and the A/B GIF under
+  `compare/large/`, ignored by git).
+- Machine and commit: Apple M1 Pro (14-core GPU), on AC power, load average
+  3.1 at start (10 CPUs; other agents were building). Feature `1a28c664`
+  against `3d/perf-harness` `67ab4571`.
+- GPU ms per frame, still, synced (feature minus base, medians of 3 rounds):
+
+  | Venue       | Quality | 1x press box / field / wide | 2x press box / field / wide |
+  | ----------- | ------- | --------------------------- | --------------------------- |
+  | hs night    | high    | +0.02 / +0.02 / +0.12       | +0.06 / -0.01 / +0.07       |
+  | hs night    | low     | +0.02 / +0.01 / -0.01       | +0.03 / +0.03 / +0.01       |
+  | college day | high    | -0.01 / +0.01 / -0.04       | +0.07 / +0.04 / -0.06       |
+  | college day | low     | -0.05 / +0.00 / -0.01       | -0.01 / -0.02 / -0.03       |
+  | pro dome    | high    | +0.12 / +0.15 / +0.09       | +0.16 / +0.09 / +0.12       |
+  | pro dome    | low     | +0.03 / +0.03 / +0.05       | -0.04 / +0.06 / +0.02       |
+
+  Every delta is within the runs' spread (at most 2%), synced and back to
+  back, playing and still. Draw calls unchanged everywhere; triangles 4,200
+  fewer (6,000 by day: one streak instead of four), as two-triangle quads
+  replace the 24-segment discs; texture memory +0.1 MB at most (a 128 × 64
+  atlas). Programs unchanged; idle draws 0 in every venue, quality, pixel
+  ratio and round.
+
+- A one-round quick run earlier, at load average 10, read hs night press box
+  +0.52 ms synced at 1x; the full run puts it at +0.02. Judge on the 3-round
+  run.
+- Look: by day a soft streak away from the sun; at night an X of faint
+  streaks from the four poles, readable on the field paint, the darkest point
+  0.45 under the feet. From the press box the change is subtle, which is the
+  intent (fidelity.md §3). The round blob reads a little softer than the old
+  disc in a close, low view; owner to judge.
+- Unverified: Iris Xe and base M1; package power; tight blocks, where
+  neighbors' streaks overlap past the 0.45 cap (the cap holds per
+  performer); venues not in the default set (Mark Diesel, Nightpound, arena,
+  gym) were only covered by unit tests of the lamp pick, not looked at.
+- Found on the way: in this run the base and feature shots show the band at
+  slightly different positions though both are paused at the same moment; a
+  separate capture with the same seek gives identical positions for both
+  builds, so it looks like a harness timing effect, not this change.
+
 ## Packaging
 
 ### 2026-10-11 · 3d-worker (3d/c1-sharp) · C1.5 sharp, macOS arm64

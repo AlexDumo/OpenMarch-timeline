@@ -41,6 +41,7 @@ export * from "./sky";
 export * from "./horizon";
 export * from "./land";
 export * from "./groundLayers";
+export * from "./blobLight";
 export * from "./envMap";
 export * from "./rig";
 export * from "./materials";
