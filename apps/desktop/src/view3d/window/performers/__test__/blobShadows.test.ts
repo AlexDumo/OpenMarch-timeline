@@ -83,7 +83,7 @@ describe("blob shadows", () => {
         const core = at(0);
         expect(core).toMatchObject({ x: 3, z: -4, tile: 0, drawn: true });
         expect(core.y).toBeCloseTo(BLOB_Y, 6);
-        expect(core.alpha).toBeCloseTo(CORE_OPACITY, 6);
+        expect(core.alpha).toBeCloseTo(CORE_OPACITY.ambient, 6);
     });
 
     it("stretches one streak away from the sun, starting at the feet", () => {
@@ -101,12 +101,30 @@ describe("blob shadows", () => {
     });
 
     it("never darkens a spot past the cap, whatever overlaps", () => {
-        for (const light of [SUN, POLES]) {
-            const { count, at } = frame(light, [0, 0], [1]);
-            const alphas = Array.from({ length: count }, (_, i) => at(i).alpha);
-            expect(1 - through(alphas)).toBeLessThanOrEqual(
-                BLOB_MAX_OPACITY + 1e-6,
-            );
+        for (const light of [AMBIENT, SUN, POLES]) {
+            const { count, at } = frame(light, [10, 5], [1]);
+            const quads = Array.from({ length: count }, (_, i) => at(i));
+            // every point within 3 m, on a 5 cm grid
+            let darkest = 0;
+            for (let gx = -3; gx <= 3; gx += 0.05)
+                for (let gz = -3; gz <= 3; gz += 0.05) {
+                    const light = quads.reduce((t, q) => {
+                        const dx = 10 + gx - q.x;
+                        const dz = 5 + gz - q.z;
+                        // across and along the quad, -1..1 and 0..1
+                        const u = (dx * q.az - dz * q.ax) / (q.width / 2);
+                        const t2 = (dx * q.ax + dz * q.az) / q.length + 0.5;
+                        const a =
+                            q.tile === 0
+                                ? roundAlpha(Math.hypot(u, (t2 - 0.5) * 2))
+                                : streakAlpha(u, t2);
+                        return t * (1 - q.alpha * a);
+                    }, 1);
+                    darkest = Math.max(darkest, 1 - light);
+                }
+            expect(darkest).toBeLessThanOrEqual(BLOB_MAX_OPACITY + 1e-3);
+            // and it still grounds them
+            expect(darkest).toBeGreaterThan(0.28);
         }
     });
 
@@ -148,15 +166,16 @@ describe("blob shadows", () => {
         expect(at(2).y - at(3).y).toBeCloseTo(0.6, 6);
     });
 
-    it("caps streaks by one shared factor", () => {
-        const alphas = Float32Array.from([0.2, 0.2, 0.2, 0.2]);
-        capStreaks(CORE_OPACITY, alphas, 4);
-        const total = 1 - (1 - CORE_OPACITY) * through([...alphas]);
-        expect(total).toBeCloseTo(BLOB_MAX_OPACITY, 3);
+    it("caps streaks by one shared factor, where they meet at the feet", () => {
+        const core = CORE_OPACITY.lamps;
+        const alphas = Float32Array.from([0.6, 0.6, 0.6, 0.6]);
+        capStreaks(core, alphas, Float32Array.from([1, 1, 1, 1]), 4);
         expect(new Set(alphas).size).toBe(1);
-        const light = Float32Array.from([0.05]);
-        capStreaks(CORE_OPACITY, light, 1);
-        expect(light[0]).toBeCloseTo(0.05, 6);
+        expect(alphas[0]).toBeLessThan(0.6);
+        // long streaks are faint at the feet: nothing to cap
+        const parted = Float32Array.from([0.1]);
+        capStreaks(core, parted, Float32Array.from([2]), 1);
+        expect(parted[0]).toBeCloseTo(0.1, 6);
     });
 
     it("clamps a streak's length for a low sun or a light overhead", () => {

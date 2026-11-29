@@ -33,28 +33,34 @@ import {
     MAX_BLOB_LAMPS,
     paintCanvasTexture,
     setGroundLayer,
+    type BlobLamp,
     type BlobLight,
 } from "@/view3d/core/environment";
 import { FIELD_SURFACE_Y } from "@/view3d/core/field";
 
 /** The most any point under a performer darkens, all blobs together. */
 export const BLOB_MAX_OPACITY = 0.45;
-/** The round contact blob: radius (m, at height class 1) and opacity. */
+/** The round contact blob's radius, meters at height class 1. */
 export const CORE_RADIUS = 0.42;
-export const CORE_OPACITY = 0.3;
+/**
+ * The round blob's opacity: darkest with no direct light, lighter by day,
+ * and faint at night, where the lamps' streaks crossing at the feet do the
+ * grounding.
+ */
+export const CORE_OPACITY = { ambient: 0.4, sun: 0.36, lamps: 0.32 } as const;
 /** A streak's width across its direction, meters. */
-export const STREAK_WIDTH = 0.56;
+export const STREAK_WIDTH = 0.6;
 /** How far a streak starts behind the feet, meters, so it tucks under them. */
-export const STREAK_BACK = 0.15;
+export const STREAK_BACK = 0.1;
 /** Streak lengths are clamped to this, meters, so blocks stay legible. */
 export const STREAK_MIN = 0.5;
 export const STREAK_MAX_SUN = 2.4;
 export const STREAK_MAX_LAMP = 2.0;
 /** The sun's streak opacity. */
-export const SUN_STREAK_OPACITY = 0.24;
+export const SUN_STREAK_OPACITY = 0.42;
 /** The lamps' streaks share this much opacity, each at most `LAMP_STREAK_MAX`. */
-export const LAMP_STREAK_TOTAL = 0.5;
-export const LAMP_STREAK_MAX = 0.17;
+export const LAMP_STREAK_TOTAL = 1;
+export const LAMP_STREAK_MAX = 0.3;
 /** The height whose shadow a streak draws, meters (a performer, class 1). */
 export const SHADOW_HEIGHT = 1.75;
 /** Just above the field surface, under the selection rings. */
@@ -75,32 +81,55 @@ export function streaksOf(light: BlobLight): number {
     return 0;
 }
 
+/** Distances from the feet (m) where `capStreaks` checks the overlap. */
+const CAP_AT = [0, 0.06, 0.15] as const;
+/** The streaks' texture at each `CAP_AT` distance: scratch, allocated once. */
+const capTexture = new Float32Array(CAP_AT.length * MAX_BLOB_LAMPS);
+
 /**
- * Scales a performer's streak opacities (`alphas`, the first `n`) so the
- * core blob and every streak together darken at most `BLOB_MAX_OPACITY`
- * where they all overlap. Writes in place.
+ * Scales a performer's streak opacities (`alphas`, the first `n`; streaks
+ * `lengths` m long) by one shared factor, so the round blob (`core`) and
+ * every streak together darken at most `BLOB_MAX_OPACITY` near the feet,
+ * where they overlap. It checks a few points out from the feet as if every
+ * streak ran through them, which holds near the feet; further out the
+ * streaks part and the round blob has faded. Writes in place.
  */
 export function capStreaks(
     core: number,
     alphas: Float32Array,
+    lengths: Float32Array,
     n: number,
 ): void {
-    const keep = (1 - BLOB_MAX_OPACITY) / (1 - core);
-    let through = 1;
-    for (let k = 0; k < n; k++) through *= 1 - alphas[k];
-    if (through >= keep) return;
-    // shrink every streak by one factor until the light let through is
-    // `keep`: a bisection on one factor, no allocation
-    let lo = 0;
-    let hi = 1;
-    for (let step = 0; step < 20; step++) {
-        const f = (lo + hi) / 2;
-        let t = 1;
-        for (let k = 0; k < n; k++) t *= 1 - alphas[k] * f;
-        if (t >= keep) lo = f;
-        else hi = f;
+    let scale = 1;
+    for (let p = 0; p < CAP_AT.length; p++) {
+        const d = CAP_AT[p];
+        const keep =
+            (1 - BLOB_MAX_OPACITY) / (1 - core * roundAlpha(d / CORE_RADIUS));
+        const tex = p * MAX_BLOB_LAMPS;
+        let through = 1;
+        for (let k = 0; k < n; k++) {
+            capTexture[tex + k] = streakAlpha(
+                0,
+                (d + STREAK_BACK) / lengths[k],
+            );
+            through *= 1 - alphas[k] * capTexture[tex + k];
+        }
+        if (through >= keep) continue;
+        // the largest factor that lets `keep` through here: a bisection,
+        // no allocation
+        let lo = 0;
+        let hi = scale;
+        for (let step = 0; step < 16; step++) {
+            const f = (lo + hi) / 2;
+            let t = 1;
+            for (let k = 0; k < n; k++)
+                t *= 1 - alphas[k] * capTexture[tex + k] * f;
+            if (t >= keep) lo = f;
+            else hi = f;
+        }
+        scale = Math.min(scale, lo);
     }
-    for (let k = 0; k < n; k++) alphas[k] *= lo;
+    if (scale < 1) for (let k = 0; k < n; k++) alphas[k] *= scale;
 }
 
 /** Zeroes instance `i`'s matrix: nothing drawn. */
@@ -169,10 +198,49 @@ export function streakLength(
     return Math.min(max, Math.max(STREAK_MIN, raw));
 }
 
-/** Per-performer scratch for the lamps' streaks: allocated once. */
-const lampAlpha = new Float32Array(MAX_BLOB_LAMPS);
-const lampDir = new Float32Array(MAX_BLOB_LAMPS * 2);
-const lampLength = new Float32Array(MAX_BLOB_LAMPS);
+/** Per-performer scratch for the streaks: allocated once. */
+const streakAlphas = new Float32Array(MAX_BLOB_LAMPS);
+const streakDirs = new Float32Array(MAX_BLOB_LAMPS * 2);
+const streakLengths = new Float32Array(MAX_BLOB_LAMPS);
+
+/**
+ * Fills the scratch with the streaks of a performer at (x, y, z), `s`
+ * tall, away from each of the first `n` lamps: the nearer and brighter a
+ * lamp, the darker its streak, the lamps together `LAMP_STREAK_TOTAL`.
+ */
+function lampStreaks(
+    lamps: readonly BlobLamp[],
+    n: number,
+    x: number,
+    y: number,
+    z: number,
+    s: number,
+): void {
+    let total = 0;
+    for (let k = 0; k < n; k++) {
+        const lamp = lamps[k];
+        const dx = x - lamp.x;
+        const dz = z - lamp.z;
+        const run = Math.hypot(dx, dz);
+        const rise = lamp.y - y;
+        // right under a lamp: no direction, no streak
+        const under = run < 0.3;
+        const w = under ? 0 : lamp.weight / (run * run + rise * rise);
+        streakAlphas[k] = w;
+        total += w;
+        streakDirs[k * 2] = under ? 0 : dx / run;
+        streakDirs[k * 2 + 1] = under ? 1 : dz / run;
+        streakLengths[k] = streakLength(rise, run, s, STREAK_MAX_LAMP);
+    }
+    for (let k = 0; k < n; k++)
+        streakAlphas[k] =
+            total > 0
+                ? Math.min(
+                      LAMP_STREAK_MAX,
+                      (LAMP_STREAK_TOTAL * streakAlphas[k]) / total,
+                  )
+                : 0;
+}
 
 /**
  * Writes every blob for this frame: slot `i`'s core at instance `i`, its
@@ -193,6 +261,7 @@ export function writeBlobFrame(
     colors: Float32Array,
 ): number {
     const streaks = streaksOf(light);
+    const core = CORE_OPACITY[light.kind];
     const sunRise = light.kind === "sun" ? Math.sin(light.elevation) : 0;
     const sunRun = light.kind === "sun" ? Math.cos(light.elevation) : 0;
     for (let i = 0; i < n; i++) {
@@ -206,72 +275,36 @@ export function writeBlobFrame(
         const x = xz[i * 2];
         const z = xz[i * 2 + 1];
         const y = BLOB_Y + (lift?.[i] ?? 0);
-        const core = 2 * CORE_RADIUS * s;
-        writeBlobQuad(matrices, i, x, y, z, 0, 1, core, core, 0);
-        writeLook(colors, i, CORE_OPACITY, 0);
+        const size = 2 * CORE_RADIUS * s;
+        writeBlobQuad(matrices, i, x, y, z, 0, 1, size, size, 0);
+        writeLook(colors, i, core, 0);
         if (light.kind === "sun") {
-            const length = streakLength(sunRise, sunRun, s, STREAK_MAX_SUN);
-            lampAlpha[0] = SUN_STREAK_OPACITY;
-            capStreaks(CORE_OPACITY, lampAlpha, 1);
+            streakAlphas[0] = SUN_STREAK_OPACITY;
+            streakDirs[0] = light.dx;
+            streakDirs[1] = light.dz;
+            streakLengths[0] = streakLength(sunRise, sunRun, s, STREAK_MAX_SUN);
+        } else if (light.kind === "lamps")
+            lampStreaks(light.lamps, streaks, x, y, z, s);
+        capStreaks(core, streakAlphas, streakLengths, streaks);
+        for (let k = 0; k < streaks; k++) {
+            if (streakAlphas[k] <= 0) {
+                collapse(matrices, first + k);
+                continue;
+            }
+            const length = streakLengths[k];
             writeBlobQuad(
                 matrices,
-                first,
+                first + k,
                 x,
                 y,
                 z,
-                light.dx,
-                light.dz,
+                streakDirs[k * 2],
+                streakDirs[k * 2 + 1],
                 STREAK_WIDTH * s,
                 length,
                 length / 2 - STREAK_BACK,
             );
-            writeLook(colors, first, lampAlpha[0], 1);
-        } else if (light.kind === "lamps") {
-            let total = 0;
-            for (let k = 0; k < streaks; k++) {
-                const lamp = light.lamps[k];
-                const dx = x - lamp.x;
-                const dz = z - lamp.z;
-                const run = Math.hypot(dx, dz);
-                const rise = lamp.y - y;
-                // right under a lamp: no direction, no streak
-                const w =
-                    run < 0.3 ? 0 : lamp.weight / (run * run + rise * rise);
-                lampAlpha[k] = w;
-                total += w;
-                lampDir[k * 2] = run < 0.3 ? 0 : dx / run;
-                lampDir[k * 2 + 1] = run < 0.3 ? 1 : dz / run;
-                lampLength[k] = streakLength(rise, run, s, STREAK_MAX_LAMP);
-            }
-            for (let k = 0; k < streaks; k++)
-                lampAlpha[k] =
-                    total > 0
-                        ? Math.min(
-                              LAMP_STREAK_MAX,
-                              (LAMP_STREAK_TOTAL * lampAlpha[k]) / total,
-                          )
-                        : 0;
-            capStreaks(CORE_OPACITY, lampAlpha, streaks);
-            for (let k = 0; k < streaks; k++) {
-                if (lampAlpha[k] <= 0) {
-                    collapse(matrices, first + k);
-                    continue;
-                }
-                const length = lampLength[k];
-                writeBlobQuad(
-                    matrices,
-                    first + k,
-                    x,
-                    y,
-                    z,
-                    lampDir[k * 2],
-                    lampDir[k * 2 + 1],
-                    STREAK_WIDTH * s,
-                    length,
-                    length / 2 - STREAK_BACK,
-                );
-                writeLook(colors, first + k, lampAlpha[k], 1);
-            }
+            writeLook(colors, first + k, streakAlphas[k], 1);
         }
     }
     return n * (1 + streaks);
@@ -291,8 +324,8 @@ export function roundAlpha(r: number): number {
 export function streakAlpha(u: number, t: number): number {
     if (t <= 0 || t >= 1 || Math.abs(u) >= 1) return 0;
     const across = (1 - u * u) ** 1.5;
-    const rise = Math.min(1, t / 0.14);
-    const fade = (1 - t) ** 1.6;
+    const rise = Math.min(1, t / 0.25);
+    const fade = (1 - t) ** 1.3;
     return across * rise * rise * (3 - 2 * rise) * fade;
 }
 
