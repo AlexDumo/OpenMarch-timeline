@@ -46,6 +46,7 @@ import {
     PerspectiveCamera,
     SRGBColorSpace,
     Vector3,
+    WebGLRenderTarget,
     type Camera,
     type ToneMapping,
     type Vector3Tuple,
@@ -70,6 +71,7 @@ import {
 import { supportsPostPipeline, type BloomSettings } from "@/view3d/core/post";
 import { useCameraStore } from "./camera/cameraStore";
 import { buildFieldSurface, venueFootprint } from "@/view3d/core/field";
+import { syncLightPools } from "./fieldLightPools";
 import {
     DEFAULT_CROWD_DENSITY,
     KIT_BUILDERS,
@@ -409,7 +411,10 @@ function SceneContents({
             JSON.parse(footprintKey) as FieldFootprint,
         );
         scene.add(surface.mesh);
+        // The kit's lamps paint their pools of light on the field at night.
+        const stopPools = syncLightPools(surface);
         return () => {
+            stopPools();
             scene.remove(surface.mesh);
             surface.dispose();
         };
@@ -493,16 +498,35 @@ function SceneContents({
             const environment = envRef.current;
             if (!kit || !environment || !lighting) return;
             // With the post pass on, the scene draws into its target, and a
-            // material compiles differently for a target than for the canvas.
-            const target = postSceneTarget();
+            // material compiles differently for a target than for the canvas:
+            // each preset compiles bound as it will draw (night has bloom).
             const drawingTo = gl.getRenderTarget();
-            if (target) gl.setRenderTarget(target);
+            const stand = { target: null as WebGLRenderTarget | null };
+            const post = supportsPostPipeline(gl);
+            const focusing = useCameraStore.getState().focus !== null;
+            const quality = useView3dSceneStore.getState().quality;
             void warmLightingPresets(gl, scene, camera, {
                 env: environment,
                 kit,
                 current: lighting,
+                bindTargetFor(preset) {
+                    const drawsToTarget =
+                        post &&
+                        (focusing ||
+                            (quality === "high" &&
+                                !!lightingValues(preset, kit.lightingVenue)
+                                    .bloom));
+                    if (!drawsToTarget) return gl.setRenderTarget(null);
+                    // Any target compiles the same; a 1 px one stands in
+                    // while the post pass isn't mounted.
+                    stand.target ??=
+                        postSceneTarget() ?? new WebGLRenderTarget(1, 1);
+                    gl.setRenderTarget(stand.target);
+                },
             });
-            if (target) gl.setRenderTarget(drawingTo);
+            gl.setRenderTarget(drawingTo);
+            if (stand.target && stand.target !== postSceneTarget())
+                stand.target.dispose();
             // What it just compiled doesn't start another wait.
             warm.programs = gl.info.programs?.length ?? 0;
         }, WARM_AFTER_MS);

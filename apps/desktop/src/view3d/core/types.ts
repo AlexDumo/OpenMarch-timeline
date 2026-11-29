@@ -209,6 +209,19 @@ export interface FrameContext {
 }
 
 /** What every venue kit builder returns. The caller owns disposal. */
+/**
+ * A lamp head that lights the field, kit-root space: the field paints its
+ * pool of light (`field/lightPools.ts`) instead of a real light per lamp.
+ */
+export interface FieldLamp {
+    /** The head's center. */
+    position: Vector3Tuple;
+    /** Where on the ground its beam lands. */
+    target: Vector3Tuple;
+    /** Output against a nominal pole head, about 1. */
+    power: number;
+}
+
 export interface KitResult {
     root: Object3D;
     /** Default look-at point, normally the field center. */
@@ -239,6 +252,11 @@ export interface KitResult {
      * kits that use the shared values.
      */
     lightingVenue?: string;
+    /**
+     * The lamps that light the field, for its painted pools of light at
+     * night (`field/lightPools.ts`). Absent: the field is lit evenly.
+     */
+    lamps?: readonly FieldLamp[];
     /** Applies a preset; ignores ones not in `lightingPresets`. */
     setLighting(preset: LightingPreset): void;
     /**

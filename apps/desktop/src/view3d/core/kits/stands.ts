@@ -8,6 +8,8 @@ import {
     type Vector3Tuple,
 } from "three";
 import {
+    atBase,
+    buildLampGlare,
     createSharedMaterials,
     disposeDecals,
     ft,
@@ -380,6 +382,14 @@ export function buildStandsKit(
         });
         return pole;
     });
+    // The heads' glare, one draw call; the field paints their pools of light.
+    const bases = poles.map((p): Vector3Tuple => p.object.position.toArray());
+    const lamps = poles.map((p, i) => atBase(p.lamp, bases[i]));
+    const glare = buildLampGlare(
+        poles.map((p, i) => atBase(p.glare, bases[i])),
+        { halo: input.quality === "low" },
+    );
+    root.add(glare.mesh);
 
     root.add(...dress.finish());
     disposables.push(dress);
@@ -442,6 +452,7 @@ export function buildStandsKit(
         if (!OUTDOOR_PRESETS.includes(preset)) return;
         const k = lightingValues(preset).kit;
         poles.forEach((p) => p.setOn(k.lampsOn, k.lampScale));
+        glare.setLevel(k.lampsOn ? k.lampScale : 0);
         dress.setLighting(preset);
     };
     setLighting(cfg.defaultLighting);
@@ -453,6 +464,7 @@ export function buildStandsKit(
         seatRows,
         pickTargets: stands.map((s) => s.pickTarget),
         crowdDensity: cfg.crowdDensity,
+        lamps,
         lightingPresets: [...OUTDOOR_PRESETS],
         defaultLighting: cfg.defaultLighting,
         setLighting,
@@ -463,6 +475,7 @@ export function buildStandsKit(
             stands.forEach((s) => s.dispose());
             boards.forEach((b) => b.dispose());
             poles.forEach((p) => p.dispose());
+            glare.dispose();
             disposables.forEach((d) => d.dispose());
             geometries.forEach((g) => g.dispose());
             shared.dispose();

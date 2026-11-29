@@ -223,6 +223,24 @@ const dusk: LightingValues = {
 };
 
 /**
+ * Bloom for the shared night (fork #1267, item 5): the pole heads, light
+ * banks, boards and ribbons glow, at high quality only. The threshold is
+ * well over 1 after exposure, so white uniforms and yard lines under the
+ * lamps never do (drill beats realism, fidelity.md section 3): only emissive
+ * lamps and the glare cores are that bright. No lens ghosts: a ghost over
+ * the field would sit on the forms.
+ */
+export const NIGHT_BLOOM: BloomSettings = {
+    strength: 0.9,
+    radius: 0.85,
+    threshold: 2.2,
+    knee: 0.4,
+    ghost: 0,
+    ghostThreshold: 9,
+    ghostTint: 0xffffff,
+};
+
+/**
  * A lit stadium in a town: the sky is dark but the world isn't black. The
  * hemisphere stays low enough to leave the pole-lit field brightest, a faint
  * moon gives walls a lit side (the sun slot, without a shadow map), and light
@@ -246,6 +264,7 @@ const night: LightingValues = {
     },
     exposure: 1.15,
     fogDensity: 0.0005,
+    bloom: NIGHT_BLOOM,
     sky: {
         mid: 0x0d1428,
         band: 0x1f2b4e,

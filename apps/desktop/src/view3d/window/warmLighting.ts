@@ -23,6 +23,13 @@ export interface LitScene {
     kit: KitResult;
     /** The preset the scene shows now; it is put back before this returns. */
     current: LightingPreset;
+    /**
+     * Binds what a preset draws into before its compile: a material compiles
+     * differently for a target (the post pass's) than for the canvas, so a
+     * preset with bloom compiles with a target bound and one without with
+     * none. Absent: whatever is bound stays.
+     */
+    bindTargetFor?(preset: LightingPreset): void;
 }
 
 /**
@@ -35,16 +42,18 @@ export function warmLightingPresets(
     gl: ShaderCompiler,
     scene: Object3D,
     camera: Camera,
-    { env, kit, current }: LitScene,
+    { env, kit, current, bindTargetFor }: LitScene,
 ): Promise<void> {
     const pending: Promise<Object3D>[] = [];
     for (const preset of kit.lightingPresets) {
         if (preset === current) continue;
         env.setLighting(preset, kit.focus, kit.lightingVenue);
         kit.setLighting(preset);
+        bindTargetFor?.(preset);
         pending.push(gl.compileAsync(scene, camera));
     }
     env.setLighting(current, kit.focus, kit.lightingVenue);
     kit.setLighting(current);
+    bindTargetFor?.(current);
     return Promise.all(pending).then(() => undefined);
 }

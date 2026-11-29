@@ -19,8 +19,11 @@
  * - `createSharedMaterials()` -> `SharedMaterials`: `unitBox`, `concrete`,
  *   `bench`, `metal`, `seat`, `glass` and `std(color, params)`. Make one per
  *   kit build and dispose it in the kit's `dispose()`.
- * - `lightPole(height, lookAt, shared)` -> `{ object, setOn(on, k), dispose }`.
- *   Place `object` at the pole's base; `lookAt` is relative to the base.
+ * - `lightPole(height, lookAt, shared)` -> `{ object, lamp, glare, setOn(on,
+ *   k), dispose }`. Place `object` at the pole's base; `lookAt` is relative
+ *   to the base, as are `lamp` and `glare` (move them with `atBase`).
+ * - `buildLampGlare(sprites, { halo })` -> `{ mesh, setLevel, dispose }`: a
+ *   venue's lamp glare in one draw call (`lampGlare.ts`).
  * - `videoBoard(w, h, legHeight, shared)` -> `{ object, setCredits, dispose }`,
  *   facing +Z: the screen shows the show's credits card (`signage.ts`).
  * - `buildCrowd(seatRows, { density, palette, aisleEvery, quality })` ->
@@ -52,6 +55,7 @@ export * from "./textures";
 export * from "./brand";
 export * from "./signage";
 export * from "./lightPole";
+export * from "./lampGlare";
 export * from "./videoBoard";
 export * from "./crowd";
 export * from "./occlusion";
