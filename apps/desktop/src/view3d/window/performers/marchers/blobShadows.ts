@@ -1,11 +1,12 @@
 /**
  * Blob shadows under the performers (fork #1267 item 1, fidelity.md §6): a
  * soft dark patch on the ground under each one, on every quality tier, in
- * place of real shadows (the skinned marchers cast none). One instanced
- * quad mesh, one draw call:
+ * place of real shadows where the marchers cast none (low quality, no sun,
+ * the lamps at night). One instanced quad mesh, one draw call:
  *
  * - a round contact blob at every performer's feet;
- * - by day, one streak the way the sun's shadow falls;
+ * - by day, one streak the way the sun's shadow falls, unless the marchers
+ *   cast real sun shadows (high quality: `contact`, the round blob only);
  * - at night, a faint streak away from each of the venue's lamps (up to
  *   four), the stadium look.
  *
@@ -47,7 +48,13 @@ export const CORE_RADIUS = 0.42;
  * and faint at night, where the lamps' streaks crossing at the feet do the
  * grounding.
  */
-export const CORE_OPACITY = { ambient: 0.4, sun: 0.36, lamps: 0.32 } as const;
+export const CORE_OPACITY = {
+    ambient: 0.4,
+    // under the real sun shadow, which adds its own darkening at the feet
+    contact: 0.36,
+    sun: 0.36,
+    lamps: 0.32,
+} as const;
 /** A streak's width across its direction, meters. */
 export const STREAK_WIDTH = 0.6;
 /** How far a streak starts behind the feet, meters, so it tucks under them. */

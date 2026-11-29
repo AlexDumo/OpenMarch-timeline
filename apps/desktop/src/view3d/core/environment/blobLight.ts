@@ -4,17 +4,22 @@ import type { LightingValues } from "./lighting";
 /**
  * Where the light that grounds a performer comes from, for their blob
  * shadow (fork #1267 item 1, fidelity.md §6): the soft dark patch on the
- * ground under each performer, which stands in for real shadows (the
- * skinned marchers cast none).
+ * ground under each performer. It stands in for real shadows wherever the
+ * marchers cast none (low quality, no sun, the lamps at night), and grounds
+ * the feet under the real sun shadow where they do.
  *
  * - `ambient`: no direct light worth a shadow (a gym, a closed hall with its
  *   lamps off): a round contact blob only.
+ * - `contact`: the sun is up and the marchers cast real sun shadows (high
+ *   quality): a round contact blob only, so the real shadow is the one
+ *   streak on the ground.
  * - `sun`: the sun is up. The blob stretches the way the shadow falls.
  * - `lamps`: night under the venue's lamps: a faint streak away from each of
  *   up to {@link MAX_BLOB_LAMPS} lamps, the classic stadium look.
  */
 export type BlobLight =
     | { kind: "ambient" }
+    | { kind: "contact" }
     | {
           kind: "sun";
           /** The ground direction the shadow falls toward, unit length. */
@@ -36,6 +41,8 @@ export interface BlobLamp {
 }
 
 export const AMBIENT_BLOB_LIGHT: BlobLight = { kind: "ambient" };
+/** Under real sun shadows: the round blob alone. */
+export const CONTACT_BLOB_LIGHT: BlobLight = { kind: "contact" };
 
 /**
  * The most streaks under a performer at night. Real stadiums have four to
@@ -47,14 +54,19 @@ export const MAX_BLOB_LAMPS = 4;
  * The blob light for a lighting preset: the sun when it is up and casts
  * shadows, else the lit lamps (`lamps`, from {@link collectBlobLamps}),
  * else ambient. A moon (a sun with `castShadow: false`) is too faint to
- * stretch a blob.
+ * stretch a blob. `sunShadows` is whether the sun's real shadow map is on
+ * (the rig's `sun.castShadow`: high quality and a casting sun); then the
+ * marchers cast their own sun shadows and the blob keeps only its round
+ * contact patch, so the ground never shows two sun shadows.
  */
 export function blobLightOf(
     values: Pick<LightingValues, "sun">,
     lamps: readonly BlobLamp[],
+    sunShadows = false,
 ): BlobLight {
     const { sun } = values;
     if (sun.intensity > 0 && sun.castShadow !== false) {
+        if (sunShadows && sun.offset[1] > 0) return CONTACT_BLOB_LIGHT;
         const [x, y, z] = sun.offset;
         const ground = Math.hypot(x, z);
         if (y > 0 && ground > 1e-6)

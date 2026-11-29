@@ -465,8 +465,12 @@ function SceneContents({
         litKitRef.current = kit;
         const store = useView3dSceneStore.getState();
         store._setLighting(preset);
-        // the performers' blob shadows fall from the sun or the lit lamps
-        store._setBlobLight(blobLightOf(values, collectBlobLamps(kit.root)));
+        // the performers' blob shadows fall from the sun or the lit lamps;
+        // where the sun's shadow map is on, the marchers cast real sun
+        // shadows and the blobs keep only their round contact patch
+        store._setBlobLight(
+            blobLightOf(values, collectBlobLamps(kit.root), env.sun.castShadow),
+        );
     }, [gl, env, kit, settings.lighting]);
 
     // Shaders for the kit's other lighting presets, compiled in the

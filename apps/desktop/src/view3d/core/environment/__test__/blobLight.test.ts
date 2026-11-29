@@ -30,6 +30,16 @@ describe("blob light", () => {
         expect(light.elevation).toBeCloseTo(Math.atan2(y, Math.hypot(x, z)), 6);
     });
 
+    it("keeps only the round blob where the sun's real shadows are on", () => {
+        expect(blobLightOf(lightingValues("day"), [], true).kind).toBe(
+            "contact",
+        );
+        // a moon casts no real shadow, so the lamps' streaks stay
+        expect(
+            blobLightOf(lightingValues("night"), [lamp(-60, -40)], true).kind,
+        ).toBe("lamps");
+    });
+
     it("ignores a moon too faint for shadows and uses the lamps", () => {
         const light = blobLightOf(lightingValues("night"), [
             lamp(-60, -40),

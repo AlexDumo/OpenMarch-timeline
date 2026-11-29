@@ -86,6 +86,12 @@ describe("blob shadows", () => {
         expect(core.alpha).toBeCloseTo(CORE_OPACITY.ambient, 6);
     });
 
+    it("draws only the round blob under the real sun shadow", () => {
+        const { count, at } = frame({ kind: "contact" }, [3, -4], [1]);
+        expect(count).toBe(1);
+        expect(at(0).alpha).toBeCloseTo(CORE_OPACITY.contact, 6);
+    });
+
     it("stretches one streak away from the sun, starting at the feet", () => {
         const { count, at } = frame(SUN, [0, 0], [1]);
         expect(count).toBe(2);
