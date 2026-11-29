@@ -19,6 +19,7 @@ import {
     type Vector3Tuple,
 } from "three";
 import {
+    applyDetailMaps,
     createSharedMaterials,
     disposeDecals,
     ft,
@@ -251,14 +252,19 @@ export const buildCollege: KitBuilder = ({ footprint, params, quality }) => {
     const side = { side: DoubleSide, vertexColors: true };
     const concreteMap = tex(concreteTexture());
     const seatingMat = mat(
-        new MeshStandardMaterial({
-            map: concreteMap,
-            roughness: 0.95,
-            emissive: 0xffffff,
-            emissiveMap: concreteMap,
-            emissiveIntensity: 0,
-            ...side,
-        }),
+        // Joints, pitting and stains in the maps: the albedo's 4 m tile.
+        applyDetailMaps(
+            new MeshStandardMaterial({
+                map: concreteMap,
+                roughness: 0.97,
+                emissive: 0xffffff,
+                emissiveMap: concreteMap,
+                emissiveIntensity: 0,
+                ...side,
+            }),
+            "concrete",
+            { repeat: [1, 1], normalScale: 0.6 },
+        ),
     );
     const seatMap = tex(seatTexture());
     const seatMat = mat(
