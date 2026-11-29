@@ -1,5 +1,6 @@
+// cspell:ignore roughnessmap
 import { describe, expect, it } from "vitest";
-import { MeshStandardMaterial, ShaderChunk, ShaderLib } from "three";
+import { MeshStandardMaterial, ShaderChunk, ShaderLib, Texture } from "three";
 import type { FieldLamp } from "../../types";
 import {
     applyLightPools,
@@ -11,6 +12,7 @@ import {
     POOL_LIFT,
     poolLight,
 } from "../lightPools";
+import { applyTurfShader } from "../turfSheen";
 
 /** A high school field's four corner poles (hs kit), 90 ft heads. */
 const HALF_X = 55;
@@ -87,7 +89,7 @@ describe("light pool shader patch", () => {
             expect(vertexShader).toContain(chunk);
         for (const chunk of LIGHT_POOL_CHUNKS.fragment)
             expect(fragmentShader).toContain(chunk);
-        expect(ShaderChunk.map_fragment).toBeTruthy();
+        expect(ShaderChunk.roughnessmap_fragment).toBeTruthy();
     });
 
     it("adds its uniforms and code once, after the albedo", () => {
@@ -104,9 +106,12 @@ describe("light pool shader patch", () => {
         patchLightPools(shader, uniforms);
         expect(shader.uniforms).toMatchObject(uniforms);
         expect(shader.vertexShader).toContain("vPoolWorld =");
-        const at = shader.fragmentShader.indexOf("#include <map_fragment>");
-        expect(shader.fragmentShader.indexOf("poolSum", at)).toBeGreaterThan(
-            at,
+        const f = shader.fragmentShader;
+        const at = f.indexOf("#include <map_fragment>");
+        const pooled = f.indexOf("poolSum", at);
+        expect(pooled).toBeGreaterThan(at);
+        expect(pooled).toBeLessThan(
+            f.indexOf("#include <roughnessmap_fragment>"),
         );
         expect(shader.fragmentShader.split("uPoolLevel > 0.0")).toHaveLength(2);
     });
@@ -117,7 +122,7 @@ describe("light pool shader patch", () => {
         material.onBeforeCompile = () => calls.push("own");
         material.customProgramCacheKey = () => "own";
         const set = applyLightPools(material);
-        expect(material.customProgramCacheKey()).toBe("own:lightPools1");
+        expect(material.customProgramCacheKey()).toBe("own:lightPools2");
         const shader = {
             vertexShader: ShaderLib.standard.vertexShader,
             fragmentShader: ShaderLib.standard.fragmentShader,
@@ -134,5 +139,62 @@ describe("light pool shader patch", () => {
         // No lamps: off whatever the level.
         expect(shader.uniforms.uPoolLevel.value).toBe(0);
         material.dispose();
+    });
+
+    it("composes after the turf patch, once, keyed per combination", () => {
+        const detail = new Texture();
+        const compiled = (synthetic: boolean, withDetail: boolean) => {
+            const m = new MeshStandardMaterial();
+            applyTurfShader(m, {
+                synthetic,
+                detail: withDetail ? detail : null,
+            });
+            applyLightPools(m);
+            const shader = {
+                vertexShader: ShaderLib.standard.vertexShader,
+                fragmentShader: ShaderLib.standard.fragmentShader,
+                uniforms: {} as Record<string, { value: unknown }>,
+            };
+            m.onBeforeCompile(shader as never, undefined as never);
+            return { key: m.customProgramCacheKey(), shader };
+        };
+        const keys = new Set<string>();
+        for (const synthetic of [false, true])
+            for (const withDetail of [false, true]) {
+                const { key, shader } = compiled(synthetic, withDetail);
+                keys.add(key);
+                const f = shader.fragmentShader;
+                const v = shader.vertexShader;
+                // every chunk still there once, every patch applied once
+                for (const chunk of [
+                    "#include <common>",
+                    "#include <map_fragment>",
+                    "#include <roughnessmap_fragment>",
+                ])
+                    expect(f.split(chunk)).toHaveLength(2);
+                expect(f.split("uniform float uPoolLevel;")).toHaveLength(2);
+                expect(f.split("uPoolLevel > 0.0")).toHaveLength(2);
+                expect(v.split("vPoolWorld =")).toHaveLength(2);
+                expect(shader.uniforms.uPoolLevel).toBeDefined();
+                const pooled = f.indexOf("uPoolLevel > 0.0");
+                // after the turf's albedo terms, before its roughness hook
+                if (synthetic)
+                    expect(pooled).toBeGreaterThan(
+                        f.indexOf("uTurfLay * turfSide"),
+                    );
+                if (withDetail) {
+                    expect(pooled).toBeGreaterThan(f.indexOf("turfPaint ="));
+                    expect(pooled).toBeLessThan(
+                        f.indexOf("roughnessFactor * turfRough"),
+                    );
+                }
+                if (synthetic || withDetail) {
+                    expect(f.split("varying vec3 vTurfWorld;")).toHaveLength(2);
+                    expect(key).toMatch(/^turfSheen.*:lightPools2$/);
+                }
+            }
+        // plain grass with pools, grass with detail, synthetic with and
+        // without detail: four programs
+        expect(keys.size).toBe(4);
     });
 });

@@ -1,3 +1,4 @@
+// cspell:ignore roughnessmap
 import type {
     Material,
     Vector3Tuple,
@@ -108,13 +109,18 @@ export function poolLight(
     return 1 + (lit - 1) * level;
 }
 
-/** The chunks the patch hooks; a test pins them to three's. */
+/**
+ * The chunks the patch hooks; a test pins them to three's. The pools scale
+ * the albedo just before `roughnessmap_fragment`, after `map_fragment` and
+ * whatever a turf patch adds after it (`turfSheen.ts`), so the turf's paint
+ * test reads the canvas's daytime color, not the pooled one.
+ */
 export const LIGHT_POOL_CHUNKS = {
     vertex: ["#include <common>", "#include <project_vertex>"],
-    fragment: ["#include <common>", "#include <map_fragment>"],
+    fragment: ["#include <common>", "#include <roughnessmap_fragment>"],
 } as const;
 
-const KEY = "lightPools1";
+const KEY = "lightPools2";
 
 /** The uniforms one field material's pools live in. */
 export interface LightPoolUniforms {
@@ -205,8 +211,8 @@ export function patchLightPools(
     shader.fragmentShader = shader.fragmentShader
         .replace("#include <common>", `#include <common>\n${GLSL}`)
         .replace(
-            "#include <map_fragment>",
-            `#include <map_fragment>\n${APPLY}`,
+            "#include <roughnessmap_fragment>",
+            `${APPLY}\n#include <roughnessmap_fragment>`,
         );
 }
 
