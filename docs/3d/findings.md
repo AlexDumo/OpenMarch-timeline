@@ -677,6 +677,88 @@ a flat silk needs few cells, and `guard.test.ts` pins their own budgets.
   its own copy statement by statement, skipping what already exists; the
   demo file itself is unchanged.
 
+### 2026-11-29 · trevor (3d/detail-maps) · procedural detail maps (fork #1267 item 4)
+
+<!-- cspell:ignore Sobel fwidth -->
+
+- Change: tiling normal and roughness maps, no bitmap assets
+  (`core/environment/detailMaps.ts`). Heights are painted on a canvas (the
+  turf's 16,000 fiber strokes are splatted into an array instead: 22 ms on a
+  canvas, 2 ms this way), turned into normals with a wrapping 3 × 3 Sobel
+  pass, and built once per session; every kit build after the first reuses
+  them, and per-material repeats are clones sharing three's texture
+  `Source`, so the GPU holds one copy. `paintCanvasTexture` gained
+  `encoding: "data"` (`NoColorSpace`). Applied to:
+  - Turf (every `turf` field and Mark Diesel's apron), inside the existing
+    `turfSheen.ts` patch: a packed 512 px map (normal tilt in RG, roughness in
+    B) sampled in world space at 0.5 m and a rotated 1.3 m, each faded out
+    as its texels drop below a pixel (`fwidth`), strength varied by a 4 m
+    noise so the repeats don't line up. Paint (anything not green-dominant
+    in the canvas) keeps 35% of the tilt and is 6% rougher. Grass turf now
+    gets the patch too (detail only); `theme` and `tarp` fields are
+    untouched (fidelity.md §1a).
+  - hs aluminum stand planks: ribs along the length and streaked roughness
+    (0.3–0.55 with the material's 0.55), 0.6 m tiles, normal scale 0.3.
+  - College seating and pro concrete: joints on the albedo's quarter-tile
+    form joints, pitting, and stain roughness on a rotated, non-integer
+    repeat.
+  - hs (and bighs) track: rubber granules, 1.1 m tiles.
+- Build cost, once per session (headless Chromium, M1 Pro, median of 5):
+  turf 11 ms, aluminum 2 ms, concrete 9 ms, rubber 7 ms; a second build
+  costs 0. So the first hs field build grows by about 20 ms (turf, aluminum,
+  track), against 70–116 ms for the field before. The bench's first-frame
+  CPU time moved −6 to +2 ms, within spread.
+- GPU, full A/B (`pnpm run view3d-bench -- --compare 3d/perf-harness`,
+  results `view3d-web/bench/results/detail-maps-full-ab/`), still, synced,
+  feature minus base, ms (base ms in brackets):
+
+  | Venue, quality, camera   | 1x           | 2x            |
+  | ------------------------ | ------------ | ------------- |
+  | hs night, high, press    | +0.24 (7.02) | +0.42 (14.57) |
+  | hs night, high, field    | +0.13 (8.10) | +0.46 (15.83) |
+  | hs night, high, wide     | +0.16 (6.56) | +0.35 (14.24) |
+  | hs night, low, press     | +0.66 (4.02) | −0.11 (4.27)  |
+  | hs night, low, field     | +0.11 (3.94) | +0.05 (4.00)  |
+  | college day, high, press | +0.22 (6.15) | +0.31 (11.21) |
+  | college day, high, field | +0.09 (7.22) | +0.26 (12.05) |
+  | college day, high, wide  | +0.23 (5.81) | +0.51 (10.75) |
+  | college day, low, press  | +0.22 (3.13) | +0.14 (3.17)  |
+  | pro dome, high, press    | +0.33 (8.53) | +0.54 (16.52) |
+  | pro dome, high, field    | +0.24 (9.36) | +0.52 (17.52) |
+  | pro dome, high, wide     | +0.28 (8.08) | +0.66 (15.97) |
+  | pro dome, low, press     | +0.29 (5.37) | +0.28 (5.36)  |
+
+  Every row 2–5% at high, nearly all flagged within spread; back to back
+  agrees (+0.1 to +0.85 ms, 2–5%). The hs low press box's +0.66 (16%) is
+  one noisy row (its 2x row is −0.11). Draws and triangles unchanged.
+  **The run started at load average 12.9 on 10 CPUs** (other agents'
+  builds; 2.0 at the end), so treat the deltas as an upper bound of about
+  3–4%, not a precise cost. A quick run at load 3 earlier read +0.16, −0.18
+  and +0.19 ms at the three press boxes.
+
+- Texture memory: +2.6 to +3.0 MB per venue (hs high 275.5 → 278.2 MB).
+  Programs: hs +6 high / +4 low, college +3 / +2, pro +3 / +3 (the turf
+  patch's program, and standard-material variants with normal and
+  roughness maps).
+- Idle: 0 render calls in every venue, quality, pixel ratio and round.
+  Frame on demand holds.
+- Looks (side-by-side crops and the orbit GIF in the git-ignored
+  `view3d-web/bench/results/detail-maps-visuals/large/`): fine fiber grain
+  on the turf at field level, flatter paint, nothing visible from the press
+  box (press box shots match base); no shimmer or moire on yard lines or
+  turf in a slow low orbit at 1x. A first turf map with longer strokes and a
+  2.3 m second scale read as a wrinkled plastic sheet at grazing angles;
+  shortening the strokes to 1.5–6.5 mm fixed it. Aluminum ribs at normal
+  scale 0.6 read corrugated under the night lamps; 0.3 keeps them visible
+  up close and calm from the track. Hex tiling wasn't needed: no repetition
+  visible from the press box.
+- Machine and commit: Apple M1 Pro (14-core GPU), macOS 26.6.2, AC power.
+  `3d/detail-maps` `cf0a1cb4` on `3d/perf-harness` `67ab4571`.
+- Unverified: concrete close up (the college and pro concrete is mostly
+  behind the crowd from every camera the harness has); Iris Xe and base M1;
+  2x DPR shimmer (only 1x was checked by eye); the owner's verdict on the
+  aluminum ribs and turf grain strength.
+
 ## Packaging
 
 ### 2026-10-11 · 3d-worker (3d/c1-sharp) · C1.5 sharp, macOS arm64
