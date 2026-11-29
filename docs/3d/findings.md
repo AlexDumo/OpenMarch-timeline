@@ -677,6 +677,71 @@ a flat silk needs few cells, and `guard.test.ts` pins their own budgets.
   its own copy statement by statement, skipping what already exists; the
   demo file itself is unchanged.
 
+### 2026-11-29 · trevor (3d/night-lights) · Friday night lights (fork #1267, item 5)
+
+<!-- cspell:ignore multisampled multisampling supersampled renderbuffer -->
+
+- Change: the shared `night` preset gets bloom at high quality
+  (`NIGHT_BLOOM`: strength 0.9, threshold 2.2 after exposure, no lens
+  ghosts), so hs, bighs, college and pro at night bloom like Mark Diesel
+  does. Lamps glare: one additive, camera-facing quad per pole head (one per
+  5 m of a college lamp bank), all in one instanced draw
+  (`core/environment/lampGlare.ts`), bright down the beam and gone from
+  behind; low quality draws its own halo instead of bloom. Pole heads are a
+  dark housing with a 6 × 3 face of hot lenses, tilted at their target.
+  The floodlights' pools of light are painted into the field's shader
+  (`core/field/lightPools.ts`, chained after `turfSheen`, no real lights):
+  1.09 mid-field, about 0.85 at the sidelines and 0.5 in the end zones'
+  corners (hs), 1 by day. Roof-closed pro and the gym's show preset keep no
+  post pass: their lamps are dim emissive rows, not worth the pass.
+- Result, M1 Pro, synced still GPU ms, base `3d/perf-harness` → feature,
+  3 rounds, load 1.7–1.9 at start (`results/night-lights-ab2`, and
+  `night-lights-ab` for low, college by day and the pro dome):
+
+  | Venue, camera            | high 1x             | high 2x               | low 1x      |
+  | ------------------------ | ------------------- | --------------------- | ----------- |
+  | hs night, press box      | 6.64 → 7.98 (+1.34) | 13.99 → 13.51 (−0.48) | 3.99 → 4.06 |
+  | hs night, field          | 7.56 → 8.82 (+1.26) | 15.46 → 14.54 (−0.92) | 3.92 → 3.97 |
+  | hs night, wide           | 6.05 → 7.44 (+1.39) | 13.69 → 13.26 (−0.43) | 3.93 → 4.04 |
+  | college night, press box | 7.25 → 8.53 (+1.28) | 14.36 → 13.71 (−0.65) | 4.42 → 4.47 |
+  | college night, field     | 8.28 → 9.49 (+1.21) | 15.22 → 14.57 (−0.65) | 4.15 → 4.18 |
+  | college night, wide      | 6.74 → 8.09 (+1.35) | 13.82 → 13.11 (−0.71) | 4.35 → 4.43 |
+
+  College by day and the pro dome: every delta within spread (no post pass
+  there). Low: +0.0–0.1 ms, within spread or 3%.
+
+- **The first cut cost +4.7–5.1 ms at 2x** (hs 14.0 → 18.9, past a 60 Hz
+  frame): the post pass's 4× multisampled half-float scene target and a
+  half-size blur chain at 3840 × 2160. A buffer over 2× 1080p pixels is
+  already supersampled, so there the scene target now skips multisampling
+  and the blur starts at a quarter size (`sceneSamples`,
+  `bloomLevelSizes` in `core/post/pipeline.ts`, Mark Diesel included). 2x
+  at night is now 0.4–0.9 ms _cheaper_ than the base, which draws into the
+  canvas's 4× buffer. 1x keeps 4× MSAA and pays +1.2–1.4 ms (+15–23%).
+- Memory at high (render targets, counted from the WebGL calls): 1x +34.6
+  MB of textures and +94.8 MB of multisampled renderbuffer, about +130 MB;
+  2x +105.8 MB of textures and no renderbuffer (the first cut was +517 MB).
+  The canvas's own multisampled buffer (71 / 285 MB) is still allocated
+  while the post pass draws past it. Low: +0.4 MB (the lamp face
+  textures).
+- Draw calls: +11–13 at high (the blur chain, composite and glare), +1–3 at
+  low (glare, the faces). Triangles +10–58. Programs +7–10 at high.
+- Idle: 0 draws in 3 s in every scenario: the post pass keeps no frames
+  alive.
+- Load: the frames that compile shaders got 33–49% cheaper at high
+  (−75 to −156 ms), for an unexplained reason; first frame within spread.
+  Switching to night with the post pass not yet mounted would compile every
+  material for a render target, so the background warm-up
+  (`warmLighting.ts`) now compiles each preset bound as it will draw.
+- Look: lamps read as lamps (hot lenses, glare down the beam, bloom) at
+  both tiers; white uniforms and yard lines never cross the threshold; the
+  end zones fall off. Still a call for the owner: the land, trees and track
+  stay about as bright as before (the shared hemisphere), so the field is
+  not yet the bright island of a real Friday night; and 2x without MSAA
+  shows faint stair steps on flag edges in a device-pixel crop.
+- Unverified: Iris Xe and base M1; the preset switch hitch in the real
+  window; bighs and pro at night (not in the bench's venues).
+
 ## Packaging
 
 ### 2026-10-11 · 3d-worker (3d/c1-sharp) · C1.5 sharp, macOS arm64
