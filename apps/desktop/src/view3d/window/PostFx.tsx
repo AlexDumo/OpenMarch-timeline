@@ -85,7 +85,7 @@ export default function PostFx({ settings }: { settings: BloomSettings }) {
                       focalMm: focalLengthFromFov(camera.fov),
                       // Low quality keeps the blur narrower, so cheaper
                       maxRadiusPx:
-                          useView3dSceneStore.getState().quality === "high"
+                          useView3dSceneStore.getState().tier === "high"
                               ? undefined
                               : LOW_QUALITY_MAX_BLUR_PX,
                   }
