@@ -824,6 +824,97 @@ a flat silk needs few cells, and `guard.test.ts` pins their own budgets.
   separate capture with the same seek gives identical positions for both
   builds, so it looks like a harness timing effect, not this change.
 
+### 2026-11-29 · trevor (3d/sun-shadow-fog) · fitted sun shadow and haze (fork #1267 items 2 and 8)
+
+<!-- cspell:ignore smoothstep -->
+
+- Change, sun shadow (`core/environment/sunShadow.ts`, `rig.ts`, `Scene.tsx`):
+  the shadow camera is fitted to the field plus 14 m, grown over the kit's
+  seat rows so the stands keep their own shadows (a field-only fit, ±65 m as
+  the brief had it, left the college bowl's corners fully lit: seat backs no
+  longer shaded the treads). The camera turns about the sun's direction for
+  the shortest long side, uses square texels of 6 cm (the map's long side
+  2048 to 4096 texels), and snaps to whole texels. Bias in meters: 4 cm
+  along the sun, 3 cm normal. The frustum depends only on the field, the
+  stands and the sun, never on the viewer's camera.
+- Shadow texel and map (day; dusk in brackets): before 12.5 cm in 2048² for
+  every kit. After: hs 6.0 cm in 2160 × 2164 (5.0 cm, 2048 × 2020), big hs
+  6.0 cm in 2444², college 6.0 cm in 3198 × 3230 (2934²), pro 6.0 cm in
+  3794 × 3804, Mark Diesel 6.0 cm in 3762 × 4018.
+- Marchers never cast sun shadows before: their skinning had no depth pass
+  (`marcherBodies.ts`), so the 2026-10-09 shadow entries were stands, props
+  and goal posts only. The shadow pass now skins the bodies from the same
+  bake (`composedSkinning` on a `MeshDepthMaterial`), so a shadow shows the
+  pose. Instruments, plumes and silks still don't cast. Bodies don't receive
+  shadows: a body is about seven texels wide, so it would only shade itself
+  with noise. Not measured.
+- Redraw policy, checked: `DrawWhenNeeded` already sets
+  `shadowMap.autoUpdate = false` and redraws only while playing and for a
+  while after a lit change; a camera move alone never did. Tightened: an
+  editor sync change counts as lit only for the clock, hidden props or the
+  selected page, so selecting marchers or a 2D camera move no longer
+  redraws the map for 600 ms. three is 0.186.1; the forum's "r164+ shadow
+  caching" report is about setting `shadowMap.enabled = false` after the
+  first frame, not the `autoUpdate`/`needsUpdate` path used here, which
+  r186's `WebGLShadowMap.render` still honors.
+- Change, haze (`core/environment/fog.ts`): stock `FogExp2` can't meet the
+  brief (under 3% on the field at 120 m makes it so steep it washes out the
+  land and the horizon hills past 700 m), and the old smoothstep `Fog` gave
+  the far stands about 1%. The scene keeps a `FogExp2` for its uniforms and
+  `installHaze()` swaps its curve in three's fog chunk: nothing within 80 m,
+  then 1 - e^-k(d - 80), and fog-colored by the sky dome's edge, where the
+  ground meets the sky. The land shader uses the same curve. k per meter:
+  day and roof closed 0.00075, dusk 0.00065, night 0.0005, gym and
+  Nightpound 0. Haze at 120 m: 3.0% day, 2.6% dusk, 2.0% night; at 250 m:
+  12%, 10%, 8%. The horizon rings keep their tuned haze (raising them to
+  the land's haze lost the dusk treeline).
+- Seams checked from a camera over the home stands looking out
+  (`--cameras horizon`), college and hs by day, hs at dusk and at night: no
+  seam where the land meets the sky, hills kept. The closed dome was seen
+  only from its own cameras (no sky in view); the gym hides the sky and its
+  haze is 0.
+- Bench: `pnpm run view3d-bench -- --compare 3d/perf-harness --venues
+college-day,hs-day,hs-night,pro-dome`, 3 rounds, M1 Pro (14-core GPU), AC
+  power, load average 1.8 at start and 1.7 at the end. Results:
+  `view3d-web/bench/results/sun-shadow-fog-11101122/`. GPU ms per frame,
+  high, synced (median of 3 rounds); _playing_ redraws the shadow map every
+  frame, _still_ doesn't:
+
+  | Venue, camera, DPR     | Still, base → feature | Playing, base → feature | Shadow-pass draws | Shadow-pass triangles |
+  | ---------------------- | --------------------- | ----------------------- | ----------------: | --------------------: |
+  | college day, press, 1x | 6.13 → 6.19           | 6.29 → 6.80             |            8 → 24 |          90 k → 456 k |
+  | college day, field, 1x | 7.16 → 7.21           | 7.37 → 7.92             |            8 → 24 |          90 k → 456 k |
+  | college day, wide, 1x  | 5.75 → 5.89           | 5.99 → 6.44             |            8 → 24 |          90 k → 456 k |
+  | college day, press, 2x | 11.17 → 11.26         | 11.34 → 11.94           |            8 → 24 |          90 k → 456 k |
+  | college day, field, 2x | 11.98 → 12.05         | 12.21 → 12.96           |            8 → 24 |          90 k → 456 k |
+  | college day, wide, 2x  | 10.72 → 10.84         | 10.98 → 11.59           |            8 → 24 |          90 k → 456 k |
+  | hs day, press, 1x      | 5.56 → 5.52           | 5.63 → 5.97             |           11 → 27 |          11 k → 377 k |
+  | hs day, field, 1x      | 6.75 → 6.80           | 6.82 → 7.23             |           11 → 27 |          11 k → 377 k |
+  | hs day, wide, 1x       | 5.32 → 5.32           | 5.35 → 5.73             |           11 → 27 |          11 k → 377 k |
+  | hs day, press, 2x      | 10.93 → 10.97         | 11.08 → 11.41           |           11 → 27 |          11 k → 377 k |
+  - Still: every high and low row within spread (−0.07 to +0.22 ms), main
+    pass draw calls unchanged in every scenario. The haze is free.
+  - Playing: the shadow pass costs 0.4–0.75 ms more by day, from the 16
+    body meshes (365 k triangles) the marchers add and the larger maps. hs at
+    night and the closed dome cast no sun shadow and are unchanged.
+  - Texture memory: college +46.8 MB, hs +3.6 MB (the larger maps); night
+    and the dome unchanged (the map is never allocated without a sun).
+  - Idle draws 0 in every context: frame on demand intact.
+  - Load: first-frame and compile times within spread; one more program by
+    day (the bodies' depth material).
+
+- Haze, measured on the press-box shots (sRGB luminance standard deviation,
+  base → feature): field rows unchanged (−0.0% to +0.1%; +1.8% on the near
+  field, from the marchers' new shadows), far stands −3.1% (college) and
+  −4.5% (dome's upper bowl). The stands opposite the press box are 120–200
+  m out, where the curve gives 3–9%; the brief's 10–15% lift is reached only
+  past about 230 m. Raising it closer would break the 3% field limit.
+- Not checked: Intel Iris Xe and a base M1 (no machines here), dusk and pro
+  by day in the full run (quick runs only: pro by day's shadow pass +0.4–0.5
+  ms, as college), battery draw, and the Electron app itself (web preview
+  only). Marcher shadows are faint by day (hemisphere and environment fill
+  are strong); lighting balance is outside this change.
+
 ## Packaging
 
 ### 2026-10-11 · 3d-worker (3d/c1-sharp) · C1.5 sharp, macOS arm64

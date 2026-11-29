@@ -282,7 +282,11 @@ export async function measureContext(browser, tree, show, combo, opts, round) {
             }
             out.push({ ...s, ...timings, info });
         }
-        if (round === 0 && opts.gif && sameCombo(combo, HERO))
+        if (
+            round === 0 &&
+            opts.gif &&
+            sameCombo(combo, { ...HERO, venue: opts.hero })
+        )
             await orbitGif(page, opts);
         return {
             ...combo,
@@ -312,13 +316,14 @@ async function orbitGif(page, opts) {
     const [cx, , cz] = cams.find((c) => c.id === "topDown")?.target ?? [
         0, 0, 0,
     ];
+    const [radius, height] = opts.orbit ?? [ORBIT.radius, ORBIT.height];
     for (let i = 0; i < frames; i++) {
         const a = (i / frames) * Math.PI * 2;
         const pose = {
             position: [
-                cx - Math.sin(a) * ORBIT.radius,
-                ORBIT.height,
-                cz + Math.cos(a) * ORBIT.radius,
+                cx - Math.sin(a) * radius,
+                height,
+                cz + Math.cos(a) * radius,
             ],
             target: [cx, 0, cz],
             fovDeg: 45,

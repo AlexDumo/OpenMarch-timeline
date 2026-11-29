@@ -40,9 +40,14 @@ export interface LightingValues {
      * only. Absent (every shared preset): the scene has no post pass at all.
      */
     bloom?: BloomSettings;
-    /** Fog range in meters (linear fog, `env.fog.near` and `far`). */
-    fogNear: number;
-    fogFar: number;
+    /**
+     * Haze per meter past the clear zone (`env.fog.density`; the curve is
+     * `fog.ts`'s, not stock `FogExp2`'s): a surface `d` meters away is
+     * `fogAmount(d, fogDensity)` of the way to the fog color. Tuned so the
+     * field loses under 3% contrast at 120 m and the far stands lift about
+     * 10%. 0 indoors.
+     */
+    fogDensity: number;
     /** The procedural sky and the land around the venue. */
     sky: SkyLook;
     /** What the environment map sees below the horizon, sRGB hex. */
@@ -168,8 +173,7 @@ const day: LightingValues = {
     hemisphere: { sky: 0xcfe3ff, ground: 0x4a5d33, intensity: 1.1 },
     sun: { color: 0xffffff, intensity: 2.3, offset: sunOffset(300, 520, 260) },
     exposure: 1,
-    fogNear: 140,
-    fogFar: 1700,
+    fogDensity: 0.00075,
     sky: daySky,
     envGround: TURF_GROUND,
     kit: { ...kitOff },
@@ -183,8 +187,7 @@ const dusk: LightingValues = {
     hemisphere: { sky: 0xffc49a, ground: 0x3a3440, intensity: 0.55 },
     sun: { color: 0xffa860, intensity: 1.4, offset: sunOffset(-700, 120, -60) },
     exposure: 1.05,
-    fogNear: 120,
-    fogFar: 1600,
+    fogDensity: 0.00065,
     sky: {
         mid: 0x8c94c0,
         band: 0xe59aa8,
@@ -242,8 +245,7 @@ const night: LightingValues = {
         castShadow: false,
     },
     exposure: 1.15,
-    fogNear: 100,
-    fogFar: 1500,
+    fogDensity: 0.0005,
     sky: {
         mid: 0x0d1428,
         band: 0x1f2b4e,
@@ -306,8 +308,7 @@ const house: LightingValues = {
     hemisphere: { sky: 0xfff4e0, ground: 0x6b5a44, intensity: 0.9 },
     sun: { color: 0xffffff, intensity: 0, offset: sunOffset(0, 500, 0) },
     exposure: 1,
-    fogNear: ft(1800),
-    fogFar: ft(5000),
+    fogDensity: 0,
     sky: indoorSky,
     envGround: 0x54483c,
     kit: { ...kitOff, panelEmissive: 1.4, overheadIntensity: 1.1 },

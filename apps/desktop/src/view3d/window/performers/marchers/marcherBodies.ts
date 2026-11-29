@@ -418,6 +418,13 @@ export class MarcherBodies {
             this.scaleOf[i] = l.body.heightClass;
         });
         const materialByLook = new Map<string, THREE.Material>();
+        // The sun's shadow pass skins the bodies from the same bake, so a
+        // shadow shows the pose, not the rest pose. One material for all.
+        const depth = composedSkinning(
+            new THREE.MeshDepthMaterial(),
+            this.composer,
+        );
+        this.materials.push(depth);
         for (const g of groups.values()) {
             // flats art is per body type (its table and graded atlas)
             const artwork = g.look.options.artwork;
@@ -451,6 +458,8 @@ export class MarcherBodies {
                 this.materials.push(material);
             }
             const { mesh, own } = this.buildMesh(bodies, material, g);
+            mesh.customDepthMaterial = depth;
+            mesh.castShadow = quality === "high";
             const entry = this.entries.length;
             g.slots.forEach((slot, k) => {
                 this.meshOf[slot] = entry;
@@ -550,8 +559,9 @@ export class MarcherBodies {
         mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
         // The bounds are computed once and don't follow the instances.
         mesh.frustumCulled = false;
-        // No shadows: om-pose's depth pass isn't patched, so a shadow
-        // would show the rest pose (openmarch-3d.md, "Not done yet").
+        // The constructor gives it a skinned depth material and casts at high
+        // quality. It receives none: a body is a few texels wide in the sun's
+        // map, so it would only shade itself with noise.
         mesh.castShadow = false;
         mesh.receiveShadow = false;
         return { mesh, own };
