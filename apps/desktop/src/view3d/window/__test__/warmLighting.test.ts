@@ -6,7 +6,11 @@ import {
     setTexturePainting,
 } from "@/view3d/core/environment";
 import { buildHs } from "@/view3d/core/kits/hs";
-import { warmLightingPresets, type ShaderCompiler } from "../warmLighting";
+import {
+    warmLightingPresets,
+    warmVariants,
+    type ShaderCompiler,
+} from "../warmLighting";
 
 beforeAll(() => setTexturePainting(false));
 
@@ -85,5 +89,57 @@ describe("warmLightingPresets", () => {
         expect(spots.every((s) => s.visible && s.intensity > 0)).toBe(true);
         env.dispose();
         kit.dispose();
+    });
+
+    it("binds each preset's target before its compile, then the current one's", async () => {
+        const { scene, env, kit, gl } = setup();
+        env.setLighting("day", kit.focus);
+        kit.setLighting("day");
+        const bound: string[] = [];
+        const compiled: string[] = [];
+        const tracking: ShaderCompiler = {
+            compileAsync: (s) => {
+                compiled.push(bound[bound.length - 1]);
+                return gl.compileAsync(s, new PerspectiveCamera());
+            },
+        };
+
+        await warmLightingPresets(tracking, scene, new PerspectiveCamera(), {
+            env,
+            kit,
+            current: "day",
+            bindTargetFor: (preset) => bound.push(preset),
+        });
+
+        expect(compiled).toEqual(["dusk", "night"]);
+        expect(bound[bound.length - 1]).toBe("day");
+        env.dispose();
+        kit.dispose();
+    });
+});
+
+describe("warmVariants", () => {
+    it("compiles each tier's state in one task and puts the current one back", async () => {
+        const { scene, env } = setup();
+        env.setLighting("day");
+        const camera = new PerspectiveCamera();
+        const seen: boolean[] = [];
+        const gl: ShaderCompiler = {
+            compileAsync: (s) => {
+                seen.push(env.sun.castShadow);
+                return Promise.resolve(s);
+            },
+        };
+        const shadows = (on: boolean) => () =>
+            env.setShadows({ on, maxMapSize: 4096 });
+        await warmVariants(
+            gl,
+            scene,
+            camera,
+            [shadows(false), shadows(true)],
+            shadows(true),
+        );
+        expect(seen).toEqual([false, true]);
+        expect(env.sun.castShadow).toBe(true);
     });
 });
