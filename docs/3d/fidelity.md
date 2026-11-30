@@ -287,7 +287,10 @@ onBattery, photo })`, `isCustom()`, and `classifyChange(prev, next)` that
 > out no ceiling; a step down right after a step down skips the 10 s gap;
 > and only Medium/High/Low's build (kits, crowd, performers) rebuilds, on a
 > tier picked by hand or at open. Battery keeps today's 1x and 30 fps cap
-> (no Medium ceiling yet). Measurements: findings.md, 2026-11-29.
+> (no Medium ceiling yet). On a software renderer the ladder does not run at
+> all: there a step only resizes the canvas, and each resize stalled playback
+> for about half a second in CI, so Automatic stays on Low. Measurements:
+> findings.md, 2026-11-29.
 
 Initial tier, decided before the first frame in `onCreated`:
 
