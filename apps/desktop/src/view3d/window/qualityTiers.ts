@@ -15,6 +15,7 @@
  * | Sun shadow         | off (blobs)  | ≤ 2048 texels | ≤ 4096 texels | live    |
  * | Bloom              | off          | off           | on            | live    |
  * | Lamp glare's halo  | its own      | its own       | the bloom's   | live    |
+ * | Idle occlusion     | off          | off           | on            | live    |
  * | Kit, crowd, bodies | low build    | high build    | high build    | rebuild |
  *
  * The build (`BuildQuality`, what kits, the crowd and the performers are
@@ -40,6 +41,11 @@ export interface TierSettings {
     shadowMapMax: number;
     /** The post pass blooms lamps, where the lighting asks for it. */
     bloom: boolean;
+    /**
+     * Ambient occlusion, drawn only once the view holds still (`idleAo.ts`):
+     * nothing while moving, a dozen frames after it stops.
+     */
+    ambientOcclusion: boolean;
     /** The highest device pixel ratio drawn. */
     pixelRatioCap: number;
 }
@@ -50,6 +56,7 @@ export const TIER_SETTINGS: Readonly<Record<View3dTier, TierSettings>> = {
         shadows: false,
         shadowMapMax: 0,
         bloom: false,
+        ambientOcclusion: false,
         pixelRatioCap: 1,
     },
     medium: {
@@ -57,6 +64,7 @@ export const TIER_SETTINGS: Readonly<Record<View3dTier, TierSettings>> = {
         shadows: true,
         shadowMapMax: 2048,
         bloom: false,
+        ambientOcclusion: false,
         pixelRatioCap: 1.5,
     },
     high: {
@@ -64,6 +72,7 @@ export const TIER_SETTINGS: Readonly<Record<View3dTier, TierSettings>> = {
         shadows: true,
         shadowMapMax: 4096,
         bloom: true,
+        ambientOcclusion: true,
         pixelRatioCap: 2,
     },
 };
@@ -77,6 +86,7 @@ export const LIVE_SETTINGS = [
     "shadows",
     "shadowMapMax",
     "bloom",
+    "ambientOcclusion",
     "pixelRatioCap",
 ] as const satisfies readonly (keyof TierSettings)[];
 

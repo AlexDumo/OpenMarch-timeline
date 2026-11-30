@@ -499,6 +499,15 @@ Ranked techniques:
    color gradients in `stands.ts` and `bowl.ts` darkening risers, under-bench
    areas and the concourse, plus a painted skirt where stands meet the ground.
 9. **N8AO** on high only.
+   > **Built 2026-11-29 (fork #1267 item 6, `3d/idle-ao`):** not N8AO and no
+   > `postprocessing` dependency. An ambient occlusion pass in
+   > `core/post/` (`ambientOcclusion.ts`, half resolution, normals from
+   > depth) that runs only once the view holds still: a dozen jittered
+   > frames average into a converged result, then the window goes idle
+   > (`window/idleAo.ts`). High only, behind `view3d.ao` / `?view3dAo=0`. By
+   > day it keeps the canvas and MSAA: the depth is drawn once per stop
+   > into a target drawn as the canvas is, and the occlusion is multiplied
+   > over the canvas. Measurements and verdict: findings.md, 2026-11-29.
 10. **Tilt-shift, depth of field, LUTs, grain:** photo mode only. Never on by
     default; they hide dots.
 

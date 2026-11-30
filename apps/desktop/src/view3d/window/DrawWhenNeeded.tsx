@@ -27,7 +27,11 @@ import {
     syncMovesCasters,
     wake,
 } from "./drawPolicy";
-import { noteChained, registerDrawWaker } from "./drawWake";
+import {
+    noteCastersChanging,
+    noteChained,
+    registerDrawWaker,
+} from "./drawWake";
 import { showCamerasKeys } from "@/hooks/queries/useShowCameras";
 
 /** How long each kind of change keeps the window drawing (ms). */
@@ -65,6 +69,7 @@ export default function DrawWhenNeeded() {
         // A change to what casts or lights also redraws the shadow map.
         const kickLit = (ms: number) => {
             refreshShadows(shadows.current, performance.now(), ms);
+            noteCastersChanging(shadows.current.refreshUntil);
             kick(ms);
         };
         const unregister = registerDrawWaker(kick);

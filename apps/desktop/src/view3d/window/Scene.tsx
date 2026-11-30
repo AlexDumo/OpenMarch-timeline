@@ -72,7 +72,11 @@ import {
     type Environment,
     type LightingValues,
 } from "@/view3d/core/environment";
-import { supportsPostPipeline, type BloomSettings } from "@/view3d/core/post";
+import {
+    supportsAmbientOcclusion,
+    supportsPostPipeline,
+    type BloomSettings,
+} from "@/view3d/core/post";
 import { useCameraStore } from "./camera/cameraStore";
 import { buildFieldSurface, venueFootprint } from "@/view3d/core/field";
 import { syncLightPools } from "./fieldLightPools";
@@ -111,7 +115,8 @@ import Performers from "./performers/Performers";
 import PropBlocks from "./props/PropBlocks";
 import PitModels from "./props/PitModels";
 import { warmLightingPresets, warmVariants } from "./warmLighting";
-import PostFx, { postSceneTarget } from "./PostFx";
+import PostFx from "./PostFx";
+import { idleAoAllowed, loadIdleAoSwitch } from "./idleAo";
 import DebugGpuLoad, { gpuLoadFromUrl } from "./DebugGpuLoad";
 import { allItemsQueryOptions } from "@/hooks/queries/useItems";
 import { allMarcherRowsQueryOptions } from "@/hooks/queries/useMarchers";
@@ -280,6 +285,8 @@ function SceneContents({
     const tier = useView3dSceneStore((s) => s.tier);
     const kit = useView3dSceneStore((s) => s.kit);
     const [env, setEnv] = useState<Environment | null>(null);
+    // The `view3dAo` switch for idle ambient occlusion (`idleAo.ts`).
+    const [aoSwitch] = useState(loadIdleAoSwitch);
     const snapRef = useRef(false);
     const litKitRef = useRef<KitResult | null>(null);
 
@@ -562,23 +569,25 @@ function SceneContents({
             const { tier, buildQuality } = useView3dSceneStore.getState();
             const bindTarget = (toTarget: boolean) => {
                 if (!toTarget) return gl.setRenderTarget(null);
-                // Any target compiles the same; a 1 px one stands in
-                // while the post pass isn't mounted.
-                stand.target ??=
-                    postSceneTarget() ?? new WebGLRenderTarget(1, 1);
+                // Any target compiles the same: a 1 px one, so the post
+                // pass's own isn't bound (and allocated, 95 MB at 1x) when
+                // it doesn't draw into it, as for idle occlusion by day.
+                stand.target ??= new WebGLRenderTarget(1, 1);
                 gl.setRenderTarget(stand.target);
             };
             const presetBlooms = (preset: typeof lighting, t: typeof tier) =>
                 TIER_SETTINGS[t].bloom &&
                 !!lightingValues(preset, kit.lightingVenue).bloom;
+            // Occlusion without bloom draws into a target as into the
+            // canvas, with the canvas's programs (`core/post/pipeline.ts`).
+            const toTargetFor = (preset: typeof lighting, t: typeof tier) =>
+                post && (focusing || presetBlooms(preset, t));
             void warmLightingPresets(gl, scene, camera, {
                 env: environment,
                 kit,
                 current: lighting,
                 bindTargetFor(preset) {
-                    bindTarget(
-                        post && (focusing || presetBlooms(preset, tier)),
-                    );
+                    bindTarget(toTargetFor(preset, tier));
                 },
             });
             // The other tiers' shaders for this preset (shadows on or off,
@@ -597,13 +606,19 @@ function SceneContents({
                 camera,
                 TIERS_TO_WARM.filter((t) => t !== tier).map((t) => () => {
                     setShadows(drawsShadows(t, buildQuality));
-                    bindTarget(post && (focusing || presetBlooms(lighting, t)));
+                    bindTarget(toTargetFor(lighting, t));
                 }),
                 () => setShadows(drawsShadows(tier, buildQuality)),
             );
             gl.setRenderTarget(drawingTo);
-            if (stand.target && stand.target !== postSceneTarget())
-                stand.target.dispose();
+            stand.target?.dispose();
+            // Lighting another preset can refit the sun's shadow and drop
+            // its map (`rig.ts`); three only makes a new one when it draws
+            // shadows, and a shadowed light without a map breaks every lit
+            // draw (an empty texture where a depth one belongs). The shadow
+            // map is otherwise drawn only after a change (`DrawWhenNeeded`),
+            // and this runs whenever new shaders appear: draw it next frame.
+            gl.shadowMap.needsUpdate = true;
             // What it just compiled doesn't start another wait.
             warm.programs = gl.info.programs?.length ?? 0;
         }, WARM_AFTER_MS);
@@ -645,8 +660,20 @@ function SceneContents({
         requestDraw(300);
     }, [kit, blooming]);
     const focusing = useCameraStore((s) => s.focus !== null);
+    // Ambient occlusion once the view holds still, on High (`idleAo.ts`).
+    const onBattery = useView3dSceneStore((s) => s.onBattery);
+    const ambientOcclusion = idleAoAllowed({
+        tier,
+        supported: supportsPostPipeline(gl) && supportsAmbientOcclusion(gl),
+        switchedOn: aoSwitch,
+        focusing,
+        onBattery,
+    });
     const post =
-        bloom ?? (focusing && supportsPostPipeline(gl) ? NO_BLOOM : undefined);
+        bloom ??
+        ((focusing || ambientOcclusion) && supportsPostPipeline(gl)
+            ? NO_BLOOM
+            : undefined);
 
     // Clear the store when the scene goes away.
     useEffect(
@@ -730,7 +757,9 @@ function SceneContents({
 
     return (
         <>
-            {post && <PostFx settings={post} />}
+            {post && (
+                <PostFx settings={post} ambientOcclusion={ambientOcclusion} />
+            )}
             {debugGpuLoad && <DebugGpuLoad />}
             <Performers fieldProperties={fieldProperties} />
             <PropBlocks fieldProperties={fieldProperties} />

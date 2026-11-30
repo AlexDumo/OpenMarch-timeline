@@ -16,6 +16,7 @@ describe("the tiers", () => {
                 shadows: false,
                 shadowMapMax: 0,
                 bloom: false,
+                ambientOcclusion: false,
                 pixelRatioCap: 1,
             },
             medium: {
@@ -23,6 +24,7 @@ describe("the tiers", () => {
                 shadows: true,
                 shadowMapMax: 2048,
                 bloom: false,
+                ambientOcclusion: false,
                 pixelRatioCap: 1.5,
             },
             high: {
@@ -30,6 +32,7 @@ describe("the tiers", () => {
                 shadows: true,
                 shadowMapMax: 4096,
                 bloom: true,
+                ambientOcclusion: true,
                 pixelRatioCap: 2,
             },
         });
@@ -51,7 +54,12 @@ describe("classifyTierChange", () => {
             ["medium", "high"],
         ] as const) {
             expect(classifyTierChange(a, b)).toEqual({
-                live: ["shadowMapMax", "bloom", "pixelRatioCap"],
+                live: [
+                    "shadowMapMax",
+                    "bloom",
+                    "ambientOcclusion",
+                    "pixelRatioCap",
+                ],
                 rebuild: null,
             });
         }

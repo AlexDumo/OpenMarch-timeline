@@ -26,11 +26,30 @@
  *    renderer's own tone mapping and color space, then a little dither so
  *    the dark hall doesn't band.
  *
- * Nothing here keeps state between frames, so a paused show with a still
- * camera still draws nothing (`drawPolicy.ts`).
+ * With `ao`, step 1 is followed by one frame's ambient occlusion samples
+ * from the resolved depth (`ambientOcclusion.ts`), averaged into the frames
+ * before; the composite darkens the scene by it in linear light, before the
+ * bloom is added.
+ *
+ * A frame with occlusion but no bloom and no focus takes a shorter way: the
+ * scene is drawn to the canvas as without the post pass, and one pass
+ * multiplies the occlusion over it. The depth comes from drawing the scene
+ * once more into `depthTarget`, on the first still frame only, since
+ * nothing moves until the occlusion starts over. So the window can draw a
+ * moving view straight to the canvas and a still one through here, and the
+ * two match pixel for pixel, edges included, but for the occlusion. The
+ * average is the only state kept between frames, and
+ * the window decides when it is drawn (`window/idleAo.ts`), so a paused show
+ * with a still camera still draws nothing (`drawPolicy.ts`).
  */
 import {
+    AddEquation,
     AgXToneMapping,
+    CustomBlending,
+    NoBlending,
+    SrcColorFactor,
+    UnsignedByteType,
+    ZeroFactor,
     ACESFilmicToneMapping,
     BufferGeometry,
     CineonToneMapping,
@@ -59,6 +78,12 @@ import {
     type WebGLRenderer,
 } from "three";
 import { blurScalePx } from "../cameraSettings";
+import {
+    AO_COMPOSITE_PARS,
+    createAoPass,
+    type AoFrame,
+    type AoPass,
+} from "./ambientOcclusion";
 
 /** How a venue's lamps bloom. Every field can change between frames. */
 export interface BloomSettings {
@@ -106,8 +131,25 @@ export interface PostPipeline {
      * a target than for the canvas.
      */
     readonly sceneTarget: WebGLRenderTarget;
-    /** Draws one frame to the canvas, with depth of field when `focus` is given. */
-    render(scene: Scene, camera: Camera, focus?: FocusFrame | null): void;
+    /**
+     * Draws one frame to the canvas, with depth of field when `focus` is
+     * given, and ambient occlusion when `ao` is (not with `focus`).
+     */
+    render(
+        scene: Scene,
+        camera: Camera,
+        focus?: FocusFrame | null,
+        ao?: AoFrame | null,
+    ): void;
+    /** The occlusion pass, once a frame has asked for it. */
+    readonly aoPass: AoPass | null;
+    /** Debugging: draw only the occlusion, as gray (`?view3dAo=view`). */
+    aoView: boolean;
+    /**
+     * Whether a frame needs the post pass at all: bloom, focus or occlusion.
+     * Without, the caller draws straight to the canvas.
+     */
+    needed(focus: FocusFrame | null, ao: AoFrame | null): boolean;
     dispose(): void;
 }
 
@@ -313,6 +355,7 @@ varying vec2 vUv;
 
 #include <tonemapping_pars_fragment>
 #include <colorspace_pars_fragment>
+${AO_COMPOSITE_PARS}
 
 float hash(vec2 p) {
     return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
@@ -320,6 +363,14 @@ float hash(vec2 p) {
 
 void main() {
     vec3 color = texture2D(tScene, vUv).rgb;
+#ifdef AMBIENT_OCCLUSION
+    color *= aoOpen(vUv);
+#endif
+#ifdef AO_VIEW
+    // Debugging: the occlusion alone, as displayed gray, no tone mapping.
+    gl_FragColor = vec4(vec3(aoOpen(vUv)), 1.0);
+    return;
+#endif
     // The blur is of exposed light; the scene is not exposed yet.
     vec3 glow = texture2D(tBloom, vUv).rgb * uStrength;
 #ifdef LENS_GHOSTS
@@ -353,6 +404,24 @@ void main() {
 #endif
     // Half a display step of noise: dark gradients don't band.
     gl_FragColor.rgb += (hash(gl_FragCoord.xy) - 0.5) / 255.0;
+}
+`;
+
+/**
+ * The occlusion, multiplied over the canvas (blending: canvas times this).
+ * The canvas holds display values and the occlusion is a share of light,
+ * so it is raised to 1/2.2 to darken as it would in the linear composite.
+ */
+const OVERLAY = /* glsl */ `
+precision highp float;
+varying vec2 vUv;
+${AO_COMPOSITE_PARS}
+void main() {
+#ifdef AO_VIEW
+    gl_FragColor = vec4(vec3(aoOpen(vUv)), 1.0);
+#else
+    gl_FragColor = vec4(vec3(pow(aoOpen(vUv), 1.0 / 2.2)), 1.0);
+#endif
 }
 `;
 
@@ -521,6 +590,53 @@ export function createPostPipeline(
         uGhost: 0,
         uGhostTint: new Color(),
         uInverseExposure: 1,
+        tAo: null,
+        tAoDepth: null,
+        uAoSize: new Vector2(1, 1),
+        uAoStrength: 0,
+        uAoNear: 0.1,
+        uAoFar: 1000,
+    });
+    let aoPass: AoPass | null = null;
+    // The scene's depth for occlusion without bloom, drawn once per stop
+    // (made on first use). `isXRRenderTarget` is three's one switch for
+    // "draw into this target as into the canvas": the canvas's programs
+    // (tone mapping, color space), so drawing it compiles nothing new.
+    let depthTarget: WebGLRenderTarget | null = null;
+    const makeDepthTarget = (width: number, height: number) => {
+        const t = new WebGLRenderTarget(width, height, {
+            type: UnsignedByteType,
+            depthBuffer: true,
+            stencilBuffer: false,
+            depthTexture: new DepthTexture(width, height),
+        });
+        t.texture.name = "view3d.post.aoDepth";
+        t.texture.colorSpace = gl.outputColorSpace;
+        t.texture.internalFormat = "RGBA8";
+        (
+            t as WebGLRenderTarget & { isXRRenderTarget: boolean }
+        ).isXRRenderTarget = true;
+        return t;
+    };
+    const overlay = new RawShaderMaterial({
+        vertexShader: VERTEX,
+        fragmentShader: OVERLAY,
+        uniforms: {
+            tAo: { value: null },
+            tAoDepth: { value: null },
+            uAoSize: { value: new Vector2(1, 1) },
+            uAoStrength: { value: 0 },
+            uAoNear: { value: 0.1 },
+            uAoFar: { value: 1000 },
+        },
+        defines: { AMBIENT_OCCLUSION: "" },
+        blending: CustomBlending,
+        blendEquation: AddEquation,
+        blendSrc: ZeroFactor,
+        blendDst: SrcColorFactor,
+        depthTest: false,
+        depthWrite: false,
+        toneMapped: false,
     });
     const quad = new Mesh(geometry, prefilter);
     quad.frustumCulled = false;
@@ -586,15 +702,141 @@ export function createPostPipeline(
         return focusTarget.texture;
     };
 
+    /**
+     * Occlusion without bloom or focus: the scene to the canvas, its depth
+     * once per stop, and the occlusion multiplied over it.
+     */
+    const renderOverlay = (
+        scene: Scene,
+        sceneCamera: Camera,
+        ao?: AoFrame | null,
+    ): boolean => {
+        if (!ao || ao.strength <= 0) return false;
+        if (!(sceneCamera instanceof PerspectiveCamera)) return false;
+        const w = bufferSize.x;
+        const h = bufferSize.y;
+        gl.setRenderTarget(null);
+        gl.render(scene, sceneCamera);
+        if (
+            depthTarget &&
+            (depthTarget.width !== w || depthTarget.height !== h)
+        )
+            depthTarget.setSize(w, h);
+        // The first frame after a change: nothing moves until the next one.
+        if (!depthTarget || (ao.accumulate && ao.sample === 0)) {
+            depthTarget ??= makeDepthTarget(w, h);
+            gl.setRenderTarget(depthTarget);
+            gl.render(scene, sceneCamera);
+        }
+        aoPass ??= createAoPass(gl);
+        aoPass.setSize(w, h);
+        if (ao.accumulate)
+            aoPass.accumulate(
+                depthTarget.depthTexture!,
+                sceneCamera,
+                ao.sample,
+            );
+        const view = pipeline.aoView;
+        if ((overlay.defines.AO_VIEW !== undefined) !== view) {
+            overlay.defines = view
+                ? { AMBIENT_OCCLUSION: "", AO_VIEW: "" }
+                : { AMBIENT_OCCLUSION: "" };
+            overlay.blending = view ? NoBlending : CustomBlending;
+            overlay.needsUpdate = true;
+        }
+        const u = overlay.uniforms;
+        u.tAo.value = aoPass.texture;
+        u.tAoDepth.value = depthTarget.depthTexture;
+        u.uAoSize.value.copy(aoPass.size);
+        u.uAoStrength.value = ao.strength;
+        u.uAoNear.value = sceneCamera.near;
+        u.uAoFar.value = sceneCamera.far;
+        // Over what the canvas has: no clear.
+        const autoClear = gl.autoClear;
+        gl.autoClear = false;
+        draw(overlay, null);
+        gl.autoClear = autoClear;
+        return true;
+    };
+
+    /** Rebuilds the composite's program when its tone mapping or its parts change. */
+    const updateCompositeDefines = (
+        withGhosts: boolean,
+        occluding: boolean,
+    ) => {
+        const view = occluding && pipeline.aoView;
+        if (
+            toneMapping === gl.toneMapping &&
+            colorSpace === gl.outputColorSpace &&
+            ghosts === withGhosts &&
+            occluded === occluding &&
+            viewed === view
+        )
+            return;
+        toneMapping = gl.toneMapping;
+        colorSpace = gl.outputColorSpace;
+        ghosts = withGhosts;
+        occluded = occluding;
+        viewed = view;
+        const defines: Record<string, string> = {};
+        if (ColorManagement.getTransfer(colorSpace) === SRGBTransfer)
+            defines.SRGB_TRANSFER = "";
+        const tone = TONE_DEFINES[toneMapping];
+        if (tone && toneMapping !== NoToneMapping) defines[tone] = "";
+        if (withGhosts) defines.LENS_GHOSTS = "";
+        if (occluding) defines[view ? "AO_VIEW" : "AMBIENT_OCCLUSION"] = "";
+        composite.defines = defines;
+        composite.needsUpdate = true;
+    };
+
+    /** Occlusion in the linear path: adds this frame's samples; true when it shows. */
+    const accumulateLinear = (sceneCamera: Camera, ao?: AoFrame | null) => {
+        if (!ao || ao.strength <= 0) return false;
+        if (!(sceneCamera instanceof PerspectiveCamera)) return false;
+        if (ao.accumulate) {
+            aoPass ??= createAoPass(gl);
+            aoPass.setSize(sceneTarget.width, sceneTarget.height);
+            aoPass.accumulate(
+                sceneTarget.depthTexture!,
+                sceneCamera,
+                ao.sample,
+            );
+        }
+        if (!aoPass) return false;
+        const c = composite.uniforms;
+        c.tAo.value = aoPass.texture;
+        c.tAoDepth.value = sceneTarget.depthTexture;
+        c.uAoSize.value.copy(aoPass.size);
+        c.uAoStrength.value = ao.strength;
+        c.uAoNear.value = sceneCamera.near;
+        c.uAoFar.value = sceneCamera.far;
+        return true;
+    };
+
     let toneMapping: ToneMapping | null = null;
     let colorSpace: string | null = null;
     let ghosts: boolean | null = null;
+    let occluded: boolean | null = null;
+    let viewed: boolean | null = null;
     const bufferSize = new Vector2();
 
     const pipeline: PostPipeline = {
         settings,
         sceneTarget,
-        render(scene, sceneCamera, focus) {
+        aoView: false,
+        get aoPass() {
+            return aoPass;
+        },
+        needed(focus, ao) {
+            const s = pipeline.settings;
+            return (
+                !!focus ||
+                s.strength > 0 ||
+                s.ghost > 0 ||
+                (!!ao && ao.strength > 0)
+            );
+        },
+        render(scene, sceneCamera, focus, ao) {
             const s = pipeline.settings;
             gl.getDrawingBufferSize(bufferSize);
             if (
@@ -603,10 +845,17 @@ export function createPostPipeline(
             )
                 resize(bufferSize.x, bufferSize.y);
 
+            // Occlusion alone: the display-value path.
+            if (!focus && s.strength <= 0 && s.ghost <= 0)
+                if (renderOverlay(scene, sceneCamera, ao)) return;
+
             // 1. The scene, in linear light. Rendering to a target, three
             // leaves tone mapping and the color space to the composite.
             gl.setRenderTarget(sceneTarget);
             gl.render(scene, sceneCamera);
+
+            // 1a. Ambient occlusion: this frame's samples, from the depth.
+            const occluding = !focus && accumulateLinear(sceneCamera, ao);
 
             // 1b. Depth of field.
             const source = focus
@@ -652,23 +901,7 @@ export function createPostPipeline(
 
             // 4. The composite, with the renderer's tone mapping.
             const withGhosts = glowing && s.ghost > 0;
-            if (
-                toneMapping !== gl.toneMapping ||
-                colorSpace !== gl.outputColorSpace ||
-                ghosts !== withGhosts
-            ) {
-                toneMapping = gl.toneMapping;
-                colorSpace = gl.outputColorSpace;
-                ghosts = withGhosts;
-                const defines: Record<string, string> = {};
-                if (ColorManagement.getTransfer(colorSpace) === SRGBTransfer)
-                    defines.SRGB_TRANSFER = "";
-                const tone = TONE_DEFINES[toneMapping];
-                if (tone && toneMapping !== NoToneMapping) defines[tone] = "";
-                if (withGhosts) defines.LENS_GHOSTS = "";
-                composite.defines = defines;
-                composite.needsUpdate = true;
-            }
+            updateCompositeDefines(withGhosts, occluding);
             const c = composite.uniforms;
             const bloom = up[0] ?? down[0];
             // The ghost is a soft disc: the hot light four blur steps down.
@@ -691,6 +924,12 @@ export function createPostPipeline(
             focusTarget?.dispose();
             focusBlurTarget?.dispose();
             [...down, ...up].forEach((t) => t.dispose());
+            aoPass?.dispose();
+            aoPass = null;
+            depthTarget?.depthTexture?.dispose();
+            depthTarget?.dispose();
+            depthTarget = null;
+            overlay.dispose();
             geometry.dispose();
             [
                 prefilter,
