@@ -103,11 +103,13 @@ the 3D View shows the difference.
   the paths differ by under 10 degrees. Examples: forward 8, then a backward
   slide right 8: the prep is 45 degrees to the left; forward 8, then a forward
   slide right 8: the prep is 45 degrees to the right.
-- Code: for the winds at 8-to-5 a change of direction plays the handbook's
-  clips (next section). Every other change of move (a size change, or a
-  direction change at another size) is a crossfade centered on the boundary
-  (`core/marchers/planner.ts`), so at the prep landing the gaits are blended
-  50-50 and the residual leg turn is halfway. Turns of 10 degrees or more
+- Code: for the winds from 16- to 4-to-5 a change of direction plays the
+  handbook's clips (next section). Every other change of move (a size change,
+  a drum's change of crab angle, a change into or out of mark time) is a live
+  change (below, "Live changes"). Only when a live change can't be built is it
+  a crossfade centered on the boundary (`core/marchers/planner.ts`), so at the
+  prep landing the gaits are blended 50-50 and the residual leg turn is
+  halfway. Turns of 10 degrees or more
   (`SHARP_TURN`) are changes of move; smaller drifts just ease. The
   crossfade's `prep` field names the loop time of the prep landing, and those
   rows bake with the platform lift peaked there (`prepName` rows,
@@ -152,15 +154,52 @@ smooth where they can be (see "The crab step").
   instead.
 - **The planted foot never slides.** Each count is an om-pose one-count clip
   built on its change-of-move foot model (`ompose.turns`, om-pose
-  `docs/turns.md`): `place_`, `cut_` and `restep_`, between the 8-to-5
-  forward and backward marches with the legs turned 0, 45 or 90 degrees
-  either way. The planner plays the nearest pair (`turnMove`) and turns what
+  `docs/turns.md`): `place_`, `cut_` and `restep_`, between the forward and
+  backward marches with the legs turned 0, 45 or 90 degrees either way, at
+  every step size from 16- to 4-to-5 (`TURN_SIZES`; 2026-11-30). A size class
+  plays the loops the app has there: 4-to-5 slides on the 5-to-5 slide, and
+  4- and 5-to-5 march backward on the 6-to-5 backward march. The 8-to-5 clips
+  ship with the main clips, the other sizes in their own pack (`turns/`). The planner plays the nearest pair (`turnMove`) and turns what
   is left at runtime while the moving foot is in the air, about the standing
   foot (`turn_window`, `turn_pivot`). The placement rises onto the platform
   over its last 0.6 count; the cut and re-step come down over their first
   half (`platformClip.ts`).
-- Not yet: other sizes still fade, and so does a change right after a
-  step-off or another change (the placement needs the old move's loop).
+- A change the grid doesn't cover (3-to-5, a size change on the same count,
+  or one right after a step-off or another change, where the placement has no
+  loop to come from) is a live change (below).
+
+## Live changes
+
+Every change of move that no shipped clip covers is built when a show needs
+it (owner, 2026-11-30: no marcher, wind or drum, leg switches at a direction
+change; the planted foot stays planted, the free foot steps the new way, a
+step on every count). Code: `core/marchers/changeStep.ts` and
+`window/performers/marchers/liveChange.ts`; the planner asks through
+`PlanInput.liveChange`.
+
+- **On the new move's first count**, from the old loop's pose at the boundary
+  to the new loop's pose a count later. The foot planted on the count stays
+  planted, turning from the old foot to the new about whichever of its heel
+  and ball is lower; the other swings from the old loop's track onto the new
+  one's, lifted clear of the floor and routed round the standing leg. The body
+  blends from the old move carried on to the new leading in, so both ends keep
+  their loop's speed as well as its pose. It's om-pose's `body.change`, the
+  model behind its own change clips, ported: on the same loops it matches
+  om-pose's clip within a centimeter at every joint.
+- **Built from what plays.** The window samples the two loops on the skeleton
+  as the shader draws them (leg turns, a blend of two sizes), runs the change
+  on their joints and turns the joints back into bone rotations as om-pose's
+  retarget does: legs by two-bone IK, feet by their heel, ankle and ball. Its
+  ends are the loops' poses exactly, so it meets them without a jump. A
+  backward march's end is on the platform, like the loop it meets.
+- **Refused when it doesn't hold up** (`changeHoldsUp`): a planted foot
+  sliding more than 2 cm past what its loops' own feet do, a joint moving more
+  than 1.6 times as far in a frame as in either loop (a pop), or the knees
+  passing closer than 6 cm and closer than the loops' do. Then the old
+  stop-and-go or crossfade plays.
+- Each takes 10 to 70 ms to build, once per show (keyed by its loops, leg
+  turns rounded to 2.5 degrees, the rest turned at runtime, and its starting
+  count).
 
 ## The halt (the close)
 
@@ -200,11 +239,11 @@ between them.
   from the last count of one move to the first count of the next. It plays
   the crossfade below.
 - A change must not snap on the downbeat. Where no handbook clip fits
-  (other sizes, or straight across) it is a crossfade centered on the count
-  boundary (`crossfade` in `planner.ts`): the old move blends into the new
-  from the middle of count 8 to the middle of count 1, while the legs ease
-  from the old travel direction to the new. That takes the short side, so
-  round the corner isn't followed at those sizes yet.
+  (straight across, or a change the grid doesn't cover) it is a live change
+  (below): round the corner, its swinging foot goes up its own line first;
+  straight across, it takes the short side. Only where no live change can be
+  built is it a crossfade centered on the count boundary (`crossfade` in
+  `planner.ts`).
 - A turn larger than `SHARP_TURN` (10 degrees) between counts is a change of
   move; smaller drifts ease the legs over half a loop.
 
@@ -264,13 +303,13 @@ crab keeps the hips and shoulders square to the facing at every travel angle.
   the turn and speeds out with no stop, and it's back on the dots when the new
   crab carries on. The new move needs at least three counts.
 
-- **Other direction changes are stop-and-gos** (the 2017 Bluecoats handbook,
-  "Crabbing with direction changes"). A turning reversal (crab left into crab
-  right on another line), a reversal at 6-to-5 or bigger, or one into a new
-  move of two counts, with the travel turning more than 90 degrees, plays
-  three counts in place of a fade. The smooth version locks a leg straight
-  there (checked across every angle, size and height, 2026-11-30), so the
-  owner kept these as they were for now:
+- **Other direction changes step on every count** (owner, 2026-11-30: no leg
+  switch, no stop-and-go). A turning reversal (crab left into crab right on
+  another line), a reversal at 7-to-5 or bigger, one into a new move of a
+  count or two, a change of crab angle, and crab into forward or backward
+  marching are live changes (below). The stop-and-go stays only for a change
+  whose live change doesn't hold up (`changeHoldsUp`), as it was
+  (the 2017 Bluecoats handbook, "Crabbing with direction changes"):
   - the old move's last count stops the weight on the left foot, which
     goes flat, and the right foot carries on a full step in the old step and
     path, to touch down without weight on the move's last dot (out of crab
@@ -285,8 +324,7 @@ crab keeps the hips and shoulders square to the facing at every travel angle.
     has to pass it.
 
   When the old move ends on the other foot (an odd number of counts) it's the
-  same, mirrored: the weight stops over the right foot. Gentler turns, and a
-  new direction that lasts a single count, still fade. The touching foot
+  same, mirrored: the weight stops over the right foot. The touching foot
   ends the old move on its last dot; the body, over or near the standing
   foot, is behind it through the still count and makes that up during the
   go, from the lift of the free foot, so it's back with the drill on the next
