@@ -1,5 +1,11 @@
 /* eslint-disable no-console */
 import { ipcMain } from "electron";
+import {
+    parsePerformerFiguresWrite,
+    readPerformerFigures,
+    writePerformerFigures,
+    type PerformerFigureRow,
+} from "./performerFigures";
 import type { DatabaseSync } from "node:sqlite";
 import Constants from "../../src/global/Constants";
 import * as fs from "fs";
@@ -47,7 +53,14 @@ export type AudioInsertResponse = LegacyDatabaseResponse<AudioFile[]> & {
 /** The `user_version` a new show file starts with. */
 export const DB_USER_VERSION = 7;
 
+/** The file connections open: the show itself, or its working copy (ADR 0018). */
 let DB_PATH = "";
+/** The person's show file while connections open a working copy of it; empty otherwise. */
+let SHOW_PATH = "";
+/** Called after each database handler, so a working copy notices commits at once. */
+let onDatabaseActivity: (() => void) | null = null;
+/** The working copy's `quietly`, while one is open */
+let quietWriter: (<T>(write: () => T) => T) | null = null;
 
 let persistentConnection: DatabaseSync | null = null;
 let persistentConnectionPath: string | null = null;
@@ -57,6 +70,82 @@ export function closePersistentConnection() {
     persistentConnection?.close();
     persistentConnection = null;
     persistentConnectionPath = null;
+}
+
+/**
+ * Closes the open show: closes the long-lived connection and clears the active path. Close File,
+ * switching shows and quitting use it so no connection is left on the file.
+ */
+export function closeDatabase() {
+    closePersistentConnection();
+    DB_PATH = "";
+    SHOW_PATH = "";
+    onDatabaseActivity = null;
+    quietWriter = null;
+}
+
+/**
+ * Points every connection at a working copy of a show (ADR 0018). `getDbPath` keeps reporting
+ * the show file. Call it once the working copy is ready (migrated), before the window reloads.
+ */
+export function connectToWorkingCopy(args: {
+    showPath: string;
+    workingPath: string;
+    onActivity: () => void;
+    /** Runs a synchronous write whose commit isn't an edit (`WorkingCopySession.quietly`) */
+    quietly?: <T>(write: () => T) => T;
+}) {
+    if (DB_PATH !== args.workingPath) closePersistentConnection();
+    DB_PATH = args.workingPath;
+    SHOW_PATH = args.showPath;
+    onDatabaseActivity = args.onActivity;
+    quietWriter = args.quietly ?? null;
+}
+
+/**
+ * Runs `write`, a synchronous commit that isn't an edit, such as the performer figures (ADR
+ * 0019): with a working copy it doesn't publish the show on its own. Editing in place, it's an
+ * ordinary write.
+ */
+export function writeQuietly<T>(write: () => T): T {
+    return quietWriter ? quietWriter(write) : write();
+}
+
+/** Changes the show file a working copy publishes to, after Save As. */
+export function setWorkingCopyShowPath(showPath: string) {
+    if (SHOW_PATH) SHOW_PATH = showPath;
+}
+
+/** Whether connections open a working copy instead of the show file. */
+export function isUsingWorkingCopy() {
+    return SHOW_PATH.length > 0;
+}
+
+/** The file connections open. Differs from {@link getDbPath} for a working copy. */
+export function getConnectionPath() {
+    return DB_PATH;
+}
+
+/** Tells the working copy, if any, that a handler may have written. Never throws. */
+export function noteDatabaseActivity() {
+    try {
+        onDatabaseActivity?.();
+    } catch (error) {
+        console.error("Error tracking database activity:", error);
+    }
+}
+
+/** Wraps an IPC handler so the working copy hears about writes it makes. */
+function trackingActivity<A extends unknown[], R>(
+    handler: (...args: A) => R | Promise<R>,
+): (...args: A) => Promise<R> {
+    return async (...args: A) => {
+        try {
+            return await handler(...args);
+        } finally {
+            noteDatabaseActivity();
+        }
+    };
 }
 
 /**
@@ -73,6 +162,11 @@ export function setDbPath(path: string, isNewFile = false) {
         DB_PATH = "";
         return statusCode;
     };
+
+    // Let go of the previous show first, before anything below can return. Closing a show calls
+    // setDbPath(""), which returns at the existence check: the shared connection used to stay
+    // open there, and Windows kept the closed .dots locked until the app quit.
+    closePersistentConnection();
 
     if (!isNewFile) {
         if (!fs.existsSync(path)) {
@@ -92,10 +186,9 @@ export function setDbPath(path: string, isNewFile = false) {
         }
     }
 
-    // Reset any existing long-lived DB handle before opening a new path.
-    closePersistentConnection();
-
     DB_PATH = path;
+    SHOW_PATH = "";
+    onDatabaseActivity = null;
     const db = connect();
 
     try {
@@ -158,8 +251,9 @@ export function setDbPath(path: string, isNewFile = false) {
     }
 }
 
+/** The show file the person opened, never a working copy. */
 export function getDbPath() {
-    return DB_PATH;
+    return SHOW_PATH || DB_PATH;
 }
 
 let lastLoggedReadyState: boolean | null = null;
@@ -171,7 +265,8 @@ export function databaseIsReady() {
     if (isReady !== lastLoggedReadyState || DB_PATH !== lastLoggedPath) {
         console.log("databaseIsReady:", isReady);
         if (DB_PATH.length > 0) {
-            console.log("Database path:", DB_PATH);
+            // Not the path itself: log lines reach error reports (logSafe.ts)
+            console.log("Database path is set");
         } else {
             console.log("Database path is empty");
         }
@@ -201,7 +296,16 @@ export function connectToPath(path: string) {
         if (!sqlite?.DatabaseSync) {
             throw new Error("node:sqlite module is unavailable");
         }
-        return new sqlite.DatabaseSync(path);
+        const db = new sqlite.DatabaseSync(path);
+        // A working copy is in WAL mode, and the published show file is the durable copy, so
+        // its commits needn't wait for a full flush (ADR 0018).
+        if (SHOW_PATH && path === DB_PATH) {
+            db.exec("PRAGMA synchronous = NORMAL");
+            // Bound the WAL: checkpoint every 1000 pages and trim the file back to 32 MB.
+            db.exec("PRAGMA wal_autocheckpoint = 1000");
+            db.exec(`PRAGMA journal_size_limit = ${32 * 1024 * 1024}`);
+        }
+        return db;
     } catch (error: any) {
         console.error(error);
 
@@ -288,6 +392,50 @@ function assertSqlProxyNotSuspended() {
         throw new Error(
             `The database is not available: ${sqlProxySuspension.reason}`,
         );
+}
+
+/** How long a figures write waits for another connection's lock before the editor tries later. */
+const FIGURES_BUSY_TIMEOUT_MS = 200;
+
+/** The show's performer figures, or only those named (ADR 0019). */
+export function handleReadPerformerFigures(
+    fingerprints: unknown,
+): PerformerFigureRow[] {
+    assertSqlProxyNotSuspended();
+    if (
+        fingerprints !== undefined &&
+        fingerprints !== null &&
+        !(
+            Array.isArray(fingerprints) &&
+            fingerprints.every((f) => typeof f === "string")
+        )
+    )
+        throw new Error("Performer figures: expected a list of fingerprints");
+    const db = connect();
+    try {
+        return readPerformerFigures(
+            db,
+            (fingerprints as string[] | null | undefined) ?? undefined,
+        );
+    } finally {
+        db.close();
+    }
+}
+
+/**
+ * Writes performer figures (ADR 0019) on a connection of its own, quietly: not an edit. Fails
+ * fast while another connection holds the write lock; the editor writes them again later.
+ */
+export function handleWritePerformerFigures(write: unknown): void {
+    assertSqlProxyNotSuspended();
+    const parsed = parsePerformerFiguresWrite(write);
+    const db = connect();
+    try {
+        db.exec(`PRAGMA busy_timeout = ${FIGURES_BUSY_TIMEOUT_MS}`);
+        writeQuietly(() => writePerformerFigures(db, parsed));
+    } finally {
+        db.close();
+    }
 }
 
 /** How long the audio handlers' connections wait for another connection's lock. */
@@ -384,10 +532,18 @@ export async function handleUnsafeSqlProxy(_: any, sql: string) {
  */
 export function initHandlers() {
     // Generic SQL proxy handler for Drizzle ORM
-    ipcMain.handle("sql:proxy", handleSqlProxy);
-    ipcMain.handle("unsafeSql:proxy", handleUnsafeSqlProxy);
+    ipcMain.handle("sql:proxy", trackingActivity(handleSqlProxy));
+    ipcMain.handle("unsafeSql:proxy", trackingActivity(handleUnsafeSqlProxy));
     ipcMain.handle("sql:read-batch", (_, queries: unknown) =>
         handleSqlReadBatch(queries),
+    );
+
+    // Performer figures (ADR 0019): a cache, so the write isn't an edit (`writeQuietly`)
+    ipcMain.handle("figures:read", (_, fingerprints: unknown) =>
+        handleReadPerformerFigures(fingerprints),
+    );
+    ipcMain.handle("figures:write", (_, write: unknown) =>
+        handleWritePerformerFigures(write),
     );
 
     // File IO handlers located in electron/main/index.ts
@@ -395,15 +551,27 @@ export function initHandlers() {
     // Audio Files
     // ipcMain.handle("audio:insert") is defined in main/index.ts
     ipcMain.handle("audio:getAll", async () => getAudioFilesDetails());
-    ipcMain.handle("audio:getSelected", async () => getSelectedAudioFile());
-    ipcMain.handle("audio:select", async (_, audioFileId: number) =>
-        setSelectAudioFile(audioFileId),
+    ipcMain.handle(
+        "audio:getSelected",
+        trackingActivity(async () => getSelectedAudioFile()),
     );
-    ipcMain.handle("audio:update", async (_, args: ModifiedAudioFileArgs[]) =>
-        updateAudioFiles(args),
+    ipcMain.handle(
+        "audio:select",
+        trackingActivity(async (_, audioFileId: number) =>
+            setSelectAudioFile(audioFileId),
+        ),
     );
-    ipcMain.handle("audio:delete", async (_, audioFileId: number) =>
-        deleteAudioFile(audioFileId),
+    ipcMain.handle(
+        "audio:update",
+        trackingActivity(async (_, args: ModifiedAudioFileArgs[]) =>
+            updateAudioFiles(args),
+        ),
+    );
+    ipcMain.handle(
+        "audio:delete",
+        trackingActivity(async (_, audioFileId: number) =>
+            deleteAudioFile(audioFileId),
+        ),
     );
 }
 

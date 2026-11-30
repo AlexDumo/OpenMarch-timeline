@@ -1,13 +1,15 @@
 /**
  * Bug and feedback reports from the editor's report drawer (fork #801): the
  * main process makes a scrubbed copy of the open show, uploads it with the
- * recording and the diagnostics, and lets the editor record its own window.
+ * recording and the diagnostics, and lets the editor record OpenMarch's
+ * windows (`reportRecording.ts`).
  */
-import { app, ipcMain, session, type BrowserWindow } from "electron";
+import { app, ipcMain, type BrowserWindow } from "electron";
+import { registerReportRecording } from "./reportRecording";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
-import { getDbPath } from "../database/database.services";
+import { getConnectionPath, getDbPath } from "../database/database.services";
 import { MAX_SHOW_FILE_BYTES } from "../../src/feedback/reportDraft";
 import { Worker } from "node:worker_threads";
 import { getValidAccessToken } from "./auth/token-manager";
@@ -133,8 +135,9 @@ async function gatherReportFiles(
                 SHOW_CHANGED_STATUS,
             );
         const copy = path.join(dir, "show.dots");
+        // A working copy (ADR 0018) holds edits the show file may not have yet.
         await writeReportCopyInWorker(
-            source,
+            getConnectionPath() || source,
             copy,
             !!request.includeAudio,
             !!request.includeAssets,
@@ -244,21 +247,5 @@ export function registerReports(options: ReportOptions) {
         },
     );
 
-    // Recording: the editor asks for the screen and gets its own window's
-    // picture: no system picker, nothing else on screen. Every other request
-    // is refused, as before this handler existed.
-    void app.whenReady().then(() =>
-        session.defaultSession.setDisplayMediaRequestHandler(
-            (request, callback) => {
-                const main = options.getMainWindow();
-                if (
-                    main &&
-                    !main.isDestroyed() &&
-                    request.frame?.top === main.webContents.mainFrame
-                )
-                    callback({ video: main.webContents.mainFrame });
-                else callback({});
-            },
-        ),
-    );
+    registerReportRecording(options);
 }

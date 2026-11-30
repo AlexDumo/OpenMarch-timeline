@@ -4,6 +4,7 @@ import { useShapeEditorStore } from "../frame/shapeEditorStore";
 import type { XY } from "../types";
 import type { FieldProperties } from "@openmarch/core";
 import { fieldReferenceLines } from "@/field/fieldPlan";
+import { LINE_PULL_PX } from "@/field/editor/linePull";
 import type { FieldLines, ToolEnv } from "./toolKind";
 import { useLastLayoutStore } from "./lastLayout";
 import type { Roles } from "@/input/modifierRoles";
@@ -24,9 +25,10 @@ export const HANDLE_REACH_PX = thresholdsFor("mouse").shapeHandleReach;
 
 /**
  * How near one of the field's lines a box's moving edge must come to land on it, in screen
- * pixels (#425). Kept small so half steps win away from lines; the lab tunes it.
+ * pixels (#425). Kept small so half steps win away from lines; the lab tunes it. A selection of
+ * marchers reaches as far (`linePull.ts`).
  */
-export const EDGE_PULL_PX = 6;
+export const EDGE_PULL_PX = LINE_PULL_PX;
 
 /** The field's lines, worked out once per field */
 const linesByField = new WeakMap<FieldProperties, FieldLines>();
@@ -57,8 +59,8 @@ export const NO_ROLES: Roles = {
  * settings when the env is made unless given, so a change mid-drag applies on the next move. A
  * dragged pivot snaps to every marcher drawn, and to `spots` (an open shape's, where its marchers
  * will stand). `kind` is what presses: a pen or finger reaches handles from further away, and
- * that reach gives way to a move on a marcher or on the shape (`marcherReach`, tablet 1.4); a
- * mouse when absent.
+ * that reach gives way to a move on a marcher or on the shape (`marcherReach`, tablet 1.4); it
+ * drags them keeping its offset from the press (#873). A mouse when absent.
  */
 export function toolEnvFor(
     field: ShapeField,
@@ -100,6 +102,7 @@ export function toolEnvFor(
             kind === "mouse"
                 ? undefined
                 : marcherHitRadius(field.zoom() || 1, kind),
+        keepGrab: kind !== "mouse",
         zoom: field.zoom() || 1,
         fieldLines: fieldLinesOf(fieldProperties),
         pullRadius: EDGE_PULL_PX / (field.zoom() || 1),
@@ -110,6 +113,9 @@ export function toolEnvFor(
         pivotSnaps: () => [
             ...field.drawn(field.marchers().map((m) => m.id)).values(),
             ...(spots?.() ?? []),
+        ],
+        marcherSnaps: () => [
+            ...field.drawn(field.marchers().map((m) => m.id)).values(),
         ],
     };
 }

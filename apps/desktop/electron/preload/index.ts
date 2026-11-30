@@ -1,4 +1,8 @@
 import type AudioFile from "@/global/classes/AudioFile";
+import type {
+    PerformerFigureRow,
+    PerformerFiguresWrite,
+} from "../database/performerFigures";
 import type { ModifiedAudioFileArgs } from "@/global/classes/AudioFile";
 import type Page from "@/global/classes/Page";
 import {
@@ -11,6 +15,16 @@ import {
 import * as DbServices from "@om-electron/database/database.services";
 
 import type { RecentFile } from "@om-electron/main/services/recent-files-service";
+import {
+    REPORT_RECORDING_CHANNELS,
+    type RecordableWindows,
+} from "@/feedback/recordingWindows";
+import type {
+    RecoverableShow,
+    SaveOutcome,
+    WorkingCopyConflictChoice,
+    WorkingCopyStatus,
+} from "@om-electron/database/workingCopy/WorkingCopySession";
 import type { PreviousDotsImportResult } from "@om-electron/main/services/previous-dots-import-service";
 import type {
     AuthState,
@@ -20,7 +34,11 @@ import type {
     AccessTokenResult,
 } from "@om-electron/main/auth/types";
 import { AUTH_IPC_CHANNELS } from "../../src/global/auth/constants";
-import { MENU_ACTION_CHANNEL } from "../../src/global/menuActions";
+import {
+    MENU_ACTION_CHANNEL,
+    MENU_CHECKED_CHANNEL,
+} from "../../src/global/menuActions";
+import { THEME_SYNC_CHANNEL } from "../../src/global/themeSync";
 import {
     UPDATE_IPC_CHANNELS,
     type UpdateState,
@@ -28,6 +46,7 @@ import {
 import { GPU_CRASHED_CHANNEL, GPU_PROCESS_GONE_CHANNEL } from "../main/gpu";
 import type { HistoryResponse } from "@/db-functions";
 import type { PendingConversion } from "@om-electron/database/convertOnOpenGate";
+import type { CloudSyncService } from "@om-electron/main/cloudSyncFolder";
 import type {
     SqlBatchQuery,
     SqlReadBatchResult,
@@ -47,6 +66,9 @@ const VIEW3D_PUBLISH_CHANNELS: readonly string[] = [
     "view3d:selection",
     "view3d:invalidate",
     "view3d:hidden-props",
+    "view3d:camera-wanted",
+    "view3d:camera-move",
+    "view3d:uniform-pack-result",
 ] satisfies View3dPublishChannel[];
 
 function domReady(
@@ -102,13 +124,13 @@ function useLoading() {
         background: #ECEBF0;
         z-index: 9;
     }
-    @media (prefers-color-scheme: dark) {
-        .loader > svg {
-            fill: white;
-        }
-        .app-loading-wrap {
-            background: #0F0E13;
-        }
+    /* The app's theme (index.html sets it before the first paint), not the system's: a dark
+       system with the light theme would otherwise show dark, then turn light */
+    .dark .loader > svg {
+        fill: white;
+    }
+    .dark .app-loading-wrap {
+        background: #0F0E13;
     }
     `;
     const oStyle = document.createElement("style");
@@ -150,6 +172,16 @@ setTimeout(removeLoading, 4999);
  *
  *  I.e. you must type `marchers:readAll` rather than `${table_name}:readAll` for the channel
  */
+/** The saved theme, from main; undefined in the web build, whose `ipcRenderer` has no `sendSync` */
+function readInitialTheme(): string | undefined {
+    if (typeof ipcRenderer.sendSync !== "function") return undefined;
+    try {
+        return ipcRenderer.sendSync(THEME_SYNC_CHANNEL) as string;
+    } catch {
+        return undefined;
+    }
+}
+
 const APP_API = {
     // Titlebar
     minimizeWindow: () => ipcRenderer.send("window:minimize"),
@@ -204,6 +236,38 @@ const APP_API = {
             return () => {
                 ipcRenderer.removeListener("report:progress", listener);
             };
+        },
+        /**
+         * Recording every OpenMarch window (fork #1378): which windows are open
+         * and which has focus, and which window the next screen request gets
+         */
+        recording: {
+            /** Starts the window updates; returns the windows now */
+            watch: (callback: (windows: RecordableWindows) => void) => {
+                const listener = (
+                    _e: Electron.IpcRendererEvent,
+                    windows: RecordableWindows,
+                ) => callback(windows);
+                ipcRenderer.on(REPORT_RECORDING_CHANNELS.windows, listener);
+                return {
+                    windows: ipcRenderer.invoke(
+                        REPORT_RECORDING_CHANNELS.watch,
+                    ) as Promise<RecordableWindows | null>,
+                    stop: () => {
+                        ipcRenderer.removeListener(
+                            REPORT_RECORDING_CHANNELS.windows,
+                            listener,
+                        );
+                        ipcRenderer.send(REPORT_RECORDING_CHANNELS.unwatch);
+                    },
+                };
+            },
+            /** The next `getDisplayMedia` call records this window; false if it's gone */
+            target: (windowId: number) =>
+                ipcRenderer.invoke(
+                    REPORT_RECORDING_CHANNELS.target,
+                    windowId,
+                ) as Promise<boolean>,
         },
     },
 
@@ -278,6 +342,9 @@ const APP_API = {
     },
 
     // Themes
+    /** The saved theme when this page loaded, read before any page script so index.html can
+     * set it before the first paint */
+    initialTheme: readInitialTheme(),
     getTheme: () => ipcRenderer.invoke("get-theme"),
     setTheme: (theme: string) => ipcRenderer.invoke("set-theme", theme),
 
@@ -313,6 +380,46 @@ const APP_API = {
     repairDatabase: (dbPath: string): Promise<string | null> =>
         ipcRenderer.invoke("database:repair", dbPath),
     closeCurrentFile: () => ipcRenderer.invoke("closeCurrentFile"),
+    // Saving through a working copy (ADR 0018)
+    workingCopy: {
+        /** The open show's save state, or null when it's edited in place. */
+        getStatus: () =>
+            ipcRenderer.invoke(
+                "working-copy:get-status",
+            ) as Promise<WorkingCopyStatus | null>,
+        onStatus: (callback: (status: WorkingCopyStatus) => void) => {
+            const listener = (
+                _event: Electron.IpcRendererEvent,
+                status: WorkingCopyStatus,
+            ) => callback(status);
+            ipcRenderer.on("working-copy:status", listener);
+            return () =>
+                ipcRenderer.removeListener("working-copy:status", listener);
+        },
+        /** Publishes the open show now (the title bar's Save Now). */
+        saveNow: () =>
+            ipcRenderer.invoke("working-copy:save-now") as Promise<void>,
+        /** Asks for a new file and makes it the open show's file. */
+        saveAs: () =>
+            ipcRenderer.invoke("working-copy:save-as") as Promise<
+                SaveOutcome | { ok: false; cancelled: true }
+            >,
+        resolveConflict: (choice: WorkingCopyConflictChoice) =>
+            ipcRenderer.invoke(
+                "working-copy:resolve-conflict",
+                choice,
+            ) as Promise<SaveOutcome | { ok: false; cancelled: true }>,
+        /** Unpublished changes earlier sessions left, for the launch page. */
+        listRecoverable: () =>
+            ipcRenderer.invoke("working-copy:list-recoverable") as Promise<
+                RecoverableShow[]
+            >,
+        recover: (id: string) =>
+            ipcRenderer.invoke("working-copy:recover", id) as Promise<number>,
+        discard: (id: string) =>
+            ipcRenderer.invoke("working-copy:discard", id) as Promise<void>,
+    },
+
     onLoadFileResponse: (callback: (value: number) => void) => {
         const listener = (_event: Electron.IpcRendererEvent, value: number) =>
             callback(value);
@@ -340,6 +447,16 @@ const APP_API = {
      */
     recoverLeftoverJournal: () =>
         ipcRenderer.invoke("load-file:recoverFromJournal") as Promise<number>,
+    /**
+     * The cloud sync app (OneDrive, iCloud Drive, Dropbox, Google Drive, Box) whose folder holds
+     * the show a leftover journal stopped, or else the open show, and that show's path; null
+     * for a local folder (`electron/main/cloudSyncFolder.ts`).
+     */
+    getCloudSyncFolder: () =>
+        ipcRenderer.invoke("show:cloudSyncFolder") as Promise<{
+            service: CloudSyncService;
+            filePath: string;
+        } | null>,
 
     // Converting a page-era show to timelines when it opens (ADR 0012 §6)
     /** The page-era file waiting for the person to agree to convert it, or null. */
@@ -413,6 +530,12 @@ const APP_API = {
         ipcRenderer.invoke("newShow:getPending") as Promise<boolean>,
     clearPendingNewShowDialog: () =>
         ipcRenderer.invoke("newShow:clearPending") as Promise<void>,
+    /**
+     * Which of the app menu's ticked items are on, by action (View ▸ Show on field); main
+     * keeps only the menu's own (docs/adr/0003-menu-actions-ipc.md)
+     */
+    setMenuChecked: (checked: Record<string, boolean>) =>
+        ipcRenderer.send(MENU_CHECKED_CHANNEL, checked),
     /** An app menu item chose a renderer action (docs/adr/0003-menu-actions-ipc.md) */
     onMenuAction: (callback: (action: unknown) => void) => {
         const listener = (_event: unknown, action: unknown) => callback(action);
@@ -547,6 +670,15 @@ const APP_API = {
             ipcRenderer.removeListener("view3d:venue-change-request", listener);
         };
     },
+    /** The 3D View's camera moved. The payload is unchecked (`parseCameraPose`). */
+    onView3dCamera: (callback: (pose: unknown) => void) => {
+        const listener = (_event: IpcRendererEvent, pose: unknown) =>
+            callback(pose);
+        ipcRenderer.on("view3d:camera", listener);
+        return () => {
+            ipcRenderer.removeListener("view3d:camera", listener);
+        };
+    },
     /** The 3D View asks for a playback action. The payload is unchecked. */
     onView3dPlaybackRequest: (
         callback: (request: View3dPlaybackRequest) => void,
@@ -577,6 +709,14 @@ const APP_API = {
     getRedoStackLength: () => ipcRenderer.invoke("history:getRedoStackLength"),
 
     // **** Timing Objects ****
+
+    // Performer figures for the 2D field (ADR 0019): a cache; writing them isn't an edit
+    readPerformerFigures: (fingerprints?: readonly string[]) =>
+        ipcRenderer.invoke("figures:read", fingerprints ?? null) as Promise<
+            PerformerFigureRow[]
+        >,
+    writePerformerFigures: (write: PerformerFiguresWrite) =>
+        ipcRenderer.invoke("figures:write", write) as Promise<void>,
 
     // Audio File
     launchInsertAudioFileDialogue: () =>

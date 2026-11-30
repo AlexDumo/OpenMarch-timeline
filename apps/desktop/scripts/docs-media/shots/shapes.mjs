@@ -415,6 +415,22 @@ async function centerOf(locator) {
 
 const BOX = [300, 165];
 
+/** `area` kept inside the 1600 × 1000 window. */
+const inWindow = (area) =>
+    inside(area, { x: 0, y: 0, width: 1600, height: 1000 });
+
+/** Opens the open shape's Rows menu and adds one row on `side` ("far" is behind), off camera. */
+async function addRow(page, side = "far") {
+    await clickOn(page, page.getByTestId("shape-rows"));
+    await clickOn(page, page.getByTestId(`shape-rows-add-${side}`));
+}
+
+/** Picks `value` from the Rows menu's Rows go, off camera; the Rows menu stays open. */
+async function pickRowsGo(page, value) {
+    await clickOn(page, page.getByTestId("shape-choice-rowsGo"));
+    await clickOn(page, page.getByTestId(`shape-choice-rowsGo-${value}`));
+}
+
 const shots = [
     {
         id: "shapes-tab",
@@ -462,7 +478,7 @@ const shots = [
                 .boundingBox();
             const place = await page
                 .locator("[role='tabpanel'][data-state='active']")
-                .getByText("Place all marchers", { exact: false })
+                .getByText("All marchers", { exact: true })
                 .first()
                 .boundingBox();
             const x = list.x - 8;
@@ -899,6 +915,169 @@ const shots = [
         },
     },
     {
+        id: "shapes-split-line",
+        kind: "clip",
+        covers: ["apps/desktop/src/shapes/placed/splitShape.ts"],
+        // A placed straight line, selected: the pointer coming toward the line beside a gap
+        // between two marchers shows small scissors that grow, then the button, and a click on
+        // them splits the line in two, nobody moving; a click on the first marcher then selects
+        // the first piece alone (#1336, edge marks #1337)
+        async setup({ page }) {
+            const { area } = await startInArea(page, 380, 60);
+            const y = area.y + area.height / 2;
+            const a = { x: area.x, y };
+            const b = { x: area.x + area.width, y };
+            await page.keyboard.press("KeyL");
+            await page.waitForTimeout(300);
+            await quickDrag(page, a, b);
+            await page.waitForTimeout(600);
+            await page.keyboard.press("Enter");
+            await page.waitForTimeout(1500);
+            await page.mouse.move(a.x - 40, a.y - 60);
+            await page.waitForTimeout(600);
+            await tidy(page);
+            const along = (await marchers(page))
+                .filter(
+                    (m) =>
+                        Math.abs(m.y - y) < 10 &&
+                        m.x >= a.x - 10 &&
+                        m.x <= b.x + 10,
+                )
+                .sort((m, n) => m.x - n.x);
+            if (along.length < 4)
+                throw new Error(`the line has ${along.length} marchers`);
+            // Between the second and third along the line
+            this.gap = {
+                x: (along[1].x + along[2].x) / 2,
+                y: (along[1].y + along[2].y) / 2,
+            };
+            this.rest = { x: a.x - 40, y: a.y - 60 };
+            this.first = along[0];
+            // Coming from above the gap, to its mark two reaches (20 px) off the line
+            this.toward = { x: this.gap.x, y: this.gap.y - 80 };
+            this.mark = { x: this.gap.x, y: this.gap.y - 20 };
+            return { box: await cropArea(page, area, 40) };
+        },
+        async perform({ page, film, overlay }) {
+            await film.release();
+            await overlay.enable();
+            const { toward, mark, rest } = this;
+            await page.mouse.move(rest.x, rest.y);
+            await film.hold(0.4);
+            await film.moveTo(page, rest, toward, 0.6);
+            await film.moveTo(page, toward, mark, 1.2);
+            await page.waitForTimeout(300);
+            await film.hold(0.6);
+            const scissors = await page
+                .getByTestId("fieldSplitScissors")
+                .boundingBox();
+            if (!scissors) throw new Error("no scissors at the mark");
+            const at = {
+                x: scissors.x + scissors.width / 2,
+                y: scissors.y + scissors.height / 2,
+            };
+            await film.moveTo(page, mark, at, 0.3);
+            await film.hold(0.4);
+            await page.mouse.click(at.x, at.y);
+            await page.waitForTimeout(800);
+            await film.hold(0.6);
+            // Away and back: a click on the first marcher selects the first piece alone
+            await film.moveTo(page, at, rest, 0.5);
+            await page.mouse.click(rest.x, rest.y);
+            await page.waitForTimeout(400);
+            await film.hold(0.4);
+            const first = this.first;
+            await film.moveTo(page, rest, first, 0.6);
+            await page.mouse.click(first.x, first.y);
+            await page.waitForTimeout(600);
+            await film.hold(0.6);
+            await film.moveTo(page, first, rest, 0.4);
+            await film.hold(1.2);
+        },
+    },
+    {
+        id: "shapes-split-box",
+        kind: "clip",
+        covers: ["apps/desktop/src/shapes/placed/boxSplit.ts"],
+        // A placed box, selected: the pointer coming toward the box's back edge over the gap
+        // between its first two files shows small scissors that grow, then the button past the
+        // edge, the cut marked across the whole box, and a click on them splits it into two
+        // boxes, nobody moving; a click on a marcher of the first then selects that box alone
+        // (#1337)
+        async setup({ page }) {
+            const { area } = await startInArea(page, ...BOX, 200);
+            await openBoxIn(page, area);
+            await page.keyboard.press("Enter");
+            await page.waitForTimeout(1500);
+            const rest = { x: area.x - 60, y: area.y + area.height / 2 };
+            await page.mouse.move(rest.x, rest.y);
+            await page.waitForTimeout(600);
+            await tidy(page);
+            const inBox = (await marchers(page)).filter(
+                (m) =>
+                    m.x >= area.x - 10 &&
+                    m.x <= area.x + area.width + 10 &&
+                    m.y >= area.y - 10 &&
+                    m.y <= area.y + area.height + 10,
+            );
+            const ranks = [...new Set(inBox.map((m) => Math.round(m.y)))].sort(
+                (p, q) => p - q,
+            );
+            if (ranks.length < 3)
+                throw new Error(`the box has ${ranks.length} ranks`);
+            const rank = inBox
+                .filter((m) => Math.abs(m.y - ranks[0]) <= 1)
+                .sort((m, n) => m.x - n.x);
+            if (rank.length < 3)
+                throw new Error(`the back rank has ${rank.length} marchers`);
+            // Over the first two of the back rank: a cut between two files, its mark two
+            // reaches (20 px) above them
+            const x = (rank[0].x + rank[1].x) / 2;
+            const y = (rank[0].y + rank[1].y) / 2;
+            this.toward = { x, y: y - 80 };
+            this.mark = { x, y: y - 20 };
+            this.rest = rest;
+            this.first = rank[0];
+            return { box: await cropArea(page, area, 40) };
+        },
+        async perform({ page, film, overlay }) {
+            await film.release();
+            await overlay.enable();
+            const { toward, mark, rest } = this;
+            await page.mouse.move(rest.x, rest.y);
+            await film.hold(0.4);
+            await film.moveTo(page, rest, toward, 0.6);
+            await film.moveTo(page, toward, mark, 1.2);
+            await page.waitForTimeout(300);
+            await film.hold(0.6);
+            const scissors = await page
+                .getByTestId("fieldSplitScissors")
+                .boundingBox();
+            if (!scissors) throw new Error("no scissors at the mark");
+            const at = {
+                x: scissors.x + scissors.width / 2,
+                y: scissors.y + scissors.height / 2,
+            };
+            await film.moveTo(page, mark, at, 0.3);
+            await film.hold(0.4);
+            await page.mouse.click(at.x, at.y);
+            await page.waitForTimeout(800);
+            await film.hold(0.6);
+            // Away and back: a click on a marcher of the first box selects it alone
+            await film.moveTo(page, at, rest, 0.5);
+            await page.mouse.click(rest.x, rest.y);
+            await page.waitForTimeout(400);
+            await film.hold(0.4);
+            const first = this.first;
+            await film.moveTo(page, rest, first, 0.6);
+            await page.mouse.click(first.x, first.y);
+            await page.waitForTimeout(600);
+            await film.hold(0.6);
+            await film.moveTo(page, first, rest, 0.4);
+            await film.hold(1.2);
+        },
+    },
+    {
         id: "shapes-take-out",
         kind: "clip",
         // A placed box with one marcher dragged out of it: the box is selected and Close up
@@ -1141,6 +1320,265 @@ const shots = [
             await film.drag(page, end, out, 1.2);
             await page.waitForTimeout(300);
             await film.hold(1.4);
+        },
+    },
+    {
+        id: "shapes-paste",
+        kind: "clip",
+        covers: ["apps/desktop/src/shapes/clipboard"],
+        // A placed box copied, another section selected: Paste shows the box on them as an open
+        // shape, and Place moves them onto its spots (#961)
+        async setup({ page }) {
+            const { bounds, prefix } = await start(page);
+            const [a, b] = boxCorners(bounds);
+            await page.keyboard.press("KeyB");
+            await page.waitForTimeout(300);
+            await quickDrag(page, a, b);
+            await page.keyboard.press("Enter");
+            await page.waitForTimeout(1200);
+            // Placed, the box is selected whole: copy it
+            await page.keyboard.press("Control+KeyC");
+            await page.waitForTimeout(400);
+            // The nearest other section that stands close together receives it
+            const groups = new Map();
+            for (const m of await marchers(page)) {
+                const p = m.label.replace(/\d+$/, "");
+                if (p !== prefix) groups.set(p, [...(groups.get(p) ?? []), m]);
+            }
+            const from = {
+                x: bounds.x + bounds.width / 2,
+                y: bounds.y + bounds.height / 2,
+            };
+            // A row of eight or more, clear of the box to its side: pasted, the row becomes a box
+            const others = [...groups.entries()]
+                .map(([p, ms]) => ({ prefix: p, ms, bounds: unionOf(...ms) }))
+                .filter(
+                    (g) =>
+                        g.ms.length >= 8 &&
+                        g.bounds.width <= 360 &&
+                        g.bounds.height <= 20 &&
+                        (g.bounds.x + g.bounds.width < bounds.x - 40 ||
+                            g.bounds.x > bounds.x + bounds.width + 40),
+                )
+                .sort(
+                    (g, h) =>
+                        Math.hypot(
+                            g.bounds.x + g.bounds.width / 2 - from.x,
+                            g.bounds.y + g.bounds.height / 2 - from.y,
+                        ) -
+                        Math.hypot(
+                            h.bounds.x + h.bounds.width / 2 - from.x,
+                            h.bounds.y + h.bounds.height / 2 - from.y,
+                        ),
+                );
+            if (!others.length)
+                throw new Error("no second section to paste onto");
+            const other = others[0];
+            await selectSection(page, other.prefix);
+            await tidy(page);
+            const middle = {
+                x: other.bounds.x + other.bounds.width / 2,
+                y: other.bounds.y + other.bounds.height / 2,
+            };
+            this.rest = { x: middle.x + 40, y: middle.y - 150 };
+            // Room for the pasted box around the row it lands on, and its floating editor under it
+            const landing = {
+                x: middle.x - 340,
+                y: middle.y - 90,
+                width: 680,
+                height: 250,
+            };
+            return {
+                box: inside(
+                    grow(unionOf(bounds, a, b, other.bounds, landing), 50),
+                    await fieldBox(page),
+                ),
+            };
+        },
+        async perform({ page, film, overlay }) {
+            await film.release();
+            await overlay.enable();
+            const rest = this.rest;
+            await page.mouse.move(rest.x, rest.y);
+            await film.hold(0.8);
+            await page.keyboard.down("Control");
+            await page.keyboard.press("KeyV");
+            await film.hold(0.5);
+            await page.keyboard.up("Control");
+            await page.waitForTimeout(600);
+            await tidy(page);
+            await film.hold(1.6);
+            await filmPlace(page, film, rest);
+            await page.waitForTimeout(700);
+            await film.hold(1.8);
+        },
+    },
+    {
+        id: "shapes-clipboard-card",
+        kind: "still",
+        covers: ["apps/desktop/src/shapes/clipboard"],
+        // A section's positions copied, two of its marchers selected: the Clipboard card, opened
+        // from the chip in the field's corner, says that with two selected the other spots stay
+        // empty (#961)
+        async setup({ page, around }) {
+            const { prefix } = await start(page);
+            await page.keyboard.press("Control+KeyC");
+            await page.waitForTimeout(400);
+            const ms = (await marchers(page)).filter(
+                (m) => m.label.replace(/\d+$/, "") === prefix,
+            );
+            await page.mouse.click(ms[0].x, ms[0].y);
+            await page.keyboard.down("Shift");
+            await page.mouse.click(ms[1].x, ms[1].y);
+            await page.keyboard.up("Shift");
+            await page.waitForTimeout(500);
+            await tidy(page);
+            // Choosing the two showed the whole chip; a rested one opens the card itself
+            const rested = page.getByTestId("clipboard-chip-rested");
+            if (await rested.isVisible()) await rested.click();
+            else await page.getByTestId("clipboard-chip-toggle").click();
+            const card = page.getByTestId("clipboard-chip");
+            await card.getByTestId("clipboard-section").waitFor();
+            await page.mouse.move(5, 500);
+            await page.waitForTimeout(300);
+            return { box: await around(card, 10) };
+        },
+    },
+    {
+        id: "shapes-paste-mirrored",
+        kind: "still",
+        covers: [
+            "apps/desktop/src/shapes/clipboard",
+            "apps/desktop/src/shapes/tool/mirror.ts",
+        ],
+        // A section copied and pasted mirrored onto itself: its mirror image across the 50, the
+        // pink mirror point with its line and name, and the floating editor's Mirror choice
+        async setup({ page }) {
+            const { bounds } = await start(page);
+            await page.keyboard.press("Control+KeyC");
+            await page.waitForTimeout(400);
+            await page.keyboard.press("Control+Alt+KeyV");
+            await page.getByTestId("shape-tool-readout").waitFor();
+            await page.waitForTimeout(700);
+            await tidy(page);
+            const mirror = await page.evaluate(
+                () =>
+                    window.fieldTest?.shapeOverlay?.()?.mirror?.screen ?? null,
+            );
+            if (!mirror) throw new Error("no mirror point drawn");
+            // The section's mirror image, across the upright line through the point
+            const image = {
+                x: 2 * mirror.x - (bounds.x + bounds.width),
+                y: bounds.y,
+                width: bounds.width,
+                height: bounds.height,
+            };
+            const editor = await page
+                .getByTestId("shape-tool-readout")
+                .boundingBox();
+            const field = await fieldBox(page);
+            // The pointer on the mirror point keeps the floating editor solid, as when using it
+            await page.mouse.move(mirror.x, mirror.y);
+            await page.waitForTimeout(500);
+            return {
+                box: inside(
+                    grow(
+                        unionOf(bounds, image, editor, {
+                            // The mirror line's name, at the top of the field
+                            x: mirror.x - 60,
+                            y: field.y,
+                            width: 120,
+                            height: 30,
+                        }),
+                        30,
+                    ),
+                    field,
+                ),
+            };
+        },
+    },
+    {
+        id: "shapes-rows-menu",
+        kind: "still",
+        // A line across the field split into two rows, one behind the drawn one, its Rows menu open
+        async setup({ page }) {
+            const { area } = await startInArea(page, 360, 90, 120);
+            const a = { x: area.x, y: area.y + area.height };
+            const b = { x: area.x + area.width, y: area.y + area.height };
+            await page.keyboard.press("KeyL");
+            await page.waitForTimeout(300);
+            await quickDrag(page, a, b);
+            await addRow(page, "far");
+            // The pointer off the menu and the shape, so no tooltip shows
+            await page.mouse.move(area.x - 30, area.y - 30);
+            await page.waitForTimeout(700);
+            const menu = await page
+                .getByTestId("shape-rows-content")
+                .boundingBox();
+            const bar = await editorBar(page).boundingBox();
+            return { box: inWindow(grow(unionOf(area, menu, bar), 24)) };
+        },
+    },
+    {
+        id: "shapes-rows-go-arc",
+        kind: "still",
+        // An arc with a row behind it in rings, the Rows menu's Rows go list open beside it
+        async setup({ page }) {
+            const { area } = await startInArea(page, 340, 150, 120);
+            await page.getByTestId("shapes-tab-arc").click();
+            await page.waitForTimeout(300);
+            await quickDrag(
+                page,
+                { x: area.x, y: area.y + area.height },
+                { x: area.x + area.width, y: area.y + area.height },
+            );
+            await addRow(page, "far");
+            await clickOn(page, page.getByTestId("shape-choice-rowsGo"));
+            const go = await page
+                .getByTestId("shape-choice-rowsGo-content")
+                .boundingBox();
+            // The pointer resting on the picked way, as when choosing
+            const rings = await centerOf(
+                page.getByTestId("shape-choice-rowsGo-follow"),
+            );
+            await page.mouse.move(rings.x + 60, rings.y);
+            await page.waitForTimeout(700);
+            const menu = await page
+                .getByTestId("shape-rows-content")
+                .boundingBox();
+            return { box: inWindow(grow(unionOf(area, menu, go), 24)) };
+        },
+    },
+    {
+        id: "shapes-rows-front-to-back",
+        kind: "still",
+        // A diagonal line with two rows behind it going Front to back: each marcher straight
+        // back from the one on the drawn line, every row the same slant as the line
+        async setup({ page }) {
+            const { area } = await startInArea(page, 300, 200, 120);
+            const a = { x: area.x, y: area.y + area.height };
+            const b = { x: area.x + area.width, y: area.y + 70 };
+            await page.keyboard.press("KeyL");
+            await page.waitForTimeout(300);
+            await quickDrag(page, a, b);
+            await addRow(page, "far");
+            await clickOn(page, page.getByTestId("shape-rows-add-far"));
+            await pickRowsGo(page, "back");
+            // Closes the Rows menu so the field shows the rows alone
+            await clickOn(page, page.getByTestId("shape-rows"));
+            await page.mouse.move(b.x + 40, b.y + 90);
+            await page.waitForTimeout(700);
+            // The line and its rows only: the editor bar isn't the point here
+            const field = await fieldBox(page);
+            return {
+                box: inside(
+                    grow(
+                        { ...area, y: area.y - 20, height: area.height + 20 },
+                        40,
+                    ),
+                    field,
+                ),
+            };
         },
     },
 ];

@@ -1,9 +1,25 @@
 words:
+  # the uniform pack file's extension (.omasset), used across code, docs and test names
+  - omasset
+  - autocheckpoint
+  - FULLFSYNC
+  - fsyncs
+  - fstop
+  - xattr
+  - retarget
+  - recents
+  - discordapp
+  - Nightpound
+  - Taydon
+  - fstop
   - rehome
   - rehomed
   - rehoming
   - CANTOPEN
   - errcode
+  - onedrive
+  - googledrive
+  - iclouddrive
   - Crossmen
   - baselined
   - CIEDE
@@ -47,6 +63,8 @@ words:
   - neighbours
   - respaced
   - retime
+  - retimed
+  - retimes
   - segs
   - allarg
   - cresc

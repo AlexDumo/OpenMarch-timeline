@@ -7,6 +7,8 @@ import {
     CHECK_FOR_UPDATES_MENU_ACTION,
     HELP_MENU_ACTIONS,
     PLAYBACK_MENU_ACTIONS,
+    SHOW_ON_FIELD_MENU_ACTIONS,
+    VIEW_MENU_ACTIONS,
     type MenuAction,
 } from "../../src/global/menuActions";
 import { SITE_URL, siteUrl } from "../../src/global/siteUrl";
@@ -65,14 +67,38 @@ const linkItem = (label: string, url: string): MenuItemConstructorOptions => ({
  * Basic the Playback menu leaves out the items whose actions Basic turns off. Role items get their
  * labels here too: Electron's own role labels are English only.
  */
-export function buildApplicationMenu({ basic = false } = {}): Menu {
+export function buildApplicationMenu({
+    basic = false,
+    saveNow = false,
+    checked = {},
+}: {
+    basic?: boolean;
+    saveNow?: boolean;
+    checked?: Readonly<Record<string, boolean>>;
+} = {}): Menu {
     return Menu.buildFromTemplate(
         applicationMenuTemplate({
             basic,
+            saveNow,
+            checked,
             isMacOS: process.platform === "darwin",
         }),
     );
 }
+
+/**
+ * A ticked item for a renderer action that switches something on or off (Show on field). The
+ * tick is what the renderer last said; clicking runs the action, and the renderer says the new
+ * state, which rebuilds the menu.
+ */
+const checkedActionItem =
+    (checked: Readonly<Record<string, boolean>>) =>
+    ({ action, labelKey }: MenuAction): MenuItemConstructorOptions => ({
+        type: "checkbox",
+        label: t(labelKey),
+        checked: checked[action] === true,
+        click: () => mainProcess.sendMenuAction(action),
+    });
 
 /**
  * The menu's template for one system. Exported for the user guide's Menus page, which shows the
@@ -81,9 +107,15 @@ export function buildApplicationMenu({ basic = false } = {}): Menu {
 // eslint-disable-next-line max-lines-per-function -- the menu template, one item per entry
 export function applicationMenuTemplate({
     basic,
+    saveNow = false,
+    checked = {},
     isMacOS,
 }: {
     basic: boolean;
+    /** Show File ▸ Save Now (working-copy saves are on). */
+    saveNow?: boolean;
+    /** Which ticked items are on, by action (`MENU_CHECKED_CHANNEL`) */
+    checked?: Readonly<Record<string, boolean>>;
     isMacOS: boolean;
 }): MenuItemConstructorOptions[] {
     const appName = app.name;
@@ -126,6 +158,19 @@ export function applicationMenuTemplate({
                         void mainProcess.requestNewShowFromMenu();
                     },
                 },
+                // Working-copy saves publish a few seconds after editing stops; this publishes
+                // now (ADR 0018). Without them every edit is already in the file.
+                ...(saveNow
+                    ? ([
+                          {
+                              // No accelerator: Cmd/Ctrl+S swaps marchers.
+                              label: t("menu.file.saveNow"),
+                              click() {
+                                  void mainProcess.publishNow();
+                              },
+                          },
+                      ] satisfies MenuItemConstructorOptions[])
+                    : []),
                 {
                     label: t("menu.file.saveAsCopy"),
                     click(_item, focusedWindow) {
@@ -198,6 +243,15 @@ export function applicationMenuTemplate({
                         openView3dWindow();
                     },
                 },
+                { type: "separator" },
+                // What the field draws (fork #1332), as Show on field's switches set it
+                { label: t("menu.view.showOnField"), enabled: false },
+                ...SHOW_ON_FIELD_MENU_ACTIONS.map(checkedActionItem(checked)),
+                { type: "separator" },
+                // The timeline's lanes (fork #992), as the Lanes menu shows and hides them
+                ...VIEW_MENU_ACTIONS.filter(
+                    (item) => !(basic && item.expertOnly),
+                ).map(rendererActionItem(isMacOS)),
                 { type: "separator" },
                 { role: "reload", label: t("menu.view.reload") },
                 { role: "forceReload", label: t("menu.view.forceReload") },
