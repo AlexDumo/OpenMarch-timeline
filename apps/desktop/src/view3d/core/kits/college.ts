@@ -640,6 +640,7 @@ export const buildCollege: KitBuilder = ({ footprint, params, quality }) => {
             target: b.aim,
             power: 1.4,
         })),
+        landRoads: site.landRoads,
         lightingPresets: [...PRESETS],
         defaultLighting,
         setLighting,
