@@ -253,6 +253,18 @@
         "width": 880,
         "height": 628
     },
+    "figures-on-field": {
+        "chapter": "3d-view",
+        "kind": "still",
+        "width": 1080,
+        "height": 756
+    },
+    "figures-with-dots": {
+        "chapter": "3d-view",
+        "kind": "still",
+        "width": 1080,
+        "height": 756
+    },
     "files-export-charts": {
         "chapter": "files",
         "kind": "still",
@@ -407,6 +419,13 @@
         "kind": "still",
         "width": 1104,
         "height": 1404
+    },
+    "marchers-facing-part": {
+        "chapter": "marchers",
+        "kind": "clip",
+        "width": 1280,
+        "height": 364,
+        "seconds": 8.3
     },
     "marchers-facing-popover": {
         "chapter": "marchers",
@@ -764,12 +783,19 @@
         "height": 800,
         "seconds": 5.8
     },
+    "shapes-split-box": {
+        "chapter": "shapes",
+        "kind": "clip",
+        "width": 1280,
+        "height": 800,
+        "seconds": 9
+    },
     "shapes-split-line": {
         "chapter": "shapes",
         "kind": "clip",
         "width": 1280,
         "height": 800,
-        "seconds": 8.3
+        "seconds": 9
     },
     "shapes-tab": {
         "chapter": "shapes",
@@ -940,7 +966,7 @@
         "chapter": "timeline",
         "kind": "still",
         "width": 1600,
-        "height": 264
+        "height": 306
     },
     "timeline-later-pages": {
         "chapter": "timeline",
@@ -980,7 +1006,7 @@
         "chapter": "timeline",
         "kind": "still",
         "width": 1600,
-        "height": 252
+        "height": 216
     },
     "timeline-next-paths": {
         "chapter": "timeline",
@@ -1023,7 +1049,7 @@
         "chapter": "timeline",
         "kind": "still",
         "width": 1600,
-        "height": 386
+        "height": 330
     },
     "timeline-paths": {
         "chapter": "timeline",

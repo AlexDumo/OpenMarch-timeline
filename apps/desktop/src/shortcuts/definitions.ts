@@ -997,6 +997,17 @@ const STATIC_ACTIONS = {
         scope: "canvas",
         defaultBindings: [],
     },
+    // Performers drawn as figures seen from above (fork #1319): Show on field's Figures, back to
+    // the choice last shown (with or without dots). Unbound
+    togglePerformerFigures: {
+        labelKey: "actions.ui.togglePerformerFigures",
+        keywordsKey: "actions.ui.togglePerformerFiguresKeywords",
+        toggleOnKey: "actions.ui.showPerformerFigures",
+        toggleOffKey: "actions.ui.hidePerformerFigures",
+        category: "ui",
+        scope: "canvas",
+        defaultBindings: [],
+    },
     // Facing carets on the field (fork #1316): Show on field's Facing. Unbound
     toggleFacingArrows: {
         labelKey: "actions.ui.toggleFacingArrows",
@@ -1790,6 +1801,34 @@ const STATIC_ACTIONS = {
         category: "select",
         scope: "global",
         defaultBindings: [],
+    },
+    // A whole group at once, the one named in `args` (`section`: a section's name, `family`: a
+    // family's name, `tag`: a tag's id); `add` adds it to the selection. The Select tab's lists and
+    // the field menu's Select › Section, Family and Tag run these. Each needs its group, so the
+    // palette lists them as branches with one entry per group (`useSelectByPaletteSource`). Unbound
+    selectSection: {
+        labelKey: "actions.select.section",
+        keywordsKey: "actions.select.sectionKeywords",
+        category: "select",
+        scope: "global",
+        defaultBindings: [],
+        hiddenFromPalette: true,
+    },
+    selectFamily: {
+        labelKey: "actions.select.family",
+        keywordsKey: "actions.select.familyKeywords",
+        category: "select",
+        scope: "global",
+        defaultBindings: [],
+        hiddenFromPalette: true,
+    },
+    selectTag: {
+        labelKey: "actions.select.tag",
+        keywordsKey: "actions.select.tagKeywords",
+        category: "select",
+        scope: "global",
+        defaultBindings: [],
+        hiddenFromPalette: true,
     },
     // The field's Select tool (`fieldSelectTool.ts`): a mouse drag from empty field draws a box or
     // a lasso. V, the selection tool's key in Figma and Illustrator (L is Shape › Line)
