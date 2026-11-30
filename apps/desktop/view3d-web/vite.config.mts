@@ -1,3 +1,4 @@
+// cspell:words ndarray
 /**
  * TEMPORARY (see host.ts). Builds the web preview of the 3D View into
  * `view3d-web/dist`, a static site:
