@@ -1,7 +1,7 @@
 // TEMPORARY, fork only (see README.md). Two measurements beside the rounds
 // (fork #1267 item 7): the hitch a quality change costs (`--switch`), and
 // Automatic quality's ladder under an artificial GPU load (`--ladder`).
-// cspell:ignore hitchy
+// cspell:ignore hitchy renderbuffers
 import fs from "node:fs";
 import path from "node:path";
 import { openScene, placeCameraOn } from "./driver.mjs";
@@ -203,4 +203,221 @@ export async function writeExtra(dir, name, data, md, write) {
     fs.mkdirSync(dir, { recursive: true });
     await write(path.join(dir, `${name}.json`), JSON.stringify(data, null, 2));
     if (md) await write(path.join(dir, `${name}.md`), md);
+}
+
+// ------------------------------------------------------------------ --ao
+
+const med = (xs) => {
+    const s = xs.filter(Number.isFinite).sort((a, b) => a - b);
+    if (!s.length) return NaN;
+    const m = Math.floor(s.length / 2);
+    return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+};
+const r2 = (x) => Math.round(x * 100) / 100;
+
+/**
+ * Idle ambient occlusion (fork #1267 item 6), on one tree: each venue and
+ * pixel ratio at High opened twice, occlusion on and switched off
+ * (`?view3dAo=0`), timed in alternating batches. Per camera: a moving frame
+ * (the camera turning every frame), a still frame once converged, and the
+ * convergence after the camera stops (every frame until it converges, and
+ * the same number of frames with it off). Plus memory, and the real-time
+ * frames drawn after a stop and idle draws on each page.
+ */
+export async function measureAo(browser, tree, show, opts, plan) {
+    const out = [];
+    for (const venue of plan.venues)
+        for (const dpr of plan.dpr) {
+            const combo = { venue, quality: "high", dpr };
+            const on = await openScene(browser, tree, show, combo, opts);
+            const off = await openScene(browser, tree, show, combo, {
+                ...opts,
+                urlExtra: `${opts.urlExtra ?? ""}&view3dAo=0`,
+            });
+            try {
+                for (const camera of plan.cameras) {
+                    const pages = { on: on.page, off: off.page };
+                    for (const p of Object.values(pages))
+                        await placeCameraOn(p, camera);
+                    const row = { venue, dpr, camera };
+                    const series = {
+                        on: {
+                            moving: [],
+                            still: [],
+                            settle: [],
+                            settleFrames: [],
+                        },
+                        off: { moving: [], still: [], settle: [] },
+                    };
+                    // Warm-up: Apple GPUs clock up from idle.
+                    for (const p of Object.values(pages)) {
+                        const t0 = Date.now();
+                        while (Date.now() - t0 < opts.warmMs)
+                            await p.evaluate(() =>
+                                window.__bench.timeFrames(30, false),
+                            );
+                    }
+                    // Both pages idle before every timing: a page's own
+                    // frames (its camera's wake after a move) would land
+                    // in the other's.
+                    const quiet = () =>
+                        Promise.all(
+                            Object.values(pages).map((q) =>
+                                q.evaluate(() =>
+                                    window.__bench.settle(300, 15_000),
+                                ),
+                            ),
+                        );
+                    for (let b = 0; b < opts.batches; b++)
+                        for (const name of b % 2
+                            ? ["off", "on"]
+                            : ["on", "off"]) {
+                            const p = pages[name];
+                            const s = series[name];
+                            await quiet();
+                            const settle = await p.evaluate(
+                                (max) => window.__bench.timeSettle(max),
+                                name === "on"
+                                    ? 40
+                                    : (series.on.settleFrames[b] ?? 13),
+                            );
+                            s.settle.push(
+                                settle.frames.reduce((a, x) => a + x, 0),
+                            );
+                            if (name === "on") {
+                                s.settleFrames.push(settle.frames.length);
+                                s.converged = settle.status.converged;
+                            }
+                            await quiet();
+                            s.still.push(
+                                (
+                                    await p.evaluate(
+                                        (k) =>
+                                            window.__bench.timeFrames(
+                                                k,
+                                                false,
+                                                true,
+                                            ),
+                                        opts.syncedFrames,
+                                    )
+                                ).wallMs,
+                            );
+                            await quiet();
+                            s.moving.push(
+                                (
+                                    await p.evaluate(
+                                        (k) =>
+                                            window.__bench.timeMoving(k, true),
+                                        opts.syncedFrames,
+                                    )
+                                ).wallMs,
+                            );
+                        }
+                    for (const name of ["on", "off"]) {
+                        const s = series[name];
+                        row[name] = {
+                            movingMs: r2(med(s.moving)),
+                            movingSpread: r2(
+                                Math.max(...s.moving) - Math.min(...s.moving),
+                            ),
+                            stillMs: r2(med(s.still)),
+                            stillSpread: r2(
+                                Math.max(...s.still) - Math.min(...s.still),
+                            ),
+                            settleMs: r2(med(s.settle)),
+                            settleFrames: s.settleFrames
+                                ? med(s.settleFrames)
+                                : null,
+                            converged: s.converged ?? null,
+                        };
+                    }
+                    if (opts.shots)
+                        for (const [name, p] of Object.entries(pages)) {
+                            await p.evaluate(() =>
+                                window.__bench.timeSettle(40),
+                            );
+                            const png = await p.evaluate(() =>
+                                window.__bench.capture(),
+                            );
+                            const file = path.join(
+                                opts.largeDir,
+                                "ao",
+                                `${venue}--dpr${dpr}--${camera}--${name}.png`,
+                            );
+                            fs.mkdirSync(path.dirname(file), {
+                                recursive: true,
+                            });
+                            fs.writeFileSync(
+                                file,
+                                Buffer.from(png.split(",")[1], "base64"),
+                            );
+                        }
+                    out.push(row);
+                    console.log(
+                        `ao ${venue} ${dpr}x ${camera}: moving ${row.on.movingMs} vs ${row.off.movingMs}, still ${row.on.stillMs} vs ${row.off.stillMs}, settle ${row.on.settleFrames} frames ${row.on.settleMs} vs ${row.off.settleMs} ms`,
+                    );
+                }
+                // Real time: frames drawn after the camera stops, then idle.
+                const realtime = {};
+                for (const [name, p] of Object.entries({
+                    on: on.page,
+                    off: off.page,
+                })) {
+                    await placeCameraOn(p, plan.cameras[0]);
+                    const r = await p.evaluate(async () => {
+                        // The camera jumps half a meter and back, as a short
+                        // drag ends: every frame drawn in real time until
+                        // the window goes quiet, then idle draws.
+                        const before = window.__bench.status().renders;
+                        await window.__bench.nudge(0.5);
+                        await window.__bench.settle(1000, 20_000);
+                        const afterStop =
+                            window.__bench.status().renders - before;
+                        const idle = await window.__bench.idleDraws(3000);
+                        return {
+                            afterStop,
+                            idle,
+                            status: window.__bench.aoStatus(),
+                        };
+                    });
+                    const info = await p.evaluate(() => window.__bench.info());
+                    realtime[name] = { ...r, info };
+                }
+                out.push({ venue, dpr, realtime });
+                console.log(
+                    `ao ${venue} ${dpr}x real time: renders after a nudge ${realtime.on.afterStop} vs ${realtime.off.afterStop}, idle ${realtime.on.idle} vs ${realtime.off.idle}; textures ${realtime.on.info.textureMB} vs ${realtime.off.info.textureMB} MB, renderbuffers ${realtime.on.info.renderBufferMB} vs ${realtime.off.info.renderBufferMB} MB`,
+                );
+            } finally {
+                await on.ctx.close();
+                await off.ctx.close();
+            }
+        }
+    return out;
+}
+
+export function aoMarkdown(rows) {
+    const lines = [
+        "# Idle ambient occlusion",
+        "",
+        "High, 300 performers, paused show. Each venue and pixel ratio opened twice, occlusion on and off (`?view3dAo=0`), timed in alternating batches; synced ms per frame, median of batches (spread). Moving: the camera turns every frame. Still: converged, the camera still. Settle: every frame after the camera stops until the occlusion converges (frames), and the same number of frames with it off.",
+        "",
+        "| Venue | DPR | Camera | Moving on | Moving off | Still on | Still off | Settle frames | Settle on ms | Settle off ms | Settle extra ms |",
+        "| ----- | --: | ------ | --------: | ---------: | -------: | --------: | ------------: | -----------: | ------------: | --------------: |",
+    ];
+    for (const r of rows.filter((x) => x.camera))
+        lines.push(
+            `| ${r.venue} | ${r.dpr} | ${r.camera} | ${r.on.movingMs} (${r.on.movingSpread}) | ${r.off.movingMs} (${r.off.movingSpread}) | ${r.on.stillMs} (${r.on.stillSpread}) | ${r.off.stillMs} (${r.off.stillSpread}) | ${r.on.settleFrames} | ${r.on.settleMs} | ${r.off.settleMs} | ${r2(r.on.settleMs - r.off.settleMs)} |`,
+        );
+    lines.push(
+        "",
+        "| Venue | DPR | Renders after a nudge, on / off | Idle draws in 3 s, on / off | Textures MB, on / off | Render buffers MB, on / off | Programs, on / off |",
+        "| ----- | --: | -----------------------------: | --------------------------: | --------------------: | -------------------------: | -----------------: |",
+    );
+    for (const r of rows.filter((x) => x.realtime)) {
+        const { on, off } = r.realtime;
+        lines.push(
+            `| ${r.venue} | ${r.dpr} | ${on.afterStop} / ${off.afterStop} | ${on.idle} / ${off.idle} | ${on.info.textureMB} / ${off.info.textureMB} | ${on.info.renderBufferMB} / ${off.info.renderBufferMB} | ${on.info.programs} / ${off.info.programs} |`,
+        );
+    }
+    return lines.join("\n") + "\n";
 }

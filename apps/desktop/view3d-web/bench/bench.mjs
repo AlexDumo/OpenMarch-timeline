@@ -32,6 +32,8 @@ import {
     measureSwitches,
     runLadder,
     switchMarkdown,
+    measureAo,
+    aoMarkdown,
     writeExtra,
 } from "./extras.mjs";
 import { DEFAULTS, HERO, ORBIT, VENUES } from "./scenarios.mjs";
@@ -601,6 +603,18 @@ async function main() {
             }
             const md = switchMarkdown(results);
             await writeExtra(outRoot, "switch", results, md, writeFormatted);
+            console.log(md);
+            return;
+        }
+        if (flag("ao")) {
+            const run = runs[runs.length - 1];
+            const rows = await measureAo(browser, run.tree, show, run.o, {
+                venues: o.venues,
+                dpr: o.dpr,
+                cameras: o.cameras,
+            });
+            const md = aoMarkdown(rows);
+            await writeExtra(outRoot, "ao", rows, md, writeFormatted);
             console.log(md);
             return;
         }

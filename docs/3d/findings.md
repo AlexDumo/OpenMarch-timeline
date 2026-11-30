@@ -1286,6 +1286,121 @@ college-day,hs-day,hs-night,pro-dome`, 3 rounds, M1 Pro (14-core GPU), AC
   high build without shadows, which is not the same picture as a Low picked
   by hand (no land and horizon there).
 
+### 2026-11-29 · trevor (3d/idle-ao) · ambient occlusion only while the view holds still (fork #1267 item 6)
+
+<!-- cspell:ignore renderbuffer occluder occluders obscurance -->
+
+- Change: an ambient occlusion pass in the repo's own post pipeline, no
+  `postprocessing` dependency (`core/post/ambientOcclusion.ts`), on High
+  only (`TierSettings.ambientOcclusion`), behind `view3d.ao` in local
+  storage and `?view3dAo=0|1` (`?view3dAo=view` draws it alone, as gray).
+  - Estimator: normal-oriented obscurance on a screen-space spiral (the
+    SAO layout), 8 samples a frame at half resolution, normals rebuilt from
+    depth, radius 0.5 m, occluders nearer than 6 cm and rises under ~15°
+    ignored (silk pleats, depth steps), level ground near the field's
+    height at 0.55 weight. Upsampled with a 3x3 depth-aware filter.
+  - Idle only (`window/idleAo.ts`, pure): nothing while the camera moves,
+    the show plays or what casts is still settling (`castersSettling`,
+    the shadow refresh window after a scrub, edit or new venue). After 2
+    unchanged frames it adds one jittered frame a frame (golden-ratio turn,
+    R2 radius offset) for 12 frames, fading in, then asks for nothing:
+    at most 14 frames after the last change, and `DrawWhenNeeded` idles.
+    Frames drawn later for another reason reuse the average.
+  - Two paths. At night (bloom) the scene is already in the pipeline's
+    linear target: the occlusion reads its resolved depth and darkens the
+    composite in linear light. By day (no bloom) a moving frame still draws
+    straight to the canvas; a still one draws the canvas too, then the
+    scene's depth once per stop into a target three draws "as the canvas"
+    (`isXRRenderTarget`, so no new shader variants), and multiplies the
+    occlusion over the canvas. With intensity 0 a still frame is pixel
+    identical to the canvas at 1x and 2x (MSAA kept).
+  - Tried and dropped: drawing a still frame into the linear target and a
+    moving one to the canvas. They differ (haze, alpha-blended blob shadows
+    and dark values mix in display values on the canvas, in light in the
+    target), so the picture jumped as the camera stopped; a 2x display
+    target without MSAA also changed edges at the stop. Drawing every High
+    frame through the linear target instead changed High's day look and
+    cost a 95 MB multisampled target.
+  - Fixed on the way (it was latent on `3d/quality-tiers`): the
+    background shader compile lights other presets, which can refit the
+    sun's shadow and drop its map; the shadow map then only came back on
+    the next change, and a shadowed light without a map binds an empty
+    color texture to a `sampler2DShadow`, which fails every lit draw (the
+    field and marchers vanished). The warm-up now asks for a shadow redraw
+    (`Scene.tsx`), and compiles against a 1 px stand-in target instead of
+    the post pass's own, which bound and allocated it for nothing.
+- Cost, `pnpm run view3d-bench -- --ao` (feature only: each venue and
+  pixel ratio at High opened with the occlusion on and off, alternating
+  batches, both pages idle before every timing, 5 batches, synced ms,
+  median (spread); `results/idle-ao-extra/ao.md`), M1 Pro, AC:
+
+  | Venue, DPR      | Δ moving, on − off | Δ converged still | Settle extra, 13 frames |
+  | --------------- | -----------------: | ----------------: | ----------------------: |
+  | hs night, 1x    |     −0.10 to +0.09 |    −0.30 to +0.16 |                  3–5 ms |
+  | hs night, 2x    |     −0.01 to +0.06 |    +0.23 to +0.58 |                10–14 ms |
+  | college day, 1x |     −0.29 to +0.29 |    +0.34 to +0.49 |                12–17 ms |
+  | college day, 2x |     −0.05 to +0.10 |    +1.12 to +1.25 |                36–44 ms |
+  | pro dome, 1x    |     −1.24 to −0.16 |    −0.17 to +0.23 |                14–18 ms |
+  | pro dome, 2x    |     −0.02 to +0.02 |    +0.91 to +1.33 |                41–46 ms |
+
+  Ranges are over the press box, field and close cameras. Moving frames
+  at 1x: 8.1–10.2 ms at night and by day, 7.8–11.1 in the dome; at 2x
+  10.8–19.5.
+  - A moving frame costs nothing: every on/off pair is within spread
+    (−1.2 to +0.3 ms; the one −1.2, pro close 1x, is noise).
+  - Convergence: 13 frames (1 waiting, 12 sampling) after the camera
+    stops; their extra over the same frames without occlusion is 3–5 ms in
+    total at night 1x, 12–18 ms by day 1x, 36–46 ms by day at 2x, once per
+    stop. After a camera move those frames fall inside the camera's own
+    wake (1.5 s of frames already drawn), so they add no frames: in real
+    time, a half-meter nudge of the close camera then quiet drew 1035
+    against 1023 render calls at night (+12: the 12 sampling passes) and
+    193–195 against 92–93 by day (each still frame is the canvas plus the
+    overlay, plus 12 sampling passes and one depth pass), the same number
+    of frames (`results/idle-ao-realtime/ao.md`). After a scrub or edit
+    they come right after the shadow refresh window, so there they are 13
+    extra frames.
+  - A converged still frame (drawn only inside a wake window) carries the
+    overlay: +0.3–0.5 ms at 1x, +1.1–1.3 ms at 2x by day (a full-size 3x3
+    filter), +0.2–0.6 at night.
+
+- Full A/B, `--compare 3d/quality-tiers`, 3 rounds
+  (`results/idle-ao-ab`; load 9.4 at start, 3.1 at end, other agents
+  running; the contact sheet step then crashed and `compare` was rerun on
+  the two result folders). Its frames are still and converged, so High's
+  rows show the overlay, not a moving frame: High 1x +0.0 to +0.4 ms
+  (within spread; pro −0.4/−0.5), High 2x by day +1.5 to +1.9 ms (the
+  overlay above), at night +0.0 to +0.5 (within spread). Medium and Low:
+  every row within spread, 0 Δ draws, 0 Δ texture MB, 0 Δ programs.
+- Memory (bench's count of WebGL allocations): High 1x +19.8 MB textures
+  by day (depth stand-in: R8 color + depth texture, two half-size RG16F
+  averages), 2x +79.1 MB; at night +3.9 / +15.9 MB (the averages only:
+  depth comes from the bloom target). No new renderbuffer. +1 draw (the
+  overlay) and +2 programs on High; Medium and Low unchanged.
+- Idle draws: 0 in 3 s in every context of the A/B and of `--ao`, on and
+  off. The bench's idle check needed no change: its camera move's wake
+  window already covers the 13 settling frames.
+- Look (`results/idle-ao-extra/ao-sheet.jpg`, off left, on right: hs
+  night, college day, pro dome × press box, field, close; `ao-crops.jpg`;
+  `idle-ao-settle.gif`): it reads only up close. Shoes get a tight contact
+  shade where they meet the turf, between the feet and under the
+  instruments; legs and instruments against the body darken a little;
+  the near crowd's rows gain some depth. From the press box the two are
+  indistinguishable: the field doesn't muddy and forms read as before
+  (§3), but there is nothing to gain there either. The blob shadows and
+  baked occlusion already do the grounding that shows at that distance.
+- Verdict, my call: keep it on High. It costs nothing while anything moves
+  and about one frame's worth once per stop, and helps the field and close
+  cameras and stills; it is too subtle to matter from the press box. If
+  High's 2x converged frames need the ~1.2 ms back, drop the overlay
+  filter to 2x2 there.
+- Unverified: Iris Xe and base M1; the Electron window (web preview and
+  bench page only); without `KHR_parallel_shader_compile` (no background
+  compile, so the first stop compiles the occlusion's 2 programs); a
+  sliding pro roof after a lighting change is covered by the 4 s shadow
+  refresh window, not by watching the roof; depth of field turns
+  occlusion off while focusing; battery turns it off.
+
 ## Packaging
 
 ### 2026-10-11 · 3d-worker (3d/c1-sharp) · C1.5 sharp, macOS arm64

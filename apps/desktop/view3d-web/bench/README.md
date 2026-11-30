@@ -72,6 +72,19 @@ college-day` (the GIF's venue), `--orbit 110,40` (its radius and height, m). Def
   Writes the ladder's log lines and the tier and scale each second to
   `ladder.md`.
 
+### Idle ambient occlusion (fork #1267 item 6)
+
+- `--ao`: instead of the rounds, opens each venue and pixel ratio at High
+  twice, occlusion on and switched off (`?view3dAo=0`), and per camera
+  times, in alternating batches with both pages idle before each timing:
+  a moving frame (the camera turning every frame, `__bench.timeMoving`), a
+  still frame once converged, and the settling after the camera stops
+  (every frame until the occlusion converges, `__bench.timeSettle`, and as
+  many frames with it off). Also the frames drawn in real time after a
+  pose, idle draws and memory on each page, and on/off shots in
+  `large/ao/`. Writes `ao.md`.
+- `?view3dAo=view` in the page's URL draws the occlusion alone, as gray.
+
 ## What it measures
 
 Each round opens a fresh page per venue, quality and pixel ratio, with the

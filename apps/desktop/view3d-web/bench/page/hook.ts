@@ -22,6 +22,7 @@ import { useView3dSceneStore } from "@/view3d/window/sceneStore";
 import { useCameraStore } from "@/view3d/window/camera/cameraStore";
 import { wallNowMs } from "@/view3d/sync/protocol";
 import type { ViewPose } from "@/view3d/core/cameraList";
+import { activePostPipeline, idleAoStatus } from "@/view3d/window/PostFx";
 
 type Host = (typeof import("../../host"))["host"];
 
@@ -544,6 +545,88 @@ export function installBench(host: Host) {
         },
 
         firstDraws: () => firstDraws,
+
+        /** The mounted post pass, for experiments from the console. */
+        post: () => activePostPipeline(),
+
+        /** Idle ambient occlusion's state (`window/idleAo.ts`). */
+        aoStatus: () => idleAoStatus(),
+
+        /**
+         * `k` frames with the camera moving: each frame turns the view a
+         * little about its target, back and forth, as an orbit does. Synced
+         * after every frame when `syncEach`.
+         */
+        timeMoving(k: number, syncEach = true) {
+            const base = useCameraStore.getState().currentPose();
+            if (!base) throw new Error("bench: no camera pose");
+            const moved = (i: number): ViewPose => {
+                const a = (i % 2 ? 1 : -1) * 0.002 * (1 + (i % 5));
+                const [x, y, z] = base.position;
+                const [tx, , tz] = base.target;
+                const dx = x - tx;
+                const dz = z - tz;
+                const c = Math.cos(a);
+                const sn = Math.sin(a);
+                return {
+                    ...base,
+                    position: [tx + dx * c - dz * sn, y, tz + dx * sn + dz * c],
+                };
+            };
+            frame(false);
+            sync();
+            const t0 = performance.now();
+            for (let i = 0; i < k; i++) {
+                useCameraStore.getState().showPose(moved(i), null);
+                frame(false);
+                if (syncEach) sync();
+            }
+            sync();
+            const wallMs = (performance.now() - t0) / k;
+            useCameraStore.getState().showPose(base, null);
+            return { wallMs };
+        },
+
+        /** Moves the camera `m` meters aside for a frame, then back. */
+        async nudge(m: number) {
+            const base = useCameraStore.getState().currentPose();
+            if (!base) throw new Error("bench: no camera pose");
+            const [x, y, z] = base.position;
+            useCameraStore
+                .getState()
+                .showPose({ ...base, position: [x + m, y, z] }, null);
+            await new Promise((r) => requestAnimationFrame(r));
+            await new Promise((r) => requestAnimationFrame(r));
+            useCameraStore.getState().showPose(base, null);
+        },
+
+        /**
+         * The camera stops: one frame moved away, then back at the pose and
+         * still. Times every frame (synced) until the occlusion converges, or
+         * `max` frames when it never does (occlusion off): the convergence's
+         * frames and their cost.
+         */
+        timeSettle(max = 40) {
+            const base = useCameraStore.getState().currentPose();
+            if (!base) throw new Error("bench: no camera pose");
+            const [x, y, z] = base.position;
+            useCameraStore
+                .getState()
+                .showPose({ ...base, position: [x + 0.5, y, z] }, null);
+            frame(false);
+            useCameraStore.getState().showPose(base, null);
+            frame(false);
+            sync();
+            const frames: number[] = [];
+            for (let i = 0; i < max; i++) {
+                const t0 = performance.now();
+                frame(false);
+                sync();
+                frames.push(performance.now() - t0);
+                if (idleAoStatus().converged) break;
+            }
+            return { frames, status: idleAoStatus() };
+        },
 
         /** React Three Fiber's root state, for experiments from the console. */
         root: () => state(),
