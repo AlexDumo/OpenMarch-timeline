@@ -503,6 +503,7 @@ export default function Performers({ fieldProperties }: PerformersProps) {
             dotMode,
             crabs,
             directionChange,
+            marcherAssets.live.request,
         );
         previousPlans.current = planned;
         // eslint-disable-next-line no-console -- planning time is a cost to watch at 2,000 marchers

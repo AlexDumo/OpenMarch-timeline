@@ -29,7 +29,7 @@ import {
     eventRows,
     headingAt,
 } from "@/view3d/core/marchers/planner";
-import type { MarcherPlan } from "@/view3d/core/marchers/planner";
+import type { MarcherPlan, PlanInput } from "@/view3d/core/marchers/planner";
 import { bodyAt, eventIndexAt } from "@/view3d/core/marchers/planner";
 import type { HeightClass } from "@/view3d/core/marchers/looks";
 import { marcherCueInputs } from "@/view3d/core/marchers/cueInputs";
@@ -248,6 +248,8 @@ export function planShow(
     crabs: readonly boolean[] | null = null,
     /** How direction changes go, for the show or per count; null is the default. */
     directionChange: DirectionChange | readonly DirectionChange[] | null = null,
+    /** Builds the changes no shipped clip covers (`PlanInput.liveChange`). */
+    liveChange: PlanInput["liveChange"] = undefined,
 ): ShowPlans {
     const t0 = performance.now();
     const sampled = sampleDrill(ids, positions, clock, fieldProperties);
@@ -300,6 +302,7 @@ export function planShow(
             crab: crabs?.[i] ?? false,
             positions,
             bpm: clock.bpm,
+            liveChange,
         });
     });
     return {

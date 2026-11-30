@@ -28,8 +28,12 @@
  * - rest to step: `stepoff_<move>` (turned via `turnedClips`), or from mark
  *   time `change_marktime__<move>` when that clip exists;
  * - step to step: the loop, phased from its step-off. A change of move (a
- *   different family, a size jump, or a sharp leg turn) is a `crossfade`
- *   centered on the count boundary: from the middle of the last count of the
+ *   different family, a size jump, or a sharp leg turn) that no shipped clip
+ *   covers is a live change when the window builds one (`liveChange`,
+ *   `changeStep.ts`): on the new move's first count the foot planted on the
+ *   count stays planted and the other steps from the old loop's track onto
+ *   the new one's. Only without one is it a `crossfade`, centered on the
+ *   count boundary: from the middle of the last count of the
  *   old move to the middle of the first count of the new one, the old loop
  *   blends into the new, both at the running loop time, while the leg turn
  *   eases from the old travel to the new. The foot that lands on the new
@@ -37,7 +41,8 @@
  *   into count 1 instead of snapping on the downbeat. When the last count
  *   can't host it (a step-off, or another change), the fade covers the first
  *   count alone;
- * - a wind player's change of direction at 8-to-5 (docs/3d/technique.md,
+ * - a wind player's change of direction at every size from 16- to 4-to-5
+ *   (`TURN_SIZES`; docs/3d/technique.md,
  *   "Wind direction changes", the Bluecoats handbook): a travel turn of
  *   90 degrees or less makes the old move's last count `place_<a>__<b>`
  *   (the placement, on the platform) and the new move's first
@@ -46,13 +51,14 @@
  *   with `restep_<a>__<b>`. `2` after the kind when the clip starts at loop
  *   time 1. The moves are a grid (`turnMove`); what the grid leaves of the
  *   leg turn turns at runtime over the clip's `turn_window`. Off the grid
- *   (other sizes), a crossfade;
+ *   (3-to-5, a size change on the same count), a live change;
  * - crab left to crab right or back, the travel turning more than
  *   STOP_GO_TURN: a smooth reversal when its clips are there and the new
  *   move runs at least three steps (`rev0_<old>__<new>` on the old move's
  *   last count, `rev1_` to `rev3_` on the new move's first three; `rev0b_`
  *   and on when the last count starts at loop time 1): no still count, a
- *   step on every count. Otherwise a stop-and-go (docs/3d/technique.md,
+ *   step on every count. Otherwise a live change, and only when that doesn't
+ *   hold up (`changeHoldsUp`) a stop-and-go (docs/3d/technique.md,
  *   "The crab step"), not a fade. The old move's last count is `stop_<old>` (the weight
  *   stops over one foot and the other touches down), the new move's first
  *   is `hold_<old>` (nothing moves) and its second `go_<new>`, which hands
@@ -62,7 +68,7 @@
  *   count starts at loop time 1;
  * - step to rest: `halt_<move>` when the loop is at time 0, `halt2_<move>`
  *   when it is at 0.5 s (to mark time: `change_<move>__marktime` when it
- *   exists, or a crossfade).
+ *   exists, else a live change, or a crossfade).
  *
  * Body placement (docs/3d/technique.md, "Foot on the dot"): during loops,
  * crossfades and rests the body follows the drill; during a one-count
@@ -142,9 +148,9 @@ export const PLACE_TURN = (90 * Math.PI) / 180;
 
 /**
  * A wind move on the grid of built direction changes (om-pose
- * `turns.py`): an 8-to-5 forward or backward march with the legs turned
- * 0, 45 or 90 degrees either way, by the app's name for it, and what the
- * runtime turns on top (radians).
+ * `turns.py`): a forward or backward march with the legs turned 0, 45 or
+ * 90 degrees either way, at one of `TURN_SIZES`, by the app's name for it,
+ * and what the runtime turns on top (radians).
  */
 interface TurnMove {
     name: string;
@@ -155,38 +161,77 @@ interface TurnMove {
 }
 
 const TURN_YAWS = [-90, -45, 0, 45, 90];
+/**
+ * The step size classes om-pose builds direction changes at (N of
+ * N-to-5). A class plays forward N-to-5, the slides at N (5-to-5 past it)
+ * and backward at N (6-to-5 past it), as the loops come in: om-pose
+ * `turns.py` `SIZES`, `SLIDE_MIN`, `BACK_MIN`.
+ */
+export const TURN_SIZES = [16, 12, 10, 8, 7, 6, 5, 4];
+const SLIDE_MIN = 5;
+const BACK_MIN = 6;
+/** 5 yards in meters: an N-to-5 step is this over N. */
+const FIVE_YARDS = 4.572;
 
-/** A move's place on the direction change grid, or null off it (another size, a crab). */
+/** The N of the loop a grid move plays at size class `size` (om-pose `loop_size`). */
+function loopSize(gait: "F" | "B", yaw: number, size: number): number {
+    if (gait === "B") return Math.max(size, BACK_MIN);
+    return Math.abs(yaw) === 90 ? Math.max(size, SLIDE_MIN) : size;
+}
+
+/** The N of an N-to-5 loop's base (`8to5`, `slideL8to5`, `back8to5`), or null. */
+function baseSize(base: string): number | null {
+    const m = /^(?:slide[LR]|back)?(\d+)to5$/.exec(base);
+    return m ? Number(m[1]) : null;
+}
+
+/**
+ * A move's place on the direction change grid, or null off it (a crab,
+ * a size with no built changes, or a loop the grid's doesn't match).
+ */
 export function turnMove(st: {
     family: Family;
     dir: Direction;
     pick: Pick;
+    d: number;
 }): TurnMove | null {
-    const base = nearestBase(st.pick);
+    const played = baseSize(nearestBase(st.pick));
+    if (played === null) return null;
     const legs = st.dir.legYaw / DEG;
     let gait: "F" | "B";
     let deg: number;
-    if (st.family === "forward" && base === "8to5") {
+    if (st.family === "forward") {
         gait = "F";
         deg = legs;
-    } else if (st.family === "slideL" && base === "slideL8to5") {
+    } else if (st.family === "slideL") {
         gait = "F";
         deg = 90 + legs;
-    } else if (st.family === "slideR" && base === "slideR8to5") {
+    } else if (st.family === "slideR") {
         gait = "F";
         deg = -90 + legs;
-    } else if (st.family === "backward" && base === "back8to5") {
+    } else if (st.family === "backward") {
         gait = "B";
         deg = legs;
     } else return null;
     let yaw = TURN_YAWS[0];
     for (const y of TURN_YAWS)
         if (Math.abs(y - deg) < Math.abs(yaw - deg)) yaw = y;
+    // the size class nearest the drill's step
+    let size = TURN_SIZES[0];
+    for (const n of TURN_SIZES)
+        if (
+            Math.abs(FIVE_YARDS / n - st.d) < Math.abs(FIVE_YARDS / size - st.d)
+        )
+            size = n;
+    // the grid move's loop has to be the one playing, or the clip's ends
+    // wouldn't meet it
+    const n = loopSize(gait, yaw, size);
+    if (n !== played) return null;
     const side = yaw > 0 ? "L" : "R";
     const name =
         gait === "F" && Math.abs(yaw) === 90
-            ? `slide${side}8to5`
-            : `${gait === "F" ? "8to5" : "back8to5"}${yaw === 0 ? "" : `_${side}${Math.abs(yaw)}`}`;
+            ? `slide${side}${n}to5`
+            : `${gait === "F" ? `${n}to5` : `back${n}to5`}${yaw === 0 ? "" : `_${side}${Math.abs(yaw)}`}`;
     const residual = (deg - yaw) * DEG;
     return {
         name,
@@ -268,6 +313,37 @@ export interface PlanInput {
      * the manifest has no crab clips.
      */
     crab?: boolean;
+    /**
+     * Builds a change of move no shipped clip covers (the 3D View's live
+     * changes, `window/performers/marchers/liveChange.ts`) and adds it to
+     * `manifest`; null when it can't. Without it, those changes fade.
+     */
+    liveChange?: (request: LiveChangeRequest) => LiveChange | null;
+}
+
+/**
+ * A live change: from loop `a` (blended with `a2` by `wa`, as a step size
+ * between two clips plays) at its count-`fromCount` pose to loop `b` a
+ * count later, the legs turned `yawA` and `yawB` (radians).
+ */
+export interface LiveChangeRequest {
+    a: string;
+    a2: string | null;
+    wa: number;
+    b: string;
+    b2: string | null;
+    wb: number;
+    yawA: number;
+    yawB: number;
+    fromCount: 1 | 2;
+    /** The swinging foot rounds the corner (a wind player's turn of 90 degrees or less). */
+    corner: boolean;
+}
+
+/** A live change's clip (in the manifest now) and the leg turn left to turn at runtime, start and end. */
+export interface LiveChange {
+    name: string;
+    residual: [number, number];
 }
 
 export type { DirectionChange, DotMode };
@@ -1013,6 +1089,68 @@ export function planMarcher(input: PlanInput): MarcherPlan {
                 root,
             };
         };
+        /** Blend weights round to this for a live change's key. */
+        const LIVE_WEIGHT_STEP = 0.1;
+        /**
+         * A change no shipped clip covers, built live (`PlanInput.liveChange`):
+         * from the loop the old move plays at this boundary into the new
+         * move's loop a count later, the planted foot staying planted. Null
+         * without the hook, from or to attention, or when it can't be built.
+         */
+        const liveTurn = (from: State, to: State): Draft | null => {
+            if (!input.liveChange || k === 0) return null;
+            if (from.type === "attention" || to.type === "attention")
+                return null;
+            const loopOf = (st: State) => {
+                if (st.type !== "move")
+                    return { a: restBase(st) + sfx, a2: null, w: 0, yaw: 0 };
+                const w =
+                    Math.round(st.pick.weight / LIVE_WEIGHT_STEP) *
+                    LIVE_WEIGHT_STEP;
+                return w <= 0
+                    ? { a: st.pick.a, a2: null, w: 0, yaw: st.dir.legYaw }
+                    : w >= 1
+                      ? { a: st.pick.b, a2: null, w: 0, yaw: st.dir.legYaw }
+                      : { a: st.pick.a, a2: st.pick.b, w, yaw: st.dir.legYaw };
+            };
+            const A = loopOf(from);
+            const B = loopOf(to);
+            const turn =
+                from.type === "move" && to.type === "move"
+                    ? Math.abs(
+                          angleDelta(
+                              Math.atan2(from.dx, from.dz),
+                              Math.atan2(to.dx, to.dz),
+                          ),
+                      )
+                    : 0;
+            const corner =
+                steps.turnStyle[k] === "corner" &&
+                from.type === "move" &&
+                to.type === "move" &&
+                !isCrabFamily(from.family) &&
+                !isCrabFamily(to.family) &&
+                turn > SHARP_TURN &&
+                turn <= PLACE_TURN + 1e-6;
+            const got = input.liveChange({
+                a: A.a,
+                a2: A.a2,
+                wa: A.w,
+                b: B.a,
+                b2: B.a2,
+                wb: B.w,
+                yawA: A.yaw,
+                yawB: B.yaw,
+                fromCount: p === 0 ? 1 : 2,
+                corner,
+            });
+            if (!got) return null;
+            return {
+                ...transitionAt(soloPair(manifest, got.name), k),
+                legYaw: [got.residual[0], got.residual[1], 0, 1],
+            };
+        };
+
         /**
          * A wind player's change of direction (docs/3d/technique.md,
          * "Direction changes"), after a plain loop of the old move at the
@@ -1124,17 +1262,24 @@ export function planMarcher(input: PlanInput): MarcherPlan {
                             : null;
                     const rev = fromMarkTime ? null : reversal(prev, s);
                     if (rev) pendingRev = rev.next;
+                    // "straight across" (Show settings) takes no corner
+                    const wind =
+                        fromMarkTime || rev || steps.turnStyle[k] !== "corner"
+                            ? null
+                            : windTurn(prev, s);
+                    const live =
+                        fromMarkTime || rev || wind ? null : liveTurn(prev, s);
                     const stopGo =
-                        fromMarkTime || rev ? null : stopAndGo(prev, s);
+                        fromMarkTime || rev || wind || live
+                            ? null
+                            : stopAndGo(prev, s);
                     if (stopGo) pendingGo = stopGo.go;
                     draft =
                         fromMarkTime ??
                         rev?.draft ??
+                        wind ??
+                        live ??
                         stopGo?.draft ??
-                        // "straight across" (Show settings) fades instead
-                        (steps.turnStyle[k] === "corner"
-                            ? windTurn(prev, s)
-                            : null) ??
                         crossfade(prev, s);
                 }
                 prevYaw = s.dir.legYaw;
@@ -1154,7 +1299,9 @@ export function planMarcher(input: PlanInput): MarcherPlan {
                 draft =
                     (unturned(prev)
                         ? change(nearestBase(prev.pick), "marktime")
-                        : null) ?? crossfade(prev, s);
+                        : null) ??
+                    liveTurn(prev, s) ??
+                    crossfade(prev, s);
                 parity ^= 1;
             }
         } else if (prev.type === "attention" && s.type === "marktime") {
