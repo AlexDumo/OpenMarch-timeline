@@ -696,9 +696,12 @@ function SceneContents({
     const capped = useView3dSceneStore((s) => frameCapped(s.onBattery));
     useEffect(() => {
         const { rung } = useView3dSceneStore.getState();
+        // Not when WebGL draws in software: a step only resizes the canvas,
+        // and there a resize stalls playback for about half a second, so
+        // Automatic stays on the rung it starts on (Low).
         ladderRef.current =
-            qualityMode === "auto" && rung !== null
-                ? createLadderState(rung, { canStepUp: !softwareGl })
+            qualityMode === "auto" && rung !== null && !softwareGl
+                ? createLadderState(rung)
                 : null;
     }, [qualityMode, softwareGl, capped]);
     useFrame(({ clock }, dt) => {
