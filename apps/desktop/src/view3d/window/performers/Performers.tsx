@@ -173,7 +173,7 @@ interface PerformersProps {
 // eslint-disable-next-line max-lines-per-function
 export default function Performers({ fieldProperties }: PerformersProps) {
     const queryClient = useQueryClient();
-    const quality = useView3dSceneStore((s) => s.quality);
+    const quality = useView3dSceneStore((s) => s.buildQuality);
     const selectedPageId = useView3dSyncStore(
         (s) => s.selection.selectedPageId,
     );
@@ -844,6 +844,15 @@ export default function Performers({ fieldProperties }: PerformersProps) {
         showProps,
         instruments,
     ]);
+
+    // The blob shadows at the feet fall from the scene's light
+    const blobLight = useView3dSceneStore((s) => s.blobLight);
+    useEffect(() => {
+        if (!marcherBodies) return;
+        marcherBodies.setBlobLight(blobLight);
+        dirtyRef.current = true;
+        requestDraw(100);
+    }, [marcherBodies, blobLight]);
 
     // Colors and visibility, only when the looks change.
     useEffect(() => {

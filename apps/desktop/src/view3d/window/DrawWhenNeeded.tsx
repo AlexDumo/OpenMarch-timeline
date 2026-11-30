@@ -24,9 +24,14 @@ import {
     onlyUnlitChanged,
     refreshShadows,
     shadowsNeedUpdate,
+    syncMovesCasters,
     wake,
 } from "./drawPolicy";
-import { registerDrawWaker } from "./drawWake";
+import {
+    noteCastersChanging,
+    noteChained,
+    registerDrawWaker,
+} from "./drawWake";
 import { showCamerasKeys } from "@/hooks/queries/useShowCameras";
 
 /** How long each kind of change keeps the window drawing (ms). */
@@ -64,6 +69,7 @@ export default function DrawWhenNeeded() {
         // A change to what casts or lights also redraws the shadow map.
         const kickLit = (ms: number) => {
             refreshShadows(shadows.current, performance.now(), ms);
+            noteCastersChanging(shadows.current.refreshUntil);
             kick(ms);
         };
         const unregister = registerDrawWaker(kick);
@@ -80,7 +86,11 @@ export default function DrawWhenNeeded() {
             useDirectorStore.subscribe(() => kick(WAKE.camera)),
             // Following a performer, its settings, or a body left out.
             useFollowStore.subscribe(() => kick(WAKE.camera)),
-            useView3dSyncStore.subscribe(() => kickLit(WAKE.sync)),
+            useView3dSyncStore.subscribe((next, prev) =>
+                syncMovesCasters(next, prev)
+                    ? kickLit(WAKE.sync)
+                    : kick(WAKE.sync),
+            ),
             queryClient.getQueryCache().subscribe((event) => {
                 // A component starting or stopping to read a query, or the
                 // show's camera lists, change nothing that casts or lights.
@@ -136,18 +146,20 @@ export default function DrawWhenNeeded() {
 
     // Before each render: decide whether the shadow map redraws. Then draw
     // again now, after the frame cap, or sleep.
-    useFrame(() => {
+    useFrame(({ clock }) => {
         const now = performance.now();
         noteFrame(state.current, now);
         const scene = useView3dSceneStore.getState();
-        const clock = useView3dSyncStore.getState().clock;
+        const showClock = useView3dSyncStore.getState().clock;
         gl.shadowMap.autoUpdate = false;
-        if (clock?.playing || shadowsNeedUpdate(shadows.current, now))
+        if (showClock?.playing || shadowsNeedUpdate(shadows.current, now))
             gl.shadowMap.needsUpdate = true;
         const delay = nextFrameDelay(state.current, now, {
-            moving: !!clock?.playing,
+            moving: !!showClock?.playing,
             onBattery: scene.onBattery,
         });
+        // Only frames asked for at once measure the GPU (qualityLadder.ts).
+        noteChained(clock.elapsedTime, delay === 0);
         if (delay === null) return;
         if (delay === 0) {
             invalidate();

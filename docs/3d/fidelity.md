@@ -277,6 +277,21 @@ onBattery, photo })`, `isCustom()`, and `classifyChange(prev, next)` that
 
 ### Automatic mode
 
+> **Built 2026-11-29 (fork #1267 item 7, `3d/quality-tiers`):** Medium,
+> live tier changes and this ladder, in `window/qualityTiers.ts`,
+> `window/qualityLadder.ts` and `window/qualityPreference.ts`, not a
+> `core/fidelity` module. What differs from the plan below: the learned rung
+> is a versioned record in the window's local storage
+> (`view3d.quality.learned`); the software check is the window's existing
+> WebGL probe; times are seconds of counted frames, so a paused window runs
+> out no ceiling; a step down right after a step down skips the 10 s gap;
+> and only Medium/High/Low's build (kits, crowd, performers) rebuilds, on a
+> tier picked by hand or at open. Battery keeps today's 1x and 30 fps cap
+> (no Medium ceiling yet). On a software renderer the ladder does not run at
+> all: there a step only resizes the canvas, and each resize stalled playback
+> for about half a second in CI, so Automatic stays on Low. Measurements:
+> findings.md, 2026-11-29.
+
 Initial tier, decided before the first frame in `onCreated`:
 
 1. Renderer string (`WEBGL_debug_renderer_info`) matches
@@ -487,6 +502,15 @@ Ranked techniques:
    color gradients in `stands.ts` and `bowl.ts` darkening risers, under-bench
    areas and the concourse, plus a painted skirt where stands meet the ground.
 9. **N8AO** on high only.
+   > **Built 2026-11-29 (fork #1267 item 6, `3d/idle-ao`):** not N8AO and no
+   > `postprocessing` dependency. An ambient occlusion pass in
+   > `core/post/` (`ambientOcclusion.ts`, half resolution, normals from
+   > depth) that runs only once the view holds still: a dozen jittered
+   > frames average into a converged result, then the window goes idle
+   > (`window/idleAo.ts`). High only, behind `view3d.ao` / `?view3dAo=0`. By
+   > day it keeps the canvas and MSAA: the depth is drawn once per stop
+   > into a target drawn as the canvas is, and the occlusion is multiplied
+   > over the canvas. Measurements and verdict: findings.md, 2026-11-29.
 10. **Tilt-shift, depth of field, LUTs, grain:** photo mode only. Never on by
     default; they hide dots.
 

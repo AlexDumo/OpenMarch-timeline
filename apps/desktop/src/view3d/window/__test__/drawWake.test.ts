@@ -25,3 +25,14 @@ describe("requestDraw", () => {
         expect(b).toHaveBeenCalledWith(5);
     });
 });
+
+describe("castersSettling", () => {
+    it("holds until the latest window noted, never shortened", async () => {
+        const { castersSettling, noteCastersChanging } =
+            await import("../drawWake");
+        noteCastersChanging(1000);
+        noteCastersChanging(500);
+        expect(castersSettling(999)).toBe(true);
+        expect(castersSettling(1000)).toBe(false);
+    });
+});
