@@ -1,0 +1,101 @@
+// @vitest-environment node
+// Scratch probe (not committed): what the planner plays on each segment of the no-leg-switch test show.
+// NOLEG_PROBE=<show>.probe.json NOLEG_OUT=<out.json>
+import { it } from "vitest";
+import fs from "node:fs";
+import path from "node:path";
+import type { Manifest } from "../../../render/step-blend.js";
+import { planMarcher, DEFAULT_FEET } from "../planner";
+import * as THREE from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { restoreStillPose } from "../../../window/performers/marchers/stillPose";
+import { LiveChanges } from "../../../window/performers/marchers/liveChange";
+import { ClipSet } from "../../../window/performers/marchers/useMarcherBodies";
+
+const AS = path.resolve(__dirname, "../../../assets/om-pose");
+const parse = (file: string) =>
+    new Promise<{ scene: THREE.Group; animations: THREE.AnimationClip[] }>((resolve, reject) => {
+        const b = fs.readFileSync(file);
+        new GLTFLoader().parse(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength), "", resolve as never, reject);
+    });
+
+const read = (p: string) => JSON.parse(fs.readFileSync(path.resolve(__dirname, p), "utf8"));
+const list = (m: Manifest) => (Array.isArray(m) ? m : m.clips);
+const turns = read("../../../assets/om-pose/turns/manifest.json") as Manifest;
+{
+    const by = new Map(list(turns).map((c) => [c.name, c]));
+    for (const c of list(turns))
+        if (typeof c.mirror_of === "string" && !c.root_x) {
+            const o = by.get(c.mirror_of)!;
+            c.root_x = o.root_x!.map((x) => -x);
+            c.root_z = o.root_z!.slice();
+        }
+}
+const base: Manifest = {
+    clips: [...list(read("../../../assets/om-pose/manifest.json") as Manifest), ...(process.env.NOLEG_BEFORE ? [] : list(turns))],
+};
+const crab = read("../../../assets/om-pose/crab/manifest.json") as Manifest;
+const withCrab: Manifest = { clips: [...list(base), ...list(crab)] };
+
+it.skipIf(!process.env.NOLEG_PROBE)("probe", async () => {
+    let liveFor: ((m: Manifest) => LiveChanges) | null = null;
+    if (process.env.NOLEG_LIVE) {
+        const body = await parse(path.join(AS, "bodies/neutral-average.glb"));
+        const anims = [
+            ...restoreStillPose((await parse(path.join(AS, "clips/clips-h100.glb"))).animations),
+            ...restoreStillPose((await parse(path.join(AS, "turns/clips-h100.glb"))).animations),
+            ...restoreStillPose((await parse(path.join(AS, "crab/clips-h100.glb"))).animations),
+        ];
+        const cache = new Map<Manifest, LiveChanges>();
+        liveFor = (m) => {
+            let l = cache.get(m);
+            if (!l) {
+                const set = new ClipSet(anims, m);
+                l = new LiveChanges(body.scene, set, m);
+                set.resolve = l.clipFor;
+                cache.set(m, l);
+            }
+            return l;
+        };
+    }
+    const show = JSON.parse(fs.readFileSync(process.env.NOLEG_PROBE!, "utf8"));
+    const K = show.holds.length;
+    const out: unknown[] = [];
+    for (const m of show.marchers) {
+        for (const h of (liveFor ? [1] : [0.9, 1, 1.1]) as (0.9 | 1 | 1.1)[]) {
+            const drum = m.section === "Snare";
+            const man = drum ? withCrab : base;
+            const plan = planMarcher({
+                liveChange: liveFor ? liveFor(man).request : undefined,
+                manifest: man,
+                heightClass: h,
+                heading: 0,
+                positions: Float64Array.from(m.xz),
+                bpm: new Float64Array(K).fill(120),
+                feet: show.holds.map((s: string | null) => ({
+                    ...DEFAULT_FEET,
+                    onHolds: s ?? "stand",
+                })),
+                crab: drum,
+            });
+            out.push({
+                section: m.section,
+                size: m.size,
+                h,
+                events: plan.events.map((e) => ({
+                    c: e.count,
+                    kind: e.kind,
+                    clip: e.clip,
+                    clip2: e.clip2,
+                    handoff: e.handoff || undefined,
+                })),
+            });
+        }
+    }
+    if (liveFor)
+        for (const m of [base, withCrab])
+            for (const [k, q] of liveFor(m).quality)
+                if (!list(m).some((c) => c.name === k))
+                    console.log("REJECTED", k, JSON.stringify(Object.fromEntries(Object.entries(q).map(([a, v]) => [a, Math.round(v * 1000) / 1000]))));
+    fs.writeFileSync(process.env.NOLEG_OUT ?? "/tmp/noleg-plan.json", JSON.stringify(out));
+});
