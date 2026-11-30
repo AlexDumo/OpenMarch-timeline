@@ -85,7 +85,7 @@ export interface SplitAt {
 export interface SplitGap {
     readonly from: XY;
     readonly to: XY;
-    /** The middle of the gap along the line, on it */
+    /** The middle of the gap along the line, on it (straight between the spots when they aren't on it) */
     readonly mid?: XY;
     /** A unit step square to the line at `mid` */
     readonly across?: XY;
