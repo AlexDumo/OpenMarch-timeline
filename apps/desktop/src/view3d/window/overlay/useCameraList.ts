@@ -21,7 +21,7 @@ import {
     type ViewCamera,
     type ViewPose,
 } from "@/view3d/core/cameraList";
-import type { VenueKitId } from "@/view3d/core/types";
+import type { CameraSeat, VenueKitId } from "@/view3d/core/types";
 import { useShowCameras } from "@/hooks/queries/useShowCameras";
 import { useCameraStore } from "../camera/cameraStore";
 import { SEAT_FOV_DEG, seatAim } from "../camera/rigMath";
@@ -39,6 +39,8 @@ export interface CameraList {
     kitId: VenueKitId | null;
     /** How many cameras the venue has by default. */
     defaultCount: number;
+    /** The venue's own cameras, as it defines them. */
+    kitCameras: readonly CameraSeat[];
     /** False until the cameras and the venue have loaded. */
     ready: boolean;
     /** True when no more cameras fit. */
@@ -220,6 +222,7 @@ export function useCameraList(): CameraList {
         venueCameras,
         kitId,
         defaultCount: kit?.cameras.length ?? 0,
+        kitCameras: kit?.cameras ?? [],
         ready,
         full: cameras.length >= MAX_CAMERAS,
         label,
