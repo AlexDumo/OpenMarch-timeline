@@ -19,12 +19,18 @@
  *   position and look-at point are only where it was saved. A view can
  *   also focus (`focus`): what is sharp, and the lens's f-number, which
  *   sets how soft everything nearer and farther gets.
+ * - Either kind may carry a `lens`: "eye" (Human eye: wide, like a person's
+ *   own eyes, with the head turned by a drag) or "camera" (the narrow,
+ *   photo-matched framing). It is stored only when the user picks one;
+ *   without it the lens is automatic (`cameraLens`): Human eye at a person's
+ *   eye (a seat or floor camera), Camera elsewhere. The lens only applies at
+ *   a person's eye, so elsewhere a stored lens is kept but not used.
  *
  * Plain TypeScript and zod only, like the rest of `view3d/core/`.
  */
 import * as z from "zod";
 import type { Vector3Tuple } from "three";
-import type { CameraSeat, VenueKitId } from "./types";
+import type { CameraSeat, CameraSeatKind, VenueKitId } from "./types";
 
 /** More than enough for a show; keeps the menu usable. */
 export const MAX_CAMERAS = 30;
@@ -95,6 +101,30 @@ export const cameraFocusSchema = z.object({
 });
 export type CameraFocus = z.infer<typeof cameraFocusSchema>;
 
+/** A camera's lens: Human eye (wide, the head turns) or Camera (photo-matched). */
+export const cameraLensSchema = z.enum(["eye", "camera"]);
+export type CameraLens = z.infer<typeof cameraLensSchema>;
+
+/**
+ * True where a person sits or stands (a seat or floor camera): the only
+ * cameras whose lens can be Human eye.
+ */
+export function isAtPersonEye(seat: { kind: CameraSeatKind }): boolean {
+    return seat.kind === "seat" || seat.kind === "floor";
+}
+
+/**
+ * The lens a camera shows through: the one the show chose, or automatic
+ * (Human eye at a person's eye). Always Camera away from a person's eye.
+ */
+export function cameraLens(seat: {
+    kind: CameraSeatKind;
+    lens?: CameraLens;
+}): CameraLens {
+    if (!isAtPersonEye(seat)) return "camera";
+    return seat.lens ?? "eye";
+}
+
 export const savedCameraSchema = z.discriminatedUnion("kind", [
     z.object({
         kind: z.literal("kit"),
@@ -102,6 +132,8 @@ export const savedCameraSchema = z.discriminatedUnion("kind", [
         id: z.string().min(1),
         /** Replaces the kit's label when set. */
         name: z.string().min(1).max(CAMERA_NAME_MAX).optional(),
+        /** The lens the user picked; automatic when omitted. */
+        lens: cameraLensSchema.optional(),
     }),
     z.object({
         kind: z.literal("view"),
@@ -116,6 +148,8 @@ export const savedCameraSchema = z.discriminatedUnion("kind", [
         follow: cameraFollowSchema.optional(),
         /** Focuses, softening what is nearer and farther. Everything sharp when omitted. */
         focus: cameraFocusSchema.optional(),
+        /** The lens the user picked; automatic when omitted. */
+        lens: cameraLensSchema.optional(),
     }),
 ]);
 
@@ -167,7 +201,15 @@ export function resolveCameras(
         if (entry.kind === "kit") {
             const seat = kitCameras.find((camera) => camera.id === entry.id);
             if (seat)
-                cameras.push(entry.name ? { ...seat, name: entry.name } : seat);
+                cameras.push(
+                    entry.name || entry.lens
+                        ? {
+                              ...seat,
+                              ...(entry.name ? { name: entry.name } : {}),
+                              ...(entry.lens ? { lens: entry.lens } : {}),
+                          }
+                        : seat,
+                );
         } else {
             cameras.push({
                 id: entry.id,
@@ -180,6 +222,7 @@ export function resolveCameras(
                 ...(entry.rollDeg ? { rollDeg: entry.rollDeg } : {}),
                 ...(entry.follow ? { follow: { ...entry.follow } } : {}),
                 ...(entry.focus ? { focus: structuredClone(entry.focus) } : {}),
+                ...(entry.lens ? { lens: entry.lens } : {}),
             });
         }
     }
@@ -316,6 +359,8 @@ export type CameraListEdit =
           after?: string;
       } & ViewExtras)
     | { kind: "rename"; id: string; name: string }
+    /** Picks the camera's lens, or `null` for automatic again. */
+    | { kind: "setLens"; id: string; lens: CameraLens | null }
     /**
      * Sets the camera's pose, following and focus (none when omitted): "Set
      * to current view" and the exact settings both use it.
@@ -359,12 +404,22 @@ export function editCameraList(
             if (index < 0) return [...list];
             const name = edit.name.trim().slice(0, CAMERA_NAME_MAX);
             const camera = list[index];
-            const next: SavedCamera =
-                camera.kind === "view"
-                    ? { ...camera, name: name || camera.name }
-                    : name
-                      ? { ...camera, name }
-                      : { kind: "kit", id: camera.id };
+            let next: SavedCamera;
+            if (camera.kind === "view")
+                next = { ...camera, name: name || camera.name };
+            else if (name) next = { ...camera, name };
+            else {
+                next = { kind: "kit", id: camera.id };
+                if (camera.lens) next.lens = camera.lens;
+            }
+            return list.map((c, i) => (i === index ? next : c));
+        }
+        case "setLens": {
+            if (index < 0) return [...list];
+            const { lens: _old, ...rest } = list[index];
+            const next: SavedCamera = edit.lens
+                ? { ...rest, lens: edit.lens }
+                : rest;
             return list.map((c, i) => (i === index ? next : c));
         }
         case "setView": {
@@ -375,6 +430,7 @@ export function editCameraList(
                 id: camera.id,
                 name: camera.kind === "view" ? camera.name : label(camera),
                 ...viewFields(edit.pose, edit),
+                ...(camera.lens ? { lens: camera.lens } : {}),
             };
             return list.map((c, i) => (i === index ? next : c));
         }

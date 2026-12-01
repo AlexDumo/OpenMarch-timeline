@@ -2,7 +2,9 @@
 import { describe, expect, it } from "vitest";
 import type { CameraSeat } from "../types";
 import {
+    cameraLens,
     cameraListSchema,
+    isAtPersonEye,
     followFields,
     normalizeRoll,
     defaultCameraList,
@@ -393,5 +395,114 @@ describe("followFields", () => {
             followFields({ marcherId: 3, mode: "third", angleDeg: -180 })
                 .angleDeg,
         ).toBe(180);
+    });
+});
+
+describe("camera lens", () => {
+    const at = (kind: CameraSeat["kind"]): CameraSeat => ({
+        ...seat(kind),
+        kind,
+    });
+
+    it("is Human eye at a seat or floor camera and Camera elsewhere, by default", () => {
+        expect(cameraLens(at("seat"))).toBe("eye");
+        expect(cameraLens(at("floor"))).toBe("eye");
+        expect(cameraLens(at("topDown"))).toBe("camera");
+        expect(cameraLens(at("aerial"))).toBe("camera");
+        expect(cameraLens(at("saved"))).toBe("camera");
+    });
+
+    it("uses a picked lens only at a person's eye", () => {
+        expect(cameraLens({ kind: "seat", lens: "camera" })).toBe("camera");
+        expect(cameraLens({ kind: "floor", lens: "eye" })).toBe("eye");
+        // Greyed out off the eye: a stored lens there isn't used.
+        expect(isAtPersonEye({ kind: "aerial" })).toBe(false);
+        expect(cameraLens({ kind: "aerial", lens: "eye" })).toBe("camera");
+        expect(cameraLens({ kind: "saved", lens: "eye" })).toBe("camera");
+    });
+
+    it("stores a picked lens, and picking automatic again removes it", () => {
+        const list = defaultCameraList(kitCameras);
+        const picked = editCameraList(list, {
+            kind: "setLens",
+            id: "frontRow",
+            lens: "camera",
+        });
+        expect(picked[1]).toEqual({
+            kind: "kit",
+            id: "frontRow",
+            lens: "camera",
+        });
+        expect(picked[0]).toEqual({ kind: "kit", id: "pressBox" });
+        const cleared = editCameraList(picked, {
+            kind: "setLens",
+            id: "frontRow",
+            lens: null,
+        });
+        expect(cleared[1]).toEqual({ kind: "kit", id: "frontRow" });
+        expect("lens" in cleared[1]).toBe(false);
+    });
+
+    it("keeps the lens through a rename back to the default name", () => {
+        const list: SavedCamera[] = [
+            { kind: "kit", id: "frontRow", name: "Judges", lens: "camera" },
+        ];
+        expect(
+            editCameraList(list, { kind: "rename", id: "frontRow", name: "" }),
+        ).toEqual([{ kind: "kit", id: "frontRow", lens: "camera" }]);
+    });
+
+    it("round-trips a stored lens through the show's JSON, on kit and view entries", () => {
+        const show = withVenueCameras(EMPTY_SHOW_CAMERAS, "hs", {
+            list: [
+                { kind: "kit", id: "frontRow", lens: "camera" },
+                {
+                    kind: "view",
+                    id: "view1",
+                    name: "Up high",
+                    position: [1, 2, 3],
+                    target: [4, 5, 6],
+                    fovDeg: 40,
+                    lens: "eye",
+                },
+            ],
+        });
+        const back = parseShowCamerasJson(JSON.stringify(show));
+        expect(back).toEqual(show);
+        const cameras = resolveCameras(kitCameras, back!.venues.hs!.list);
+        expect(cameras[0].lens).toBe("camera");
+        expect(cameraLens(cameras[0])).toBe("camera");
+        // A saved view isn't at a person's eye, whatever it stores.
+        expect(cameras[1].lens).toBe("eye");
+        expect(cameraLens(cameras[1])).toBe("camera");
+    });
+
+    it("reads older lists without the field, and they stay automatic", () => {
+        const older = JSON.stringify({
+            version: 1,
+            venues: {
+                hs: {
+                    list: [
+                        { kind: "kit", id: "frontRow", name: "Judges" },
+                        { kind: "kit", id: "topDown" },
+                    ],
+                },
+            },
+        });
+        const show = parseShowCamerasJson(older);
+        expect(show).toBeDefined();
+        const cameras = resolveCameras(kitCameras, show!.venues.hs!.list);
+        expect(cameras.map((c) => c.lens)).toEqual([undefined, undefined]);
+        expect(cameras.map(cameraLens)).toEqual(["eye", "eye"]);
+        // No lens is written for cameras the user didn't touch.
+        expect(JSON.stringify(show)).not.toContain("lens");
+    });
+
+    it("rejects a lens it doesn't know", () => {
+        expect(
+            cameraListSchema.safeParse([
+                { kind: "kit", id: "frontRow", lens: "fisheye" },
+            ]).success,
+        ).toBe(false);
     });
 });

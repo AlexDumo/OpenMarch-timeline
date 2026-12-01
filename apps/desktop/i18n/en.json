@@ -3857,7 +3857,9 @@
             "zoom": "Zoom",
             "pausedPose": "Paused: show the actual step or the closed position",
             "followPerformer": "Pick a performer to follow",
-            "pointOfView": "Following: switch to their point of view and back"
+            "pointOfView": "Following: switch to their point of view and back",
+            "lookAround": "With the Human eye lens: look around from the seat",
+            "seatZoom": "With the Human eye lens: narrow or widen what you see"
         },
         "keyNames": {
             "pair": "<first></first> / <second></second>"
@@ -3919,6 +3921,12 @@
             "settingsTooltip": "Exact position, aim, lens and follow",
             "followsBehind": "Follows a performer",
             "followsEyes": "Looks out of a performer's eyes",
+            "lens": "Lens",
+            "lensEye": "Human eye",
+            "lensEyeTooltip": "Wide, like your own eyes from this seat. Drag to look around.",
+            "lensCamera": "Camera",
+            "lensCameraTooltip": "Narrow, like a phone photo from this seat.",
+            "lensOnlyAtEye": "Only for seat and floor cameras",
             "export": "Export…",
             "exportTooltip": "Save these cameras to a file",
             "exportEmpty": "No cameras to export",
