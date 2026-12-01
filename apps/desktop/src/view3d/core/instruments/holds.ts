@@ -16,7 +16,7 @@
 import { brassHorn } from "./brass";
 import type { Vec3 } from "./mesh";
 import type { BrassModelId } from "./model";
-import { saxAxis, saxStack } from "./saxophones";
+import { SAX_SHAPES, saxAxis, saxStack } from "./saxophones";
 
 export type HoldState = "up" | "carry" | "trail";
 export const HOLD_STATES: readonly HoldState[] = ["up", "carry", "trail"];
@@ -2089,6 +2089,239 @@ export function snareHolds(grip: SnareGrip): Record<HoldState, Hold> {
     );
 }
 
+/*
+ * PROTOTYPE (horn carriage audit, 2026-11-28): proposed carry ("Horns
+ * down") and trail ("Briefcase") holds, built from each instrument's own
+ * geometry and its up hold. Off unless `setHoldProposal(true)`; the hold
+ * gallery turns it on with `?proposal=1`.
+ */
+let PROPOSAL = false;
+export function setHoldProposal(on: boolean) {
+    PROPOSAL = on;
+    built.clear();
+}
+const rotY = (v: Vec3, deg: number): Vec3 => {
+    const a = (deg * Math.PI) / 180;
+    return [
+        v[0] * Math.cos(a) + v[2] * Math.sin(a),
+        v[1],
+        -v[0] * Math.sin(a) + v[2] * Math.cos(a),
+    ];
+};
+/** The instrument laid along `bellAxis`/`capsAxis` with its own point `p` at body point `at`. */
+function placed(
+    bellAxis: Vec3,
+    capsAxis: Vec3,
+    p: Vec3,
+    at: Vec3,
+): Hold["instrument"] {
+    const f = frameOf({ origin: [0, 0, 0], bellAxis, capsAxis });
+    return { origin: round3(sub(at, dirToBody(f, p))), bellAxis, capsAxis };
+}
+/**
+ * Horns down (common band fundamentals: both hands meet the horn at the
+ * center, the arms a V, the horn vertical, the top of the mouthpiece at the
+ * bridge of the nose, 2 to 3 fists from the body). The horn is tipped
+ * bell-down from its up hold, so the hands stay where they play on it.
+ */
+const CARRY_RIM: Vec3 = [0, 1.6, 0.25];
+function proposedBrassCarry(up: Hold, rim: Vec3, turnDeg = 0): Hold {
+    const inst = placed([0, -1, 0], rotY([0, 0, 1], turnDeg), rim, CARRY_RIM);
+    const { head: _head, ...rest } = reframed(up, inst);
+    return { ...rest, state: "carry" };
+}
+/** The right fist of the old trail hold, where a Briefcase grip sits. */
+const FIST: Vec3 = add(TRAIL_RIGHT.wrist, mul(TRAIL_RIGHT.fingers, PALM));
+/** The point on the instrument (its own frame) under one hand's palm in `h`. */
+function palmOn(h: Hold, side: "left" | "right"): Vec3 {
+    const a = h[side];
+    return toInstrument(
+        frameOf(h.instrument),
+        add(a.wrist, mul(a.fingers, PALM)),
+    );
+}
+const VALVED_IDS: Partial<Record<HoldFamily, BrassModelId>> = {
+    trumpet: "trumpet",
+    mellophone: "mellophone",
+    baritone: "baritone",
+    euphonium: "euphonium",
+    contra: "contra",
+};
+const rotX = (v: Vec3, deg: number): Vec3 => {
+    const a = (deg * Math.PI) / 180;
+    return [
+        v[0],
+        v[1] * Math.cos(a) - v[2] * Math.sin(a),
+        v[1] * Math.sin(a) + v[2] * Math.cos(a),
+    ];
+};
+/** `inst` turned by `rot` about the body point `pivot`. */
+function turnedAbout(
+    inst: Hold["instrument"],
+    pivot: Vec3,
+    rot: (v: Vec3) => Vec3,
+): Hold["instrument"] {
+    return {
+        origin: round3(add(pivot, rot(sub(inst.origin, pivot)))),
+        bellAxis: rot(inst.bellAxis),
+        capsAxis: rot(inst.capsAxis),
+    };
+}
+/** A hold carrying its hands from `from` onto the instrument at `inst`, head level. */
+function moved(from: Hold, inst: Hold["instrument"], state: HoldState): Hold {
+    const { head: _head, ...rest } = reframed(from, inst);
+    return { ...rest, state };
+}
+/** Round 2 briefcase: right arm straight down, the instrument flat at the side, `grip` in the fist. */
+function sideCarry(
+    up: Hold,
+    grip: Vec3,
+    bell: Vec3 = [0, 0, -1],
+    caps: Vec3 = [-1, 0, 0],
+    fist: Vec3 = FIST,
+): Hold {
+    const { head: _head, ...rest } = up;
+    return {
+        ...rest,
+        state: "trail",
+        right: TRAIL_RIGHT,
+        left: TRAIL_LEFT,
+        instrument: placed(bell, caps, grip, fist),
+    };
+}
+/** Round 2: lying level across the front, the mouthpiece to the performer's left. */
+function lyingFront(up: Hold, center: Vec3, state: HoldState): Hold {
+    return moved(
+        up,
+        placed([-1, 0, 0], [0, 0, 1], center, [0, 1.08, 0.3]),
+        state,
+    );
+}
+function proposed(
+    family: HoldFamily,
+    r: Record<HoldState, Hold>,
+): Record<HoldState, Hold> {
+    const id = VALVED_IDS[family];
+    if (id && family !== "contra") {
+        // down: the old placement (the trumpet's rim where the shared carry
+        // had it), the hands kept where they play so the elbows keep the up
+        // triangle. Briefcase: bell back, the horn flat, the valves in the fist.
+        const horn = brassHorn(id, "low");
+        const oldRim = toBody(
+            frameOf(BRASS.carry.instrument),
+            brassHorn("trumpet", "low").rim,
+        );
+        const casing = horn.valves[1];
+        const down = moved(
+            r.up,
+            placed([0, -1, 0], [0, 0, 1], horn.rim, oldRim),
+            "carry",
+        );
+        // the up triangle: elbows dropped out to the sides, forearms rising to the horn
+        const tri = (side: "left" | "right", out: Vec3): ArmTargets => ({
+            ...down[side],
+            ...armTo(side, down[side].wrist, down[side].fingers, out),
+        });
+        return {
+            ...r,
+            carry: {
+                ...down,
+                right: tri("right", [-1, -0.75, 0.3]),
+                left: tri("left", [1, -0.75, 0.3]),
+            },
+            trail: sideCarry(r.up, mul(add(casing.top, casing.bottom), 0.5)),
+        };
+    }
+    if (family === "trombone" || family === "bassTrombone") {
+        const horn = brassHorn(family, "low");
+        return {
+            ...r,
+            carry: proposedBrassCarry(r.up, horn.rim, 45),
+            // the old trail's way round (bell back, flat), held at the bell brace
+            trail: sideCarry(r.up, palmOn(r.up, "left")),
+        };
+    }
+    if (family === "contra") {
+        // down: off the shoulder, straight in front, the bell's rim level
+        // (bell up); briefcase: bell back, flat, low, a pipe in the fist
+        const horn = brassHorn("contra", "low");
+        const casing = horn.valves[1];
+        const mid = mul(add(casing.top, casing.bottom), 0.5);
+        return {
+            ...r,
+            carry: moved(
+                r.up,
+                placed([0, 1, 0], [0, 0, -1], mid, [0, 1.1, 0.34]),
+                "carry",
+            ),
+            trail: sideCarry(r.up, mid),
+        };
+    }
+    if (family === "bassClarinet") {
+        return {
+            ...r,
+            carry: { ...reframed(r.up, r.carry.instrument), state: "carry" },
+            trail: lyingFront(r.up, [0, 0, 0.45], "trail"),
+        };
+    }
+    if (family === "flute" || family === "piccolo" || family === "clarinet") {
+        // level in the fist at the side: head joint or mouthpiece forward
+        const t = r.trail.instrument;
+        const deg = family === "clarinet" ? 90 : -90;
+        return {
+            ...r,
+            trail: {
+                ...r.trail,
+                instrument: turnedAbout(t, FIST, (v) => rotX(v, deg)),
+            },
+        };
+    }
+    if (family === "sax") {
+        // down: level across the front; briefcase: right forearm level, the
+        // hand in the bell, the bow tucked in the elbow
+        const ids = ALTO_TENOR;
+        const axisMid = mean(ids.map((i) => saxAxis(i, 0.5)));
+        const bow = mean(ids.map((i) => saxAxis(i, 1)));
+        const bw = mean(
+            ids.map((i) => [0, SAX_SHAPES[i].bowWidth, 0] as Vec3),
+        )[1];
+        const elbow: Vec3 = [-0.2, 1.195, 0.0];
+        const wrist: Vec3 = [-0.2, 1.16, 0.262];
+        const fingers = unit([0.15, -0.35, 1]);
+        return {
+            ...r,
+            carry: lyingFront(r.up, axisMid, "carry"),
+            trail: {
+                ...r.trail,
+                left: TRAIL_LEFT,
+                right: armTo("right", wrist, fingers, sub(elbow, SHOULDER_R)),
+                instrument: placed(
+                    [0, 0, -1],
+                    [0, -1, 0],
+                    add(bow, [0, bw / 2, 0]),
+                    [-0.2, 1.2, 0.03],
+                ),
+            },
+        };
+    }
+    if (family === "bariSax") {
+        // down: as carried, twisted about the body so the mouthpiece faces
+        // the performer's right; briefcase: level across the front
+        const c = r.carry.instrument;
+        const pivot = toBody(frameOf(c), saxAxis("bariSax", 0.5));
+        return {
+            ...r,
+            carry: moved(
+                r.carry,
+                turnedAbout(c, [pivot[0], 0, pivot[2]], (v) => rotY(v, 90)),
+                "carry",
+            ),
+            trail: lyingFront(r.up, saxAxis("bariSax", 0.5), "trail"),
+        };
+    }
+    return r;
+}
+
 export function hold(family: HoldFamily, state: HoldState): Hold {
     let r = built.get(family);
     if (!r) {
@@ -2103,6 +2336,7 @@ export function hold(family: HoldFamily, state: HoldState): Hold {
                 trail: worn ? { ...up, state: "trail" } : r.trail,
             };
         }
+        if (PROPOSAL) r = proposed(family, r);
         built.set(family, r);
     }
     return r[state];

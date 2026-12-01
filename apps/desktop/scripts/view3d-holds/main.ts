@@ -9,6 +9,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
 import bodyUrl from "@/view3d/assets/om-pose/bodies/neutral-average.glb?url";
 import {
     carryForSection,
@@ -17,7 +18,11 @@ import {
     tubaCarry,
     type Carry,
 } from "@/view3d/core/instruments/catalog";
-import { hold, type HoldState } from "@/view3d/core/instruments/holds";
+import {
+    hold,
+    setHoldProposal,
+    type HoldState,
+} from "@/view3d/core/instruments/holds";
 import { instrumentModel } from "@/view3d/core/instruments";
 import {
     PART_BLACK,
@@ -45,6 +50,7 @@ import { BRASS_COLORS } from "@/view3d/core/instruments/brass";
  */
 const params = new URLSearchParams(window.location.search);
 const LOOK = params.get("look") === "1";
+setHoldProposal(params.get("proposal") === "1");
 const SHELL_COLOR = parseInt(params.get("shell") ?? "6442ff", 16);
 const LOOK_FINISH = params.get("finish") === "silver" ? "silver" : "brass";
 
@@ -462,6 +468,100 @@ function closeUp(entry: Entry, state: HoldState, view: CloseUp) {
     renderer.render(scene, cam);
 }
 
+/**
+ * The hold as a static model (PROTOTYPE, horn carriage audit): the body
+ * baked in its pose (only the parts the look shows) and the instrument
+ * split into metal and other parts, as a binary glTF, base64.
+ */
+async function exportGlb(entry: Entry, state: HoldState): Promise<string> {
+    show(entry, state);
+    const out = new THREE.Scene();
+    const bg = body.geometry;
+    const bodyPos = bg.getAttribute("position");
+    const baked = new Float32Array(bodyPos.count * 3);
+    const v = new THREE.Vector3();
+    body.updateMatrixWorld(true);
+    for (let i = 0; i < bodyPos.count; i++) {
+        v.fromBufferAttribute(bodyPos, i);
+        body.applyBoneTransform(i, v);
+        v.applyMatrix4(body.matrixWorld);
+        baked.set([v.x, v.y, v.z], i * 3);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(baked, 3));
+    g.setAttribute("color", bg.getAttribute("color").clone());
+    g.setIndex(Array.from(bg.index!.array));
+    // indexed, no normals: the viewer draws the body flat-shaded
+    const bodyMesh = new THREE.Mesh(
+        g,
+        new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }),
+    );
+    bodyMesh.name = "body";
+    out.add(bodyMesh);
+    // the instrument, split by surface: metal (metalness >= 0.5) and the rest
+    const ig = instrument!.geometry;
+    const ipos = ig.getAttribute("position");
+    const idxNormal = ig.getAttribute("normal");
+    const idxColor = ig.getAttribute("color");
+    const idxSurface = ig.getAttribute("_surface");
+    const idx = ig.index!.array;
+    for (const metal of [true, false]) {
+        const p: number[] = [];
+        const n: number[] = [];
+        const c: number[] = [];
+        const tri: number[] = [];
+        const remap = new Map<number, number>();
+        for (let t = 0; t < idx.length; t += 3) {
+            if (idxSurface.getX(idx[t]) >= 0.5 !== metal) continue;
+            for (let k = 0; k < 3; k++) {
+                const i = idx[t + k];
+                let j = remap.get(i);
+                if (j === undefined) {
+                    j = p.length / 3;
+                    remap.set(i, j);
+                    p.push(ipos.getX(i), ipos.getY(i), ipos.getZ(i));
+                    n.push(
+                        idxNormal.getX(i),
+                        idxNormal.getY(i),
+                        idxNormal.getZ(i),
+                    );
+                    c.push(
+                        idxColor.getX(i),
+                        idxColor.getY(i),
+                        idxColor.getZ(i),
+                    );
+                }
+                tri.push(j);
+            }
+        }
+        if (!p.length) continue;
+        const pg = new THREE.BufferGeometry();
+        pg.setAttribute("position", new THREE.Float32BufferAttribute(p, 3));
+        pg.setAttribute("normal", new THREE.Float32BufferAttribute(n, 3));
+        pg.setAttribute("color", new THREE.Float32BufferAttribute(c, 3));
+        pg.setIndex(tri);
+        const mesh = new THREE.Mesh(
+            pg,
+            new THREE.MeshStandardMaterial({
+                vertexColors: true,
+                metalness: metal ? 1 : 0.1,
+                roughness: metal ? 0.25 : 0.5,
+                side: THREE.DoubleSide,
+            }),
+        );
+        mesh.name = metal ? "metal" : "other";
+        out.add(mesh);
+    }
+    const glb = (await new GLTFExporter().parseAsync(out, {
+        binary: true,
+    })) as ArrayBuffer;
+    const bytes = new Uint8Array(glb);
+    let s = "";
+    for (let i = 0; i < bytes.length; i += 0x8000)
+        s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    return btoa(s);
+}
+
 declare global {
     interface Window {
         holds: {
@@ -469,6 +569,7 @@ declare global {
             views: string[];
             show: (i: number, state: HoldState) => unknown;
             closeUp: (i: number, state: HoldState, view: CloseUp) => void;
+            exportGlb: (i: number, state: HoldState) => Promise<string>;
         };
     }
 }
@@ -479,5 +580,6 @@ window.holds = {
     views: VIEWS,
     show: (i, state) => show(ENTRIES[i], state),
     closeUp: (i, state, view) => closeUp(ENTRIES[i], state, view),
+    exportGlb: (i, state) => exportGlb(ENTRIES[i], state),
 };
 document.title = "holds-ready";

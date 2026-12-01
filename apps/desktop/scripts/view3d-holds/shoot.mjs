@@ -64,6 +64,7 @@ try {
     page.on("pageerror", (e) => errors.push(e.message));
     const query = new URLSearchParams();
     if (look) query.set("look", "1");
+    if (args.includes("--proposal")) query.set("proposal", "1");
     if (shell) query.set("shell", shell.replace(/^#/, ""));
     if (opt("hand")) query.set("hand", opt("hand"));
     await page.goto(`${server.resolvedUrls.local[0]}?${query}`, {
@@ -99,6 +100,18 @@ try {
             if (only && !only.some((o) => name.toLowerCase().includes(o)))
                 continue;
             const slug = name.replace(/[^A-Za-z]+/g, "-").toLowerCase();
+            if (args.includes("--glb")) {
+                const b64 = await page.evaluate(
+                    ([i, s]) => window.holds.exportGlb(i, s),
+                    [i, state],
+                );
+                fs.writeFileSync(
+                    path.join(dir, `${slug}.glb`),
+                    Buffer.from(b64, "base64"),
+                );
+                console.log(`${state} ${name} glb`);
+                continue;
+            }
             if (close) {
                 const views = { ...close.all, ...close[slug] };
                 for (const [view, v] of Object.entries(views)) {
@@ -125,7 +138,7 @@ try {
             shots.push({ name, file });
             console.log(`${state} ${name}`);
         }
-        if (close) continue;
+        if (close || args.includes("--glb")) continue;
         const sheet = await browser.newPage({
             viewport: { width: 3080, height: 400 },
         });
