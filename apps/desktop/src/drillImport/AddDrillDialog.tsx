@@ -20,6 +20,11 @@ import {
     planDrillAppendInTransaction,
 } from "./appendDrillImport";
 import { reportExtras, reportOf } from "./importReport";
+import {
+    DrillImportPreviewBadge,
+    DrillImportPreviewNote,
+    withDrillImportHelp,
+} from "./DrillImportPreview";
 
 const DEFAULT_LEAD_IN_COUNTS = 8;
 
@@ -72,10 +77,13 @@ export async function chooseDrillToAdd(): Promise<void> {
         });
     } catch (error) {
         toast.error(
-            tolgee.t("addDrill.readFailed", {
-                fileName,
-                error: error instanceof Error ? error.message : String(error),
-            }),
+            withDrillImportHelp(
+                tolgee.t("addDrill.readFailed", {
+                    fileName,
+                    error:
+                        error instanceof Error ? error.message : String(error),
+                }),
+            ),
         );
     }
 }
@@ -140,10 +148,14 @@ export default function AddDrillDialog() {
         } catch (error) {
             setAdding(false);
             toast.error(
-                t("addDrill.failed", {
-                    error:
-                        error instanceof Error ? error.message : String(error),
-                }),
+                withDrillImportHelp(
+                    t("addDrill.failed", {
+                        error:
+                            error instanceof Error
+                                ? error.message
+                                : String(error),
+                    }),
+                ),
             );
         }
     };
@@ -161,7 +173,10 @@ export default function AddDrillDialog() {
                 data-testid="add-drill-dialog"
             >
                 <AlertDialogTitle>
-                    <T keyName="addDrill.title" />
+                    <span className="flex items-center gap-8">
+                        <T keyName="addDrill.title" />
+                        <DrillImportPreviewBadge />
+                    </span>
                 </AlertDialogTitle>
                 <AlertDialogDescription>
                     <div className="flex flex-col gap-12">
@@ -251,6 +266,7 @@ export default function AddDrillDialog() {
                         )}
                     </div>
                 </AlertDialogDescription>
+                <DrillImportPreviewNote />
                 <div className="flex justify-end gap-8">
                     <Button
                         variant="secondary"

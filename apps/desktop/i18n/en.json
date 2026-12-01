@@ -5910,6 +5910,9 @@
         "readFailed": "Couldn't read {fileName}: {error}"
     },
     "drillImport": {
+        "preview": "Preview",
+        "previewNote": "Drill import is in preview. If something doesn't come in right, tell us on <discord>Discord</discord> or at {email}.",
+        "previewHelp": "Drill import is in preview; tell us on Discord or at {email}.",
         "skippedAnimations": "{count, plural, one {One animation has} other {# animations have}} no cue in OpenMarch yet, so {count, plural, one {it wasn't} other {they weren't}} brought in: {names}.",
         "skippedEquipment": "The other app's equipment {ids} isn't known yet, so switches to it weren't brought in."
     }

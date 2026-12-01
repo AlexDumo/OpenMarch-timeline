@@ -43,6 +43,7 @@ import {
 import { invalidateDatabaseReadyQueries } from "@/hooks/useDatabaseReady";
 import { completeNewShow, NewShowError } from "./newShowCompletion";
 import { conToastError } from "@/utilities/utils";
+import { withDrillImportHelp } from "@/drillImport/DrillImportPreview";
 import FieldPropertiesTemplates from "@/global/classes/FieldProperties.templates";
 import { DEFAULT_ACTIVITY } from "@/global/classes/Activities";
 import { FieldProperties } from "@openmarch/core";
@@ -383,7 +384,9 @@ export default function NewShowDialog({
             });
         } catch (error) {
             conToastError(
-                t("launchpage.newShow.errors.drillImportFailed"),
+                withDrillImportHelp(
+                    t("launchpage.newShow.errors.drillImportFailed"),
+                ),
                 error,
             );
         } finally {

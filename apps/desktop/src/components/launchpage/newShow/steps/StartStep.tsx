@@ -7,6 +7,10 @@ import {
 import type { KeyboardEvent } from "react";
 import type { NewShowStartData } from "../../newShowTypes";
 import clsx from "clsx";
+import {
+    DrillImportPreviewBadge,
+    DrillImportPreviewNote,
+} from "@/drillImport/DrillImportPreview";
 
 interface StartStepProps {
     start: NewShowStartData | null;
@@ -125,6 +129,7 @@ export default function StartStep({
                     <span className="text-h5 font-bold">
                         <T keyName="launchpage.newShow.steps.start.importDrill" />
                     </span>
+                    <DrillImportPreviewBadge />
                 </span>
                 <span className="text-text/70 text-body font-normal">
                     {drillName
@@ -141,6 +146,10 @@ export default function StartStep({
                           )}
                 </span>
             </div>
+            {/* Beside the tile, not in it: the tile is a button and the note has a link */}
+            {selectedMode === "importDrill" && drillName && (
+                <DrillImportPreviewNote />
+            )}
         </div>
     );
 }
