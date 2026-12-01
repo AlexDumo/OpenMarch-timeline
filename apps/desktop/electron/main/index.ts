@@ -61,6 +61,7 @@ import { VIEW3D_AUTO_OPEN_SETTING } from "../../src/view3d/sync/protocol";
 import { THEME_SYNC_CHANNEL } from "../../src/global/themeSync";
 import { buildApplicationMenu } from "./application-menu";
 import { onMainLanguageChange, setMainLanguage, t } from "./i18n";
+import { checkAudioBytes } from "./audioBytes";
 import { connectDiscordIpc, discordIpcPaths } from "./discord/discordIpc";
 import {
     createDiscordPresence,
@@ -863,6 +864,13 @@ function initDatabaseIpcHandlers() {
     ipcMain.handle("audio:insert", async () => {
         try {
             return await insertAudioFile();
+        } finally {
+            DatabaseServices.noteDatabaseActivity();
+        }
+    });
+    ipcMain.handle("audio:insertBytes", async (_, audio: unknown) => {
+        try {
+            return await insertAudioBytes(audio);
         } finally {
             DatabaseServices.noteDatabaseActivity();
         }
@@ -2042,6 +2050,40 @@ export async function insertAudioFile(): Promise<DatabaseServices.AudioInsertRes
         return databaseResponse;
     } catch (err) {
         console.error("Error inserting audio file:", err);
+        return audioInsertError(
+            err instanceof Error ? err.message : String(err),
+        );
+    }
+}
+
+/**
+ * Stores audio the renderer already holds (a drill's music) as the selected audio file, without
+ * a file picker. Only the name's base name is kept, so no path reaches the show. Refuses what
+ * `checkAudioBytes` refuses (not a name and bytes, or over `MAX_AUDIO_BYTES`) without throwing.
+ */
+export async function insertAudioBytes(
+    audio: unknown,
+): Promise<DatabaseServices.AudioInsertResponse> {
+    const checked = checkAudioBytes(audio);
+    if (!checked.ok) {
+        console.error(`insertAudioBytes: refused (${checked.messageKey})`);
+        return audioInsertError(t(checked.messageKey, checked.params));
+    }
+    const { name, data } = checked;
+    if (!DatabaseServices.databaseIsReady()) {
+        console.error("insertAudioBytes: Database is not ready");
+        return audioInsertError(t("audio.insert.noFileOpen"));
+    }
+    try {
+        const fileName = basename(name.replace(/\\/g, "/"));
+        return await DatabaseServices.insertAudioFile({
+            data,
+            path: fileName,
+            nickname: fileName,
+            selected: true,
+        });
+    } catch (err) {
+        console.error("Error inserting audio bytes:", err);
         return audioInsertError(
             err instanceof Error ? err.message : String(err),
         );

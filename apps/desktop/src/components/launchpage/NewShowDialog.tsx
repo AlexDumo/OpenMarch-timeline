@@ -1,4 +1,5 @@
 import { readDrillFile } from "@/drillImport/importDrill";
+import { fieldWithDrill } from "@/drillImport/drillShowAssets";
 import { isIndoorFloorActivity } from "@/global/classes/Activities";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -370,6 +371,11 @@ export default function NewShowDialog({
                     designer: prev.project?.designer,
                     client: prev.project?.client,
                 },
+                // Known before the Field step opens, so its activity picker doesn't reset the
+                // drill's field to the default activity's
+                ensemble: prev.ensemble ?? { activity: DEFAULT_ACTIVITY },
+                // Preset from the drill's grid; the field step can still change it
+                field: fieldWithDrill(prev.field, show.grid),
                 // The drill brings the cast and the counts
                 performers: { method: "skip", marchers: [] },
                 tempo: { method: "skip" },

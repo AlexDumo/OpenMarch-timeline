@@ -211,14 +211,17 @@ function App() {
         if (!report) return;
         const shown = report.pages.slice(0, 12);
         const lead =
-            report.notices > 0
-                ? tolgee.t("app.drillImported", {
-                      count: report.notices,
-                      pages:
-                          shown.join(", ") +
-                          (report.pages.length > shown.length ? ", …" : ""),
-                  })
-                : tolgee.t("app.drillImportedClean");
+            report.notices === 0
+                ? tolgee.t("app.drillImportedClean")
+                : // Every notice is about the whole show: no page to name
+                  report.pages.length === 0
+                  ? tolgee.t("app.drillImportedShow", { count: report.notices })
+                  : tolgee.t("app.drillImported", {
+                        count: report.notices,
+                        pages:
+                            shown.join(", ") +
+                            (report.pages.length > shown.length ? ", …" : ""),
+                    });
         const extras = reportExtras(report, (key, params) =>
             tolgee.t(key, params as Record<string, string | number>),
         );
