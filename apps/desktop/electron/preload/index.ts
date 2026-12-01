@@ -569,6 +569,12 @@ const APP_API = {
         ipcRenderer.invoke(
             "newShow:choosePreviousDotsFile",
         ) as Promise<PreviousDotsImportResult | null>,
+    /** Asks for a drill file from another app and returns its bytes */
+    chooseDrillFile: () =>
+        ipcRenderer.invoke("newShow:chooseDrillFile") as Promise<{
+            path: string;
+            bytes: Uint8Array;
+        } | null>,
 
     export: {
         pdf: (params: {
@@ -722,6 +728,15 @@ const APP_API = {
     launchInsertAudioFileDialogue: () =>
         ipcRenderer.invoke(
             "audio:insert",
+        ) as Promise<DbServices.AudioInsertResponse>,
+    /**
+     * Stores audio the renderer already holds (a drill's music) as the selected audio file, with
+     * no file picker. `name` is a file's base name only, never a path.
+     */
+    insertAudioBytes: (audio: { name: string; data: Uint8Array }) =>
+        ipcRenderer.invoke(
+            "audio:insertBytes",
+            audio,
         ) as Promise<DbServices.AudioInsertResponse>,
     getAudioFilesDetails: () =>
         ipcRenderer.invoke("audio:getAll") as Promise<AudioFile[]>,
