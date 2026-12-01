@@ -19,8 +19,8 @@ import { useAlignmentActionHandlers } from "../handlers/useAlignmentActionHandle
 
 /**
  * "Toggle Snap" turns the Snap toggle (modifier roles, version A) off and on from its key,
- * Shift+M, or the command palette, as Lock X and Lock Y do. Shift+S, the obvious key, is the fine
- * nudge down (Shift with the S of W/A/S/D), so the toggle takes M, for the magnet on its buttons.
+ * Shift+M, or the command palette, as Lock X and Lock Y do. It takes M, for the magnet on its
+ * buttons; Shift+S was the fine nudge down until W/A/S/D stopped nudging.
  */
 
 const Providers = ({ children }: { children: ReactNode }) => (
@@ -56,12 +56,15 @@ describe("Toggle Snap", () => {
                 conflicts.filter((c) => c.actionIds.includes("toggleSnap")),
             ).toEqual([]);
         }
-        // Shift+ArrowDown stays the fine nudge down
+        // Shift+ArrowDown stays the fine nudge down on the field
         expect(
             buildKeymap({}, ACTIONS, false)
-                .filter((e) => e.binding === "Shift+ArrowDown")
+                .filter(
+                    (e) =>
+                        e.binding === "Shift+ArrowDown" && e.scope === "canvas",
+                )
                 .map((e) => e.id),
-        ).toContain("moveSelectedMarchersDownFine");
+        ).toEqual(["moveSelectedMarchersDownFine"]);
     });
 
     it("turns snapping off and on again, beside Lock X and Lock Y", () => {
