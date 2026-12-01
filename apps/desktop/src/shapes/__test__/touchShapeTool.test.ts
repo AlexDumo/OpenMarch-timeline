@@ -260,6 +260,24 @@ describe("a finger's handle and the marchers around it (#873)", () => {
             ).toEqual({ type: "handle", key: "p0" });
     });
 
+    it("takes a line's end from a press past it, zoomed in so the line's body reaches further than a finger", () => {
+        const zoom = 2.83;
+        const zoomed = { ...field(), zoom: () => zoom };
+        let t = openTool(lineTool, marchers);
+        for (const p of [A, B]) t = click(t, p);
+        const done = finishPoints(t, shapeContextFor(field()));
+        const n = done.marchers.length;
+        const end = leftEnd(done.params, n);
+        // 16 px past the end and 10 px off the line, as the recording pressed it
+        const at = { x: end.x - 16 / zoom, y: end.y - 10 / zoom };
+        expect(
+            shapeTargetAt(lineTool, done.params, n, at, {
+                ...toolEnvFor(zoomed, undefined, { kind: "touch" }),
+                pivotSnaps: () => [end],
+            }),
+        ).toEqual({ type: "handle", key: "p0" });
+    });
+
     it("leaves the handle to a press near a marcher that isn't on the shape", () => {
         const { params, n } = straight();
         const end = leftEnd(params, n);

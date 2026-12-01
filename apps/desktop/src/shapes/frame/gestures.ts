@@ -189,8 +189,10 @@ export function shapeTargetAt(
  * So the handle gives way when:
  *
  * - a marcher the press lands on is nearer than the handle, or
- * - the press is on the shape as drawn (its body by a mouse's reach) and beyond the handle a
- *   mouse takes. Outside the shape, the whole reach is the handle's.
+ * - the press is on the shape as drawn (its body by a mouse's reach, within its frame) and beyond
+ *   the handle a mouse takes. Outside the frame, the whole reach is the handle's, as outside the
+ *   selection box: a line's body reaches a step around it, past its ends too, which at a high
+ *   zoom is further than a finger's reach of the end's handle.
  *
  * Only a marcher on the shape counts: the faded ones around it can't be picked while it's open.
  * Nor does the marcher the handle stands on (a line's end, a box's corner), which is the handle
@@ -222,7 +224,12 @@ function wideReachGivesWay(
         if (onShape(m)) return true;
     }
     if (handle.d <= drawn) return false;
-    return onShape(at);
+    const frame = kind.frameOf(params, n);
+    const local = fieldToFrame(frame, at);
+    const inFrame =
+        Math.abs(local.x) <= frame.halfWidth + drawn &&
+        Math.abs(local.y) <= frame.halfDepth + drawn;
+    return inFrame && onShape(at);
 }
 
 const angleFrom = (pivot: XY, p: XY) =>
