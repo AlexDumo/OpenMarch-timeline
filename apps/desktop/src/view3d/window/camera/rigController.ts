@@ -4,9 +4,10 @@
  * an optional fly-to tween. It owns no React and no DOM; `CameraRig.tsx`
  * feeds it input and calls `update` once per frame.
  *
- * At a person's seat (`sit`), it also holds a head: in seat view a drag
- * turns it about the fixed eye (`look`) and the wheel zooms the eye's field
- * of view (`seatZoom`), both eased. Any other move or fly leaves the seat.
+ * At a person's seat (`sit`), it also holds a head: with the Human eye lens
+ * a drag turns it about the fixed eye (`look`) and the wheel narrows or
+ * widens the eye (`seatZoom`), both eased. Any other move or fly leaves the
+ * seat.
  */
 import { PerspectiveCamera, type Camera, type Vector3Tuple } from "three";
 import {
@@ -28,7 +29,6 @@ import {
     ORBIT_PER_PX,
     panTarget,
     positionFromSpherical,
-    SEAT_ZOOM_MIN_DEG,
     sphericalFromPose,
     tweenPose,
     zoomRadius,
@@ -38,6 +38,11 @@ import {
 } from "./rigMath";
 import { damp, targetOnGround, zoomAbout, zoomRatioLimits } from "./inputMath";
 import { SEAT_VIEW_DEFAULTS } from "@/view3d/core/post/seatViewSource";
+import {
+    clampEyeWidth,
+    EYE_WIDTH_MAX_DEG,
+    EYE_WIDTH_MIN_DEG,
+} from "@/view3d/core/cameraList";
 
 /** A wheel zoom eases in with this half-life (ms): quick, but not a jump. */
 export const ZOOM_HALF_LIFE_MS = 45;
@@ -74,19 +79,17 @@ interface Head {
     pitch: number;
     goalYaw: number;
     goalPitch: number;
-    /** Seat view's horizontal field of view, degrees. */
+    /** How wide the eye sees (horizontal field of view), degrees. */
     fov: number;
     goalFov: number;
-    /** Seat view's widest field of view here (degrees): where it starts, and the most a zoom out reaches. */
-    widest: number;
     /** How far the head turns at this seat. */
     limits: LookLimits;
 }
 
 /** What a seat brings with it (`sit`). */
 export interface SitOptions {
-    /** Seat view's widest field of view in this venue, degrees. Defaults to `SEAT_VIEW_DEFAULTS.hfovDeg`. */
-    widestDeg?: number;
+    /** How wide the eye starts, degrees (the camera's eye width). Defaults to `SEAT_VIEW_DEFAULTS.hfovDeg`. */
+    widthDeg?: number;
     /** How far the head may turn here. Defaults to `DEFAULT_LOOK_LIMITS`. */
     limits?: LookLimits;
 }
@@ -130,7 +133,7 @@ export class RigController {
         return this.head !== null;
     }
 
-    /** Seat view's horizontal field of view at this seat now (degrees), eased. */
+    /** How wide the eye sees at this seat now (degrees, side to side), eased. */
     get seatFovDeg(): number {
         return this.head?.fov ?? SEAT_VIEW_DEFAULTS.hfovDeg;
     }
@@ -143,8 +146,8 @@ export class RigController {
     }
 
     /**
-     * Sits at `eye` facing `target`: the head starts looking there, at seat
-     * view's widest field of view. Ends any fly-to.
+     * Sits at `eye` facing `target`: the head starts looking there, the eye
+     * `widthDeg` wide. Ends any fly-to.
      */
     sit(eye: Vector3Tuple, target: Vector3Tuple, options: SitOptions = {}) {
         this.active = null;
@@ -152,7 +155,9 @@ export class RigController {
         const limits = options.limits ?? DEFAULT_LOOK_LIMITS;
         const { azimuth, pitch } = lookAngles(eye, target);
         const start = clampLook(0, pitch, limits).pitch;
-        const fov = options.widestDeg ?? SEAT_VIEW_DEFAULTS.hfovDeg;
+        const fov = clampEyeWidth(
+            options.widthDeg ?? SEAT_VIEW_DEFAULTS.hfovDeg,
+        );
         this.head = {
             eye: [...eye],
             facing: azimuth,
@@ -170,7 +175,6 @@ export class RigController {
             goalPitch: start,
             fov,
             goalFov: fov,
-            widest: fov,
             limits: { ...limits },
         };
         this.apply();
@@ -214,17 +218,30 @@ export class RigController {
     }
 
     /**
-     * Zooms seat view by `ratio` (new field of view over old), between
-     * `SEAT_ZOOM_MIN_DEG` and seat view's widest. False when not seated or
+     * Narrows or widens the eye by `ratio` (new width over old), between
+     * `EYE_WIDTH_MIN_DEG` and `EYE_WIDTH_MAX_DEG`. False when not seated or
      * while flying.
      */
     seatZoom(ratio: number): boolean {
         const h = this.head;
         if (!h || this.active) return false;
         h.goalFov = Math.min(
-            h.widest,
-            Math.max(SEAT_ZOOM_MIN_DEG, h.goalFov * ratio),
+            EYE_WIDTH_MAX_DEG,
+            Math.max(EYE_WIDTH_MIN_DEG, h.goalFov * ratio),
         );
+        return true;
+    }
+
+    /** Where a seat zoom is heading: the eye's width once it settles, degrees; null when not seated. */
+    get seatGoalFovDeg(): number | null {
+        return this.head?.goalFov ?? null;
+    }
+
+    /** Eases the eye to `widthDeg` (a typed or scrubbed width). False when not seated. */
+    setSeatFov(widthDeg: number): boolean {
+        const h = this.head;
+        if (!h) return false;
+        h.goalFov = clampEyeWidth(widthDeg);
         return true;
     }
 

@@ -26,10 +26,19 @@
  *   null when nothing is.
  * - `currentPose()`: the view right now (eye, look-at point, field of
  *   view, roll), for saving it as a camera. Null before the rig mounts.
- * - `seated`: the view is at, or flying to, a person's eye through the
- *   Human eye lens: a seat or floor camera whose lens is Human eye
- *   (`cameraLens`), or a picked seat. The lens (`../SeatView.tsx`) draws
- *   only then, and drags turn the head there. Any move away clears it.
+ * - `eyeLens`: the picture is drawn through the Human eye lens
+ *   (`../SeatView.tsx`): the camera chosen last has that lens type
+ *   (`cameraLens`), or the view is at a picked seat. Moving the view freely
+ *   keeps it; choosing a camera, following a performer with P or the
+ *   Director sets it again. How drags work is separate: they turn the head
+ *   only at a person's eye (a seat or floor camera, or a picked seat), and
+ *   elsewhere orbit and pan as usual (`CameraRig.tsx`).
+ * - `showEyeWidth(id, widthDeg)`: puts the view at camera `id` with Human
+ *   eye this wide (degrees, side to side), without saving it (typed or
+ *   scrubbed camera settings).
+ * - `_setEyeWidthSink(sink)`: the overlay saves a camera's eye width with
+ *   this; the rig calls `_eyeWidthZoomed` when a scroll or pinch at a
+ *   listed seat camera narrows or widens it.
  *
  * Fields starting with `_` are for the rig only.
  */
@@ -59,9 +68,18 @@ export interface CameraState {
     _setFocus: (focus: CameraFocus | null) => void;
     /** Rig only: the latest `showPose` call. */
     _shown: { pose: ViewPose; seq: number } | null;
-    seated: boolean;
+    eyeLens: boolean;
     /** Rig only. */
-    _setSeated: (seated: boolean) => void;
+    _setEyeLens: (on: boolean) => void;
+    showEyeWidth: (id: string, widthDeg: number) => void;
+    /** Rig only: the latest `showEyeWidth` call. */
+    _eyeShown: { id: string; widthDeg: number; seq: number } | null;
+    /** Overlay only: how a camera's eye width is saved. */
+    _setEyeWidthSink: (
+        sink: ((id: string, widthDeg: number) => void) | null,
+    ) => void;
+    /** Rig only: a seat zoom changed camera `id`'s eye width; the overlay saves it. */
+    _eyeWidthZoomed: (id: string, widthDeg: number) => void;
     /** Rig only: sets where `currentPose` reads from. */
     _setPoseSource: (source: (() => ViewPose) | null) => void;
     /** Rig only: the latest `selectCamera` call. */
@@ -72,6 +90,7 @@ export interface CameraState {
 
 let poseSource: (() => ViewPose) | null = null;
 let focusSource: (() => number | null) | null = null;
+let eyeWidthSink: ((id: string, widthDeg: number) => void) | null = null;
 
 export const useCameraStore = create<CameraState>()((set, get) => ({
     activeCameraId: null,
@@ -103,10 +122,20 @@ export const useCameraStore = create<CameraState>()((set, get) => ({
     },
     _shown: null,
     currentPose: () => poseSource?.() ?? null,
-    seated: false,
-    _setSeated: (seated) => {
-        if (get().seated !== seated) set({ seated });
+    eyeLens: false,
+    _setEyeLens: (on) => {
+        if (get().eyeLens !== on) set({ eyeLens: on });
     },
+    showEyeWidth: (id, widthDeg) =>
+        set({
+            pickMode: false,
+            _eyeShown: { id, widthDeg, seq: (get()._eyeShown?.seq ?? 0) + 1 },
+        }),
+    _eyeShown: null,
+    _setEyeWidthSink: (sink) => {
+        eyeWidthSink = sink;
+    },
+    _eyeWidthZoomed: (id, widthDeg) => eyeWidthSink?.(id, widthDeg),
     _setPoseSource: (source) => {
         poseSource = source;
     },

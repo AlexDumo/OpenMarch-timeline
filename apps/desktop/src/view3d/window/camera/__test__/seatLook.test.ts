@@ -12,10 +12,10 @@ import {
     LOOK_PITCH_MIN,
     LOOK_YAW_LIMIT,
     lookLimits,
-    SEAT_ZOOM_MIN_DEG,
 } from "../rigMath";
 import { projectToScreen, seatLens, setRayFromScreen } from "../seatLens";
 import { paniniFrame } from "@/view3d/core/post/panini";
+import { EYE_WIDTH_MAX_DEG, EYE_WIDTH_MIN_DEG } from "@/view3d/core/cameraList";
 import {
     SEAT_VIEW_DEFAULTS,
     seatViewLook,
@@ -125,15 +125,26 @@ describe("looking around from a seat", () => {
         expect(rig.look!.pitch).toBeCloseTo(0, 6);
     });
 
-    it("zooms the eye between 30° and seat view's widest", () => {
+    it("narrows and widens the eye within the eye width's limits", () => {
         const { rig } = seatedRig();
         expect(rig.seatFovDeg).toBe(SEAT_VIEW_DEFAULTS.hfovDeg);
         rig.seatZoom(0.1);
         settle(rig);
-        expect(rig.seatFovDeg).toBeCloseTo(SEAT_ZOOM_MIN_DEG, 1);
+        expect(rig.seatFovDeg).toBeCloseTo(EYE_WIDTH_MIN_DEG, 1);
+        expect(rig.seatGoalFovDeg).toBe(EYE_WIDTH_MIN_DEG);
         rig.seatZoom(100);
         settle(rig, 3000);
-        expect(rig.seatFovDeg).toBeCloseTo(SEAT_VIEW_DEFAULTS.hfovDeg, 1);
+        expect(rig.seatFovDeg).toBeCloseTo(EYE_WIDTH_MAX_DEG, 1);
+    });
+
+    it("eases to a width the settings set", () => {
+        const { rig } = seatedRig();
+        expect(rig.setSeatFov(70)).toBe(true);
+        settle(rig);
+        expect(rig.seatFovDeg).toBeCloseTo(70, 1);
+        const free = new RigController(new PerspectiveCamera());
+        expect(free.setSeatFov(70)).toBe(false);
+        expect(free.seatGoalFovDeg).toBeNull();
     });
 
     it("leaves the seat on an orbit, a fly or a jump, and ignores looks then", () => {
@@ -250,17 +261,14 @@ describe("per-seat look limits and the venue's lens", () => {
         expect(rig.look!.yaw).toBeCloseTo(-40 * DEG, 6);
     });
 
-    it("starts and zooms out to the venue's widest view", () => {
+    it("starts at the camera's eye width", () => {
         const camera = new PerspectiveCamera(45, 1.6, 0.1, 3000);
         const rig = new RigController(camera);
-        rig.sit(EYE, FIELD, { widestDeg: 95 });
+        rig.sit(EYE, FIELD, { widthDeg: 95 });
         rig.update(0);
         expect(rig.seatFovDeg).toBe(95);
-        rig.seatZoom(0.5);
-        settle(rig);
-        rig.seatZoom(100);
-        settle(rig, 3000);
-        expect(rig.seatFovDeg).toBeCloseTo(95, 1);
+        rig.sit(EYE, FIELD, { widthDeg: 500 });
+        expect(rig.seatFovDeg).toBe(EYE_WIDTH_MAX_DEG);
     });
 
     it("fills a venue's lens from the defaults", () => {

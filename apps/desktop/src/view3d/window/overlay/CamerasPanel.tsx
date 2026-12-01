@@ -8,15 +8,12 @@
  *   view, move it up or down, or remove it (with Undo for a few seconds).
  * - A row's settings button opens its exact settings (`CameraSettings.tsx`):
  *   follow a performer, position and aim, lens.
- * - Each row's Lens picks how a seat or floor camera shows the field: Human
- *   eye (wide, like a person's own eyes, with drag to look around) or
- *   Camera (the narrow, photo-matched framing). Untouched, it is automatic
- *   (`cameraLens`); elsewhere it is greyed out and says why.
  * - "Add current view" saves where the view is now (following whoever the
  *   view follows); "Reset to defaults" puts the venue's own cameras back.
- * - "Export…" saves the venue's cameras as a JSON file, lenses included;
- *   "Import…" replaces them with a file's (asking first, with Undo after),
- *   and the venue's own cameras in it come back as themselves.
+ * - "Export…" saves the venue's cameras as a JSON file, lens types and eye
+ *   widths included; "Import…" replaces them with a file's (asking first,
+ *   with Undo after), and the venue's own cameras in it come back as
+ *   themselves.
  *
  * Camera edits are saved with the show but aren't undoable from the editor,
  * so anything that would throw away a list not saved anywhere else asks
@@ -67,10 +64,7 @@ import { Button, Input } from "@openmarch/ui";
 import clsx from "clsx";
 import {
     CAMERA_NAME_MAX,
-    cameraLens,
-    isAtPersonEye,
     MAX_CAMERAS,
-    type CameraLens,
     type SavedCamera,
     type VenueCameras,
     type ViewCamera,
@@ -84,7 +78,7 @@ import {
 import { SEAT_FOV_DEG, seatAim } from "../camera/rigMath";
 import { CameraSettings } from "./CameraSettings";
 import { useCameraStore } from "../camera/cameraStore";
-import { Segmented, ToggleButton } from "./Panel";
+import { ToggleButton } from "./Panel";
 import {
     MENU_CONTENT_CLASS,
     MENU_ITEM_CLASS,
@@ -195,7 +189,7 @@ export function CamerasPanel({
             list.cameras.map((camera) => ({ ...camera, ...seatAim(camera) })),
             list.kitId,
             list.label,
-            SEAT_FOV_DEG,
+            { fovDeg: SEAT_FOV_DEG, eyeWidthDeg: list.eyeWidthDefault },
         );
         downloadJson(JSON.stringify(file, null, 2), camerasFileName(undefined));
     };
@@ -218,12 +212,13 @@ export function CamerasPanel({
             );
             return;
         }
-        // The venue's own cameras come back as themselves, with their lens.
+        // The venue's own cameras come back as themselves, each with the
+        // lens type and eye width it had.
         const imported = restoreVenueCameras(
             result.cameras,
             list.kitCameras.map((seat) => ({ ...seat, ...seatAim(seat) })),
             list.label,
-            SEAT_FOV_DEG,
+            { fovDeg: SEAT_FOV_DEG, eyeWidthDeg: list.eyeWidthDefault },
         );
         const replace = (cameras: SavedCamera[]) => {
             setRemoved({
@@ -706,76 +701,8 @@ function CameraRow({
                     </DropdownMenu.Portal>
                 </DropdownMenu.Root>
             </div>
-            <LensChoice camera={camera} list={list} />
             {settingsOpen && <CameraSettings camera={camera} list={list} />}
         </li>
-    );
-}
-
-/**
- * A camera's lens: Human eye or Camera. Picking the automatic one stores
- * nothing, so the camera follows the default again. Away from a person's
- * eye both are greyed out; a click says why.
- */
-export function LensChoice({
-    camera,
-    list,
-}: {
-    camera: ViewCamera;
-    list: Pick<CameraList, "edit">;
-}) {
-    const { t } = useTranslate();
-    const [refused, setRefused] = useState(false);
-    const applies = isAtPersonEye(camera);
-    const reason = applies ? undefined : t("view3d.cameras.lensOnlyAtEye");
-    const label = t("view3d.cameras.lens");
-    return (
-        <div className="flex flex-col gap-2 py-2 pl-52">
-            <div className="flex items-center gap-8">
-                <span className="text-sub text-text/60">{label}</span>
-                <Segmented<CameraLens>
-                    value={applies ? cameraLens(camera) : null}
-                    options={[
-                        {
-                            value: "eye",
-                            label: t("view3d.cameras.lensEye"),
-                            title: t("view3d.cameras.lensEyeTooltip"),
-                            unavailable: reason,
-                        },
-                        {
-                            value: "camera",
-                            label: t("view3d.cameras.lensCamera"),
-                            title: t("view3d.cameras.lensCameraTooltip"),
-                            unavailable: reason,
-                        },
-                    ]}
-                    onChange={(lens) => {
-                        setRefused(false);
-                        list.edit({
-                            kind: "setLens",
-                            id: camera.id,
-                            // The automatic choice is stored as none.
-                            lens:
-                                lens === cameraLens({ kind: camera.kind })
-                                    ? null
-                                    : lens,
-                        });
-                    }}
-                    onUnavailable={() => setRefused(true)}
-                    label={label}
-                    testId="view3d-camera-lens"
-                />
-            </div>
-            {refused && reason && (
-                <p
-                    className="text-sub text-text/60"
-                    role="status"
-                    data-testid="view3d-camera-lens-reason"
-                >
-                    {reason}
-                </p>
-            )}
-        </div>
     );
 }
 

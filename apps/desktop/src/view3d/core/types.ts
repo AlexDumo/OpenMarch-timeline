@@ -118,10 +118,17 @@ export interface CameraSeat {
      */
     look?: { yawDeg?: number; downDeg?: number; upDeg?: number };
     /**
-     * Listed cameras only: the lens the show chose for it, "eye" (Human eye)
-     * or "camera". Automatic when omitted (`cameraLens` in `cameraList.ts`).
+     * Listed cameras only: the lens type the show picked for it, "eye"
+     * (Human eye) or "camera". Automatic when omitted (`cameraLens` in
+     * `cameraList.ts`).
      */
     lens?: "eye" | "camera";
+    /**
+     * Listed cameras only: how wide the Human eye lens sees, side to side,
+     * in degrees, when the show set it. The venue's (`KitResult.seatView`)
+     * when omitted.
+     */
+    eyeWidthDeg?: number;
 }
 
 /**

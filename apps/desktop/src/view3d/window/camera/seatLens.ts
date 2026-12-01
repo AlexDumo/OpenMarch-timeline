@@ -27,8 +27,8 @@ export const seatLens = {
      */
     frame: null as PaniniFrame | null,
     /**
-     * Seat view's horizontal field of view at the current seat (the head's
-     * zoom), in degrees. The rig sets it each frame.
+     * How wide the Human eye lens sees (horizontal field of view), in
+     * degrees: the camera's eye width, eased by a seat zoom. The rig sets it.
      */
     hfovDeg: SEAT_VIEW_DEFAULTS.hfovDeg,
     /** False where the renderer can't draw seat view (no half-float targets). */

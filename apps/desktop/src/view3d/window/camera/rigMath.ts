@@ -353,8 +353,6 @@ export const LOOK_PITCH_MIN = (-60 * Math.PI) / 180;
 export const LOOK_PITCH_MAX = (45 * Math.PI) / 180;
 /** A head turn eases toward where the drag put it with this half-life (ms). */
 export const LOOK_HALF_LIFE_MS = 40;
-/** Seat view's narrowest zoom (horizontal field of view, degrees). */
-export const SEAT_ZOOM_MIN_DEG = 30;
 
 /** Which way a seat faces: the azimuth (from +Z toward +X) and pitch (up from level) from `eye` to `target`. */
 export function lookAngles(
@@ -421,6 +419,6 @@ export function clampLook(
     };
 }
 
-/** True for cameras where a person sits or stands (the Human eye lens applies there). */
+/** True for cameras where a person sits or stands: with Human eye, a drag turns the head there. */
 export const isPersonSeat: (seat: Pick<CameraSeat, "kind">) => boolean =
     isAtPersonEye;

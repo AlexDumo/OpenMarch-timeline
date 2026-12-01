@@ -1,10 +1,11 @@
 // cspell:ignore Panini hfov
 /**
- * The Human eye lens (docs/3d/ui.md UI-3; called Seat view in code): at a
- * seat or floor camera, the canvas shows what a person sitting there sees
- * rather than what a phone photo from there shows. A wide field of view through a Panini lens, the
- * shadows lifted a little as an adapted eye sees them, and the head turns
- * with a drag (`camera/CameraRig.tsx`).
+ * The Human eye lens (docs/3d/ui.md UI-3; called Seat view in code): the
+ * canvas shows what a person's eyes would see from the camera rather than
+ * what a phone photo from there shows. A wide field of view through a
+ * Panini lens and the shadows lifted a little as an adapted eye sees them.
+ * At a seat or floor camera the head also turns with a drag
+ * (`camera/CameraRig.tsx`); that is the rig's, not the lens's.
  *
  * The drawing is the post pipeline's (`core/post/pipeline.ts`, mounted by
  * `PostFx.tsx`), the same one that blooms a venue's lamps, so Seat view and
@@ -12,13 +13,13 @@
  * source camera and column table (`core/post/seatViewSource.ts`) and how far
  * in the blend is.
  *
- * It is on while the view is at a person's eye through the Human eye lens
- * (`useCameraStore().seated`: a seat or floor camera whose lens is Human
- * eye, which is the default there (`cameraLens` in `core/cameraList.ts`),
- * or a picked seat) and the Director is off. Elsewhere (top-down, the
- * blimp, saved views, a free view, the Director's shots) and at a camera
- * whose lens is Camera, the canvas shows the photo-matched camera as
- * before, which is how venues are checked against reference photos.
+ * It is on while the camera chosen last has the Human eye lens type, or the
+ * view is at a picked seat (`useCameraStore().eyeLens`; Human eye is the
+ * automatic type at seat and floor cameras, `cameraLens` in
+ * `core/cameraList.ts`), and the Director is off. Its width is the camera's
+ * eye width (`seatLens.hfovDeg`). With the Camera type, the canvas shows the
+ * photo-matched camera as before, which is how venues are checked against
+ * reference photos.
  *
  * Going in or out blends over about a second (a jump under reduced
  * motion): the lens, the width and the lift move together from the
@@ -100,13 +101,13 @@ export interface SeatViewState {
 export function useSeatView(): SeatViewState {
     const gl = useThree((s) => s.gl);
     const supported = useMemo(() => supportsPostPipeline(gl), [gl]);
-    const seated = useCameraStore((s) => s.seated);
+    const eyeLens = useCameraStore((s) => s.eyeLens);
     const directing = useDirectorStore((s) => s.directing);
     useEffect(() => {
         seatLens.available = supported;
     }, [supported]);
 
-    const on = supported && seated && !directing;
+    const on = supported && eyeLens && !directing;
     const [mounted, setMounted] = useState(on);
     useEffect(() => {
         if (on) setMounted(true);
