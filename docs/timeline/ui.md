@@ -929,7 +929,7 @@ from it. The spec still wins on the model; this file decides presentation.
     transport's keys are checked against the action registry by a test.
   - **`?` lists every shortcut**, as GitHub's and Figma's `?` do: a dialog grouped Playback, Pages,
     Timeline and the rest, read from the action registry so it can't go stale, plus the timeline's
-    own keys and gestures (G, Shift+Z, Esc, Ctrl+drag, Ctrl+scroll, Alt+drag) and the WASD nudge. It
+    own keys and gestures (G, Shift+Z, Esc, Ctrl+drag, Ctrl+scroll, Alt+drag) and the arrow-key nudge. It
     is also Help → Keyboard Shortcuts (_lead default_).
   - **App menu items**: a **Playback** menu (Play / Stop, Play from Playhead, Loop On / Off) and Help →
     Keyboard Shortcuts. They show their keys without registering them, so text fields keep Space
