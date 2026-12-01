@@ -141,11 +141,11 @@ export function shapeTargetAt(
     pivotMoved?: boolean,
 ): ShapeTarget | null {
     const controls = frameControls(kind, params, n, env);
-    let best: { key: string; d: number } | undefined;
+    let best: { key: string; at: XY; d: number } | undefined;
     for (const h of kind.handles(params, n, selected)) {
         const d = Math.hypot(h.at.x - at.x, h.at.y - at.y);
         if (d <= env.hitRadius && (!best || d < best.d))
-            best = { key: h.key, d };
+            best = { key: h.key, at: h.at, d };
     }
     // Drawn over everything, so it wins over a handle on the marcher it sits on; one the kind put
     // there and nobody has moved (a Line's left end, owner on #596, however it's been turned or
@@ -192,6 +192,11 @@ export function shapeTargetAt(
  * - the press is on the shape as drawn (its body by a mouse's reach) and beyond the handle a
  *   mouse takes. Outside the shape, the whole reach is the handle's.
  *
+ * Only a marcher on the shape counts: the faded ones around it can't be picked while it's open.
+ * Nor does the marcher the handle stands on (a line's end, a box's corner), which is the handle
+ * itself: its spot and the handle's are worked out apart and can differ by a rounding error,
+ * which would otherwise take the handle from a press right on it.
+ *
  * A mouse's press (no `marcherReach`) keeps its own rule: within its reach, the handle wins.
  */
 function wideReachGivesWay(
@@ -200,17 +205,24 @@ function wideReachGivesWay(
     n: number,
     at: XY,
     env: ToolEnv,
-    handle: { readonly d: number },
+    handle: { readonly at: XY; readonly d: number },
 ): boolean {
     const reach = env.marcherReach;
     if (reach === undefined) return false;
+    const drawn = env.stemUnit ?? env.hitRadius;
+    const onShape = (p: XY) =>
+        kind.contains(params, n, p, { ...env, hitRadius: drawn });
+    // Half a screen pixel: nearer the handle than that, a marcher is the one it stands on
+    const onHandle = 0.5 / (env.zoom ?? 1);
     for (const m of env.pivotSnaps?.() ?? []) {
         const d = Math.hypot(m.x - at.x, m.y - at.y);
-        if (d <= reach && d < handle.d) return true;
+        if (d > reach || d >= handle.d) continue;
+        if (Math.hypot(m.x - handle.at.x, m.y - handle.at.y) <= onHandle)
+            continue;
+        if (onShape(m)) return true;
     }
-    const drawn = env.stemUnit ?? env.hitRadius;
     if (handle.d <= drawn) return false;
-    return kind.contains(params, n, at, { ...env, hitRadius: drawn });
+    return onShape(at);
 }
 
 const angleFrom = (pivot: XY, p: XY) =>

@@ -7,6 +7,8 @@ import { runAction } from "@/shortcuts/registry";
 import { setShapeField } from "../field/shapeField";
 import { shapeContextFor } from "../field/shapeFieldContext";
 import { frameControls, shapeTargetAt } from "../frame/gestures";
+import { boxTool } from "../box/boxTool";
+import { drawBox } from "../box/boxGeometry";
 import { lineTool } from "../line/lineTool";
 import { ShapeToolKeys } from "../tool/ShapeToolKeys";
 import {
@@ -196,6 +198,77 @@ describe("a finger's or pen's reach gives way to a move (#873)", () => {
             type: "handle",
             key: "p0",
         });
+    });
+});
+
+describe("a finger's handle and the marchers around it (#873)", () => {
+    const env = (kind: PointerKind, standing: readonly XY[]) => ({
+        ...toolEnvFor(field(), undefined, { kind }),
+        pivotSnaps: () => standing,
+    });
+    const straight = () => {
+        let t = openTool(lineTool, marchers);
+        for (const p of [A, B]) t = click(t, p);
+        const done = finishPoints(t, shapeContextFor(field()));
+        return { params: done.params, n: done.marchers.length };
+    };
+
+    it("takes a box's corner from a press right on it, however the box is turned", () => {
+        const drawn = drawBox(A, C, 16, toolEnvFor(field()))!;
+        for (const degrees of [0, 17, 33, 61, 105, 222]) {
+            const params = { ...drawn, rotation: (degrees * Math.PI) / 180 };
+            for (const { key, at: corner } of boxTool.handles(params, 16)) {
+                if (key.length !== 2) continue;
+                // Its marcher stands on the corner, a rounding error off
+                const standing = [{ x: corner.x + 1e-9, y: corner.y - 1e-9 }];
+                for (const [dx, dy] of [
+                    [4, 0],
+                    [0, -4],
+                    [-3, 3],
+                    [2, 2],
+                ] as const) {
+                    const at = { x: corner.x + dx, y: corner.y + dy };
+                    for (const kind of ["touch", "pen", "mouse"] as const)
+                        expect(
+                            shapeTargetAt(
+                                boxTool,
+                                params,
+                                16,
+                                at,
+                                env(kind, standing),
+                            ),
+                        ).toEqual({ type: "handle", key });
+                }
+            }
+        }
+    });
+
+    /** Where the line's left end's handle is drawn (the line keeps to the field's lines) */
+    const leftEnd = (params: unknown, n: number) =>
+        lineTool.handles(params as never, n).find((h) => h.key === "p0")!.at;
+
+    it("takes a line's end from a press past it, with the end's marcher a rounding error off", () => {
+        const { params, n } = straight();
+        const end = leftEnd(params, n);
+        const standing = [{ x: end.x - 1e-9, y: end.y + 1e-9 }];
+        for (const at of [
+            { x: end.x - 3, y: end.y },
+            { x: end.x - 16, y: end.y + 10 },
+        ])
+            expect(
+                shapeTargetAt(lineTool, params, n, at, env("touch", standing)),
+            ).toEqual({ type: "handle", key: "p0" });
+    });
+
+    it("leaves the handle to a press near a marcher that isn't on the shape", () => {
+        const { params, n } = straight();
+        const end = leftEnd(params, n);
+        // A faded marcher just past the line's end, which the open shape can't pick
+        const at = { x: end.x - 20, y: end.y + 2 };
+        const standing = [{ x: end.x - 22, y: end.y + 2 }];
+        expect(
+            shapeTargetAt(lineTool, params, n, at, env("touch", standing)),
+        ).toEqual({ type: "handle", key: "p0" });
     });
 });
 
