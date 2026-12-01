@@ -35,6 +35,99 @@ You can look at the show from anywhere: move the view with the mouse, jump to on
 
 These are the default controls, called <Ui k="settings.view3d.controls.orbit" plain />:
 
+| Do this                                                                       | To                                                    |
+| ----------------------------------------------------------------------------- | ----------------------------------------------------- |
+| Drag                                                                          | Orbit around the field                                |
+| Drag with the right mouse button, or hold <Kbd keys="Shift" /> while dragging | Pan across the field                                  |
+| Scroll or pinch                                                               | Zoom toward the pointer                               |
+| Hold <Kbd keys="Shift" /> or <Kbd keys="Alt" /> while scrolling               | Pan                                                   |
+| Double-click a spot on the field or a seat in the stands                      | Orbit around that spot from now on                    |
+
+When you pan, the spot you pressed stays under the pointer, whether it's the field, a performer or the seats. When that spot is far away or seen at a low angle, the view pans at a steady speed instead, so it doesn't jump. Zooming heads toward whatever is under the pointer.
+
+<Media
+  id="3d-move-view"
+  alt="With the default controls, a drag across the 3D View orbits the camera around the field, so the band is seen from a new angle."
+  caption="Drag: orbit around the field."
+/>
+
+<Media
+  id="3d-orbit-view"
+  alt="A drag with the right mouse button pans the camera sideways along the field."
+  caption="Right-drag: pan across the field."
+/>
+
+<Media
+  id="3d-zoom-view"
+  alt="Scrolling with the pointer on the band zooms the camera in toward it."
+  caption="Scroll: zoom toward the pointer."
+/>
+
+At a seat or floor camera with the <Ui k="view3d.cameraSettings.lensEye" plain /> lens, dragging and scrolling look around from the seat instead ([See a seat as a person there does](#see-a-seat-as-a-person-there-does)).
+
+The camera never goes below the ground. As soon as you move the view, the camera menu reads <Ui k="view3d.overlay.freeCamera" plain />; choose a camera to go back to a set position.
+
+To drag to pan instead, open <Ui k="view3d.settings.panelTitle" /> (the gear) in the 3D View, go to the <Ui k="view3d.settings.tabs.preferences" plain /> tab and choose <Ui k="settings.view3d.controls.map" plain />, or <Ui k="settings.view3d.controls.trackpad" plain /> if you use a trackpad. [Settings](/guides/reference/settings/#3d-view) says what each one does. The choice is kept on this computer, not in the show.
+
+On a touch screen, one finger orbits and two fingers pan and zoom, whichever controls you choose ([Use OpenMarch on a tablet](/guides/workspace/on-a-tablet/)).
+
+You can also move the camera from the editor: with <Ui k="toolbar.view.venueCamera" plain /> on in <Ui k="fieldDisplay.overlays" plain />, drag the purple camera on the 2D field to move it, or the ring to aim it ([See the venue on the field](/guides/3d-view/venue-on-the-field/#see-where-the-3d-view-is-looking)).
+
+## Go to a camera
+
+Every venue comes with its own cameras, such as the press box, the front row and a view from straight above.
+
+<Steps>
+
+1. In the 3D View, select the camera menu at the top left. It shows the name of the camera you're on.
+
+2. Choose a camera. The view flies there. The menu lists the same cameras as the panel pictured under [Save your own cameras](#save-your-own-cameras).
+
+</Steps>
+
+Or press <Kbd keys="1" /> to <Kbd keys="9" /> for the first nine cameras in the menu. Choosing the camera you're already on brings the view back to it after you've moved away.
+
+## Sit in the stands
+
+In a venue with stands, you can watch from any seat.
+
+<Steps>
+
+1. Select <Ui k="view3d.overlay.pickSeat" /> (the armchair next to the camera menu).
+
+2. Click a seat in the stands. The view flies there and shows the field as a person sitting in that seat sees it, with the <Ui k="view3d.cameraSettings.lensEye" plain /> lens ([See a seat as a person there does](#see-a-seat-as-a-person-there-does)).
+
+</Steps>
+
+<Media
+  id="3d-pick-seat"
+  alt="Pick a seat is selected next to the camera menu, the pointer moves to a seat near the top of the visitors' stands across the field, and a click flies the view there, looking over the field at the band and the home stands."
+/>
+
+Press <Kbd keys="Escape" /> to stop picking without moving. Spectators around your seat step aside so they don't block the view. Drag to look around from the seat, and choose a camera or another seat to leave it.
+
+## See a seat as a person there does
+
+Seat and floor cameras, such as the press box and the front row, show the field the way a person sitting or standing there sees it. This is the <Ui k="view3d.cameraSettings.lensEye" plain /> lens: a wide view, like your own eyes, where upright things stay straight and the middle of the picture keeps its size. Every other camera, such as the view from straight above, the blimp and cameras you save yourself, starts with the <Ui k="view3d.cameraSettings.lensCamera" plain /> lens: the narrower view a phone photo from that spot would show.
+
+Any camera can use either lens:
+
+<Steps>
+
+1. Select the camera menu, then <Ui k="view3d.cameras.edit" />.
+
+2. On the camera's row, select <Ui k="view3d.cameras.settings" /> (the sliders).
+
+3. Under <Ui k="view3d.cameraSettings.lens" plain />, next to <Ui k="view3d.cameraSettings.lensType" plain />, select <Ui k="view3d.cameraSettings.lensEye" /> or <Ui k="view3d.cameraSettings.lensCamera" />.
+
+</Steps>
+
+The view goes to the camera and changes to the new lens. Your choice is saved with the show, for that camera only.
+
+With <Ui k="view3d.cameraSettings.lensEye" plain />, <Ui k="view3d.cameraSettings.fieldOfView" plain /> is how wide your eyes take in the view, side to side. It starts at the venue's own width (105° in most venues) and goes from 45° to 140°.
+
+At a seat or floor camera with <Ui k="view3d.cameraSettings.lensEye" plain />, you stay in the seat:
+
 | Do this                          | To                            |
 | -------------------------------- | ----------------------------- |
 | Drag                             | Turn your head to look around |
