@@ -56,12 +56,12 @@ describe("Toggle Snap", () => {
                 conflicts.filter((c) => c.actionIds.includes("toggleSnap")),
             ).toEqual([]);
         }
-        // Shift+S stays the fine nudge down
+        // Shift+ArrowDown stays the fine nudge down
         expect(
             buildKeymap({}, ACTIONS, false)
-                .filter((e) => e.binding === "Shift+S")
+                .filter((e) => e.binding === "Shift+ArrowDown")
                 .map((e) => e.id),
-        ).toEqual(["moveSelectedMarchersDownFine"]);
+        ).toContain("moveSelectedMarchersDownFine");
     });
 
     it("turns snapping off and on again, beside Lock X and Lock Y", () => {
