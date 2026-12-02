@@ -164,8 +164,9 @@ export function useCameraList(): CameraList {
                 pose,
                 follow: currentFollow(),
                 focus: store.focus,
-                // It keeps the lens the view shows through.
-                ...(store.eyeLens
+                // It keeps the lens the view shows through: never Human
+                // eye where the renderer can't draw it.
+                ...(store.eyeLensShown()
                     ? {
                           lens: "eye" as const,
                           eyeWidthDeg: ownEyeWidth(seatLens.hfovDeg),

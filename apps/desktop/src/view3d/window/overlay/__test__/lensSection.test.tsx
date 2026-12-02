@@ -4,6 +4,7 @@ import { TolgeeProvider } from "@tolgee/react";
 import tolgee from "@/global/singletons/Tolgee";
 import type { ViewCamera } from "@/view3d/core/cameraList";
 import { LensSection } from "../CameraSettings";
+import { useCameraStore } from "../../camera/cameraStore";
 
 /** The Lens section of a camera's settings: its type and how wide it sees. */
 
@@ -43,7 +44,10 @@ const show = (cam: ViewCamera) => {
 beforeAll(async () => {
     await tolgee.run();
 });
-afterEach(cleanup);
+afterEach(() => {
+    cleanup();
+    useCameraStore.setState({ eyeLensDrawable: true });
+});
 
 describe("LensSection", () => {
     it.each([
@@ -127,6 +131,25 @@ describe("LensSection", () => {
         fireEvent.keyDown(field, { key: "Enter" });
         fireEvent.blur(field);
         expect(setEyeWidth).toHaveBeenCalledWith("cam", 80);
+    });
+
+    it("greys the type and says why where Human eye can't be drawn", () => {
+        useCameraStore.setState({ eyeLensDrawable: false });
+        const { option } = show(camera("seat"));
+        // The view shows Camera here, so the switch does too, with its fields.
+        expect(option("camera").getAttribute("aria-checked")).toBe("true");
+        expect(option("eye").hasAttribute("disabled")).toBe(true);
+        expect(option("camera").hasAttribute("disabled")).toBe(true);
+        expect(
+            screen.getByTestId("view3d-camera-lens-type-reason").textContent,
+        ).toMatch(/graphics acceleration/);
+        expect(screen.getByTestId("field-focal")).toBeTruthy();
+        cleanup();
+        useCameraStore.setState({ eyeLensDrawable: true });
+        show(camera("seat"));
+        expect(
+            screen.queryByTestId("view3d-camera-lens-type-reason"),
+        ).toBeNull();
     });
 
     it("shows Camera's focal length and field of view as before", () => {

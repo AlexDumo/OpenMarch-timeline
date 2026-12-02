@@ -1,4 +1,4 @@
-// cspell:ignore Panini hfov
+// cspell:ignore Panini hfov multisampling
 /**
  * The Human eye lens (docs/3d/ui.md UI-3; called Seat view in code): the
  * canvas shows what a person's eyes would see from the camera rather than
@@ -16,7 +16,9 @@
  * It is on while the camera chosen last has the Human eye lens type, or the
  * view is at a picked seat (`useCameraStore().eyeLens`; Human eye is the
  * automatic type at seat and floor cameras, `cameraLens` in
- * `core/cameraList.ts`), and the Director is off. Its width is the camera's
+ * `core/cameraList.ts`), the Director is off and the renderer can draw it
+ * (`eyeLensDrawable`: not on WebGL drawn in software). At low quality the
+ * source is drawn without multisampling (`PostFx.tsx`). Its width is the camera's
  * eye width (`seatLens.hfovDeg`). With the Camera type, the canvas shows the
  * photo-matched camera as before, which is how venues are checked against
  * reference photos.
@@ -97,17 +99,28 @@ export interface SeatViewState {
     onOut: () => void;
 }
 
+/**
+ * Whether the renderer draws the Human eye lens: it needs half-float
+ * targets, and WebGL drawn in software (always low quality) is too slow for
+ * its big source, so the plain camera shows there.
+ */
+export function eyeLensDrawable(supported: boolean, softwareGl: boolean) {
+    return supported && !softwareGl;
+}
+
 /** Whether seat view is on, and whether it still needs the pipeline. */
 export function useSeatView(): SeatViewState {
     const gl = useThree((s) => s.gl);
     const supported = useMemo(() => supportsPostPipeline(gl), [gl]);
+    const softwareGl = useView3dSceneStore((s) => s.softwareGl);
+    const drawable = eyeLensDrawable(supported, softwareGl);
     const eyeLens = useCameraStore((s) => s.eyeLens);
     const directing = useDirectorStore((s) => s.directing);
     useEffect(() => {
-        seatLens.available = supported;
-    }, [supported]);
+        useCameraStore.getState()._setEyeLensDrawable(drawable);
+    }, [drawable]);
 
-    const on = supported && eyeLens && !directing;
+    const on = drawable && eyeLens && !directing;
     const [mounted, setMounted] = useState(on);
     useEffect(() => {
         if (on) setMounted(true);
@@ -148,7 +161,15 @@ export function useSeatViewLens(seat: SeatViewState): {
     const seatRef = useRef(seat);
     seatRef.current = seat;
     const state = useRef({ blend: 0, lastMs: null as number | null });
-    const size = useMemo(() => new Vector2(), []);
+    // Reused every frame.
+    const scratch = useMemo(
+        () => ({
+            size: new Vector2(),
+            look: seatViewLook(),
+            lens: mixLens({ d: 0, s: 0 }, 0),
+        }),
+        [],
+    );
 
     return useMemo(
         () => ({
@@ -183,12 +204,13 @@ export function useSeatViewLens(seat: SeatViewState): {
                 // The venue's lens; the width is the head's (the rig's zoom).
                 const look = seatViewLook(
                     useView3dSceneStore.getState().kit?.seatView,
+                    scratch.look,
                 );
-                const lens = mixLens(look, e);
+                const lens = mixLens(look, e, scratch.lens);
                 s.d = lens.d;
                 s.s = lens.s;
                 s.lift = SEAT_VIEW_DEFAULTS.lift * e;
-                gl.getDrawingBufferSize(size);
+                const size = gl.getDrawingBufferSize(scratch.size);
                 const out = source.update(
                     camera,
                     Math.max(1, size.x),
@@ -198,6 +220,6 @@ export function useSeatViewLens(seat: SeatViewState): {
                 return out;
             },
         }),
-        [gl, source, size],
+        [gl, source, scratch],
     );
 }

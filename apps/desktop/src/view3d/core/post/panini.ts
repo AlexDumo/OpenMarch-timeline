@@ -108,14 +108,14 @@ export interface PaniniFrameInput extends PaniniLens {
 /** Samples along the top edge when finding how tall the source must be. */
 const EDGE_SAMPLES = 16;
 
-/** The picture's extents for a field of view, a shape and a lens. */
-export function paniniFrame({
-    hfovDeg,
-    aspect,
-    d,
-    s,
-    maxVfovDeg = 170,
-}: PaniniFrameInput): PaniniFrame {
+/**
+ * The picture's extents for a field of view, a shape and a lens. With `out`,
+ * fills and returns it rather than a new frame (a frame each drawn frame).
+ */
+export function paniniFrame(
+    { hfovDeg, aspect, d, s, maxVfovDeg = 170 }: PaniniFrameInput,
+    out?: PaniniFrame,
+): PaniniFrame {
     const lens = { d, s };
     let halfX = paniniForward(Math.tan((hfovDeg * DEG) / 2), 0, lens)[0];
     let halfY = halfX / aspect;
@@ -133,7 +133,14 @@ export function paniniFrame({
         );
         if (v > sourceTanY) sourceTanY = v;
     }
-    return { d, s, halfX, halfY, sourceTanX, sourceTanY };
+    const frame = out ?? ({} as PaniniFrame);
+    frame.d = d;
+    frame.s = s;
+    frame.halfX = halfX;
+    frame.halfY = halfY;
+    frame.sourceTanX = sourceTanX;
+    frame.sourceTanY = sourceTanY;
+    return frame;
 }
 
 /** The rectilinear direction (`u`, `v`) shown at a picture point (NDC, -1..1). */
@@ -191,9 +198,15 @@ export function centerSharpness(
     );
 }
 
-/** A lens part way between a plain camera (0) and `lens` (1). */
-export function mixLens(lens: PaniniLens, amount: number): PaniniLens {
-    return { d: lens.d * amount, s: lens.s * amount };
+/** A lens part way between a plain camera (0) and `lens` (1), into `out` when given. */
+export function mixLens(
+    lens: PaniniLens,
+    amount: number,
+    out: PaniniLens = { d: 0, s: 0 },
+): PaniniLens {
+    out.d = lens.d * amount;
+    out.s = lens.s * amount;
+    return out;
 }
 
 /**

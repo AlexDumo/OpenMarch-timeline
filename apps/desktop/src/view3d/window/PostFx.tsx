@@ -1,3 +1,4 @@
+// cspell:ignore multisampling
 /**
  * Mounts the post pass (`core/post/pipeline.ts`) on the canvas: bloom and
  * lens ghosts for a venue whose lighting asks for them, at high quality,
@@ -21,6 +22,7 @@ import {
     createPostPipeline,
     type BloomSettings,
     type FocusFrame,
+    type PostLens,
     type PostPipeline,
 } from "@/view3d/core/post";
 import { requestDraw } from "./drawWake";
@@ -71,8 +73,12 @@ export default function PostFx({
     return <PostDraw bloom={bloom} seat={seat} />;
 }
 
-/** This frame's depth of field, or null when the view doesn't focus. */
-function focusFrame(camera: unknown): FocusFrame | null {
+/**
+ * This frame's depth of field, or null when the view doesn't focus. With the
+ * Human eye lens the scene is drawn by the lens's wide source camera, so it
+ * blurs as that camera's lens would.
+ */
+function focusFrame(camera: unknown, lens: PostLens | null): FocusFrame | null {
     const store = useCameraStore.getState();
     const focusM = store.focus ? store.focusDistance() : null;
     if (!store.focus || focusM === null) return null;
@@ -80,7 +86,7 @@ function focusFrame(camera: unknown): FocusFrame | null {
     return {
         focusM,
         fStop: store.focus.fStop,
-        focalMm: focalLengthFromFov(camera.fov),
+        focalMm: lens ? lens.focalMm : focalLengthFromFov(camera.fov),
         // Low quality keeps the blur narrower, so cheaper
         maxRadiusPx:
             useView3dSceneStore.getState().quality === "high"
@@ -132,7 +138,7 @@ function PostDraw({
     blooming.current = !!bloom;
     useFrame(({ scene, camera }) => {
         const l = lens.step(camera);
-        const focus = focusFrame(camera);
+        const focus = focusFrame(camera, l);
         if (!l && !focus && !blooming.current) {
             // The Human eye lens blending out of a venue without bloom: the
             // last frames are the camera's own view, drawn straight.
@@ -140,7 +146,13 @@ function PostDraw({
             gl.render(scene, camera);
             return;
         }
-        pipeline.render(scene, camera, { focus, lens: l });
+        pipeline.render(scene, camera, {
+            focus,
+            lens: l,
+            // Low quality draws the lens's big source without multisampling.
+            samples:
+                l && useView3dSceneStore.getState().quality === "low" ? 0 : 4,
+        });
     }, 1);
     return null;
 }

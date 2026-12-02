@@ -71,8 +71,13 @@ import {
 import { fieldPropertiesQueryOptions } from "@/hooks/queries/useFieldProperties";
 import { allMarchersQueryOptions } from "@/hooks/queries/useMarchers";
 import { ReadableCoords } from "@/global/classes/ReadableCoords";
+import {
+    eyeSourceFocalMm,
+    seatViewLook,
+} from "@/view3d/core/post/seatViewSource";
 import { SEAT_FOV_DEG, seatAim } from "../camera/rigMath";
 import { useCameraStore } from "../camera/cameraStore";
+import { useView3dSceneStore } from "../sceneStore";
 import { framingOf, useFollowStore } from "../camera/followStore";
 import {
     POV_DEFAULT_TILT_DEG,
@@ -241,13 +246,21 @@ export function CameraSettings({
             : saved.focus?.on.kind === "lookAt" && !saved.follow
               ? aim.distance
               : null;
+    // With Human eye drawn, the scene is drawn by the lens's wide source
+    // camera, and depth of field blurs as its lens does (`PostFx.tsx`).
+    const eyeDrawable = useCameraStore((s) => s.eyeLensDrawable);
+    const venueLook = useView3dSceneStore((s) => s.kit?.seatView);
+    const lensFocalMm =
+        eyeDrawable && cameraLens(camera) === "eye"
+            ? eyeSourceFocalMm(
+                  camera.eyeWidthDeg ?? list.eyeWidthDefault,
+                  window.innerWidth / Math.max(1, window.innerHeight),
+                  seatViewLook(venueLook),
+              )
+            : focalLengthFromFov(saved.fovDeg);
     const sharp =
         saved.focus && focusM !== null
-            ? depthOfField(
-                  focalLengthFromFov(saved.fovDeg),
-                  saved.focus.fStop,
-                  focusM,
-              )
+            ? depthOfField(lensFocalMm, saved.focus.fStop, focusM)
             : null;
     const length = (m: number) => round(toShown(m), m < 10 ? 1 : 0);
 
@@ -654,7 +667,10 @@ export function LensSection<S>({
         setPendingLens(null);
         setPendingWidth(null);
     }, [camera]);
-    const lens = pendingLens ?? cameraLens(camera);
+    // Where the renderer can't draw Human eye, the view shows Camera: the
+    // switch shows that, greyed, and says why.
+    const drawable = useCameraStore((s) => s.eyeLensDrawable);
+    const lens = drawable ? (pendingLens ?? cameraLens(camera)) : "camera";
     const width = pendingWidth ?? camera.eyeWidthDeg ?? list.eyeWidthDefault;
 
     const pickLens = (next: CameraLens) => {
@@ -677,6 +693,7 @@ export function LensSection<S>({
         value,
         label: <span title={tooltip}>{label}</span>,
         testId: `view3d-camera-lens-type-${value}`,
+        disabled: !drawable,
     });
 
     return (
@@ -702,6 +719,14 @@ export function LensSection<S>({
                     ]}
                 />
             </Row>
+            {!drawable && (
+                <p
+                    className="text-sub text-text/60"
+                    data-testid="view3d-camera-lens-type-reason"
+                >
+                    {t("view3d.cameraSettings.lensEyeUnavailable")}
+                </p>
+            )}
             <div className="grid grid-cols-2 gap-8">
                 {lens === "eye" ? (
                     <NumberField

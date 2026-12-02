@@ -31,8 +31,6 @@ export const seatLens = {
      * degrees: the camera's eye width, eased by a seat zoom. The rig sets it.
      */
     hfovDeg: SEAT_VIEW_DEFAULTS.hfovDeg,
-    /** False where the renderer can't draw seat view (no half-float targets). */
-    available: true,
 };
 
 const scratch = new Vector3();
@@ -72,6 +70,25 @@ export function projectToScreen(
         return [scratch.x, scratch.y];
     }
     return sourceToScreen(p.x / -p.z, p.y / -p.z, frame);
+}
+
+/**
+ * The vertical field of view (degrees) of a plain camera as wide, side to
+ * side, as the picture shows: the camera's own `fovDeg`, or with the Human
+ * eye lens drawn (`frame`), the lens's width on a picture `aspect` wide.
+ * The 2D field's camera wedge (fork #1207) is drawn from it.
+ */
+export function shownFovDeg(
+    fovDeg: number,
+    aspect: number,
+    frame: PaniniFrame | null = seatLens.frame,
+): number {
+    if (!frame) return fovDeg;
+    // The picture's side edge shows the direction `sourceTanX` across.
+    return (
+        (2 * Math.atan(frame.sourceTanX / Math.max(aspect, 1e-6)) * 180) /
+        Math.PI
+    );
 }
 
 /** Radians the view turns per canvas pixel at the middle of the picture. */

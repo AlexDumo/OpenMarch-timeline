@@ -122,12 +122,29 @@ export interface PostLens {
     lift: number;
     /** Exposed luminance where the lift has halved. */
     liftKnee: number;
+    /**
+     * The source camera's own focal length (mm, full frame), for depth of
+     * field: the scene is drawn with its lens, not the view camera's.
+     */
+    focalMm: number;
+    /**
+     * Source pixels that lens's full-frame height spans. The source may be
+     * allocated bigger than its lens needs (`seatViewSource.ts`
+     * `allocateSource`), seeing more round the edges at the same pixels per
+     * degree, so a blur is sized from this rather than the target's height.
+     */
+    frameHeight: number;
 }
 
 /** What a frame adds to the plain view: depth of field, the Human eye lens, or both. */
 export interface PostFrame {
     focus?: FocusFrame | null;
     lens?: PostLens | null;
+    /**
+     * Multisampling for the scene (4 when left out). Low quality draws the
+     * Human eye lens's big source without it.
+     */
+    samples?: number;
 }
 
 export interface PostPipeline {
@@ -521,8 +538,9 @@ export function createPostPipeline(
     let down: WebGLRenderTarget[] = [];
     let up: WebGLRenderTarget[] = [];
     let sizes: [number, number][] = [];
-    // The Human eye lens's source changes size every frame of its blend, so
-    // the targets are resized in place where the chain keeps its length.
+    // The Human eye lens's source changes size in steps (`allocateSource`
+    // in `seatViewSource.ts`); the targets are resized in place where the
+    // chain keeps its length. Each new size reallocates them.
     const resize = (width: number, height: number) => {
         sceneTarget.setSize(width, height);
         focusTarget?.setSize(width, height);
@@ -606,8 +624,16 @@ export function createPostPipeline(
         gl.render(quad, camera);
     };
 
-    /** Draws the scene with depth of field; returns it, or the plain scene when nothing blurs. */
-    const applyFocus = (sceneCamera: Camera, focus: FocusFrame): Texture => {
+    /**
+     * Draws the scene with depth of field; returns it, or the plain scene
+     * when nothing blurs. `frameHeight` is the pixels the lens's full-frame
+     * height spans (the target's height but for the Human eye lens's source).
+     */
+    const applyFocus = (
+        sceneCamera: Camera,
+        focus: FocusFrame,
+        frameHeight: number,
+    ): Texture => {
         if (!(sceneCamera instanceof PerspectiveCamera))
             return sceneTarget.texture;
         const width = sceneTarget.width;
@@ -616,7 +642,7 @@ export function createPostPipeline(
             focus.focalMm,
             focus.fStop,
             focus.focusM,
-            height,
+            frameHeight,
         );
         if (scale <= 0.05) return sceneTarget.texture;
         const target = () =>
@@ -638,7 +664,7 @@ export function createPostPipeline(
         const maxRadius = Math.min(
             focus.maxRadiusPx ?? DOF_MAX_PX,
             DOF_MAX_PX,
-            height * DOF_MAX_SHARE,
+            frameHeight * DOF_MAX_SHARE,
         );
         for (const material of [depthOfField, depthOfFieldMix]) {
             const u = material.uniforms;
@@ -709,6 +735,12 @@ export function createPostPipeline(
             const sh = lens ? lens.height : height;
             if (sw !== sceneTarget.width || sh !== sceneTarget.height)
                 resize(sw, sh);
+            const samples = frame?.samples ?? 4;
+            if (sceneTarget.samples !== samples) {
+                // Rebuilt at the next draw into it.
+                sceneTarget.samples = samples;
+                sceneTarget.dispose();
+            }
 
             // 1. The scene, in linear light. Rendering to a target, three
             // leaves tone mapping and the color space to the composite.
@@ -718,7 +750,7 @@ export function createPostPipeline(
 
             // 1b. Depth of field, on whatever step 1 drew.
             const source = focus
-                ? applyFocus(drawnBy, focus)
+                ? applyFocus(drawnBy, focus, lens ? lens.frameHeight : sh)
                 : sceneTarget.texture;
 
             const exposure = gl.toneMappingExposure;

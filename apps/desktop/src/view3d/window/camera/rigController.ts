@@ -245,6 +245,18 @@ export class RigController {
         return true;
     }
 
+    /**
+     * Leaves the seat where the view is: the head's turn and the eye stay,
+     * and drags orbit, pan and zoom from here. False when not seated.
+     */
+    standUp(): boolean {
+        if (!this.head) return false;
+        this.apply();
+        this.head = null;
+        this.stopMotion();
+        return true;
+    }
+
     get flying(): boolean {
         return this.active !== null;
     }

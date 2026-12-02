@@ -1,5 +1,5 @@
 // @vitest-environment node
-// cspell:ignore raycaster panini hfov
+// cspell:ignore raycaster panini hfov vfov
 import { afterEach, describe, expect, it } from "vitest";
 import { PerspectiveCamera, Raycaster, Vector2, Vector3 } from "three";
 import { RigController } from "../rigController";
@@ -13,7 +13,12 @@ import {
     LOOK_YAW_LIMIT,
     lookLimits,
 } from "../rigMath";
-import { projectToScreen, seatLens, setRayFromScreen } from "../seatLens";
+import {
+    projectToScreen,
+    seatLens,
+    setRayFromScreen,
+    shownFovDeg,
+} from "../seatLens";
 import { paniniFrame } from "@/view3d/core/post/panini";
 import { EYE_WIDTH_MAX_DEG, EYE_WIDTH_MIN_DEG } from "@/view3d/core/cameraList";
 import {
@@ -161,6 +166,25 @@ describe("looking around from a seat", () => {
         }
     });
 
+    it("stands up where it is, keeping the head's turn", () => {
+        const { camera, rig } = seatedRig();
+        rig.lookBy(0.4, -0.1);
+        settle(rig);
+        const facing = camera.getWorldDirection(new Vector3());
+        expect(rig.standUp()).toBe(true);
+        expect(rig.seated).toBe(false);
+        rig.update(3000);
+        expect(camera.position.toArray()).toEqual(
+            expect.arrayContaining(EYE.map((n) => expect.closeTo(n, 6))),
+        );
+        expect(
+            camera.getWorldDirection(new Vector3()).angleTo(facing),
+        ).toBeLessThan(1e-6);
+        // Drags orbit now.
+        expect(rig.lookBy(0.1, 0)).toBe(false);
+        expect(rig.standUp()).toBe(false);
+    });
+
     it("orbits about what the head faced after leaving the seat", () => {
         const { camera, rig } = seatedRig();
         rig.lookBy(0.3, 0);
@@ -214,6 +238,33 @@ describe("picking through the seat view lens", () => {
             .clone()
             .transformDirection(camera.matrixWorldInverse);
         expect(Math.atan2(local.x, -local.z) / DEG).toBeCloseTo(52.5, 6);
+    });
+
+    it("tells the 2D field the picture's own width, not the plain camera's", () => {
+        // The wedge on the 2D field is as wide as a camera with this
+        // vertical field of view on a picture this wide.
+        const wedgeHfov = (fov: number, aspect: number) =>
+            (2 * Math.atan(Math.tan((fov * DEG) / 2) * aspect)) / DEG;
+        expect(shownFovDeg(40, 1.6, null)).toBe(40);
+        for (const width of [45, 105, 140]) {
+            const frame = paniniFrame({
+                hfovDeg: width,
+                aspect: 1.6,
+                d: 1,
+                s: 0.25,
+            });
+            const fov = shownFovDeg(40, 1.6, frame);
+            expect(wedgeHfov(fov, 1.6)).toBeCloseTo(width, 6);
+        }
+        // A tall window that narrows the eye (`maxVfovDeg`) is as narrow.
+        const tall = paniniFrame({
+            hfovDeg: 140,
+            aspect: 0.5,
+            d: 1,
+            s: 0.25,
+            maxVfovDeg: 85,
+        });
+        expect(wedgeHfov(shownFovDeg(40, 0.5, tall), 0.5)).toBeLessThan(140);
     });
 
     it("finds nothing behind the eye", () => {

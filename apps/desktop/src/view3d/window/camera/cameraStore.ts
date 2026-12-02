@@ -33,6 +33,11 @@
  *   Director sets it again. How drags work is separate: they turn the head
  *   only at a person's eye (a seat or floor camera, or a picked seat), and
  *   elsewhere orbit and pan as usual (`CameraRig.tsx`).
+ * - `eyeLensDrawable`: false where the lens can't be drawn: no half-float
+ *   targets, or WebGL drawn in software (always low quality, where the
+ *   lens's big source would be slower still). The view then shows the
+ *   plain camera, whatever the lens type, and Camera settings say why.
+ *   `eyeLensShown()` is `eyeLens` where it can be drawn.
  * - `showEyeWidth(id, widthDeg)`: puts the view at camera `id` with Human
  *   eye this wide (degrees, side to side), without saving it (typed or
  *   scrubbed camera settings).
@@ -71,6 +76,11 @@ export interface CameraState {
     eyeLens: boolean;
     /** Rig only. */
     _setEyeLens: (on: boolean) => void;
+    eyeLensDrawable: boolean;
+    /** Seat view only. */
+    _setEyeLensDrawable: (drawable: boolean) => void;
+    /** True while the picture is drawn through the Human eye lens (or blending in). */
+    eyeLensShown: () => boolean;
     showEyeWidth: (id: string, widthDeg: number) => void;
     /** Rig only: the latest `showEyeWidth` call. */
     _eyeShown: { id: string; widthDeg: number; seq: number } | null;
@@ -126,6 +136,12 @@ export const useCameraStore = create<CameraState>()((set, get) => ({
     _setEyeLens: (on) => {
         if (get().eyeLens !== on) set({ eyeLens: on });
     },
+    eyeLensDrawable: true,
+    _setEyeLensDrawable: (drawable) => {
+        if (get().eyeLensDrawable !== drawable)
+            set({ eyeLensDrawable: drawable });
+    },
+    eyeLensShown: () => get().eyeLens && get().eyeLensDrawable,
     showEyeWidth: (id, widthDeg) =>
         set({
             pickMode: false,
