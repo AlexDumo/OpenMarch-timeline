@@ -4,7 +4,7 @@ import { isSnapOn, useUiSettingsStore } from "@/stores/UiSettingsStore";
 import * as CoordinateActions from "@/utilities/CoordinateActions";
 import { useUpdateSelectedMarchersOnSelectedPage } from "@/hooks/queries";
 import { NUDGE_ACTION_IDS, type NudgeArgs } from "../definitions";
-import { resolveNudgeDistance } from "../nudge";
+import { nudgeToNextLine, resolveNudgeDistance } from "../nudge";
 import { useActionHandlerGroup } from "../useActionHandler";
 import { useEditorReadiness } from "./useEditorReadiness";
 
@@ -29,14 +29,25 @@ export function useNudgeActionHandlers() {
         (_id, args) => {
             if (isUpdating.current || !fieldProperties) return;
             const nudge = args as unknown as NudgeArgs;
-            const distance = resolveNudgeDistance(nudge, coordinateRounding);
+            // The Snap toggle off: no nudge snaps (modifier roles, version A)
+            const snap = nudge.snap && isSnapOn();
+            const marcherPages = getSelectedMarcherPages();
+            // An axis rounded to the field's lines: on to the next line, exactly
+            const toLine = nudgeToNextLine(
+                { ...nudge, snap },
+                coordinateRounding,
+                marcherPages,
+                CoordinateActions.roundingLinesOf(fieldProperties),
+                fieldProperties.pixelsPerStep,
+            );
+            const distance =
+                toLine ?? resolveNudgeDistance(nudge, coordinateRounding);
             isUpdating.current = true;
             const updatedPagesArray = CoordinateActions.moveMarchersXY({
-                marcherPages: getSelectedMarcherPages(),
+                marcherPages,
                 direction: nudge.direction,
                 distance,
-                // The Snap toggle off: no nudge snaps (modifier roles, version A)
-                snap: nudge.snap && isSnapOn(),
+                snap: snap && toLine === null,
                 fieldProperties,
                 snapDenominatorX: 1.0 / distance,
                 snapDenominatorY: 1.0 / distance,

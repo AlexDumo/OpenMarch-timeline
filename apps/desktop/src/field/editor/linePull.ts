@@ -97,6 +97,27 @@ export function pullShift(
     return best;
 }
 
+/**
+ * How far to move `values` (points on one axis that move together: a selection's edges and
+ * center) in the direction of `sign` so the first of them to reach a line lands on it: an arrow
+ * key's move under Coordinate Rounding's Lines option. A value already on a line moves on to the
+ * next one. Null with no line ahead.
+ */
+export function nextLineShift(
+    values: readonly number[],
+    lines: readonly number[],
+    sign: 1 | -1,
+): number | null {
+    let best: number | null = null;
+    for (const value of values)
+        for (const line of lines) {
+            const ahead = (line - value) * sign;
+            if (ahead > ON_LINE && (best === null || ahead < best))
+                best = ahead;
+        }
+    return best === null ? null : best * sign;
+}
+
 /** The two edges and the center of `positions` along `axis`: what lands on a line. */
 export function edgesAndCenter(
     positions: readonly FieldPoint[],
