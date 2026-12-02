@@ -2,7 +2,7 @@
  * Record path (prototype): the command handlers, the Paths tab's Record button and the count shown
  * over the field while a take counts in or records. The take itself is `recordPathStore.ts`.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useTranslate } from "@tolgee/react";
 import {
@@ -178,6 +178,53 @@ export function RecordPathToolButton({ performers }: { performers: number }) {
                 </span>
             </Tip>
         </ToolbarSection>
+    );
+}
+
+/** How long the timeline's wipe across the recorded window takes */
+const WIPE_MS = 600;
+
+/**
+ * Record mode's window on the timeline, start flag to playhead, tinted red: it wipes across from
+ * the start flag on arming and after each take, so where a take records is plain (owner,
+ * 2026-12-02). Drawn over the edit window's band (`TimelineSelectionRange`), at its pixels: the
+ * window recorded is that window (moving either line leaves Record mode).
+ */
+export function RecordRangeTint({
+    left,
+    width,
+    top,
+    height,
+}: {
+    left: number;
+    width: number;
+    top: number;
+    height: number;
+}) {
+    const range = useRecordPathStore((s) => s.range);
+    const wipe = useRecordPathStore((s) => s.wipe);
+    const shown = range !== null;
+    const ref = useRef<HTMLSpanElement>(null);
+    useEffect(() => {
+        const el = ref.current;
+        if (!el || typeof el.animate !== "function") return;
+        if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches)
+            return;
+        const animation = el.animate(
+            [{ transform: "scaleX(0)" }, { transform: "scaleX(1)" }],
+            { duration: WIPE_MS, easing: "cubic-bezier(0.3, 0.7, 0.2, 1)" },
+        );
+        return () => animation.cancel();
+    }, [wipe, shown]);
+    if (!range) return null;
+    return (
+        <span
+            ref={ref}
+            aria-hidden="true"
+            data-testid="timeline-record-range"
+            className="bg-red/20 border-red pointer-events-none absolute z-30 origin-left border-x-2"
+            style={{ left, width, top, height }}
+        />
     );
 }
 

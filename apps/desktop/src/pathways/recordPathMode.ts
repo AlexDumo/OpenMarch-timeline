@@ -172,7 +172,7 @@ const armedKey = (): string => {
     const move = armedMove();
     const { version } = useTimelineResolverStore.getState();
     const ids = activeFieldEditor()?.selected() ?? [];
-    return `${move?.timelineId}:${move?.start}:${move?.end}:${version}:${ids.join(",")}`;
+    return `${move?.start}:${move?.end}:${version}:${ids.join(",")}`;
 };
 
 /** Each armed marcher ringed at the start, its path through the move, and a dashed ring at its end */
