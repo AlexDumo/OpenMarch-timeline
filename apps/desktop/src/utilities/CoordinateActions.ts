@@ -8,6 +8,11 @@ import MarcherPage, {
     type ModifiedMarcherPageArgs,
 } from "@/global/classes/MarcherPage";
 import { UiSettings } from "@/stores/UiSettingsStore";
+import {
+    fieldRoundingLinesOf,
+    nearestLine,
+    type FieldLines,
+} from "@/field/editor/linePull";
 
 /**
  * Any type that contains an x and y coordinate, primarily used for MarcherPages
@@ -121,8 +126,28 @@ export function getRoundCoordinates({
     return changes;
 }
 
+/**
+ * The lines Coordinate Rounding's Lines option rounds onto, when `fieldProperties` is a whole
+ * field (it has checkpoints); null for a bare grid (just a center and a step size), which has no
+ * lines to round onto.
+ */
+export function roundingLinesOf(
+    fieldProperties: Pick<
+        FieldProperties,
+        "centerFrontPoint" | "pixelsPerStep"
+    >,
+): FieldLines | null {
+    return "xCheckpoints" in fieldProperties
+        ? fieldRoundingLinesOf(fieldProperties as FieldProperties)
+        : null;
+}
+
 /** More general implementation of getRoundCoordinates.
  * This is a really bad name for this function, feel free to change it if you think of something better :)
+ *
+ * An axis set to the field's lines (`toLinesX` / `toLinesY`) lands on the nearest of them:
+ * checkpoints and half lines ({@link roundingLinesOf}), with no offset. That needs a whole field;
+ * with a bare grid the axis isn't rounded.
  */
 export function getRoundCoordinates2({
     coordinate,
@@ -143,9 +168,17 @@ export function getRoundCoordinates2({
 
     if (uiSettings.coordinateRounding) {
         const stepsPerPixel = 1 / fieldProperties.pixelsPerStep;
-        const { nearestXSteps, nearestYSteps } = uiSettings.coordinateRounding;
+        const { nearestXSteps, nearestYSteps, toLinesX, toLinesY } =
+            uiSettings.coordinateRounding;
+        const lines =
+            toLinesX || toLinesY ? roundingLinesOf(fieldProperties) : null;
 
-        if (nearestXSteps) {
+        if (toLinesX) {
+            if (lines)
+                output.xPixels =
+                    Math.round(nearestLine(output.xPixels, lines.x) * EPSILON) /
+                    EPSILON;
+        } else if (nearestXSteps) {
             const referenceX =
                 uiSettings.coordinateRounding.referencePointX ?? 0;
 
@@ -162,7 +195,12 @@ export function getRoundCoordinates2({
                 output.xPixels = Math.round(output.xPixels * EPSILON) / EPSILON;
             }
         }
-        if (nearestYSteps) {
+        if (toLinesY) {
+            if (lines)
+                output.yPixels =
+                    Math.round(nearestLine(output.yPixels, lines.y) * EPSILON) /
+                    EPSILON;
+        } else if (nearestYSteps) {
             const referenceY =
                 uiSettings.coordinateRounding.referencePointY ?? 0;
 

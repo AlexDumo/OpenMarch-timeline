@@ -42,6 +42,37 @@ export function fieldLinesOf(field: FieldProperties): FieldLines {
     return lines;
 }
 
+/**
+ * The lines Coordinate Rounding's Lines option rounds onto, worked out once per field: the
+ * checkpoints (yard lines, hashes, sidelines) and the half lines where the field draws them. The
+ * half lines come from the field's own half-line spacing (Field settings), not a fixed 4 steps, so
+ * they match what the field shows at any step size or layout. A checkpoint off the half-line grid
+ * (an NFL hash, 38 steps from the front sideline) is still a line of its own.
+ */
+const roundingLinesByField = new WeakMap<FieldProperties, FieldLines>();
+export function fieldRoundingLinesOf(field: FieldProperties): FieldLines {
+    let lines = roundingLinesByField.get(field);
+    if (!lines) {
+        lines = fieldReferenceLines(field);
+        roundingLinesByField.set(field, lines);
+    }
+    return lines;
+}
+
+/** The line in `lines` nearest `value`; `value` itself when there are none. */
+export function nearestLine(value: number, lines: readonly number[]): number {
+    let best = value;
+    let bestDistance = Infinity;
+    for (const line of lines) {
+        const distance = Math.abs(line - value);
+        if (distance < bestDistance) {
+            best = line;
+            bestDistance = distance;
+        }
+    }
+    return best;
+}
+
 /** Near enough to a line to be on it, in field units (as a box shape's guides). */
 const ON_LINE = 1e-3;
 
