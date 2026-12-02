@@ -1,5 +1,5 @@
 /**
- * Record path (prototype): the command handlers, the transport's record button and the count shown
+ * Record path (prototype): the command handlers, the Paths tab's Record button and the count shown
  * over the field while a take counts in or records. The take itself is `recordPathStore.ts`.
  */
 import { useEffect } from "react";
@@ -13,7 +13,12 @@ import { useIsPlaying } from "@/context/IsPlayingContext";
 import { useTimingObjects } from "@/hooks";
 import { useActionHandler } from "@/shortcuts/useActionHandler";
 import { runAction } from "@/shortcuts/registry";
-import { TransportButton } from "@/components/timeline/TransportButtons";
+import clsx from "clsx";
+import { RecordIcon } from "@phosphor-icons/react";
+import ActionButton from "@/shortcuts/ActionButton";
+import { Tip } from "@/components/ui/Tip";
+import ToolbarSection from "@/components/toolbar/ToolbarSection";
+import { TOOL_BUTTON } from "./PathPenButton";
 import { activeFieldEditor } from "@/field/editor/activeFieldEditor";
 import { useTimelineSelectionStore } from "@/stores/TimelineSelectionStore";
 import { evenExactPathSpeed } from "@/db-functions/timelineExactPaths";
@@ -109,35 +114,57 @@ async function evenSpeed(): Promise<void> {
     }
 }
 
-/** The round record button beside Play */
-export function RecordPathButton() {
-    const { t } = useTranslate();
+/**
+ * Record in the toolbar's Paths tab, beside the Path pen: a take becomes an exact path, so it sits
+ * with the other ways to make one, not on the transport, where a red dot reads as screen recording
+ * (owner, 2026-12-02). Lit while Record mode is armed or a take runs; greyed, with the reason, when
+ * nothing is selected.
+ */
+export function RecordPathToolButton({ performers }: { performers: number }) {
     const phase = useRecordPathStore((s) => s.phase);
     const on = phase === "countIn" || phase === "recording";
     const armed = phase === "armed";
+    const label = tolgee.t("pathways.record.button", "Record path");
+    const refusal =
+        phase === "idle" && performers === 0
+            ? tolgee.t(
+                  "pathways.record.selectFirst",
+                  "Select the marchers to record first",
+              )
+            : null;
+    const tip = refusal
+        ? `${label}: ${refusal}`
+        : on
+          ? tolgee.t("pathways.record.stop", "Stop and keep")
+          : armed
+            ? tolgee.t("pathways.record.take", "Record take")
+            : label;
     return (
-        <TransportButton
-            label={t(
-                on
-                    ? "pathways.record.stop"
-                    : armed
-                      ? "pathways.record.take"
-                      : "pathways.record.button",
-            )}
-            shortcut="Alt + Shift + R"
-            pressed={on || armed}
-            testId="timeline-record-path"
-            onClick={() => runAction("recordPath")}
-        >
-            <span
-                aria-hidden
-                className={
-                    on
-                        ? "bg-red block size-10 animate-pulse rounded-full"
-                        : "bg-red block size-10 rounded-full opacity-80"
-                }
-            />
-        </TransportButton>
+        <ToolbarSection aria-label={label}>
+            <Tip label={tip} action={refusal ? undefined : "recordPath"}>
+                <span>
+                    <ActionButton
+                        action="recordPath"
+                        tooltip=""
+                        disabled={refusal !== null}
+                        aria-pressed={on || armed}
+                        aria-label={label}
+                        data-testid="toolbar-record-path"
+                        className={clsx(
+                            TOOL_BUTTON,
+                            on || armed ? "text-red" : "text-text",
+                        )}
+                    >
+                        <RecordIcon
+                            size={22}
+                            weight={on || armed ? "fill" : "regular"}
+                            className={clsx("text-red", on && "animate-pulse")}
+                        />
+                        {tolgee.t("pathways.toolbar.record", "Record")}
+                    </ActionButton>
+                </span>
+            </Tip>
+        </ToolbarSection>
     );
 }
 
