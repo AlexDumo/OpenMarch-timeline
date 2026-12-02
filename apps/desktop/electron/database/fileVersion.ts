@@ -56,10 +56,12 @@
  *   (`timeline_id` NULL, `marcherOrder.ts`). 0.2.0-beta.6 and later read them; 0.2.0-beta.5 and
  *   older (which open up to 8) read such a recipe as a shape placed at the starting spots: its
  *   marchers get no Held hold, move cuts count them as in a shape, and placing a shape there takes
- *   them out of the mark and deletes it. So a file is written as 21 with its first order mark, or
- *   when it opens holding one (`markOrderModelIfOrdered`, for marks saved before #1099). A file
- *   without one stays at the version it had, and the number is not lowered when the last mark
- *   goes. 18 was this step's lab number, but a lab file at 18 may also hold outlines (17), so it
+ *   them out of the mark and deletes it. So a file is written as 21 with its first order mark. A
+ *   file that opens holding a mark saved before #1099 is written as 21 only when it is at 8 or
+ *   below (`markOrderModelIfOrdered`), the only versions those builds open: a file at 10 to 19
+ *   is already refused by them, and raising it would only lock out 0.2.0-beta.6 and beta.7, which
+ *   read its marks. A file without one stays at the version it had, and the number is not lowered
+ *   when the last mark goes. 18 was this step's lab number, but a lab file at 18 may also hold outlines (17), so it
  *   stays refused. v0.1.7 opens only version 7, so it refuses these files as it does every
  *   timeline file.
  */
@@ -220,41 +222,62 @@ export function fileTooNewMessage(userVersion: number): string {
     return `This file was saved by a newer version of OpenMarch (file format ${userVersion}${known}). Update OpenMarch to open it.`;
 }
 
+/** Whether `table` exists in the file (an older file may not have it before its migrations). */
+const hasTable = (db: DatabaseSync, table: string): boolean =>
+    db
+        .prepare(
+            "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?",
+        )
+        .get(table) !== undefined;
+
+/** Whether `markLaneModelIfLaned` would raise the file's version. */
+function laneMarkPending(db: DatabaseSync): boolean {
+    if (!hasTable(db, "timeline_lanes")) return false;
+    if (!db.prepare("SELECT 1 FROM timeline_lanes LIMIT 1").get()) return false;
+    return readUserVersion(db) < LANE_MODEL_USER_VERSION;
+}
+
 /**
  * Writes the lane-model version (11) when the file has a lane and an older version: a version-10
  * file whose paths migration 0025 moved to lanes. Run after the migrations, on every open; a file
  * without lanes, or already at 11, is left as it is (ADR 0017 §9, QA-FV-L1).
  */
 export function markLaneModelIfLaned(db: DatabaseSync): void {
-    const hasTable = db
-        .prepare(
-            "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'timeline_lanes'",
-        )
-        .get();
-    if (!hasTable) return;
-    if (!db.prepare("SELECT 1 FROM timeline_lanes LIMIT 1").get()) return;
-    if (readUserVersion(db) < LANE_MODEL_USER_VERSION)
+    if (laneMarkPending(db))
         db.prepare(`PRAGMA user_version = ${LANE_MODEL_USER_VERSION}`).run();
 }
 
+/** Whether `markOrderModelIfOrdered` would raise the file's version. */
+function orderMarkPending(db: DatabaseSync): boolean {
+    if (readUserVersion(db) > TIMELINE_MODEL_USER_VERSION) return false;
+    if (!hasTable(db, "timeline_shape_recipes")) return false;
+    // The kinds are ORDER_RECIPE_KIND and ORDER_CLEAR_RECIPE_KIND (`src/db-functions/shapeRecipes.ts`),
+    // written out here because importing them would make an import cycle
+    return (
+        db
+            .prepare(
+                "SELECT 1 FROM timeline_shape_recipes WHERE kind IN ('order', 'orderClear') LIMIT 1",
+            )
+            .get() !== undefined
+    );
+}
+
 /**
- * Writes the order-mark version (21) when the file holds an order mark and an older version: one
- * saved before #1099 (0.2.0-beta.6 and later), which didn't raise it. Run after the migrations, on
- * every open; a file without one, or already at 21, is left as it is.
+ * Writes the order-mark version (21) when the file holds an order mark saved before #1099 and is
+ * at 8 or below, the newest version 0.2.0-beta.5 and older open. A file at 10 to 19 is left as it
+ * is: those builds already refuse it, and 0.2.0-beta.6 and beta.7 (which open up to 14) read its
+ * marks. Run after the migrations, on every open.
  */
 export function markOrderModelIfOrdered(db: DatabaseSync): void {
-    const hasTable = db
-        .prepare(
-            "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'timeline_shape_recipes'",
-        )
-        .get();
-    if (!hasTable) return;
-    const marked = db
-        .prepare(
-            "SELECT 1 FROM timeline_shape_recipes WHERE kind IN ('order', 'orderClear') LIMIT 1",
-        )
-        .get();
-    if (!marked) return;
-    if (readUserVersion(db) < ORDER_MODEL_USER_VERSION)
+    if (orderMarkPending(db))
         db.prepare(`PRAGMA user_version = ${ORDER_MODEL_USER_VERSION}`).run();
+}
+
+/**
+ * Whether opening the file would raise its version (`markLaneModelIfLaned`,
+ * `markOrderModelIfOrdered`) although no migration is pending: the open backs it up first, as it
+ * does before migrating, so the person keeps a copy an older version opens.
+ */
+export function versionMarkPending(db: DatabaseSync): boolean {
+    return laneMarkPending(db) || orderMarkPending(db);
 }

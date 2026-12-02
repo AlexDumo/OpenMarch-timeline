@@ -7,6 +7,7 @@ import {
     fileTooNewMessage,
     isSupportedUserVersion,
     markOrderModelIfOrdered,
+    versionMarkPending,
     MAX_SUPPORTED_USER_VERSION,
     MIN_SUPPORTED_USER_VERSION,
     NEW_FILE_USER_VERSION,
@@ -135,24 +136,38 @@ describe("file-format version", () => {
         };
 
         it.each(["order", "orderClear"])(
-            "writes a file holding an %s mark as 21",
+            "writes a file at 8 or below holding an %s mark as 21",
             (kind) => {
-                for (const version of [8, 13, 14, 19]) {
+                for (const version of [7, 8]) {
                     const db = fileWith(version, ["line", kind]);
+                    expect(versionMarkPending(db)).toBe(true);
                     markOrderModelIfOrdered(db);
                     expect(readUserVersion(db)).toBe(21);
+                    expect(versionMarkPending(db)).toBe(false);
                     db.close();
                 }
             },
         );
 
+        it("leaves a file at 10 to 19 holding a mark at its version: 0.2.0-beta.5 and older refuse it already, and beta.6 and beta.7 read its marks", () => {
+            for (const version of [10, 11, 13, 14, 19]) {
+                const db = fileWith(version, ["order", "orderClear"]);
+                expect(versionMarkPending(db)).toBe(false);
+                markOrderModelIfOrdered(db);
+                expect(readUserVersion(db)).toBe(version);
+                db.close();
+            }
+        });
+
         it("leaves a file with only shapes, or no recipe table, at its version", () => {
-            const shapes = fileWith(13, ["line", "ungrouped"]);
+            const shapes = fileWith(8, ["line", "ungrouped"]);
+            expect(versionMarkPending(shapes)).toBe(false);
             markOrderModelIfOrdered(shapes);
-            expect(readUserVersion(shapes)).toBe(13);
+            expect(readUserVersion(shapes)).toBe(8);
             shapes.close();
             const bare = new DatabaseSync(":memory:");
             bare.prepare("PRAGMA user_version = 8").run();
+            expect(versionMarkPending(bare)).toBe(false);
             markOrderModelIfOrdered(bare);
             expect(readUserVersion(bare)).toBe(8);
             bare.close();
