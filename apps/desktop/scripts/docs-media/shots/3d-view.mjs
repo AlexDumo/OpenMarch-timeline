@@ -112,8 +112,8 @@ async function openCameraSettings(view, wait, n) {
 
 /**
  * Gives the press box (the camera the 3D View opens on) the Camera lens and closes the panel:
- * with Human eye, its own default, a drag turns the head and the wheel narrows the eye, and
- * these shots show the view moving.
+ * with Human eye a drag turns the head and the wheel narrows the eye, and these shots show the
+ * view moving. Camera is already its default; this keeps the shots right if that changes.
  */
 async function pressBoxAsCamera(view, wait) {
     await openCameraSettings(view, wait, 0);
@@ -837,7 +837,8 @@ const shots = [
     {
         id: "3d-pick-seat",
         kind: "clip",
-        // Pick a seat: select the armchair, click a seat in the visitors' stands, the view flies there
+        // Pick a seat: select the armchair, click a seat in the visitors' stands, the view flies
+        // there with the Camera lens, then the glasses turn on Human eye there
         async setup(ctx) {
             await seekInPage(ctx.page, 3, 0.5);
             const { view } = await open3d(ctx);
@@ -868,15 +869,24 @@ const shots = [
             await view.mouse.click(seat.x, seat.y);
             await film.hold(0.3);
             // The pointer out of the view while it flies
-            await view.mouse.move(1196, 400);
-            await film.hold(3.0);
+            const away = { x: 1196, y: 400 };
+            await view.mouse.move(away.x, away.y);
+            await film.hold(2.2);
+            const g = await view.getByTestId("view3d-human-eye").boundingBox();
+            const glasses = { x: g.x + g.width / 2, y: g.y + g.height / 2 };
+            await film.moveTo(view, away, glasses, 0.7);
+            await view.mouse.click(glasses.x, glasses.y);
+            await film.hold(0.4);
+            // Off the button, so its tooltip doesn't cover the view
+            await film.moveTo(view, glasses, away, 0.5);
+            await film.hold(1.6);
         },
     },
     {
         id: "3d-lens-type",
         kind: "clip",
-        // The press box with Human eye, its own lens, then Camera, then Human eye again, picked
-        // with the Lens Type switch in its settings
+        // The press box with Camera, its own lens, then Human eye, picked with the Lens Type
+        // switch in its settings; a drag across the view then looks around from the press box
         async setup(ctx) {
             await seekInPage(ctx.page, 3, 0.5);
             const { view } = await open3d(ctx);
@@ -896,17 +906,24 @@ const shots = [
                 const b = await view.getByTestId(id).boundingBox();
                 return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
             };
-            const camera = await center("view3d-camera-lens-type-camera");
             const eye = await center("view3d-camera-lens-type-eye");
-            const start = { x: camera.x + 120, y: camera.y + 90 };
+            const start = { x: eye.x + 120, y: eye.y + 90 };
             await view.mouse.move(start.x, start.y);
             await film.hold(1.2);
-            await film.moveTo(view, start, camera, 0.6);
-            await view.mouse.click(camera.x, camera.y);
-            await film.hold(2.4);
-            await film.moveTo(view, camera, eye, 0.4);
+            await film.moveTo(view, start, eye, 0.6);
             await view.mouse.click(eye.x, eye.y);
-            await film.hold(2.4);
+            await film.hold(2.2);
+            // Into the view: a drag turns the head to the right, then back
+            const a = {
+                x: box.x + box.width * 0.75,
+                y: box.y + box.height * 0.55,
+            };
+            const b = { x: a.x - 240, y: a.y };
+            await film.moveTo(view, eye, a, 0.8);
+            await film.drag(view, a, b, 1.2);
+            await film.hold(0.6);
+            await film.drag(view, b, a, 1.0);
+            await film.hold(0.8);
         },
     },
     {
@@ -978,9 +995,7 @@ const shots = [
                 await field.press("Enter");
                 await ctx.wait(600);
             };
-            // Camera's lens: Human eye, the front row's own, has no focal length
-            await view.getByTestId("view3d-camera-lens-type-camera").click();
-            await ctx.wait(2500);
+            // Camera, the front row's own lens, has the focal length
             await set("focal", 85);
             await view
                 .getByTestId("view3d-camera-focus-mode")
