@@ -6,6 +6,7 @@ import {
     decideFileVersion,
     fileTooNewMessage,
     isSupportedUserVersion,
+    markOrderModelIfOrdered,
     MAX_SUPPORTED_USER_VERSION,
     MIN_SUPPORTED_USER_VERSION,
     NEW_FILE_USER_VERSION,
@@ -13,18 +14,21 @@ import {
 } from "../fileVersion";
 
 describe("file-format version", () => {
-    it("supports the page model (7), the timeline model (8), the step-15 route model (10), the lane model (11), Adjust (12), trails (13), arc legs (14) and exact paths (19)", () => {
+    it("supports the page model (7), the timeline model (8), the step-15 route model (10), the lane model (11), Adjust (12), trails (13), arc legs (14), exact paths (19) and order marks (21)", () => {
         expect(MIN_SUPPORTED_USER_VERSION).toBe(7);
-        expect(MAX_SUPPORTED_USER_VERSION).toBe(19);
+        expect(MAX_SUPPORTED_USER_VERSION).toBe(21);
         expect(NEW_FILE_USER_VERSION).toBe(8);
     });
 
-    it("says a skipped number (15 to 18) is unknown rather than below the newest", () => {
+    it("says a skipped number (15 to 18, 20) is unknown rather than below the newest", () => {
         expect(fileTooNewMessage(16)).toContain(
             "file format 16, which this version doesn't know",
         );
         expect(fileTooNewMessage(20)).toContain(
-            "file format 20; this version supports up to 19",
+            "file format 20, which this version doesn't know",
+        );
+        expect(fileTooNewMessage(22)).toContain(
+            "file format 22; this version supports up to 21",
         );
     });
 
@@ -36,7 +40,7 @@ describe("file-format version", () => {
             });
         });
 
-        it.each([7, 8, 10, 11, 12, 13, 14, 19])(
+        it.each([7, 8, 10, 11, 12, 13, 14, 19, 21])(
             "accepts an existing file at %i",
             (version) => {
                 expect(decideFileVersion(version, false)).toEqual({
@@ -46,7 +50,7 @@ describe("file-format version", () => {
             },
         );
 
-        it.each([7, 8, 10, 11, 12, 13, 14, 19])(
+        it.each([7, 8, 10, 11, 12, 13, 14, 19, 21])(
             "accepts a 'new' file already at %i without rewriting it",
             (version) => {
                 expect(decideFileVersion(version, true)).toEqual({
@@ -67,7 +71,7 @@ describe("file-format version", () => {
         );
 
         // 15 to 18: steps on branches not merged here wrote them (UNKNOWN_USER_VERSIONS)
-        it.each([15, 16, 17, 18, 20, 42, 2 ** 31 - 1])(
+        it.each([15, 16, 17, 18, 20, 22, 42, 2 ** 31 - 1])(
             "refuses a file at %i as too new, new or not",
             (version) => {
                 for (const isNewFile of [false, true]) {
@@ -95,14 +99,10 @@ describe("file-format version", () => {
         });
     });
 
-    it("isSupportedUserVersion covers exactly 7, 8, 10, 11, 12, 13, 14 and 19", () => {
-        expect([16, 17, 18, 19, 20].map(isSupportedUserVersion)).toEqual([
-            false,
-            false,
-            false,
-            true,
-            false,
-        ]);
+    it("isSupportedUserVersion covers exactly 7, 8, 10, 11, 12, 13, 14, 19 and 21", () => {
+        expect(
+            [16, 17, 18, 19, 20, 21, 22].map(isSupportedUserVersion),
+        ).toEqual([false, false, false, true, false, true, false]);
         expect(
             [0, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15].map(isSupportedUserVersion),
         ).toEqual([
@@ -118,6 +118,45 @@ describe("file-format version", () => {
             true,
             false,
         ]);
+    });
+
+    describe("markOrderModelIfOrdered (#1099)", () => {
+        const fileWith = (version: number, kinds: readonly string[]) => {
+            const db = new DatabaseSync(":memory:");
+            db.exec(
+                "CREATE TABLE timeline_shape_recipes (id INTEGER PRIMARY KEY, kind TEXT NOT NULL)",
+            );
+            for (const kind of kinds)
+                db.prepare(
+                    "INSERT INTO timeline_shape_recipes (kind) VALUES (?)",
+                ).run(kind);
+            db.prepare(`PRAGMA user_version = ${version}`).run();
+            return db;
+        };
+
+        it.each(["order", "orderClear"])(
+            "writes a file holding an %s mark as 21",
+            (kind) => {
+                for (const version of [8, 13, 14, 19]) {
+                    const db = fileWith(version, ["line", kind]);
+                    markOrderModelIfOrdered(db);
+                    expect(readUserVersion(db)).toBe(21);
+                    db.close();
+                }
+            },
+        );
+
+        it("leaves a file with only shapes, or no recipe table, at its version", () => {
+            const shapes = fileWith(13, ["line", "ungrouped"]);
+            markOrderModelIfOrdered(shapes);
+            expect(readUserVersion(shapes)).toBe(13);
+            shapes.close();
+            const bare = new DatabaseSync(":memory:");
+            bare.prepare("PRAGMA user_version = 8").run();
+            markOrderModelIfOrdered(bare);
+            expect(readUserVersion(bare)).toBe(8);
+            bare.close();
+        });
     });
 
     describe("applyFileVersionDecision", () => {

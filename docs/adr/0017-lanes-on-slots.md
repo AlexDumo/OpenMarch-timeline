@@ -211,7 +211,10 @@ route's `to`. It reads only the lane's own destination, so the lane never reads 
   - lanes (the storage step);
   - Adjust (step 3), pins (step 5), handoff, linked Adjust;
   - range occupancy, the entry rule and `path_timing` (step 12);
-  - follow-the-leader trail lanes.
+  - follow-the-leader trail lanes;
+  - order marks, a line's order set or cleared by hand (step 4g, #1099), which a build before
+    0.2.0-beta.6 reads as a shape placed at the starting spots. Fork main writes 21 for them
+    (`fileVersion.ts` lists every number and why).
 - **A number a lab build wrote is never reused with another meaning.** The step-15 lab build
   wrote 10 (`ROUTE_MODEL_USER_VERSION`) for the breakout model, so the lanes step takes 11 and
   each later bump the next. Main ships the last lab number.
