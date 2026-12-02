@@ -9,7 +9,8 @@
 Measures what the 3D View costs the GPU, and captures how it looks, so a change
 (shadows, textures, lighting; fork #1267) can be A/B measured against its base
 on this Mac's real GPU. It builds the web preview's bench page as a production
-build, serves it, and drives it in headless Chromium on ANGLE Metal. It refuses
+build, serves it, and drives it in headless Chromium on ANGLE Metal (Vulkan on
+Linux). It refuses
 to run on a software rasterizer (SwiftShader and the like).
 
 ## Run it

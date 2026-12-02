@@ -19,7 +19,9 @@ const r3 = (x) => Math.round(x * 1000) / 1000;
 const SOFTWARE = /swiftshader|llvmpipe|software|basic render|softpipe/i;
 
 export const BROWSER_ARGS = [
-    "--use-angle=metal",
+    ...(process.platform === "darwin"
+        ? ["--use-angle=metal"]
+        : ["--use-angle=vulkan", "--enable-features=Vulkan"]),
     "--ignore-gpu-blocklist",
     "--enable-gpu-rasterization",
     "--disable-background-timer-throttling",
