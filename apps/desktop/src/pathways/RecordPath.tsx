@@ -2,11 +2,17 @@
  * Record path (prototype): the command handlers, the Paths tab's Record button and the count shown
  * over the field while a take counts in or records. The take itself is `recordPathStore.ts`.
  */
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { T, useTranslate } from "@tolgee/react";
-import { Button } from "@openmarch/ui";
-import Shortcut from "@/components/ui/Shortcut";
+import { useTranslate } from "@tolgee/react";
+import {
+    Button,
+    Input,
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTriggerCompact,
+} from "@openmarch/ui";
 import { useSelectedMarchers } from "@/context/SelectedMarchersContext";
 import { db } from "@/global/database/db";
 import { useIsPlaying } from "@/context/IsPlayingContext";
@@ -19,6 +25,13 @@ import ActionButton from "@/shortcuts/ActionButton";
 import { Tip } from "@/components/ui/Tip";
 import ToolbarSection from "@/components/toolbar/ToolbarSection";
 import { TOOL_BUTTON } from "./PathPenButton";
+import {
+    COUNT_IN_MAX,
+    countInFor,
+    setRecordCountIn,
+    useRecordCountIn,
+    type CountInUnit,
+} from "./recordCountIn";
 import { activeFieldEditor } from "@/field/editor/activeFieldEditor";
 import { useTimelineSelectionStore } from "@/stores/TimelineSelectionStore";
 import { evenExactPathSpeed } from "@/db-functions/timelineExactPaths";
@@ -207,29 +220,106 @@ function RecordModeBar() {
             <span className="text-text-subtitle truncate">
                 {t("pathways.record.readyHint")}
             </span>
-            <Button
-                size="compact"
-                variant="primary"
-                onClick={() => runAction("recordPath")}
-                data-testid="record-mode-take"
-            >
-                <T
-                    keyName="pathways.record.takeKeys"
-                    params={{ keys: () => <Shortcut binding="Space" /> }}
-                />
-            </Button>
-            <Button
-                size="compact"
-                variant="secondary"
-                onClick={() => leaveRecordMode()}
-                data-testid="record-mode-done"
-            >
-                <T
-                    keyName="pathways.record.done"
-                    params={{ keys: () => <Shortcut binding="Escape" /> }}
-                />
-            </Button>
+            <CountInControl />
+            <Tip label={t("pathways.record.take")} shortcut="Space">
+                <Button
+                    size="compact"
+                    variant="primary"
+                    onClick={() => runAction("recordPath")}
+                    data-testid="record-mode-take"
+                >
+                    {t("pathways.record.take")}
+                </Button>
+            </Tip>
+            <Tip label={t("pathways.record.doneTip")} shortcut="Escape">
+                <Button
+                    size="compact"
+                    variant="secondary"
+                    onClick={() => leaveRecordMode()}
+                    data-testid="record-mode-done"
+                >
+                    {t("pathways.record.doneLabel")}
+                </Button>
+            </Tip>
         </div>
+    );
+}
+
+/**
+ * Record mode's count-in: how many counts or measures play before a take, music included
+ * (owner, 2026-12-02). Kept between shows. Measures only where the show has them.
+ */
+function CountInControl() {
+    const { t } = useTranslate();
+    const measured = useTimingObjects()?.countGrid.measured ?? false;
+    const countIn = countInFor(useRecordCountIn(), measured);
+    const [draft, setDraft] = useState<string | null>(null);
+    const commit = (text: string) => {
+        setDraft(null);
+        const amount = Number.parseInt(text, 10);
+        if (Number.isFinite(amount))
+            setRecordCountIn({ amount, unit: countIn.unit });
+    };
+    return (
+        <span className="flex items-center gap-6" data-testid="record-count-in">
+            <span className="text-text-subtitle">
+                {t("pathways.record.countInLabel")}
+            </span>
+            <Input
+                compact
+                type="number"
+                inputMode="numeric"
+                min={0}
+                max={COUNT_IN_MAX}
+                className="w-48 text-center"
+                aria-label={t("pathways.record.countInAmount")}
+                data-testid="record-count-in-amount"
+                value={draft ?? String(countIn.amount)}
+                onChange={(e) => setDraft(e.target.value)}
+                onBlur={(e) => commit(e.target.value)}
+                onKeyDown={(e) => {
+                    // Enter keeps it and hands Space back to Record take
+                    if (e.key === "Enter" || e.key === "Escape") {
+                        e.stopPropagation();
+                        if (e.key === "Escape") setDraft(null);
+                        e.currentTarget.blur();
+                    }
+                }}
+            />
+            {measured ? (
+                <Select
+                    value={countIn.unit}
+                    onValueChange={(unit) =>
+                        setRecordCountIn({
+                            amount: countIn.amount,
+                            unit: unit as CountInUnit,
+                        })
+                    }
+                >
+                    <SelectTriggerCompact
+                        label={t("pathways.record.countInUnit")}
+                    />
+                    <SelectContent>
+                        <SelectItem value="measures">
+                            {t("pathways.record.countInMeasures", {
+                                count: countIn.amount,
+                            })}
+                        </SelectItem>
+                        <SelectItem value="counts">
+                            {t("pathways.record.countInCounts", {
+                                count: countIn.amount,
+                            })}
+                        </SelectItem>
+                    </SelectContent>
+                </Select>
+            ) : (
+                <span>
+                    {t("pathways.record.countInCounts", {
+                        count: countIn.amount,
+                    })}
+                </span>
+            )}
+        </span>
     );
 }
 

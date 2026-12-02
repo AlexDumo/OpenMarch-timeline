@@ -1,6 +1,7 @@
 /**
  * Record path (prototype, 2026-11-25; research thread "Research recorded live marcher paths"):
- * select marchers, press Record, hear four clicks, then the move under the playhead plays while
+ * select marchers, press Record, the count-in plays (the music before the move, with clicks; a
+ * number of counts or measures, `recordCountIn.ts`), then the move under the playhead plays while
  * you drag on the field. Each marcher you drag walks exactly what you dragged (no easing), saved
  * as its exact path (ADR 0018); where it is at the move's last count becomes its end spot, or its
  * old end spot when it ends within a step of it. One undo step for the whole take.
@@ -30,7 +31,7 @@ import {
     getLivePlaybackPosition,
     playbackStartInfoRef,
 } from "@/components/timeline/audio/AudioPlayer";
-import type { CountClock } from "@/timeline/countGrid";
+import type { CountGrid } from "@/timeline/countGrid";
 import { activeFieldEditor } from "@/field/editor/activeFieldEditor";
 import { useTimelineSelectionStore } from "@/stores/TimelineSelectionStore";
 import {
@@ -48,9 +49,7 @@ import { moveNameOf } from "@/db-functions/timelineRoutes";
 import { translateTimelineText } from "@/timeline/translateTimelineText";
 import { groupMoveAt } from "./pathTarget";
 import { exactPathFromSamples, type RecordedSample } from "./recordedPath";
-
-/** Clicks before the move plays */
-const COUNT_IN = 4;
+import { countInStartBeat, storedCountIn } from "./recordCountIn";
 
 type XYPoint = { x: number; y: number };
 
@@ -58,7 +57,7 @@ export type RecordPhase = "idle" | "armed" | "countIn" | "recording" | "saving";
 
 interface RecordPathState {
     phase: RecordPhase;
-    /** The clicks still to come while counting in (4, 3, 2, 1) */
+    /** The counts still to come while counting in (… 3, 2, 1) */
     countIn: number;
     /** The count playing while recording (1 is the move's first count) */
     count: number;
@@ -80,7 +79,7 @@ export const useRecordPathStore = create<RecordPathState>(() => ({
 }));
 
 type TakeArgs = {
-    countGrid: CountClock;
+    countGrid: CountGrid;
     setIsPlaying: (playing: boolean) => void;
 };
 
@@ -105,7 +104,7 @@ interface Take {
     start: number;
     end: number;
     ids: readonly number[];
-    countGrid: CountClock;
+    countGrid: CountGrid;
     setIsPlaying: (playing: boolean) => void;
     /** Where each marcher is now, as shown */
     at: Map<number, XYPoint>;
@@ -126,6 +125,10 @@ interface Take {
     timers: number[];
     frame: number | null;
     audio: AudioContext | null;
+    /** The count-in's last count shown (and clicked), so each clicks once */
+    countInShown: number;
+    /** Playback was started for the take (after any silent count-in) */
+    rolling: boolean;
 }
 
 let take: Take | null = null;
@@ -318,32 +321,46 @@ function startTake(
         timers: [],
         frame: null,
         audio: null,
+        countInShown: 0,
+        rolling: false,
     };
     useTimelineSelectionStore.getState().cue(move.start);
     countIn(take);
 }
 
-/** Four clicks at the move's tempo and playback speed, then the move plays */
+/**
+ * The count-in, then the move: playback starts the count-in's length before the move, so the
+ * music leads in, and clicks each count over it. Counts before the show's first count have no
+ * music: they click alone, at its first count's tempo, before playback starts at the top.
+ */
 function countIn(current: Take): void {
+    const grid = current.countGrid;
     const speed = effectivePlaybackSpeed(usePlaybackSpeedStore.getState()) || 1;
-    const beatSeconds =
-        (current.countGrid.timeAtBeat(current.start + 1) -
-            current.countGrid.timeAtBeat(current.start)) /
-        speed;
+    const from = countInStartBeat(grid, current.start, storedCountIn());
+    const musicFrom = Math.max(from, 0);
+    const silent = Math.ceil(musicFrom - from - 1e-6);
+    const beatSeconds = grid.durationAt(0) / speed;
     try {
         current.audio = new AudioContext();
     } catch {
         current.audio = null;
     }
+    const total = Math.ceil(current.start - from - 1e-6);
     useRecordPathStore.setState({
-        phase: "countIn",
-        countIn: COUNT_IN,
-        count: 0,
+        phase: total > 0 ? "countIn" : "recording",
+        countIn: total,
+        count: total > 0 ? 0 : 1,
         counts: Math.round(current.end - current.start),
     });
-    for (let i = 0; i < COUNT_IN; i++) {
+    for (let i = 0; i < silent; i++) {
         current.timers.push(
-            window.setTimeout(countInBeat, i * beatSeconds * 1000, current, i),
+            window.setTimeout(
+                countInBeat,
+                i * beatSeconds * 1000,
+                current,
+                total - i,
+                i === 0,
+            ),
         );
     }
     current.timers.push(
@@ -351,27 +368,28 @@ function countIn(current: Take): void {
             () => {
                 if (take !== current) return;
                 const state = useTimelineSelectionStore.getState();
-                state.cue(current.start);
+                state.cue(musicFrom);
                 state.setPlayback({
                     kind: "preview",
-                    from: current.start,
+                    from: musicFrom,
                     to: current.end,
                     once: true,
                 });
                 current.setIsPlaying(true);
-                useRecordPathStore.setState({ phase: "recording", count: 1 });
+                current.rolling = true;
                 current.frame = requestAnimationFrame(() => sample(current));
             },
-            COUNT_IN * beatSeconds * 1000,
+            silent * beatSeconds * 1000,
         ),
     );
 }
 
-/** Click `i` of the count-in (0 first) */
-function countInBeat(current: Take, i: number): void {
-    if (take !== current) return;
-    click(current.audio, i === 0);
-    useRecordPathStore.setState({ countIn: COUNT_IN - i });
+/** A count of the count-in: `left` counts to go, this one included */
+function countInBeat(current: Take, left: number, accent: boolean): void {
+    if (take !== current || left === current.countInShown) return;
+    current.countInShown = left;
+    click(current.audio, accent);
+    useRecordPathStore.setState({ countIn: left });
 }
 
 function click(audio: AudioContext | null, accent: boolean): void {
@@ -395,8 +413,21 @@ function sample(current: Take): void {
     const playing = useTimelineSelectionStore.getState().playback !== null;
     if (playbackStartInfoRef.current && playing) {
         const beat = current.countGrid.beatAtTime(getLivePlaybackPosition());
+        if (!current.started && beat < current.start - 0.01) {
+            // The count-in, with the music: a click on each count
+            const left = Math.ceil(current.start - beat - 1e-6);
+            const whole = Math.floor(beat + 1e-6);
+            countInBeat(
+                current,
+                left,
+                current.countInShown === 0 ||
+                    (current.countGrid.measured &&
+                        current.countGrid.isDownbeat(whole)),
+            );
+        }
         if (!current.started && beat >= current.start - 0.01) {
             current.started = true;
+            useRecordPathStore.setState({ phase: "recording", count: 1 });
             if (current.grab?.early)
                 current.grab = {
                     ...current.grab,
@@ -420,6 +451,10 @@ function sample(current: Take): void {
     } else if (current.started) {
         // Stopped (Space, Stop): keep what was recorded
         void finishTake(true);
+        return;
+    } else if (current.rolling && !playing) {
+        // Stopped during the count-in: nothing was recorded
+        void finishTake(false);
         return;
     }
     current.frame = requestAnimationFrame(() => sample(current));

@@ -5589,9 +5589,14 @@
             "readyLine": "{move} · {counts} counts · {count, plural, one {# marcher} other {# marchers}}",
             "readyHint": "Click marchers to choose who records",
             "take": "Record take",
-            "takeKeys": "Record take <keys></keys>",
-            "done": "Done <keys></keys>",
-            "armedRing": "Armed to record"
+            "armedRing": "Armed to record",
+            "doneLabel": "Done",
+            "doneTip": "Leave Record mode",
+            "countInLabel": "Count-in",
+            "countInAmount": "Count-in length",
+            "countInUnit": "Count-in in counts or measures",
+            "countInMeasures": "{count, plural, one {measure} other {measures}}",
+            "countInCounts": "{count, plural, one {count} other {counts}}"
         },
         "editor": {
             "finish": "Finish",
