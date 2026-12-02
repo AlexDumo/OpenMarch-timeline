@@ -56,6 +56,10 @@ export function checkMarcherPagesAreSamePage(
 
 const EPSILON = 10e2; // round to 3 decimal places to prevent floating point errors
 
+/** `value` to 3 decimal places, as every rounded coordinate is saved: no 44.99999999999999 */
+export const roundToThousandths = (value: number): number =>
+    Math.round(value * EPSILON) / EPSILON;
+
 /**
  * Creates an array of rounded coordinates of the marcherPages with the given marcher_id and page_id
  * to the nearest multiple of the denominator.

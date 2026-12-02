@@ -220,7 +220,8 @@ export default function CoordinateRoundingSettings() {
             coordinateRounding: {
                 ...uiSettings.coordinateRounding,
                 [`nearest${axis}Steps`]: value,
-                [`toLines${axis}`]: false,
+                // Left out rather than false: a step size is the stored default
+                [`toLines${axis}`]: undefined,
             },
         });
     };

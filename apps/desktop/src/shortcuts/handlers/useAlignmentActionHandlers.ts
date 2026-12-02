@@ -112,11 +112,15 @@ export function useAlignmentActionHandlers() {
                           ...change,
                           x:
                               toLinesX && !uiSettings.lockX
-                                  ? nearestLine(change.x, lines.x)
+                                  ? CoordinateActions.roundToThousandths(
+                                        nearestLine(change.x, lines.x),
+                                    )
                                   : change.x,
                           y:
                               toLinesY && !uiSettings.lockY
-                                  ? nearestLine(change.y, lines.y)
+                                  ? CoordinateActions.roundToThousandths(
+                                        nearestLine(change.y, lines.y),
+                                    )
                                   : change.y,
                       }))
                     : roundedCoords,

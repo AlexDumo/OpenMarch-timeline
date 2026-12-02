@@ -85,8 +85,12 @@ describe("CoordinateRoundingSettings step chips", () => {
         ).toMatchObject({ toLinesX: true, nearestXSteps: 0 });
         act(() => x.click());
         act(() => x.click());
-        expect(
-            useUiSettingsStore.getState().uiSettings.coordinateRounding,
-        ).toMatchObject({ toLinesX: false, nearestXSteps: 0.25 });
+        const rounding =
+            useUiSettingsStore.getState().uiSettings.coordinateRounding;
+        expect(rounding).toMatchObject({ nearestXSteps: 0.25 });
+        // Left out of what's saved, as by default, so stored settings compare equal (#1436)
+        expect(JSON.parse(JSON.stringify(rounding))).not.toHaveProperty(
+            "toLinesX",
+        );
     });
 });

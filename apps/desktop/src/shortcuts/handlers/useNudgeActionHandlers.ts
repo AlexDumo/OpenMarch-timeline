@@ -52,7 +52,16 @@ export function useNudgeActionHandlers() {
                 snapDenominatorX: 1.0 / distance,
                 snapDenominatorY: 1.0 / distance,
             });
-            updateSelectedMarchersAsync(() => updatedPagesArray)
+            // On a line, saved as rounding saves it: to thousandths, with no float noise
+            const saved =
+                toLine === null
+                    ? updatedPagesArray
+                    : updatedPagesArray.map((change) => ({
+                          ...change,
+                          x: CoordinateActions.roundToThousandths(change.x),
+                          y: CoordinateActions.roundToThousandths(change.y),
+                      }));
+            updateSelectedMarchersAsync(() => saved)
                 // The mutation toasts a failure or refusal itself
                 .catch(() => undefined)
                 .finally(() => {

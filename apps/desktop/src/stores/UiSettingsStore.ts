@@ -265,8 +265,6 @@ export const defaultSettings: UiSettings = {
         referencePointX: undefined,
         nearestYSteps: 0,
         referencePointY: undefined,
-        toLinesX: false,
-        toLinesY: false,
     },
     marcherLabels: "names",
     marcherLabelSize: "auto",
