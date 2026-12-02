@@ -77,7 +77,9 @@ replacing the first layout's venue and lighting bars and the wide camera bar.
     clipped;
   - double-click to move the orbit center to the clicked spot.
 
-  These work the same with either lens and at every camera (2026-12-02).
+  These work the same with either lens and at every camera, except at a
+  camera whose type is Human eye, where drags look around from its spot
+  (see the lens bullets below; 2026-12-02).
 
   The camera can't go below ground level. Moving manually deselects the camera
   chip.

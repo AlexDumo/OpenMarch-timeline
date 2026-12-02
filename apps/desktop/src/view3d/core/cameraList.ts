@@ -138,6 +138,19 @@ export function automaticLens(_kind: CameraSeatKind): CameraLens {
     return "camera";
 }
 
+/**
+ * True when camera `after` isn't the same as `before`: new to the list
+ * (`before` missing), or any of its fields changed. An edit to another
+ * camera leaves the one in view the same, so the view keeps what the user
+ * did there (the Human eye button, a head turn).
+ */
+export function cameraChanged(
+    before: CameraSeat | undefined,
+    after: CameraSeat,
+): boolean {
+    return !before || JSON.stringify(before) !== JSON.stringify(after);
+}
+
 /** The lens type a camera shows through: the one the show picked, or automatic. */
 export function cameraLens(seat: {
     kind: CameraSeatKind;

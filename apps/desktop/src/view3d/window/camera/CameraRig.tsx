@@ -75,6 +75,7 @@ import {
     setRayFromScreen,
 } from "./seatLens";
 import { dragAction, wheelAction } from "./controlScheme";
+import { viewAfterEdit } from "./viewAfterEdit";
 import {
     povEyeZooms,
     seatZoomEcho,
@@ -316,8 +317,6 @@ export default function CameraRig() {
         if (seat.follow) useCameraStore.getState()._setActive(seat.id);
         useCameraStore.getState()._setFocus(seat.focus ?? null);
         const aim = seatAim(seat);
-        // Only at a person's eye does a drag turn the head from the seat.
-        const person = eye;
         rig.flyTo(aim.position, aim.target, {
             nowMs: performance.now(),
             instant: prefersReducedMotion(),
@@ -325,9 +324,11 @@ export default function CameraRig() {
             rollDeg: seat.rollDeg,
             onArrive: (position) => {
                 clearCrowdAround(position);
-                // A width typed, scrubbed or saved during the flight was
-                // drawn there (`setEyeWidth`): the head keeps it.
-                if (person)
+                // At a Human eye camera the view stays at its spot and a
+                // drag turns the head. A width typed, scrubbed or saved
+                // during the flight was drawn there (`setEyeWidth`): the
+                // head keeps it.
+                if (eye)
                     rig.sit(aim.position, aim.target, {
                         ...sitAt,
                         widthDeg: seatLens.hfovDeg,
@@ -404,18 +405,16 @@ export default function CameraRig() {
                     store._setActive(null);
                     return;
                 }
-                // A new lens type for the camera in view: choose it again,
-                // so the view turns into the new lens.
+                // What the edit means for the view (`viewAfterEdit.ts`).
                 const before = prev.cameras.find((c) => c.id === seat.id);
-                if (before && cameraLens(before) !== cameraLens(seat)) {
+                const after = viewAfterEdit(before, seat);
+                if (after === "keep") return;
+                if (after === "chooseAgain") {
                     flyToSeatRef.current(seat);
                     return;
                 }
-                // The camera in view became something else where the view
-                // is (Set to current view made a seat a saved view, or Add
-                // current view saved a picked seat): the view becomes it too.
                 const eye = cameraLens(seat) === "eye";
-                if (store.eyeLens !== eye) {
+                if (after === "becameOther" && store.eyeLens !== eye) {
                     store._setEyeLens(eye);
                     if (eye) setEyeWidthRef.current(sitOptions(seat).widthDeg);
                 }
@@ -668,7 +667,7 @@ export default function CameraRig() {
             const store = useCameraStore.getState();
             if (store.activeCameraId !== null) store._setActive(null);
         };
-        /** True while drags turn the head: the view is at a person's eye with the Human eye lens. */
+        /** True while drags turn the head: the view sits at a Human eye camera and the lens is drawn. */
         const seatLook = () =>
             rig.seated &&
             !follow.active &&

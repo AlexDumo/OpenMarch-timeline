@@ -229,12 +229,12 @@ export function CameraBar({
                 onClick={() => setEyeLens(!eyeLens)}
                 icon={<EyeglassesIcon size={16} />}
                 label={t("view3d.overlay.humanEye")}
-                tooltip={t(
+                tooltip={t("view3d.overlay.humanEyeTooltip")}
+                unavailable={
                     eyeDrawable
-                        ? "view3d.overlay.humanEyeTooltip"
-                        : "view3d.overlay.humanEyeUnavailable",
-                )}
-                disabled={!eyeDrawable}
+                        ? undefined
+                        : t("view3d.overlay.humanEyeUnavailable")
+                }
                 iconOnly
                 testId="view3d-human-eye"
             />

@@ -855,9 +855,10 @@ const shots = [
             await overlayIn(view, box);
             const b = await view.getByTestId("view3d-pick-seat").boundingBox();
             const at = { x: b.x + b.width / 2, y: b.y + b.height / 2 };
-            // A seat near the top of the visitors' stands, across the field from the press box,
-            // so the view from it looks over the field, not the track
-            const seat = { x: 780, y: 550 };
+            // A seat near the top of the visitors' stands, across the field from the press box
+            // (seen with the Camera lens, its default), so the view from it looks over the
+            // field, not the track
+            const seat = { x: 700, y: 445 };
             await view.mouse.move(at.x + 160, at.y + 140);
             await film.hold(0.3);
             await film.moveTo(view, { x: at.x + 160, y: at.y + 140 }, at, 0.6);
@@ -872,6 +873,14 @@ const shots = [
             const away = { x: 1196, y: 400 };
             await view.mouse.move(away.x, away.y);
             await film.hold(2.2);
+            // The click has to have found a seat: the view left the press box
+            const where = await view
+                .getByTestId("view3d-camera-menu")
+                .textContent();
+            if (where?.includes("Press box"))
+                throw new Error(
+                    "the seat click missed: still at the press box",
+                );
             const g = await view.getByTestId("view3d-human-eye").boundingBox();
             const glasses = { x: g.x + g.width / 2, y: g.y + g.height / 2 };
             await film.moveTo(view, away, glasses, 0.7);
