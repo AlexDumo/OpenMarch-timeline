@@ -4706,15 +4706,13 @@
     "pathways.record.countOf": "Shown on the field while recording: which count of the page is playing. {count} and {counts} are numbers, e.g. 'count 5 of 16'. A count is one beat of the music.",
     "pathways.record.evened": "Message after the 'Make speed even' command: how many marchers' (performers') recorded paths now have a steady speed. {count} is a number.",
     "pathways.record.hint": "Hint shown on the field while recording a path: the user presses anywhere on the field and drags to move the selected marchers; Space stops and keeps the recording; Esc cancels it.",
-    "pathways.record.noMove": "Message shown when the user starts recording but the playhead isn't inside a page (a stretch of the show where marchers move), so there's nothing to record into.",
     "pathways.record.notRecorded": "Message when 'Make speed even' finds no recorded path for the selected marchers (performers) at the playhead.",
     "pathways.record.recording": "Small red label shown on the field while a path is being recorded.",
     "pathways.record.saveFailed": "Error message shown when a recorded path couldn't be saved.",
     "pathways.record.selectFirst": "Short message shown when the user starts recording a path with no marchers (performers) selected.",
     "pathways.record.stop": "Tooltip of the record button while recording: stops the recording and keeps it.",
-    "pathways.record.twoMoves": "Message shown when the selected marchers (performers) are in different moves (stretches of motion between two positions) at the playhead, so one recording can't cover them all.",
     "pathways.record.ready": "Title of the bar over the field in Record mode: the app is waiting for the user to start recording a path (like a record-armed track in a music app).",
-    "pathways.record.readyLine": "In the Record mode bar: which page or move will be recorded ({move}, e.g. 'Page 2'), how many counts (beats) it has, and how many marchers (performers) are armed to record.",
+    "pathways.record.readyLine": "In the Record mode bar: where the take records, from the timeline's start flag to the playhead ({move}, already translated, e.g. 'Page 2, counts 1–8' or 'Page 2 count 5 to Page 3 count 4'), how many counts (beats) that is, and how many marchers (performers) are armed to record.",
     "pathways.record.readyHint": "Hint in the Record mode bar: clicking marchers (performers) on the field chooses which ones the next recording moves.",
     "pathways.record.take": "Tooltip of the record button while in Record mode: starts recording a take (one recording pass).",
     "pathways.record.armedRing": "Tooltip of the red ring around a marcher (performer) who will be moved by the next recording.",
@@ -4724,5 +4722,6 @@
     "pathways.record.countInAmount": "Screen-reader name of the number box after 'Count-in' on the Record mode bar: how many counts or measures the count-in lasts (0 for none).",
     "pathways.record.countInUnit": "Screen-reader name of the drop-down after the count-in's number on the Record mode bar: whether that number is in counts (beats) or measures.",
     "pathways.record.countInMeasures": "Choice in the count-in drop-down on the Record mode bar, shown right after a number box: the count-in lasts that many measures (bars). {count} is that number; only the word is shown.",
-    "pathways.record.countInCounts": "Choice in the count-in drop-down on the Record mode bar (or plain text when the show has no measures), shown right after a number box: the count-in lasts that many counts (beats). {count} is that number; only the word is shown."
+    "pathways.record.countInCounts": "Choice in the count-in drop-down on the Record mode bar (or plain text when the show has no measures), shown right after a number box: the count-in lasts that many counts (beats). {count} is that number; only the word is shown.",
+    "pathways.record.noWindow": "Message shown when the user starts Record mode (Record path: drag marchers live while the music plays, and what they drag becomes their path) but the playhead isn't after the start flag. A take records the counts between the timeline's start flag (a yellow flag) and the playhead, the same counts a drag on the field edits."
 }

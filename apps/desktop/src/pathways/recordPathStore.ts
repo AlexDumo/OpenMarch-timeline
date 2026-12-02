@@ -14,9 +14,13 @@
  *   back at full speed.
  *
  * Record mode (owner, 2026-11-25; docs/timeline/research/record-mode): Record first arms. The
- * field shows the move's start (the starting form, as the playback cursor, so the playhead and
- * the start flag stay put), the selected marchers are the armed ones, and Space records a take.
- * After a take the field goes back to the start, still armed, for a retake. Done or Escape leaves.
+ * field shows the starting form (as the playback cursor, so the playhead and the start flag stay
+ * put), the selected marchers are the armed ones, and Space records a take. After a take the
+ * field goes back to the start, still armed, for a retake. Done or Escape leaves.
+ *
+ * What a take records is the edit window, start flag to playhead, the counts a drag edits (UI-10;
+ * owner, 2026-12-02), not the move the playhead is in. The timeline wipes red across it on arming
+ * and after each take, so where is being recorded is plain.
  */
 import { create } from "zustand";
 import { toast } from "sonner";
@@ -45,9 +49,8 @@ import { toastTimelineError } from "@/timeline/timelineErrorMessages";
 import { moveMarchersInTarget } from "@/db-functions/timelineMoves";
 import { setExactPathInTransaction } from "@/db-functions/timelineExactPaths";
 import { currentShapeField } from "@/shapes/field/shapeField";
-import { moveNameOf } from "@/db-functions/timelineRoutes";
 import { translateTimelineText } from "@/timeline/translateTimelineText";
-import { groupMoveAt } from "./pathTarget";
+import { rangeWhere } from "@/timeline/timelineRangeWords";
 import { exactPathFromSamples, type RecordedSample } from "./recordedPath";
 import { countInStartBeat, storedCountIn } from "./recordCountIn";
 
@@ -65,8 +68,12 @@ interface RecordPathState {
     counts: number;
     /** Bumped every frame something drawn changes */
     frame: number;
-    /** While in Record mode, the armed move's name ("Page 2") */
+    /** While in Record mode, where the window is ("Page 2 count 5 to Page 3 count 4") */
     moveLabel: string;
+    /** While in Record mode, the window recorded, start flag to playhead (the timeline tints it) */
+    range: { start: number; end: number } | null;
+    /** Bumped on arming and after each take: the timeline's wipe across the window plays again */
+    wipe: number;
 }
 
 export const useRecordPathStore = create<RecordPathState>(() => ({
@@ -76,6 +83,8 @@ export const useRecordPathStore = create<RecordPathState>(() => ({
     counts: 0,
     frame: 0,
     moveLabel: "",
+    range: null,
+    wipe: 0,
 }));
 
 type TakeArgs = {
@@ -83,11 +92,11 @@ type TakeArgs = {
     setIsPlaying: (playing: boolean) => void;
 };
 
-type MoveRange = { timelineId: number; start: number; end: number };
+type MoveRange = { start: number; end: number };
 
-/** Record mode: the move armed, shown at its start, and where the timeline's lines were */
+/** Record mode: the window armed, shown at its start, and where the timeline's lines were */
 interface Armed extends MoveRange, TakeArgs {
-    /** The playhead when armed: the move is the one it is in or arrives at */
+    /** The playhead when armed: the window's end */
     playhead: number;
     startFlag: number;
     unsubscribe: () => void;
@@ -95,12 +104,11 @@ interface Armed extends MoveRange, TakeArgs {
 
 let armed: Armed | null = null;
 
-/** The move armed in Record mode, or null outside it */
+/** The window armed in Record mode, start flag to playhead, or null outside it */
 export const armedMove = (): Readonly<MoveRange> | null => armed;
 
 /** One take: everything that isn't drawn state */
 interface Take {
-    timelineId: number;
     start: number;
     end: number;
     ids: readonly number[];
@@ -172,15 +180,16 @@ export function leaveRecordMode(): void {
     armed = null;
     current.unsubscribe();
     if (useRecordPathStore.getState().phase === "armed")
-        useRecordPathStore.setState({ phase: "idle", moveLabel: "" });
+        useRecordPathStore.setState({
+            phase: "idle",
+            moveLabel: "",
+            range: null,
+        });
     useTimelineSelectionStore.getState().clearCursor();
 }
 
-/** The move the selected marchers `ids` are in or arrive at at `beat`, or null (with a toast why) */
-async function moveFor(
-    ids: readonly number[],
-    beat: number,
-): Promise<MoveRange | null> {
+/** The edit window, start flag to playhead, when marchers are selected; else null (with a toast why) */
+function windowFor(ids: readonly number[]): MoveRange | null {
     if (ids.length === 0) {
         toast.info(
             t(
@@ -190,58 +199,56 @@ async function moveFor(
         );
         return null;
     }
-    // The move the playhead is inside or arrives at (a page's own flag, as everywhere), else
-    // the one starting there (the playhead at the show's start)
-    let move = await groupMoveAt(db, ids, beat);
-    if (move.kind !== "move") move = await groupMoveAt(db, ids, beat + 1e-6);
-    if (move.kind === "twoMoves") {
+    const { selection } = useTimelineSelectionStore.getState();
+    if (selection.kind !== "range" || selection.end <= selection.start) {
         toast.info(
             t(
-                "pathways.record.twoMoves",
-                "The selected marchers are in different moves here. Record them one move at a time.",
+                "pathways.record.noWindow",
+                "Nothing to record yet: put the playhead after the start flag. A take records from the start flag to the playhead.",
             ),
         );
         return null;
     }
-    if (move.kind === "noMove") {
-        toast.info(
-            t(
-                "pathways.record.noMove",
-                "There's no move at the playhead to record. Put the playhead inside a page.",
-            ),
-        );
-        return null;
-    }
-    return { timelineId: move.timelineId, start: move.start, end: move.end };
+    return { start: selection.start, end: selection.end };
+}
+
+/** Where `range` is, in pages and counts ("Page 2, counts 1–8"), or "" where it has no page */
+function rangeLabel(range: MoveRange): string {
+    const where = rangeWhere(
+        range,
+        useTimelineSelectionStore.getState().pageBoxes,
+    );
+    return where ? translateTimelineText(where.where) : "";
 }
 
 const selectedIds = (): number[] => [
     ...(activeFieldEditor()?.selected() ?? []),
 ];
 
-/** Arms Record mode on the move at the playhead: the field shows its start */
+/** Arms Record mode on the edit window: the field shows its start, the timeline wipes across it */
 async function arm(args: TakeArgs): Promise<void> {
     const selection = useTimelineSelectionStore.getState();
     if (selection.playback) stopTimelinePlayback(args.setIsPlaying);
     await timelinePositionsSettled();
     const { playheadBeat, startBeat } = useTimelineSelectionStore.getState();
-    const move = await moveFor(selectedIds(), playheadBeat);
-    if (!move || armed || useRecordPathStore.getState().phase !== "idle")
+    const range = windowFor(selectedIds());
+    if (!range || armed || useRecordPathStore.getState().phase !== "idle")
         return;
     armed = {
-        ...move,
+        ...range,
         ...args,
         playhead: playheadBeat,
         startFlag: startBeat,
         unsubscribe: () => {},
     };
-    useRecordPathStore.setState({
+    useRecordPathStore.setState((s) => ({
         phase: "armed",
-        counts: Math.round(move.end - move.start),
-        moveLabel: "",
-    });
-    void labelArmedMove(move.timelineId);
-    useTimelineSelectionStore.getState().cue(move.start);
+        counts: Math.round(range.end - range.start),
+        moveLabel: rangeLabel(range),
+        range,
+        wipe: s.wipe + 1,
+    }));
+    useTimelineSelectionStore.getState().cue(range.start);
     const current = armed;
     current.unsubscribe = useTimelineSelectionStore.subscribe((s) => {
         if (armed !== current) return;
@@ -260,38 +267,17 @@ async function arm(args: TakeArgs): Promise<void> {
     });
 }
 
-async function labelArmedMove(timelineId: number): Promise<void> {
-    try {
-        const name = translateTimelineText(
-            await moveNameOf(db as never, timelineId),
-        );
-        if (armed?.timelineId === timelineId)
-            useRecordPathStore.setState({ moveLabel: name });
-    } catch {
-        // The bar goes without the move's name
-    }
-}
-
-/** Space or Record while armed: a take of the armed marchers (the selection) */
+/** Space or Record while armed: a take of the armed marchers (the selection) over the window */
 async function recordTake(): Promise<void> {
     const current = armed;
     if (!current) return;
     const ids = selectedIds();
-    const move = await moveFor(ids, current.playhead);
-    if (!move || armed !== current) return;
-    if (useRecordPathStore.getState().phase !== "armed") return;
-    // Another selection can be in another move (Expert): the take is that one's
-    if (
-        move.timelineId !== current.timelineId ||
-        move.start !== current.start
-    ) {
-        Object.assign(current, move);
-        useRecordPathStore.setState({
-            counts: Math.round(move.end - move.start),
-        });
-        void labelArmedMove(move.timelineId);
+    if (ids.length === 0) {
+        windowFor(ids);
+        return;
     }
-    startTake(ids, move, current);
+    if (useRecordPathStore.getState().phase !== "armed") return;
+    startTake(ids, current, current);
 }
 
 function startTake(
@@ -307,7 +293,6 @@ function startTake(
         at.set(id, { x, y });
     }
     take = {
-        timelineId: move.timelineId,
         start: move.start,
         end: move.end,
         ids,
@@ -582,6 +567,7 @@ async function finishTake(keep: boolean): Promise<void> {
         });
         const state = useTimelineSelectionStore.getState();
         if (armed && state.playback === null) state.cue(armed.start);
+        if (armed) useRecordPathStore.setState((s) => ({ wipe: s.wipe + 1 }));
     }
 }
 
@@ -612,18 +598,25 @@ async function saveTake(current: Take): Promise<void> {
         moves.push({ marcherId, ...end });
     }
     if (paths.length === 0) return;
+    // The window's move, made or joined as a drag over it would (passing any flags inside)
     await moveMarchersInTarget({
         db,
-        target: { kind: "timeline", timelineId: current.timelineId },
+        target: { kind: "range", start: current.start, end: current.end },
         moves,
-        afterWrite: async (tx, timelineId) => {
-            for (const { marcherId, path } of paths)
+        afterWrite: async (tx, timelineId, marcherIds) => {
+            if (timelineId === null) return false;
+            let wrote = false;
+            for (const { marcherId, path } of paths) {
+                if (!marcherIds.includes(marcherId)) continue;
                 await setExactPathInTransaction({
                     tx,
-                    timelineId: timelineId ?? current.timelineId,
+                    timelineId,
                     marcherId,
                     path,
                 });
+                wrote = true;
+            }
+            return wrote;
         },
     });
 }
