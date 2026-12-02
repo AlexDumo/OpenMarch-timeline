@@ -172,7 +172,8 @@
         },
         "prop": {
             "finishDrawing": "Prop: Finish drawing",
-            "removeLastPoint": "Prop: Remove the last corner while drawing"
+            "removeLastPoint": "Prop: Remove the last corner while drawing",
+            "cancelDrawing": "Prop: Cancel drawing"
         },
         "select": {
             "selectAll": "Select all",
@@ -183,6 +184,8 @@
             "sameSection": "Select same section",
             "sameSectionKeywords": "select section same instrument group players whole all trumpets",
             "sameSectionNone": "Select a performer first",
+            "sameEquipment": "Select same equipment",
+            "sameEquipmentKeywords": "select same equipment holding holds flags rifles sabres instrument empty hands matching",
             "section": "Select section",
             "sectionKeywords": "select section instrument group players whole all",
             "family": "Select family",
@@ -214,10 +217,15 @@
             "keywords": "shape form formation set place",
             "line": "Shape: Line",
             "curve": "Shape: Curve",
+            "curveDraw": "Shape: Curve / Draw",
             "group": "Group selection",
             "groupKeywords": "group shape freeze as is keep together combine",
             "ungroup": "Shape: Ungroup",
             "splitHere": "Shape: Split here",
+            "splitFromHere": "Shape: Split from here…",
+            "split": "Shape: Split…",
+            "splitAtScissors": "Shape: Split at the scissors",
+            "splitKeywords": "split cut scissors divide break apart separate",
             "ungroupKeywords": "ungroup shape break apart release separate",
             "enterBox": "Select only this marcher",
             "centerPivot": "Shape: Move the pivot back to the center",
@@ -370,7 +378,11 @@
             "showEquipmentIcons": "Show equipment icons",
             "hideEquipmentIcons": "Hide equipment icons",
             "equipmentShowFlag": "Equipment: one of the show's flags",
-            "selectHoldingShowFlag": "Select who holds one of the show's flags"
+            "selectHoldingShowFlag": "Select who holds one of the show's flags",
+            "moveToCount": "Move to count…",
+            "moveEarlier": "Move a count earlier",
+            "moveLater": "Move a count later",
+            "moveKeywords": "cue turn facing keyframe diamond count move nudge earlier later"
         },
         "path": {
             "pen": "Path pen",
@@ -2295,8 +2307,8 @@
                 "goBack": "Go back",
                 "text": "Shape open at {moment}"
             },
-            "removePointHint": "Right-click or <keys></keys> removes the last point · Double-click to finish · <esc></esc> to cancel",
-            "removePointHintClick": "Right-click removes the last point · Double-click to finish · <esc></esc> to cancel",
+            "removePointEnterHint": "Right-click or <keys></keys> removes the last point · Double-click or <enter></enter> to finish · <esc></esc> to cancel",
+            "removePointEnterHintClick": "Right-click removes the last point · Double-click or <enter></enter> to finish · <esc></esc> to cancel",
             "drawnOn": "from {page}",
             "edge": {
                 "label": "Edge",
@@ -2325,6 +2337,12 @@
                 "label": "Layout",
                 "needs": "{label} needs {count, plural, one {# marcher} other {# marchers}}: {hint}",
                 "needsEither": "{label} needs {a} or {b} marchers: {hint}",
+                "shortAtBack": "Short line at the back",
+                "shortAtFront": "Short line at the front",
+                "shortAtLeft": "Short line at the left",
+                "shortAtRight": "Short line at the right",
+                "shortCentered": "Short line in the middle",
+                "shortLine": "Short line",
                 "showVersions": "Show the {label} versions"
             },
             "pathways": {
@@ -2412,7 +2430,10 @@
             "discard": "Discard",
             "drawHintTouchFor": "Drag on the field to draw {shape, select, block {a box} circle {a circle} line {a line} curve {a curve} arc {an arc} other {a shape}}",
             "drawPointsHintTouchFor": "Drag on the field to draw {shape, select, line {a line} curve {a curve} arc {an arc} other {a shape}}, or tap point after point",
-            "pointsHintTouch": "Tap to add points · Double-tap or Finish to end"
+            "pointsHintTouch": "Tap to add points · Double-tap or Finish to end",
+            "pointsDrawHintTouch": "Tap to add points or drag to draw on · Double-tap or Finish to end",
+            "drawOnHint": "Click for a point or drag to draw on · Right-click or <keys></keys> takes it back · Double-click or <enter></enter> to finish · <esc></esc> to cancel",
+            "drawOnHintClick": "Click for a point or drag to draw on · Right-click takes it back · Double-click or <enter></enter> to finish · <esc></esc> to cancel"
         },
         "placed": {
             "label": "{name} · {count, plural, one {{interval} step} other {{interval} steps}}",
@@ -2444,12 +2465,13 @@
             "selectWholeShape": "Select {shape, select, block {box} circle {circle} other {shape}}",
             "splitClosed": "A closed line can't be split yet",
             "splitRows": "A line with rows can't be split yet",
-            "splitKind": "Only lines, curves, arcs and boxes can be split for now",
-            "splitOutline": "A box in Outline can't be split yet",
+            "splitGroup": "A group can't be split",
+            "splitNowhere": "This shape has nowhere to split: it needs two marchers or more",
             "splitSpread": "A box in Spread can't be split yet",
-            "splitMoves": "Splitting here would move marchers",
+            "splitCircleSpread": "A circle in Spread can't be split yet",
             "splitEnd": "Open this menu between two marchers to split there",
             "splitError": "Couldn't split the shape",
+            "splitLoose": "{count} loose",
             "splitIsolated": "Split this shape outside isolation: it comes from an earlier page"
         },
         "command": {
@@ -2582,6 +2604,7 @@
                     "point": "Point (double-click it to remove)"
                 },
                 "label": "Curve",
+                "toolLabel": "Curve / Draw",
                 "validate": {
                     "points": "The curve needs at least 2 different points"
                 }
@@ -2928,6 +2951,7 @@
     "timeline": {
         "edit": {
             "inShapeOrFollowTheLeader": "{shapeCount, plural, =0 {} one {{shapeNames} is in a shape} other {{shapeNames} are in a shape}}{leaderCount, plural, =0 {} other {{shapeCount, plural, =0 {} other {, and }}}}{leaderCount, plural, =0 {} one {{leaderNames} follows the leader} other {{leaderNames} follow the leader}}{orderCount, plural, =0 {} other {{shapeCount, plural, =0 {{leaderCount, plural, =0 {} other {, and }}} other {, and }}}}{orderCount, plural, =0 {} one {{orderNames} shares a curved move with a follow-the-leader order} other {{orderNames} share a curved move with a follow-the-leader order}}, so {count, plural, one {it keeps its} other {they keep their}} move here.",
+            "shapePartlyHeld": "These marchers aren't all Held from the same keyframe here. Hold all of them from one keyframe, or none, to place or change a shape.",
             "passThrough": {
                 "catchUp": "Now catches up to the set at the end of {caughtUp}",
                 "stopAtEnd": {
@@ -2991,7 +3015,6 @@
         },
         "heldBar": {
             "detail": "{held} of {total} selected",
-            "shape": "Its shape carries on here",
             "title": "{held} · Page {page}",
             "titleRange": "{held} · Pages {first}–{last}",
             "titleWithDetail": "{title}. {detail}"
@@ -3006,7 +3029,6 @@
             "expertMoves": "{names}: Expert moves on this page",
             "followLeader": "{names}: follows the leader on this page",
             "held": "{names}: already {held} here",
-            "homeShape": "{names}: a shape sets the starting spot. Ungroup it at the start of the show to hold them one by one",
             "none": "Nobody {held} on {page}",
             "notHeldReasons": "Not {heldLower}: {reasons}",
             "shape": "{names}: in a shape on this page",
@@ -3540,7 +3562,6 @@
             "followLeaderOrder": "{names}: shares a curved move with a follow-the-leader order",
             "arrivalShape": "{names}: the hold would start where a shape ends",
             "arrivalFollowLeader": "{names}: the hold would start where a follow-the-leader move ends",
-            "homeShape": "{names}: a shape sets the starting spot. Ungroup it at the start of the show to hold them one by one",
             "endsWithoutArriving": "{names}: the last move before the start flag ends without arriving there",
             "count": "{count, plural, one {# marcher} other {# marchers}}",
             "notHeld": "{count, plural, one {# marcher} other {# marchers}} not {heldLower}"
@@ -3845,7 +3866,9 @@
             "zoom": "Zoom",
             "pausedPose": "Paused: show the actual step or the closed position",
             "followPerformer": "Pick a performer to follow",
-            "pointOfView": "Following: switch to their point of view and back"
+            "pointOfView": "Following: switch to their point of view and back",
+            "lookAround": "Human eye at a seat: look around from it",
+            "seatZoom": "Human eye at a seat: narrow or widen what you see"
         },
         "keyNames": {
             "pair": "<first></first> / <second></second>"
@@ -3982,6 +4005,13 @@
             "focalLengthTooltip": "As on a full-frame camera. Higher zooms in. Drag to change.",
             "fieldOfView": "Field of view",
             "fieldOfViewTooltip": "How much the camera takes in, top to bottom. Smaller zooms in. Drag to change.",
+            "lensType": "Type",
+            "lensEye": "Human eye",
+            "lensEyeTooltip": "Wide, as your own eyes see from here. At a seat, drag to look around.",
+            "lensCamera": "Camera",
+            "lensCameraTooltip": "Narrower, like a phone photo from here.",
+            "lensEyeUnavailable": "Human eye needs graphics acceleration, so this computer shows Camera.",
+            "eyeWidthTooltip": "How much your eyes take in, side to side. Smaller narrows the view. Drag to change.",
             "mm": "mm",
             "focus": "Focus",
             "focusOff": "Off",
@@ -4760,7 +4790,13 @@
             "readoutCount": "Count {count}",
             "readoutShowStart": "Start of the show",
             "readoutTurn": "Turn starts {where} · {count, plural, one {# count} other {# counts}}",
-            "readoutInstant": "Instant turn on {where}"
+            "readoutInstant": "Instant turn on {where}",
+            "keysLabel": "Facing changes",
+            "keyName": "{where}: {label}",
+            "keyKeysTip": "Keys: <arrows></arrows> next diamond, <enter></enter> selects, <f2></f2> moves to a count, <nudge></nudge> a count earlier or later",
+            "keyMoved": "Moved to {where}",
+            "keyMovedWho": "{name} moved to {where}",
+            "keyPartSelected": "{name} · {names} selected"
         },
         "item": {
             "flag": "Flag",
@@ -4840,7 +4876,9 @@
             "movesBasic": "Moves have bars in Expert only",
             "notFacing": "Pick a turn in the Facing lane first",
             "facingLasting": "Facing cues last until the next one",
-            "pausedFacing": "Pause to change facing"
+            "pausedFacing": "Pause to change facing",
+            "firstCount": "It's on the show's first count already",
+            "lastCount": "It's on the show's last count already"
         },
         "facing": {
             "front": "Front",
@@ -4859,6 +4897,17 @@
             "dial": "Where they end up",
             "dialHint": "Drag the dot to where they end up. Keep going past a full circle to add a spin.",
             "instant": "Instant"
+        },
+        "move": {
+            "title": "Move {name}",
+            "now": "Now on {where}",
+            "label": "To count",
+            "placeholder": "35, 3.2 or +2",
+            "hint": "A count of the show (35), a page and count (3.2), or counts later or earlier (+2, −1)",
+            "lands": "Lands on {where}",
+            "invalid": "No such count in this show",
+            "apply": "Move",
+            "cancel": "Cancel"
         }
     },
     "coordinates": {
@@ -5606,18 +5655,18 @@
             "followTheLeaderOff": "This line follows a trail. Turn on Follow-the-leader (preview) in Settings › Field to edit it"
         },
         "banner": {
-            "drawingPoints": "{marcher}'s path: click for a corner, drag for a smooth point · Right-click or <keys></keys> removes the last · Double-click to finish · <esc></esc> to cancel",
-            "drawingPointsClick": "{marcher}'s path: click for a corner, drag for a smooth point · Right-click removes the last · Double-click to finish · <esc></esc> to cancel",
-            "groupDrawing": "Group path for {count} marchers: click for a corner, drag for a smooth point · Right-click removes the last · Double-click to finish · <esc></esc> to cancel",
-            "trailDrawing": "Trail for {count} marchers, {marcher} leading: click for a corner, drag for a smooth point · Right-click removes the last · Double-click to finish · <esc></esc> to cancel",
-            "rippleDrawing": "Ripple in, {marcher} leading: click an end of the form to go straight in, or click for corners first · Double-click to finish · <esc></esc> to cancel",
+            "drawingPoints": "{marcher}'s path: click for a corner, drag to draw · Right-click or <keys></keys> removes the last · Double-click or <enter></enter> to finish · <esc></esc> to cancel",
+            "drawingPointsClick": "{marcher}'s path: click for a corner, drag to draw · Right-click removes the last · Double-click or <enter></enter> to finish · <esc></esc> to cancel",
+            "groupDrawing": "Group path for {count} marchers: click for a corner, drag to draw · Right-click removes the last · Double-click or <enter></enter> to finish · <esc></esc> to cancel",
+            "trailDrawing": "Trail for {count} marchers, {marcher} leading: click for a corner, drag to draw · Right-click removes the last · Double-click or <enter></enter> to finish · <esc></esc> to cancel",
+            "rippleDrawing": "Ripple in, {marcher} leading: click an end of the form to go straight in, or click for corners first · Double-click or <enter></enter> to finish · <esc></esc> to cancel",
             "followGrab": "Follow: drag a trail out of either end of the line · <esc></esc> to leave"
         },
         "toolbar": {
             "path": "Path",
             "followTip": "Follow: drag a trail out of an end of the selected line, and where the line stops becomes its next spots",
             "order": "Order",
-            "setOrderTip": "Set order: drag through the selected marchers from the leader to the tail, or click them one by one",
+            "setOrderTip": "Set order: drag through the selected marchers from the leader to the tail, or click the leader and move over the rest",
             "reverseOrderTip": "Reverse order: the tail leads",
             "clearOrderTip": "Clear order: forget the order set here, and guess it from where the marchers stand"
         },
@@ -5666,8 +5715,12 @@
             "cancel": "Cancel Set order",
             "done": "Keep this order",
             "doneButton": "Done",
-            "banner": "Set order: drag through the marchers from the leader, or click them one by one · {picked} of {count}",
-            "zoomIn": "Zoom in to read the order"
+            "banner": "Set order: drag through the marchers from the leader, or click the leader and move over the rest · {picked} of {count}",
+            "bannerFollowing": "Move over the marchers in order, then click to finish · {picked} of {count}",
+            "bannerStart": "Set order: Done keeps the order shown, or drag or click from the leader to change it",
+            "zoomIn": "Zoom in to read the order",
+            "removeLast": "Remove last pick",
+            "removeLastNone": "Nothing picked yet to remove"
         },
         "corners": {
             "chipLabel": "Turning counts {range} at this corner. Show who turns when.",

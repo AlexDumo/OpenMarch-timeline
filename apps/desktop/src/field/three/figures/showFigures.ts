@@ -2,10 +2,12 @@
  * The show's own performer figures (ADR 0019): read from the show file, the missing ones baked
  * in a worker (`figureBake.worker.ts`; on the main thread where a worker can't draw) and written
  * back quietly (not an edit), then packed into
- * one texture for the field. Until every performer's figure is there, the field keeps the
- * figures that ship with the app (`figureAtlas.ts`).
+ * one texture for the field. Until every performer's figure is there, the field draws dots
+ * (fork #1370). A performer whose Equipment cues hand them
+ * other pieces, or Position cues hold them another way, has a figure for each, picked and faded
+ * by count (`useFigureKeys`, fork #1368).
  */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { LinearFilter, LinearMipmapLinearFilter, Texture } from "three";
 import { useVenueSettings } from "@/hooks/queries/useVenueSettings";
@@ -13,12 +15,23 @@ import { allSectionAppearancesQueryOptions } from "@/hooks/queries/useSectionApp
 import type { PerformerFigureRow } from "@om-electron/database/performerFigures";
 import { UNITS_PER_METER, type Figure, type FigureAtlas } from "./figureAtlas";
 import {
+    figureAt,
+    figuresKey,
     showFigureLooks,
+    type FigureEvent,
     type FigurePerformer,
+    type FigurePick,
     type ShowFigureLooks,
 } from "./figureLooks";
+import type { EditorCues } from "@/cues/useShowCues";
+import { countClockAtFieldBeat } from "@/cues/useEquipmentIcons";
+import { performerLook } from "@/view3d/window/performers/performerChannel";
+import { showFlagOf } from "@/view3d/core/marchers/equipmentSpans";
+import { flagDesignOf } from "@/view3d/window/performers/marchers/flagDesigns";
+import { showAssetBlobCache } from "@/hooks/queries/useShowAssets";
+import { useTimingObjects } from "@/hooks/useTimingObjects";
 import type { BakedFigure, FigureLayout } from "./bakeFigures";
-import type { FigureBakeReply } from "./figureBakeProtocol";
+import type { FigureBakeReply, FigureBakeRequest } from "./figureBakeProtocol";
 import FigureBakeWorker from "./figureBake.worker.ts?worker";
 import { fillToNumber, type UniformLook } from "@/view3d/core/marchers/looks";
 
@@ -79,6 +92,7 @@ const logReport = (text: string) => console.info(text);
 /** Bakes `looks` in a worker of its own, ended after; null when the worker couldn't. */
 function bakeInWorker(
     looks: readonly UniformLook[],
+    flagArtworks: ReadonlyMap<string, Uint8Array>,
 ): Promise<(BakedFigure | null)[] | null> {
     return new Promise((resolve) => {
         let worker: Worker;
@@ -109,25 +123,55 @@ function bakeInWorker(
             console.warn("Performer figures: the bake worker failed", event);
             done(null);
         };
-        worker.postMessage({ looks });
+        // copied, not moved: the designs' bytes stay in the assets' cache
+        worker.postMessage({ looks, flagArtworks } satisfies FigureBakeRequest);
     });
+}
+
+/** The PNG of each show flag design `looks` hold, by its Artwork's hash; unread ones left out. */
+async function readFlagArtworks(
+    looks: readonly UniformLook[],
+): Promise<Map<string, Uint8Array>> {
+    const out = new Map<string, Uint8Array>();
+    const hashes = new Set(
+        looks.flatMap((l) => flagDesignOf(l.options.carry)?.artwork ?? []),
+    );
+    await Promise.all(
+        [...hashes].map(async (hash) => {
+            const png = await showAssetBlobCache.get(hash).catch(() => null);
+            if (png) out.set(hash, png as Uint8Array);
+        }),
+    );
+    return out;
 }
 
 /** Bakes `looks` in a worker, or on the main thread when a worker can't. */
 async function bakeLooks(
     looks: readonly UniformLook[],
 ): Promise<(BakedFigure | null)[]> {
+    const flagArtworks = await readFlagArtworks(looks);
     if (workerBakes) {
-        const baked = await bakeInWorker(looks);
+        const baked = await bakeInWorker(looks, flagArtworks);
         if (baked) return baked;
         workerBakes = false;
     }
     const { bakeFigures } = await import("./bakeFigures");
-    return bakeFigures(looks);
+    // one at a time: a main-thread bake lends the flags' texture to the shared silk material
+    const run = mainThreadBakes.then(() =>
+        bakeFigures(looks, undefined, undefined, flagArtworks),
+    );
+    mainThreadBakes = run.catch(() => undefined);
+    return run;
 }
 
-/** Looks whose bake failed this session: not tried again until the app restarts. */
-const failed = new Set<string>();
+/** The main-thread bake running now, if any: the next waits for it. */
+let mainThreadBakes: Promise<unknown> = Promise.resolve();
+
+/**
+ * Looks whose bake failed, with the figure set they failed for: not tried again while the looks
+ * stay the same, tried again once the show's looks change.
+ */
+const failed = new Map<string, ShowFigureLooks>();
 /** Looks being baked now, by any field. */
 const baking = new Set<string>();
 
@@ -148,7 +192,7 @@ async function bakeMissing(
         const out = new Map<string, StoredFigure>();
         baked.forEach((b, i) => {
             if (b) out.set(missing[i], b);
-            else failed.add(missing[i]);
+            else failed.set(missing[i], figures);
         });
         logReport(
             `Performer figures: baked ${out.size} in ${(performance.now() - t0).toFixed(0)} ms` +
@@ -169,7 +213,7 @@ async function bakeMissing(
             );
         return out;
     } catch (error) {
-        for (const f of missing) failed.add(f);
+        for (const f of missing) failed.set(f, figures);
         console.warn("Performer figures: couldn't bake", error);
         return new Map();
     } finally {
@@ -252,18 +296,83 @@ async function packAtlas(
 
 export interface ShowFigures {
     atlas: FigureAtlas;
-    /** Each performer's figure in `atlas` */
+    /** Each performer's figure in `atlas` holding their section's own piece the default way */
     keys: ReadonlyMap<number, string>;
+    /** Their figures over the show, for performers whose cues change them */
+    timeline: ReadonlyMap<number, readonly FigureEvent[]>;
+}
+
+/** Which figure each performer draws at a beat; the same map object while nobody's changes. */
+export interface FigureKeys {
+    at(beat: number | null): ReadonlyMap<number, FigurePick>;
+}
+
+const samePick = (a: FigurePick | undefined, b: FigurePick) =>
+    !!a && a.from === b.from && a.to === b.to && a.mix === b.mix;
+
+/**
+ * The figure each performer draws at the field's beat: their own, or for those the cues change,
+ * the one for the piece in hand and its hold then, faded across a transition as the 3D View moves
+ * it. `at` is cheap every frame: it works only on performers the cues change, and hands back the
+ * last map while none of them changes.
+ */
+export function useFigureKeys(
+    keys: ReadonlyMap<number, string>,
+    timeline: ReadonlyMap<number, readonly FigureEvent[]> | undefined,
+    cues: EditorCues | null,
+): FigureKeys {
+    const beats = useTimingObjects()?.beats;
+    return useMemo((): FigureKeys => {
+        const own = new Map(
+            [...keys].map(([id, key]) => [id, { from: key, to: key, mix: 1 }]),
+        );
+        if (!timeline || timeline.size === 0 || !cues || !beats)
+            return { at: () => own };
+        let lastT: number | null = null;
+        let last: ReadonlyMap<number, FigurePick> = own;
+        return {
+            at(beat) {
+                const t = countClockAtFieldBeat(beats, cues.countOfBeat, beat);
+                if (t === undefined) return own;
+                if (t === lastT) return last;
+                lastT = t;
+                let next: Map<number, FigurePick> | null = null;
+                for (const [id, events] of timeline) {
+                    const pick = figureAt(events, t);
+                    if (samePick(last.get(id), pick)) continue;
+                    next ??= new Map(last);
+                    next.set(id, pick);
+                }
+                if (next) last = next;
+                return last;
+            },
+        };
+    }, [keys, timeline, cues, beats]);
+}
+
+/** `figures`, or the last one while it draws the same (so effects and the layer stay put) */
+function useStableFigures(
+    figures: ShowFigureLooks | null,
+): ShowFigureLooks | null {
+    const last = useRef<{ key: string; figures: ShowFigureLooks } | null>(null);
+    return useMemo(() => {
+        if (!figures) return null;
+        const key = figuresKey(figures);
+        if (last.current?.key === key) return last.current.figures;
+        last.current = { key, figures };
+        return figures;
+    }, [figures]);
 }
 
 /**
  * The show's figures for `performers` once every one of them has one, or null until then (the
- * field keeps the shipped figures). Reads, bakes and writes only while `wanted`.
+ * field draws dots). Reads, bakes and writes only while `wanted`.
  */
 // eslint-disable-next-line max-lines-per-function -- read, bake and pack, one figure set
 export function useShowFigures(
     performers: readonly FigurePerformer[] | undefined,
     wanted: boolean,
+    cues: EditorCues | null,
 ): ShowFigures | null {
     const queryClient = useQueryClient();
     const { data: venue } = useVenueSettings();
@@ -289,23 +398,39 @@ export function useShowFigures(
             ]),
         );
     }, [performers, sectionAppearances]);
-    const ready = hasVenue && !!sectionAppearances;
-    const figures = useMemo(
-        () =>
-            ready
-                ? showFigureLooks(
-                      (
-                          JSON.parse(performersKey) as [
-                              number,
-                              string,
-                              number | null,
-                          ][]
-                      ).map(([id, section, fill]) => ({ id, section, fill })),
-                      { uniforms, guardUniforms, brassFinish, tuba },
-                  )
-                : null,
-        [performersKey, ready, uniforms, guardUniforms, brassFinish, tuba],
-    );
+    // each count's length, for snaps keyed in fixed time
+    const beats = useTimingObjects()?.beats;
+    const ready = hasVenue && !!sectionAppearances && !!cues && !!beats;
+    const computed = useMemo(() => {
+        if (!ready) return null;
+        const duration = new Map(beats.map((b) => [b.id, b.duration]));
+        const secondsPerCount = (k: number) =>
+            duration.get(cues.beatIds[Math.min(k, cues.beatIds.length - 1)]) ||
+            0.5;
+        const flagOf = showFlagOf(cues.flags);
+        return showFigureLooks(
+            (
+                JSON.parse(performersKey) as [number, string, number | null][]
+            ).map(([id, section, fill]) => ({ id, section, fill })),
+            { uniforms, guardUniforms, brassFinish, tuba },
+            (id, base) =>
+                performerLook(cues.compiled, id, base, {
+                    secondsPerCount,
+                    flagOf,
+                }),
+        );
+    }, [
+        performersKey,
+        ready,
+        cues,
+        beats,
+        uniforms,
+        guardUniforms,
+        brassFinish,
+        tuba,
+    ]);
+    // the same figures object while nothing a figure shows changed (a cue edit elsewhere)
+    const figures = useStableFigures(computed);
     const { data: stored } = useQuery({
         queryKey: FIGURES_KEY,
         queryFn: readStored,
@@ -317,7 +442,8 @@ export function useShowFigures(
     useEffect(() => {
         if (!wanted || !figures || !stored) return;
         const missing = [...figures.looks.keys()].filter(
-            (f) => !stored.has(f) && !failed.has(f) && !baking.has(f),
+            (f) =>
+                !stored.has(f) && failed.get(f) !== figures && !baking.has(f),
         );
         if (missing.length === 0) return;
         const timer = setTimeout(() => {
@@ -332,17 +458,26 @@ export function useShowFigures(
         return () => clearTimeout(timer);
     }, [wanted, figures, stored, queryClient]);
 
-    // pack the show's figures once every performer has one
+    // pack the show's figures once every look is baked, or its bake failed: a failed look shows
+    // as below (the figure shown before, or the performer's own), and doesn't hold up the rest
     const [packed, setPacked] = useState<{
         key: string;
         atlas: FigureAtlas;
     } | null>(null);
-    const neededKey = figures ? [...figures.looks.keys()].sort().join(",") : "";
+    const neededKey =
+        figures && stored
+            ? [...figures.looks.keys()]
+                  .filter((f) => stored.has(f))
+                  .sort()
+                  .join(",")
+            : "";
     const complete =
         !!figures &&
         !!stored &&
-        figures.looks.size > 0 &&
-        [...figures.looks.keys()].every((f) => stored.has(f));
+        neededKey !== "" &&
+        [...figures.looks.keys()].every(
+            (f) => stored.has(f) || failed.get(f) === figures,
+        );
     useEffect(() => {
         if (!wanted || !complete || !stored || packed?.key === neededKey)
             return;
@@ -376,15 +511,44 @@ export function useShowFigures(
     }, [wanted, complete, stored, neededKey, packed?.key, queryClient]);
     useEffect(() => () => packed?.atlas.texture.dispose(), [packed]);
 
-    // the last atlas serves while it has every performer's figure, so a repack doesn't flicker
-    return useMemo(
-        () =>
-            wanted &&
-            figures &&
-            packed &&
-            [...figures.looks.keys()].every((f) => packed.atlas.figures.has(f))
-                ? { atlas: packed.atlas, keys: figures.byPerformer }
-                : null,
-        [wanted, figures, packed],
+    // the last atlas serves while it has every performer's own figure, so a repack doesn't
+    // flicker. A performer whose figures over the show changed keeps the ones they showed until
+    // the new ones are baked (a flag's design edited, #1385); a piece or hold the cues just asked
+    // for, with nothing shown before, shows their own figure until it's baked.
+    const shown = useRef<ReadonlyMap<number, readonly FigureEvent[]>>(
+        new Map(),
     );
+    return useMemo(() => {
+        if (!wanted || !figures || !packed) return null;
+        const has = (f: string) => packed.atlas.figures.has(f);
+        if (![...figures.byPerformer.values()].every(has)) return null;
+        const drawn = (events: readonly FigureEvent[]) =>
+            events.every(
+                (e) =>
+                    has(e.fingerprint) &&
+                    (e.fromFingerprint === null || has(e.fromFingerprint)),
+            );
+        const timeline = new Map<number, readonly FigureEvent[]>();
+        for (const [id, events] of figures.timeline) {
+            const before = shown.current.get(id);
+            if (drawn(events)) timeline.set(id, events);
+            else if (before && drawn(before)) timeline.set(id, before);
+            else {
+                const own = figures.byPerformer.get(id)!;
+                timeline.set(
+                    id,
+                    events.map((e) => ({
+                        ...e,
+                        fingerprint: has(e.fingerprint) ? e.fingerprint : own,
+                        fromFingerprint:
+                            e.fromFingerprint === null || has(e.fromFingerprint)
+                                ? e.fromFingerprint
+                                : own,
+                    })),
+                );
+            }
+        }
+        shown.current = timeline;
+        return { atlas: packed.atlas, keys: figures.byPerformer, timeline };
+    }, [wanted, figures, packed]);
 }

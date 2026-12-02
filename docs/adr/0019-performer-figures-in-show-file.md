@@ -24,8 +24,9 @@ and flag silks, and those colors are part of its key.
 ## Decision
 
 1. **A look is a key.** Everything that draws a figure, its uniform's colors included, and everything that changes its shape (the carried model and its
-   options, the brass finish, the hold state, the bake's body and uniform, and the app's model
-   version) hashes to a fingerprint. Two performers with the same fingerprint share a picture.
+   options, a show flag's design by its Artwork's hash, the brass finish, the hold state, the
+   bake's body and uniform, and the app's model version) hashes to a fingerprint. The bake draws
+   each design it needs in its worker, from the PNGs the editor sends with the looks. Two performers with the same fingerprint share a picture.
 2. **The app bakes missing looks in the background.** When a show opens, or a setting changes
    the looks it uses, the editor works out the fingerprints it needs and renders the missing
    ones straight down at a fixed scale, from the 3D View's own marcher classes, on a WebGL
@@ -35,7 +36,8 @@ and flag silks, and those colors are part of its key.
    turn. The owner (2026-11-26) first chose the main thread, then the worker once measured: on
    a CPU slowed to a quarter, the main-thread bake froze the editor for about 1 s twice; in the
    worker the editor had no long task, and the field missed at most a frame or two while the
-   shaders compiled. The field keeps the shipped set until every performer's picture is ready.
+   shaders compiled. Until every performer's picture is ready the field draws its dots, as with
+   figures off; the shipped set the first build drew is gone (owner, 2026-11-30, fork #1370).
 3. **The show file keeps them** in a `performer_figures` table: one row per fingerprint with the
    picture (WebP) and where the performer stands in it. Migration 0030, dated before the
    shape-count branch's migration (which takes the next number when it merges), so a file takes
@@ -46,7 +48,21 @@ and flag silks, and those colors are part of its key.
    - It is never in undo or redo (no history triggers), and writing it is not an edit: the
      working copy's publish watcher doesn't count the commit, so opening a show never changes
      the file in the person's folder by itself. The rows go out with the next real save.
-4. **No file version.** Under ADR 0017 §9 a new number is for facts an older build would play
+4. **Both views draw one description of a performer's look; the rest draws live.** What a
+   performer looks like at every moment is worked out once from their cues, in
+   `view3d/window/performers/performerChannel.ts` (`performerLook`): what they wear or carry
+   (Equipment), and how they're posed (Position: horns up, down, at the side). The 3D View builds
+   its meshes and animates its poses from it, and the figures bake each whole look it returns,
+   neither knowing which cue made it. A new cue that changes how a performer looks is added
+   there once (its value, when it changes, and what it changes of the uniform), and both views
+   follow. Each look is part of the figure's fingerprint (rule 1), so a show needs one picture
+   per look it uses, shared by everyone, never one per combination of cues. A transition fades
+   from one picture to the next over its counts, as the 3D View moves it; a change of dress cuts
+   on its count. What moves or tints the whole performer isn't part of the look: facing turns the
+   picture around the performer's spot, as the facing carets point (fork #1371), lights or color tint it, icons and numbers are layers of their own, all drawn live.
+   A new cue type takes one side or the other, and only the first adds pictures (owner,
+   2026-11-28 and 2026-11-30, fork #1368).
+5. **No file version.** Under ADR 0017 §9 a new number is for facts an older build would play
    or edit wrong. An older build ignores the table, and a stale row is harmless (rule 3), so
    the file stays at its version.
 
@@ -59,6 +75,8 @@ and flag silks, and those colors are part of its key.
   through `import()`): about 3 MB of models and clips per bake, from the app's own files.
 - Another device opening the show draws the figures at once; one without WebGL still has them.
 - Merging into upstream carries one more table.
+- A show opened for the first time with figures on shows dots for the few seconds its first bake
+  takes.
 
 ## Verification
 

@@ -1,3 +1,4 @@
+import tolgee from "@/global/singletons/Tolgee";
 import {
     memo,
     useCallback,
@@ -851,12 +852,25 @@ function SplitMark() {
     } else {
         const a = fieldToElement(view, gap.from.x, gap.from.y);
         const b = fieldToElement(view, gap.to.x, gap.to.y);
-        const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
         const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
-        // Across the gap, half a gap long each way but never under a finger's width; with
+        // Where the cut crosses the line, on it: on a curve that's off the straight gap
+        const mid = gap.mid
+            ? fieldToElement(view, gap.mid.x, gap.mid.y)
+            : { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+        const n = (() => {
+            if (!gap.mid || !gap.across)
+                return { x: -(b.y - a.y) / len, y: (b.x - a.x) / len };
+            const o = fieldToElement(
+                view,
+                gap.mid.x + gap.across.x,
+                gap.mid.y + gap.across.y,
+            );
+            const d = Math.hypot(o.x - mid.x, o.y - mid.y) || 1;
+            return { x: (o.x - mid.x) / d, y: (o.y - mid.y) / d };
+        })();
+        // Square to the line, half a gap long each way but never under a finger's width; with
         // scissors, from just past the line up to them
         const half = Math.max(14, len / 2);
-        const n = { x: -(b.y - a.y) / len, y: (b.x - a.x) / len };
         p1 = tip ?? { x: mid.x + n.x * half, y: mid.y + n.y * half };
         away = tip
             ? (() => {
@@ -905,14 +919,24 @@ function SplitMark() {
                         (t.x - away.x) * along.x + (t.y - away.y) * along.y < 0
                             ? -1
                             : 1;
-                    const off = SCISSORS_RADIUS_PX + 10;
+                    const dir = { x: along.x * sign, y: along.y * sign };
+                    // "4 loose" is wider than a count: running out from the scissors on a side,
+                    // it starts just past their edge rather than centered over them (review)
+                    const sideways = side.loose && Math.abs(dir.x) > 0.3;
+                    const off = SCISSORS_RADIUS_PX + (sideways ? 4 : 10);
                     return (
                         <text
                             key={i}
                             data-testid="fieldSplitCount"
-                            x={tip.x + along.x * sign * off}
-                            y={tip.y + along.y * sign * off}
-                            textAnchor="middle"
+                            x={tip.x + dir.x * off}
+                            y={tip.y + dir.y * off}
+                            textAnchor={
+                                sideways
+                                    ? dir.x > 0
+                                        ? "start"
+                                        : "end"
+                                    : "middle"
+                            }
                             dominantBaseline="central"
                             fontSize={12}
                             fontWeight={600}
@@ -921,7 +945,13 @@ function SplitMark() {
                             strokeWidth={3}
                             paintOrder="stroke"
                         >
-                            {side.count}
+                            {side.loose
+                                ? tolgee.t(
+                                      "shapes.placed.splitLoose",
+                                      "{count} loose",
+                                      { count: side.count },
+                                  )
+                                : side.count}
                         </text>
                     );
                 })}

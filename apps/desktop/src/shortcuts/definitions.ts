@@ -92,10 +92,10 @@ export interface NudgeArgs {
 }
 
 const NUDGE_KEYS = {
-    Up: { direction: "up", letter: "W", arrow: "ArrowUp" },
-    Down: { direction: "down", letter: "S", arrow: "ArrowDown" },
-    Left: { direction: "left", letter: "A", arrow: "ArrowLeft" },
-    Right: { direction: "right", letter: "D", arrow: "ArrowRight" },
+    Up: { direction: "up", arrow: "ArrowUp" },
+    Down: { direction: "down", arrow: "ArrowDown" },
+    Left: { direction: "left", arrow: "ArrowLeft" },
+    Right: { direction: "right", arrow: "ArrowRight" },
 } as const;
 
 const NUDGE_VARIANTS = {
@@ -103,45 +103,37 @@ const NUDGE_VARIANTS = {
         step: "grid",
         snap: true,
         suffix: undefined,
-        bindings: (l: string, a: string) => [l, a],
+        bindings: (a: string) => [a],
     },
     Free: {
         step: "grid",
         snap: false,
         suffix: "actions.movement.variants.free",
-        bindings: (l: string, a: string) => [`Alt+${l}`, `Alt+${a}`],
+        bindings: (a: string) => [`Alt+${a}`],
     },
     Fine: {
         step: "quarter",
         snap: false,
         suffix: "actions.movement.variants.fine",
-        bindings: (l: string, a: string) => [
-            `Shift+${l}`,
-            `Shift+${a}`,
-            `Alt+Shift+${l}`,
-            `Alt+Shift+${a}`,
-        ],
+        bindings: (a: string) => [`Shift+${a}`, `Alt+Shift+${a}`],
     },
     Coarse: {
         step: "four",
         snap: true,
         suffix: "actions.movement.variants.coarse",
-        bindings: (_l: string, a: string) => [`$mod+${a}`],
+        bindings: (a: string) => [`$mod+${a}`],
     },
     CoarseFree: {
         step: "four",
         snap: false,
         suffix: "actions.movement.variants.coarseFree",
-        bindings: (_l: string, a: string) => [`$mod+Alt+${a}`],
+        bindings: (a: string) => [`$mod+Alt+${a}`],
     },
     Tenth: {
         step: "tenth",
         snap: false,
         suffix: "actions.movement.variants.tenth",
-        bindings: (_l: string, a: string) => [
-            `$mod+Shift+${a}`,
-            `$mod+Alt+Shift+${a}`,
-        ],
+        bindings: (a: string) => [`$mod+Shift+${a}`, `$mod+Alt+Shift+${a}`],
     },
 } as const;
 
@@ -159,7 +151,7 @@ function buildNudgeActions(): Record<NudgeActionId, ActionDefinition> {
                 labelSuffixKey: variant.suffix,
                 category: "movement",
                 scope: "canvas",
-                defaultBindings: variant.bindings(dir.letter, dir.arrow),
+                defaultBindings: variant.bindings(dir.arrow),
                 args: {
                     direction: dir.direction,
                     step: variant.step,
@@ -863,6 +855,32 @@ const STATIC_ACTIONS = {
         scope: "canvas",
         defaultBindings: [],
     },
+    // A Facing keyframe (the diamond last focused, clicked or opened in the lane), else the picked
+    // Facing cue, to another count without a drag (fork #1381). Move to count… asks the count in
+    // the lane (Enter on a selected diamond, F2); a count earlier or later is the focused
+    // diamond's Alt+Left and Alt+Right, which the lane runs (the window's Alt+arrows nudge
+    // marchers). Unbound
+    cueMoveToCount: {
+        labelKey: "actions.cues.moveToCount",
+        keywordsKey: "actions.cues.moveKeywords",
+        category: "batchEdit",
+        scope: "canvas",
+        defaultBindings: [],
+    },
+    cueMoveEarlier: {
+        labelKey: "actions.cues.moveEarlier",
+        keywordsKey: "actions.cues.moveKeywords",
+        category: "batchEdit",
+        scope: "canvas",
+        defaultBindings: [],
+    },
+    cueMoveLater: {
+        labelKey: "actions.cues.moveLater",
+        keywordsKey: "actions.cues.moveKeywords",
+        category: "batchEdit",
+        scope: "canvas",
+        defaultBindings: [],
+    },
     setAllMarchersToNextPage: {
         labelKey: "actions.batchEdit.moveAllToNextSpots",
         category: "batchEdit",
@@ -1272,7 +1290,7 @@ const STATIC_ACTIONS = {
     },
     // The Curve (#525): a Line whose points start smooth. No key of its own yet
     shapeCurve: {
-        labelKey: "actions.shape.curve",
+        labelKey: "actions.shape.curveDraw",
         keywordsKey: "actions.shape.keywords",
         category: "shape",
         scope: "canvas",
@@ -1352,6 +1370,15 @@ const STATIC_ACTIONS = {
         category: "edit",
         scope: "canvas",
         defaultBindings: [],
+    },
+    // The prop tool turned off, drawing or placing nothing (#873): the drawing card's Cancel. No
+    // key of its own: Escape already does it (cancelAlignmentUpdates)
+    propCancelDrawing: {
+        labelKey: "actions.prop.cancelDrawing",
+        category: "edit",
+        scope: "canvas",
+        defaultBindings: [],
+        ignoreRepeat: true,
     },
     // A mirrored paste's Mirror choice (Paste mirrored): which ways it mirrors through its point.
     // No keys: the flip keys switch each way
@@ -1464,6 +1491,27 @@ const STATIC_ACTIONS = {
     // menu was opened on it, between two marchers. It needs that point, so it isn't in the palette
     shapeSplitHere: {
         labelKey: "actions.shape.splitHere",
+        category: "shape",
+        scope: "canvas",
+        defaultBindings: [],
+        hiddenFromPalette: true,
+    },
+
+    // Split… (#1358): the selected shape's split marks from the keyboard, the scissors on the
+    // middle one; the arrows step through them (Shift and the arrows move a circle's far end),
+    // Enter cuts and Escape cancels (PlacedBoxKeys). In the palette and the keyboard's field menu
+    shapeSplit: {
+        labelKey: "actions.shape.split",
+        keywordsKey: "actions.shape.splitKeywords",
+        category: "shape",
+        scope: "canvas",
+        defaultBindings: [],
+    },
+
+    // Split from here… (#1337): on a placed circle, the scissors at the gap where the field's menu
+    // was opened armed, the next click choosing where the cut ends: an uneven cut without a drag
+    shapeSplitFromHere: {
+        labelKey: "actions.shape.splitFromHere",
         category: "shape",
         scope: "canvas",
         defaultBindings: [],
@@ -1798,6 +1846,15 @@ const STATIC_ACTIONS = {
     selectSameSection: {
         labelKey: "actions.select.sameSection",
         keywordsKey: "actions.select.sameSectionKeywords",
+        category: "select",
+        scope: "global",
+        defaultBindings: [],
+    },
+    // Everyone holding what the selected performers hold at the playhead (the field menu's Select
+    // submenu, timeline mode; #1382), as Select same section does for sections. Unbound
+    selectSameEquipment: {
+        labelKey: "actions.select.sameEquipment",
+        keywordsKey: "actions.select.sameEquipmentKeywords",
         category: "select",
         scope: "global",
         defaultBindings: [],
