@@ -27,6 +27,7 @@ import { useTranslate } from "@tolgee/react";
 import {
     KEEP_MENU_EVENTS,
     MenuItemWithReason,
+    SUBMENU_TRIGGER_EVENTS,
     TIMELINE_MENU_CONTENT_CLASS,
     TimelineMenuClose,
 } from "@/components/timeline/TimelineRangeMenu";
@@ -202,7 +203,14 @@ const GROUPS: readonly (readonly MenuEntry[])[] = [
     ],
     // The selection's own: Select › (a group at once), and everyone
     [SELECT_MENU, "selectAllMarchers"],
-    ["shapeGroup", "shapeUngroup", "shapeEnterBox", "shapeSplitHere"],
+    [
+        "shapeGroup",
+        "shapeUngroup",
+        "shapeEnterBox",
+        "shapeSplitHere",
+        "shapeSplitFromHere",
+        "shapeSplit",
+    ],
     PATH,
     PATH_END,
     STATE_GROUP,
@@ -259,11 +267,14 @@ const NOTHING = equipmentActionOf("none");
 const SELECT_NOTHING = selectHoldingActionOf("none");
 /** Select entries that Shift (or Add on the touch pill) adds to the selection, as the Select tab does */
 const ADDS_TO_SELECTION = (id: ActionId) =>
-    id === "selectSameSection" || id.startsWith("selectHolding");
+    id === "selectSameSection" ||
+    id === "selectSameEquipment" ||
+    id.startsWith("selectHolding");
 
 /** The Select submenu's actions: Same section, Section, Family and Tag's lists, and Holding's */
 const SELECT_ACTIONS: readonly ActionId[] = [
     "selectSameSection",
+    "selectSameEquipment",
     "selectSection",
     "selectFamily",
     "selectTag",
@@ -350,7 +361,16 @@ const WHILE_AVAILABLE: ReadonlySet<ActionId> = new Set([
  * Entries about the place the menu was opened at (a placed line's Split here, #1336): shown when
  * they can run there, or greyed with why; not at all where they don't apply
  */
-const AT_A_PLACE: ReadonlySet<ActionId> = new Set(["shapeSplitHere"]);
+const AT_A_PLACE: ReadonlySet<ActionId> = new Set([
+    "shapeSplitHere",
+    "shapeSplitFromHere",
+]);
+
+/**
+ * Entries for a menu opened from the keyboard, which points at no place (Split…, #1358): there
+ * they stand in for the entries about a place; a right-click offers those instead
+ */
+const AWAY_FROM_A_PLACE: ReadonlySet<ActionId> = new Set(["shapeSplit"]);
 
 /** Entries about the marcher the menu was opened on: shown only when it was opened on one */
 const ON_A_MARCHER: ReadonlySet<ActionId> = new Set(["shapeEnterBox"]);
@@ -463,22 +483,25 @@ export default function FieldContextMenu({
             ? pathShown(id)
             : ON_A_MARCHER.has(id) && marcher === null
               ? false
-              : AT_A_PLACE.has(id)
-                ? isActionEnabled(id) || actionDisabledReason(id) !== undefined
-                : HOLD_STYLES.has(id)
-                  ? holdStyles
-                  : WHILE_AVAILABLE.has(id)
-                    ? isActionEnabled(id)
-                    : HOLDS.has(id)
-                      ? timelineMode
-                      : MOVES.has(id)
-                        ? timelineMode && hasActionHandler(id)
-                        : ORDER.has(id)
-                          ? // Gone with Follow-the-leader off (#1095): no handler then
-                            timelineMode &&
-                            selectedCount >= 2 &&
-                            hasActionHandler(id)
-                          : true;
+              : AWAY_FROM_A_PLACE.has(id)
+                ? useFieldMenuPointStore.getState().at === null
+                : AT_A_PLACE.has(id)
+                  ? isActionEnabled(id) ||
+                    actionDisabledReason(id) !== undefined
+                  : HOLD_STYLES.has(id)
+                    ? holdStyles
+                    : WHILE_AVAILABLE.has(id)
+                      ? isActionEnabled(id)
+                      : HOLDS.has(id)
+                        ? timelineMode
+                        : MOVES.has(id)
+                          ? timelineMode && hasActionHandler(id)
+                          : ORDER.has(id)
+                            ? // Gone with Follow-the-leader off (#1095): no handler then
+                              timelineMode &&
+                              selectedCount >= 2 &&
+                              hasActionHandler(id)
+                            : true;
     // Swap's handler counts the marchers (props aren't swapped), so its own state is the answer
     const enabled = (id: ActionId) => isActionEnabled(id);
     // An entry that can't run and can't say why isn't shown: with nobody selected, that's every
@@ -728,8 +751,9 @@ export default function FieldContextMenu({
         </>
     );
     /**
-     * Select ›: a group at once. Same section, the Select tab's lists (each mounted only while
-     * open), then who holds what at the playhead in timeline mode
+     * Select ›: a group at once. Same section (and same equipment in timeline mode), the Select
+     * tab's lists (each mounted only while open), then who holds what at the playhead in timeline
+     * mode
      */
     const selectMenu = (
         <SubMenu
@@ -739,6 +763,8 @@ export default function FieldContextMenu({
             checkSlot={false}
         >
             {entry("selectSameSection")}
+            {/* Who holds the same, from one of them (#1382): one level up from Holding › */}
+            {timelineMode && entry("selectSameEquipment")}
             <DropdownMenu.Separator className={MENU_SEPARATOR_CLASS} />
             {(["section", "family", "tag"] as const).map((by) => (
                 <SubMenu
@@ -944,6 +970,7 @@ function SubMenu({
         <DropdownMenu.Sub>
             <DropdownMenu.SubTrigger
                 data-testid={testId}
+                {...SUBMENU_TRIGGER_EVENTS}
                 className={MENU_ITEM_CLASS}
             >
                 {checkSlot && <span className={CHECK_SLOT_CLASS} />}

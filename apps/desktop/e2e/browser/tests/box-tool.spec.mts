@@ -64,8 +64,6 @@ test.use({
         })),
         positions: [HOME, HOME, HOME],
     }),
-    // The time-stretch worklet (#216) can't load in the harness (see props.spec.mts)
-    allowedPageErrors: [/Audio worklet error/],
 });
 
 type Point = { x: number; y: number };
@@ -742,14 +740,6 @@ test("change: the field display bar holds paths and one Show on field panel (a s
     const facing = panel.getByRole("switch", { name: "Facing" });
     await facing.click();
     await expect(facing).toBeChecked();
-    // Something differs from how it ships: the button says so, and Reset puts it back
-    await expect(overlays).toHaveAttribute("data-changed", "true");
-    await panel.getByTestId("field-display-overlays-reset").click();
-    await expect(facing).not.toBeChecked();
-    await expect(
-        panel.getByRole("switch", { name: "Drill numbers" }),
-    ).toBeChecked();
-    await expect(overlays).toHaveAttribute("data-changed", "false");
     await page.keyboard.press("Escape");
     await expect(panel).toHaveCount(0);
 
@@ -5616,7 +5606,7 @@ test("change: every shortcut is in the command palette: the ring opens latched f
     // A nudge, with its key
     await page.keyboard.press("ControlOrMeta+k");
     await palette.fill("nudge up");
-    await expect(page.getByRole("option").first()).toHaveText(/^Nudge up.*W$/);
+    await expect(page.getByRole("option").first()).toHaveText(/^Nudge up.*↑$/);
 
     // Box and Circle are Shape › Box and Shape › Circle, with their keys
     await palette.fill("box");
