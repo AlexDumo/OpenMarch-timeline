@@ -4,6 +4,12 @@
  * obfuscation, not secret-per-file), which we reproduce here so the coordinates
  * can be read back for interoperability.
  *
+ * This key isn't a secret. It's stored in plaintext in every Pyware installation,
+ * and every `.3dz` file Pyware writes uses the same key and IV. We include it, in the
+ * open, only so people can bring drills they wrote in Pyware into OpenMarch. We were
+ * advised that the reverse-engineering exemption in 17 U.S.C. §1201(f), which covers
+ * interoperability, allows sharing it.
+ *
  * We use the Web Crypto API so the reader runs unchanged in Node and in a
  * browser/Electron renderer (which has no access to `node:crypto`).
  */

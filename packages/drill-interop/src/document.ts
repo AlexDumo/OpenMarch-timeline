@@ -77,7 +77,7 @@ export async function parseDrillDocument(
     bytes: Uint8Array,
 ): Promise<DrillDocument> {
     const reader = new BinaryReader(bytes);
-    if (reader.ascii(4) !== MAGIC) {
+    if (reader.remaining < 4 || reader.ascii(4) !== MAGIC) {
         throw new Error("Not a recognized drill document");
     }
     reader.seek(0);
@@ -238,6 +238,7 @@ function readMarkerGroupIds(table: Uint8Array, count: number): string[] {
     return ids;
 }
 
+/** Skips a `tag + i32 length + payload` chunk; a negative or oversized length throws. */
 function skipChunk(reader: BinaryReader): void {
     const length = reader.i32();
     reader.skip(length);
