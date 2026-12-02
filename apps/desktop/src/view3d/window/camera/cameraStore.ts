@@ -31,7 +31,8 @@
  *   (`cameraLens`); the eye button at the top left flips it for the view at
  *   hand (`setEyeLens`). Moving the view freely keeps it; following a
  *   performer with P turns it off. It only changes the picture: drags
- *   orbit, pan and zoom as usual (`CameraRig.tsx`).
+ *   orbit, pan and zoom as usual, except at a camera whose type is Human
+ *   eye, where the eye stays put and drags turn the head (`CameraRig.tsx`).
  * - `eyeLensDrawable`: false where the lens can't be drawn: no half-float
  *   targets, or WebGL drawn in software (always low quality, where the
  *   lens's big source would be slower still). The view then shows the
@@ -40,6 +41,9 @@
  * - `showEyeWidth(id, widthDeg)`: puts the view at camera `id` with Human
  *   eye this wide (degrees, side to side), without saving it (typed or
  *   scrubbed camera settings).
+ * - `_setEyeWidthSink(sink)`: the overlay saves a camera's eye width with
+ *   this; the rig calls `_eyeWidthZoomed` when a scroll or pinch at a
+ *   Human eye camera narrows or widens it.
  *
  * Fields starting with `_` are for the rig only.
  */
@@ -82,6 +86,12 @@ export interface CameraState {
     showEyeWidth: (id: string, widthDeg: number) => void;
     /** Rig only: the latest `showEyeWidth` call. */
     _eyeShown: { id: string; widthDeg: number; seq: number } | null;
+    /** Overlay only: how a camera's eye width is saved. */
+    _setEyeWidthSink: (
+        sink: ((id: string, widthDeg: number) => void) | null,
+    ) => void;
+    /** Rig only: a seat zoom changed camera `id`'s eye width; the overlay saves it. */
+    _eyeWidthZoomed: (id: string, widthDeg: number) => void;
     /** Rig only: sets where `currentPose` reads from. */
     _setPoseSource: (source: (() => ViewPose) | null) => void;
     /** Rig only: the latest `selectCamera` call. */
@@ -92,6 +102,7 @@ export interface CameraState {
 
 let poseSource: (() => ViewPose) | null = null;
 let focusSource: (() => number | null) | null = null;
+let eyeWidthSink: ((id: string, widthDeg: number) => void) | null = null;
 
 export const useCameraStore = create<CameraState>()((set, get) => ({
     activeCameraId: null,
@@ -142,6 +153,10 @@ export const useCameraStore = create<CameraState>()((set, get) => ({
             _eyeShown: { id, widthDeg, seq: (get()._eyeShown?.seq ?? 0) + 1 },
         }),
     _eyeShown: null,
+    _setEyeWidthSink: (sink) => {
+        eyeWidthSink = sink;
+    },
+    _eyeWidthZoomed: (id, widthDeg) => eyeWidthSink?.(id, widthDeg),
     _setPoseSource: (source) => {
         poseSource = source;
     },

@@ -119,10 +119,17 @@ replacing the first layout's venue and lighting bars and the wide camera bar.
     (Camera's focal length is for that); past 140° the flat source the lens
     remaps needs about twice the pixels it does at 105° and grows without
     bound toward 180°, so the sides go soft.
-  - **The lens only changes the picture** (2026-12-02): drags orbit, pan
-    and zoom at every camera, seat and floor cameras and picked seats
-    included, as before #1420. Out of a performer's eyes, scroll and pinch
-    narrow or widen the eye instead of the follow camera's zoom.
+  - **Looking around at a Human eye camera** (owner, 2026-12-02: "if a
+    camera is set to human eye, change the controls to be like the
+    head-moving thing"): choosing a camera whose type is Human eye holds
+    the eye at its spot. A drag, or a trackpad scroll, turns the head; the
+    wheel or a pinch narrows or widens the eye and saves that width to the
+    camera; a double-click turns the head to face the spot. Turning the eye
+    button off, or choosing another camera, leaves the spot, and drags
+    orbit, pan and zoom from where the head looked. Human eye turned on
+    with the button, or at a picked seat, only changes the picture. Out of
+    a performer's eyes, scroll and pinch narrow or widen the eye instead of
+    the follow camera's zoom.
   - A seat or floor camera that is moved or edited (Set to current view,
     or its position settings) becomes a saved view and keeps the type it
     showed: one the user picked, else the automatic one at that moment. The

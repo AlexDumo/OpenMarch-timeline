@@ -12,7 +12,7 @@
  * been used (#880).
  */
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslate } from "@tolgee/react";
 import {
@@ -66,6 +66,16 @@ export function CameraBar({
     const follow = useFollowStore((s) => s.follow);
     const toggleFollowMode = useFollowStore((s) => s.toggleMode);
     const stopFollowing = useFollowStore((s) => s.stop);
+    // A seat zoom at a Human eye camera saves its eye width (`CameraRig.tsx`).
+    const setEyeWidthRef = useRef(list.setEyeWidth);
+    setEyeWidthRef.current = list.setEyeWidth;
+    useEffect(() => {
+        const store = useCameraStore.getState();
+        store._setEyeWidthSink((id, widthDeg) =>
+            setEyeWidthRef.current(id, widthDeg),
+        );
+        return () => store._setEyeWidthSink(null);
+    }, []);
     const eyeLens = useCameraStore((s) => s.eyeLens);
     const eyeDrawable = useCameraStore((s) => s.eyeLensDrawable);
     const setEyeLens = useCameraStore((s) => s.setEyeLens);
