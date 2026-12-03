@@ -23,7 +23,7 @@ import { formatAndList } from "@/utilities/formatList";
 import { useActionHandler } from "@/shortcuts/useActionHandler";
 import { runAction } from "@/shortcuts/registry";
 import clsx from "clsx";
-import { RecordIcon } from "@phosphor-icons/react";
+import { PlayIcon, RecordIcon, StopIcon } from "@phosphor-icons/react";
 import ActionButton from "@/shortcuts/ActionButton";
 import { Tip } from "@/components/ui/Tip";
 import ToolbarSection from "@/components/toolbar/ToolbarSection";
@@ -45,6 +45,7 @@ import {
     discardRecordPath,
     flashRecordDone,
     leaveRecordMode,
+    playRecordWindow,
     toggleRecordPath,
     useRecordPathStore,
 } from "./recordPathStore";
@@ -115,6 +116,19 @@ export function useRecordPathActions(): void {
                 event.stopImmediatePropagation();
                 if (!event.repeat)
                     void toggleRecordPath({ countGrid, setIsPlaying });
+                return;
+            }
+            // Shift+Space plays the window back (Space alone records)
+            if (
+                event.key === " " &&
+                event.shiftKey &&
+                !event.altKey &&
+                !event.ctrlKey &&
+                !event.metaKey
+            ) {
+                event.preventDefault();
+                event.stopImmediatePropagation();
+                if (!event.repeat && phase === "armed") playRecordWindow();
                 return;
             }
             if (event.key === "Escape") {
@@ -388,6 +402,7 @@ function RecordModeBar() {
                     : t("pathways.record.readyHint")}
             </span>
             <CountInControl />
+            <PlayWindowButton />
             <Tip label={t("pathways.record.take")} shortcut="Space">
                 <Button
                     size="compact"
@@ -410,6 +425,30 @@ function RecordModeBar() {
                 </Button>
             </Tip>
         </div>
+    );
+}
+
+/** Play (or Stop while it plays): the window once with the music, to see and hear the takes */
+function PlayWindowButton() {
+    const { t } = useTranslate();
+    const playing = useTimelineSelectionStore((s) => s.playback !== null);
+    const label = playing
+        ? t("pathways.record.stopPlayback")
+        : t("pathways.record.play");
+    return (
+        <Tip label={t("pathways.record.playTip")} shortcut="Shift + Space">
+            <Button
+                size="compact"
+                variant="secondary"
+                onClick={() => playRecordWindow()}
+                aria-pressed={playing}
+                data-testid="record-mode-play"
+                className="flex items-center gap-6"
+            >
+                {playing ? <StopIcon size={14} /> : <PlayIcon size={14} />}
+                {label}
+            </Button>
+        </Tip>
     );
 }
 
