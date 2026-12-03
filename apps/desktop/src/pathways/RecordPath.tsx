@@ -2,7 +2,8 @@
  * Record path (prototype): the command handlers, the Paths tab's Record button and the count shown
  * over the field while a take counts in or records. The take itself is `recordPathStore.ts`.
  */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { useTranslate } from "@tolgee/react";
 import {
@@ -17,6 +18,8 @@ import { useSelectedMarchers } from "@/context/SelectedMarchersContext";
 import { db } from "@/global/database/db";
 import { useIsPlaying } from "@/context/IsPlayingContext";
 import { useTimingObjects } from "@/hooks";
+import { allMarcherRowsQueryOptions } from "@/hooks/queries";
+import { formatAndList } from "@/utilities/formatList";
 import { useActionHandler } from "@/shortcuts/useActionHandler";
 import { runAction } from "@/shortcuts/registry";
 import clsx from "clsx";
@@ -243,6 +246,13 @@ function RecordModeBar() {
     const moveLabel = useRecordPathStore((s) => s.moveLabel);
     const counts = useRecordPathStore((s) => s.counts);
     const count = useSelectedMarchers()?.selectedMarchers.length ?? 0;
+    const lastTake = useRecordPathStore((s) => s.lastTake);
+    const { data: rows } = useQuery(allMarcherRowsQueryOptions());
+    const recordedNames = useMemo(() => {
+        if (!lastTake) return null;
+        const names = new Map((rows ?? []).map((m) => [m.id, m.drill_number]));
+        return formatAndList(lastTake.map((id) => names.get(id) ?? `#${id}`));
+    }, [lastTake, rows]);
     return (
         <div
             data-testid="record-mode-bar"
@@ -255,7 +265,7 @@ function RecordModeBar() {
                     aria-hidden
                     className="bg-red block size-8 rounded-full"
                 />
-                {t("pathways.record.ready")}
+                {t("pathways.record.mode")}
             </span>
             <span>
                 {t("pathways.record.readyLine", {
@@ -264,8 +274,15 @@ function RecordModeBar() {
                     count,
                 })}
             </span>
-            <span className="text-text-subtitle truncate">
-                {t("pathways.record.readyHint")}
+            <span
+                className="text-text-subtitle truncate"
+                data-testid="record-mode-hint"
+            >
+                {recordedNames
+                    ? t("pathways.record.recordedHint", {
+                          marchers: recordedNames,
+                      })
+                    : t("pathways.record.readyHint")}
             </span>
             <CountInControl />
             <Tip label={t("pathways.record.take")} shortcut="Space">

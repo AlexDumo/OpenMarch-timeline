@@ -21,6 +21,10 @@
  * What a take records is the edit window, start flag to playhead, the counts a drag edits (UI-10;
  * owner, 2026-12-02), not the move the playhead is in. The timeline wipes red across it on arming
  * and after each take, so where is being recorded is plain.
+ *
+ * Takes go back to back over the same window, other marchers each time (owner, 2026-12-03): after a
+ * take Record mode stays on, the marchers recorded so far keep their new paths drawn, and the bar
+ * names who was just recorded, so it's plain the take did something.
  */
 import { create } from "zustand";
 import { toast } from "sonner";
@@ -74,6 +78,10 @@ interface RecordPathState {
     range: { start: number; end: number } | null;
     /** Bumped on arming and after each take: the timeline's wipe across the window plays again */
     wipe: number;
+    /** In Record mode, every marcher recorded since arming: their new paths stay drawn */
+    recorded: readonly number[];
+    /** The marchers the last take recorded, named in the bar; null before the first take */
+    lastTake: readonly number[] | null;
 }
 
 export const useRecordPathStore = create<RecordPathState>(() => ({
@@ -85,6 +93,8 @@ export const useRecordPathStore = create<RecordPathState>(() => ({
     moveLabel: "",
     range: null,
     wipe: 0,
+    recorded: [],
+    lastTake: null,
 }));
 
 type TakeArgs = {
@@ -184,6 +194,8 @@ export function leaveRecordMode(): void {
             phase: "idle",
             moveLabel: "",
             range: null,
+            recorded: [],
+            lastTake: null,
         });
     useTimelineSelectionStore.getState().clearCursor();
 }
@@ -247,6 +259,8 @@ async function arm(args: TakeArgs): Promise<void> {
         moveLabel: rangeLabel(range),
         range,
         wipe: s.wipe + 1,
+        recorded: [],
+        lastTake: null,
     }));
     useTimelineSelectionStore.getState().cue(range.start);
     const current = armed;
@@ -553,7 +567,15 @@ async function finishTake(keep: boolean): Promise<void> {
     }
     useRecordPathStore.setState({ phase: "saving" });
     try {
-        await saveTake(current);
+        const saved = await saveTake(current);
+        if (armed && saved.length > 0)
+            useRecordPathStore.setState((s) => ({
+                lastTake: saved,
+                recorded: [
+                    ...s.recorded.filter((id) => !saved.includes(id)),
+                    ...saved,
+                ],
+            }));
     } catch (error) {
         toastTimelineError(
             error,
@@ -571,7 +593,8 @@ async function finishTake(keep: boolean): Promise<void> {
     }
 }
 
-async function saveTake(current: Take): Promise<void> {
+/** Saves a take's paths; the marchers whose paths were written */
+async function saveTake(current: Take): Promise<number[]> {
     const resolver = useTimelineResolverStore.getState().resolver;
     const step = currentShapeField()?.fieldProperties.pixelsPerStep ?? 11.25;
     const ticks = Math.round((current.end - current.start) * TICKS_PER_BEAT);
@@ -597,7 +620,8 @@ async function saveTake(current: Take): Promise<void> {
         paths.push({ marcherId, path });
         moves.push({ marcherId, ...end });
     }
-    if (paths.length === 0) return;
+    if (paths.length === 0) return [];
+    const saved: number[] = [];
     // The window's move, made or joined as a drag over it would (passing any flags inside)
     await moveMarchersInTarget({
         db,
@@ -614,9 +638,11 @@ async function saveTake(current: Take): Promise<void> {
                     marcherId,
                     path,
                 });
+                if (!saved.includes(marcherId)) saved.push(marcherId);
                 wrote = true;
             }
             return wrote;
         },
     });
+    return saved;
 }
