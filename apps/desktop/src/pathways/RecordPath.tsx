@@ -43,6 +43,7 @@ import tolgee from "@/global/singletons/Tolgee";
 import { groupMoveAt } from "./pathTarget";
 import {
     discardRecordPath,
+    flashRecordDone,
     leaveRecordMode,
     toggleRecordPath,
     useRecordPathStore,
@@ -57,6 +58,37 @@ const typing = (target: EventTarget | null): boolean =>
         target.tagName === "SELECT");
 
 const noPlayback = () => {};
+
+/**
+ * Keys Record mode lets through besides its own (Space, Escape): modifiers alone (Shift-click
+ * adds a marcher), undo and redo, save, and Tab between the bar's controls
+ */
+function passesInRecordMode(event: KeyboardEvent): boolean {
+    if (["Shift", "Control", "Alt", "Meta", "Tab"].includes(event.key))
+        return true;
+    const mod = event.ctrlKey || event.metaKey;
+    if (!mod || event.altKey) return false;
+    return ["z", "y", "s"].includes(event.key.toLowerCase());
+}
+
+/** On the Record bar, or in a menu opened from it */
+const inRecordBar = (target: EventTarget | null): boolean =>
+    target instanceof Element &&
+    target.closest(
+        '[data-testid="record-mode-bar"], [data-radix-popper-content-wrapper]',
+    ) !== null;
+
+/** Whether a press lands on the shaded app: inside a part Record mode made inert */
+const onShadedApp = (event: PointerEvent): boolean =>
+    [...document.querySelectorAll("#app [inert]")].some((el) => {
+        const r = el.getBoundingClientRect();
+        return (
+            event.clientX >= r.left &&
+            event.clientX <= r.right &&
+            event.clientY >= r.top &&
+            event.clientY <= r.bottom
+        );
+    });
 
 /** Record path and Make speed even, for the editor's action handlers */
 export function useRecordPathActions(): void {
@@ -85,15 +117,32 @@ export function useRecordPathActions(): void {
                     void toggleRecordPath({ countGrid, setIsPlaying });
                 return;
             }
-            if (event.key !== "Escape") return;
+            if (event.key === "Escape") {
+                event.preventDefault();
+                event.stopImmediatePropagation();
+                if (phase === "armed") leaveRecordMode();
+                else discardRecordPath();
+                return;
+            }
+            // Every other shortcut waits until Done: the takes own the field (owner, 2026-12-03).
+            // The bar's own controls, and the count-in's menu, keep their keys
+            if (passesInRecordMode(event) || inRecordBar(event.target)) return;
             event.preventDefault();
             event.stopImmediatePropagation();
-            if (phase === "armed") leaveRecordMode();
-            else discardRecordPath();
+            if (!event.repeat) flashRecordDone();
+        };
+        // A press on the shaded app (inert, so it reaches no control) flashes Done
+        const onPress = (event: PointerEvent) => {
+            if (onShadedApp(event)) flashRecordDone();
         };
         window.addEventListener("keydown", onKey, { capture: true });
-        return () =>
+        window.addEventListener("pointerdown", onPress, { capture: true });
+        return () => {
             window.removeEventListener("keydown", onKey, { capture: true });
+            window.removeEventListener("pointerdown", onPress, {
+                capture: true,
+            });
+        };
     }, [phase, countGrid, setIsPlaying]);
 }
 
@@ -184,6 +233,59 @@ export function RecordPathToolButton({ performers }: { performers: number }) {
     );
 }
 
+/**
+ * Record mode's frame: a red line round the field, the one part of the app that takes input while
+ * the rest is shaded (owner, 2026-12-03)
+ */
+export function RecordModeFrame() {
+    const on = useRecordPathStore((s) => s.phase !== "idle");
+    if (!on) return null;
+    return (
+        <div
+            aria-hidden
+            data-testid="record-mode-frame"
+            className="border-red rounded-6 pointer-events-none absolute inset-0 z-30 border-2"
+        />
+    );
+}
+
+/** Pulses its element (Done) each time Record mode is nudged: a press or key it doesn't take */
+function useFlashOnNudge<T extends HTMLElement>() {
+    const ref = useRef<T>(null);
+    const nudge = useRecordPathStore((s) => s.nudge);
+    useEffect(() => {
+        const el = ref.current;
+        if (nudge === 0 || !el || typeof el.animate !== "function") return;
+        const reduced = window.matchMedia?.(
+            "(prefers-reduced-motion: reduce)",
+        ).matches;
+        const animation = el.animate(
+            reduced
+                ? [
+                      { boxShadow: "0 0 0 2px var(--color-red)" },
+                      { boxShadow: "0 0 0 2px transparent" },
+                  ]
+                : [
+                      {
+                          transform: "scale(1)",
+                          boxShadow: "0 0 0 0 var(--color-red)",
+                      },
+                      {
+                          transform: "scale(1.12)",
+                          boxShadow: "0 0 0 4px var(--color-red)",
+                      },
+                      {
+                          transform: "scale(1)",
+                          boxShadow: "0 0 0 0 transparent",
+                      },
+                  ],
+            { duration: 450, easing: "ease-out" },
+        );
+        return () => animation.cancel();
+    }, [nudge]);
+    return ref;
+}
+
 /** How long the timeline's wipe across the recorded window takes */
 const WIPE_MS = 600;
 
@@ -247,6 +349,7 @@ function RecordModeBar() {
     const counts = useRecordPathStore((s) => s.counts);
     const count = useSelectedMarchers()?.selectedMarchers.length ?? 0;
     const lastTake = useRecordPathStore((s) => s.lastTake);
+    const doneRef = useFlashOnNudge<HTMLButtonElement>();
     const { data: rows } = useQuery(allMarcherRowsQueryOptions());
     const recordedNames = useMemo(() => {
         if (!lastTake) return null;
@@ -297,6 +400,7 @@ function RecordModeBar() {
             </Tip>
             <Tip label={t("pathways.record.doneTip")} shortcut="Escape">
                 <Button
+                    ref={doneRef}
                     size="compact"
                     variant="secondary"
                     onClick={() => leaveRecordMode()}
