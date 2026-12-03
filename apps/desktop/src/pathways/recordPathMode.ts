@@ -6,7 +6,8 @@
  * In Record mode, between takes, the field shows the move's start: a click on a marcher arms it
  * (selects it; Shift adds or takes it away), and a drag moves nobody, since at the start it would
  * change the page before. The armed marchers are ringed red, with their current path to a dashed
- * ring at its end.
+ * ring at its end. The marchers recorded since arming keep their new paths drawn, in the path color,
+ * so a take's result shows while the next marchers are picked (owner, 2026-12-03).
  */
 import type {
     FieldCursor,
@@ -172,14 +173,23 @@ const armedKey = (): string => {
     const move = armedMove();
     const { version } = useTimelineResolverStore.getState();
     const ids = activeFieldEditor()?.selected() ?? [];
-    return `${move?.start}:${move?.end}:${version}:${ids.join(",")}`;
+    const { recorded } = useRecordPathStore.getState();
+    return `${move?.start}:${move?.end}:${version}:${ids.join(",")}:${recorded.join(",")}`;
 };
 
-/** Each armed marcher ringed at the start, its path through the move, and a dashed ring at its end */
+/**
+ * Each armed marcher ringed at the start, its path through the move, and a dashed ring at its end;
+ * each marcher recorded since arming, its new path in the path color
+ */
 function armedDrawing(): FieldModeDrawing | null {
     const move = armedMove();
     const resolver = useTimelineResolverStore.getState().resolver;
-    const ids = [...(activeFieldEditor()?.selected() ?? [])];
+    const selected = [...(activeFieldEditor()?.selected() ?? [])];
+    const { recorded } = useRecordPathStore.getState();
+    const ids = [
+        ...selected,
+        ...recorded.filter((id) => !selected.includes(id)),
+    ];
     if (!move || !resolver || ids.length === 0) return null;
     const label = tolgee.t("pathways.record.armedRing");
     const lanes: { x: number; y: number }[][] = [];
@@ -196,6 +206,7 @@ function armedDrawing(): FieldModeDrawing | null {
         const [ex, ey] = resolver.positionAt(id, move.end);
         lane.push({ x: ex, y: ey });
         lanes.push(lane);
+        if (!selected.includes(id)) continue;
         ends.push({ x: ex, y: ey });
         memberRings.push({
             at: lane[0]!,
@@ -212,6 +223,9 @@ function armedDrawing(): FieldModeDrawing | null {
         lanes,
         laneIds: ids,
         lanesWeight: "quiet",
+        laneHighlights: ids.flatMap((id, i) =>
+            recorded.includes(id) ? [i] : [],
+        ),
         emptySpots: ends,
         memberRings,
     };
