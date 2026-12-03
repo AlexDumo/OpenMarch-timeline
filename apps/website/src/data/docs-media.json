@@ -59,6 +59,13 @@
         "width": 996,
         "height": 280
     },
+    "3d-lens-type": {
+        "chapter": "3d-view",
+        "kind": "clip",
+        "width": 1280,
+        "height": 800,
+        "seconds": 9.6
+    },
     "3d-marchers": {
         "chapter": "3d-view",
         "kind": "still",
@@ -84,7 +91,7 @@
         "kind": "clip",
         "width": 1280,
         "height": 768,
-        "seconds": 7.7
+        "seconds": 10.1
     },
     "3d-props-assets": {
         "chapter": "3d-view",
@@ -158,7 +165,7 @@
     "3d-settings": {
         "chapter": "3d-view",
         "kind": "still",
-        "width": 752,
+        "width": 768,
         "height": 928
     },
     "3d-uniforms": {
@@ -252,6 +259,24 @@
         "kind": "still",
         "width": 880,
         "height": 628
+    },
+    "figures-facing": {
+        "chapter": "3d-view",
+        "kind": "still",
+        "width": 968,
+        "height": 656
+    },
+    "figures-guard": {
+        "chapter": "3d-view",
+        "kind": "still",
+        "width": 1512,
+        "height": 524
+    },
+    "figures-holding-equipment": {
+        "chapter": "3d-view",
+        "kind": "still",
+        "width": 1080,
+        "height": 692
     },
     "figures-on-field": {
         "chapter": "3d-view",
@@ -405,7 +430,7 @@
         "chapter": "marchers",
         "kind": "clip",
         "width": 1280,
-        "height": 612,
+        "height": 598,
         "seconds": 7.1
     },
     "marchers-facing-lane": {
@@ -419,6 +444,12 @@
         "kind": "still",
         "width": 1104,
         "height": 1404
+    },
+    "marchers-facing-move-count": {
+        "chapter": "marchers",
+        "kind": "still",
+        "width": 1288,
+        "height": 516
     },
     "marchers-facing-part": {
         "chapter": "marchers",
@@ -437,7 +468,7 @@
         "chapter": "marchers",
         "kind": "still",
         "width": 920,
-        "height": 652
+        "height": 796
     },
     "marchers-facing-stretch": {
         "chapter": "marchers",
@@ -674,6 +705,13 @@
         "height": 800,
         "seconds": 6.6
     },
+    "shapes-draw-curve": {
+        "chapter": "shapes",
+        "kind": "clip",
+        "width": 1280,
+        "height": 800,
+        "seconds": 8.5
+    },
     "shapes-draw-line": {
         "chapter": "shapes",
         "kind": "clip",
@@ -789,6 +827,13 @@
         "width": 1280,
         "height": 800,
         "seconds": 9
+    },
+    "shapes-split-circle": {
+        "chapter": "shapes",
+        "kind": "clip",
+        "width": 1280,
+        "height": 800,
+        "seconds": 12.73
     },
     "shapes-split-line": {
         "chapter": "shapes",
@@ -1100,13 +1145,13 @@
         "chapter": "3d-view",
         "kind": "still",
         "width": 1600,
-        "height": 886
+        "height": 924
     },
     "venue-on-field": {
         "chapter": "3d-view",
         "kind": "still",
         "width": 1600,
-        "height": 886
+        "height": 924
     },
     "venue-on-field-stands": {
         "chapter": "3d-view",

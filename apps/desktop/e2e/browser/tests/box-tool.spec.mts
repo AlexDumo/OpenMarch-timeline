@@ -64,8 +64,6 @@ test.use({
         })),
         positions: [HOME, HOME, HOME],
     }),
-    // The time-stretch worklet (#216) can't load in the harness (see props.spec.mts)
-    allowedPageErrors: [/Audio worklet error/],
 });
 
 type Point = { x: number; y: number };
@@ -5608,7 +5606,7 @@ test("change: every shortcut is in the command palette: the ring opens latched f
     // A nudge, with its key
     await page.keyboard.press("ControlOrMeta+k");
     await palette.fill("nudge up");
-    await expect(page.getByRole("option").first()).toHaveText(/^Nudge up.*W$/);
+    await expect(page.getByRole("option").first()).toHaveText(/^Nudge up.*↑$/);
 
     // Box and Circle are Shape › Box and Shape › Circle, with their keys
     await palette.fill("box");

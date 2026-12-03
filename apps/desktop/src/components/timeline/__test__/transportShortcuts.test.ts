@@ -9,8 +9,10 @@ import {
 import {
     HELP_MENU_ACTIONS,
     PLAYBACK_MENU_ACTIONS,
+    SHOW_ON_FIELD_MENU_ACTIONS,
     VIEW_MENU_ACTIONS,
     isMenuAction,
+    parseMenuChecked,
 } from "@/global/menuActions";
 import { shortcutGroups } from "@/components/ShortcutsDialog";
 
@@ -122,6 +124,16 @@ describe("app menu actions (docs/adr/0003-menu-actions-ipc.md)", () => {
         expect(isMenuAction("deleteAllMarchers")).toBe(false);
         expect(isMenuAction(undefined)).toBe(false);
     });
+
+    it("ticks Line order under View › Show on field, like the panel's row (#1104)", () => {
+        expect(SHOW_ON_FIELD_MENU_ACTIONS.map((item) => item.action)).toContain(
+            "toggleMarcherOrder",
+        );
+        expect(isMenuAction("toggleMarcherOrder")).toBe(true);
+        expect(
+            parseMenuChecked({ toggleMarcherOrder: true }).toggleMarcherOrder,
+        ).toBe(true);
+    });
 });
 
 describe("the shortcuts list (UI-17 follow-up)", () => {
@@ -146,6 +158,38 @@ describe("the shortcuts list (UI-17 follow-up)", () => {
         expect(movement).toEqual(
             expect.arrayContaining(["Shift + Drag", "Mod + Drag"]),
         );
+    });
+
+    it("shows the nudge row with the user's own keys, each direction's first (#1422)", () => {
+        const nudge = (overrides: Parameters<typeof shortcutGroups>[1]) =>
+            shortcutGroups((key) => key, overrides, false)
+                .find((g) => g.title === "Move marchers")!
+                .rows.find((row) => row.label === "Nudge the selected marchers")
+                ?.keys;
+        expect(nudge({})).toBe("ArrowUp / ArrowDown / ArrowLeft / ArrowRight");
+        // W bound first: the row shows it
+        expect(
+            nudge({
+                moveSelectedMarchersUp: ["W"],
+                moveSelectedMarchersLeft: ["A", "ArrowLeft"],
+            }),
+        ).toBe("W / ArrowDown / A / ArrowRight");
+        // Added after the arrow, the arrow is still the first key
+        expect(nudge({ moveSelectedMarchersUp: ["ArrowUp", "W"] })).toBe(
+            "ArrowUp / ArrowDown / ArrowLeft / ArrowRight",
+        );
+        // A direction with no key is left out; with none at all, so is the row
+        expect(nudge({ moveSelectedMarchersDown: [] })).toBe(
+            "ArrowUp / ArrowLeft / ArrowRight",
+        );
+        expect(
+            nudge({
+                moveSelectedMarchersUp: [],
+                moveSelectedMarchersDown: [],
+                moveSelectedMarchersLeft: [],
+                moveSelectedMarchersRight: [],
+            }),
+        ).toBeUndefined();
     });
 
     it("leaves out Play On and Loop in Basic, where they're off (UI-19)", () => {

@@ -489,8 +489,11 @@ const shots = [
     {
         id: "marchers-coordinate-rounding",
         kind: "still",
-        // The Coordinate Rounding menu open, X rounding to half steps, the offset off
-        uiSettings: { coordinateRounding: { nearestXSteps: 0.5 } },
+        // The Coordinate Rounding menu open, X rounding to the field's lines, Y to whole steps,
+        // the offset off
+        uiSettings: {
+            coordinateRounding: { toLinesX: true, nearestYSteps: 1 },
+        },
         async setup({ page, wait, around, union }) {
             await toPage1(page, wait);
             const bar = await toolbar(page);
@@ -1380,6 +1383,41 @@ const shots = [
                     await around(page.getByTestId("turn-popover"), 12),
                     await around(page.getByTestId("facing-lane"), 4),
                 ),
+            };
+        },
+    },
+    {
+        id: "marchers-facing-move-count",
+        kind: "still",
+        // Move to count… on a Facing diamond (fork #1381): G6–G10's 2-count turn to side 2 at the
+        // end of Page 1; the top row's diamond focused, F2 opens the Move field, and "2.2" typed
+        // in it says where that lands
+        async setup({ page, wait }) {
+            await toPage1(page, wait);
+            await setFacing(page, SABRES, "facingSide2", wait);
+            await setTurnCounts(page, 2, wait);
+            await page.mouse.move(800, 990);
+            await wait(600);
+            await hideToasts(page);
+            await page.getByTestId("facing-lane-key").first().focus();
+            await page.keyboard.press("F2");
+            await page.getByTestId("facing-move-popover").waitFor();
+            await wait(400);
+            await page.getByTestId("facing-move-input").fill("2.2");
+            await wait(600);
+            // From the lane's names to just past the field, so the text in it reads at page width
+            const pop = await page
+                .getByTestId("facing-move-popover")
+                .boundingBox();
+            const lane = await page.getByTestId("facing-lane").boundingBox();
+            const top = pop.y - 12;
+            return {
+                box: {
+                    x: lane.x,
+                    y: top,
+                    width: pop.x + pop.width + 60 - lane.x,
+                    height: lane.y + lane.height + 4 - top,
+                },
             };
         },
     },

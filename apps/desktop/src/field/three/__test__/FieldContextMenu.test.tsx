@@ -6,13 +6,13 @@ import {
     renderHook,
     screen,
 } from "@testing-library/react";
+import { useFieldMenuPointStore } from "../fieldMenuPoint";
 import { TolgeeProvider } from "@tolgee/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import tolgee from "@/global/singletons/Tolgee";
 import type { ActionId } from "@/shortcuts/definitions";
 import { registerActionHandler } from "@/shortcuts/registry";
-import { setFollowTheLeader } from "@/pathways/followTheLeader";
 import {
     allMarchersQueryOptions,
     allMarcherRowsQueryOptions,
@@ -143,7 +143,6 @@ describe("FieldContextMenu", () => {
     afterEach(() => {
         cleanup();
         handlers.splice(0).forEach((off) => off());
-        setFollowTheLeader(false);
     });
 
     it("shows nothing until it's opened at a point", () => {
@@ -392,11 +391,26 @@ describe("FieldContextMenu", () => {
         ).toBeNull();
     });
 
+    it("offers Split… in a menu opened from the keyboard, not at a place (#1358)", () => {
+        handle("shapeSplit");
+        useFieldMenuPointStore.setState({ at: null });
+        open();
+        expect(screen.getByTestId("field-menu-shapeSplit")).toBeTruthy();
+        cleanup();
+        handle("shapeSplit");
+        useFieldMenuPointStore.setState({ at: { x: 10, y: 10 } });
+        open();
+        expect(screen.queryByTestId("field-menu-shapeSplit")).toBeNull();
+        useFieldMenuPointStore.setState({ at: null });
+    });
+
     it("lists the actions in groups, with the page state commands together", () => {
         for (const id of FIELD_MENU_ACTIONS) handle(id);
         handle("shapeGroup", { enabled: false, reason: null });
         handle("shapeUngroup", { enabled: false, reason: null });
         handle("shapeSplitHere", { enabled: false, reason: null });
+        handle("shapeSplitFromHere", { enabled: false, reason: null });
+        handle("shapeSplit", { enabled: false, reason: null });
         // The Path group shows only what applies: here Edit path, Edit <name>'s line, then after a
         // line Detach, Detach all and Remove path
         for (const id of [
@@ -406,9 +420,7 @@ describe("FieldContextMenu", () => {
             "refitPath",
         ] as const)
             handle(id, { enabled: false, reason: null });
-        // Two selected, so Swap can run, and with Follow-the-leader on a line's order shows
-        // (with it off the order group is gone: followTheLeaderSwitch.test.tsx)
-        setFollowTheLeader(true);
+        // Two selected, so Swap can run, and a line's order shows
         open({ selectedCount: 2 });
         const content = screen.getByTestId("field-menu");
         const groups: string[][] = [[]];
@@ -771,12 +783,13 @@ describe("FieldContextMenu", () => {
                           .replace("field-menu-", ""),
             );
 
-        it("holds Select same section, the Select tab's lists, then Holding", () => {
+        it("holds Select same section and same equipment, the Select tab's lists, then Holding", () => {
             for (const id of FIELD_MENU_ACTIONS) handle(id);
             open();
             openSub("select");
             expect(entries("select")).toEqual([
                 "selectSameSection",
+                "selectSameEquipment",
                 "---",
                 "select-section",
                 "select-family",
@@ -786,6 +799,9 @@ describe("FieldContextMenu", () => {
             ]);
             expect(item("selectSameSection")).toHaveTextContent(
                 "Select same section",
+            );
+            expect(item("selectSameEquipment")).toHaveTextContent(
+                "Select same equipment",
             );
             expect(item("select-section")).toHaveTextContent("Section");
             expect(item("select-family")).toHaveTextContent("Family");
@@ -906,6 +922,37 @@ describe("FieldContextMenu", () => {
             expect(run).toHaveBeenLastCalledWith(
                 expect.objectContaining({ add: true }),
             );
+        });
+
+        it("runs Select same equipment, Shift adding, in timeline mode only (#1382)", () => {
+            for (const id of FIELD_MENU_ACTIONS) handle(id);
+            const run = handle("selectSameEquipment");
+            open();
+            openSub("select");
+            fireEvent.click(item("selectSameEquipment")!);
+            expect(run).toHaveBeenLastCalledWith({ add: false });
+            cleanup();
+            open();
+            openSub("select");
+            fireEvent.click(item("selectSameEquipment")!, { shiftKey: true });
+            expect(run).toHaveBeenLastCalledWith({ add: true });
+            cleanup();
+            open({ timelineMode: false });
+            openSub("select");
+            expect(item("selectSameEquipment")).toBeNull();
+        });
+
+        it("shows Select same equipment greyed out with its reason with nobody selected", () => {
+            const run = handle("selectSameEquipment", {
+                enabled: false,
+                reason: "Select a performer first",
+            });
+            open({ selectedCount: 0 });
+            openSub("select");
+            const same = item("selectSameEquipment")!;
+            expect(same).toHaveAttribute("aria-disabled", "true");
+            fireEvent.click(same);
+            expect(run).not.toHaveBeenCalled();
         });
 
         it("shows Select same section greyed out with its reason with nobody selected", () => {

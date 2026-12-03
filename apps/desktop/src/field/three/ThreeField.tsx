@@ -89,7 +89,6 @@ import { useShapeFocus } from "@/shapes/field/useShapeFocus";
 import { useFollowFocus } from "@/pathways/useFollowFocus";
 import { useOrderSweepFocus } from "@/pathways/marcherOrderStore";
 import MarcherOrderOverlay from "@/pathways/MarcherOrderOverlay";
-import { useFollowTheLeader } from "@/pathways/followTheLeader";
 import { useFieldItemWrites } from "@/field/fieldItemWrites";
 import {
     snapToRounding,
@@ -189,8 +188,9 @@ import { r3fFrames } from "./benchmarkFrames";
 import { makeFloorSampler } from "@/pathways/floorSampler";
 import { useTheme } from "@/context/ThemeContext";
 import FiguresLayer from "./layers/FiguresLayer";
-import { figureKeyOf, useFigureAtlas } from "./figures/figureAtlas";
-import { useShowFigures } from "./figures/showFigures";
+import { figureOf, figuresDrawn } from "./figures/figureAtlas";
+import { labelFiguresOf } from "./labelsClearOfFigures";
+import { useFigureKeys, useShowFigures } from "./figures/showFigures";
 import {
     CHECKPOINT_FONT,
     COLLISION_FONT,
@@ -210,6 +210,8 @@ const PATHS_ORDER = 1.5;
 const COLLISIONS_ORDER = 4;
 /** Performer figures (fork #1319): over the pathways, under the labels and the dots. */
 const FIGURES_ORDER = 1.8;
+/** No performer has a figure yet. */
+const NO_FIGURE_KEYS: ReadonlyMap<number, string> = new Map();
 
 /**
  * The three.js field, or an explanation in its place when its canvas can't get
@@ -377,8 +379,6 @@ function ThreeFieldView() {
     // What a performer holds, by their drill number, when it isn't their section's usual (#992)
     const equipmentIcons = useEquipmentIcons(showCues);
     const flagPictures = useFlagPictures(equipmentIcons !== null);
-    // Which way each performer faces at the playhead, as a caret in front of their dot (#1316)
-    const facing = useFieldFacing(showCues);
     // Where the labels layer anchors each label as drawn, for the field test API
     const labelAnchors = useRef<Float64Array | null>(null);
     const equipmentIconPlace = useUiSettingsStore(
@@ -388,18 +388,42 @@ function ThreeFieldView() {
     const performerFigures = useUiSettingsStore(
         (s) => s.uiSettings.performerFigures ?? "off",
     );
-    // the show's own figures (ADR 0019) once baked; the shipped ones by what each carries until then
-    const shippedFigures = useFigureAtlas(performerFigures !== "off");
-    const showFigures = useShowFigures(marcherRows, performerFigures !== "off");
-    const shippedKeys = useMemo(
-        () =>
-            new Map(
-                (marcherRows ?? []).map((m) => [m.id, figureKeyOf(m.section)]),
-            ),
-        [marcherRows],
+    // Which way each performer faces at the playhead (#1316): one source for the carets in front
+    // of their dots, drawn while Show facing is on, and the figures, which turn with it (#1371)
+    const facingCarets = useUiSettingsStore(
+        (s) => s.uiSettings.facingArrows === true,
     );
-    const figureAtlas = showFigures?.atlas ?? shippedFigures;
-    const figureKeys = showFigures?.keys ?? shippedKeys;
+    const turning = useFieldFacing(
+        showCues,
+        facingCarets || performerFigures !== "off",
+    );
+    const facing = facingCarets ? turning : null;
+    // the show's own figures (ADR 0019); dots until they're baked (#1370)
+    const showFigures = useShowFigures(
+        marcherRows,
+        performerFigures !== "off",
+        showCues,
+    );
+    const figureAtlas = showFigures?.atlas ?? null;
+    const figuresShown = figuresDrawn(performerFigures, figureAtlas !== null);
+    // what each holds at the playhead and how, as the cues say (#1368)
+    const figureKeys = useFigureKeys(
+        showFigures?.keys ?? NO_FIGURE_KEYS,
+        showFigures?.timeline,
+        showCues,
+    );
+    // The figures as drawn, for the labels to keep off (#1369)
+    const labelFigures = useMemo(
+        () =>
+            performerFigures !== "off" && figureAtlas
+                ? labelFiguresOf(
+                      figureKeys,
+                      (key) => figureOf(figureAtlas, key),
+                      turning,
+                  )
+                : null,
+        [performerFigures, figureAtlas, figureKeys, turning],
+    );
     const items = useMemo(() => new FieldItems(marchers), [marchers]);
     const itemLabels = useFieldItems(items, beats);
     const { strips, loaded: itemsLoaded } = useFieldStrips(fieldProperties);
@@ -495,7 +519,6 @@ function ThreeFieldView() {
     // The Follow tool's line, or Set order's (pathways step 4g): everyone else fades
     const followFocus = useFollowFocus();
     const sweepFocus = useOrderSweepFocus();
-    const followTheLeader = useFollowTheLeader();
     useShapeFocus(dimming, followFocus ?? sweepFocus);
     // #824: while the Field panel is open the drill can't be picked, and while its lines are
     // edited the drill steps back
@@ -952,7 +975,7 @@ function ThreeFieldView() {
                             selectedIds={selectedIds}
                             fieldProperties={fieldProperties}
                         />
-                        {performerFigures !== "off" && figureAtlas && (
+                        {figuresShown.figures && figureAtlas && (
                             <FiguresLayer
                                 marchers={marchers}
                                 dimming={dimming}
@@ -960,6 +983,7 @@ function ThreeFieldView() {
                                 theme={fieldProperties.theme}
                                 atlas={figureAtlas}
                                 figureKeys={figureKeys}
+                                facing={turning}
                                 renderOrder={FIGURES_ORDER}
                             />
                         )}
@@ -970,14 +994,8 @@ function ThreeFieldView() {
                             theme={fieldProperties.theme}
                             icons={equipmentIcons}
                             iconPlace={equipmentIconPlace}
-                            figuresInstead={
-                                performerFigures === "figures" &&
-                                figureAtlas !== null
-                            }
-                            figuresUnder={
-                                performerFigures === "withDots" &&
-                                figureAtlas !== null
-                            }
+                            figuresInstead={figuresShown.dotsInstead}
+                            figuresUnder={figuresShown.dotsUnder}
                         />
                         {/* Which way each performer faces, as a caret in front of their dot (#1316) */}
                         <FacingCaretsLayer
@@ -1002,6 +1020,7 @@ function ThreeFieldView() {
                             iconPlace={equipmentIconPlace}
                             hovered={hoveredMarcher}
                             facing={facing}
+                            figures={labelFigures}
                             placed={labelAnchors}
                         />
                         <OverlayLayer
@@ -1029,9 +1048,8 @@ function ThreeFieldView() {
                 {fieldProperties && (
                     <CameraHandle fieldProperties={fieldProperties} />
                 )}
-                {/* A line's order, and Set order's sweep (pathways step 4g): only with
-                    Follow-the-leader on (#1095) */}
-                {fieldProperties && followTheLeader && (
+                {/* A line's order, and Set order's sweep (pathways step 4g) */}
+                {fieldProperties && (
                     <MarcherOrderOverlay
                         marchers={marchers}
                         labels={orderLabels}
