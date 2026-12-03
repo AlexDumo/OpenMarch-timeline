@@ -272,6 +272,8 @@ export interface MoveRoute {
     laneCount: number;
     /** The group path the route was Detached from (K6, AP-R9), or null */
     detachedFrom: number | null;
+    /** The route walks an exact path (ADR 0018), not `geometry`, whose ends are all it holds */
+    exact?: boolean;
 }
 
 /**
@@ -291,6 +293,7 @@ export async function readRoutes(
             routeId: R.id,
             laneId: L.id,
             geometry: R.geometry,
+            exact: sql<number>`(${R.exact_path} IS NOT NULL)`,
             transitionId: T.id,
             slot: L.slot_index,
             timelineId: T.timeline_id,
@@ -322,8 +325,9 @@ export async function readRoutes(
         )
         .orderBy(asc(R.id), asc(A.marcher_id), asc(A.start_beat))
         .all();
-    return rows.map(({ offsetX, offsetY, geometry, adjust, ...r }) => ({
+    return rows.map(({ offsetX, offsetY, geometry, adjust, exact, ...r }) => ({
         ...r,
+        exact: Boolean(Number(exact)),
         laneCount: Number(r.laneCount),
         detachedFrom: r.detachedFrom === null ? null : Number(r.detachedFrom),
         offset:
