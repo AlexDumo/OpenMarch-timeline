@@ -12,8 +12,10 @@ import {
     Select,
     SelectContent,
     SelectItem,
+    SegmentedTextSwitch,
     SelectTriggerCompact,
 } from "@openmarch/ui";
+import { useRecordSmooth } from "./recordSmooth";
 import { useSelectedMarchers } from "@/context/SelectedMarchersContext";
 import { db } from "@/global/database/db";
 import { useIsPlaying } from "@/context/IsPlayingContext";
@@ -46,6 +48,7 @@ import {
     flashRecordDone,
     leaveRecordMode,
     playRecordWindow,
+    setTakeSmooth,
     toggleRecordPath,
     useRecordPathStore,
 } from "./recordPathStore";
@@ -401,6 +404,7 @@ function RecordModeBar() {
                       })
                     : t("pathways.record.readyHint")}
             </span>
+            <SmoothSwitch />
             <CountInControl />
             <PlayWindowButton />
             <Tip label={t("pathways.record.take")} shortcut="Space">
@@ -425,6 +429,34 @@ function RecordModeBar() {
                 </Button>
             </Tip>
         </div>
+    );
+}
+
+/**
+ * Smooth / Exact (owner, 2026-12-03): how a take is saved, smooth by default. Right after a take,
+ * switching saves that take again the other way.
+ */
+function SmoothSwitch() {
+    const { t } = useTranslate();
+    const smooth = useRecordSmooth();
+    const option = (value: "smooth" | "exact", tip: string) => ({
+        value,
+        label: t(`pathways.record.${value}`),
+        testId: `record-mode-${value}`,
+        wrap: (item: React.ReactElement) => <Tip label={tip}>{item}</Tip>,
+    });
+    return (
+        <SegmentedTextSwitch
+            ariaLabel={t("pathways.record.smoothLabel")}
+            testId="record-mode-smoothing"
+            className="shrink-0 flex-nowrap"
+            selected={smooth ? "smooth" : "exact"}
+            setSelected={(value) => void setTakeSmooth(value === "smooth")}
+            options={[
+                option("smooth", t("pathways.record.smoothTip")),
+                option("exact", t("pathways.record.exactTip")),
+            ]}
+        />
     );
 }
 

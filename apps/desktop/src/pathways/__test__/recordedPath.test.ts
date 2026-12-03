@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { checkExactPath, exactPointAt } from "@openmarch/core";
 import {
     exactPathFromSamples,
+    smoothPathFromSamples,
     withEvenSpeed,
     type RecordedSample,
 } from "../recordedPath";
@@ -112,5 +113,53 @@ describe("withEvenSpeed (Make speed even)", () => {
             { tick: TICKS, u: path.keys.at(-1)!.u },
         ]);
         expect(checkExactPath(even)).toEqual([]);
+    });
+});
+
+describe("smoothPathFromSamples", () => {
+    const STEP = 10;
+    // A wobbly drag along y = 0 from x 0 to 100, slow at first then fast
+    const wobbly = Array.from({ length: 201 }, (_, i) => {
+        const f = i / 200;
+        return {
+            tick: f * TICKS,
+            x: 100 * f * f,
+            y: (i % 2 === 0 ? 1 : -1) * 0.8,
+        };
+    });
+
+    it("keeps the take's ends exactly", () => {
+        const path = smoothPathFromSamples(wobbly, TICKS, STEP)!;
+        expect(path.from).toEqual([0, 0.8]);
+        const pts = (path.shapes[0] as { points: [number, number][] }).points;
+        expect(pts[pts.length - 1]).toEqual([100, 0.8]);
+    });
+
+    it("takes the wobble out", () => {
+        const path = smoothPathFromSamples(wobbly, TICKS, STEP)!;
+        const pts = (path.shapes[0] as { points: [number, number][] }).points;
+        // Away from the ends the line runs close to y = 0, far inside the ±0.8 wobble
+        for (const [x, y] of pts)
+            if (x > 20 && x < 80) expect(Math.abs(y)).toBeLessThan(0.2);
+        expect(pts.length).toBeLessThan(40);
+    });
+
+    it("walks at one steady speed: only a first and last key", () => {
+        const path = smoothPathFromSamples(wobbly, TICKS, STEP)!;
+        expect(path.keys).toHaveLength(2);
+        expect(path.keys[0]).toEqual({ tick: 0, u: 0 });
+        expect(path.keys[1]!.tick).toBe(TICKS);
+        expect(exactPointAt(path, TICKS / 2)[0]).toBeGreaterThan(45);
+        expect(exactPointAt(path, TICKS / 2)[0]).toBeLessThan(55);
+    });
+
+    it("is null for a take that goes nowhere", () => {
+        const still = [0, 100, 200].map((tick) => ({ tick, x: 5, y: 5 }));
+        expect(smoothPathFromSamples(still, TICKS, STEP)).toBeNull();
+    });
+
+    it("plays as a valid exact path", () => {
+        const path = smoothPathFromSamples(wobbly, TICKS, STEP)!;
+        expect(checkExactPath(path)).toEqual([]);
     });
 });
