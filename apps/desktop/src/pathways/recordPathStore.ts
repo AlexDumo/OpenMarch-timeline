@@ -25,6 +25,10 @@
  * Takes go back to back over the same window, other marchers each time (owner, 2026-12-03): after a
  * take Record mode stays on, the marchers recorded so far keep their new paths drawn, and the bar
  * names who was just recorded, so it's plain the take did something.
+ *
+ * Smooth or Exact (owner, 2026-12-03; `recordSmooth.ts`): a take is saved smooth by default, its
+ * line smoothed and walked at one steady speed, or exact, as dragged. Switching right after a take,
+ * until Done, saves that take again the other way.
  */
 import { create } from "zustand";
 import { toast } from "sonner";
@@ -55,7 +59,12 @@ import { setExactPathInTransaction } from "@/db-functions/timelineExactPaths";
 import { currentShapeField } from "@/shapes/field/shapeField";
 import { translateTimelineText } from "@/timeline/translateTimelineText";
 import { rangeWhere } from "@/timeline/timelineRangeWords";
-import { exactPathFromSamples, type RecordedSample } from "./recordedPath";
+import {
+    exactPathFromSamples,
+    smoothPathFromSamples,
+    type RecordedSample,
+} from "./recordedPath";
+import { setRecordSmooth, storedRecordSmooth } from "./recordSmooth";
 import { countInStartBeat, storedCountIn } from "./recordCountIn";
 
 type XYPoint = { x: number; y: number };
@@ -158,6 +167,9 @@ interface Take {
 
 let take: Take | null = null;
 
+/** The last take saved in this Record mode: switching Smooth / Exact saves it again */
+let lastSaved: Take | null = null;
+
 const t = (key: string, fallback: string, params?: Record<string, unknown>) =>
     tolgee.t(key, fallback, params as never);
 
@@ -195,6 +207,7 @@ export function leaveRecordMode(): void {
     const current = armed;
     if (!current) return;
     armed = null;
+    lastSaved = null;
     current.unsubscribe();
     if (useRecordPathStore.getState().phase === "armed")
         useRecordPathStore.setState({
@@ -600,7 +613,8 @@ async function finishTake(keep: boolean): Promise<void> {
     }
     useRecordPathStore.setState({ phase: "saving" });
     try {
-        const saved = await saveTake(current);
+        const saved = await saveTake(current, storedRecordSmooth());
+        if (armed && saved.length > 0) lastSaved = current;
         if (armed && saved.length > 0)
             useRecordPathStore.setState((s) => ({
                 lastTake: saved,
@@ -626,8 +640,32 @@ async function finishTake(keep: boolean): Promise<void> {
     }
 }
 
-/** Saves a take's paths; the marchers whose paths were written */
-async function saveTake(current: Take): Promise<number[]> {
+/**
+ * Smooth or Exact on the Record bar: kept for the next takes, and the last take, right after it
+ * (until Done), saved again the new way
+ */
+export async function setTakeSmooth(smooth: boolean): Promise<void> {
+    setRecordSmooth(smooth);
+    const current = lastSaved;
+    if (!armed || !current || useRecordPathStore.getState().phase !== "armed")
+        return;
+    useRecordPathStore.setState({ phase: "saving" });
+    try {
+        await saveTake(current, smooth);
+    } catch (error) {
+        toastTimelineError(
+            error,
+            t("pathways.record.saveFailed", "Couldn't save the recorded path"),
+        );
+    } finally {
+        useRecordPathStore.setState({ phase: armed ? "armed" : "idle" });
+        const state = useTimelineSelectionStore.getState();
+        if (armed && state.playback === null) state.cue(armed.start);
+    }
+}
+
+/** Saves a take's paths, smooth or exact; the marchers whose paths were written */
+async function saveTake(current: Take, smooth: boolean): Promise<number[]> {
     const resolver = useTimelineResolverStore.getState().resolver;
     const step = currentShapeField()?.fieldProperties.pixelsPerStep ?? 11.25;
     const ticks = Math.round((current.end - current.start) * TICKS_PER_BEAT);
@@ -644,11 +682,10 @@ async function saveTake(current: Take): Promise<number[]> {
             if (Math.hypot(ox - end.x, oy - end.y) <= step)
                 end = { x: ox, y: oy };
         }
-        const path = exactPathFromSamples(
-            [...samples, { tick: ticks, ...end }],
-            ticks,
-            tolerance,
-        );
+        const taken = [...samples, { tick: ticks, ...end }];
+        const path = smooth
+            ? smoothPathFromSamples(taken, ticks, step)
+            : exactPathFromSamples(taken, ticks, tolerance);
         if (!path) continue;
         paths.push({ marcherId, path });
         moves.push({ marcherId, ...end });
