@@ -1562,12 +1562,76 @@ describe("wind direction changes (the Bluecoats handbook)", () => {
         expect(plan.events.some((e) => e.kind === "crossfade")).toBe(false);
     });
 
-    it("fades straight across instead when Show settings say so", () => {
+    describe("the body through the corner (the foot hits the dot, not the body)", () => {
+        // boundary 10 is the corner dot: 2 holds, then 8 counts of the old move
+        const corner = (inp: PlanInput) => ({
+            x: inp.positions[20],
+            z: inp.positions[21],
+        });
+        const cases: [string, Count, Count][] = [
+            ["forward into a left slide", [0, STEP], [STEP, 0]],
+            ["a right slide into backward", [-STEP, 0], [0, -STEP]],
+            ["a left slide into forward", [STEP, 0], [0, STEP]],
+        ];
+
+        it.each(cases)(
+            "stays on the old line up to count 8: %s",
+            (_, first, next) => {
+                const { inp, plan } = plan2(next, -10, first);
+                const c0 = corner(inp);
+                // the old move travels along x or along z: the other is its line
+                const off = (b: { x: number; z: number }) =>
+                    first[0] === 0 ? b.x - c0.x : b.z - c0.z;
+                for (let c = 3; c <= 10; c += 0.05)
+                    expect(Math.abs(off(body(plan, inp, c)))).toBeLessThan(
+                        0.03,
+                    );
+            },
+        );
+
+        it.each(cases)(
+            "goes straight from its place on count 8 to its place on count 1: %s",
+            (_, first, next) => {
+                const { inp, plan } = plan2(next, -10, first);
+                const c0 = corner(inp);
+                const a = body(plan, inp, 10);
+                const b = body(plan, inp, 11);
+                // half a step short of the corner dot, and half a step past it
+                expect(a.x).toBeCloseTo(c0.x - first[0] / 2, 2);
+                expect(a.z).toBeCloseTo(c0.z - first[1] / 2, 2);
+                expect(b.x).toBeCloseTo(c0.x + next[0] / 2, 2);
+                expect(b.z).toBeCloseTo(c0.z + next[1] / 2, 2);
+                const len = Math.hypot(b.x - a.x, b.z - a.z);
+                for (let c = 10; c <= 11; c += 0.05) {
+                    const p = body(plan, inp, c);
+                    const cross =
+                        (p.x - a.x) * (b.z - a.z) - (p.z - a.z) * (b.x - a.x);
+                    expect(Math.abs(cross) / len).toBeLessThan(0.02);
+                }
+            },
+        );
+    });
+
+    it("cuts straight across unless Show settings say round the corner", () => {
         const { inp } = plan2([STEP, 0]);
-        const plan = planMarcher({ ...inp, directionChange: "direct" });
-        const clips = clipPerCount(plan);
-        expect(clips.some((c) => /^(place|cut)/.test(c ?? ""))).toBe(false);
-        expect(plan.events.some((e) => e.kind === "crossfade")).toBe(true);
+        expect(clipPerCount(planMarcher(inp))[10]).toBe(
+            "cut2_8to5__slideL8to5",
+        );
+        const round = clipPerCount(
+            planMarcher({ ...inp, directionChange: "corner" }),
+        );
+        // the same placement, then the foot up its own line and out
+        expect(round[9]).toBe("place_8to5__slideL8to5");
+        expect(round[10]).toBe("round2_8to5__slideL8to5");
+    });
+
+    it("rounds only the square corners: a 45 keeps its cut", () => {
+        const d = STEP * Math.SQRT1_2;
+        const { inp } = plan2([d, d]);
+        const clips = clipPerCount(
+            planMarcher({ ...inp, directionChange: "corner" }),
+        );
+        expect(clips[10]).toBe("cut2_8to5__8to5_L45");
     });
 
     it("takes the setting per count", () => {
@@ -1575,13 +1639,11 @@ describe("wind direction changes (the Bluecoats handbook)", () => {
         const direct = Array.from({ length: 22 }, () => "direct" as const);
         const corner = Array.from({ length: 22 }, () => "corner" as const);
         expect(
-            clipPerCount(planMarcher({ ...inp, directionChange: corner }))[9],
-        ).toBe("place_8to5__slideL8to5");
+            clipPerCount(planMarcher({ ...inp, directionChange: corner }))[10],
+        ).toBe("round2_8to5__slideL8to5");
         expect(
-            clipPerCount(planMarcher({ ...inp, directionChange: direct })).some(
-                (c) => /^(place|cut)/.test(c ?? ""),
-            ),
-        ).toBe(false);
+            clipPerCount(planMarcher({ ...inp, directionChange: direct }))[10],
+        ).toBe("cut2_8to5__slideL8to5");
     });
 
     it("places on the right 45 out of a backward march into the left slide, as the Figure 8 block says", () => {
@@ -1752,6 +1814,7 @@ describe("live changes (no fade where no clip covers a change)", () => {
             ),
             manifest: h.manifest,
             liveChange: h.liveChange,
+            directionChange: "corner",
         });
         expect(plan.events.some((e) => e.kind === "crossfade")).toBe(false);
         const change = plan.events.find((e) => e.clip.startsWith("live"))!;
@@ -1764,7 +1827,7 @@ describe("live changes (no fade where no clip covers a change)", () => {
         expect(r.b).toMatch(/^slideL/);
         // the new move's count 1 starts at loop time 1, as `restep2_` does: the right foot planted
         expect(r.fromCount).toBe(2);
-        // a turn of 90 degrees rounds the corner
+        // a turn of 90 degrees rounds the corner where Show settings ask for it
         expect(r.corner).toBe(true);
     });
 
@@ -1784,6 +1847,47 @@ describe("live changes (no fade where no clip covers a change)", () => {
             liveChange: h.liveChange,
         });
         expect(h.asked).toEqual([]);
+    });
+
+    it("keeps the body where it is through a reversal between two step sizes", () => {
+        // backward at 4-to-5 (the 6-to-5 backward loop) into forward: the foot
+        // is on the dot on count 8 and one step back on count 1, the body
+        // between them both times. The clip stands, then travels; made up
+        // evenly over the count, the body went 31 cm toward the dot and back.
+        const inp = input(
+            [
+                ...repeat(2, "hold" as const),
+                ...repeat<Count>(8, [0, -at(4)]),
+                ...repeat<Count>(8, [0, at(4)]),
+                ...repeat(2, "hold" as const),
+            ],
+            { m: withTurns, x0: -10 },
+        );
+        const plan = planMarcher(inp);
+        const turn = plan.events[eventIndexAt(plan, 10.5)];
+        expect(turn.clip).toBe("restep2_back6to5__4to5");
+        const at10 = (c: number) => {
+            const k = Math.floor(c);
+            const p = inp.positions;
+            const lerp = (j: number) =>
+                p[k * 2 + j] + (p[(k + 1) * 2 + j] - p[k * 2 + j]) * (c - k);
+            const out = { x: 0, z: 0 };
+            bodyAt(
+                withTurns,
+                plan,
+                eventIndexAt(plan, c),
+                c,
+                lerp(0),
+                lerp(1),
+                out,
+            );
+            return out;
+        };
+        const start = at10(10);
+        for (let c = 10; c <= 11; c += 0.05) {
+            const b = at10(c);
+            expect(Math.hypot(b.x - start.x, b.z - start.z)).toBeLessThan(0.03);
+        }
     });
 
     describe("on a drum's crab reversal", () => {

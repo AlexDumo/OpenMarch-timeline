@@ -11,7 +11,7 @@ import path from "node:path";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { Manifest, ManifestClip } from "@/view3d/render/step-blend.js";
-import { NJ } from "@/view3d/core/marchers/changeStep";
+import { JOINTS, NJ } from "@/view3d/core/marchers/changeStep";
 import type { LiveChangeRequest } from "@/view3d/core/marchers/planner";
 import { restoreStillPose } from "../marchers/stillPose";
 import {
@@ -84,8 +84,62 @@ async function setup() {
     return { set, live, rig, entry };
 }
 
+describe("a live change's body", async () => {
+    const { live, entry } = await setup();
+
+    it("goes straight from its place at the start to its place at the end", () => {
+        const got = live.request(request("8to5", "crabL090_8to5", 1))!;
+        const { root_x: x, root_z: z } = entry(got.name);
+        const ex = x![x!.length - 1];
+        const ez = z![z!.length - 1];
+        // a turn of 90 degrees: the end is well off the old line
+        expect(Math.abs(ex)).toBeGreaterThan(0.1);
+        const off = x!.map(
+            (v, i) => Math.abs(v * ez - z![i] * ex) / Math.hypot(ex, ez),
+        );
+        expect(Math.max(...off)).toBeLessThan(1e-4);
+    });
+});
+
+describe("a live change the legs can't make straight", async () => {
+    const { set, live, rig, entry } = await setup();
+
+    it("goes straight before it rounds the corner", () => {
+        // a crab reversal at 4-to-5: round the corner, the body went 57 cm out
+        // along its line and back
+        const got = live.request(request("crabR090_4to5", "crabL090_4to5", 1))!;
+        expect(live.path.get(got.name)).toBe("straight");
+        const { root_x: x, root_z: z } = entry(got.name);
+        const far = Math.max(...x!.map((v, i) => Math.hypot(v, z![i])));
+        expect(far).toBeLessThan(0.05);
+    });
+
+    it("keeps the planted foot from swinging out when it lets go early", () => {
+        // At 4-to-5 the new crab has the planted (left) foot off the floor by
+        // the end of the count. It went 20 cm back out behind the body on the
+        // way, so it looked like the foot taking the step (owner, 2026-12-02).
+        const got = live.request(request("crabR090_4to5", "crabL090_4to5", 1))!;
+        const { root_x: x, root_z: z } = entry(got.name);
+        const a = JOINTS.indexOf("l_ankle") * 3;
+        const at = (k: number) => {
+            const j = rig.sample(set.get(got.name)!, (k / 30) * 0.5, 0).joints;
+            return [j[a] + x![k], j[a + 2] + z![k]];
+        };
+        let went = 0;
+        for (let k = 1; k <= 30; k++)
+            went += Math.hypot(
+                at(k)[0] - at(k - 1)[0],
+                at(k)[1] - at(k - 1)[1],
+            );
+        const far = Math.hypot(at(30)[0] - at(0)[0], at(30)[1] - at(0)[1]);
+        expect(went).toBeLessThan(far * 1.3 + 0.05);
+    });
+});
+
 describe("a live change", async () => {
     const { set, live, rig, entry } = await setup();
+    // om-pose's `change_` clips follow the two moves' lines round the corner
+    live.straight = false;
 
     it.each([
         ["8to5", "slideL8to5", 1],
@@ -142,6 +196,29 @@ describe("a live change", async () => {
         );
         const partner = name.replace("crabL", "crabR").replace("@L2", "@R2");
         expect(set.get(partner)).toBeDefined();
+    });
+});
+
+describe("a planning pass out of time", async () => {
+    const { live } = await setup();
+
+    it("puts a new change off, and builds it later", () => {
+        const first = request("8to5", "crabL090_8to5", 1);
+        const second = request("8to5", "crabL045_8to5", 1);
+        live.beginPass(60_000);
+        expect(live.request(first)).not.toBeNull();
+        expect(live.putOff).toBe(0);
+
+        live.beginPass(-1);
+        // one already built still comes at once
+        expect(live.request(first)).not.toBeNull();
+        expect(live.request(second)).toBeNull();
+        expect(live.putOff).toBe(1);
+        expect(live.waitingCount).toBe(1);
+
+        expect(live.buildWaiting(60_000)).toBe(0);
+        expect(live.request(second)).not.toBeNull();
+        expect(live.putOff).toBe(1);
     });
 });
 

@@ -304,8 +304,8 @@ export interface PlanInput {
     dotMode?: DotMode | readonly DotMode[];
     /**
      * How the leg in motion gets to a new direction, per count or for the
-     * whole show (`core/performerDefaults.ts`): `corner` (the default) or
-     * `direct`.
+     * whole show (`core/performerDefaults.ts`): `direct` (the default) or
+     * `corner`.
      */
     directionChange?: DirectionChange | readonly DirectionChange[];
     /**
@@ -573,7 +573,7 @@ function buildSteps(input: PlanInput, headings: Float64Array): Steps {
     const turnOf = (k: number): DirectionChange =>
         (typeof input.directionChange === "string"
             ? input.directionChange
-            : input.directionChange?.[k]) ?? "corner";
+            : input.directionChange?.[k]) ?? "direct";
     const turnStyle: DirectionChange[] = [];
     /** A step of count k's settings ending at count clock `end`, on the drill there. */
     const push = (k: number, end: number, r: number) => {
@@ -743,6 +743,42 @@ export function rootAt(
     u: number,
 ): [number, number] {
     return turnRoot(manifest, pair as TurnedPair, u);
+}
+
+const PROGRESS_STEPS = 30;
+const progressCache = new WeakMap<object, Float64Array | null>();
+
+/**
+ * How far along its own path a transition's root travel is at `u`, 0 to 1
+ * by length. A root that doesn't travel gives `u` itself.
+ */
+export function rootProgress(
+    manifest: Manifest,
+    pair: TurnedPair | ClipPair,
+    u: number,
+): number {
+    let table = progressCache.get(pair);
+    if (table === undefined) {
+        const acc = new Float64Array(PROGRESS_STEPS + 1);
+        let [px, pz] = rootAt(manifest, pair, 0);
+        for (let i = 1; i <= PROGRESS_STEPS; i++) {
+            const [x, z] = rootAt(manifest, pair, i / PROGRESS_STEPS);
+            acc[i] = acc[i - 1] + Math.hypot(x - px, z - pz);
+            px = x;
+            pz = z;
+        }
+        const total = acc[PROGRESS_STEPS];
+        if (total < 1e-4) table = null;
+        else {
+            for (let i = 0; i <= PROGRESS_STEPS; i++) acc[i] /= total;
+            table = acc;
+        }
+        progressCache.set(pair, table);
+    }
+    if (!table) return u;
+    const x = Math.min(Math.max(u, 0), 1) * PROGRESS_STEPS;
+    const i = Math.min(Math.floor(x), PROGRESS_STEPS - 1);
+    return table[i] + (table[i + 1] - table[i]) * (x - i);
 }
 
 /** The headings at each count boundary from `PlanInput.heading`. */
@@ -1193,7 +1229,13 @@ export function planMarcher(input: PlanInput): MarcherPlan {
             }
             // the old move's last step started at loop time p ^ 1
             const place = `place${(p ^ 1) === 1 ? "2" : ""}_${pair}`;
-            const cut = `cut${p === 1 ? "2" : ""}_${pair}`;
+            // "Round the corner" (Show settings) closes the foot to the planted
+            // one first, where the corner is square and the clip is there
+            const round = `round${p === 1 ? "2" : ""}_${pair}`;
+            const cut =
+                steps.turnStyle[k] === "corner" && has(round)
+                    ? round
+                    : `cut${p === 1 ? "2" : ""}_${pair}`;
             if (!has(place) || !has(cut)) return null;
             const mid = (a.residual + b.residual) / 2;
             const placed = turnedAt(place, a.residual, mid, k - 1);
@@ -1262,11 +1304,7 @@ export function planMarcher(input: PlanInput): MarcherPlan {
                             : null;
                     const rev = fromMarkTime ? null : reversal(prev, s);
                     if (rev) pendingRev = rev.next;
-                    // "straight across" (Show settings) takes no corner
-                    const wind =
-                        fromMarkTime || rev || steps.turnStyle[k] !== "corner"
-                            ? null
-                            : windTurn(prev, s);
+                    const wind = fromMarkTime || rev ? null : windTurn(prev, s);
                     const live =
                         fromMarkTime || rev || wind ? null : liveTurn(prev, s);
                     const stopGo =
@@ -1380,6 +1418,17 @@ export function planMarcher(input: PlanInput): MarcherPlan {
         if (Math.hypot(tx[b] - tx[b - 1], tz[b] - tz[b - 1]) <= TARGET_EPS)
             continue;
         anchor[b - 1] = anchor[b] = 1;
+    }
+    // A one-count change makes up its own difference from the drill inside
+    // its count: spread back over the loop steps before it, the body left
+    // its line ahead of the change, on the far side from the new path
+    // (docs/3d/technique.md, "Foot on the dot"). A smooth reversal and a
+    // stop-and-go are several counts built as one and keep their spans.
+    for (let k = 0; k < K; k++) {
+        const d = drafts[k];
+        if (d.kind !== "transition" || /^(rev\d|stop|hold|go)/.test(d.clip))
+            continue;
+        anchor[k] = anchor[k + 1] = 1;
     }
     // the correction at each boundary: raw offset minus target
     const cx = new Float64Array(K + 1);
@@ -1587,11 +1636,20 @@ export function bodyAt(
     const span = e.b - from;
     let t = span > 0 ? Math.min(Math.max((c - from) / span, 0), 1) : 0;
     if (e.handoff) t = t * t * (3 - 2 * t);
-    const cx = -(e.oaX + (e.obX - e.oaX) * t);
-    const cz = -(e.oaZ + (e.obZ - e.oaZ) * t);
+    let cx = -(e.oaX + (e.obX - e.oaX) * t);
+    let cz = -(e.oaZ + (e.obZ - e.oaZ) * t);
     if (e.kind === "transition" && e.root) {
         const u = Math.min(Math.max((c - e.count) * e.rate, 0), 1);
         const [rx, rz] = rootAt(manifest, e.root, u);
+        if (!e.handoff && e.a === e.count && span * e.rate <= 1 + 1e-9) {
+            // A change that makes up its own difference from the drill does
+            // it as it travels, not evenly over the count: a body that
+            // stays put and then goes (a reversal) would otherwise be taken
+            // out toward the dot and brought back.
+            t = rootProgress(manifest, e.root, u);
+            cx = -(e.oaX + (e.obX - e.oaX) * t);
+            cz = -(e.oaZ + (e.obZ - e.oaZ) * t);
+        }
         const cos = Math.cos(e.heading);
         const sin = Math.sin(e.heading);
         out.x = e.baseX + rx * cos + rz * sin + cx;

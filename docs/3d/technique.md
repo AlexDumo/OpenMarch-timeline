@@ -41,6 +41,10 @@ code uses.
   During a move the 3D body therefore runs half a step ahead of the 2D dot;
   they meet on every set. Before this fix everything landed a count late,
   which also made left and right look swapped.
+  Checked again side by side against everything one count later (owner,
+  2026-12-02): this timing is the right one. At a corner the right foot
+  plants on the dot one click before the 2D dot gets there, the hips turn
+  over that count, and the left foot lands as the 2D dot arrives.
 - **Step-off foot.** The band steps off on the left foot by default; a setting
   steps off on the right, which plays every clip mirrored
   (`window/performers/marchers/mirrorClip.ts`). With the left foot, odd
@@ -64,6 +68,35 @@ the 3D View shows the difference.
     feet come together the performer is centered on the dot;
   - **changing direction:** the ankle is on the dot on count 8, and from
     count 8 to count 1 the leg in motion goes to the new direction.
+- **Through a corner it is the foot that hits the dot, not the body**
+  (owner, 2026-12-02). The body's center may take a different path from the
+  feet:
+  - the counts are moments, the landings: everything starts at count 8, goes
+    from 8 to 1, and is done on 1. Nothing goes the new way before count 8;
+  - on count 8 the foot lands on the dot, placed. Up to then the body is
+    going the old way, on the old line;
+  - from 8 to 1 the body goes in a straight line from where it is on count 8
+    (half a step short of the corner dot) to where it is on count 1 (half a
+    step past it). It cuts across the inside of the corner; it doesn't go out
+    to the corner dot and round it;
+  - the body is never outside the line it is traveling on: not on the far
+    side of the old line before the corner, nor of the new line after it;
+  - the leg in motion goes cleanly from where it is on count 7 to where it
+    lands on count 1, by the shortest distance. It must not kick up in front
+    first (owner, 2026-12-02). This is the default; "the back leg traces a
+    and b" stays as the Round the corner option for square corners
+    ("Direction changes" below). It bends out only
+    as far as keeps the knees and feet from passing through each other
+    (om-pose `body.change`'s `straight`, `KNEES_CLEAR`; `shortFoot` in the
+    app's live changes);
+  - squaring every corner is not the goal: only the feet are held to the
+    dots;
+  - why: the weight is 50-50 between the feet, so the body goes where the
+    feet's midpoint goes. The placed foot never moves; the other foot is the
+    one that crosses to the new path, and the body follows it by about half.
+    The picture is seen on count 1 of the next move.
+    Code: om-pose `turns.py` (`placed` keeps the old move's travel) and
+    `body.change`'s `straight` (the cut).
 - **Body center** is chosen on specific sets: the center of the body mass,
   between the two feet at the same step size the performer was coming from,
   is over the dot (weight 50-50 over it) rather than one foot.
@@ -148,7 +181,11 @@ smooth where they can be (see "The crab step").
   old move, the count-1 foot on count 1's dot. That foot stays where it is
   and re-articulates at the ankle, not the knee: forward into backward it
   flexes on its ball back onto the platform; backward into forward it rocks
-  onto the heel, toe up. The placed foot stays planted and the body only
+  onto the heel, toe up. On the way its heel peels 4 cm up off the ball and
+  comes back down on the count (owner, 2026-12-03): the two poses are so
+  alike that without it the marcher stood frozen for the count. A heel
+  can't leave a planted ball on a straight leg, so the knee lets go about
+  27 degrees with it. The placed foot stays planted and the body only
   shifts its weight. A reversal
   that also turns the hips (135 degrees) pivots each foot as a change
   instead.
@@ -193,13 +230,59 @@ step on every count). Code: `core/marchers/changeStep.ts` and
   ends are the loops' poses exactly, so it meets them without a jump. A
   backward march's end is on the platform, like the loop it meets.
 - **Refused when it doesn't hold up** (`changeHoldsUp`): a planted foot
-  sliding more than 2 cm past what its loops' own feet do, a joint moving more
+  sliding more than 3.5 cm past what its loops' own feet do (it was 2 cm:
+  that refused changes for a centimeter, and the fade that played instead
+  switches the legs, which reads far worse), a joint moving more
   than 1.6 times as far in a frame as in either loop (a pop), or the knees
   passing closer than 6 cm and closer than the loops' do. Then the old
   stop-and-go or crossfade plays.
-- Each takes 10 to 70 ms to build, once per show (keyed by its loops, leg
+- **Straight across where the legs can do it** (owner, 2026-12-02; "Foot on
+  the dot" above). A live change is tried these ways in turn and the first
+  that holds up plays (`LiveChanges.path` says which):
+  1. `straight`: the body straight from its place on one count to its place
+     on the next, the swinging foot the shortest way;
+  2. `body`: the body straight, the foot on its own track (the shortest way
+     would put one knee through the other);
+  3. `tight`: as 1 with the knees let as close as 4 cm (`KNEES_TIGHT`).
+     Knees that brush for a few frames read better than a body taken out
+     to the dot and back: a crab reversal at 4-to-5 went 57 cm along its
+     line round the corner;
+  4. `part`: the body three quarters, half, then a quarter of the way to
+     the line (`PART_WAY`);
+  5. `round`: both as the two moves' lines go, round the corner.
+
+  Asked to round the corner (Show settings), 2 comes before 1. Straight
+  across, the standing leg straightens before the hips sink (`HIPS_LOW`).
+  On the test show (fork #1406) none of the 188 goes round the corner.
+
+- **The planted foot doesn't take the step** (owner, 2026-12-02: "the leg
+  switch should be the left leg with the right leg planted"). At 4-to-5 a
+  crab has the planted foot off the floor again before the count ends. It
+  stays on its spot until the new move lifts it, then goes the shortest way
+  to where the new move has it, from rest (`RELEASE_PACE`). Following the two
+  moves' tracks took it 20 cm back out behind the body first on a crab
+  reversal, which read as the right leg making the change. It arrives slower
+  than the new move carries it on: at the move's full speed it bowed 16 cm
+  out sideways on a 4-to-5 crab turn. Ways 1 to 3 are tried like this first.
+  Where the legs can't pass, the knees come closer (`KNEES_TIGHT`) before
+  the foot drifts (owner, 2026-12-03: "tight knees are fine"), and only then
+  is it tried half way, then all the way, out on the moves' tracks
+  (`RELEASE_TRACKS`, `ChangeOptions.tracks`).
+
+- Each takes 10 to 100 ms to build, once per show (keyed by its loops, leg
   turns rounded to 2.5 degrees, the rest turned at runtime, and its starting
-  count).
+  count). A planning pass spends at most 150 ms on them (`LIVE_PASS_MS` in
+  `Performers.tsx`); the rest are built between frames, and the marchers
+  waiting on one fade there until it is built, then are planned again. A
+  150-marcher show of random drill has about a thousand distinct changes:
+  built inside the pass, they froze the window for most of a minute.
+- **The body makes up a change's difference from the drill inside the
+  change's own count** (`planner.ts`, the anchors). Spread back over the
+  counts before it, the body left its line ahead of the change. And it makes
+  it up as the clip travels, by how far along its own path the clip's
+  travel is (`rootProgress`), not evenly over the count: a clip that
+  stands and then goes (a reversal between two step sizes, backward at
+  4-to-5 into forward) was taken 31 cm toward the dot and brought back.
 
 ## The halt (the close)
 
@@ -216,10 +299,11 @@ step on every count). Code: `core/marchers/changeStep.ts` and
 ## Direction changes: round the corner or straight across
 
 Two ways (owner, 2026-11-11). The show default is "Direction changes" in
-Show settings, Performer defaults, round the corner unless changed; a cue
-will change it from a count once cues are stored again. Code:
-`core/performerDefaults.ts`, `directionChange` and `turnStyle` in
-`planner.ts`.
+Show settings, Performer defaults, straight across unless changed (owner,
+2026-12-02: "we can keep [round the corner] as an option, but the way it
+is now is the best"); a cue will change it from a count once cues are
+stored again. Code: `core/performerDefaults.ts`, `directionChange` and
+`turnStyle` in `planner.ts`.
 
 The owner's picture: going forward into a left slide, the back leg starts
 behind the performer and ends, on count 1, to the left of them. Take the
@@ -227,21 +311,25 @@ right triangle whose sides are the old line (side **a**, up to the planted
 foot) and the way out to the side (side **b**); **c** is the hypotenuse
 between them.
 
-- **Round the corner** (the default): **the back leg traces a and b, not
-  c** (owner, 2026-11-10). It doesn't leave its straight line before it
-  goes to the next step: up its own line until it is level with the planted
-  foot, then out to the new step, the corner rounded rather than a perfect
-  triangle. On the placement count it comes straight through on the old
-  line and only the foot turns, as it lands. For the winds at 8-to-5 this
-  is the handbook's placement and cut (above, `windTurn` in `planner.ts`).
-- **Straight across** (the owner's picture of 2026-10-09, now the
-  alternative): the leg takes the short side, **c**, along the direct path
-  from the last count of one move to the first count of the next. It plays
-  the crossfade below.
-- A change must not snap on the downbeat. Where no handbook clip fits
-  (straight across, or a change the grid doesn't cover) it is a live change
-  (below): round the corner, its swinging foot goes up its own line first;
-  straight across, it takes the short side. Only where no live change can be
+Either way the count before is the handbook's placement (`place_`): the
+foot lands turned on the old line and the body keeps the old move's
+travel. The two differ only in the leg in motion on count 1, and the body
+goes straight across in both ("Foot on the dot").
+
+- **Straight across** (the default): the leg takes the short side, **c**,
+  the shortest way from where it is on count 8 to where it lands on count 1
+  (`cut_`).
+- **Round the corner** (the option): **the back leg traces a and b, not
+  c** (owner, 2026-11-10). The foot comes to the other foot and then goes
+  out: up its own line until it is level with the planted foot, then out
+  to the new step, the corner rounded rather than a perfect triangle
+  (`round_`). It is for the 90 degree changes (owner, 2026-12-02): om-pose
+  builds `round_` only for a travel turn of 90 degrees (`ROUND_TURN`), and
+  any other turn plays its cut.
+- A change must not snap on the downbeat. Where no handbook clip fits (a
+  change the grid doesn't cover) it is a live change (below): round the
+  corner, its swinging foot goes up its own line first where the legs can
+  do it; straight across, it takes the short side. Only where no live change can be
   built is it a crossfade centered on the count boundary (`crossfade` in
   `planner.ts`).
 - A turn larger than `SHARP_TURN` (10 degrees) between counts is a change of

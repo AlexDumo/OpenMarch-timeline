@@ -21,6 +21,8 @@ import type { Manifest, ManifestClip } from "@/view3d/render/step-blend.js";
 import { cloneRig, turnSkeleton } from "@/view3d/render/instanced-marchers.js";
 import {
     changeHoldsUp,
+    KNEES_MIN,
+    KNEES_TIGHT,
     changeQuality,
     changeStep,
     type ChangeQuality,
@@ -41,6 +43,15 @@ const SPC = 30;
 /** One count of clip time (s): clips are keyed on a 120 bpm clock. */
 const COUNT_S = 0.5;
 /** Leg turns round to this for a live change's key (radians); the rest turns at runtime. */
+/**
+ * How far toward the straight line a live change's body goes when all the
+ * way doesn't hold up, tried in turn (1 is the line, 0 the two moves' own
+ * lines round the corner).
+ */
+export const PART_WAY: readonly number[] = [0.75, 0.5, 0.25];
+/** How far out to the loops' tracks a planted foot let go early is tried, in turn (`ChangeOptions.tracks`). */
+export const RELEASE_TRACKS: readonly number[] = [0, 0.5, 1];
+
 export const LIVE_YAW_STEP = (2.5 * Math.PI) / 180;
 
 const name = (b: THREE.Object3D) => b.name.replace(/\./g, "");
@@ -527,6 +538,22 @@ export class LiveChanges {
     private readonly made = new Map<string, LiveChange | null>();
     /** Each change's measures, kept or not (`changeQuality`). */
     readonly quality = new Map<string, ChangeQuality>();
+    /**
+     * How each change kept came out: `straight` (the body straight across and
+     * the swinging foot the shortest way), `body` (the body straight, the foot
+     * on its own track), `part` (the body part of the way to the line,
+     * `PART_WAY`), `tight` (straight, the knees closer: `KNEES_TIGHT`) or `round` (both as the two moves' lines go).
+     */
+    readonly path = new Map<
+        string,
+        "straight" | "body" | "part" | "tight" | "round"
+    >();
+    /**
+     * The body goes straight across a change while the feet keep their spots
+     * (`ChangeOptions.straight`). Off only to compare with om-pose's own
+     * `change_` clips, which follow the two moves' lines.
+     */
+    straight = true;
 
     constructor(
         private readonly scene: THREE.Object3D,
@@ -548,14 +575,69 @@ export class LiveChanges {
     clipFor = (name: string): THREE.AnimationClip | undefined => {
         const r = parseLiveName(name);
         if (!r) return undefined;
-        this.request(r);
+        this.make(r, liveName(r));
         return this.clips.get(name);
     };
 
-    /** The change, built the first time it's asked for; null when a loop isn't loaded. */
+    /**
+     * Changes asked for after a planning pass ran out of time (`beginPass`),
+     * by name: `buildWaiting` builds them between frames.
+     */
+    private readonly waiting = new Map<string, LiveChangeRequest>();
+    private deadline: number | null = null;
+    private put = 0;
+
+    /**
+     * Starts a planning pass that may spend `ms` building changes. Past
+     * that, `request` puts a new change off (it returns null, so the plan
+     * fades for now) and counts it in `putOff`: a big show has hundreds of
+     * distinct changes at tens of milliseconds each, and building them all
+     * inside one pass froze the window for most of a minute (fork #1406).
+     */
+    beginPass(ms: number): void {
+        this.deadline = performance.now() + ms;
+    }
+
+    /** How many requests have been put off so far: a plan made while this grew is waiting on a change. */
+    get putOff(): number {
+        return this.put;
+    }
+
+    /** How many put-off changes are still to build. */
+    get waitingCount(): number {
+        return this.waiting.size;
+    }
+
+    /** Builds put-off changes for up to `ms`. Returns how many are left. */
+    buildWaiting(ms: number): number {
+        const until = performance.now() + ms;
+        for (const [key, r] of this.waiting) {
+            this.waiting.delete(key);
+            this.make(r, key);
+            if (performance.now() >= until) break;
+        }
+        return this.waiting.size;
+    }
+
+    /**
+     * The change, built the first time it's asked for; null when a loop
+     * isn't loaded, when it doesn't hold up, or when this pass is out of
+     * time (then it is built later, `buildWaiting`).
+     */
     request = (r: LiveChangeRequest): LiveChange | null => {
         const key = liveName(r);
         if (this.made.has(key)) return this.made.get(key)!;
+        if (this.deadline !== null && performance.now() > this.deadline) {
+            this.waiting.set(key, r);
+            this.put++;
+            return null;
+        }
+        return this.make(r, key);
+    };
+
+    private make(r: LiveChangeRequest, key: string): LiveChange | null {
+        if (this.made.has(key)) return this.made.get(key)!;
+        this.waiting.delete(key);
         let out: LiveChange | null = null;
         try {
             out = this.build(r, key);
@@ -565,7 +647,7 @@ export class LiveChanges {
         }
         this.made.set(key, out);
         return out;
-    };
+    }
 
     private build(r: LiveChangeRequest, key: string): LiveChange | null {
         const entry = (n: string | null) =>
@@ -639,29 +721,77 @@ export class LiveChanges {
         };
         const ta = travel(ea, entry(r.a2), r.wa, qa);
         const tb = travel(eb, entry(r.b2), r.wb, qb);
-        const change = changeStep(
-            rig.rest,
-            A.frames,
-            B.frames,
-            ta,
-            tb,
-            r.fromCount,
-            {
-                samples: SPC,
-                corner: r.corner ? ta : null,
-            },
-        );
-        const quality = changeQuality(
-            change,
-            A.frames,
-            B.frames,
-            ta,
-            tb,
-            r.fromCount,
-            SPC,
-        );
-        this.quality.set(key, quality);
-        if (!changeHoldsUp(quality)) return null;
+        // Straight across first, the swinging foot the shortest way. Where that
+        // doesn't hold up, the foot keeps its own track (the knees would pass
+        // through each other), or failing that the shortest way with the knees
+        // closer than a change is otherwise let (`KNEES_TIGHT`). Where the
+        // standing leg can't reach from the line, the body goes as far toward
+        // it as the legs allow (`PART_WAY`), and only last rounds the corner
+        // as the two moves' lines go. Asked to round the corner, the foot's
+        // own track (up its line to the planted foot, then out) comes first.
+        const feet = r.corner ? [false, true] : [true, false];
+        type Try = [number, boolean, number, number];
+        const both = (part: number, tracks = 0): Try[] =>
+            feet.map((short) => [part, short, KNEES_MIN, tracks]);
+        // A planted foot let go early goes the shortest way first, with the
+        // knees closer before it drifts (owner, 2026-12-03); where the legs
+        // still can't pass it goes half way, then all the way, out to the
+        // loops' tracks (`ChangeOptions.tracks`).
+        const tries: Try[] = !this.straight
+            ? [[0, false, KNEES_MIN, 1]]
+            : [
+                  ...RELEASE_TRACKS.flatMap((tr): Try[] => [
+                      ...both(1, tr),
+                      [1, true, KNEES_TIGHT, tr],
+                  ]),
+                  ...PART_WAY.flatMap((p) => both(p)),
+                  [0, false, KNEES_MIN, 0],
+              ];
+        let change: ReturnType<typeof changeStep> | null = null;
+        for (const [straight, shortFoot, knees, tracks] of tries) {
+            const made = changeStep(
+                rig.rest,
+                A.frames,
+                B.frames,
+                ta,
+                tb,
+                r.fromCount,
+                {
+                    samples: SPC,
+                    corner: r.corner ? ta : null,
+                    straight,
+                    shortFoot,
+                    tracks,
+                },
+            );
+            const quality = changeQuality(
+                made,
+                A.frames,
+                B.frames,
+                ta,
+                tb,
+                r.fromCount,
+                SPC,
+            );
+            this.quality.set(key, quality);
+            if (changeHoldsUp(quality, knees)) {
+                change = made;
+                this.path.set(
+                    key,
+                    straight === 0
+                        ? "round"
+                        : straight < 1
+                          ? "part"
+                          : knees < KNEES_MIN
+                            ? "tight"
+                            : shortFoot
+                              ? "straight"
+                              : "body",
+                );
+                break;
+            }
+        }
+        if (!change) return null;
         const n = SPC;
         const sA = r.fromCount === 1 ? 0 : n;
         const TB = B.s.length;

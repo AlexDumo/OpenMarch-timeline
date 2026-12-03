@@ -97,5 +97,14 @@ it.skipIf(!process.env.NOLEG_PROBE)("probe", async () => {
             for (const [k, q] of liveFor(m).quality)
                 if (!list(m).some((c) => c.name === k))
                     console.log("REJECTED", k, JSON.stringify(Object.fromEntries(Object.entries(q).map(([a, v]) => [a, Math.round(v * 1000) / 1000]))));
+    if (liveFor) {
+        const how: Record<string, number> = {};
+        for (const m of [base, withCrab])
+            for (const [k, v] of liveFor(m).path) {
+                how[v] = (how[v] ?? 0) + 1;
+                if (v !== "straight") console.log("NOT STRAIGHT", v, k);
+            }
+        console.log("LIVE PATHS", JSON.stringify(how));
+    }
     fs.writeFileSync(process.env.NOLEG_OUT ?? "/tmp/noleg-plan.json", JSON.stringify(out));
 });

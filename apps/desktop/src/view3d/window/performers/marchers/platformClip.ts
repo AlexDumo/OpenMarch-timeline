@@ -82,7 +82,7 @@ export function platformWeight(name: string): ((u: number) => number) | null {
     // (or up throughout from a backward march); the cut and the re-step
     // start there and come down flat over their first half into a forward
     // move, or stay up into a backward one
-    const turn = /^(place|cut|restep)2?_(.+?)__([^~]+)/.exec(name);
+    const turn = /^(place|cut|round|restep)2?_(.+?)__([^~]+)/.exec(name);
     if (turn) {
         const back = /^back/.test(turn[1] === "place" ? turn[2] : turn[3]);
         if (back) return () => 1;

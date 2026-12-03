@@ -66,6 +66,11 @@ export interface ShowPlans {
     planMs: number;
     /** How many marchers were planned again (the rest were reused). */
     replanned: number;
+    /**
+     * Per slot: the plan fades where a live change wasn't built in time
+     * (`LiveChanges.beginPass`), so it is planned again once that change is.
+     */
+    waiting: boolean[];
     /** What each plan was made from, so the next call can reuse it. */
     inputs: {
         positions: (Float64Array | null)[];
@@ -250,6 +255,8 @@ export function planShow(
     directionChange: DirectionChange | readonly DirectionChange[] | null = null,
     /** Builds the changes no shipped clip covers (`PlanInput.liveChange`). */
     liveChange: PlanInput["liveChange"] = undefined,
+    /** How many live changes have been put off so far (`LiveChanges.putOff`). */
+    putOff: (() => number) | null = null,
 ): ShowPlans {
     const t0 = performance.now();
     const sampled = sampleDrill(ids, positions, clock, fieldProperties);
@@ -266,6 +273,7 @@ export function planShow(
     const prevIndex = new Map((prev?.ids ?? []).map((id, i) => [id, i]));
     const secondsPerCount = (k: number) => countSeconds(clock, k);
     let replanned = 0;
+    const waiting: boolean[] = sampled.map(() => false);
     const plans = sampled.map((positions, i) => {
         if (!positions) return null;
         const h = heightClasses[i] ?? 1;
@@ -276,10 +284,12 @@ export function planShow(
             prev!.heightClasses[j] === h &&
             (prev!.crabs?.[j] ?? false) === (crabs?.[i] ?? false) &&
             sameArray(prev!.positions[j], positions) &&
-            previous!.plans[j]
+            previous!.plans[j] &&
+            !previous!.waiting[j]
         )
             return previous!.plans[j];
         replanned++;
+        const putOffBefore = putOff?.() ?? 0;
         const fromCues = cues
             ? marcherCueInputs(cues.compiled, ids[i], positions, {
                   // a Facing point is in field coordinates, like the dots
@@ -291,7 +301,7 @@ export function planShow(
                   stepOffFoot: cues.stepOffFoot,
               })
             : null;
-        return planMarcher({
+        const plan = planMarcher({
             manifest,
             heightClass: h,
             heading: fromCues?.heading ?? 0,
@@ -304,9 +314,12 @@ export function planShow(
             bpm: clock.bpm,
             liveChange,
         });
+        waiting[i] = (putOff?.() ?? 0) > putOffBefore;
+        return plan;
     });
     return {
         plans,
+        waiting,
         planMs: performance.now() - t0,
         replanned,
         inputs: {

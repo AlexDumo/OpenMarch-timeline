@@ -409,6 +409,25 @@ const UPPER: number[] = [
     "r_hip",
 ].map((n) => J[n as Joint]);
 
+/** Going straight across, the hips sink no lower than this part of the standing leg's blended reach while the leg can still straighten. */
+export const HIPS_LOW = 0.85;
+/** A change whose body ends within this of where it starts keeps it there (body units). */
+export const STRAIGHT_MIN = 0.05;
+/**
+ * A planted foot let go before the count ends reaches at most this many
+ * times its distance per count-part left. 3 is the most that never backs
+ * up, but arriving that fast bows the foot out sideways where the new move
+ * heads another way (16 cm on a 4-to-5 crab change); under 1 keeps it
+ * within 4 cm of the short way.
+ */
+export const RELEASE_PACE = 0.75;
+/**
+ * That foot keeps the loops' tracks unless they take it more than this many
+ * times the straight distance, and this much (body units), on the way.
+ */
+export const RELEASE_ROUND = 1.15;
+export const RELEASE_SLACK = 0.03;
+
 export interface ChangeOptions {
     /** Samples in the count (om-pose's 30). */
     samples: number;
@@ -419,6 +438,29 @@ export interface ChangeOptions {
      * travel (A's, x z) to level with the standing foot, then out.
      */
     corner?: [number, number] | null;
+    /**
+     * The body goes straight from its place at the start to its place at
+     * the end while the feet keep their spots, instead of following the two
+     * moves' lines round the corner: it keeps the blend's pace along that
+     * line and drops what is off it. A change that ends where it starts (a
+     * reversal) keeps the body there. A number goes that part of the way
+     * from the round path to the line (docs/3d/technique.md, "Foot on the dot";
+     * om-pose `body.change`'s `straight`).
+     */
+    straight?: boolean | number;
+    /**
+     * The swinging foot takes the shortest way from where it is to where it
+     * lands, whatever `corner` says: no kick up the old line (owner,
+     * 2026-12-02).
+     */
+    shortFoot?: boolean;
+    /**
+     * A planted foot let go before the count ends keeps the two loops'
+     * tracks even where they take it out of its way (`RELEASE_ROUND`): for
+     * a change whose legs can't pass the shorter way. A number goes that
+     * part of the way from the shorter way to the tracks.
+     */
+    tracks?: boolean | number;
 }
 
 export interface Change {
@@ -560,13 +602,48 @@ export function changeStep(
                 w[k],
             ),
         );
-        const free = idx.map((k) => {
+        const tracked = idx.map((k) => {
             const u = us[k];
             return add(
                 trk[k],
                 mul(sub(pinned[k0], trk[k0]), 1 - u * u * (3 - 2 * u)),
             );
         });
+        // Following the two loops' tracks can take it back out behind the
+        // body before it comes in (20 cm on a crab reversal at 4-to-5),
+        // which reads as the planted foot taking the step (owner,
+        // 2026-12-02). Then it goes the shortest way from its spot to where
+        // B has it at the end, from rest up to B's pace there.
+        const span = Math.max(n - k0, 1);
+        const d = sub(trk[n], pinned[k0]);
+        const far = Math.hypot(d[0], d[2]);
+        let went = 0;
+        for (let k = k0 + 1; k <= n; k++)
+            went += Math.hypot(
+                tracked[k][0] - tracked[k - 1][0],
+                tracked[k][2] - tracked[k - 1][2],
+            );
+        let v1 = mul(sub(trk[n], trk[n - 1]), span);
+        const pace = Math.hypot(v1[0], v1[2]);
+        // no faster at the end than gets it there without backing up
+        if (pace > RELEASE_PACE * far)
+            v1 = mul(v1, (RELEASE_PACE * far) / Math.max(pace, 1e-9));
+        const onTracks = opts.tracks === true ? 1 : opts.tracks || 0;
+        const free =
+            onTracks >= 1 || went <= far * RELEASE_ROUND + RELEASE_SLACK
+                ? tracked
+                : idx.map((k): V => {
+                      const u = us[k];
+                      const h = u * u * (3 - 2 * u);
+                      const g = u * u * (u - 1);
+                      const x = pinned[k0][0] + d[0] * h + v1[0] * g;
+                      const z = pinned[k0][2] + d[2] * h + v1[2] * g;
+                      return [
+                          x + (tracked[k][0] - x) * onTracks,
+                          tracked[k][1],
+                          z + (tracked[k][2] - z) * onTracks,
+                      ];
+                  });
         stayAnk = idx.map((k) => (k <= k0 ? pinned[k] : free[k]));
         const up = us.map((u) => Math.sin(Math.PI * u) ** 2);
         const fLow = idx.map((k) =>
@@ -596,7 +673,16 @@ export function changeStep(
             w[k],
         ),
     );
-    if (opts.corner) {
+    if (opts.shortFoot) {
+        // the shortest way from where it is to where it lands: no kick up the old line
+        const [x0, , z0] = mAnk[0];
+        const [x1, , z1] = mAnk[n];
+        mAnk = mAnk.map((v, k) => [
+            x0 + w[k] * (x1 - x0),
+            v[1],
+            z0 + w[k] * (z1 - z0),
+        ]);
+    } else if (opts.corner) {
         const xz = cornered(
             mAnk.map((v): [number, number] => [v[0], v[2]]),
             [stayAnk[0][0], stayAnk[0][2]],
@@ -677,6 +763,34 @@ export function changeStep(
             const f = new Float64Array(NJ * 3);
             for (let i = 0; i < NJ * 3; i++)
                 f[i] = pa[k][i] * (1 - w[k]) + pb[k][i] * w[k];
+            const sAnk: V = stayAnk[k];
+            if (opts.straight) {
+                const part = opts.straight === true ? 1 : opts.straight;
+                // onto the line from the start to the end, as far along it as the blend is
+                const p = J.pelvis * 3;
+                const cx = pb[n][p] - pa[0][p];
+                const cz = pb[n][p + 2] - pa[0][p + 2];
+                const len2 = cx * cx + cz * cz;
+                // ending where it starts (a reversal): it stays there
+                const along =
+                    len2 > STRAIGHT_MIN * STRAIGHT_MIN
+                        ? Math.min(
+                              Math.max(
+                                  ((f[p] - pa[0][p]) * cx +
+                                      (f[p + 2] - pa[0][p + 2]) * cz) /
+                                      len2,
+                                  0,
+                              ),
+                              1,
+                          )
+                        : w[k];
+                const dx = (pa[0][p] + along * cx - f[p]) * part;
+                const dz = (pa[0][p + 2] + along * cz - f[p + 2]) * part;
+                for (let j = 0; j < NJ; j++) {
+                    f[j * 3] += dx;
+                    f[j * 3 + 2] += dz;
+                }
+            }
             hips(k, f);
             let ank: V = [...mAnk[k]];
             if (via) {
@@ -688,15 +802,25 @@ export function changeStep(
                 ank = [ank[0] + o[0] * g, ank[1], ank[2] + o[1] * g];
             }
             // the hips ride at the height that gives the standing leg its blended reach
-            const d = sub(get(f, jt(stay, "hip")), stayAnk[k]);
-            const dy =
-                Math.sqrt(Math.max(reach[k] ** 2 - d[0] ** 2 - d[2] ** 2, 0)) -
-                d[1];
+            const d = sub(get(f, jt(stay, "hip")), sAnk);
+            const away2 = d[0] ** 2 + d[2] ** 2;
+            let hipY = Math.sqrt(Math.max(reach[k] ** 2 - away2, 0));
+            if (opts.straight)
+                // straight across, the body is further from the planted foot than either
+                // loop has it: the leg straightens before the hips sink
+                hipY = Math.max(
+                    hipY,
+                    Math.min(
+                        HIPS_LOW * reach[k],
+                        Math.sqrt(Math.max(full ** 2 - away2, 0)),
+                    ),
+                );
+            const dy = hipY - d[1];
             for (const j of UPPER) f[j * 3 + 1] += dy;
             const a: V = [
-                stayAnk[k][0],
-                stayAnk[k][1] + stayUp[k] + (upStay ? upStay[k] : 0),
-                stayAnk[k][2],
+                sAnk[0],
+                sAnk[1] + stayUp[k] + (upStay ? upStay[k] : 0),
+                sAnk[2],
             ];
             const [heel, toe] = placeFoot(stayRot[k], a, stayRel[k]);
             set(f, jt(stay, "ankle"), a);
@@ -978,15 +1102,29 @@ export function changeQuality(
 }
 
 /** Whether a change holds up: no planted foot sliding past its loops' own, no pop, no knees through each other. */
-export function changeHoldsUp(q: ChangeQuality): boolean {
+export function changeHoldsUp(q: ChangeQuality, knees = KNEES_MIN): boolean {
     return (
-        q.slide <= q.loopSlide + 0.02 &&
+        q.slide <= q.loopSlide + SLIDE_PAST &&
         q.jump <= POP &&
-        q.knees >= Math.min(q.loopKnees, KNEES_MIN)
+        q.knees >= Math.min(q.loopKnees, knees)
     );
 }
 
+/**
+ * A change's planted foot may slide this much further than its loops' own
+ * feet do (body units). 2 cm refused two changes on the test show for 2.5 and
+ * 3.1 cm, and what played in their place was a fade: the legs switching,
+ * which reads far worse than a centimeter of slide (fork #1406).
+ */
+export const SLIDE_PAST = 0.035;
 /** A change's fastest joint may move this many times as far in a frame as in either loop (om-pose crab_reverse `POP`). */
 export const POP = 1.6;
 /** Knees closer than this (and closer than the loops') pass through each other (body units). */
 export const KNEES_MIN = 0.06;
+/**
+ * The knees' least distance for a straight change taken as the last resort
+ * before rounding the corner: knees that brush for a few frames read better
+ * than a body taken out to the dot and back (a crab reversal at 4-to-5 went
+ * 57 cm along its line).
+ */
+export const KNEES_TIGHT = 0.04;

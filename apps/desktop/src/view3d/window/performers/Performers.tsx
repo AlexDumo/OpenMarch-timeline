@@ -166,6 +166,14 @@ import {
 } from "./playbackProbe";
 
 const CYLINDER_SEGMENTS = 20;
+/**
+ * A planning pass may spend this long building live changes (ms); the rest
+ * are built between frames, this long at a time, and the marchers waiting on
+ * them are planned again when they're all built, or this often on the way.
+ */
+const LIVE_PASS_MS = 150;
+const LIVE_SLICE_MS = 8;
+const LIVE_REPLAN_MS = 4000;
 const RING_SEGMENTS = 32;
 
 interface PerformersProps {
@@ -483,8 +491,11 @@ export default function Performers({ fieldProperties }: PerformersProps) {
         });
     }, [marcherLooks, uniformOf, dressKey]);
     const previousPlans = useRef<ShowPlans | null>(null);
+    // counts up when live changes put off by a planning pass have been built
+    const [liveBuilt, setLiveBuilt] = useState(0);
     const showPlans = useMemo(() => {
         if (!marcherAssets || !marcherLooks || !cues) return null;
+        marcherAssets.live.beginPass(LIVE_PASS_MS);
         const planned = planShow(
             slots.ids,
             slots.positions,
@@ -498,6 +509,7 @@ export default function Performers({ fieldProperties }: PerformersProps) {
             crabs,
             directionChange,
             marcherAssets.live.request,
+            () => marcherAssets.live.putOff,
         );
         previousPlans.current = planned;
         // eslint-disable-next-line no-console -- planning time is a cost to watch at 2,000 marchers
@@ -517,7 +529,28 @@ export default function Performers({ fieldProperties }: PerformersProps) {
         dotMode,
         directionChange,
         crabs,
+        liveBuilt,
     ]);
+    // The changes that pass had no time for are built between frames; the
+    // marchers waiting on them are planned again as they come, and until
+    // then they fade.
+    useEffect(() => {
+        const live = marcherAssets?.live;
+        if (!live || !showPlans?.waiting.some(Boolean)) return;
+        let timer = 0;
+        let since = performance.now();
+        const work = () => {
+            const left = live.buildWaiting(LIVE_SLICE_MS);
+            if (left === 0 || performance.now() - since > LIVE_REPLAN_MS) {
+                since = performance.now();
+                setLiveBuilt((n) => n + 1);
+                if (left === 0) return;
+            }
+            timer = window.setTimeout(work, 0);
+        };
+        timer = window.setTimeout(work, 0);
+        return () => window.clearTimeout(timer);
+    }, [marcherAssets, showPlans]);
     const clipNames = useMemo(() => {
         const names = plannedClips(
             (showPlans?.plans ?? []).filter((p) => p !== null),
