@@ -34,6 +34,7 @@ import {
 } from "@/items/itemOutlineTimeline";
 import { parsePropColor, propColorToString } from "@/items/propColor";
 import EquipmentModelControl from "@/components/frontEnsemble/EquipmentModelControl";
+import PropModelRow from "./propReplace/PropModelRow";
 import { showAssetsQueryOptions } from "@/hooks/queries/useShowAssets";
 import { showAssetRefValue } from "@/showAssets/ref";
 import {
@@ -201,10 +202,18 @@ function CommitLength({
 }
 
 /**
- * An item's edit view, shared by the Props and Front ensemble panels: its name, its model (for
- * equipment), its lock, its color and surface (for a prop), and its Outline at the playhead.
+ * An item's edit view, shared by the Props and Front ensemble panels: its name, its model (a
+ * prop's with Replace with a 3D prop… when `onReplaceModel` is given; equipment's variant), its
+ * lock, its color and surface (for a prop), and its Outline at the playhead.
  */
-export function ItemEditor({ itemId }: { itemId: number }) {
+export function ItemEditor({
+    itemId,
+    onReplaceModel,
+}: {
+    itemId: number;
+    /** Opens Replace with a 3D prop for this prop */
+    onReplaceModel?: () => void;
+}) {
     const { t } = useTranslate();
     const queryClient = useQueryClient();
     const { data: items } = useQuery(allItemsQueryOptions());
@@ -313,6 +322,9 @@ export function ItemEditor({ itemId }: { itemId: number }) {
                     }}
                 />
             </label>
+            {item.kind === "prop" && onReplaceModel && (
+                <PropModelRow item={item} onReplace={onReplaceModel} />
+            )}
             <EquipmentModelControl item={item} />
             <label className="text-body flex items-center justify-between gap-12">
                 <span className="flex flex-col gap-2">

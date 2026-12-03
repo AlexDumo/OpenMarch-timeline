@@ -10,14 +10,21 @@ import {
     deleteMarchers,
     getItemGeometry,
     getItems,
+    replacePropsWithModel,
     setItemGeometry,
     updateItems,
     type ApplyPitPresetArgs,
     type ItemGeometryArgs,
     type ModifiedItemArgs,
     type NewItemArgs,
+    type PropReplacement,
 } from "@/db-functions";
 import { conToastError } from "@/utilities/utils";
+import {
+    carriedVersion,
+    carryReplacedPropSettings,
+    dropUndoneCarries,
+} from "@/items/propDisplaySettings";
 import tolgee from "@/global/singletons/Tolgee";
 import { DEFAULT_STALE_TIME } from "./constants";
 import { marcherKeys } from "./useMarchers";
@@ -46,7 +53,13 @@ export const invalidateItemsAndMarchers = async (qc: QueryClient) => {
 export const allItemsQueryOptions = () =>
     queryOptions({
         queryKey: itemKeys.all(),
-        queryFn: () => getItems({ db }),
+        queryFn: async () => {
+            const readAfter = carriedVersion();
+            const items = await getItems({ db });
+            // An undone replace's settings go before a later prop can get its id
+            dropUndoneCarries(items, readAfter);
+            return items;
+        },
         staleTime: DEFAULT_STALE_TIME,
     });
 
@@ -107,6 +120,36 @@ export const deleteItemsMutationOptions = (qc: QueryClient) =>
         onSuccess: () => invalidateItemsAndMarchers(qc),
         onError: (e, variables) => {
             conToastError(tolgee.t("props.errors.delete"), e, variables);
+        },
+    });
+
+/**
+ * Replaces props with new props wearing a model, on their drills, in one undo step
+ * (`replacePropsWithModel`), and gives each new prop the old one's hidden and name settings, here
+ * so they carry even when the panel that asked has closed. Resolves to the props now in each place.
+ */
+export const replacePropsWithModelMutationOptions = (qc: QueryClient) =>
+    mutationOptions({
+        mutationFn: (replacements: PropReplacement[]) =>
+            replacePropsWithModel({ db, replacements }),
+        onSuccess: (replaced, replacements) => {
+            carryReplacedPropSettings(
+                replacements.flatMap((r, i) =>
+                    replaced[i] && replaced[i].id !== r.itemId
+                        ? [
+                              {
+                                  from: r.itemId,
+                                  to: replaced[i].id,
+                                  marcherId: replaced[i].marcher_id,
+                              },
+                          ]
+                        : [],
+                ),
+            );
+            return invalidateItemsAndMarchers(qc);
+        },
+        onError: (e, variables) => {
+            conToastError(tolgee.t("props.errors.replace"), e, variables);
         },
     });
 
