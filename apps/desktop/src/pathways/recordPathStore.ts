@@ -288,10 +288,36 @@ async function arm(args: TakeArgs): Promise<void> {
     });
 }
 
+/**
+ * Play in Record mode (Shift+Space): the window plays once with the music, so a take can be seen
+ * and heard in time, then the field rests at its start again. Pressed while it plays, it stops.
+ * Never automatic (owner, 2026-12-03).
+ */
+export function playRecordWindow(): void {
+    const current = armed;
+    if (!current || useRecordPathStore.getState().phase !== "armed") return;
+    const state = useTimelineSelectionStore.getState();
+    if (state.playback) {
+        stopTimelinePlayback(current.setIsPlaying);
+        return;
+    }
+    state.cue(current.start);
+    state.setPlayback({
+        kind: "preview",
+        from: current.start,
+        to: current.end,
+        once: true,
+    });
+    current.setIsPlaying(true);
+}
+
 /** Space or Record while armed: a take of the armed marchers (the selection) over the window */
 async function recordTake(): Promise<void> {
     const current = armed;
     if (!current) return;
+    // A take starts from its count-in, not from wherever a playback had got to
+    if (useTimelineSelectionStore.getState().playback)
+        stopTimelinePlayback(current.setIsPlaying);
     const ids = selectedIds();
     if (ids.length === 0) {
         windowFor(ids);
