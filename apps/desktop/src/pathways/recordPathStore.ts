@@ -82,6 +82,8 @@ interface RecordPathState {
     recorded: readonly number[];
     /** The marchers the last take recorded, named in the bar; null before the first take */
     lastTake: readonly number[] | null;
+    /** Bumped when something outside the field is pressed in Record mode: Done flashes */
+    nudge: number;
 }
 
 export const useRecordPathStore = create<RecordPathState>(() => ({
@@ -95,7 +97,12 @@ export const useRecordPathStore = create<RecordPathState>(() => ({
     wipe: 0,
     recorded: [],
     lastTake: null,
+    nudge: 0,
 }));
+
+/** A press or key Record mode doesn't take: Done flashes, the way out */
+export const flashRecordDone = (): void =>
+    useRecordPathStore.setState((s) => ({ nudge: s.nudge + 1 }));
 
 type TakeArgs = {
     countGrid: CountGrid;

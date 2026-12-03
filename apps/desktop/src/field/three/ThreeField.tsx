@@ -83,6 +83,8 @@ import {
 } from "@/shapes/placed/PlacedBoxesOverlay";
 import { ShapeEditor } from "@/shapes/editor/ShapeEditorBar";
 import { PathEditor } from "@/pathways/PathEditor";
+import { RecordModeFrame } from "@/pathways/RecordPath";
+import { useRecordPathStore } from "@/pathways/recordPathStore";
 import HandleMenu from "@/shapes/editor/HandleMenu";
 import FavoritesRing from "@/shapes/tool/FavoritesRing";
 import DockedCommandBar from "@/shortcuts/palette/DockedCommandBar";
@@ -838,6 +840,8 @@ function ThreeFieldView() {
     const opened = useRef(false);
     usePreviewFit(preview, ready, settled);
     useFieldEditFit(fieldEditing, ready);
+    // Record mode: the path chip's edits wait until Done (the takes own the field)
+    const recordMode = useRecordPathStore((s) => s.phase !== "idle");
 
     return (
         <div
@@ -849,8 +853,10 @@ function ThreeFieldView() {
             )}
             data-testid="threeField"
         >
+            <RecordModeFrame />
             {/* What a drag edits: Preview edits nothing */}
-            {!preview && !fieldEditing && (
+            {/* Record mode's bar says what a take records instead */}
+            {!preview && !fieldEditing && !recordMode && (
                 <>
                     <TimelineIsolationBar />
                     <TimelineFromStartBadge />
@@ -1061,7 +1067,7 @@ function ThreeFieldView() {
                 {fieldProperties && (
                     <ShapeEditor stepPx={fieldProperties.pixelsPerStep} />
                 )}
-                {fieldProperties && !isPlaying && (
+                {fieldProperties && !isPlaying && !recordMode && (
                     <PathEditor fieldProperties={fieldProperties} />
                 )}
                 {/* Edit lines' rulers and lines, over everything that edits the drill */}
