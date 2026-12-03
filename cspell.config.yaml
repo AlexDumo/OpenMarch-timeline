@@ -398,6 +398,8 @@ ignorePaths:
   # Verbatim SIL Open Font License for the vendored text symbols fonts
   - packages/ui/src/fonts/OFL.txt
   - "**/view3d/assets/om-pose/**"
+  # Measuring and recording tools for the direction changes: names from other tools
+  - apps/desktop/scripts/view3d-direction-changes/**
   # Verbatim third-party license for the vendored front ensemble models
   - "**/view3d/assets/pit/LICENSE"
   - "**/view3d/assets/instruments/*.json"
