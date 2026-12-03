@@ -44,6 +44,18 @@ export function warmLightingPresets(
     camera: Camera,
     { env, kit, current, bindTargetFor }: LitScene,
 ): Promise<void> {
+    // Each preset fits the sun's shadow to its own map size, and a new
+    // size throws the map away (`placeSunShadow`). Only a shadow render
+    // makes a new one, and a paused view doesn't redraw shadows, so the
+    // drawn map is set aside here and put back with `current`.
+    const shadow = env.sun.shadow;
+    const takeMap = (): typeof shadow.map => {
+        const map = shadow.map;
+        shadow.map = null;
+        return map;
+    };
+    const drawnSize = shadow.mapSize.clone();
+    const drawn = takeMap();
     const pending: Promise<Object3D>[] = [];
     for (const preset of kit.lightingPresets) {
         if (preset === current) continue;
@@ -55,5 +67,9 @@ export function warmLightingPresets(
     env.setLighting(current, kit.focus, kit.lightingVenue);
     kit.setLighting(current);
     bindTargetFor?.(current);
+    if (drawn && shadow.mapSize.equals(drawnSize)) {
+        takeMap()?.dispose();
+        shadow.map = drawn;
+    } else drawn?.dispose();
     return Promise.all(pending).then(() => undefined);
 }

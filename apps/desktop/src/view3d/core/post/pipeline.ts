@@ -563,12 +563,7 @@ export function createPostPipeline(
     // in `seatViewSource.ts`); the targets are resized in place where the
     // chain keeps its length. Each new size reallocates them.
     const resize = (width: number, height: number) => {
-        const samples = sceneSamples(width, height);
-        if (samples !== sceneTarget.samples) {
-            // three rebuilds a disposed target's buffers on its next use.
-            sceneTarget.dispose();
-            sceneTarget.samples = samples;
-        }
+        // render() sets the samples just after (`sceneSamples`).
         sceneTarget.setSize(width, height);
         focusTarget?.setSize(width, height);
         focusBlurTarget?.setSize(...halfSize(width, height));
@@ -762,7 +757,8 @@ export function createPostPipeline(
             const sh = lens ? lens.height : height;
             if (sw !== sceneTarget.width || sh !== sceneTarget.height)
                 resize(sw, sh);
-            const samples = frame?.samples ?? 4;
+            // A large buffer (2x) skips multisampling (`sceneSamples`).
+            const samples = Math.min(frame?.samples ?? 4, sceneSamples(sw, sh));
             if (sceneTarget.samples !== samples) {
                 // Rebuilt at the next draw into it.
                 sceneTarget.samples = samples;
