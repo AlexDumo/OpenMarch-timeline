@@ -1,4 +1,5 @@
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
+import { RecordRangeTint } from "@/pathways/RecordPath";
 import { isModifierHeld } from "@/input/modifierGrace";
 import * as Popover from "@radix-ui/react-popover";
 import {
@@ -2893,6 +2894,13 @@ export const TimelineSelectionRange = memo(function TimelineSelectionRange({
                     top: TIMELINE_PAGE_ROW_TOP + 1,
                     height: Math.max(0, height - TIMELINE_PAGE_ROW_TOP - 1),
                 }}
+            />
+            {/* Record mode's window, wiped red across from the start flag */}
+            <RecordRangeTint
+                left={startX}
+                width={endX - startX}
+                top={TIMELINE_PAGE_ROW_TOP + 1}
+                height={Math.max(0, height - TIMELINE_PAGE_ROW_TOP - 1)}
             />
             <div className="pointer-events-none absolute inset-0">
                 {flag(

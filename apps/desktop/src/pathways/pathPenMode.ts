@@ -1607,7 +1607,10 @@ function buildDrawing(
                 }),
                 target.to,
             ]
-          : pathOutline(shape);
+          : // An exact path (a recorded take) draws the line walked, not its ends (owner, 2026-12-03)
+            ((session.phase === "closed"
+                ? session.target.exactLine
+                : undefined) ?? pathOutline(shape));
     // While a press-and-drag shapes the point just placed, its tangent bar
     const shaping =
         drawingNow && session.dragging !== null
