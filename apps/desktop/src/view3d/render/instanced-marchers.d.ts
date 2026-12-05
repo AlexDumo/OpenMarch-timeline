@@ -42,6 +42,12 @@ export function legTurnSetup(
 ): LegTurn | null;
 /** A private copy of `root`'s hierarchy at the origin, bones re-linked. */
 export function cloneRig<T extends Object3D>(THREE: Three, root: T): T;
+/** The shader's leg turn on a mixer-posed skeleton (`bones` by name, dots dropped). */
+export function turnSkeleton(
+    THREE: Three,
+    bones: Record<string, Object3D>,
+    t: number,
+): void;
 
 export interface Bake {
     texture: DataTexture;

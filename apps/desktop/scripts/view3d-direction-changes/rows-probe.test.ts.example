@@ -1,0 +1,101 @@
+// @vitest-environment node
+// Scratch probe: the catalog rows the test show can't reach (W9 Facing turns on the same path, W11/D13 pace changes), planned directly. NOLEG_LIVE=1 FOOT_OUT=<out.txt>
+// NOLEG_PROBE=<show>.probe.json NOLEG_OUT=<out.json>
+import { it } from "vitest";
+import fs from "node:fs";
+import path from "node:path";
+import type { Manifest } from "../../../render/step-blend.js";
+import { planMarcher, DEFAULT_FEET } from "../planner";
+import * as THREE from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { restoreStillPose } from "../../../window/performers/marchers/stillPose";
+import { LiveChanges } from "../../../window/performers/marchers/liveChange";
+import { ClipSet } from "../../../window/performers/marchers/useMarcherBodies";
+
+const AS = path.resolve(__dirname, "../../../assets/om-pose");
+const parse = (file: string) =>
+    new Promise<{ scene: THREE.Group; animations: THREE.AnimationClip[] }>((resolve, reject) => {
+        const b = fs.readFileSync(file);
+        new GLTFLoader().parse(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength), "", resolve as never, reject);
+    });
+
+const read = (p: string) => JSON.parse(fs.readFileSync(path.resolve(__dirname, p), "utf8"));
+const list = (m: Manifest) => (Array.isArray(m) ? m : m.clips);
+const turns = read("../../../assets/om-pose/turns/manifest.json") as Manifest;
+{
+    const by = new Map(list(turns).map((c) => [c.name, c]));
+    for (const c of list(turns))
+        if (typeof c.mirror_of === "string" && !c.root_x) {
+            const o = by.get(c.mirror_of)!;
+            c.root_x = o.root_x!.map((x) => -x);
+            c.root_z = o.root_z!.slice();
+        }
+}
+const base: Manifest = {
+    clips: [...list(read("../../../assets/om-pose/manifest.json") as Manifest), ...(process.env.NOLEG_BEFORE ? [] : list(turns))],
+};
+const crab = read("../../../assets/om-pose/crab/manifest.json") as Manifest;
+const withCrab: Manifest = { clips: [...list(base), ...list(crab)] };
+
+it("probe", async () => {
+    let liveFor: ((m: Manifest) => LiveChanges) | null = null;
+    if (process.env.NOLEG_LIVE) {
+        const body = await parse(path.join(AS, "bodies/neutral-average.glb"));
+        const anims = [
+            ...restoreStillPose((await parse(path.join(AS, "clips/clips-h100.glb"))).animations),
+            ...restoreStillPose((await parse(path.join(AS, "turns/clips-h100.glb"))).animations),
+            ...restoreStillPose((await parse(path.join(AS, "crab/clips-h100.glb"))).animations),
+        ];
+        const cache = new Map<Manifest, LiveChanges>();
+        liveFor = (m) => {
+            let l = cache.get(m);
+            if (!l) {
+                const set = new ClipSet(anims, m);
+                l = new LiveChanges(body.scene, set, m);
+                set.resolve = l.clipFor;
+                cache.set(m, l);
+            }
+            return l;
+        };
+    }
+    
+    const out: string[] = [];
+    const STEP = (n: number) => 4.572 / n;
+    const K = 26;
+    for (const drum of [false, true])
+        for (const n of [12, 8, 6, 4])
+            for (const [name, make] of [
+                ["W9 facing quarter turn over count 13, path unchanged", () => ({ heading: Float64Array.from({ length: K + 1 }, (_, k) => (k >= 13 ? Math.PI / 2 : 0)) })],
+                ["W9 facing half turn over count 13", () => ({ heading: Float64Array.from({ length: K + 1 }, (_, k) => (k >= 13 ? Math.PI : 0)) })],
+                ["W9 facing turn over 4 counts", () => ({ heading: Float64Array.from({ length: K + 1 }, (_, k) => (Math.min(Math.max(k - 10, 0), 4) / 4) * (Math.PI / 2)) })],
+                ["W11 single into half time", () => ({ pace: (k: number) => (k >= 12 ? "half" : "single") })],
+                ["W11 half into single time", () => ({ pace: (k: number) => (k < 12 ? "half" : "single") })],
+                ["W11 single into double time", () => ({ pace: (k: number) => (k >= 12 ? "double" : "single") })],
+                ["W11 double into single time", () => ({ pace: (k: number) => (k < 12 ? "double" : "single") })],
+            ] as [string, () => { heading?: Float64Array; pace?: (k: number) => string }][]) {
+                const o = make();
+                const xz: number[] = [];
+                let z = -10;
+                for (let k = 0; k <= K; k++) {
+                    xz.push(0, z);
+                    if (k >= 2 && k < K - 2) z += STEP(n);
+                }
+                const man = drum ? withCrab : base;
+                const plan = planMarcher({
+                    liveChange: liveFor!(man).request,
+                    manifest: man,
+                    heightClass: 1,
+                    heading: o.heading ?? 0,
+                    positions: Float64Array.from(xz),
+                    bpm: new Float64Array(K).fill(120),
+                    feet: Array.from({ length: K }, (_, k) => ({ ...DEFAULT_FEET, pace: (o.pace?.(k) ?? "single") as never })),
+                    crab: drum,
+                });
+                const ev = plan.events.filter((e) => e.count >= 3 && e.count <= K - 4);
+                const fades = ev.filter((e) => e.kind === "crossfade").map((e) => `${e.count}:${e.clip}>${e.clip2}`);
+                const stops = ev.filter((e) => /^(stop|hold|go)/.test(e.clip) || e.handoff).map((e) => `${e.count}:${e.clip}`);
+                const tr = ev.filter((e) => e.kind === "transition").map((e) => `${e.count}:${e.clip}`);
+                out.push(`${drum ? "drum" : "wind"} ${n}to5 ${name}: fades=${fades.length} stopgo=${stops.length} ${fades.concat(stops).join(" ").slice(0, 150)} | transitions ${tr.join(" ").slice(0, 120)}`);
+            }
+    fs.writeFileSync(process.env.FOOT_OUT!, out.join("\n"));
+});

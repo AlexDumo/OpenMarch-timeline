@@ -11,6 +11,7 @@ import type { AnimationClip, Group, SkinnedMesh } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import manifestUrl from "@/view3d/assets/om-pose/manifest.json?url";
 import crabManifestUrl from "@/view3d/assets/om-pose/crab/manifest.json?url";
+import turnsManifestUrl from "@/view3d/assets/om-pose/turns/manifest.json?url";
 import type { Manifest } from "@/view3d/render/step-blend.js";
 import {
     BODY_TYPES,
@@ -19,6 +20,7 @@ import {
     type HeightClass,
 } from "@/view3d/core/marchers/looks";
 import { restoreStillPose } from "./stillPose";
+import { fillMirrorTravel } from "./fillMirrorTravel";
 
 const bodyUrls = import.meta.glob<string>(
     "../../../assets/om-pose/bodies/*.glb",
@@ -31,6 +33,11 @@ const clipUrls = import.meta.glob<string>(
 
 const crabClipUrls = import.meta.glob<string>(
     "../../../assets/om-pose/crab/*.glb",
+    { query: "?url", import: "default", eager: true },
+);
+
+const turnClipUrls = import.meta.glob<string>(
+    "../../../assets/om-pose/turns/*.glb",
     { query: "?url", import: "default", eager: true },
 );
 
@@ -50,6 +57,8 @@ let bodiesPromise: Promise<Map<BodyType, LoadedBody>> | null = null;
 const classPromises = new Map<HeightClass, Promise<AnimationClip[]>>();
 let crabManifestPromise: Promise<Manifest> | null = null;
 const crabPromises = new Map<HeightClass, Promise<AnimationClip[]>>();
+let turnsManifestPromise: Promise<Manifest> | null = null;
+const turnPromises = new Map<HeightClass, Promise<AnimationClip[]>>();
 
 /** The clip manifest (what each clip is, how far it travels). */
 export function loadManifest(): Promise<Manifest> {
@@ -69,14 +78,44 @@ export function loadCrabManifest(): Promise<Manifest> {
     return crabManifestPromise;
 }
 
-/** Both manifests as one; `crab` is the crab pack's, or null. */
-export function joinManifests(base: Manifest, crab: Manifest | null): Manifest {
-    if (!crab) return base;
+/**
+ * The direction changes at every step size but 8-to-5 (those come with the
+ * main clips): every show loads them.
+ */
+export function loadTurnsManifest(): Promise<Manifest> {
+    turnsManifestPromise ??= fetch(turnsManifestUrl)
+        .then((r) => {
+            if (!r.ok) throw new Error(`3D View: turns manifest ${r.status}`);
+            return r.json() as Promise<Manifest>;
+        })
+        .then(fillMirrorTravel);
+    return turnsManifestPromise;
+}
+
+/** Manifests as one, in order; null ones (a pack not loaded) are skipped. */
+export function joinManifests(
+    base: Manifest,
+    ...more: (Manifest | null)[]
+): Manifest {
+    const extra = more.filter((m): m is Manifest => m !== null);
+    if (extra.length === 0) return base;
     const clips = (m: Manifest) => (Array.isArray(m) ? m : m.clips);
     return {
         ...(Array.isArray(base) ? {} : base),
-        clips: [...clips(base), ...clips(crab)],
+        clips: [...clips(base), ...extra.flatMap(clips)],
     };
+}
+
+/** Every direction change clip of one height class in the turns pack (one GLB). */
+export function loadTurnClips(h: HeightClass): Promise<AnimationClip[]> {
+    let p = turnPromises.get(h);
+    if (!p) {
+        p = new GLTFLoader()
+            .loadAsync(urlFor(turnClipUrls, `clips-${classTag(h)}.glb`))
+            .then((gltf) => restoreStillPose(gltf.animations));
+        turnPromises.set(h, p);
+    }
+    return p;
 }
 
 /** Every crab clip of one height class (one packed GLB). */

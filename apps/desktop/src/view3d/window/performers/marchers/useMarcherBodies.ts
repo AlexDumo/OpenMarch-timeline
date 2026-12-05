@@ -20,6 +20,8 @@ import {
     loadClassClips,
     loadCrabClips,
     loadCrabManifest,
+    loadTurnClips,
+    loadTurnsManifest,
     loadManifest,
     type LoadedBody,
 } from "./marcherAssets";
@@ -34,6 +36,7 @@ import {
 import type { FlagTiles } from "./flagDesigns";
 import { hornRowSpec } from "./hornRows";
 import { mirrorClip, shiftLoop, stillClip } from "./mirrorClip";
+import { LiveChanges } from "./liveChange";
 
 /**
  * Clips by name, with the ones a manifest marks `mirror_of` or `still_of`
@@ -44,6 +47,8 @@ import { mirrorClip, shiftLoop, stillClip } from "./mirrorClip";
 export class ClipSet extends Map<string, AnimationClip> {
     private readonly mirrors = new Map<string, { of: string; shift: number }>();
     private readonly stills = new Map<string, string>();
+    /** Builds a clip this set doesn't have by name: live changes (`liveChange.ts`). */
+    resolve: ((name: string) => AnimationClip | undefined) | null = null;
 
     constructor(clips: Iterable<AnimationClip>, manifest: Manifest | null) {
         super();
@@ -76,7 +81,7 @@ export class ClipSet extends Map<string, AnimationClip> {
         }
         const mirror = this.mirrors.get(name);
         const source = mirror && super.get(mirror.of);
-        if (!mirror || !source) return undefined;
+        if (!mirror || !source) return this.resolve?.(name);
         const mirrored = mirrorClip(source, name);
         const clip = mirror.shift ? shiftLoop(mirrored, name) : mirrored;
         this.set(name, clip);
@@ -86,7 +91,10 @@ export class ClipSet extends Map<string, AnimationClip> {
 
 export interface MarcherAssets {
     bodies: Map<BodyType, LoadedBody>;
+    /** The loaded manifests joined; live changes add their entries to it. */
     manifest: Manifest;
+    /** Builds the changes no shipped clip covers, for the planner (`PlanInput.liveChange`). */
+    live: LiveChanges;
     /** Clips by name, for every class loaded so far. */
     clips: Map<string, AnimationClip>;
     classes: ReadonlySet<HeightClass>;
@@ -116,21 +124,52 @@ export function useMarcherAssets(
             Promise.all(wanted.map(loadClassClips)),
             crab ? loadCrabManifest() : null,
             crab ? Promise.all(wanted.map(loadCrabClips)) : [],
+            loadTurnsManifest(),
+            Promise.all(wanted.map(loadTurnClips)),
         ])
-            .then(([bodies, manifest, perClass, crabManifest, crabClips]) => {
-                if (!live) return;
-                const clips = new ClipSet(
-                    [...perClass, ...crabClips].flat(),
-                    crabManifest,
-                );
-                setAssets({
+            .then(
+                ([
                     bodies,
-                    manifest: joinManifests(manifest, crabManifest),
-                    clips,
-                    classes: new Set(wanted),
-                    key,
-                });
-            })
+                    manifest,
+                    perClass,
+                    crabManifest,
+                    crabClips,
+                    turnsManifest,
+                    turnClips,
+                ]) => {
+                    if (!live) return;
+                    const joined = joinManifests(
+                        manifest,
+                        turnsManifest,
+                        crabManifest,
+                    );
+                    const clips = new ClipSet(
+                        [...perClass, ...turnClips, ...crabClips].flat(),
+                        joined,
+                    );
+                    // live changes add to a copy of the clip list, never to the shared manifests
+                    const planned: Manifest = {
+                        ...(Array.isArray(joined) ? {} : joined),
+                        clips: [
+                            ...(Array.isArray(joined) ? joined : joined.clips),
+                        ],
+                    };
+                    const changes = new LiveChanges(
+                        bodies.values().next().value!.scene,
+                        clips,
+                        planned,
+                    );
+                    clips.resolve = changes.clipFor;
+                    setAssets({
+                        bodies,
+                        live: changes,
+                        manifest: planned,
+                        clips,
+                        classes: new Set(wanted),
+                        key,
+                    });
+                },
+            )
             .catch((e: unknown) => {
                 // eslint-disable-next-line no-console -- the cylinders stay; say why
                 console.error("3D View: could not load the marchers", e);
