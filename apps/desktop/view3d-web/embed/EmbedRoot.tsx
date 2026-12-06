@@ -25,6 +25,7 @@ import EmbedControls from "./EmbedControls";
 import { EmbedError, type EmbedParams } from "./params";
 import { useOpeningView } from "./useOpeningView";
 import { useRedrawOnReveal } from "./useRedrawOnReveal";
+import { useThumbnailControls } from "./useThumbnailControls";
 
 // As View3dRoot: this window composes the uniforms it draws.
 composeChecksUniformPacks();
@@ -90,9 +91,16 @@ function EmbedWindow({
     }, [glKind, onError]);
     const [scene, setScene] = useState<HTMLDivElement | null>(null);
     const [controls, setControls] = useState<HTMLDivElement | null>(null);
-    const placed = useOpeningView(scene, controls, params.camera);
+    // A thumbnail picker's picture is the whole frame (`om-viewer:capture`
+    // draws no controls), so its view centers in the frame, not above them.
+    const placed = useOpeningView(
+        scene,
+        params.thumbnail ? null : controls,
+        params.camera,
+    );
     useRedrawOnReveal(scene);
     const ready = useFirstFrame(glKind !== "none" && placed, marchers);
+    useThumbnailControls();
 
     useEffect(() => {
         if (!ready) return;

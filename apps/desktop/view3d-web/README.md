@@ -68,7 +68,8 @@ It never plays music, has no settings, and writes nothing.
 ### URL
 
 ```text
-<viewer base>/embed.html?src=<url-encoded absolute URL of a .dots file>[&autoplay=1][&camera=<id>]
+<viewer base>/embed.html?src=<url-encoded absolute URL of a .dots file>[&autoplay=1][&camera=<id>][&thumbnail=1]
+<viewer base>/embed.html?src=parent[&...]
 ```
 
 - `src` (required): an `http` or `https` URL. The viewer fetches it with a
@@ -76,12 +77,18 @@ It never plays music, has no settings, and writes nothing.
   hosting the `.dots` must send `Access-Control-Allow-Origin`** for the
   viewer's origin (or `*`). A refused CORS request looks like a network
   error to the page.
+- `src=parent`: the framing page sends the file instead (see "Opening a
+  file the page has" below). For a show that isn't uploaded yet.
 - `autoplay=1` (or `true`): start playing once the first frame is drawn.
 - `camera=<id>`: open on one of the venue's listed cameras (`pressBox`,
   `frontRow`, `endZone`, `topDown`, the gym's `geJudge`, ... or a camera the
   show saved)
   instead of the embed's own opening view. An id the venue doesn't list is
   ignored: the embed opens on its own view.
+- `thumbnail=1` (or `true`): a thumbnail picker. The same viewer and
+  controls (scrubbing is how people pick a moment), but its opening view is
+  centered in the whole frame rather than above the controls, because a
+  capture (below) is the whole frame without them.
 
 Frame it with `allow="fullscreen"`, or the fullscreen button hides itself:
 
@@ -103,7 +110,9 @@ nothing private):
 - `{ type: "om-viewer:error", message }` when it can't show the show. The
   frame shows the same plain message: no `src`, a bad URL, a download or
   CORS failure, a 404, a file that isn't a show, a show from a newer
-  OpenMarch, or no WebGL.
+  OpenMarch, or no WebGL;
+- `{ type: "om-viewer:awaiting-file" }` with `src=parent`, when it is ready
+  for the file.
 
 `<html data-viewer-state="loading|ready|error">` says the same for tests.
 
@@ -114,6 +123,84 @@ the frame scrolls into or out of view (an IntersectionObserver, every 5%),
 is resized, or gets focus or visibility back. The framing page can also ask
 for one with `{ type: "om-viewer:redraw" }`, posted to the frame's window;
 the viewer only takes it from its parent.
+
+The viewer takes every message below only from `window.parent`, and
+answers with `postMessage(answer, event.origin)` to the page that asked
+(`"*"` for a page without an origin of its own, such as a sandboxed one).
+`embed/params.ts` reads and checks them (`parseParentRequest`).
+
+#### Opening a file the page has
+
+With `src=parent` the viewer posts `{ type: "om-viewer:awaiting-file" }`
+and waits for
+
+```js
+frame.contentWindow.postMessage(
+  { type: "om-viewer:load", bytes /* ArrayBuffer */, fileName /* optional */ },
+  viewerOrigin,
+  [bytes], // transferred
+);
+```
+
+then opens it as it would a download (`ready` or `error`). `fileName`
+(`.dots` dropped) names the venue's video boards when the show sets no
+name. It takes the first file only: to show another, reload the frame. The
+viewer listens from its first script, so the page may also send the file
+on the frame's `load` event.
+
+#### Thumbnails
+
+Once `ready` (before that, a capture gets `capture-error` and a set request
+is ignored):
+
+- `{ type: "om-viewer:show-set", set: "random" | <index> }` pauses at a
+  set: `index` counts the show's sets from 0 in order, a number past the
+  last is the last, and `"random"` is any set with the same chance except
+  the one shown now (when there are two or more). It shows the set where
+  its performers stand at it (its last count, "Set 2A · count 16 of 16").
+  Once that is drawn it answers
+  `{ type: "om-viewer:set-shown", index, name }`, `name` as the readout
+  shows it ("2A").
+- `{ type: "om-viewer:capture", id, width, height }` draws the view as it
+  is now (the viewer's camera, the show's time) at `width` by `height`
+  pixels and answers `{ type: "om-viewer:capture-result", id, png }`, `png`
+  an `ArrayBuffer` (transferred) holding a PNG, or
+  `{ type: "om-viewer:capture-error", id, message }`. Only the 3D picture:
+  none of the controls. Sizes are rounded to whole pixels; a size over
+  1920 by 1080 is scaled down to fit, keeping its shape. A request without
+  a string `id` gets no answer. The frame on screen doesn't change: the
+  picture is drawn, copied and put back in one task. Requests are answered
+  in the order they come.
+
+For example, a random set's picture for a 1200 by 630 card:
+
+```js
+const ask = (message, answer) =>
+  new Promise((resolve) => {
+    const onMessage = (event) => {
+      if (event.source !== frame.contentWindow) return;
+      if (answer(event.data)) {
+        removeEventListener("message", onMessage);
+        resolve(event.data);
+      }
+    };
+    addEventListener("message", onMessage);
+    frame.contentWindow.postMessage(message, viewerOrigin);
+  });
+await ask(
+  { type: "om-viewer:show-set", set: "random" },
+  (d) => d.type === "om-viewer:set-shown",
+);
+const id = crypto.randomUUID();
+const reply = await ask(
+  { type: "om-viewer:capture", id, width: 1200, height: 630 },
+  (d) => d.id === id && d.type.startsWith("om-viewer:capture-"),
+);
+if (reply.png) upload(new Blob([reply.png], { type: "image/png" }));
+```
+
+Frame the viewer at the picture's shape (here 1200:630) so the person sees
+what the picture will show.
 
 ### What it opens
 
