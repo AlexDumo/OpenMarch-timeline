@@ -803,6 +803,13 @@ const STATIC_ACTIONS = {
         scope: "global",
         defaultBindings: [],
     },
+    toggleVisibleLane: {
+        labelKey: "actions.cues.toggleVisibleLane",
+        keywordsKey: "actions.cues.laneKeywords",
+        category: "timeline",
+        scope: "global",
+        defaultBindings: [],
+    },
     // Facing cues (fork #993): where the selected performers face from the paused playhead, one
     // lasting cue that turns each from their own angle (`cues/facing.ts`). The field menu's Facing
     // submenu runs these; the sides' labels follow the field's side names (the handlers)

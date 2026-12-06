@@ -475,9 +475,14 @@ Built in steps: (1) the cue, field and 3D drawing, the Hidden switch and Hide /
 Show from playhead; (2) a Visible lane; (3) converting and removing the
 appearance eye; (4) exports.
 
+The Visible lane is the Equipment lane's view drawn from Visible cues
+(`visibleLane` in `cues/equipmentLane.ts`): a row per group with one on-and-off
+history, a striped "Off the field" bar while hidden, and drags and menus as on
+Equipment bars, without an end edge or momentary lengths (lasting only).
+
 ### Still to build (fork #1094)
 
-- **Visible** steps 2–4 above.
+- **Visible** steps 3–4 above.
 - **Size**, then **Tilt** and **Lift**, as prop cue types. Tarps (props whose
   surface is `floor`) can crop or stretch on a Size change and don't tilt or
   lift. Dragging an edge writes Size and the move over the same window, so the

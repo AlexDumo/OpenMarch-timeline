@@ -51,6 +51,11 @@ test("hides a marcher from the playhead, faint while selected, gone once not", a
     await expect
         .poll(() => visibleCues(show))
         .toEqual([{ beat_id: 9, value: "builtin:visible.off", marcher_id: 1 }]);
+    // The first Visible cue makes its lane appear
+    await expect(page.getByTestId("visible-lane-cue")).toHaveAttribute(
+        "data-holds",
+        "off",
+    );
     // Still selected: drawn faint
     await expect.poll(async () => (await opacities(page)).T1).toBeLessThan(1);
     await expect
@@ -94,5 +99,46 @@ test.describe("with T2 off the field from measure 3", () => {
         await expect
             .poll(async () => (await opacities(page)).T2)
             .toBeLessThan(1);
+    });
+
+    test("the Visible lane shows T2 off the field, and its bar drags to another count", async ({
+        show,
+    }) => {
+        const { page } = show;
+        await waitForIdle(page);
+        const lane = page.getByTestId("visible-lane");
+        await expect(lane).toBeVisible();
+        await expect(lane.getByTestId("visible-lane-row")).toHaveAttribute(
+            "data-marchers",
+            "2",
+        );
+        const bar = lane.locator(
+            '[data-testid="visible-lane-cue"][data-holds="off"]',
+        );
+        await expect(bar).toBeVisible();
+        // Lasting only: no end to drag
+        await bar.hover();
+        await expect(bar.getByTestId("visible-lane-cue-end")).toHaveCount(0);
+        // The usual bar before it (on the field) is 8 counts wide: drag the cue 2 counts later
+        const before = lane.getByTestId("visible-lane-default");
+        const perCount = (await before.boundingBox())!.width / 8;
+        const box = (await bar.boundingBox())!;
+        const from = { x: box.x + perCount / 2, y: box.y + box.height / 2 };
+        await page.mouse.move(from.x, from.y);
+        await page.mouse.down();
+        await page.mouse.move(from.x + perCount * 2, from.y, { steps: 12 });
+        await page.mouse.up();
+        await expect
+            .poll(() => visibleCues(show))
+            .toEqual([
+                { beat_id: 11, value: "builtin:visible.off", marcher_id: 2 },
+            ]);
+        await waitForIdle(page);
+        await page.keyboard.press("ControlOrMeta+z");
+        await expect
+            .poll(() => visibleCues(show))
+            .toEqual([
+                { beat_id: 9, value: "builtin:visible.off", marcher_id: 2 },
+            ]);
     });
 });

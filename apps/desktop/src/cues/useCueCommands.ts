@@ -232,9 +232,11 @@ export function useCueCommands(): CueCommands {
         const selectedIds = idsKey === "" ? [] : idsKey.split(",").map(Number);
         const facingIds =
             facingKey === "" ? [] : facingKey.split(",").map(Number);
-        /** Who an edit to `target` reaches: Facing reaches props too */
+        /** Who an edit to `target` reaches: Facing and Visible reach props too */
         const idsFor = (target: DatabaseCue | null) =>
-            target?.type === "facing" ? facingIds : selectedIds;
+            target?.type === "facing" || target?.type === "visible"
+                ? facingIds
+                : selectedIds;
         const beat = beats ? playheadCueBeat(beats, playheadBeat) : null;
         const count =
             beat && show ? (show.countOfBeat.get(beat.id) ?? null) : null;
@@ -286,8 +288,9 @@ export function useCueCommands(): CueCommands {
         const endToPlayhead = () => {
             if (!cue || !show) return null;
             if (count === null) return { refused: "noCount" as const };
-            // A Facing cue lasts until the next one; its turn leads into it (#993)
-            if (cue.type === "facing")
+            // A Facing cue lasts until the next one; its turn leads into it (#993). So does a
+            // Visible cue (#1245)
+            if (cue.type === "facing" || cue.type === "visible")
                 return { refused: "lastingOnly" as const };
             return endAtCount({
                 cues: show.cues,
@@ -519,7 +522,11 @@ export function useCueCommands(): CueCommands {
                         }),
                     relabelFor: relabelIn(show, words),
                 });
-                if (!equipmentSetIsEmpty(plan)) edit(plan);
+                if (equipmentSetIsEmpty(plan)) return;
+                // A first Visible cue makes its lane appear, even one hidden before
+                if (!show.cues.some((c) => c.type === "visible"))
+                    revealLane("visible");
+                edit(plan, { onSuccess: () => requestLaneReveal("visible") });
             },
             editTurn: ({ choice, transition }) => {
                 if (!cue || !show || cue.type !== "facing") return;

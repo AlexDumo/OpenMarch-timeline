@@ -385,6 +385,7 @@
             "visibleKeywords": "visible hidden hide show off field on field appear disappear enter exit leave",
             "editTurn": "Edit turn…",
             "toggleFacingLane": "Show or hide the Facing lane",
+            "toggleVisibleLane": "Show or hide the Visible lane",
             "toggleEquipmentIcons": "Show or hide equipment icons",
             "showEquipmentIcons": "Show equipment icons",
             "hideEquipmentIcons": "Hide equipment icons",
@@ -4815,7 +4816,9 @@
             "winds": "Horn",
             "battery": "Drum",
             "none": "Nothing",
-            "usual": "Their own instrument"
+            "usual": "Their own instrument",
+            "visibleOn": "On the field",
+            "visibleOff": "Off the field"
         },
         "lane": {
             "equipment": "Equipment",
@@ -4841,6 +4844,8 @@
             "expandRows": "Expand rows",
             "facing": "Facing",
             "facingEmpty": "No facing cues yet. Select performers, then right-click › Facing.",
+            "visible": "Visible",
+            "visibleEmpty": "No visible cues yet. Select marchers or props, then right-click › Hide from playhead.",
             "turnMark": "{name}: {value}, {where}",
             "dragTurnStart": "Drag to set where the turn starts",
             "turnLabel": "{icon} {amount} · {count, plural, one {# count} other {# counts}}",
@@ -4929,7 +4934,8 @@
         },
         "laneFamily": {
             "equipment": "Equipment",
-            "facing": "Facing"
+            "facing": "Facing",
+            "visible": "Visible"
         },
         "reason": {
             "paused": "Pause to change equipment",
@@ -4945,6 +4951,7 @@
             "movesBasic": "Moves have bars in Expert only",
             "notFacing": "Pick a turn in the Facing lane first",
             "facingLasting": "Facing cues last until the next one",
+            "visibleLasting": "Visible cues last until the next one",
             "pausedFacing": "Pause to change facing",
             "pausedVisible": "Pause to hide or show",
             "alreadyOff": "Already hidden at the playhead",

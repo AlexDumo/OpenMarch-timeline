@@ -4708,5 +4708,12 @@
     "actions.cues.visibleKeywords": "Extra search words for Hide from playhead and Show from playhead in the command palette. Space-separated words, translate each.",
     "cues.reason.pausedVisible": "Why Hide from playhead and Show from playhead are greyed out: the show is playing. Short imperative.",
     "cues.reason.alreadyOff": "Why Hide from playhead is greyed out: every selected marcher and prop is already off the field at the playhead.",
-    "cues.reason.alreadyOn": "Why Show from playhead is greyed out: every selected marcher and prop is already on the field at the playhead."
+    "cues.reason.alreadyOn": "Why Show from playhead is greyed out: every selected marcher and prop is already on the field at the playhead.",
+    "actions.cues.toggleVisibleLane": "Name of an action: shows or hides the timeline's Visible lane, the row that shows when marchers and props are off the field and back on.",
+    "cues.value.visibleOn": "What a Visible cue sets: the marchers or props are on the field (drawn and in the 3D View). Shown as the name on its bar in the timeline's Visible lane.",
+    "cues.value.visibleOff": "What a Visible cue sets: the marchers or props are off the field (not drawn, not in the 3D View). Shown as the name on its bar in the timeline's Visible lane.",
+    "cues.lane.visible": "Name of the timeline lane for Visible cues, which take marchers and props off the field and bring them back. Same word as the Visible cue type.",
+    "cues.lane.visibleEmpty": "Shown in the empty Visible lane. '›' separates a right-click menu from its item; 'Hide from playhead' is the menu item's name and must match it.",
+    "cues.laneFamily.visible": "Heading in the Lanes menu's 'Add a lane' list, grouping the Visible lane.",
+    "cues.reason.visibleLasting": "Why a Visible cue can't be made momentary or ended at the playhead: it lasts until the marcher's next Visible cue."
 }
