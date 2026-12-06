@@ -382,7 +382,6 @@
         "custom": "Personalizado",
         "disableOffset": "Desactivar desplazamiento",
         "enableOffset": "Activar desplazamiento",
-        "groupNotice": "Aún no funciona con grupos",
         "nearestSteps": "Pasos más cercanos en {axis}",
         "none": "Ninguno",
         "offset": "Desplazamiento",
