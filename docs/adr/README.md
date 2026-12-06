@@ -42,3 +42,4 @@ Use this template:
 - [0019: Performer figures are baked by the app and kept in the show file](0019-performer-figures-in-show-file.md)
 - [0020: The report recorder follows the OpenMarch window in front](0020-report-recording-follows-window.md)
 - [0021: Camera sequences and stage cameras are stored in the show file](0021-camera-sequences.md)
+- [0021: An MCP server in the desktop app lets agents edit the open show](0021-mcp-server-in-desktop-app.md) (proposed)
