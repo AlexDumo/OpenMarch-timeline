@@ -218,6 +218,9 @@ All three tables join `tablesWithHistory`.
   cameras they had.
 - A shot whose camera belongs to another venue than the show's current one plays the fallback
   wide shot and is marked in the Director. Nothing is deleted when the venue changes.
+- The Director then offers **Copy cameras here**: it copies the cameras those shots use into the
+  current venue and points the shots at the copies, in one undoable step. Switching back to the
+  old venue needs nothing, since its cameras are still there (owner, 2026-12-06).
 
 ### D-9 Copying a 3D View camera to a stage camera
 
@@ -227,13 +230,16 @@ A saved view (`cameraList.ts`, the `view` entry) holds more than a `CameraPose` 
 | ------------------------- | --------------------------------------------------------------------- |
 | `position`, `target`      | Kept, as a pose rig.                                                  |
 | `fovDeg`                  | Kept.                                                                 |
-| `rollDeg`                 | Dropped.                                                              |
-| `lens`, `eyeWidthDeg`     | Dropped. A stage camera uses the Camera lens.                         |
-| `focus` (depth of field)  | Dropped. Everything is sharp.                                         |
+| `rollDeg`                 | Kept.                                                                 |
+| `lens`, `eyeWidthDeg`     | Kept.                                                                 |
+| `focus` (depth of field)  | Kept.                                                                 |
 | `follow` (one performer)  | Not copied to the camera. The shot can aim at that performer instead. |
 
-The copy says what it left out. Roll, lens and focus can be added later as optional fields of
-`rig_json` and `CameraPose` without a migration. Whether to add them is an open question below.
+Roll, lens and focus are kept so the export shows what was framed (owner, 2026-12-06). They are
+optional fields of `rig_json`, and `CameraPose` gains them as optional fields too. The Director and
+the export draw focus and the Human eye lens per camera, so a crossfade between two cameras draws
+each with its own. A build step may ship roll first and lens and focus later, since adding them
+needs no migration.
 
 ### D-10 File version
 
@@ -265,16 +271,16 @@ The copy says what it left out. Roll, lens and focus can be added later as optio
 - Nothing here needs a secure context. Export does (owner decision 7), and it is not part of this
   record.
 
-## Open questions for the owner
+## Questions settled by the owner
 
-1. **Roll, lens and focus on stage cameras** (D-9). Drop them in the first build and say so, or
-   carry roll now, since it is the cheapest to blend?
-2. **Half-count fades.** `transition_counts` is whole counts. Is a fade shorter than one count
-   needed?
-3. **A camera on the wrong venue** (D-8). Is the wide fallback right, or should the shot keep its
-   pose in the new venue even if it ends up inside the stands?
-4. **The version bump** (D-10). It locks the current betas out of files with shots. The
-   alternative is no bump, accepting that those betas lose shots when they delete counts.
+1. ~~**Roll, lens and focus on stage cameras** (D-9).~~ Settled by the owner on 2026-12-06: keep
+   them all.
+2. ~~**Half-count fades.**~~ Settled by the owner on 2026-12-06: whole counts only. Cut covers
+   anything snappier.
+3. ~~**A camera on the wrong venue** (D-8).~~ Settled by the owner on 2026-12-06: the wide
+   fallback plus a one-click Copy cameras here.
+4. ~~**The version bump** (D-10).~~ Settled by the owner on 2026-12-06: a new file version when a
+   file first stores a shot. A clear refusal in older betas is better than shots lost quietly.
 
 ## Verification
 
