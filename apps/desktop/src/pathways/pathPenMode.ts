@@ -128,6 +128,7 @@ import {
     PENCIL_MIN_GAP_STEPS,
     pencilPoints,
     strokeBends,
+    strokeSamples,
 } from "@/shapes/pencil/pencilStroke";
 
 /**
@@ -626,7 +627,7 @@ class PathPenMode implements FieldMode {
         pointer: FieldPointer,
         roles: Roles,
     ) {
-        p.stroke!.push(pointer.field);
+        p.stroke!.push(...strokeSamples(pointer));
         const env = envOf(roles);
         p.bent ||=
             env !== null &&

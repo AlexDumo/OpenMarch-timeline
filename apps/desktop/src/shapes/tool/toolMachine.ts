@@ -670,14 +670,23 @@ export function removeLastPoint(state: ToolState, env: ToolEnv): ToolState {
     );
 }
 
-export function pointerMove(state: ToolState, at: XY, env: ToolEnv): ToolState {
+/**
+ * The pointer moved to `at`. `samples`: every position the move merged (#1430), oldest first and
+ * `at` last, which a stroke drawn by hand takes; the rest reads `at` alone.
+ */
+export function pointerMove(
+    state: ToolState,
+    at: XY,
+    env: ToolEnv,
+    samples: readonly XY[] = [at],
+): ToolState {
     const g = state.gesture;
     if (!g || g.type === "edit") return state;
     const n = state.spots;
     state = { ...state, pointer: at };
     if (g.type === "points") {
         if (!g.pressed || !g.stroke) return previewPoints(state, g, at, env);
-        const stroke = [...g.stroke, at];
+        const stroke = [...g.stroke, ...samples];
         const bent = g.bent || strokeBends(stroke, env.stepPx);
         // Bent: drawn on freehand from the points. Straight so far: a click where it's let go
         if (!bent) return previewPoints(state, { ...g, stroke }, at, env);
@@ -697,7 +706,7 @@ export function pointerMove(state: ToolState, at: XY, env: ToolEnv): ToolState {
             : { ...state, mirror, params: mirroredOf(state.kind, n, mirror) };
     }
     if (g.type === "draw" && g.sketch && state.kind.sketch) {
-        const sketch = [...g.sketch, at];
+        const sketch = [...g.sketch, ...samples];
         const bent = g.bent || strokeBends(sketch, env.stepPx);
         state = { ...state, gesture: { ...g, sketch, bent } };
         // Curved: drawn freehand. Too short to be a shape, the one being replaced shows until

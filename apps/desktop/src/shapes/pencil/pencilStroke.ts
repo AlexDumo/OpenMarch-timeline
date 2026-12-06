@@ -33,6 +33,17 @@ export const STROKE_BEND_STEPS = 1;
 /** How near the line's start, in steps, a stroke ends to close the line round */
 export const STROKE_CLOSE_STEPS = 2;
 
+/**
+ * What one move adds to a stroke: every position the browser merged into it (#1430), or the
+ * pointer alone. The preview is still laid out once for the move, not once a sample.
+ */
+export function strokeSamples(pointer: {
+    readonly field: XY;
+    readonly samples?: readonly XY[];
+}): readonly XY[] {
+    return pointer.samples?.length ? pointer.samples : [pointer.field];
+}
+
 /** How far `p` is from the segment `a`–`b` */
 function toSegment(p: XY, a: XY, b: XY): number {
     const dx = b.x - a.x;

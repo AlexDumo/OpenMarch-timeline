@@ -99,6 +99,13 @@ export type FieldPoint = { x: number; y: number };
 export type FieldPointer = {
     /** Field units. */
     field: FieldPoint;
+    /**
+     * A held pointer's move: every position the browser merged into it since the last move
+     * (`PointerEvent.getCoalescedEvents`), in field units, oldest first, `field` last. What a
+     * stroke drawn by hand takes as its samples; the rest of the editor reads `field` alone.
+     * Absent when there's only `field`.
+     */
+    samples?: readonly FieldPoint[];
     /** CSS pixels from the field element's top-left. Distances on screen (the click slop) use these. */
     screen: FieldPoint;
     /** The button that changed (`PointerEvent.button`): 0 is the primary button. */

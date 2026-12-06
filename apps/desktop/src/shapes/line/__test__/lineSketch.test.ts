@@ -188,6 +188,27 @@ describe("the Curve tool drawn by hand, the Line kept straight", () => {
         expect(lineSpots(p, 8)).toHaveLength(8);
     });
 
+    it("a fast zig-zag merged into one move still bends the stroke (#1430)", () => {
+        let t = openTool(curveTool, marchers(8));
+        t = pointerMove(t, from, env);
+        t = press(t, from, env);
+        // The browser merged the zig-zag into one move ending back on the straight line
+        const end = { x: from.x + 20 * STEP, y: from.y };
+        const merged = [
+            { x: from.x + 5 * STEP, y: from.y + 4 * STEP },
+            { x: from.x + 10 * STEP, y: from.y - 4 * STEP },
+            end,
+        ];
+        const onlyEnd = pointerMove(t, end, env);
+        expect(onlyEnd.gesture).toMatchObject({ bent: false });
+        const all = pointerMove(t, end, env, merged);
+        expect(all.gesture).toMatchObject({ bent: true });
+        expect((all.gesture as { sketch: XY[] }).sketch).toEqual([
+            from,
+            ...merged,
+        ]);
+    });
+
     it("a Curve loop drawn back to its start is a closed line", () => {
         const samples = loop({ x: 200, y: 200 });
         const t = stroke(openTool(curveTool, marchers(10)), samples);
