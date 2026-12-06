@@ -2188,8 +2188,6 @@ async function askRecoverOnOpen(
         cancelId: 2,
         noLink: true,
     };
-    // Chosen on the launch page already
-    if (approvedRecoveryId === entry.id) return "recover";
     // A Playwright run can't answer a native dialog: recover, as the safe choice.
     if (process.env.PLAYWRIGHT_SESSION) return "recover";
     const { response } = await askWorkingCopyQuestion(options);
@@ -2211,6 +2209,8 @@ const workingCopies = createWorkingCopyHost({
         return choice;
     },
     askUnpublished: askAboutUnpublishedChanges,
+    // Chosen on the launch page already
+    approvedRecoveryId: () => approvedRecoveryId,
     onSessionChange: (session) => {
         if (session)
             workingCopyTelemetry.sessionStarted(

@@ -71,6 +71,11 @@ export interface WorkingCopyHostDeps {
         session: WorkingCopySession,
         outcome: Extract<SaveOutcome, { ok: false }>,
     ) => Promise<UnpublishedChoice | "retried">;
+    /**
+     * The working copy the person already chose to recover (on the launch page), if any. An
+     * open of its show recovers that copy without asking, even when the show has a newer one.
+     */
+    approvedRecoveryId?: () => string | null;
     /** Called when the open session changes (null once it's released). */
     onSessionChange?: (session: WorkingCopySession | null) => void;
 }
@@ -111,6 +116,14 @@ export function createWorkingCopyHost(deps: WorkingCopyHostDeps) {
     async function checkRecoveryBeforeOpen(
         showPath: string,
     ): Promise<RecoverableWorkingCopy | null | "cancel"> {
+        const approvedId = deps.approvedRecoveryId?.();
+        const approved = approvedId
+            ? findRecoverableFor(
+                  recoverable.filter((item) => item.id === approvedId),
+                  showPath,
+              )
+            : undefined;
+        if (approved) return approved;
         const entry = findRecoverableFor(recoverable, showPath);
         if (!entry) return null;
         const choice = await deps.askRecover(entry);

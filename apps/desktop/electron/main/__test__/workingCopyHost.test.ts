@@ -226,6 +226,25 @@ describe("createWorkingCopyHost", () => {
         expect(session?.hasUnsavedChanges).toBe(false);
     });
 
+    it("recovers the copy chosen on the launch page when a show has two", async () => {
+        await leaveUnpublishedChanges("older");
+        await leaveUnpublishedChanges("newer");
+        let approved: string | null = null;
+        const host = makeHost({ approvedRecoveryId: () => approved });
+        const [newest, other] = host.scanAtStartup();
+        expect(other).toBeDefined();
+
+        approved = other.id;
+        const entry = await host.checkRecoveryBeforeOpen(showPath);
+
+        expect(asked).toEqual([]);
+        expect(entry).toBe(other);
+        // Without an approval, opening the show asks about the newest copy
+        approved = null;
+        expect(await host.checkRecoveryBeforeOpen(showPath)).toBe(newest);
+        expect(asked).toEqual([showPath]);
+    });
+
     it("discards the changes when asked, and opens the show as it is", async () => {
         await leaveUnpublishedChanges("unwanted");
         const host = makeHost();
