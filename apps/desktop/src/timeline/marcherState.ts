@@ -108,12 +108,7 @@ export function isKeyframeAt(
 /** `(start, end]` stretches, ascending, with those that touch or overlap joined. */
 function mergeStretches(stretches: readonly StateStretch[]): StateStretch[] {
     const sorted = stretches
-        .filter(
-            (s) =>
-                Number.isFinite(s.start) &&
-                Number.isFinite(s.end) &&
-                s.end > s.start,
-        )
+        .filter((s) => s.end > s.start)
         .map(({ start, end }) => ({ start, end }))
         .sort((a, b) => a.start - b.start || a.end - b.end);
     const merged: StateStretch[] = [];
@@ -158,7 +153,14 @@ export function readMarcherState(
 ): MarcherStateRead {
     return {
         keyframes: marcherKeyframes(spans),
-        moving: mergeStretches(spans.filter((s) => s.kind !== "hold")),
+        moving: mergeStretches(
+            spans.filter(
+                (s) =>
+                    s.kind !== "hold" &&
+                    Number.isFinite(s.start) &&
+                    Number.isFinite(s.end),
+            ),
+        ),
         held: mergeStretches(marks),
     };
 }

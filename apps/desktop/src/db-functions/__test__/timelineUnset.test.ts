@@ -39,7 +39,7 @@ keepFixturesInPageMode(
 );
 
 /**
- * **Unset here** (Set vs Following, #300 and #304): the selected marchers' moves ending on the
+ * **Unset here** (keyframes, #300 and #304): the selected marchers' moves ending on the
  * playhead's count are deleted, so they follow from earlier there, and the later pages that
  * followed the deleted spot keep their spots with a move of the marcher's own where the first of
  * them begins (Set as shown with `at`, as Only Page N writes it), an ordinary move whose end is a

@@ -1926,7 +1926,7 @@ const STATIC_ACTIONS = {
         ignoreRepeat: true,
     },
 
-    // Set vs Following (#304): the selected marchers Set on the count shown lose that
+    // keyframes (#304): the selected marchers Defined on the count shown lose that
     // coordinate and follow from earlier; later pages keep their spots. Unbound
     timelineUnsetHere: {
         labelKey: "actions.timeline.unsetHere",
@@ -1937,7 +1937,7 @@ const STATIC_ACTIONS = {
         defaultBindings: [],
     },
 
-    // Set vs Following (#305): as Unset here, but the later pages that followed the spot follow
+    // keyframes (#305): as Unset here, but the later pages that followed the spot follow
     // back to the earlier one. Its handler names the pages ("Unset here and on Pages 3–5"). Unbound
     timelineUnsetHereAndFollowing: {
         labelKey: "actions.timeline.unsetHereAndFollowing",

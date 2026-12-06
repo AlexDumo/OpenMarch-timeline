@@ -141,6 +141,18 @@ describe("the four states at a count (ADR 0012 §8.3)", () => {
         ]);
     });
 
+    it("is Held under a hold with no end", () => {
+        const read = readMarcherState(
+            [move(0, 8), hold(8, Infinity)],
+            [{ start: 8, end: Infinity }],
+        );
+        expect(statesAt(read, [8, 16, 1000])).toEqual([
+            "defined",
+            "held",
+            "held",
+        ]);
+    });
+
     it("joins touching holds into one", () => {
         const read = readMarcherState(
             [move(0, 8), hold(8, Infinity)],
@@ -304,6 +316,17 @@ describe("one marcher's state on a page", () => {
         });
     });
 
+    it("is Moving with no page to name when the move lands after the last page", () => {
+        const past = readMarcherState(
+            [move(0, 8), move(24, 40), hold(40, Infinity)],
+            [],
+        );
+        expect(marcherStateOnPage(past, 32, FLAGS)).toEqual({
+            kind: "moving",
+            landing: null,
+        });
+    });
+
     it("names the page a mid-page landing is on", () => {
         const midPage = readMarcherState(
             [move(0, 8), move(8, 28), hold(28, Infinity)],
@@ -361,6 +384,9 @@ describe("a selection's state on a page", () => {
         expect(sharedPageState([defined, defined])).toEqual(defined);
         expect(sharedPageState([held2, { ...held2 }])).toEqual(held2);
         expect(sharedPageState([moving4, { ...moving4 }])).toEqual(moving4);
+        const nowhere = { kind: "moving", landing: null } as const;
+        expect(sharedPageState([nowhere, { ...nowhere }])).toEqual(nowhere);
+        expect(sharedPageState([nowhere, moving4])).toBeNull();
     });
 
     it("is nothing when they differ, or any says nothing", () => {
