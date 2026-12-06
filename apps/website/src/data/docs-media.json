@@ -1223,6 +1223,13 @@
         "height": 800,
         "seconds": 4.3
     },
+    "workspace-rotate-view": {
+        "chapter": "workspace",
+        "kind": "clip",
+        "width": 1280,
+        "height": 736,
+        "seconds": 5.7
+    },
     "workspace-tablet-layout": {
         "chapter": "workspace",
         "kind": "still",
