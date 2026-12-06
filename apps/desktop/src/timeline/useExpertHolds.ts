@@ -1,9 +1,9 @@
 import { useMemo } from "react";
-import { isInsideHeldMark } from "@/db-functions/timelineHeldArrival";
 import { useTimingObjects } from "@/hooks";
 import { useIsBasicMode } from "@/stores/EditorModeStore";
 import { useTimelineSelectionStore } from "@/stores/TimelineSelectionStore";
 import { clearHoldLight, setHoldLight } from "./holdLight";
+import { heldAt, readMarcherStates } from "./marcherState";
 import { holdOverWindowLight } from "./timelineExpertHolds";
 import { movesFromSpans } from "./timelineKeepLater";
 import { pageFlags } from "./timelinePlayhead";
@@ -20,7 +20,10 @@ export interface ExpertHolds {
      * mode, outside isolation, with a window and marchers selected; null otherwise
      */
     readonly window: { readonly start: number; readonly end: number } | null;
-    /** How many selected marchers are Held at the playhead, when it's only some of them */
+    /**
+     * How many selected marchers are Held at the playhead (`marcherState.ts`), when it's only some
+     * of them
+     */
     readonly partlyHeld: {
         readonly held: number;
         readonly total: number;
@@ -59,11 +62,14 @@ export function useExpertHolds(marcherIds: readonly number[]): ExpertHolds {
         const window = basic
             ? null
             : { start: selection.start, end: selection.end };
-        const held = marcherIds.filter((id) =>
-            marks.some(
-                (m) => m.marcherId === id && isInsideHeldMark(m, selection.end),
+        const held = heldAt(
+            readMarcherStates(
+                marcherIds,
+                (id) => resolverSpans(resolver, id),
+                marks,
             ),
-        ).length;
+            selection.end,
+        ).size;
         return {
             window,
             partlyHeld:
