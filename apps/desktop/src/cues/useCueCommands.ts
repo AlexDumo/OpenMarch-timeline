@@ -34,6 +34,7 @@ import {
     type EquipmentChoice,
 } from "./equipment";
 import { itemKeyOf } from "./equipmentItems";
+import { planVisibleSet, visibleAlready } from "./visible";
 import { endAtCount, type EndRefusal } from "./cueEdges";
 import {
     facingAlready,
@@ -145,6 +146,16 @@ export interface CueCommands {
     readonly facingAlready: (choice: FacingChoice) => boolean;
     /** Turns the selection from the paused playhead (one instant, lasting cue), as one undo step. */
     readonly setFacing: (choice: FacingChoice) => void;
+    /**
+     * Whether every selected performer and prop is already on the field (`on`), or off it, at the
+     * playhead (fork #1245).
+     */
+    readonly visibleAlready: (on: boolean) => boolean;
+    /**
+     * Puts the selected performers and props on the field (`on`) or off it from the paused
+     * playhead (one instant, lasting Visible cue), as one undo step (fork #1245).
+     */
+    readonly setVisible: (on: boolean) => void;
     /**
      * Changes the picked Facing cue's turn, as one undo step: where it turns to (`choice`) and how
      * many counts it takes (`transition`, null for instant). Fields left out are kept. With only
@@ -483,6 +494,32 @@ export function useCueCommands(): CueCommands {
                 if (!show.cues.some((c) => c.type === "facing"))
                     revealLane("facing");
                 edit(plan, { onSuccess: () => requestLaneReveal("facing") });
+            },
+            visibleAlready: (on) =>
+                show !== null &&
+                count !== null &&
+                visibleAlready({
+                    compiled: show.compiled,
+                    on,
+                    marcherIds: facingIds,
+                    count,
+                }),
+            setVisible: (on) => {
+                if (!beat || !show) return;
+                const plan = planVisibleSet({
+                    cues: show.cues,
+                    on,
+                    marcherIds: facingIds,
+                    beatId: beat.id,
+                    labelFor: (ids) =>
+                        describePerformers({
+                            ids,
+                            marchers: show.marchers,
+                            words,
+                        }),
+                    relabelFor: relabelIn(show, words),
+                });
+                if (!equipmentSetIsEmpty(plan)) edit(plan);
             },
             editTurn: ({ choice, transition }) => {
                 if (!cue || !show || cue.type !== "facing") return;

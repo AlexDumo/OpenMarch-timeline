@@ -162,6 +162,7 @@ import LabelsLayer, { type LabelStyle } from "./layers/LabelsLayer";
 import FacingCaretsLayer from "./layers/FacingCaretsLayer";
 import { useEquipmentIcons } from "@/cues/useEquipmentIcons";
 import { useFieldFacing } from "@/cues/useFieldFacing";
+import { useFieldPresence } from "@/cues/useFieldPresence";
 import { useShowCues } from "@/cues/useShowCues";
 import { useFlagPictures } from "./useFlagPictures";
 import OverlayLayer from "./layers/OverlayLayer";
@@ -517,6 +518,8 @@ function ThreeFieldView() {
         shapeOf,
     });
     const { dimming, look } = timeline;
+    // Who's off the field at the beat drawn (Visible cues, fork #1245): hidden, or faint
+    useFieldPresence(marchers, dimming, showCues);
     // The Follow tool's line, or Set order's (pathways step 4g): everyone else fades
     const followFocus = useFollowFocus();
     const sweepFocus = useOrderSweepFocus();

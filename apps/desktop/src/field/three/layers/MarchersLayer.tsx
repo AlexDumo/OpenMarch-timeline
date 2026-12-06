@@ -416,6 +416,10 @@ export default function MarchersLayer({
             marchers.isItem.forEach((item, i) => {
                 if (item) shapes[i] = MARCHER_SHAPE.hidden;
             });
+            // Off the field (a Visible cue) and not shown anyway: no dot (fork #1245)
+            marchers.hidden.forEach((hidden, i) => {
+                if (hidden) shapes[i] = MARCHER_SHAPE.hidden;
+            });
             // An icon stands in for the dot: the shape stays, so its selection ring still draws
             if (iconDots) {
                 const fills = fill.array as Float32Array;

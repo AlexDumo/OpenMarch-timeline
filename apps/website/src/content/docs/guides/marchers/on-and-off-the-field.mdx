@@ -1,0 +1,46 @@
+---
+title: Take marchers and props off the field
+description: Hide marchers and props from a count on, and bring them back, so they leave and enter the show; see hidden ones faint on the field when you need to place them.
+type: how-to
+covers:
+  - apps/desktop/src/cues/visible.ts
+  - apps/desktop/src/cues/useFieldPresence.ts
+  - packages/core/src/cues/library.ts
+  - action:hideFromPlayhead
+  - action:showFromPlayhead
+  - action:toggleHiddenOnField
+  - i18n:fieldDisplay.hidden
+sidebar:
+  order: 8
+---
+import Ui from "@/components/docs/Ui.astro";
+import InShort from "@/components/docs/InShort.astro";
+import { Steps } from "@astrojs/starlight/components";
+
+<InShort>Select the marchers or props, right-click one and choose <Ui k="actions.cues.hideFromPlayhead" />. <Ui k="actions.cues.showFromPlayhead" /> brings them back. To see hidden ones on the field, turn on <Ui k="fieldDisplay.overlays" /> › <Ui k="fieldDisplay.hidden" />.</InShort>
+
+Every marcher and prop is on the field for the whole show until you take them off. Hiding them is instant: from the playhead's count on, they aren't in the 3D View, and the field doesn't draw them or let you click them. They keep their drill, so they're where it says when they come back.
+
+## Hide or show from a count
+
+<Steps>
+
+1. Move the playhead to the count where they leave the field (or come back).
+2. Select the marchers or props.
+3. Right-click one of them on the field and choose <Ui k="actions.cues.hideFromPlayhead" /> or <Ui k="actions.cues.showFromPlayhead" />. On a tablet, press and hold a selected one to open the same menu.
+
+</Steps>
+
+A choice that changes nothing is greyed out and says why: everyone selected is already hidden, or already shown, at the playhead. Undo puts it back.
+
+## See hidden marchers and props
+
+Hidden marchers and props aren't drawn on the field, as in the 3D View. To place one before it comes back:
+
+- Turn on <Ui k="fieldDisplay.overlays" /> › <Ui k="fieldDisplay.hidden" /> in the field's display bar. Hidden ones are drawn faint, and you can click and drag them.
+- Or select it another way, for example with a Select command: a selected marcher or prop is always drawn faint while it's hidden.
+
+## Related
+
+- [Set where marchers face](/guides/marchers/facing/): facing changes work the same way, from the playhead's count.
+- [Add props to the field](/guides/3d-view/props/): props are on the field from the start of the show.

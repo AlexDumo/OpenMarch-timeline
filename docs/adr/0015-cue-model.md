@@ -455,10 +455,29 @@ selected prop: the editor's compile counts props (marchers rows of items whose
 kind is `prop`) as `CueMarcherType` `"prop"`, and the Facing commands reach
 selected props while the Equipment commands still reach performers alone.
 
+### Visible (fork #1245, owner 2026-12-06)
+
+**Visible** is a lasting cue type for performers and props: `builtin:visible.on`
+or `builtin:visible.off` from a count, instant, with no fade or roll-out style.
+Everyone is on before their first Visible cue. Items are on the field from the
+start of the show (#1242), standing as their first Outline change has them, so
+"on field from its creation count" is gone. Equipment takes no Visible cue.
+
+- Off the field, a performer or prop isn't drawn in the 3D View, and the 2D
+  field neither draws nor hits it. Show on field › Hidden (off by default)
+  draws hidden ones faint and clickable; a selected one is drawn faint anyway.
+- Visible replaces the appearance eye: section styles and tag appearances keep
+  colors, shape and drill numbers only. Opening an older file turns its hidden
+  appearances into Visible cues (backed up first, file version raised); a
+  section style's eye becomes Visible off from the start for that section.
+
+Built in steps: (1) the cue, field and 3D drawing, the Hidden switch and Hide /
+Show from playhead; (2) a Visible lane; (3) converting and removing the
+appearance eye; (4) exports.
+
 ### Still to build (fork #1094)
 
-- **Visible**: an on/off cue type for performers and props, instant, with no
-  fade or roll-out style. It replaces "on field from its creation count".
+- **Visible** steps 2–4 above.
 - **Size**, then **Tilt** and **Lift**, as prop cue types. Tarps (props whose
   surface is `floor`) can crop or stretch on a Size change and don't tilt or
   lift. Dragging an edge writes Size and the move over the same window, so the

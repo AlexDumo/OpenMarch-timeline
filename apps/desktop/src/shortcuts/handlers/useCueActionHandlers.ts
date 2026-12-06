@@ -93,6 +93,35 @@ function useSetFacing(
     });
 }
 
+/**
+ * Hide from playhead or Show from playhead (fork #1245): on with performers or props selected at
+ * a count, greyed out with why when they're all off (or on) there already.
+ */
+function useSetVisible(
+    action: "hideFromPlayhead" | "showFromPlayhead",
+    on: boolean,
+    commands: CueCommands,
+    isPlaying: boolean,
+) {
+    const already = commands.visibleAlready(on);
+    useActionHandler(action, () => commands.setVisible(on), {
+        enabled: !isPlaying && commands.canSetFacing() && !already,
+        disabledReason:
+            setReason(
+                commands,
+                isPlaying,
+                false,
+                "cues.reason.pausedVisible",
+                commands.facingIds,
+            ) ??
+            (already
+                ? tolgee.t(
+                      on ? "cues.reason.alreadyOn" : "cues.reason.alreadyOff",
+                  )
+                : undefined),
+    });
+}
+
 /** Every Equipment action, by what it sets: each catalog item, their own instrument, nothing. */
 const SET_CHOICES = ["usual", ...EQUIPMENT_ITEM_KEYS, "none"] as const;
 
@@ -371,6 +400,8 @@ export function useCueActionHandlers() {
             ),
         },
     );
+    useSetVisible("hideFromPlayhead", false, commands, isPlaying);
+    useSetVisible("showFromPlayhead", true, commands, isPlaying);
     const facingCue = commands.cue?.type === "facing";
     useActionHandler(
         "cueEditTurn",

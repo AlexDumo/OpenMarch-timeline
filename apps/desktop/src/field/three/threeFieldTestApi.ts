@@ -126,8 +126,10 @@ export function createThreeFieldTestApi(field: ThreeFieldState): FieldTestApi {
                         screen.y < rect.bottom,
                     look: lookOf(stacks[i] ?? [], theme),
                     dimmed: field.dimmed(id),
-                    opacity: field.opacity(id),
-                    labelShown: field.labelShown(id),
+                    // A hidden marcher (off the field, an item not drawn) isn't drawn at all
+                    opacity: field.marchers.hidden[i] ? 0 : field.opacity(id),
+                    labelShown:
+                        !field.marchers.hidden[i] && field.labelShown(id),
                     notDefined: field.notDefined(id),
                     labelBold: field.labelBold(id),
                 };

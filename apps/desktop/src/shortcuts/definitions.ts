@@ -689,6 +689,21 @@ const STATIC_ACTIONS = {
         scope: "canvas",
         defaultBindings: [],
     },
+    // Visible (fork #1245): the selection off the field, or back on, from the playhead. Unbound
+    hideFromPlayhead: {
+        labelKey: "actions.cues.hideFromPlayhead",
+        keywordsKey: "actions.cues.visibleKeywords",
+        category: "batchEdit",
+        scope: "canvas",
+        defaultBindings: [],
+    },
+    showFromPlayhead: {
+        labelKey: "actions.cues.showFromPlayhead",
+        keywordsKey: "actions.cues.visibleKeywords",
+        category: "batchEdit",
+        scope: "canvas",
+        defaultBindings: [],
+    },
     cueDelete: {
         labelKey: "actions.cues.delete",
         keywordsKey: "actions.cues.cueKeywords",
@@ -1039,6 +1054,17 @@ const STATIC_ACTIONS = {
         keywordsKey: "actions.ui.toggleFacingArrowsKeywords",
         toggleOnKey: "actions.ui.showFacingArrows",
         toggleOffKey: "actions.ui.hideFacingArrows",
+        category: "ui",
+        scope: "canvas",
+        defaultBindings: [],
+    },
+    // Marchers and props off the field (Visible cues, fork #1245), drawn faint: Show on field's
+    // Hidden. Unbound
+    toggleHiddenOnField: {
+        labelKey: "actions.ui.toggleHiddenOnField",
+        keywordsKey: "actions.ui.toggleHiddenOnFieldKeywords",
+        toggleOnKey: "actions.ui.showHiddenOnField",
+        toggleOffKey: "actions.ui.hideHiddenOnField",
         category: "ui",
         scope: "canvas",
         defaultBindings: [],

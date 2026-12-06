@@ -2,6 +2,7 @@ import { useActionHandler } from "@/shortcuts/useActionHandler";
 import { useUiSettingsStore } from "@/stores/UiSettingsStore";
 import tolgee from "@/global/singletons/Tolgee";
 import { toggleFacingArrows } from "@/cues/useFieldFacing";
+import { toggleHiddenOnField } from "@/cues/useFieldPresence";
 import { isFieldShown, toggleFieldShown } from "./fieldShow";
 
 const settings = () => useUiSettingsStore.getState().uiSettings;
@@ -58,6 +59,19 @@ export function useFieldShowActionHandlers() {
                 settings().facingArrows === true
                     ? "actions.ui.hideFacingArrows"
                     : "actions.ui.showFacingArrows",
+            ),
+    });
+    // Marchers and props off the field, drawn faint (fork #1245)
+    const hiddenOn = useUiSettingsStore(
+        (s) => s.uiSettings.showHiddenOnField === true,
+    );
+    useActionHandler("toggleHiddenOnField", toggleHiddenOnField, {
+        checked: hiddenOn,
+        label: () =>
+            tolgee.t(
+                settings().showHiddenOnField === true
+                    ? "actions.ui.hideHiddenOnField"
+                    : "actions.ui.showHiddenOnField",
             ),
     });
     // Performers as figures seen from above (fork #1319)

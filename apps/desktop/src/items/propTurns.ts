@@ -13,6 +13,7 @@ import {
     compileCues,
     facingAt,
     itemGeometryAt,
+    visibleAt,
     type CompiledCues,
     type CueInput,
     type GeometryChange,
@@ -32,6 +33,12 @@ export type PropTurnAt = (position: number) => number;
 
 /** Each prop's turn, by its marcher id. */
 export type PropTurns = ReadonlyMap<number, PropTurnAt>;
+
+/** Whether a prop is on the field (its Visible cues, fork #1245) at a beat position. */
+export type PropShownAt = (position: number) => boolean;
+
+/** Each prop with a Visible cue, by its marcher id; one left out is always on the field. */
+export type PropShown = ReadonlyMap<number, PropShownAt>;
 
 /** The Outline rotation a Facing angle draws, and the reverse: the same number, negated. */
 export const rotationOfFacing = (degrees: number): number =>
@@ -63,6 +70,16 @@ export function compilePropFacing(
     cues: readonly CueInput[],
     propIds: readonly number[],
 ): CompiledCues {
+    return compilePropCues(beats, cues, propIds, "facing");
+}
+
+/** The props' cues of `type`, compiled on their own (`compilePropFacing`). */
+function compilePropCues(
+    beats: readonly PropTurnBeat[],
+    cues: readonly CueInput[],
+    propIds: readonly number[],
+    type: "facing" | "visible",
+): CompiledCues {
     const props = new Set(propIds);
     return compileCues({
         beats: beats
@@ -75,8 +92,7 @@ export function compilePropFacing(
             type: "prop",
         })),
         cues: cues.filter(
-            (c) =>
-                c.type === "facing" && c.marcherIds.some((id) => props.has(id)),
+            (c) => c.type === type && c.marcherIds.some((id) => props.has(id)),
         ),
     });
 }
@@ -105,6 +121,41 @@ export function propTurns(
                         id,
                         cueClockAtBeat(beats, counts, position),
                     ),
+                ),
+        ]),
+    );
+}
+
+/**
+ * Whether each prop with a Visible cue is on the field (fork #1245) at a beat position (a spec
+ * beat, fractional between clicks). Props with none are left out: always on the field.
+ *
+ * @param beats the show's spec beats in order, beat 0 included
+ */
+export function propShown(
+    beats: readonly PropTurnBeat[],
+    cues: readonly CueInput[],
+    propIds: readonly number[],
+): PropShown {
+    const props = new Set(propIds);
+    const withCue = [
+        ...new Set(
+            cues
+                .filter((c) => c.type === "visible")
+                .flatMap((c) => c.marcherIds.filter((id) => props.has(id))),
+        ),
+    ];
+    if (withCue.length === 0) return new Map();
+    const compiled = compilePropCues(beats, cues, withCue, "visible");
+    const counts = countsOfBeats(beats);
+    return new Map(
+        withCue.map((id) => [
+            id,
+            (position: number) =>
+                visibleAt(
+                    compiled,
+                    id,
+                    cueClockAtBeat(beats, counts, position),
                 ),
         ]),
     );
