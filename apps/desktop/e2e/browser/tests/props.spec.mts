@@ -301,6 +301,71 @@ test("turns a prop over the move to the playhead, not on its last count (report 
         .toBe(45);
 });
 
+test.describe("a riser that's the newest marcher", () => {
+    // Marcher 3, after the performers 1 and 2: a prop made after it's deleted takes its id
+    test.use({
+        seedSql: [
+            ...seedShowSql({
+                beats: 16,
+                pageStarts: [],
+                measureStarts: [1, 5, 9, 13],
+                marchers: PAGE_0.map(([id]) => ({
+                    id,
+                    section: "Trumpet",
+                    prefix: "T",
+                    order: id,
+                })),
+                positions: [PAGE_0],
+            }),
+            ...RISER.map((sql) =>
+                sql
+                    .replace("VALUES (10,", "VALUES (3,")
+                    .replace("1, 10,", "1, 3,"),
+            ),
+        ],
+    });
+
+    test("a prop drawn after a turned one is deleted doesn't take its turn", async ({
+        show,
+    }) => {
+        const { page } = show;
+        await goTo(page, "m3");
+        await waitForIdle(page);
+        await expect.poll(() => drawnItems(page)).toHaveLength(1);
+        const at = await insideRiser(page, 1);
+        await page.mouse.click(at.x, at.y);
+        await page.mouse.click(at.x, at.y, { button: "right" });
+        await page.getByTestId("field-menu-facing").hover();
+        await page.getByTestId("field-menu-facingSide2").click();
+        await waitForIdle(page);
+        await expect
+            .poll(async () => (await drawnItems(page))[0].rotation)
+            .toBe(-90);
+        // Deleted from the Props panel: it leaves its Facing cue, which goes with nobody in it
+        await page.locator("#sidebar-launcher-props").click();
+        await page.getByRole("button", { name: "Delete prop" }).first().click();
+        await expect.poll(() => drawnItems(page)).toHaveLength(0);
+        await expect.poll(() => facingCues(show)).toEqual([]);
+        // A new prop takes the deleted one's marcher id, and faces front
+        await page.getByRole("button", { name: "Rectangle" }).click();
+        const box = (await page
+            .getByTestId("fieldCanvas")
+            .first()
+            .boundingBox())!;
+        await dragFrom(
+            page,
+            { x: box.x + box.width * 0.2, y: box.y + box.height * 0.6 },
+            { x: 80, y: 50 },
+        );
+        await waitForIdle(page);
+        await expect.poll(() => drawnItems(page)).toHaveLength(1);
+        expect(await show.query("SELECT marcher_id FROM items")).toEqual([
+            { marcher_id: 3 },
+        ]);
+        expect((await drawnItems(page))[0].rotation).toBe(0);
+    });
+});
+
 test("faces a prop a direction from the field's right-click Facing menu, as a performer", async ({
     show,
 }) => {
