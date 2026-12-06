@@ -1225,6 +1225,12 @@
                 "title": "Video Guides"
             }
         },
+        "macOS12": {
+            "title": "Updates for macOS 12 end in January",
+            "description": "This version keeps working. For newer versions, update your Mac to macOS 13 or use OpenMarch in your browser.",
+            "openInBrowser": "Open in browser",
+            "learnMore": "Learn more"
+        },
         "merch": "Get OpenMarch Merch!",
         "newShow": {
             "back": "Back",
