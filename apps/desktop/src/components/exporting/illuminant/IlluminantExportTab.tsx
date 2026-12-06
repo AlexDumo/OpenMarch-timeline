@@ -1,3 +1,4 @@
+import { MAX_ILLUMINANT_TITLE_LENGTH } from "./illuminantExportLimits";
 import { SignInButton } from "@/auth/AuthButton";
 import { useAuth } from "@/auth/useAuth";
 import { useCallback, useEffect, useState } from "react";
@@ -112,7 +113,9 @@ export default function IlluminantExportTab() {
             const request = await buildIlluminantExportSource({
                 showColor,
                 colorMapping,
-                title: title.trim() || "Untitled",
+                title:
+                    title.trim().slice(0, MAX_ILLUMINANT_TITLE_LENGTH) ||
+                    "Untitled",
             });
             const result = await exportIlluminantShow(request);
 
@@ -194,6 +197,7 @@ export default function IlluminantExportTab() {
                     onChange={(e) => setTitle(e.target.value)}
                     className="w-[16rem]"
                     placeholder="Show title"
+                    maxLength={MAX_ILLUMINANT_TITLE_LENGTH}
                 />
             </div>
 

@@ -1,7 +1,4 @@
-/**
- * The export service refuses uploads larger than this. It measures the
- * request before compression, as this check does.
- */
+/** The export service refuses uploads larger than this. */
 export const MAX_ILLUMINANT_EXPORT_BYTES = 25 * 1024 * 1024;
 
 const formatMegabytes = (bytes: number): string =>
@@ -54,3 +51,6 @@ export function illuminantExportTooManySegmentsMessage(
         "Shorten or remove some lighting effects and try again."
     );
 }
+
+/** Longest show title the export sends; longer titles are cut to this. */
+export const MAX_ILLUMINANT_TITLE_LENGTH = 200;

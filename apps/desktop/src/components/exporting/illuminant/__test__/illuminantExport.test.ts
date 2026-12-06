@@ -151,4 +151,46 @@ describe("illuminantExport", () => {
             serialized.coordinatesByMarcher["7"] instanceof Float32Array,
         ).toBe(false);
     });
+
+    it("samples dots to the end of the music, past the last page", () => {
+        // Twenty one-second beats; the last page starts at 8 s and lasts
+        // one count, but the lights keep running until 20 s.
+        const source = buildIlluminantVisualizerSource({
+            beats: Array.from({ length: 20 }, (_, i) => ({
+                id: i + 1,
+                duration: 1,
+                position: i,
+            })),
+            pages: [
+                { id: 0, start_beat: 1 },
+                { id: 1, start_beat: 2 },
+                { id: 2, start_beat: 9 },
+            ],
+            marchers: [{ id: 7, drill_prefix: "T", drill_order: 1 }],
+            marcherPages: [
+                { marcher_id: 7, page_id: 0, x: 0, y: 0 },
+                { marcher_id: 7, page_id: 1, x: 10, y: 0 },
+                { marcher_id: 7, page_id: 2, x: 20, y: 0 },
+            ],
+            pathways: [],
+            lightingData: {
+                scenes: [],
+                groups: [],
+                group_marchers: [],
+                effects: [],
+                effect_groups: [],
+                effect_layers: [],
+            },
+            lastPageCounts: 1,
+            fps: 10,
+        });
+
+        const { sampledCoordinates } = source.showData;
+        expect(sampledCoordinates.durationSeconds).toBe(20);
+        expect(sampledCoordinates.frameCount).toBe(201);
+        const xs = sampledCoordinates.coordinatesByMarcher["7"]!;
+        // Arrived at 9 s, and still there at the last frame.
+        expect(xs[90 * 2]).toBe(20);
+        expect(xs[200 * 2]).toBe(20);
+    });
 });

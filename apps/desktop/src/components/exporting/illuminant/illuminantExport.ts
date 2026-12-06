@@ -157,6 +157,8 @@ export function buildIlluminantVisualizerSource({
         marcherPages,
         pathways,
         fps,
+        // The lights run to the end of the music, so the dots must too.
+        sampleToEndOfBeats: true,
     });
 
     return {

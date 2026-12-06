@@ -42,6 +42,12 @@ export type SampleMarcherCoordinatesArgs = {
     marcherPages: readonly SampleMarcherCoordinatesMarcherPage[];
     pathways?: readonly SampleMarcherCoordinatesPathway[];
     fps?: number;
+    /**
+     * Keep sampling to the end of the last beat instead of stopping when the
+     * last page's coordinates are reached. Performers hold their last
+     * position for the extra time.
+     */
+    sampleToEndOfBeats?: boolean;
 };
 
 export type SampledMarcherCoordinates = {
@@ -77,16 +83,24 @@ export function sampleMarcherCoordinates({
     marcherPages,
     pathways = [],
     fps = DEFAULT_FPS,
+    sampleToEndOfBeats = false,
 }: SampleMarcherCoordinatesArgs): SampledMarcherCoordinates {
     if (fps <= 0)
         throw new Error(`fps must be greater than 0. Received ${fps}`);
 
     const sortedPages = sortPagesByBeatPosition(pages, beats);
     const pageTimestamps = getPageTimestampsMilliseconds(sortedPages, beats);
-    const durationMilliseconds =
+    const lastPageMilliseconds =
         sortedPages.length > 0
             ? pageTimestamps.get(sortedPages.at(-1)!.id)!
             : 0;
+    const allBeatsMilliseconds = beats.reduce(
+        (total, beat) => total + Math.max(0, beat.duration) * 1000,
+        0,
+    );
+    const durationMilliseconds = sampleToEndOfBeats
+        ? Math.max(lastPageMilliseconds, allBeatsMilliseconds)
+        : lastPageMilliseconds;
     const sampleTimes = getSampleTimesMilliseconds(durationMilliseconds, fps);
     const timelines = buildMarcherTimelinesFromPageTimestamps({
         marchers,

@@ -132,6 +132,36 @@ describe("buildMarcherArrivalTiming", () => {
             xByPageId: { 0: 0, 1: 400, 2: 800 },
             lastPageCounts: 16,
         },
+        "last page counts of one": {
+            beats: oneSecondBeats(12),
+            pages: [
+                { id: 0, start_beat: 0 },
+                { id: 1, start_beat: 1 },
+                { id: 2, start_beat: 5 },
+            ],
+            xByPageId: { 0: 0, 1: 400, 2: 800 },
+            lastPageCounts: 1,
+        },
+        "last page counts of zero (treated as one beat, as the field does)": {
+            beats: oneSecondBeats(12),
+            pages: [
+                { id: 0, start_beat: 0 },
+                { id: 1, start_beat: 1 },
+                { id: 2, start_beat: 5 },
+            ],
+            xByPageId: { 0: 0, 1: 400, 2: 800 },
+            lastPageCounts: 0,
+        },
+        "last page counts exactly the beats that remain": {
+            beats: oneSecondBeats(12),
+            pages: [
+                { id: 0, start_beat: 0 },
+                { id: 1, start_beat: 1 },
+                { id: 2, start_beat: 5 },
+            ],
+            xByPageId: { 0: 0, 1: 400, 2: 800 },
+            lastPageCounts: 8,
+        },
         "two pages": {
             beats: oneSecondBeats(8),
             pages: [
