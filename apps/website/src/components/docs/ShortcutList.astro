@@ -90,9 +90,12 @@ function macKey(
                                                     {s.keys.map((k, j) => (
                                                         <>
                                                             {j > 0 && (
-                                                                <span class="docs-kbd-plus">
-                                                                    +
-                                                                </span>
+                                                                <>
+                                                                    {" "}
+                                                                    <span class="docs-kbd-plus">
+                                                                        +
+                                                                    </span>{" "}
+                                                                </>
                                                             )}
                                                             {k}
                                                         </>
