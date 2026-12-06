@@ -7,24 +7,26 @@ import { convertPagesToTimeline } from "@/test/convertPages";
 import { readTimelineTables } from "@/timeline/timelineRows";
 import { splitTimelineAtBeat } from "@/db-functions/timelineSplitAtBeat";
 import { splitMarchersIntoNewMove } from "@/db-functions/timelineSplitMoves";
-import { marcherSetBeats } from "../timelineSetFollowing";
+import { marcherKeyframes } from "../marcherState";
 import { resolverSpans } from "../timelineStore";
 
 keepFixturesInPageMode("its tests convert the show themselves");
 
 /**
- * Set vs Following (#300) after the two splits, on the converted `marchersAndPages` show (pages
+ * Keyframes (#300, ADR 0012 §8.3) after the two splits, on the converted `marchersAndPages` show (pages
  * of 8 counts, page 2's box `[9, 17)`): a marcher split off into its own move (UI-25) reads as it
- * did, and a move cut at the playhead (UI-27) makes the cut a count everyone in it is Set on.
+ * did, and a move cut at the playhead (UI-27) makes the cut a count everyone in it has a keyframe on.
  */
 
 const resolverOf = async (db: DbConnection): Promise<Resolver> =>
     createResolver((await readTimelineTables(db)).snapshot);
 
-/** Every marcher's Set beats, by id, as the field and the timeline read them. */
-const setBeatsOf = (r: Resolver) =>
+/** Every marcher's keyframes, by id, as the field and the timeline read them. */
+const keyframesOf = (r: Resolver) =>
     new Map(
-        r.marcherIds().map((id) => [id, marcherSetBeats(resolverSpans(r, id))]),
+        r
+            .marcherIds()
+            .map((id) => [id, marcherKeyframes(resolverSpans(r, id))]),
     );
 
 const page2 = async (db: DbConnection) =>
@@ -34,13 +36,13 @@ const page2 = async (db: DbConnection) =>
         .where(eq(schema.timelines.start_beat, 9))
         .get())!;
 
-describeDbTests("Set vs Following after a split", (it) => {
-    it("a marcher split off into its own move is Set and Following where it was (UI-25)", async ({
+describeDbTests("Keyframes after a split", (it) => {
+    it("a marcher split off into its own move is Defined where it was, and nowhere new (UI-25)", async ({
         db,
         marchersAndPages: _,
     }) => {
         await convertPagesToTimeline(db);
-        const before = setBeatsOf(await resolverOf(db));
+        const before = keyframesOf(await resolverOf(db));
         const page = await page2(db);
         const [first, second] = [...before.keys()];
 
@@ -50,16 +52,16 @@ describeDbTests("Set vs Following after a split", (it) => {
             marcherIds: [first!, second!],
         });
 
-        expect(setBeatsOf(await resolverOf(db))).toEqual(before);
+        expect(keyframesOf(await resolverOf(db))).toEqual(before);
     });
 
-    it("a move cut at the playhead makes the cut a Set count for its marchers, and nothing else (UI-27)", async ({
+    it("a move cut at the playhead makes the cut a keyframe for its marchers, and nothing else (UI-27)", async ({
         db,
         marchersAndPages: _,
     }) => {
         await convertPagesToTimeline(db);
         const r = await resolverOf(db);
-        const before = setBeatsOf(r);
+        const before = keyframesOf(r);
         const page = await page2(db);
         // The marchers who really move over page 2 are the ones a cut at 13 finds mid-move
         const moving = [...before.keys()].filter((id) => {
@@ -72,7 +74,7 @@ describeDbTests("Set vs Following after a split", (it) => {
 
         await splitTimelineAtBeat({ db, timelineId: page.id, beat: 13 });
 
-        const after = setBeatsOf(await resolverOf(db));
+        const after = keyframesOf(await resolverOf(db));
         for (const [id, beats] of before)
             expect(after.get(id)).toEqual(
                 moving.includes(id)

@@ -45,6 +45,7 @@ import {
     itemOutlineChanges,
 } from "@/items/itemOutlineTimeline";
 import { useTimingObjects } from "@/hooks/useTimingObjects";
+import { usePropTurns } from "@/items/usePropTurns";
 import { useShowProps } from "@/hooks/useShowProps";
 import { propColorsByMarcher } from "@/items/propColor";
 import { FIELD_SURFACE_Y } from "@/view3d/core/field";
@@ -104,6 +105,7 @@ export default function PropBlocks({ fieldProperties }: PropBlocksProps) {
     const { data: items } = useQuery(allItemsQueryOptions());
     const { data: geometry } = useQuery(itemGeometryQueryOptions());
     const { beats } = useTimingObjects();
+    const turns = usePropTurns(items);
     const { positions } = useShowPositions();
     const hiddenItemIds = useView3dSyncStore((s) => s.hiddenItemIds);
     // The props as stood, for the platform each block stands on (C4.5)
@@ -145,9 +147,10 @@ export default function PropBlocks({ fieldProperties }: PropBlocksProps) {
                     const color = colors.get(marcherId);
                     return color ? linearRgb(color.r, color.g, color.b) : null;
                 },
+                turns,
             },
         );
-    }, [items, geometry, beats, hiddenItemIds, failures, drawnImported]);
+    }, [items, geometry, beats, turns, hiddenItemIds, failures, drawnImported]);
     const shapes = useMemo(() => propShapes(tracks), [tracks]);
     // Keyed by the parsed outline objects, which every refetch replaces, so a
     // fresh cache per tracks keeps the old ones from piling up.

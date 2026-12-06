@@ -15,9 +15,9 @@ import {
 } from "../fileVersion";
 
 describe("file-format version", () => {
-    it("supports the page model (7), the timeline model (8), the step-15 route model (10), the lane model (11), Adjust (12), trails (13), arc legs (14), exact paths (19) and order marks (21)", () => {
+    it("supports the page model (7), the timeline model (8), the step-15 route model (10), the lane model (11), Adjust (12), trails (13), arc legs (14), exact paths (19), order marks (21) and prop Facing (22)", () => {
         expect(MIN_SUPPORTED_USER_VERSION).toBe(7);
-        expect(MAX_SUPPORTED_USER_VERSION).toBe(21);
+        expect(MAX_SUPPORTED_USER_VERSION).toBe(22);
         expect(NEW_FILE_USER_VERSION).toBe(8);
     });
 
@@ -28,8 +28,8 @@ describe("file-format version", () => {
         expect(fileTooNewMessage(20)).toContain(
             "file format 20, which this version doesn't know",
         );
-        expect(fileTooNewMessage(22)).toContain(
-            "file format 22; this version supports up to 21",
+        expect(fileTooNewMessage(23)).toContain(
+            "file format 23; this version supports up to 22",
         );
     });
 
@@ -41,7 +41,7 @@ describe("file-format version", () => {
             });
         });
 
-        it.each([7, 8, 10, 11, 12, 13, 14, 19, 21])(
+        it.each([7, 8, 10, 11, 12, 13, 14, 19, 21, 22])(
             "accepts an existing file at %i",
             (version) => {
                 expect(decideFileVersion(version, false)).toEqual({
@@ -51,7 +51,7 @@ describe("file-format version", () => {
             },
         );
 
-        it.each([7, 8, 10, 11, 12, 13, 14, 19, 21])(
+        it.each([7, 8, 10, 11, 12, 13, 14, 19, 21, 22])(
             "accepts a 'new' file already at %i without rewriting it",
             (version) => {
                 expect(decideFileVersion(version, true)).toEqual({
@@ -72,7 +72,7 @@ describe("file-format version", () => {
         );
 
         // 15 to 18: steps on branches not merged here wrote them (UNKNOWN_USER_VERSIONS)
-        it.each([15, 16, 17, 18, 20, 22, 42, 2 ** 31 - 1])(
+        it.each([15, 16, 17, 18, 20, 23, 42, 2 ** 31 - 1])(
             "refuses a file at %i as too new, new or not",
             (version) => {
                 for (const isNewFile of [false, true]) {
@@ -100,10 +100,10 @@ describe("file-format version", () => {
         });
     });
 
-    it("isSupportedUserVersion covers exactly 7, 8, 10, 11, 12, 13, 14, 19 and 21", () => {
+    it("isSupportedUserVersion covers exactly 7, 8, 10, 11, 12, 13, 14, 19, 21 and 22", () => {
         expect(
-            [16, 17, 18, 19, 20, 21, 22].map(isSupportedUserVersion),
-        ).toEqual([false, false, false, true, false, true, false]);
+            [16, 17, 18, 19, 20, 21, 22, 23].map(isSupportedUserVersion),
+        ).toEqual([false, false, false, true, false, true, true, false]);
         expect(
             [0, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15].map(isSupportedUserVersion),
         ).toEqual([
