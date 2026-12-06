@@ -2336,6 +2336,26 @@
         "category": "timeline",
         "bindings": []
     },
+    "fieldZoomToSelection": {
+        "label": "Zoom to selection",
+        "category": "navigation",
+        "bindings": [
+            {
+                "mac": {
+                    "keys": [
+                        "⇧",
+                        "2"
+                    ]
+                },
+                "other": {
+                    "keys": [
+                        "Shift",
+                        "2"
+                    ]
+                }
+            }
+        ]
+    },
     "toggleTempoMode": {
         "label": "Edit music on / off",
         "category": "timeline",
