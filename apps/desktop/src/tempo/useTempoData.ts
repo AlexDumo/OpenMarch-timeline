@@ -4,7 +4,7 @@
  */
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { queryClient } from "@/App";
+import { queryClient } from "@/global/queryClient";
 import { useTimingObjects } from "@/hooks/useTimingObjects";
 import { type TempoEditResult } from "./tempoMath";
 import {

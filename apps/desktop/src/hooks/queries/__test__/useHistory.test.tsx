@@ -20,7 +20,7 @@ const state = vi.hoisted(() => ({
     performHistoryAction: vi.fn(),
 }));
 
-vi.mock("@/App", () => ({ queryClient: undefined }));
+vi.mock("@/global/queryClient", () => ({ queryClient: undefined }));
 vi.mock("@/global/database/db", async (importOriginal) => ({
     ...(await importOriginal<object>()),
     db: {},
