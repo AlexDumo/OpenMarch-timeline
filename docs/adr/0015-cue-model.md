@@ -477,7 +477,7 @@ appearance eye; (4) exports.
 
 The Visible lane is the Equipment lane's view drawn from Visible cues
 (`visibleLane` in `cues/equipmentLane.ts`): a row per group with one on-and-off
-history, a striped "Off the field" bar while hidden, and drags and menus as on
+history, a striped "Hidden" bar while hidden, and drags and menus as on
 Equipment bars, without an end edge or momentary lengths (lasting only).
 
 ### Still to build (fork #1094)

@@ -5,7 +5,7 @@
  * are in the lane; everyone else is on their section's usual and left out.
  *
  * The Visible lane (fork #1245) draws the same way from Visible cues: a row per group of performers
- * and props with the same on-and-off history, an "Off the field" bar while they're hidden, and a
+ * and props with the same on-and-off history, a "Hidden" bar while they're hidden, and a
  * summary of how many are on and off.
  *
  * Counts are the compile's (`showCues.ts`); `spanBeats` turns them into the timeline's spec beats.

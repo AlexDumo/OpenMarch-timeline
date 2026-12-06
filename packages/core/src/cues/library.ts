@@ -224,8 +224,8 @@ export const CUE_LIBRARY: readonly CueValue[] = [
         standingOnly: true,
     }),
     // Visible (fork #1245): on or off the field from a count, at once
-    lasting("visible.on", "visible", "On the field", "On", ALL_CARRIES),
-    lasting("visible.off", "visible", "Off the field", "Off", ALL_CARRIES),
+    lasting("visible.on", "visible", "Visible", "Visible", ALL_CARRIES),
+    lasting("visible.off", "visible", "Hidden", "Hidden", ALL_CARRIES),
 ];
 
 /** The Visible value that takes a marcher or prop off the field. */

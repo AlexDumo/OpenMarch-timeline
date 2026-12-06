@@ -20,7 +20,7 @@
  *   finger drags them rather than panning, and a finger's tap on empty space seeks.
  *
  * The Visible lane (fork #1245) is this lane drawn from Visible cues (`kind` "visible"): rows of
- * performers and props, an "Off the field" bar while they're hidden and "On the field" once
+ * performers and props, a "Hidden" bar while they're hidden and "Visible" once
  * they're back. Visible cues are lasting only, so their bars have no end edge and their menu no
  * momentary lengths.
  */
@@ -144,7 +144,7 @@ const FILL: Readonly<Record<LaneTone, string>> = {
     battery: "bg-red/30",
     none: "bg-text/10",
     on: "bg-green/40",
-    // Off the field: faint stripes, as the field draws hidden ones faint
+    // Hidden: faint stripes, as the field draws hidden ones faint
     off: "bg-text/10 bg-[repeating-linear-gradient(135deg,transparent_0_4px,color-mix(in_srgb,currentColor_18%,transparent)_4px_8px)]",
 };
 
