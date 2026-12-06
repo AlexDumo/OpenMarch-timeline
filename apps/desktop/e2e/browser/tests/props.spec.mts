@@ -165,6 +165,51 @@ test("resizes a prop from its side handle with the opposite side put, in one und
     await expectCanvasMatchesShow(show);
 });
 
+test("grows a prop over the move to the playhead, its held side put the whole way", async ({
+    show,
+}) => {
+    const { page } = show;
+    // Playhead on measure 3 (beat 9): the window runs from the start flag, beat 0
+    await goTo(page, "m3");
+    await waitForIdle(page);
+    const handles = await selectRiser(page);
+    const { zoom } = (await readField(page)).viewport;
+    // Two meters further out on the east side: the west side stays
+    await dragFrom(page, handles.e, { x: 2 * PIXELS_PER_METER * zoom, y: 0 });
+    await waitForIdle(page);
+    await expect
+        .poll(() => riserNow(page))
+        .toEqual({
+            x: Math.round((700 + PIXELS_PER_METER) * 10) / 10,
+            y: 300,
+            width: 6,
+            depth: 2,
+        });
+    // The change takes the window: from beat 0 to beat 9, 10 beats counted inclusively
+    expect(
+        await show.query(
+            "SELECT beat_id, round(width, 1) AS width, transition_length FROM item_geometry ORDER BY beat_id",
+        ),
+    ).toEqual([
+        { beat_id: 0, width: 4, transition_length: 1 },
+        { beat_id: 9, width: 6, transition_length: 10 },
+    ]);
+    const westEdge = async () => {
+        const [riser] = await drawnItems(page);
+        return riser.x - (riser.width * PIXELS_PER_METER) / 2;
+    };
+    const west = 700 - 2 * PIXELS_PER_METER;
+    expect(await westEdge()).toBeCloseTo(west, 1);
+    // On measure 2 (beat 5) it's grown 5 of the 9 beats' worth, at an even speed, and the
+    // west side hasn't moved
+    await goTo(page, "m2");
+    await waitForIdle(page);
+    await expect
+        .poll(async () => (await drawnItems(page))[0].width)
+        .toBeCloseTo(4 + (2 * 5) / 9, 3);
+    expect(await westEdge()).toBeCloseTo(west, 1);
+});
+
 test("resizes a prop about its center with Alt held, without moving it", async ({
     show,
 }) => {

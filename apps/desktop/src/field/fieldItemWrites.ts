@@ -13,12 +13,20 @@ import { useTimingObjects } from "@/hooks";
 import {
     fieldOutlineWrite,
     outlineWriteBeatNow,
+    windowTransition,
 } from "@/items/itemOutlineTimeline";
+import { useTimelineSelectionStore } from "@/stores/TimelineSelectionStore";
 import { PIXELS_PER_METER } from "@/items/itemOutlines";
 import type { DropResult } from "@/field/editor/fieldEditor";
 import type { ItemSize } from "@/field/editor/itemTransform";
 import type { FieldItems } from "@/field/three/fieldItems";
 import { usePropTurnWrite } from "@/items/usePropTurnWrite";
+
+/** Where the edit window starts (the start flag), or null with none (home) */
+const windowStart = (): number | null => {
+    const { selection } = useTimelineSelectionStore.getState();
+    return selection.kind === "range" ? selection.start : null;
+};
 
 /** A turn or size this close to the shown one is the same (degrees, meters) */
 const SAME = 1e-6;
@@ -92,6 +100,9 @@ export function useFieldItemWrites(
                 rows,
                 // An imported model resizes evenly: its height follows (#1078)
                 heightScalesFrom: items.heightScalesFrom(marcherId),
+                // It grows or shrinks over the start flag → playhead window, as its move does,
+                // so the side held still stays put the whole way
+                transitionLength: windowTransition(beat.index, windowStart()),
             });
             try {
                 if (!size.center) {
