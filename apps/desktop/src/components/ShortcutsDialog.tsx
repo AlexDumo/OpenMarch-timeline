@@ -17,6 +17,7 @@ import { getDisplayBindings, type ShortcutOverrides } from "@/shortcuts/keymap";
 import { getActionLabel, type Translate } from "@/shortcuts/labels";
 import { isMacPlatform } from "@/shortcuts/platform";
 import { isBasicMode, useIsBasicMode } from "@/stores/EditorModeStore";
+import { useShowShortcutHints } from "@/stores/KeyboardSeenStore";
 import {
     ChangeShortcutButton,
     ChangeShortcutMenu,
@@ -272,8 +273,11 @@ export default function ShortcutsDialog() {
     const overrides = useShortcutOverridesStore((s) => s.overrides);
     const { t } = useTolgee(["language"]);
     const basic = useIsBasicMode();
+    // Shortcuts mean nothing until a keyboard is used: no gear or menu on a tablet without one
+    const showHints = useShowShortcutHints();
     if (!open) return null;
-    // Settings opens once this list has closed
+    // The list closes and Settings opens in the same step: Settings is its own window, or the
+    // web editor's sheet, which takes the focus from the closing list
     const changeShortcut = (action: ActionId) => {
         setOpen(false);
         openShortcutSettingsAt(action);
@@ -326,12 +330,14 @@ export default function ShortcutsDialog() {
                             </h3>
                             <dl className="flex flex-col gap-4">
                                 {group.rows.map((row) => {
-                                    const { action } = row;
+                                    const action = showHints
+                                        ? row.action
+                                        : undefined;
                                     const line = (
                                         <div
                                             key={`${row.label}|${row.keys}`}
                                             data-testid="shortcuts-dialog-row"
-                                            className="text-body group/row flex items-center justify-between gap-12"
+                                            className="text-body group/row rounded-4 hover:bg-text/5 -mx-6 flex items-center justify-between gap-12 px-6"
                                         >
                                             <dt className="text-text">
                                                 {row.label}

@@ -26,7 +26,7 @@ export const SHORTCUT_TO_RECORD_STORAGE_KEY =
 export const SHORTCUT_TO_RECORD_EVENT = "openmarch:record-shortcut";
 
 /** How long a request waits for Settings to take it, so a lost one can't start recording later */
-const SHORTCUT_TO_RECORD_TTL_MS = 10_000;
+const SHORTCUT_TO_RECORD_TTL_MS = 30_000;
 
 /**
  * Opens Settings › Shortcuts on one action's row, already recording its next key, as "Change

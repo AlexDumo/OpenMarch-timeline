@@ -85,6 +85,14 @@ describe("ShortcutsDialog: changing a shortcut (#1496)", () => {
         ).toMatchObject({ action: "nextPage" });
     });
 
+    it("opens with the list focused, not its Settings link", () => {
+        renderOpen();
+        expect(document.activeElement).not.toBe(
+            screen.getByTestId("shortcuts-dialog-settings-link"),
+        );
+        expect(document.activeElement).toBe(screen.getByRole("dialog"));
+    });
+
     it("gives gesture rows no gear: they aren't actions", () => {
         renderOpen();
         expect(

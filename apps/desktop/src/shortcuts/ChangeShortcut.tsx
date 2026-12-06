@@ -21,11 +21,17 @@ export function ChangeShortcutButton({
     actionLabel,
     onChange,
     className,
+    tabbable = true,
 }: {
     /** The action's name, for screen readers ("Change the shortcut for Metronome") */
     actionLabel: string;
     onChange: () => void;
     className?: string;
+    /**
+     * False where the keyboard stays in a search box (the palette): its highlighted row's menu
+     * opens from there with Shift+F10 or the Menu key instead
+     */
+    tabbable?: boolean;
 }) {
     const { t } = useTranslate();
     return (
@@ -33,6 +39,7 @@ export function ChangeShortcutButton({
             <button
                 type="button"
                 data-testid="change-shortcut-button"
+                tabIndex={tabbable ? undefined : -1}
                 aria-label={t("changeShortcut.ariaLabel", {
                     action: actionLabel,
                 })}

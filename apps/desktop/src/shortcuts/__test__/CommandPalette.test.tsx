@@ -13,6 +13,8 @@ import CommandPalette from "../palette/CommandPalette";
 import { registerPaletteSource } from "../palette/sources";
 import { registerActionHandler, runAction } from "../registry";
 import { getPaletteUsageScores, recordPaletteUsage } from "../palette/usage";
+import { useInputModeStore } from "@/stores/InputModeStore";
+import { resetKeyboardSeen } from "@/stores/KeyboardSeenStore";
 import {
     SETTINGS_SECTION_STORAGE_KEY,
     SHORTCUT_TO_RECORD_STORAGE_KEY,
@@ -109,6 +111,34 @@ describe("CommandPalette", () => {
         expect(
             JSON.parse(localStorage.getItem(SHORTCUT_TO_RECORD_STORAGE_KEY)!),
         ).toMatchObject({ action: "exportVideo" });
+    });
+
+    it("opens the highlighted row's menu with Shift+F10, keeping the gear out of Tab (#1496)", async () => {
+        handle("exportVideo");
+        const openSettings = handle("openSettings");
+        const input = renderPalette();
+        fireEvent.change(input, { target: { value: "video" } });
+        const option = screen.getByRole("option", { name: /Export video/ });
+        expect(
+            within(option).getByTestId("change-shortcut-button"),
+        ).toHaveAttribute("tabindex", "-1");
+        fireEvent.keyDown(input, { key: "F10", shiftKey: true });
+        fireEvent.click(
+            await screen.findByRole("menuitem", { name: "Change shortcut…" }),
+        );
+        await vi.waitFor(() => expect(openSettings).toHaveBeenCalledTimes(1));
+    });
+
+    it("has no gear before a keyboard is used on a tablet (#1496)", () => {
+        handle("exportVideo");
+        useInputModeStore.setState({ mode: "touch" });
+        resetKeyboardSeen();
+        try {
+            renderPalette();
+            expect(screen.queryByTestId("change-shortcut-button")).toBeNull();
+        } finally {
+            useInputModeStore.setState({ mode: "pointer" });
+        }
     });
 
     it("has Change shortcut… on a row's right-click menu (#1496)", async () => {

@@ -91,6 +91,25 @@ describe("ShortcutSettings", () => {
             expect(within(row).getByRole("status")).toBeInTheDocument();
         });
 
+        it("takes a request another window made, through the storage event", () => {
+            render(<ShortcutSettings />, { wrapper: Providers });
+            const request = JSON.stringify({
+                action: "nextPage",
+                at: Date.now(),
+            });
+            localStorage.setItem(SHORTCUT_TO_RECORD_STORAGE_KEY, request);
+            act(() => {
+                window.dispatchEvent(
+                    new StorageEvent("storage", {
+                        key: SHORTCUT_TO_RECORD_STORAGE_KEY,
+                        newValue: request,
+                    }),
+                );
+            });
+            const row = rowFor(/^Next page$/);
+            expect(within(row).getByRole("status")).toBeInTheDocument();
+        });
+
         it("ignores an old or unknown request", () => {
             localStorage.setItem(
                 SHORTCUT_TO_RECORD_STORAGE_KEY,

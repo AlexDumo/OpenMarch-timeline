@@ -178,6 +178,9 @@
 }
 .palette-item[aria-disabled="true"] {
     cursor: default;
+}
+/* Greyed out, except the gear: a command that can't run now still has a shortcut to change */
+.palette-item[aria-disabled="true"] > :not(.palette-item-change) {
     opacity: 0.45;
 }
 

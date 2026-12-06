@@ -324,6 +324,31 @@ export default function CommandPalette() {
         closePalette();
     };
 
+    // Shortcuts mean nothing until a keyboard is used, as the keycaps (#1496)
+    const changeable = (
+        item: PaletteItem | undefined,
+    ): item is PaletteItem & { actionId: ActionId } =>
+        showHints && item?.actionId !== undefined;
+
+    // A row's right-click menu from the keyboard: the menu opens at the row's gear
+    const openRowMenu = (index: number) => {
+        const row = inner?.querySelector<HTMLElement>(
+            `[data-index="${index}"]`,
+        );
+        if (!row) return;
+        const at = (
+            row.querySelector(".palette-item-change") ?? row
+        ).getBoundingClientRect();
+        row.dispatchEvent(
+            new MouseEvent("contextmenu", {
+                bubbles: true,
+                cancelable: true,
+                clientX: at.left + at.width / 2,
+                clientY: at.top + at.height / 2,
+            }),
+        );
+    };
+
     // Settings › Shortcuts on this action's row, recording (#1496), once the palette has closed
     const changeShortcut = (id: ActionId) => {
         pendingRun.current = () => openShortcutSettingsAt(id);
@@ -353,7 +378,15 @@ export default function CommandPalette() {
         };
         if (event.key === "ArrowDown") moveTo(position + 1);
         else if (event.key === "ArrowUp") moveTo(position - 1);
-        else if (event.key === "Home") moveTo(0);
+        else if (
+            (event.key === "ContextMenu" ||
+                (event.key === "F10" && event.shiftKey)) &&
+            changeable(items[activeIndex])
+        ) {
+            // The highlighted row's menu (Change shortcut…), as a right-click on it opens it
+            event.preventDefault();
+            openRowMenu(activeIndex);
+        } else if (event.key === "Home") moveTo(0);
         else if (event.key === "End") moveTo(selectable.length - 1);
         else if (event.key === "Enter") {
             event.preventDefault();
@@ -371,12 +404,6 @@ export default function CommandPalette() {
             closePalette();
         }
     };
-
-    // Shortcuts mean nothing until a keyboard is used, as the keycaps (#1496)
-    const changeable = (
-        item: PaletteItem,
-    ): item is PaletteItem & { actionId: ActionId } =>
-        showHints && item.actionId !== undefined;
 
     const activeId = items[activeIndex]
         ? `command-palette-item-${activeIndex}`
@@ -559,6 +586,7 @@ export default function CommandPalette() {
                                                         {changeable(item) && (
                                                             <ChangeShortcutButton
                                                                 className="palette-item-change"
+                                                                tabbable={false}
                                                                 actionLabel={
                                                                     item.label
                                                                 }
