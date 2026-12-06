@@ -1,12 +1,16 @@
 import { afterEach, expect } from "vitest";
-import { describeDbTests } from "@/test/base";
-import { createBeats } from "@/db-functions/beat";
+import { drizzle } from "drizzle-orm/sqlite-proxy";
+import { sql } from "drizzle-orm";
+import { describeDbTests, schema } from "@/test/base";
+import type { DbConnection } from "@/db-functions/types";
+import { createSqlReadBatch } from "@/global/database/sqlReadBatch";
+import { createBeats, FIRST_BEAT_ID } from "@/db-functions/beat";
 import { loadTimelineFixture } from "../fixtures/loadTimelineFixture";
 import { buildTimelineFixture } from "../fixtures/timelineFixtures";
 import {
     acquireExportResolver,
     exportTimelineKeyframesJson,
-    readExportBeats,
+    readExportSnapshot,
 } from "../timelineExport";
 import { beatAtTime, showEndTime } from "../timeMap";
 import {
@@ -23,6 +27,34 @@ import {
  */
 
 afterEach(() => stopTimelineResolver());
+
+type Method = "all" | "run" | "get" | "values";
+
+/**
+ * Another window's database, wired like `db.ts`, whose reads reach the connection one at a time:
+ * each read (a statement, or a whole batch) starts after the one before it has returned, and
+ * `betweenReads` runs before every read but the first, so a test can commit an edit there.
+ */
+function oneReadAtATimeDb(betweenReads: () => Promise<void>) {
+    let reads = 0;
+    let previous: Promise<unknown> = Promise.resolve();
+    const read = <T>(run: () => Promise<T>): Promise<T> => {
+        const next = previous.then(async () => {
+            if (reads++ > 0) await betweenReads();
+            return run();
+        });
+        previous = next.catch(() => {});
+        return next;
+    };
+    return drizzle(
+        (sql: string, params: any[], method: Method) =>
+            read(() => window.electron.sqlProxy(sql, params, method)),
+        createSqlReadBatch((queries) =>
+            read(() => window.electron.sqlReadBatch(queries)),
+        ),
+        { schema, casing: "snake_case" },
+    ) as unknown as DbConnection;
+}
 
 describeDbTests("timeline export helpers", (it) => {
     it("always builds a separate resolver, and an edit committed mid-export doesn't change it", async ({
@@ -78,7 +110,7 @@ describeDbTests("timeline export helpers", (it) => {
             buildTimelineFixture("G8"),
             { beatOffset: 1 },
         );
-        const beats = await readExportBeats(db);
+        const { beats } = await readExportSnapshot(db);
         expect(beats.length).toBeGreaterThan(8);
         expect(beats[1]!.timestamp).toBe(0);
         expect(beatAtTime(beats, 0)).toBe(1);
@@ -96,5 +128,44 @@ describeDbTests("timeline export helpers", (it) => {
         expect(keyframes.at(-1)![0]).toBeCloseTo(showEndTime(beats), 9);
         // An arc needs more than its two ends
         expect(keyframes.length).toBeGreaterThan(4);
+    });
+
+    it("reads the beats in the same snapshot as the resolver, so a tempo edit can't land between them (#244)", async ({
+        db,
+    }) => {
+        await createBeats({
+            db,
+            newBeats: Array.from({ length: 12 }, () => ({
+                duration: 0.5,
+                include_in_measure: true,
+            })),
+        });
+        await loadTimelineFixture(db, buildTimelineFixture("G8"), {
+            beatOffset: 1,
+        });
+        const before = await exportTimelineKeyframesJson(db);
+
+        // One edit: the tempo halves, and the marcher's move goes away
+        const edit = () =>
+            db.transaction(async (tx) => {
+                await tx.run(
+                    sql`UPDATE beats SET duration = duration * 2 WHERE id <> ${FIRST_BEAT_ID}`,
+                );
+                await tx.run(sql`DELETE FROM timeline_assignments`);
+            });
+
+        let edited = false;
+        const view = oneReadAtATimeDb(async () => {
+            if (edited) return;
+            edited = true;
+            await edit();
+        });
+        const exported = await exportTimelineKeyframesJson(view);
+        if (!edited) await edit();
+        const after = await exportTimelineKeyframesJson(db);
+        expect(after).not.toBe(before);
+
+        // One committed state, before or after the edit, never the resolver of one and the beats of the other
+        expect([before, after]).toContain(exported);
     });
 });
