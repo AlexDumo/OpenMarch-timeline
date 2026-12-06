@@ -23,7 +23,7 @@ expect.extend(jestDomMatchers);
 // @ts-ignore
 global.jest = vi;
 
-// The selections are module stores (fork #376): a test that sets one without its provider (which
+// The selection, playing and history focus are module stores (fork #376): a test that sets one without its provider (which
 // clears it on unmount) mustn't leave it to the next test
 afterEach(async () => {
     const { setSelectedMarchers } =
@@ -34,6 +34,11 @@ afterEach(async () => {
     selectedPageSync.pages = [];
     selectedPageSync.pageToSelect = null;
     putSelectedPage(null);
+    const { setIsPlaying } = await import("./src/stores/IsPlayingStore");
+    setIsPlaying(false);
+    const { setPendingHistoryFocus } =
+        await import("./src/stores/HistoryFocusStore");
+    setPendingHistoryFocus(null);
 });
 
 // Mock Electron modules globally
