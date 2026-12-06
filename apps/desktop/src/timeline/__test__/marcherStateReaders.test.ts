@@ -2,11 +2,14 @@
 import { describe, expect, it } from "vitest";
 import {
     heldAt,
+    isKeyframeAt,
     marcherStateAt,
     marcherStateOnPage,
     notDefinedAt,
     offKeyframeAt,
+    readMarcherState,
     readMarcherStates,
+    selectionKeyframes,
     type MarcherState,
     type NamedFlag,
     type StateSpan,
@@ -77,6 +80,8 @@ function readers({ spans, marks }: Show, id: number, beat: number) {
         state,
         // The info panel's Held count
         counted: heldAt(reads, beat).has(id),
+        // The timeline's diamonds
+        keyframe: isKeyframeAt(reads.get(id)!.keyframes, beat),
         // The field's look: dashed when Not defined, the quiet look off a keyframe
         dashed: notDefinedAt(reads, beat).has(id),
         offKeyframe: offKeyframeAt(reads, beat).has(id),
@@ -88,6 +93,7 @@ function readers({ spans, marks }: Show, id: number, beat: number) {
 const expected = (state: MarcherState) => ({
     state,
     counted: state === "held",
+    keyframe: state === "defined",
     dashed: state === "notDefined",
     offKeyframe: state !== "defined",
     bars: (state === "held" || state === "notDefined"
@@ -95,7 +101,8 @@ const expected = (state: MarcherState) => ({
         : []) satisfies HoldBarKind[],
 });
 
-const everyCount = Array.from({ length: SHOW_END }, (_, i) => i + 1);
+// The first page (count 0) too: everyone is Defined there
+const everyCount = Array.from({ length: SHOW_END + 1 }, (_, i) => i);
 
 describe("every reader of a marcher's state agrees (fork #1507)", () => {
     // Marcher 1 walks to Page 2 (0–8), stands, walks again over 12–20 and stands to the end.
@@ -108,17 +115,18 @@ describe("every reader of a marcher's state agrees (fork #1507)", () => {
     it("in a saved show: a hold on each side of a move", () => {
         const show = { spans, marks: [mark(1, 8, 12), mark(1, 20, 24)] };
         const states = everyCount.map((beat) => readers(show, 1, beat).state);
-        expect(states.slice(0, 8)).toEqual([
+        expect(states[0]).toBe("defined");
+        expect(states.slice(1, 9)).toEqual([
             ...Array<MarcherState>(7).fill("moving"),
             "defined",
         ]);
-        expect(states.slice(8, 12)).toEqual(Array(4).fill("held"));
-        expect(states.slice(12, 20)).toEqual([
+        expect(states.slice(9, 13)).toEqual(Array(4).fill("held"));
+        expect(states.slice(13, 21)).toEqual([
             ...Array<MarcherState>(7).fill("moving"),
             "defined",
         ]);
-        expect(states.slice(20, 24)).toEqual(Array(4).fill("held"));
-        expect(states.slice(24)).toEqual(Array(8).fill("notDefined"));
+        expect(states.slice(21, 25)).toEqual(Array(4).fill("held"));
+        expect(states.slice(25)).toEqual(Array(8).fill("notDefined"));
         for (const id of [1, 2])
             for (const beat of everyCount) {
                 const read = readers(show, id, beat);
@@ -159,6 +167,42 @@ describe("every reader of a marcher's state agrees (fork #1507)", () => {
         // Page 4 has the move's landing in its counts, so the marcher is Defined on it
         expect(marcherStateOnPage(reads.get(1)!, 24, FLAGS)).toEqual({
             kind: "defined",
+        });
+        // The diamonds: the move's landings, and none for the hold
+        expect(
+            selectionKeyframes([reads.get(1)!.keyframes], [1]).map(
+                (k) => k.beat,
+            ),
+        ).toEqual([8, 20]);
+    });
+
+    it("leaves the counts a move covers out of where the marcher is Held", () => {
+        expect(
+            readMarcherState(spans[1], [{ start: 8, end: 24 }]).held,
+        ).toEqual([
+            { start: 8, end: 12 },
+            { start: 20, end: 24 },
+        ]);
+        // A consistent show reads as saved, touching holds joined
+        expect(
+            readMarcherState(spans[1], [
+                { start: 20, end: 24 },
+                { start: 24, end: 28 },
+                { start: 8, end: 12 },
+            ]).held,
+        ).toEqual([
+            { start: 8, end: 12 },
+            { start: 20, end: 28 },
+        ]);
+    });
+
+    it("says a hold after the move is since the page the move lands on, not the page the mark starts on", () => {
+        // The mark runs from Page 2's landing to the end, over the move at 12–20
+        const read = readMarcherState(spans[1], [{ start: 8, end: 32 }]);
+        expect(marcherStateOnPage(read, 32, FLAGS)).toEqual({
+            kind: "held",
+            page: FLAGS[3],
+            fromStart: false,
         });
     });
 

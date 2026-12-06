@@ -8,11 +8,12 @@ import type { CarrySpan } from "./timelineCarryForward";
  * | --------------- | ---------------------------------------------------------- |
  * | **Defined**     | A move of its own lands here: the keyframe, the diamond    |
  * | **Moving**      | It is traveling to a later landing. Not a keyframe        |
- * | **Held**        | A saved hold covers the count (a Held mark)                |
+ * | **Held**        | A saved hold (a Held mark) covers the count, and no move   |
+ * |                 | of its own does                                            |
  * | **Not defined** | Nothing has been said yet; it shows its last spot          |
  *
- * Every reader of a state reads it here (fork #1507): the info panel's Held count (`heldAt`) and
- * the timeline's hold bars (`MarcherStateRead.held`) as well.
+ * Every reader of a state reads it here (fork #1507): the info panel's Held count and the hold
+ * style under it (`heldAt`), and the timeline's hold bars (`MarcherStateRead.held`), as well.
  *
  * The state comes from the marcher's own moves (its resolver spans) and its saved holds (its Held
  * marks, `timeline_held_marks`), and from nothing else. A shape's mark is never read: a shape that
@@ -33,9 +34,9 @@ import type { CarrySpan } from "./timelineCarryForward";
  *   marcher: a move written over a hold is refused at commit (`E-H1`,
  *   `timeline_held_violations`), and a move re-timed into one trims it (`timelineHeldUpkeep`).
  *   The renderer can still see the two overlap for a moment, since the marks are read after the
- *   resolver takes an edit, undo or redo (`useHeldMarksStore`), and while a hold's edge is
- *   dragged. There the marcher is Moving (Defined where the move lands), and `held` leaves those
- *   counts out, so no reader calls it Held.
+ *   resolver takes an edit, undo or redo (`useHeldMarksStore`). There the marcher is Moving
+ *   (Defined where the move lands), and `held` leaves those counts out, so no reader calls it
+ *   Held, and a hold after the move is since the page the move lands on.
  *
  * **On a page** (`marcherStateOnPage`) a marcher is Defined when it has a keyframe anywhere in the
  * page's counts; otherwise its state is the one at the page's flag.
@@ -261,7 +262,7 @@ export const notDefinedAt = (
     beat: number,
 ): Set<number> => marchersInStateAt(reads, beat, ["notDefined"]);
 
-/** The marchers Held at `beat` (the info panel counts them). */
+/** The marchers Held at `beat` (the info panel counts them, and their holds take a style). */
 export const heldAt = (
     reads: ReadonlyMap<number, MarcherStateRead>,
     beat: number,
