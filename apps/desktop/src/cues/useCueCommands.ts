@@ -12,7 +12,7 @@ import { useUiSettingsStore } from "@/stores/UiSettingsStore";
 import { setLaneShown, type TimelineLaneId } from "@/timeline/timelineLanes";
 import { requestLaneReveal } from "@/timeline/laneReveal";
 import { activeFieldEditor } from "@/field/editor/activeFieldEditor";
-import { useShowCues, type EditorCues } from "./useShowCues";
+import { takesFacing, useShowCues, type EditorCues } from "./useShowCues";
 import { pickedCueIn, useCueSelectionStore } from "./cueSelectionStore";
 import {
     describePerformers,
@@ -72,8 +72,15 @@ function rememberChoice(choice: EquipmentChoice) {
 
 export interface CueCommands {
     readonly show: EditorCues | null;
-    /** The selected performers' ids, items left out. */
+    /** The selected performers' ids, items left out: who Equipment cues reach. */
     readonly selectedIds: readonly number[];
+    /**
+     * The selected performers' and props' ids (`takesFacing`): who Facing cues reach, since a
+     * prop's turn is its Facing (ADR 0015, 2026-12-05 amendment). Equipment items left out.
+     */
+    readonly facingIds: readonly number[];
+    /** Whether a Facing cue can be set now: someone who turns is selected, at a count. */
+    readonly canSetFacing: () => boolean;
     /** The beat a cue made now sits on, or null (no beats, or past the end). */
     readonly beatId: number | null;
     /** The compile's count at the playhead, or null. */
@@ -205,9 +212,18 @@ export function useCueCommands(): CueCommands {
         [selected],
     );
     const idsKey = marchers.map((m) => m.id).join(",");
+    const facingKey = (selected ?? [])
+        .filter((m) => (show ? takesFacing(show, m) : isPerformer(m)))
+        .map((m) => m.id)
+        .join(",");
 
     return useMemo((): CueCommands => {
         const selectedIds = idsKey === "" ? [] : idsKey.split(",").map(Number);
+        const facingIds =
+            facingKey === "" ? [] : facingKey.split(",").map(Number);
+        /** Who an edit to `target` reaches: Facing reaches props too */
+        const idsFor = (target: DatabaseCue | null) =>
+            target?.type === "facing" ? facingIds : selectedIds;
         const beat = beats ? playheadCueBeat(beats, playheadBeat) : null;
         const count =
             beat && show ? (show.countOfBeat.get(beat.id) ?? null) : null;
@@ -255,7 +271,7 @@ export function useCueCommands(): CueCommands {
             : null;
         const cue = picked ?? (onBeat.length === 1 ? onBeat[0] : null);
         const edited = (edit: "add" | "remove") =>
-            cue ? editedPerformers(cue, selectedIds, edit) : null;
+            cue ? editedPerformers(cue, idsFor(cue), edit) : null;
         const endToPlayhead = () => {
             if (!cue || !show) return null;
             if (count === null) return { refused: "noCount" as const };
@@ -293,7 +309,7 @@ export function useCueCommands(): CueCommands {
             popover: boolean,
         ) => {
             if (!show) return;
-            const part = partOf(target, selectedIds);
+            const part = partOf(target, facingIds);
             const plan = planFacingEdit({
                 cues: show.cues,
                 cueId: target.id,
@@ -309,7 +325,7 @@ export function useCueCommands(): CueCommands {
                 rest: part
                     ? target.marcherIds.filter((id) => !part.includes(id))
                     : null,
-                selectedIds,
+                selectedIds: facingIds,
                 popover,
             });
             edit(plan);
@@ -317,7 +333,7 @@ export function useCueCommands(): CueCommands {
 
         const moveTo = (beatId: number) => {
             if (!cue || !show) return;
-            if (cue.type === "facing" && partOf(cue, selectedIds)) {
+            if (cue.type === "facing" && partOf(cue, facingIds)) {
                 facingEdit(cue, { beatId }, undefined, false);
                 return;
             }
@@ -328,6 +344,9 @@ export function useCueCommands(): CueCommands {
         return {
             show,
             selectedIds,
+            facingIds,
+            canSetFacing: () =>
+                beat !== null && count !== null && facingIds.length > 0,
             beatId: beat?.id ?? null,
             count,
             holdsAlready,
@@ -374,7 +393,7 @@ export function useCueCommands(): CueCommands {
                     const plan = planAddToCue({
                         cues: show.cues,
                         cueId: cue.id,
-                        marcherIds: selectedIds,
+                        marcherIds: idsFor(cue),
                         countOf: (beatId) => show.countOfBeat.get(beatId),
                         relabelFor: relabelIn(show, words),
                     });
@@ -441,7 +460,7 @@ export function useCueCommands(): CueCommands {
                 facingAlready({
                     compiled: show.compiled,
                     choice,
-                    marcherIds: selectedIds,
+                    marcherIds: facingIds,
                     count,
                 }),
             setFacing: (choice) => {
@@ -449,7 +468,7 @@ export function useCueCommands(): CueCommands {
                 const plan = planFacingSet({
                     cues: show.cues,
                     choice,
-                    marcherIds: selectedIds,
+                    marcherIds: facingIds,
                     beatId: beat.id,
                     labelFor: (ids) =>
                         describePerformers({
@@ -484,7 +503,17 @@ export function useCueCommands(): CueCommands {
                 });
             },
         };
-    }, [show, idsKey, beats, playheadBeat, pickedId, pickedAt, edit, t]);
+    }, [
+        show,
+        idsKey,
+        facingKey,
+        beats,
+        playheadBeat,
+        pickedId,
+        pickedAt,
+        edit,
+        t,
+    ]);
 }
 
 /**
