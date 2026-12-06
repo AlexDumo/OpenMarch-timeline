@@ -2,7 +2,6 @@ import { useId, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { LockSimpleIcon } from "@phosphor-icons/react";
 import { T, useTranslate } from "@tolgee/react";
-import { itemGeometryAt } from "@openmarch/core";
 import { rgbaToHex } from "@uiw/react-color";
 import {
     Input,
@@ -44,6 +43,9 @@ import {
 } from "@/showAssets/libraryModels";
 import { useShowLengths, type ShowLengths } from "@/hooks/useMeasurementSystem";
 import { drillNumber, type ItemWithMarcher } from "./ItemRows";
+import { itemGeometryWithTurn } from "@/items/propTurns";
+import { usePropTurns } from "@/items/usePropTurns";
+import { usePropTurnWrite } from "@/items/usePropTurnWrite";
 
 /**
  * The color of `items` (one prop, or the props selected on the field), on the field and in the 3D
@@ -220,6 +222,9 @@ export function ItemEditor({ itemId }: { itemId: number }) {
     // Sizes are stored in meters and shown in the show's units (props-spec §3)
     const lengths = useShowLengths();
     const library = useMemo(() => libraryModels(assets), [assets]);
+    // A prop's turn is its Facing (ADR 0015, 2026-12-05 amendment)
+    const turns = usePropTurns(items);
+    const turnProp = usePropTurnWrite();
 
     const item = items?.find((i) => i.id === itemId);
     // An imported model's prop keeps its proportions: its sides change together (#1078)
@@ -243,7 +248,11 @@ export function ItemEditor({ itemId }: { itemId: number }) {
     );
     if (!item) return null;
 
-    const shown = itemGeometryAt(changes, beat);
+    const shown = itemGeometryWithTurn(
+        changes,
+        beat,
+        turns.get(item.marcher_id),
+    );
     const writeBeat = outlineWriteBeat(beats, beat);
     const existing = rows?.find(
         (r) => r.item_id === item.id && r.beat_id === writeBeat?.id,
@@ -419,7 +428,11 @@ export function ItemEditor({ itemId }: { itemId: number }) {
                             min={-360}
                             step={15}
                             value={shown.rotation}
-                            onCommit={(rotation) => writeOutline({ rotation })}
+                            onCommit={(rotation) =>
+                                item.kind === "prop"
+                                    ? void turnProp(item.marcher_id, rotation)
+                                    : writeOutline({ rotation })
+                            }
                         />
                         <CommitNumber
                             label={t("props.transition")}

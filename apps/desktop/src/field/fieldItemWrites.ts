@@ -18,6 +18,10 @@ import { PIXELS_PER_METER } from "@/items/itemOutlines";
 import type { DropResult } from "@/field/editor/fieldEditor";
 import type { ItemSize } from "@/field/editor/itemTransform";
 import type { FieldItems } from "@/field/three/fieldItems";
+import { usePropTurnWrite } from "@/items/usePropTurnWrite";
+
+/** A turn or size this close to the shown one is the same (degrees, meters) */
+const SAME = 1e-6;
 
 /**
  * Saves an item's Outline resized or turned on the field (C2.1): the same
@@ -26,6 +30,10 @@ import type { FieldItems } from "@/field/three/fieldItems";
  * there through the timeline's rules, as a drag does, with the Outline in the
  * same edit; a refused drop saves neither. Returns the editor's `saveItem`
  * port; it reads the latest items, Outline rows and beats when it runs.
+ *
+ * A prop's turn is its Facing (ADR 0015, 2026-12-05 amendment): turning one writes a Facing cue
+ * at the playhead whose turn takes the start flag → playhead window (`usePropTurnWrite`), so it
+ * turns while it moves. Its Outline then changes only when its size does.
  */
 export function useFieldItemWrites(
     items: FieldItems,
@@ -40,6 +48,7 @@ export function useFieldItemWrites(
     const { mutateAsync: moveMarchers } = useMutation(
         moveMarchersInTargetMutationOptions(),
     );
+    const turnProp = usePropTurnWrite();
     const latest = useRef({ itemRows, rows, beats, mutateAsync, moveMarchers });
     useEffect(() => {
         latest.current = { itemRows, rows, beats, mutateAsync, moveMarchers };
@@ -53,6 +62,16 @@ export function useFieldItemWrites(
             const beat = outlineWriteBeatNow(beats);
             const shown = items.outlineOf(marcherId)?.geometry;
             if (!item || !beat || !shown || !rows) return "refused";
+            const sizeKept =
+                Math.abs(size.width / PIXELS_PER_METER - shown.width) < SAME &&
+                Math.abs(size.depth / PIXELS_PER_METER - shown.depth) < SAME;
+            if (item.kind === "prop" && sizeKept && !size.center) {
+                if (Math.abs(size.rotation - shown.rotation) < SAME)
+                    return "saved";
+                return (await turnProp(marcherId, size.rotation))
+                    ? "saved"
+                    : "refused";
+            }
             const outline = fieldOutlineWrite({
                 itemId: item.id,
                 beatId: beat.id,
@@ -100,6 +119,6 @@ export function useFieldItemWrites(
                 return "refused";
             }
         },
-        [items, queryClient],
+        [items, queryClient, turnProp],
     );
 }
