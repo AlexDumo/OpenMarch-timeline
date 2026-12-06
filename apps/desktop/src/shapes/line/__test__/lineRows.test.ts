@@ -263,6 +263,18 @@ describe("rows of a line", () => {
         expect(rows.view(t.params, 12)!.picks[1]!.on).toBe(true);
     });
 
+    it("label a box size with a short last row as what it lays out (#1351)", () => {
+        const view = rows.view(added(across(18), "near").params, 18)!;
+        // 5 × 4 would promise 20; 18 makes 5, 5, 5 and 3
+        expect(
+            view.picks.map((x) => [x.perRow, x.rows, x.last, x.label]),
+        ).toEqual([
+            [9, 2, 9, "9 × 2"],
+            [6, 3, 6, "6 × 3"],
+            [5, 4, 3, "5 × 3 + 3"],
+        ]);
+    });
+
     it("hand a removed row's marchers to the others, then go back to the drawn line alone", () => {
         let t = added(across(12), "far", "far");
         t = step(t, 0, -1);

@@ -562,6 +562,8 @@ export interface RowsView {
         readonly perRow: number;
         readonly rows: number;
         readonly last: number;
+        /** The chip's text: "6 × 3", or "5 × 3 + 3" when the last row is short */
+        readonly label: string;
         readonly on: boolean;
     }[];
 }

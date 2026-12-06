@@ -594,15 +594,25 @@ function shiftRow(p: P, index: number, by: -1 | 0 | 1): P {
     return withRowsSet(p, { ...rows, list });
 }
 
-/** The box sizes the menu offers: 2, 3 and 4 rows, so many in each and the back row the rest */
-function picks(n: number): { perRow: number; rows: number; last: number }[] {
-    const out: { perRow: number; rows: number; last: number }[] = [];
+type Pick = { perRow: number; rows: number; last: number; label: string };
+
+/**
+ * The box sizes the menu offers: 2, 3 and 4 rows, so many in each and the back row the rest.
+ * Each is labeled as what it lays out: "6 × 3" when every row is full, "5 × 3 + 3" when the back
+ * row is short, never "5 × 4" for 18 marchers, which reads as 20 (#1351).
+ */
+function picks(n: number): Pick[] {
+    const out: Pick[] = [];
     for (const r of [2, 3, 4]) {
         const perRow = Math.ceil(n / r);
         const last = n - perRow * (r - 1);
         if (perRow < 2 || last < 1 || out.some((x) => x.perRow === perRow))
             continue;
-        out.push({ perRow, rows: r, last });
+        const label =
+            last === perRow
+                ? `${perRow} × ${r}`
+                : `${perRow} × ${r - 1} + ${last}`;
+        out.push({ perRow, rows: r, last, label });
     }
     return out;
 }

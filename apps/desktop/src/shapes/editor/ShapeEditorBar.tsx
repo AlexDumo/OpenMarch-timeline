@@ -2121,7 +2121,7 @@ function RowsMenu({ target }: { target: ShapeEditTarget }) {
                                                 : "hover:text-accent",
                                         )}
                                     >
-                                        {`${pick.perRow} × ${pick.rows}`}
+                                        {pick.label}
                                     </button>
                                 </Tip>
                             ))}
