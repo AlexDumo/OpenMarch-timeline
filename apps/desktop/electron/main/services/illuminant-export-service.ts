@@ -2,10 +2,14 @@ import { app, BrowserWindow, dialog } from "electron";
 import { promises as fsPromises } from "node:fs";
 import { basename, dirname, extname, join } from "node:path";
 import * as DatabaseServices from "../../database/database.services";
+import { getValidAccessToken } from "../auth/token-manager";
 import type { HealthCheckResponse } from "../../../src/generated/illuminant-api-contract";
 import { illuminantExportTooLargeMessage } from "../../../src/components/exporting/illuminant/illuminantExportLimits";
 
 const ILLUMINANT_API_URL = "https://illuminant.openmarch.com";
+
+export const ILLUMINANT_SIGN_IN_REQUIRED_MESSAGE =
+    "Sign in to OpenMarch to export lighting.";
 
 export type IlluminantHealthCheckResult = { ok: boolean };
 
@@ -57,10 +61,18 @@ export async function exportIlluminantShow(
     if (tooLargeMessage) {
         return { success: false, error: tooLargeMessage };
     }
+    // The export service only accepts signed-in OpenMarch users.
+    const accessToken = await getValidAccessToken();
+    if (!accessToken) {
+        return { success: false, error: ILLUMINANT_SIGN_IN_REQUIRED_MESSAGE };
+    }
     try {
         res = await fetch(`${ILLUMINANT_API_URL}/api/export/v3`, {
             method: "POST",
-            headers: { "content-type": "application/json" },
+            headers: {
+                "content-type": "application/json",
+                authorization: `Bearer ${accessToken}`,
+            },
             body,
         });
     } catch (error) {

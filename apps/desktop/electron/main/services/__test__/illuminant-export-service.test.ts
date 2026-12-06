@@ -1,0 +1,103 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { exportIlluminantShow } from "../illuminant-export-service";
+
+const getValidAccessToken = vi.fn<() => Promise<string | null>>();
+const showSaveDialog = vi.fn();
+const writeFile = vi.fn();
+
+vi.mock("electron", () => ({
+    app: { getPath: () => "/tmp" },
+    BrowserWindow: { getFocusedWindow: () => null },
+    dialog: { showSaveDialog: (...args: unknown[]) => showSaveDialog(...args) },
+}));
+vi.mock("node:fs", async (importOriginal) => {
+    const actual = await importOriginal<typeof import("node:fs")>();
+    const promises = {
+        ...actual.promises,
+        writeFile: (...args: unknown[]) => writeFile(...args),
+    };
+    return { ...actual, default: { ...actual, promises }, promises };
+});
+vi.mock("../../../database/database.services", () => ({
+    getDbPath: () => "/shows/spring.dots",
+}));
+vi.mock("../../auth/token-manager", () => ({
+    getValidAccessToken: () => getValidAccessToken(),
+}));
+
+const fetchMock = vi.fn<typeof fetch>();
+
+describe("exportIlluminantShow", () => {
+    beforeEach(() => {
+        vi.stubGlobal("fetch", fetchMock);
+        fetchMock.mockResolvedValue(
+            new Response(new Uint8Array([1, 2, 3]), { status: 200 }),
+        );
+        showSaveDialog.mockResolvedValue({
+            canceled: false,
+            filePath: "/shows/spring.illuminant",
+        });
+        getValidAccessToken.mockResolvedValue("id-token");
+    });
+
+    afterEach(() => {
+        vi.unstubAllGlobals();
+        vi.clearAllMocks();
+    });
+
+    it("posts to v3 with the sign-in token and saves the file", async () => {
+        const result = await exportIlluminantShow({ scenes: [] });
+
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        const [url, init] = fetchMock.mock.calls[0]!;
+        expect(url).toBe("https://illuminant.openmarch.com/api/export/v3");
+        expect(init?.headers).toMatchObject({
+            authorization: "Bearer id-token",
+        });
+        expect(writeFile).toHaveBeenCalledWith(
+            "/shows/spring.illuminant",
+            Buffer.from([1, 2, 3]),
+        );
+        expect(result).toEqual({
+            success: true,
+            filePath: "/shows/spring.illuminant",
+            exportDir: "/shows",
+        });
+    });
+
+    it("asks the user to sign in, and sends nothing, when signed out", async () => {
+        getValidAccessToken.mockResolvedValue(null);
+
+        expect(await exportIlluminantShow({ scenes: [] })).toEqual({
+            success: false,
+            error: "Sign in to OpenMarch to export lighting.",
+        });
+        expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("refuses an upload over the size limit without sending it", async () => {
+        const result = await exportIlluminantShow({
+            padding: "x".repeat(26 * 1024 * 1024),
+        });
+
+        expect(result).toMatchObject({ success: false });
+        expect((result as { error: string }).error).toContain(
+            "over the 25.0 MB limit",
+        );
+        expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("passes on the service's error message", async () => {
+        fetchMock.mockResolvedValue(
+            new Response(JSON.stringify({ error: "Sign-in expired." }), {
+                status: 401,
+            }),
+        );
+
+        expect(await exportIlluminantShow({ scenes: [] })).toEqual({
+            success: false,
+            error: "Sign-in expired.",
+        });
+    });
+});
