@@ -85,8 +85,11 @@ describe("a prop's turn is its Facing (ADR 0015, 2026-12-05)", () => {
         expect(itemGeometryWithTurn([square], 4, undefined)).toMatchObject({
             rotation: 0,
         });
-        // Off field before its first change, whatever it faces
-        expect(itemGeometryWithTurn([square], 0.5, turnAt)).toBeNull();
+        // On the field before its first change too (#1242), turned as its Facing says
+        expect(itemGeometryWithTurn([square], 0.5, turnAt)).toMatchObject({
+            width: 2,
+            rotation: 30,
+        });
     });
 
     describe("turnTransition", () => {

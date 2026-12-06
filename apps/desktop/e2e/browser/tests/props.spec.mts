@@ -405,7 +405,7 @@ async function pickOutline(page: Page, outline: string) {
         .toBe("prop");
 }
 
-test("draws a new prop with the Props panel's rectangle, on field from the playhead", async ({
+test("draws a new prop with the Props panel's rectangle, its Outline set at the playhead", async ({
     show,
 }) => {
     await expect.poll(() => drawnItems(show.page)).toHaveLength(1);
