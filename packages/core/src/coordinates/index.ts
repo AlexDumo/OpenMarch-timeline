@@ -130,8 +130,10 @@ export function sampleMarcherCoordinates({
  * A page's coordinates are where performers stand at the END of that page:
  * they travel there during the page's counts. The first page is the
  * exception, since performers start the show on it. So for position lookups
- * every later page is timed at the start of the page after it, and the last
- * page at the end of the show (a zero-length beat added after the last one).
+ * every later page is timed at the start of the page after it. The last page
+ * has no page after it: it lasts `lastPageCounts` beats (at least one, and
+ * never past the end of the show), or to the end of the show when
+ * `lastPageCounts` is omitted.
  *
  * Pass the result to {@link buildMarcherTimelines} or
  * {@link sampleMarcherCoordinates} to get positions that match the field.
@@ -142,9 +144,12 @@ export function buildMarcherArrivalTiming<
 >({
     beats,
     pages,
+    lastPageCounts,
 }: {
     beats: readonly TBeat[];
     pages: readonly TPage[];
+    /** How many beats the last page lasts. */
+    lastPageCounts?: number;
 }): {
     beats: (TBeat | SampleMarcherCoordinatesBeat)[];
     pages: TPage[];
@@ -153,29 +158,42 @@ export function buildMarcherArrivalTiming<
         return { beats: [...beats], pages: [...pages] };
     }
 
-    const beatPositionById = new Map(
-        beats.map((beat) => [beat.id, beat.position]),
+    const sortedBeats = [...beats].sort((a, b) => a.position - b.position);
+    const beatIndexById = new Map(
+        sortedBeats.map((beat, index) => [beat.id, index]),
     );
     const sortedPages = [...pages].sort((a, b) => {
-        const aPosition = beatPositionById.get(a.start_beat) ?? Infinity;
-        const bPosition = beatPositionById.get(b.start_beat) ?? Infinity;
-        return aPosition - bPosition || a.id - b.id;
+        const aIndex = beatIndexById.get(a.start_beat) ?? Infinity;
+        const bIndex = beatIndexById.get(b.start_beat) ?? Infinity;
+        return aIndex - bIndex || a.id - b.id;
     });
-    const lastBeat = [...beats].sort((a, b) => b.position - a.position)[0]!;
+    // A zero-length beat after the last one marks the end of the show.
     const showEndBeat: SampleMarcherCoordinatesBeat = {
         id: Math.max(...beats.map((beat) => beat.id)) + 1,
         duration: 0,
-        position: lastBeat.position + 1,
+        position: sortedBeats.at(-1)!.position + 1,
+    };
+
+    const lastPageArrivalBeat = (page: TPage): number => {
+        const startIndex = beatIndexById.get(page.start_beat);
+        if (lastPageCounts === undefined || startIndex === undefined) {
+            return showEndBeat.id;
+        }
+        const endIndex = startIndex + Math.max(1, Math.round(lastPageCounts));
+        return sortedBeats[endIndex]?.id ?? showEndBeat.id;
     };
 
     const arrivalBeatByPageId = new Map<number, number>();
     for (let i = 0; i < sortedPages.length; i++) {
         const page = sortedPages[i]!;
+        const nextPage = sortedPages[i + 1];
         arrivalBeatByPageId.set(
             page.id,
             i === 0
                 ? page.start_beat
-                : (sortedPages[i + 1]?.start_beat ?? showEndBeat.id),
+                : nextPage
+                  ? nextPage.start_beat
+                  : lastPageArrivalBeat(page),
         );
     }
 

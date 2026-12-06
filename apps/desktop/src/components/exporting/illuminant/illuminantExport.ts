@@ -100,6 +100,8 @@ type BuildIlluminantVisualizerSourceArgs = {
     marcherPages: SampleMarcherCoordinatesMarcherPage[];
     pathways: SampleMarcherCoordinatesPathway[];
     lightingData: LightingData;
+    /** How many beats the last page lasts (the show's last page counts). */
+    lastPageCounts?: number;
     fps?: number;
 };
 
@@ -139,12 +141,14 @@ export function buildIlluminantVisualizerSource({
     marcherPages,
     pathways,
     lightingData,
+    lastPageCounts,
     fps = DEFAULT_EXPORT_FPS,
 }: BuildIlluminantVisualizerSourceArgs): IlluminantVisualizerSource {
     const parsedLightingData = LightingDataSchema.parse(lightingData);
     const coordinateSamplingData = buildMarcherArrivalTiming({
         beats,
         pages,
+        lastPageCounts,
     });
     const sampledCoordinates = sampleMarcherCoordinates({
         beats: coordinateSamplingData.beats,
@@ -180,10 +184,19 @@ export function buildIlluminantSegmentScenes({
     marcherPages,
     pathways,
     lightingData,
+    lastPageCounts,
     fps = DEFAULT_EXPORT_FPS,
 }: BuildIlluminantVisualizerSourceArgs): IlluminantSegmentScenes {
     return buildLightingSegmentShow({
-        showData: { beats, pages, marchers, marcherPages, pathways, fps },
+        showData: {
+            beats,
+            pages,
+            marchers,
+            marcherPages,
+            pathways,
+            fps,
+            lastPageCounts,
+        },
         lightingData: LightingDataSchema.parse(lightingData),
     }).scenes;
 }
@@ -228,6 +241,7 @@ export async function fetchIlluminantVisualizerSourceData(
         effects,
         effectGroups,
         effectLayers,
+        utilityRows,
     ] = await Promise.all([
         database
             .select({
@@ -333,6 +347,10 @@ export async function fetchIlluminantVisualizerSourceData(
             })
             .from(schema.lighting_effect_layers)
             .orderBy(asc(schema.lighting_effect_layers.id)),
+        database
+            .select({ last_page_counts: schema.utility.last_page_counts })
+            .from(schema.utility)
+            .limit(1),
     ]);
 
     return {
@@ -341,6 +359,7 @@ export async function fetchIlluminantVisualizerSourceData(
         marchers,
         marcherPages,
         pathways,
+        lastPageCounts: utilityRows[0]?.last_page_counts ?? undefined,
         lightingData: {
             scenes,
             groups,

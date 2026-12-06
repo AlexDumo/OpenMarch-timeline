@@ -61,7 +61,7 @@ export type LightingSegmentShow = {
 };
 
 /** Sampling rate used to resolve position-dependent effects (wipes). */
-export const DEFAULT_LIGHTING_SEGMENT_FPS = 30;
+const DEFAULT_LIGHTING_SEGMENT_FPS = 30;
 
 /** Looks up a performer's position at a time in the show. */
 export type ResolveLightingMarcherPosition = (
@@ -237,8 +237,7 @@ export function buildMarcherLightingSegments({
                 },
             ) ?? OFF_FILL;
 
-        // No active effect means the light is explicitly off, not left at
-        // whatever color it had before.
+        // No active effect means off.
         appendSolidSegment(segments, toHex6(fill), durationMs);
     }
 
@@ -258,6 +257,8 @@ export type LightingSegmentShowSource = {
         marcherPages: readonly SampleMarcherCoordinatesMarcherPage[];
         pathways?: readonly SampleMarcherCoordinatesPathway[];
         fps?: number;
+        /** How many beats the last page lasts; to the end of the show if omitted. */
+        lastPageCounts?: number;
     };
     lightingData: LightingData;
 };
@@ -454,6 +455,7 @@ export function buildLightingSegmentShow(
             (page): page is SampleMarcherCoordinatesPage =>
                 page.start_beat != null,
         ),
+        lastPageCounts: showData.lastPageCounts,
     });
     const marcherTimelines = buildMarcherTimelines({
         beats: arrivalTiming.beats,

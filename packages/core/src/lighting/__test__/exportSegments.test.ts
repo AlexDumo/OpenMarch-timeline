@@ -105,8 +105,9 @@ describe("buildLightingSegmentShow", () => {
         const source = makeSource();
         source.showData.marchers = [];
 
-        const [device] = buildLightingSegmentShow(source).scenes[0]!.performers;
-        expect(device!.drillNumber).toBeNull();
+        const [performer] =
+            buildLightingSegmentShow(source).scenes[0]!.performers;
+        expect(performer!.drillNumber).toBeNull();
     });
 
     it("turns solid, fade and flicker effects into one segment each", () => {

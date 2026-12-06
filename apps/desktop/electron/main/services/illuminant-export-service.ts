@@ -59,16 +59,20 @@ export async function exportIlluminantShow(
     requestBody: unknown,
 ): Promise<IlluminantExportResult> {
     let res: Response;
+    // Count first: it is cheap, and it spares serializing a show that is
+    // going to be refused anyway.
+    const tooManySegments = illuminantExportTooManySegmentsMessage(requestBody);
+    if (tooManySegments) {
+        return { success: false, error: tooManySegments };
+    }
     const body = JSON.stringify(requestBody);
     const byteLength = Buffer.byteLength(body);
     console.log(
         `[illuminant-export] outbound payload size=${byteLength} bytes`,
     );
-    const refusal =
-        illuminantExportTooManySegmentsMessage(requestBody) ??
-        illuminantExportTooLargeMessage(byteLength);
-    if (refusal) {
-        return { success: false, error: refusal };
+    const tooLarge = illuminantExportTooLargeMessage(byteLength);
+    if (tooLarge) {
+        return { success: false, error: tooLarge };
     }
     // The export service only accepts signed-in OpenMarch users.
     const accessToken = await getValidAccessToken();

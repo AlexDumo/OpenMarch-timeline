@@ -58,6 +58,13 @@ export default function IlluminantExportTab() {
         isLoading: isAuthLoading,
         isSignInEnabled,
     } = useAuth();
+    // Shown beside the disabled Export button for as long as the user is
+    // signed out, including while a sign-in is under way in the browser.
+    const signedOutReason = !isSignInEnabled
+        ? "Lighting export needs sign-in, which this build doesn't have."
+        : isAuthLoading
+          ? "Waiting for sign-in. If nothing happens, select Sign in again."
+          : "Sign in to export lighting.";
     const [healthState, setHealthState] = useState<HealthState>("checking");
     const [isExporting, setIsExporting] = useState(false);
     const [showColor, setShowColor] = useState<ShowColor>(DEFAULT_SHOW_COLOR);
@@ -230,21 +237,24 @@ export default function IlluminantExportTab() {
                 </span>
             </div>
 
-            <div className="flex w-full items-center justify-end gap-12">
-                {!isAuthenticated && !isAuthLoading && (
+            <div className="flex w-full flex-wrap items-center justify-end gap-12">
+                {!isAuthenticated && (
                     <>
                         <span className="text-body text-text-subtitle">
-                            {isSignInEnabled
-                                ? "Sign in to export lighting."
-                                : "Lighting export needs sign-in, which this build doesn't have."}
+                            {signedOutReason}
                         </span>
-                        <SignInButton size="compact" variant="secondary" />
+                        <SignInButton
+                            size="compact"
+                            variant="secondary"
+                            className="shrink-0"
+                        />
                     </>
                 )}
                 <Button
                     size="compact"
                     onClick={() => void handleExport()}
                     disabled={isExporting || !isAuthenticated}
+                    className="shrink-0"
                 >
                     <ArrowSquareOutIcon size={16} />
                     {isExporting ? "Exporting…" : "Export lighting data"}

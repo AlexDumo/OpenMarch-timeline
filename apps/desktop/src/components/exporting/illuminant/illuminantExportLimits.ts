@@ -1,4 +1,7 @@
-/** The export service refuses uploads larger than this. */
+/**
+ * The export service refuses uploads larger than this. It measures the
+ * request before compression, as this check does.
+ */
 export const MAX_ILLUMINANT_EXPORT_BYTES = 25 * 1024 * 1024;
 
 const formatMegabytes = (bytes: number): string =>
