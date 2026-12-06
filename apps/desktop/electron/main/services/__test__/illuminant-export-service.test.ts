@@ -7,8 +7,13 @@ const getValidAccessToken = vi.fn<() => Promise<string | null>>();
 const showSaveDialog = vi.fn();
 const writeFile = vi.fn();
 
+const electronApp = vi.hoisted(() => ({
+    getPath: () => "/tmp",
+    isPackaged: true,
+}));
+
 vi.mock("electron", () => ({
-    app: { getPath: () => "/tmp" },
+    app: electronApp,
     BrowserWindow: { getFocusedWindow: () => null },
     dialog: { showSaveDialog: (...args: unknown[]) => showSaveDialog(...args) },
 }));
@@ -44,7 +49,26 @@ describe("exportIlluminantShow", () => {
 
     afterEach(() => {
         vi.unstubAllGlobals();
+        vi.unstubAllEnvs();
         vi.clearAllMocks();
+        electronApp.isPackaged = true;
+    });
+
+    it("sends to another address in a development run when asked", async () => {
+        electronApp.isPackaged = false;
+        vi.stubEnv("ILLUMINANT_API_URL", "https://test.example/");
+        await exportIlluminantShow({ scenes: [] });
+        expect(fetchMock.mock.calls[0]![0]).toBe(
+            "https://test.example/api/export/v3",
+        );
+    });
+
+    it("ignores the address override in an installed build", async () => {
+        vi.stubEnv("ILLUMINANT_API_URL", "https://test.example/");
+        await exportIlluminantShow({ scenes: [] });
+        expect(fetchMock.mock.calls[0]![0]).toBe(
+            "https://illuminant.openmarch.com/api/export/v3",
+        );
     });
 
     it("posts to v3 with the sign-in token and saves the file", async () => {

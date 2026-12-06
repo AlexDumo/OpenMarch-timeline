@@ -13,7 +13,20 @@ import {
 
 const gzipAsync = promisify(gzip);
 
-const ILLUMINANT_API_URL = "https://illuminant.openmarch.com";
+const ILLUMINANT_PRODUCTION_URL = "https://illuminant.openmarch.com";
+
+/**
+ * Where lighting exports are sent. A development run can point at another
+ * address (a test deployment, or a local service) with `ILLUMINANT_API_URL`.
+ * Installed builds ignore it, so a stray environment variable can't send a
+ * user's sign-in token anywhere else.
+ */
+function illuminantApiUrl(): string {
+    const override = app.isPackaged
+        ? undefined
+        : process.env.ILLUMINANT_API_URL;
+    return override?.trim().replace(/\/+$/, "") || ILLUMINANT_PRODUCTION_URL;
+}
 
 export const ILLUMINANT_SIGN_IN_REQUIRED_MESSAGE =
     "Sign in to OpenMarch to export lighting.";
@@ -27,7 +40,7 @@ export type IlluminantExportResult =
 
 export async function checkIlluminantHealth(): Promise<IlluminantHealthCheckResult> {
     try {
-        const res = await fetch(`${ILLUMINANT_API_URL}/health`, {
+        const res = await fetch(`${illuminantApiUrl()}/health`, {
             signal: AbortSignal.timeout(5000),
         });
         if (!res.ok) return { ok: false };
@@ -80,7 +93,7 @@ export async function exportIlluminantShow(
         return { success: false, error: ILLUMINANT_SIGN_IN_REQUIRED_MESSAGE };
     }
     try {
-        res = await fetch(`${ILLUMINANT_API_URL}/api/export/v3`, {
+        res = await fetch(`${illuminantApiUrl()}/api/export/v3`, {
             method: "POST",
             headers: {
                 "content-type": "application/json",
