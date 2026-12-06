@@ -28,6 +28,8 @@ const NOT_IN_PALETTE: Partial<Record<ActionId, string>> = {
     shapeLine: "listed as Shape › Line, which asks the line's numbers",
     shapeRemoveLastPoint:
         "works only between clicks while drawing a line point by point",
+    tapTempo:
+        "a tap counts only in time with the next one; Edit music's Tap tempo button opens the panel",
 };
 
 function lookup(key: string): unknown {
@@ -107,6 +109,22 @@ describe("ACTIONS", () => {
         expect(ACTIONS.moveSelectedMarchersUp.defaultBindings).toEqual([
             "ArrowUp",
         ]);
+    });
+
+    it("binds Fit, Edit music and tap tempo, so the shortcut list shows them and they can be changed (#1061)", () => {
+        expect(ACTIONS.timelineFit.defaultBindings).toEqual(["Shift+Z"]);
+        expect(ACTIONS.toggleTempoMode.defaultBindings).toEqual(["Shift+T"]);
+        expect(ACTIONS.tapTempo.defaultBindings).toEqual(["T"]);
+        // A held key does each once
+        for (const id of [
+            "timelineFit",
+            "toggleTempoMode",
+            "tapTempo",
+        ] as const)
+            expect(ACTIONS[id]).toMatchObject({
+                category: "timeline",
+                ignoreRepeat: true,
+            });
     });
 
     it("lists every action with a default shortcut in the palette, except those that can't work from it (#411)", () => {

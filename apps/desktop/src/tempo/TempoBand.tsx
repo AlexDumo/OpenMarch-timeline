@@ -20,8 +20,9 @@
  *   the playhead. "Music offset…" in the music file's menu says where the music starts against
  *   count 1. Nothing is detected in the music: lining up is by ear and eye, with tempo edits,
  *   tap tempo and the metronome.
- * - **T** taps tempo: a panel shows how fast you tap, and Use puts that tempo on the selected
- *   counts or the tempo stretch under the playhead (TapTempo.tsx).
+ * - **T** (the tapTempo action, `useTapTempoAction`) taps tempo: a panel shows how fast you tap,
+ *   and Use puts that tempo on the selected counts or the tempo stretch under the playhead
+ *   (TapTempo.tsx).
  */
 import {
     useCallback,
@@ -106,7 +107,7 @@ import {
 import { planMeter, writeMeter } from "./meterWrites";
 import { createLabelPlacer, textWidth, type LabelBox } from "./bandLayout";
 import { useTempoModeStore } from "./tempoModeStore";
-import { dialogHasKeys } from "./tempoShortcuts";
+import { useTapTempoAction } from "./useTapTempoAction";
 import { afterCountEdit } from "./countEditEffects";
 import {
     ContextMenu,
@@ -1846,7 +1847,8 @@ function TempoLanes({ geometry }: { geometry: TimelineBandGeometry }) {
         setTempo(from, to, quarter, quarter);
     };
 
-    // ---- keys: T taps tempo, M drops a rehearsal mark while playing ----------------------
+    // ---- keys: T taps tempo (the tapTempo action, #1061); Esc drops a drag ------------------
+    useTapTempoAction();
     const gestureRef = useRef<Gesture | null>(null);
     gestureRef.current = gesture;
     /** Set by Escape: the release that ends the cancelled drag does nothing */
@@ -1878,20 +1880,9 @@ function TempoLanes({ geometry }: { geometry: TimelineBandGeometry }) {
                 )
             )
                 return;
-            const key = e.key.toLowerCase();
             if (e.key === "Escape" && cancelDrag()) {
                 e.preventDefault();
                 e.stopPropagation();
-                return;
-            }
-            // T is a letter a dialog may want (or that would act behind it)
-            if (key === "t" && dialogHasKeys(target)) return;
-            if (key === "t") {
-                e.preventDefault();
-                e.stopPropagation();
-                if (e.repeat) return;
-                // when the key went down (same clock as performance.now), not when this runs
-                useTempoUi.getState().tap(e.timeStamp);
             }
         };
         window.addEventListener("keydown", onKey, true);

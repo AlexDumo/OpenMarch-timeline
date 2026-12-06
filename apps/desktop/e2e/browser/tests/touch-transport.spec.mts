@@ -259,24 +259,25 @@ test("Shift+T and tempo mode's key guard work in the touch layout", async ({
     const fitted = await fit.getAttribute("aria-pressed");
     await page.keyboard.press("Escape");
     await expect(panel).toBeHidden();
-    // The guard keeps Shift+Z (the timeline's own Fit key) from the timeline in tempo mode
+    // Shift+Z is the Fit action's key (#1061), one tempo mode leaves on, as the "…"'s Fit
     await page.keyboard.press("Shift+Z");
     panel = await openMore(page);
-    await expect(panel.getByTestId("timeline-touch-fit")).toHaveAttribute(
+    await expect(panel.getByTestId("timeline-touch-fit")).not.toHaveAttribute(
         "aria-pressed",
         fitted ?? "",
     );
     await page.keyboard.press("Escape");
-    // Shift+T leaves, and Shift+Z fits again
+    // The guard keeps C (Loop) from the app in tempo mode
+    await page.keyboard.press("c");
+    // Shift+T leaves, and Loop is still off
     await page.keyboard.press("Shift+T");
-    await page.keyboard.press("Shift+Z");
     panel = await openMore(page);
     await expect(
         panel.getByTestId("timeline-touch-tempo-mode"),
     ).toHaveAttribute("aria-pressed", "false");
-    await expect(panel.getByTestId("timeline-touch-fit")).not.toHaveAttribute(
+    await expect(panel.getByTestId("timeline-touch-loop")).toHaveAttribute(
         "aria-pressed",
-        fitted ?? "",
+        "false",
     );
 });
 

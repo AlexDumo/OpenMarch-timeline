@@ -2022,23 +2022,38 @@ const STATIC_ACTIONS = {
         scope: "global",
         defaultBindings: [],
     },
-    // Tablet 3.5 (#888): Fit the show in view, or back to the zoom from before, for the touch
-    // transport's "…" and the palette. Shift+Z stays the timeline's own key (`useTimelineZoom`)
+    // Tablet 3.5 (#888): Fit the show in view, or back to the zoom from before: Shift+Z, the
+    // touch transport's "…" and the palette (`useTimelineZoom`). A bound key since #1061, so the
+    // shortcut list shows it and Settings can change it
     timelineFit: {
         labelKey: "actions.timeline.fit",
         keywordsKey: "actions.timeline.zoomKeywords",
         category: "timeline",
         scope: "global",
-        defaultBindings: [],
+        defaultBindings: ["Shift+Z"],
+        ignoreRepeat: true,
     },
-    // Tablet 3.5 (#888): tempo mode ("Edit music") on or off, for the touch transport's "…" and
-    // the palette. Shift+T stays tempo mode's own key (`TempoModeButton`)
+    // Tablet 3.5 (#888): tempo mode ("Edit music") on or off: Shift+T, the touch transport's "…"
+    // and the palette, while the editor's timeline is on screen (`useTempoModeKeys`). Bound
+    // since #1061
     toggleTempoMode: {
         labelKey: "actions.timeline.toggleTempoMode",
         keywordsKey: "actions.timeline.toggleTempoModeKeywords",
         category: "timeline",
         scope: "global",
-        defaultBindings: [],
+        defaultBindings: ["Shift+T"],
+        ignoreRepeat: true,
+    },
+    // #1061: T taps the tempo while tempo mode's lanes are shown (`useTapTempoAction`). Left out
+    // of the palette: a tap counts only in time with the next, and the Tap tempo button opens
+    // the panel
+    tapTempo: {
+        labelKey: "actions.timeline.tapTempo",
+        category: "timeline",
+        scope: "global",
+        defaultBindings: ["T"],
+        ignoreRepeat: true,
+        hiddenFromPalette: true,
     },
     // Field edits (#823, src/field/edits): the field's checkpoints, each one undo step. The ones
     // that need no checkpoint picked are here; remove, move, update, settings and templates are
@@ -2305,6 +2320,7 @@ const NON_EDIT_ACTIONS: ReadonlySet<string> = new Set([
     "toggleSnap",
     "toggleEditorMode",
     "toggleTempoMode",
+    "tapTempo",
     "copyFormation",
     "followPreview",
     "toggleMarcherOrder",

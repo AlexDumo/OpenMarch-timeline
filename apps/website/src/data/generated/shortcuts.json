@@ -302,7 +302,7 @@
                     ]
                 },
                 {
-                    "label": "Fit the show, or back",
+                    "label": "Fit the show in the timeline",
                     "other": [
                         {
                             "keys": [
@@ -316,6 +316,42 @@
                             "keys": [
                                 "⇧",
                                 "Z"
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "label": "Edit music on / off",
+                    "other": [
+                        {
+                            "keys": [
+                                "Shift",
+                                "T"
+                            ]
+                        }
+                    ],
+                    "mac": [
+                        {
+                            "keys": [
+                                "⇧",
+                                "T"
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "label": "Tap tempo",
+                    "other": [
+                        {
+                            "keys": [
+                                "T"
+                            ]
+                        }
+                    ],
+                    "mac": [
+                        {
+                            "keys": [
+                                "T"
                             ]
                         }
                     ]
@@ -2305,7 +2341,7 @@
                     ]
                 },
                 {
-                    "label": "Fit the show, or back",
+                    "label": "Fit the show in the timeline",
                     "other": [
                         {
                             "keys": [
@@ -2319,6 +2355,42 @@
                             "keys": [
                                 "⇧",
                                 "Z"
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "label": "Edit music on / off",
+                    "other": [
+                        {
+                            "keys": [
+                                "Shift",
+                                "T"
+                            ]
+                        }
+                    ],
+                    "mac": [
+                        {
+                            "keys": [
+                                "⇧",
+                                "T"
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "label": "Tap tempo",
+                    "other": [
+                        {
+                            "keys": [
+                                "T"
+                            ]
+                        }
+                    ],
+                    "mac": [
+                        {
+                            "keys": [
+                                "T"
                             ]
                         }
                     ]

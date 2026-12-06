@@ -3737,7 +3737,6 @@
         "timeline": {
             "dragWithoutSnapping": "Faire glisser sans magnétisme",
             "drawRange": "Tracer une plage (glisser)",
-            "fitShow": "Ajuster au spectacle, ou revenir",
             "leaveIsolatedMove": "Quitter un mouvement isolé",
             "zoom": "Zoomer sur la timeline"
         },

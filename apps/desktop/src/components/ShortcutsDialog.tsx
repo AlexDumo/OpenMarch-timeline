@@ -70,11 +70,6 @@ interface ExtraRow extends Row {
 const EXTRA_ROWS: Readonly<Record<string, readonly ExtraRow[]>> = {
     timeline: [
         {
-            label: "Fit the show, or back",
-            labelKey: "shortcutsDialog.timeline.fitShow",
-            keys: "Shift + Z",
-        },
-        {
             label: "Leave an isolated move",
             labelKey: "shortcutsDialog.timeline.leaveIsolatedMove",
             keys: "Escape",

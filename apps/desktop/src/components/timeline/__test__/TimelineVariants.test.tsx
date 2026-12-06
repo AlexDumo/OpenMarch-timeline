@@ -20,7 +20,8 @@ import {
 import { Timeline, TimelineWaveformProvider } from "../Timeline";
 import ShortcutDispatcher from "@/shortcuts/ShortcutDispatcher";
 import { getActionDefinition } from "@/shortcuts/definitions";
-import { findConflicts } from "@/shortcuts/keymap";
+import { findConflicts, type ShortcutOverrides } from "@/shortcuts/keymap";
+import { runAction } from "@/shortcuts/registry";
 import * as platform from "@/shortcuts/platform";
 import {
     createLongTimelineStoryModel,
@@ -2023,34 +2024,44 @@ describe("Fit (UI-12 review)", () => {
         fitted,
         onZoom,
         onFittedChange,
+        overrides = {},
     }: {
         initial: number;
         fitted: boolean;
         onZoom: (pixelsPerBeat: number) => void;
         onFittedChange: (fitted: boolean) => void;
+        /** The user's own shortcuts: Fit is the timelineFit action's key (#1061) */
+        overrides?: ShortcutOverrides;
     }) => {
         const [pixelsPerBeat, setPixelsPerBeat] = useState(initial);
         const [zoomFitted, setZoomFitted] = useState(fitted);
         return (
-            <ExpandedTimeline
-                {...commonProps}
-                showTransport={false}
-                pixelsPerBeat={pixelsPerBeat}
-                onPixelsPerBeatChange={(next) => {
-                    onZoom(next);
-                    setPixelsPerBeat(next);
-                }}
-                zoomFitted={zoomFitted}
-                onZoomFittedChange={(next) => {
-                    onFittedChange(next);
-                    setZoomFitted(next);
-                }}
-            />
+            <>
+                <ShortcutDispatcher overrides={overrides} />
+                <ExpandedTimeline
+                    {...commonProps}
+                    showTransport={false}
+                    pixelsPerBeat={pixelsPerBeat}
+                    onPixelsPerBeatChange={(next) => {
+                        onZoom(next);
+                        setPixelsPerBeat(next);
+                    }}
+                    zoomFitted={zoomFitted}
+                    onZoomFittedChange={(next) => {
+                        onFittedChange(next);
+                        setZoomFitted(next);
+                    }}
+                />
+            </>
         );
     };
     const shiftZ = () =>
         act(() => {
-            fireEvent.keyDown(window, { key: "Z", shiftKey: true });
+            fireEvent.keyDown(window, {
+                key: "Z",
+                code: "KeyZ",
+                shiftKey: true,
+            });
         });
 
     it("goes back to the zoom from before Fit", () => {
@@ -2115,6 +2126,7 @@ describe("Fit (UI-12 review)", () => {
         act(() => {
             fireEvent.keyDown(window, {
                 key: "Z",
+                code: "KeyZ",
                 shiftKey: true,
                 repeat: true,
             });
@@ -2129,6 +2141,79 @@ describe("Fit (UI-12 review)", () => {
             dialog.remove();
         }
         expect(onZoom).not.toHaveBeenCalled();
+    });
+});
+
+describe("Fit as an action (#1061)", () => {
+    let width = 392;
+    beforeEach(() => {
+        vi.spyOn(
+            HTMLElement.prototype,
+            "clientWidth",
+            "get",
+        ).mockImplementation(() => width);
+    });
+    afterEach(() => {
+        vi.restoreAllMocks();
+        width = 392;
+    });
+
+    const renderZoomed = (overrides: ShortcutOverrides) => {
+        const onZoom = vi.fn();
+        const Zoomed = () => {
+            const [pixelsPerBeat, setPixelsPerBeat] = useState(32);
+            return (
+                <>
+                    <ShortcutDispatcher overrides={overrides} />
+                    <ExpandedTimeline
+                        {...commonProps}
+                        showTransport={false}
+                        pixelsPerBeat={pixelsPerBeat}
+                        onPixelsPerBeatChange={(next) => {
+                            onZoom(next);
+                            setPixelsPerBeat(next);
+                        }}
+                    />
+                </>
+            );
+        };
+        render(<Zoomed />);
+        return onZoom;
+    };
+
+    it("fits on the key the user gave Fit, and no longer on Shift+Z", () => {
+        const onZoom = renderZoomed({ timelineFit: ["Alt+Z"] });
+        act(() => {
+            fireEvent.keyDown(window, {
+                key: "Z",
+                code: "KeyZ",
+                shiftKey: true,
+            });
+        });
+        expect(onZoom).not.toHaveBeenCalled();
+        act(() => {
+            fireEvent.keyDown(window, {
+                key: "Ω",
+                code: "KeyZ",
+                altKey: true,
+            });
+        });
+        expect(onZoom).toHaveBeenLastCalledWith(10);
+    });
+
+    it("fits from the touch transport's menu, which is open as it runs", () => {
+        const onZoom = renderZoomed({});
+        const menu = document.createElement("div");
+        menu.setAttribute("role", "menu");
+        document.body.appendChild(menu);
+        try {
+            act(() => {
+                runAction("timelineFit", undefined, "button");
+            });
+        } finally {
+            menu.remove();
+        }
+        expect(onZoom).toHaveBeenLastCalledWith(10);
     });
 });
 

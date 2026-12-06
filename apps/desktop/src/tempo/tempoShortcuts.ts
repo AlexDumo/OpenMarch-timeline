@@ -27,8 +27,9 @@ export const TEMPO_MODE_ACTIONS: ReadonlySet<ActionId> = new Set<ActionId>([
     "timelineZoomIn",
     "timelineZoomOut",
     "timelineFit",
-    // leaving tempo mode from the touch transport's "…"
+    // leaving tempo mode (Shift+T, the touch transport's "…"), and tap tempo (T)
     "toggleTempoMode",
+    "tapTempo",
     // playback (Click is the metronome)
     "playPause",
     "playPage",
@@ -50,8 +51,11 @@ export const TEMPO_MODE_ACTIONS: ReadonlySet<ActionId> = new Set<ActionId>([
 
 export const isTempoModeOn = (): boolean => useTempoModeStore.getState().on;
 
-/** Keys tempo mode's own lanes use (tap tempo, cancel, the toggle) */
-const TEMPO_KEYS = new Set(["T", "Shift+T", "Escape", "Tab", "Shift+Tab"]);
+/**
+ * Keys tempo mode's own lanes use besides its actions' (whose keys, as the user bound them, come
+ * from `TEMPO_MODE_ACTIONS`): cancel, and walking the lanes
+ */
+const TEMPO_KEYS = new Set(["Escape", "Tab", "Shift+Tab"]);
 
 const allowedBindings = (isMac: boolean): Set<string> => {
     const overrides = useShortcutOverridesStore.getState().overrides;

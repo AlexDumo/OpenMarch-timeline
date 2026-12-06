@@ -130,7 +130,7 @@ export default function ShortcutDispatcher({
             // A second press of a held key (no keyup seen) lets go of the first
             held.get(event.code)?.("lost");
             held.delete(event.code);
-            const release = pressAction(entry.id);
+            const release = pressAction(entry.id, "key", event.timeStamp);
             if (release) held.set(event.code, release);
         };
         window.addEventListener("keydown", onKeyDownCapture, true);

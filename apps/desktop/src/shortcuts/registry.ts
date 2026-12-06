@@ -169,6 +169,16 @@ export function runAction(
     return runHandler(id, false, args, source) !== null;
 }
 
+let pressTime: number | undefined;
+
+/**
+ * While a key press runs its action, when the key went down (`performance.now()`'s clock), for
+ * an action that times the press itself (tap tempo); undefined otherwise
+ */
+export function currentKeyPressTime(): number | undefined {
+    return pressTime;
+}
+
 /**
  * Runs the action and returns what to call when its key is let go, or null if it didn't run or
  * doesn't care about release (`useActionHandler`'s `onRelease`).
@@ -176,10 +186,18 @@ export function runAction(
 export function pressAction(
     id: ActionId,
     source: ActionRunSource = "key",
+    /** When the key went down (the event's `timeStamp`), for `currentKeyPressTime` */
+    at?: number,
 ): ((reason: ReleaseReason) => void) | null {
-    const release = runHandler(id, true, undefined, source)?.release;
-    if (!release) return null;
-    return (reason) => release(reason);
+    const outer = pressTime;
+    pressTime = at;
+    try {
+        const release = runHandler(id, true, undefined, source)?.release;
+        if (!release) return null;
+        return (reason) => release(reason);
+    } finally {
+        pressTime = outer;
+    }
 }
 
 /** Call when a handler's `isEnabled()` result may have changed without a (un)registration. */

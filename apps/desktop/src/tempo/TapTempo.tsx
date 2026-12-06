@@ -37,7 +37,7 @@ export function TapTempo(props: {
             <ShortcutTooltip
                 closeOnPress
                 label={name}
-                shortcut="T"
+                action="tapTempo"
                 hint={tolgee.t(
                     "tempoMode.tap.hint",
                     "Tap along to find roughly what tempo the music is",
@@ -95,7 +95,9 @@ export function TapTempo(props: {
                                     keyName="tempoMode.tap.instructions"
                                     defaultValue="Tap <key></key> or the button on each beat"
                                     params={{
-                                        key: () => <Shortcut binding="T" />,
+                                        key: () => (
+                                            <Shortcut action="tapTempo" />
+                                        ),
                                     }}
                                 />
                             </span>

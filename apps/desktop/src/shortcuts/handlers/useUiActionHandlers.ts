@@ -5,7 +5,6 @@ import { isBasicMode, useEditorModeStore } from "@/stores/EditorModeStore";
 import tolgee from "@/global/singletons/Tolgee";
 import { useActionHandler } from "../useActionHandler";
 import { useFieldShowActionHandlers } from "@/field/useFieldShowActionHandlers";
-import { useTempoModeStore } from "@/tempo/tempoModeStore";
 import {
     openFrontEnsemble,
     openFrontEnsembleAdd,
@@ -39,10 +38,7 @@ export function useUiActionHandlers() {
                     : startFlagKey().blurRelease(),
         },
     );
-    // Tablet 3.5 (#888): Edit music (tempo mode) on or off, as its button and Shift+T do
-    useActionHandler("toggleTempoMode", () =>
-        useTempoModeStore.getState().toggle(),
-    );
+    // Edit music (toggleTempoMode) is the timeline panel's (`useTempoModeKeys`)
     useActionHandler("openView3d", () => {
         void window.electron.openView3d();
     });

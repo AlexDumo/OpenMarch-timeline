@@ -199,6 +199,33 @@ describe("the shortcuts list (UI-17 follow-up)", () => {
         expect(playback.rows.map((row) => row.keys)).toContain("Space");
     });
 
+    it("lists Fit, Edit music and tap tempo from their actions, with the user's own keys (#1061)", () => {
+        const timeline = (overrides: Parameters<typeof shortcutGroups>[1]) =>
+            shortcutGroups((key) => key, overrides, false).find(
+                (g) => g.title === "Timeline",
+            )!.rows;
+        expect(timeline({})).toEqual(
+            expect.arrayContaining([
+                { label: "actions.timeline.fit", keys: "Shift+Z" },
+                { label: "actions.timeline.toggleTempoMode", keys: "Shift+T" },
+                { label: "actions.timeline.tapTempo", keys: "T" },
+            ]),
+        );
+        const rebound = timeline({
+            timelineFit: ["Alt+Shift+Z"],
+            toggleTempoMode: [],
+        });
+        expect(rebound).toContainEqual({
+            label: "actions.timeline.fit",
+            keys: "Alt+Shift+Z",
+        });
+        // No fixed row left showing the old key, and an action without a key isn't listed
+        expect(rebound.map((row) => row.keys)).not.toContain("Shift + Z");
+        expect(rebound.map((row) => row.label)).not.toContain(
+            "actions.timeline.toggleTempoMode",
+        );
+    });
+
     it("leaves out the timeline's Expert-only keys in Basic", () => {
         const timeline = (basic: boolean) =>
             shortcutGroups((key) => key, {}, false, basic)
