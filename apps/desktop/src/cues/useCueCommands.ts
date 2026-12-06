@@ -12,6 +12,8 @@ import { useUiSettingsStore } from "@/stores/UiSettingsStore";
 import { setLaneShown, type TimelineLaneId } from "@/timeline/timelineLanes";
 import { requestLaneReveal } from "@/timeline/laneReveal";
 import { activeFieldEditor } from "@/field/editor/activeFieldEditor";
+import { endlessBeatOfId, endlessIdOf } from "@/timeline/endlessTimeline";
+import type { ShowCues } from "./showCues";
 import { useShowCues, type EditorCues } from "./useShowCues";
 import { pickedCueIn, useCueSelectionStore } from "./cueSelectionStore";
 import {
@@ -45,15 +47,32 @@ import { partOf, planFacingEdit, useFacingSplitStore } from "./facingSplit";
 
 /**
  * The beat a cue made at the paused playhead sits on: the beat whose click is the playhead. Spec
- * beat 0 (home) and 1 are both show time 0, so home is the first count; past the last beat there
- * is none.
+ * beat 0 (home) and 1 are both show time 0, so home is the first count. Past the stored counts it
+ * is an endless beat (`endlessIdOf`), which the cue's write stores first (endless counts, #338).
  */
 export function playheadCueBeat<B extends { id: number }>(
     beats: readonly B[],
     playheadBeat: number,
-): B | null {
+): B | { id: number } | null {
+    if (beats.length === 0) return null;
     const index = Math.max(1, Math.round(playheadBeat));
-    return beats[index] ?? null;
+    return beats[index] ?? { id: endlessIdOf(index) };
+}
+
+/**
+ * The compile's count of the playhead's cue beat (`playheadCueBeat`). An endless beat's count goes
+ * on from the compile's last one, so what a performer holds there is what they hold at the end.
+ */
+export function playheadCueCount(
+    show: Pick<ShowCues, "beatIds" | "countOfBeat">,
+    beats: readonly { id: number }[],
+    beat: { id: number } | null,
+): number | null {
+    if (!beat) return null;
+    const endless = endlessBeatOfId(beat.id);
+    if (endless === null) return show.countOfBeat.get(beat.id) ?? null;
+    if (show.beatIds.length === 0) return null;
+    return show.beatIds.length - 1 + (endless - (beats.length - 1));
 }
 
 /** Shows lane `id` when the user had hidden it (saved with the UI settings). */
@@ -210,7 +229,7 @@ export function useCueCommands(): CueCommands {
         const selectedIds = idsKey === "" ? [] : idsKey.split(",").map(Number);
         const beat = beats ? playheadCueBeat(beats, playheadBeat) : null;
         const count =
-            beat && show ? (show.countOfBeat.get(beat.id) ?? null) : null;
+            beat && show && beats ? playheadCueCount(show, beats, beat) : null;
         const holders = (values: readonly string[]): readonly number[] =>
             show && count !== null
                 ? [

@@ -56,6 +56,7 @@ import {
 import { snapEdgeBeat } from "@/components/timeline/timelineEdgeSnap";
 import { clipHandleWidth } from "@/components/timeline/TimelineClipResize";
 import { TouchHitArea } from "@/components/timeline/TouchHitArea";
+import { useLaneBeats } from "./useLaneBeats";
 import {
     clipEdgeHitInside,
     TOUCH_HIT_SIZE,
@@ -215,7 +216,7 @@ export function EquipmentLaneView({
     geometry,
     lane,
     show,
-    beats,
+    beats: storedBeats,
     folded,
 }: {
     geometry: TimelineBandGeometry;
@@ -224,6 +225,8 @@ export function EquipmentLaneView({
     beats: readonly { id: number; duration: number; position: number }[];
     folded: boolean;
 }) {
+    // Past the stored counts too, as far as the timeline draws (#338)
+    const beats = useLaneBeats(storedBeats, geometry.beatCount);
     const { t } = useTranslate();
     const queryClient = useQueryClient();
     // Like move clips, cues don't drag or resize while the show plays
