@@ -50,7 +50,7 @@ import { useStageCameraList, type StageCameraList } from "./useStageCameraList";
 
 /** A text button that opens a menu, drawn as the panel's other buttons are. */
 const MENU_TRIGGER_CLASS =
-    "rounded-4 text-text text-body hover:bg-text/10 data-[state=open]:bg-text/10 focus-visible:outline-accent inline-flex h-28 shrink-0 items-center gap-6 border border-transparent px-10 font-medium whitespace-nowrap outline-hidden focus-visible:outline-2";
+    "rounded-4 text-text text-body hover:bg-text/10 data-[state=open]:bg-text/10 focus-visible:outline-accent inline-flex h-28 shrink-0 items-center gap-6 border border-transparent px-10 whitespace-nowrap outline-hidden focus-visible:outline-2";
 
 // eslint-disable-next-line max-lines-per-function
 export function StageCamerasSection() {
