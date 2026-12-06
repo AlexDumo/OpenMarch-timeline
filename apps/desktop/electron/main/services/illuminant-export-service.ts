@@ -3,6 +3,7 @@ import { promises as fsPromises } from "node:fs";
 import { basename, dirname, extname, join } from "node:path";
 import * as DatabaseServices from "../../database/database.services";
 import type { HealthCheckResponse } from "../../../src/generated/illuminant-api-contract";
+import { illuminantExportTooLargeMessage } from "../../../src/components/exporting/illuminant/illuminantExportLimits";
 
 const ILLUMINANT_API_URL = "https://illuminant.openmarch.com";
 
@@ -48,11 +49,16 @@ export async function exportIlluminantShow(
 ): Promise<IlluminantExportResult> {
     let res: Response;
     const body = JSON.stringify(requestBody);
+    const byteLength = Buffer.byteLength(body);
     console.log(
-        `[illuminant-export] outbound payload size=${Buffer.byteLength(body)} bytes`,
+        `[illuminant-export] outbound payload size=${byteLength} bytes`,
     );
+    const tooLargeMessage = illuminantExportTooLargeMessage(byteLength);
+    if (tooLargeMessage) {
+        return { success: false, error: tooLargeMessage };
+    }
     try {
-        res = await fetch(`${ILLUMINANT_API_URL}/api/export/v2`, {
+        res = await fetch(`${ILLUMINANT_API_URL}/api/export/v3`, {
             method: "POST",
             headers: { "content-type": "application/json" },
             body,

@@ -1,6 +1,7 @@
 import { db, schema, type DB } from "@/global/database/db";
-import type { OpenMarchSourceV2 } from "@/generated/illuminant-api-contract";
+import type { SegmentExportRequest } from "@/generated/illuminant-api-contract";
 import {
+    buildLightingSegmentShow,
     LightingDataSchema,
     sampleMarcherCoordinates,
     type LightingData,
@@ -30,15 +31,8 @@ export type IlluminantVisualizerShowData = {
     /** Roster used by Illuminant to set each device's `drillNumber`. */
     marchers: SampleMarcherCoordinatesMarcher[];
     /**
-     * Sparse per-page marcher positions, sent alongside `sampledCoordinates`
-     * so the visualizer server can run the exact same
-     * `constructIlluminantShowFromOpenMarchSourceV2` pipeline the Illuminant
-     * Worker's `/api/export/v2` uses (which interpolates from these on
-     * demand rather than reading a dense per-frame track) — keeping the
-     * local preview representative of the real `/api/export/v2` output.
-     * `sampledCoordinates` is kept only so the Python renderer can draw
-     * marcher dots per video frame; it's not consulted by the
-     * lighting-command pipeline anymore.
+     * Sparse per-page marcher positions. Kept for visualizer servers that
+     * predate segments; the preview itself is built from `scenes`.
      */
     marcherPages: SampleMarcherCoordinatesMarcherPage[];
     pathways: SampleMarcherCoordinatesPathway[];
@@ -50,31 +44,24 @@ export type IlluminantVisualizerSource = {
 };
 
 /**
- * Sparse per-page marcher data — the same rows OpenMarch stores in its
- * `marcher_pages`/`pathways` tables — sent to the Illuminant Worker's
- * `/api/export/v2` instead of a dense per-frame coordinate track.
+ * What each performer's light does, as timed segments per scene: the part of
+ * the request sent to the Illuminant service's `/api/export/v3`.
  *
- * The Worker interpolates positions on demand at each scene's sample times
- * (via `@openmarch/core`'s `buildMarcherTimelines`/`getMarcherCoordinateAtTime`),
- * so there's no need to pre-expand a full playback track client-side. Doing
- * so used to produce millions of JSON numbers for a multi-minute show and
- * was the primary cause of Worker OOMs on large shows.
+ * The app works every effect out itself (wipes included, from the same
+ * positions the field shows), so the request carries no database tables and
+ * no positions.
  */
-export type IlluminantApiExportShowData = {
-    beats: SampleMarcherCoordinatesBeat[];
-    pages: SampleMarcherCoordinatesPage[];
-    marchers: SampleMarcherCoordinatesMarcher[];
-    marcherPages: SampleMarcherCoordinatesMarcherPage[];
-    pathways: SampleMarcherCoordinatesPathway[];
-};
-
-export type IlluminantApiExportSource = {
-    showData: IlluminantApiExportShowData;
-    lightingData: LightingData;
-};
+export type IlluminantSegmentScenes = SegmentExportRequest["scenes"];
 
 export type IlluminantVisualizerRequest = IlluminantVisualizerSource & {
     filename: string;
+    /**
+     * The same segments the real export sends. The local visualizer builds
+     * its preview from these, so the video shows exactly what gets exported;
+     * `showData`/`lightingData` are only used to draw performer dots and
+     * scene timing.
+     */
+    scenes: IlluminantSegmentScenes;
     fps?: number;
     width?: number;
     height?: number;
@@ -130,14 +117,13 @@ export async function buildIlluminantVisualizerRequest({
     height?: number;
     hideIds?: boolean;
 }): Promise<IlluminantVisualizerRequest> {
-    const source = buildIlluminantVisualizerSource({
-        ...(await fetchIlluminantVisualizerSourceData(database)),
-        fps,
-    });
+    const sourceData = await fetchIlluminantVisualizerSourceData(database);
+    const source = buildIlluminantVisualizerSource({ ...sourceData, fps });
 
     return {
         filename,
         ...source,
+        scenes: buildIlluminantSegmentScenes({ ...sourceData, fps }),
         fps,
         width,
         height,
@@ -183,31 +169,22 @@ export function buildIlluminantVisualizerSource({
 }
 
 /**
- * Builds the request body sent to the Illuminant Worker's `/api/export/v2`.
- * Unlike {@link buildIlluminantVisualizerSource} (used for the local ffmpeg
- * preview), this sends sparse per-page `marcherPages`/`pathways` rather than
- * a dense per-frame coordinate track — see {@link IlluminantApiExportSource}.
+ * Works out the per-performer lighting segments sent to the Illuminant
+ * service's `/api/export/v3`, and to the local visualizer.
  */
-export function buildIlluminantApiExportSource({
+export function buildIlluminantSegmentScenes({
     beats,
     pages,
     marchers,
     marcherPages,
     pathways,
     lightingData,
-}: BuildIlluminantVisualizerSourceArgs): IlluminantApiExportSource {
-    const parsedLightingData = LightingDataSchema.parse(lightingData);
-
-    return {
-        showData: {
-            beats,
-            pages,
-            marchers,
-            marcherPages,
-            pathways,
-        },
-        lightingData: parsedLightingData,
-    } satisfies OpenMarchSourceV2;
+    fps = DEFAULT_EXPORT_FPS,
+}: BuildIlluminantVisualizerSourceArgs): IlluminantSegmentScenes {
+    return buildLightingSegmentShow({
+        showData: { beats, pages, marchers, marcherPages, pathways, fps },
+        lightingData: LightingDataSchema.parse(lightingData),
+    }).scenes;
 }
 
 function buildCoordinateSamplingTiming({
