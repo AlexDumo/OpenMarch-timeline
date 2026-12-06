@@ -1,4 +1,4 @@
-import { ReactNode, useEffect } from "react";
+import { ReactNode, useEffect, useRef } from "react";
 import { useTimingObjects } from "@/hooks";
 import {
     putSelectedPage,
@@ -13,10 +13,16 @@ import {
  */
 export function SelectedPageProvider({ children }: { children: ReactNode }) {
     const { pages } = useTimingObjects();
+    // A show opening drops a page asked for while none was open, before any child can ask
+    const opened = useRef(false);
+    if (!opened.current) {
+        opened.current = true;
+        selectedPageSync.pageToSelect = null;
+    }
     // The latest page list, for a setter called through an older render's closure
     selectedPageSync.pages = pages;
 
-    // A show that closes takes its selection with it, as the old React state did
+    // A show that closes (this unmounts) takes its selection with it
     useEffect(
         () => () => {
             selectedPageSync.pages = [];
@@ -28,6 +34,8 @@ export function SelectedPageProvider({ children }: { children: ReactNode }) {
 
     // Update the selected page if the pages list changes. This refreshes the information of the selected page
     useEffect(() => {
+        // Again here: StrictMode's mount check runs the cleanup below without rendering again
+        selectedPageSync.pages = pages;
         let pageWasSet = false;
         const pageToSelect = selectedPageSync.pageToSelect;
         if (

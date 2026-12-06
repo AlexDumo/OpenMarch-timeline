@@ -170,4 +170,13 @@ describe("SelectedPageContext", () => {
         unmount();
         expect(getSelectedPage()).toBeNull();
     });
+
+    it("a page asked for with no show open isn't selected when one opens", async () => {
+        timing.mockImplementation(withPages(mockPages) as never);
+        expect(selectPage(mockPages[2])).toBe(false);
+        const { result } = renderHook(() => useSelectedPage(), {
+            wrapper: SelectedPageProvider,
+        });
+        expect(result.current.selectedPage).toBeNull();
+    });
 });
