@@ -1,4 +1,4 @@
-import { ArrowsCounterClockwiseIcon } from "@phosphor-icons/react";
+import { FlipVerticalIcon } from "@phosphor-icons/react";
 import { useTranslate } from "@tolgee/react";
 import clsx from "clsx";
 import {
@@ -47,7 +47,7 @@ export default function ViewFromButton({
                         performers ? "text-accent bg-fg-2" : "text-text",
                     )}
                 >
-                    <ArrowsCounterClockwiseIcon
+                    <FlipVerticalIcon
                         size={18}
                         weight="bold"
                         className="touch:size-24"
