@@ -23,12 +23,17 @@ expect.extend(jestDomMatchers);
 // @ts-ignore
 global.jest = vi;
 
-// The selection is a module store (fork #376): a test that sets it without the provider (which
+// The selections are module stores (fork #376): a test that sets one without its provider (which
 // clears it on unmount) mustn't leave it to the next test
 afterEach(async () => {
     const { setSelectedMarchers } =
         await import("./src/stores/SelectedMarchersStore");
     setSelectedMarchers([]);
+    const { putSelectedPage, selectedPageSync } =
+        await import("./src/stores/SelectedPageStore");
+    selectedPageSync.pages = [];
+    selectedPageSync.pageToSelect = null;
+    putSelectedPage(null);
 });
 
 // Mock Electron modules globally
