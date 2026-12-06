@@ -3592,15 +3592,30 @@ will stand, with a looping preview of the walk.
 | DL-16 | While a trail is drawn, the line's **real marchers** are drawn full size at their end spots, and their starts as faint ghosts (the shape tool's start ghosts, #417). The trail stays as drawn. What is shown is what is written.                                                                                                                                                                                                                                                 |
 | DL-17 | **▶ Preview** on the Follow path bar, off by default: on, the marchers loop the walk along the trail (start, walk, a short pause at the end, again) at the positions R-13″ gives them, over a fixed loop; off, they stand at their end spots. With the system's reduced motion on, Preview is off and can't be turned on.                                                                                                                                                        |
 
-**The Curve's shape (DL-12, DL-13).** The Curve passes through every written spot exactly. It is
+**The Curve's shape (DL-12, DL-13).** The Curve keeps the way's own points, so it edits like the
+trail that was drawn, and passes close to every written spot rather than exactly through each. It is
 built from the way `P` between the first member's end `e_0` and the leader's `e_{m−1}`: its ends are
 those two spots; the way's vertices between them become its points (the line-up's members'
 starts and the trail's corners as Corners, the trail's smooth points as Smooth with their
 roundness, an arc leg as the bend of the point before it, cut exactly where `e_0` or `e_{m−1}`
-falls inside it). A spot on a straight or arc piece is on the Curve as built. The Line's smooth
-segments are not R-14's cubics (their handles differ), so a spot on a curved piece of the way is
-added as a Smooth point of its own, which the Curve's interpolation passes through exactly; points
-that are not spots are marked to hold no marcher (`marcher: false`), so a later layout spaces
+falls inside it). A spot on a straight or arc piece is on the Curve as built. An end beside a
+Smooth point is Smooth, which leaves a third of the way toward its neighbor as R-14's ends do, so
+the Line's smooth segments through the way's points are R-14's cubics exactly (the same
+centripetal handles, scaled by tension; a freehand Curve's ends follow the same rule, so a stroke
+from a path's start to its end draws one curve with either tool). Two places are not exact. The
+cut: the Curve starts at `e_0`, so the points next to it lose their neighbor before it, and where
+`e_0` falls inside a curved piece that ends on a Corner, the Curve's first leg is straight while the
+way bends (a stroke ends on a Corner, so this is common). And the leader's start, where the line-up
+meets the trail: the way treats it as the drawn part's end (a third of the way toward its
+neighbor), the Curve as a Corner between two of its points. Typically a spot is a tenth of a step off; without
+help the worst seen was over a step. **A spot more than a quarter step off gets a Smooth point
+holding no marcher**, on the spot furthest off first, until every spot is within a quarter step or
+it has three (as a split curve keeps close, `lineSplit`); an end beside one turns Smooth, as beside
+any smooth point. Most Curves take none: in 432 sample
+trails, 69 took one and 5 took two (owner, 2026-12-01: an editable shape, the trail's own points,
+within a tolerance, over one through every spot exactly; until then each such spot was a Smooth
+point, often one per marcher). Nobody moves on opening
+(DL-14); the first change lays them onto the Curve, the short way. Points that are not spots are marked to hold no marcher (`marcher: false`), so a later layout spaces
 marchers along the Curve rather than pinning them to where the trail turned.
 
 **The recipe and spacing (DL-14).** The shape tools read a placed shape back while each member
@@ -3615,7 +3630,7 @@ Curve's length on its first edit).
 | -------- | ------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | QA-DL-10 | QA-DL-1's line, a trail straight on from the leader, Keep spacing         | One `line` v2 recipe with two points; members on their written spots; the placed shape reads back as a Line; one undo removes spots, transition and recipe |
 | QA-DL-11 | A line on an arc, a trail of one arc leg on the same circle, Keep spacing | An `arc` v2 recipe; every spot within 0.01 of its arc                                                                                                      |
-| QA-DL-12 | QA-DL-1 (a corner in the result), and a trail with a smooth point         | A `line` v2 recipe with Corner and Smooth points; every spot within 1e-6 of its path; points that aren't spots hold no marcher                             |
+| QA-DL-12 | QA-DL-1 (a corner in the result), and a trail with a smooth point         | A `line` v2 recipe with Corner and Smooth points, the way's own; every spot within a quarter step of its path; points that aren't spots hold no marcher |
 | QA-DL-13 | Open the recipe of QA-DL-12 in the shape tools; double-click a point      | Nobody moves on opening; the point turns Smooth (or Corner); the first change lays the shape out evenly; the follow move still resolves to the new spots   |
 | QA-DL-14 | A Curve saved before step 4c                                              | Same params read back, same spots, same outline                                                                                                            |
 | QA-DL-15 | Drawing a trail with points                                               | The drawing's marchers stand at exactly the spots written; ghosts at the starts; ▶ Preview at progress `p` shows `trailDragPreview(plan, p)`               |
@@ -3677,7 +3692,9 @@ data-visualization tools (light to dark carries the order in grey too).
 | DL-30 | **The order lane** (step 4h, design E; amended by step 4i, the converged rule set R16 from the order-display study, owner 2026-11-13). A line's order is a **lane under its dots** with a **solid tip past the leader**, the whole an arrow pointing the way the line travels. Its half width holds a dot and, when selected, its ring (about 10 px wide at 48% to a 22 px cap), and **never more than just under half the gap to a marcher of the same line that isn't its neighbor in the order**, nor to another line's dot, so the ranks of a block stay apart and a snake order can be traced; the tip keeps the full width. **The lane fades** from ink at 72% at the leader to 14% at the tail by distance along it, always that way round on every floor, so the leader is the darkest end and a marcher's place (front, middle, back) shows without numbers; leader to tail is at least 3:1. The fade is multiplied onto the field. **It carries its own ground on any floor**: a light wash under the lane and on under the tip, just strong enough for the floor beneath it (the theme's background with the field image over it, read once into a 100 × 60 grid): its darkest part (3rd percentile) comes up to 82% brightness and a pattern's spread (10th to 90th percentile) fades to 12%, at most 85%, none on a white field; and a faint rim (ink at 22%, 1.2 px) just outside it. **The lane is cut away round every dot** (radius + 0.5 px) and a selected marcher's ring, so dots and rings keep their own color, and **each of the line's dots gets a halo** just outside that cut: light (white 92%) round a dot whose fill has relative luminance at most 0.45, dark (ink 90%) round a lighter one (white, yellow); the dot's color alone decides it, never the floor, so halos never flip between dots, floors or zoom levels; 1 to 2 px wide with the dot, 0.9 px under 2 px dots. The tip is solid ink, with a white outline where the floor round it is dark. **A lane that runs back over its own marchers** (folded) drops the tip and the fade (both would lie): flat ink at 15%, and its numbers show. **One whose legs cross** thins to a thread fading from 80% to 40%, on a 6 px wash, with a dart on every leg long enough, and its numbers show. Plain lanes have no darts (the fade carries the way). Position numbers are badges (solid at the leader, rimmed at the tail, quiet between) while Alt is held (not while typing in a text field, nor while a press is held) and always while Set order is on; on a plain lane they thin like ruler labels, on a folded or crossed one never: they stagger into a second row, and where even that can't fit only the ends show with a "Zoom in to read the order" note. A guessed order isn't drawn at rest; while Alt is held it shows as a hollow dashed outline. The lane draws over the selection box and its handles, which still take the presses through it, and hides while the Follow tool or a shape tool is open, except Set order's own lane. It is worked out once per zoom and move of a marcher; panning only moves it. Its colors sit with the overlay's other fixed colors, not in the field theme. |
 | DL-31 | **Show order** (field display bar; Alt+O, as O is the Circle's) has the placed-shape outlines' three settings: while selected (default), always, off. While selected it draws the selected marchers' order at the displayed beat: remembered, else the guess (`followSource`) dashed and faded, else nothing. Always draws every line whose order holds there (`ordersInForce`), and the selection's guess when nothing holds for it. Alt+O toggles off and while selected. Nothing is drawn while playing. While selected only the selected marchers' forms are read; Always reads everyone's. |
 | DL-32 | **Set order** (Shift+O; the Paths tab, the field's menu, the palette) on two or more selected marchers: everyone else fades, and every press is the mode's. A drag picks each selected marcher the pointer passes within half a step (at least 10 screen px), in the order it passes them; the line grows behind the pointer and the release keeps the order. A click picks the marcher under it within the same reach, and the mode stays on for the next until all are picked, or Done (Enter). Passing a marcher twice does nothing. Selected marchers skipped keep the order they had, after those picked. A drag that picks no one leaves it on. Escape or Cancel leaves with nothing kept. Another selection, another beat, playback, any edit, undo or redo, or opening a tool (a shape tool by its key, the pen) leaves it; Set order opened just before one of those doesn't open. **Opening Set order closes what would hide it**: an open shape tool is discarded as Escape does (undo brings it back), an open path or the Follow tool closes, its path left drawn. While a path is being drawn with points placed, Set order is unavailable ("Finish or cancel the path first"), since closing would throw the drawing away. While Set order is on, its line shows over either. Doing it again redefines the order. |
+| DL-35 | **Set order starts from the order shown, and a click can sweep** (owner, 2026-11-23, fork #1189). Opening, it draws the order the line has (remembered) or the guess Follow would use (`followSource`), numbered and at full strength even when guessed, since it's what Done keeps; Done or Enter with nothing picked keeps a guessed one as the order (a remembered one is already kept, so nothing is written). With a mouse, a click on a marcher picks them and then the sweep **follows the pointer with no button held**: moving over the others picks them in that order, the next click (picking any passed on the way) keeps the order, Escape cancels; leaving the field picks no one across the gap. **Backspace or Delete** (and a button on the bar, for touch) takes back the last pick; that marcher isn't picked again till the pointer has been out of their reach, and taking back the only pick stops following. Once Set order ends with Done or Enter, the selection's order **stays shown while they stay selected** (the display bar's Order is off by default, DL-31), so it doesn't vanish on Done. Holding and dragging works as before (DL-32). A finger or pen has no hover, so it keeps one pick per tap. |
 | DL-33 | **Touch** reaches every action through visible controls: the Paths tab's Set order, Reverse and Clear; the field's long-press menu; the display bar's Order choice; Set order's bar with Cancel and Done. Numbers show throughout Set order, in place of Alt. The picks are worked out once a frame from the pointer's moves since the last, and the forms are read once per edit, undo or redo, never per frame. |
+| DL-34 | **Follow uses the order set on its move** (owner, 2026-11-30, fork #1409). Follow, its trail write, Keep end spots and Ripple in read the line's order where it stands at the move's start (AP-T8, RP-7), but an order set or cleared by hand after that start and by the move's end is the designer's latest word on that move and wins (`followRememberedOrder`): it is read on top of the forms at the start, and no other form inside the move (the shape the move ends in, a trail it walks) takes the marchers off it. Set order is made at the displayed beat (DL-26), which while editing a page's move is that move's end, so without this an order just set was ignored by Follow on the same move. An order set after the move's end isn't this move's. Pointing at Follow peeks at this same order, so the peek shows the line Follow runs. DL-26 still holds for what each beat shows. |
 
 | QA       | Setup                                                                                   | Expected                                                                                                     |
 | -------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
@@ -3700,6 +3717,7 @@ data-visualization tools (light to dark carries the order in grey too).
 | QA-DL-42 | A row's order on a white field, green turf, a wood or checker field image, a mid-gray floor | No wash on white; on the others a light wash under the lane and tip; the leader end darkest on every floor |
 | QA-DL-43 | The same order with red, white, yellow, mid-gray and black dots                          | A light halo round red, mid-gray and black dots, a dark one round white and yellow; every dot stands clear of the lane |
 | QA-DL-44 | A 4 × 4 box at 2 steps, its order a snake across the ranks                                 | Four separate rank lanes with gaps between them, the front rank darkest; the tip past the leader at full size |
+| QA-DL-45 | Four in a row; Follow over page 3 with an order set on page 3 itself; then an order set on page 4 instead, or Clear on page 3 | Follow leads with the order set on page 3, even when its leader isn't an end of the row; the page 4 order and the cleared one aren't Follow's on page 3 |
 
 ### L.9 Step 6: corner counts for block letters
 
@@ -3874,8 +3892,8 @@ to confirm before any code):** an **exact path** stores one marcher's walk durin
 fixed shapes plus timing keys. It's authored data, not a cache. You change it by redrawing it.
 This appendix gives the format's rules (EP), what a reader does with it (EP-R) and the converter
 that turns resolved motion into exact paths (EP-C, step 2). M.7 gives how exact paths sit in a
-`.om` file (step 5, `@openmarch/schema` 0.5.0). Storage and the editor are steps 3 and 4 and are
-not here.
+`.om` file (step 5, `@openmarch/schema` 0.5.0). M.8 gives how OpenMarch stores and plays exact
+paths (step 3). The editor is step 4 and is not here.
 
 ### M.1 Decisions (owner, 2026-11-22)
 
@@ -4038,3 +4056,22 @@ Validation applies EP-1 to EP-6 to each path and EP-P1 to EP-P3 to the list. Eve
 names its id. The package's tests cover these rules and EP-R2, and check that its copy of EP-R
 matches `packages/core`'s on shared paths. Not checked: whether a path's ends match the marcher's
 spots, and whether `marcherId` names a performer. The export keeps both right.
+
+### M.8 In a `.dots` file (step 3)
+
+An exact path is a route with an `exact_path` (`timeline_routes.exact_path`, migration 0029): the
+path as M.2's JSON, in field units with y down like every resolver coordinate. It is walked through
+its marcher's own lane (I-LN4: no offset, no Adjust), never as a trail. The route's `geometry`
+holds only the path's ends and no points, so a reader that doesn't know exact paths sees a plain own
+path. A file is written as version 19 with its first exact path, so builds before it refuse the
+file as written by a newer version; a file without one keeps its version and opens in them as
+before. 15 to 18 are taken by unmerged pathways steps, and this build refuses them. A step that
+merges after this one writes a number above 19, since a file's version only goes up; it may still
+open its own lab number.
+
+| ID | Rule |
+| --- | --- |
+| EP-S1 | **Play.** A founding span on a slot whose lane's route has an exact path plays it from the span's start `A` to its spot `B` at progress `p`: the path with its ends on `A` and `B` (EP-F, each moved only when off by more than `ε_geom`), at tick `p × lastKey.tick` (EP-R). When the move is the path's length, that is the move's own tick. A path whose followed ends break a rule walks straight. A join or resume walks straight, as on any lane. R-20 draws its lines and arcs exactly and its cubics as points within its tolerance. |
+| EP-S2 | **Write.** `setExactPath` stores a path for one marcher's move on its own lane: a new route, the own lane's route in place (keeping its id), or a group path's lane re-pointed at a new route. It is refused as drawing a path is (not in the move, following the leader, taken over at the start, a shared spot), and when the path breaks EP-1 to EP-6 or its last key isn't the move's length (EP-5). One undo step. |
+| EP-S3 | **Ends.** The stored path never changes when a spot moves: EP-F applies at play time, so its keys stay as written (QA-EP-5). |
+| EP-S4 | **Edits.** A rewrite of the route's drawn geometry (point drag, Corner/Smooth, Re-fit) is refused: "Exact paths are fixed. Redraw the path to change it." Drawing the marcher's path again replaces it with a drawn one. Remove path and deleting the move remove it. Split at the playhead cuts it by EP-T; each half is retimed to its move if the path's length wasn't the move's, and a half that only stands still gets no path. A range edit (resize, the page ripple) retimes it by EP-T; shifting a move in time changes no key. |

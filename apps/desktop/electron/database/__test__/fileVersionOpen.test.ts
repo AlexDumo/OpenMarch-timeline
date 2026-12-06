@@ -1,9 +1,9 @@
 /**
  * Opens real `.dots` files at versions 7 to 10 through the same steps as the
  * main process's `setActiveDb` (setDbPath, version decision, migrations), and
- * checks that 7 opens and keeps its version, 8 opens and is written as 20 once
- * migration 0030 has run (ADR 0006 revision of 2026-11-22, §1.8), a parked
- * fork-only floor file (9) opens as a timeline file and is written as 20 too, and
+ * checks that 7 opens and keeps its version, 8 opens and is written as 23 once
+ * migration 0031 has run (ADR 0006 revision of 2026-11-22, §1.8), a parked
+ * fork-only floor file (9) opens as a timeline file and is written as 23 too, and
  * a newer file is refused without a single byte of the file changing (ADR 0012 §6).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -114,7 +114,7 @@ describe("opening files by format version", () => {
         expect(userVersionOf(filePath)).toBe(written);
     });
 
-    it("opens a parked floor-model file (9) as a timeline file, written as 20 once 0030 has run", async () => {
+    it("opens a parked floor-model file (9) as a timeline file, written as 23 once 0031 has run", async () => {
         const filePath = path.join(tempDir, "show-9.dots");
         await createShowFile(filePath, 9);
 
@@ -146,16 +146,52 @@ describe("opening files by format version", () => {
         expect(sha256(filePath)).toBe(hashBefore);
     });
 
-    it("creates a new file at 20", async () => {
+    it("creates a new file at 23", async () => {
         const filePath = path.join(tempDir, "new.dots");
 
         expect(await openLikeSetActiveDb(filePath, true)).toBe(200);
         expect(userVersionOf(filePath)).toBe(SHAPE_AT_COUNT_USER_VERSION);
     });
 
+    describe("a file holding an order mark saved before #1099", () => {
+        /** A show file at `version` with an order mark (Set order) at the starting spots. */
+        async function showWithOrderMark(version: number) {
+            const filePath = path.join(tempDir, `order-${version}.dots`);
+            await createShowFile(filePath, version);
+            const db = new DatabaseSync(filePath);
+            try {
+                db.prepare(
+                    "INSERT INTO timeline_shape_recipes (beat, shape_key, kind, kind_version, params, order_mode) VALUES (0, 1, 'order', 1, '{}', 'keep')",
+                ).run();
+            } finally {
+                db.close();
+            }
+            return filePath;
+        }
+
+        // Order marks alone would write 21 at 8 and keep 14 (`markOrderModelIfOrdered`), but every
+        // file this build opens is written as 23 once 0031 has run (shapes at a count), so builds
+        // before it refuse it either way
+        it.each([8, 14])(
+            "opens at %i and is written as 23, so builds before shapes at a count refuse it",
+            async (version) => {
+                const filePath = await showWithOrderMark(version);
+                expect(await openLikeSetActiveDb(filePath)).toBe(200);
+                expect(userVersionOf(filePath)).toBe(
+                    SHAPE_AT_COUNT_USER_VERSION,
+                );
+                // And opens again at 23
+                expect(await openLikeSetActiveDb(filePath)).toBe(200);
+                expect(userVersionOf(filePath)).toBe(
+                    SHAPE_AT_COUNT_USER_VERSION,
+                );
+            },
+        );
+    });
+
     describe("migration service", () => {
         it.each([7, 8])(
-            "runs migrations on a file at %i, writing a timeline file as 20 once 0030 has run",
+            "runs migrations on a file at %i, writing a timeline file as 23 once 0031 has run",
             async (v) => {
                 const db = new DatabaseSync(path.join(tempDir, `m-${v}.dots`));
                 try {

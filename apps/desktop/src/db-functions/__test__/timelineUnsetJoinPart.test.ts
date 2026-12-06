@@ -133,13 +133,15 @@ describeDbTests(
             expect(await dataOf(db)).toEqual(joinedData);
         });
 
-        it("a shape member keeps the plain Remove and is named; the other selected marcher joins", async ({
+        it("part of a shape joins like anyone, and the shape keeps it listed at its count (ADR 0006 §4)", async ({
             db,
             marchersAndPages: _,
         }) => {
             const { after, members, even } = await splitPage2(db);
-            const [shaped, free] = members as [number, number];
-            // The half after the split keeps the shape recipe (#363) of one marcher
+            const [shaped, free, mate] = members as [number, number, number];
+            // A shape at the split's end count lists one selected marcher and one that isn't. It
+            // stands at a count, not in a move, so taking the selected one apart leaves it listed
+            // ("Split marchers into a new move": nothing happens to the shape)
             await transactionWithHistory(db, "recipe", async (tx) => {
                 // The recipe tables aren't in the undo history on their own; a named move is
                 await tx
@@ -156,10 +158,16 @@ describeDbTests(
                         orderMode: "keep",
                         reverse: false,
                     },
-                    members: [{ marcherId: shaped, slot: 0, x: 100, y: 50 }],
+                    members: [
+                        { marcherId: shaped, slot: 0, x: 100, y: 50 },
+                        { marcherId: mate, slot: 1, x: 120, y: 50 },
+                    ],
                 });
             });
-            const r0 = await resolverOf(db);
+            const recipesBefore = await db
+                .select()
+                .from(schema.timeline_shape_recipe_marchers)
+                .all();
 
             const result = await unsetMarchersAt({
                 db,
@@ -168,31 +176,21 @@ describeDbTests(
             });
 
             expect(result.unset).toEqual([shaped, free]);
-            expect(result.joined).toEqual([free]);
-            expect(result.notTakenApart?.refusal).toBe(
-                "inShapeOrFollowTheLeader",
-            );
-            expect(result.notTakenApart?.marcherIds).toEqual([shaped]);
-            expect(result.notTakenApart?.message).toMatch(/is in a shape/);
+            expect(result.joined).toEqual([shaped, free]);
+            expect(result.notTakenApart).toBeUndefined();
             expectSameSteps(
-                new Map([[free, even.get(free)!]]),
-                stepsOf(await resolverOf(db), [free]),
+                new Map([
+                    [shaped, even.get(shaped)!],
+                    [free, even.get(free)!],
+                ]),
+                stepsOf(await resolverOf(db), [shaped, free]),
             );
-            // Today's Remove: the shape member stands where count 9 left it until 13, then walks its
-            // half after the split, still in the shape's move
-            const r1 = await resolverOf(db);
-            for (let beat = 9; beat <= 13; beat++)
-                expect(r1.positionAt(shaped, beat)).toEqual(
-                    r0.positionAt(shaped, 9),
-                );
-            expect(r1.positionAt(shaped, 17)).toEqual(
-                r0.positionAt(shaped, 17),
-            );
-            expect(await rowsOnPage2(db, shaped)).toEqual([[13, 17]]);
-            expect(await timelineRange(db, after.id)).toEqual({
-                start: 13,
-                end: 17,
-            });
+            expect(
+                await db
+                    .select()
+                    .from(schema.timeline_shape_recipe_marchers)
+                    .all(),
+            ).toEqual(recipesBefore);
         });
 
         it("a follow-the-leader member keeps the plain Remove and is named", async ({

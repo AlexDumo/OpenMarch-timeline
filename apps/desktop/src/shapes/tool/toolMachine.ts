@@ -2,6 +2,7 @@ import {
     assignSlots,
     orderFields,
     orderOn,
+    withPins,
     type AssignMarcher,
     type OrderChoice,
 } from "../assign";
@@ -19,7 +20,13 @@ import {
 } from "../frame/gestures";
 import { gapPickAt } from "../distribute/outlineGap";
 import type { ShapeContext, Slot, XY } from "../types";
-import type { AnyToolKind, ToolEnv } from "./toolKind";
+import type { AnyToolKind, ClickedPoint, ToolEnv } from "./toolKind";
+import {
+    PENCIL_MIN_GAP_STEPS,
+    pencilPoints,
+    STROKE_CLOSE_STEPS,
+    strokeBends,
+} from "../pencil/pencilStroke";
 import type { FlipAxis } from "../frame/frame";
 import {
     mirroredOf,
@@ -63,6 +70,13 @@ export interface ToolSnapshot {
      */
     readonly order: OrderChoice;
     /**
+     * Who goes where picked by hand (09-who-goes-where.md): marcher (by index into
+     * `marchers`) and slot pairs, laid over the order picked whenever it's worked out again
+     * (`withPins`), later ones winning. A fresh draw or another kind starts without them. Absent
+     * when none.
+     */
+    readonly pins?: readonly (readonly [marcher: number, slot: number])[];
+    /**
      * Whether the pivot has been moved by hand (dragged, pulled out, double-clicked back to the
      * center or picked in the pivot menu) since the shape was drawn. Until it has, it is where the
      * kind put it, carried through turns, flips and edits however far it has come from where
@@ -88,6 +102,14 @@ export type Gesture =
            * press be a click rather than a drag
            */
           readonly first?: XY;
+          /**
+           * For a kind that can be drawn freehand (`ToolKind.sketch`): the pointer's samples so
+           * far, the press first. The drag draws straight until they bend (`strokeBends`), then
+           * freehand through them
+           */
+          readonly sketch?: readonly XY[];
+          /** The stroke has bent: it's drawn freehand to its release */
+          readonly bent?: boolean;
       }
     /**
      * Clicking point after point (#524): it lasts from click to click, the pointer up between,
@@ -96,7 +118,7 @@ export type Gesture =
      */
     | {
           readonly type: "points";
-          readonly points: readonly XY[];
+          readonly points: readonly ClickedPoint[];
           /** Where a click now would put the next point, landed: the preview's last point */
           readonly next: XY | null;
           /** The shape through `points`; undefined while they aren't one yet */
@@ -112,6 +134,27 @@ export type Gesture =
            * closes the line (#529), as the preview shows
            */
           readonly onFirst?: boolean;
+          /**
+           * For a kind that can be drawn freehand (`ToolKind.sketch`): the pressed pointer's
+           * samples, the press first. A drag that bends (`strokeBends`) draws on from the points
+           * freehand; one that keeps straight adds a point where it's let go, as a click does
+           */
+          readonly stroke?: readonly XY[];
+          /** The stroke has bent: it's drawn freehand to its release */
+          readonly bent?: boolean;
+          /** The bent stroke's points, after the clicked ones, and whether it closes the line */
+          readonly drawnOn?: {
+              readonly points: readonly ClickedPoint[];
+              readonly closes: boolean;
+          };
+          /**
+           * Where each stroke drawn on starts and ends in `points`, so taking back the last
+           * point takes back a whole stroke ({@link removeLastPoint})
+           */
+          readonly strokes?: readonly {
+              readonly from: number;
+              readonly to: number;
+          }[];
           readonly before: ToolSnapshot;
       }
     /** A number in the floating editor being dragged: the shape follows it live */
@@ -199,14 +242,20 @@ const snapshot = (s: ToolState): ToolSnapshot => ({
     params: s.params,
     assignment: s.assignment,
     order: s.order,
+    // Always written, so going back to a snapshot without any drops them
+    pins: s.pins,
     pivotMoved: s.pivotMoved,
     // Always written, so going back to a snapshot without one unties the shape
     mirror: s.mirror,
 });
 
-/** Whether every marcher has a place along one placed Line, so their order there can be kept */
+/**
+ * Whether every marcher has a place along one line (a placed Line's, or an order set by hand), so
+ * their order there can be kept. Marchers from two lines (`lane`) aren't one order: Zipper is theirs.
+ */
 const keepsOrder = (marchers: readonly AssignMarcher[]) =>
-    marchers.length > 0 && marchers.every((m) => m.along !== undefined);
+    marchers.length > 0 &&
+    marchers.every((m) => m.along !== undefined && m.lane === undefined);
 
 /**
  * Whether Keep order is offered (#528): every selected marcher is a member of one placed Line.
@@ -214,6 +263,52 @@ const keepsOrder = (marchers: readonly AssignMarcher[]) =>
  */
 export const keepOrderOffered = (state: ToolState): boolean =>
     keepsOrder(state.marchers);
+
+/**
+ * Why a choice of who goes where doesn't fit these marchers (09-who-goes-where.md), or null when
+ * it does: Keep order and Inside out need an order along a line (a placed Line's, or one set by
+ * hand); Zipper needs two such lines; Within sections needs two sections or more. Least travel and
+ * Reverse always fit, as before.
+ */
+export type OrderRefusal =
+    | "noOrder"
+    | "twoLines"
+    | "notTwoLines"
+    | "oneSection";
+
+/** Whether every marcher comes from one of exactly two lines with an order (Zipper's) */
+const fromTwoLines = (marchers: readonly AssignMarcher[]) => {
+    const lanes = new Set(marchers.map((m) => m.lane));
+    return (
+        marchers.every((m) => m.along !== undefined) &&
+        lanes.size === 2 &&
+        lanes.has(0) &&
+        lanes.has(1)
+    );
+};
+
+export function orderRefusal(
+    marchers: readonly AssignMarcher[],
+    choice: OrderChoice,
+): OrderRefusal | null {
+    switch (choice) {
+        case "keep":
+        case "inside":
+            return keepsOrder(marchers)
+                ? null
+                : fromTwoLines(marchers)
+                  ? "twoLines"
+                  : "noOrder";
+        case "zipper":
+            return fromTwoLines(marchers) ? null : "notTwoLines";
+        case "sections":
+            return new Set(marchers.map((m) => m.section ?? "")).size >= 2
+                ? null
+                : "oneSection";
+        default:
+            return null;
+    }
+}
 
 /** Who goes where as the open shape works it out: least travel unless its kind has an order */
 export const orderOf = (state: Pick<ToolState, "kind" | "order">) =>
@@ -252,7 +347,7 @@ function reassign(state: ToolState, ctx: ShapeContext): ToolState {
     if (state.params === null) return { ...state, assignment: null };
     const slots = slotsOf(state, ctx);
     const { orderMode, reverse } = orderOf(state);
-    const assignment = assignSlots({
+    const solved = assignSlots({
         kind: state.kind.shape,
         params: state.params,
         slots,
@@ -261,6 +356,9 @@ function reassign(state: ToolState, ctx: ShapeContext): ToolState {
         reverse,
         ctx,
     });
+    const assignment = state.pins?.length
+        ? withPins(solved, state.pins, startsOf(state), slots).assignment
+        : solved;
     if (assignment && !state.gesture)
         solvedFor.set(assignment, {
             params: state.params,
@@ -383,6 +481,8 @@ export function press(state: ToolState, at: XY, env: ToolEnv): ToolState {
               ...(state.kind.clickPoints
                   ? { first: state.kind.clickPoints.land([], at, env) }
                   : {}),
+              // A kind that can be drawn freehand (a Line, a Curve) keeps the stroke's samples
+              ...(state.kind.sketch ? { sketch: [at] } : {}),
           };
     return {
         ...state,
@@ -404,12 +504,84 @@ function pressPoint(
 ): ToolState {
     const last = g.points.at(-1)!;
     const onLast = Math.hypot(at.x - last.x, at.y - last.y) <= env.hitRadius;
+    // A press that closes the line on its first point is a click, never a stroke
+    const strokes =
+        state.kind.sketch !== undefined &&
+        (onLast || !closesAt(state, g, at, env));
     return previewPoints(
         { ...state, pointer: at },
-        { ...g, pressed: true, onLast },
+        {
+            ...g,
+            pressed: true,
+            onLast,
+            stroke: strokes ? [at] : undefined,
+            bent: false,
+            drawnOn: undefined,
+        },
         at,
         env,
     );
+}
+
+/**
+ * The points a stroke drawn on from clicked points adds (owner, Fable's option 3): the press
+ * landed as a click there would be, unless it's on the last point or within a step of it, then
+ * the stroke simplified as a path's is (`pencilPoints`), its end landed and a Corner, so a click
+ * after it draws a straight leg as the path pen's does (owner). Whether it ends back by the first
+ * point, closing the line.
+ */
+function strokeOn(
+    state: ToolState,
+    g: PointsGesture,
+    stroke: readonly XY[],
+    env: ToolEnv,
+): { readonly points: readonly ClickedPoint[]; readonly closes: boolean } {
+    const draw = state.kind.clickPoints!;
+    const last = g.points.at(-1)!;
+    const gap = PENCIL_MIN_GAP_STEPS * env.stepPx;
+    const landed = draw.land(g.points, stroke[0]!, env);
+    const start =
+        g.onLast || Math.hypot(landed.x - last.x, landed.y - last.y) < gap
+            ? null
+            : landed;
+    const before = start ? [...g.points, start] : g.points;
+    const drawn = pencilPoints(before.at(-1)!, stroke, env.stepPx).map(
+        ({ at }) => at,
+    );
+    if (drawn.length === 0) return { points: before, closes: false };
+    const end = draw.land(
+        [...before, ...drawn.slice(0, -1)],
+        drawn.at(-1)!,
+        env,
+    );
+    const first = before[0]!;
+    const closes =
+        draw.close !== undefined &&
+        before.length + drawn.length >= 3 &&
+        Math.hypot(end.x - first.x, end.y - first.y) <=
+            STROKE_CLOSE_STEPS * env.stepPx;
+    return closes
+        ? { points: [...before, ...drawn.slice(0, -1)], closes }
+        : {
+              points: [
+                  ...before,
+                  ...drawn.slice(0, -1),
+                  { ...end, tension: 0 },
+              ],
+              closes,
+          };
+}
+
+/** The shape through the points clicked and a stroke drawn on from them */
+function strokeShape(
+    state: ToolState,
+    { points, closes }: NonNullable<PointsGesture["drawnOn"]>,
+    env: ToolEnv,
+): unknown {
+    const draw = state.kind.clickPoints!;
+    return closes
+        ? draw.close!(points, state.spots, env)
+        : draw.draw(points, state.spots, env);
 }
 
 /** Whether a click at `at` would close the clicked points: on the first of three or more */
@@ -457,7 +629,12 @@ export function finishPoints(state: ToolState, ctx: ShapeContext): ToolState {
     if (g.drawn === undefined) return cancelGesture(state);
     return reassign(
         pushHistory(
-            { ...state, params: g.drawn, gesture: null, pivotMoved: false },
+            withoutPins({
+                ...state,
+                params: g.drawn,
+                gesture: null,
+                pivotMoved: false,
+            }),
             g.before,
         ),
         ctx,
@@ -468,17 +645,27 @@ export function finishPoints(state: ToolState, ctx: ShapeContext): ToolState {
  * Takes back the last point clicked (owner, option A on #522): a right-click, Backspace or Delete,
  * or undo while clicking points. Points aren't undo steps until the line is finished, so each
  * press takes one off; the first point stays (Escape cancels the whole drawing). The preview
- * follows the pointer from the point before. Unchanged when no points are being clicked, the
- * pointer is down, or only the first is left.
+ * follows the pointer from the point before; a stroke taken back ends at the last point left
+ * until the pointer moves, so the line shows it gone rather than still reaching where it ended
+ * (owner, after a sim). Unchanged when no points are being clicked, the pointer is down, or only
+ * the first is left.
  */
 export function removeLastPoint(state: ToolState, env: ToolEnv): ToolState {
     const g = state.gesture;
     if (g?.type !== "points" || g.pressed || g.points.length < 2) return state;
-    const points = g.points.slice(0, -1);
+    // A stroke drawn on is taken back whole, as it went on
+    const stroke = g.strokes?.at(-1);
+    const whole = stroke !== undefined && stroke.to === g.points.length;
+    const points = g.points.slice(0, whole ? Math.max(1, stroke.from) : -1);
     return previewPoints(
         state,
-        { ...g, points, onLast: false },
-        state.pointer ?? points.at(-1)!,
+        {
+            ...g,
+            points,
+            onLast: false,
+            ...(whole ? { strokes: g.strokes!.slice(0, -1) } : {}),
+        },
+        whole ? points.at(-1)! : (state.pointer ?? points.at(-1)!),
         env,
     );
 }
@@ -488,13 +675,38 @@ export function pointerMove(state: ToolState, at: XY, env: ToolEnv): ToolState {
     if (!g || g.type === "edit") return state;
     const n = state.spots;
     state = { ...state, pointer: at };
-    if (g.type === "points") return previewPoints(state, g, at, env);
+    if (g.type === "points") {
+        if (!g.pressed || !g.stroke) return previewPoints(state, g, at, env);
+        const stroke = [...g.stroke, at];
+        const bent = g.bent || strokeBends(stroke, env.stepPx);
+        // Bent: drawn on freehand from the points. Straight so far: a click where it's let go
+        if (!bent) return previewPoints(state, { ...g, stroke }, at, env);
+        const drawnOn = strokeOn(state, g, stroke, env);
+        const params = strokeShape(state, drawnOn, env);
+        return {
+            ...state,
+            params: params ?? g.drawn ?? g.before.params,
+            gesture: { ...g, stroke, bent, drawnOn },
+        };
+    }
     if (g.type === "mirror") {
         if (!state.mirror) return state;
         const mirror = withMirrorPoint(state.mirror, snapMirrorPoint(at, env));
         return mirror === state.mirror
             ? state
             : { ...state, mirror, params: mirroredOf(state.kind, n, mirror) };
+    }
+    if (g.type === "draw" && g.sketch && state.kind.sketch) {
+        const sketch = [...g.sketch, at];
+        const bent = g.bent || strokeBends(sketch, env.stepPx);
+        state = { ...state, gesture: { ...g, sketch, bent } };
+        // Curved: drawn freehand. Too short to be a shape, the one being replaced shows until
+        // the stroke is one
+        if (bent) {
+            const params = state.kind.sketch!(g.from, sketch, n, env);
+            return { ...state, params: params ?? g.before.params };
+        }
+        // Straight so far: drawn as a straight drag, below
     }
     if (g.type === "draw") {
         // What this drag drew a moment ago, not the shape it replaces
@@ -599,9 +811,8 @@ export function release(
     };
     if (state.params === g.before.params) return ended;
     const next = pushHistory(ended, g.before);
-    return g.type === "draw" || !holdsSpots(state, g.before.params, ctx)
-        ? reassign(next, ctx)
-        : next;
+    if (g.type === "draw") return reassign(withoutPins(next), ctx);
+    return holdsSpots(state, g.before.params, ctx) ? next : reassign(next, ctx);
 }
 
 /** A click while clicking points: a point added, or the line finished */
@@ -612,6 +823,42 @@ function releasePoint(
     click?: { readonly double: boolean } | null,
 ): ToolState {
     if (!g.pressed) return state;
+    // A stroke drawn on from the points: they go on from its end, or it closed the line
+    if (g.drawnOn) {
+        const { points, closes } = g.drawnOn;
+        if (closes)
+            return reassign(
+                pushHistory(
+                    {
+                        ...state,
+                        params: state.params,
+                        gesture: null,
+                        pivotMoved: false,
+                    },
+                    g.before,
+                ),
+                ctx,
+            );
+        return {
+            ...state,
+            gesture: {
+                ...g,
+                points,
+                drawn: state.params,
+                adding: state.params,
+                next: points.at(-1)!,
+                pressed: false,
+                onLast: false,
+                stroke: undefined,
+                bent: false,
+                drawnOn: undefined,
+                strokes: [
+                    ...(g.strokes ?? []),
+                    { from: g.points.length, to: points.length },
+                ],
+            },
+        };
+    }
     // A click on the first point closes the line and finishes it (#529)
     if (g.onFirst && !g.onLast && g.adding !== undefined)
         return reassign(
@@ -898,7 +1145,7 @@ export function switchKind(
         : made;
     return reassign(
         pushHistory(
-            { ...state, kind, params, selected: null },
+            withoutPins({ ...state, kind, params, selected: null }),
             snapshot(state),
         ),
         ctx,
@@ -929,7 +1176,11 @@ export function setOrder(
     ctx: ShapeContext,
 ): ToolState {
     if (state.gesture || order === state.order) return state;
-    return reassign(pushHistory({ ...state, order }, snapshot(state)), ctx);
+    // An option picked leaves By hand: who goes where is that option's again
+    return reassign(
+        pushHistory({ ...withoutPins(state), order }, snapshot(state)),
+        ctx,
+    );
 }
 
 /**
@@ -940,6 +1191,112 @@ export function setOrder(
 export function recalculate(state: ToolState, ctx: ShapeContext): ToolState {
     if (state.gesture || !canRecalculate(state, ctx)) return state;
     return reassign(pushHistory(state, snapshot(state)), ctx);
+}
+
+/**
+ * The marchers' order set by hand (Set order; 09-who-goes-where.md), read after the shape opened:
+ * each marcher's place in `order` (ids, first to last) becomes its place along a line, so Keep
+ * order, Reverse and Inside out follow it. Unless the writer has picked an order, it goes on Keep
+ * order, as a shape opened on a placed Line does. Not an undo step: it's what the marchers were. Unchanged
+ * when any marcher already has a place along a line, or `order` isn't exactly these marchers.
+ */
+export function takeHandOrder(
+    state: ToolState,
+    order: readonly number[],
+    ctx: ShapeContext,
+): ToolState {
+    if (state.marchers.some((m) => m.along !== undefined)) return state;
+    const place = new Map(order.map((id, i) => [id, i]));
+    if (
+        place.size !== state.marchers.length ||
+        !state.marchers.every((m) => place.has(m.id))
+    )
+        return state;
+    // Keep order unless the writer has picked an order: they only ever had Least travel
+    const unpicked =
+        state.order === "nearest" &&
+        !state.pins?.length &&
+        state.past.every((p) => p.order === "nearest") &&
+        !state.gesture;
+    const next: ToolState = {
+        ...state,
+        marchers: state.marchers.map((m) => ({
+            ...m,
+            along: place.get(m.id)!,
+        })),
+        order: unpicked ? "keep" : state.order,
+    };
+    return next.order !== state.order && next.params !== null && !next.gesture
+        ? reassign(next, ctx)
+        : next;
+}
+
+/**
+ * The state without hand picks: a fresh draw or another kind starts over, and By hand goes back
+ * to Least travel
+ */
+const withoutPins = (state: ToolState): ToolState =>
+    state.pins || state.order === "hand"
+        ? {
+              ...state,
+              pins: undefined,
+              order: state.order === "hand" ? "nearest" : state.order,
+          }
+        : state;
+
+/**
+ * Who goes where picked by hand (09-who-goes-where.md): each marcher (by index into `marchers`)
+ * on its slot, everyone else kept where they are unless a pick took their spot (those bumped share
+ * the spots left by least travel). The shape goes By hand (owner, 2026-11-30: its own setting, so
+ * Recalculate can't undo it): everyone is held where they now stand, until an option is picked.
+ * One undo step. Unchanged with nothing drawn, a gesture under way, or no pairs.
+ */
+export function pinPairs(
+    state: ToolState,
+    pairs: readonly (readonly [marcher: number, slot: number])[],
+    ctx: ShapeContext,
+): ToolState {
+    if (state.gesture || state.params === null || !state.assignment)
+        return state;
+    // A pick that matches the spot the answer gives is kept too: another answer mustn't move it
+    const fresh = pairs.filter(
+        ([m, slot]) =>
+            m >= 0 &&
+            m < state.marchers.length &&
+            slot >= 0 &&
+            slot < state.spots,
+    );
+    if (fresh.length === 0) return state;
+    // Pairs already standing that way, already By hand: nothing changes, so no empty undo step
+    if (
+        state.order === "hand" &&
+        fresh.every(([m, slot]) => state.assignment![m] === slot)
+    )
+        return state;
+    const { assignment } = withPins(
+        state.assignment,
+        fresh,
+        startsOf(state),
+        slotsOf(state, ctx),
+    );
+    return pushHistory(
+        {
+            ...state,
+            assignment,
+            pins: assignment.map((slot, m) => [m, slot] as const),
+            order: "hand",
+        },
+        snapshot(state),
+    );
+}
+
+/**
+ * Every hand pick dropped: who goes where worked out again by the order picked, as one
+ * undo step. Unchanged when there are none.
+ */
+export function clearPins(state: ToolState, ctx: ShapeContext): ToolState {
+    if (state.gesture || !state.pins?.length) return state;
+    return reassign(pushHistory(withoutPins(state), snapshot(state)), ctx);
 }
 
 /** Whether {@link recalculate} would change who goes where */

@@ -74,7 +74,7 @@ const timelineRows = (db: DatabaseSync) =>
 /** A new show put back to before 0028: two group lanes on one route, version 11, no table */
 async function fileBefore0028(file: string) {
     await createNewTimelineShow(file);
-    // 0030 too, so opening runs every later migration again, as for a real older file
+    // 0031 too, so opening runs every later migration again, as for a real older file
     rollBackMigrationsFrom(file, SHAPE_AT_COUNT_MIGRATION.idx);
     withDb(file, (db) => {
         db.exec("DROP TABLE timeline_route_sources");
@@ -131,7 +131,7 @@ describe(`Migration ${SOURCES_MIGRATION.tag}`, () => {
         await open(file);
         withDb(file, (db) => {
             expect(timelineRows(db)).toEqual(before);
-            // 0028 leaves it at 11; 0030 writes every file as 20
+            // 0028 leaves it at 11; 0031 writes every file as 23
             expect(readUserVersion(db)).toBe(SHAPE_AT_COUNT_USER_VERSION);
             expect(
                 db.prepare("SELECT * FROM timeline_route_sources").all(),

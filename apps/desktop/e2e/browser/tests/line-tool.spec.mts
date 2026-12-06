@@ -45,8 +45,6 @@ test.use({
         })),
         positions: [HOME, HOME, HOME],
     }),
-    // The time-stretch worklet (#216) can't load in the harness (see props.spec.mts)
-    allowedPageErrors: [/Audio worklet error/],
 });
 
 test.beforeEach(async ({ show }) => {
@@ -960,12 +958,12 @@ test("change: while clicking points, a right-click, Backspace and undo each take
         );
     };
     await click(a);
-    // The hint names the remove key and Escape, each as one keycap
+    // The hint names the remove key, Enter and Escape, each as one keycap
     const hint = page.getByTestId("shape-tool-hint");
     await expect(hint).toContainText(
-        "removes the last point · Double-click to finish",
+        "removes the last point · Double-click or",
     );
-    await expect(hint.locator("kbd.shortcut")).toHaveCount(2);
+    await expect(hint.locator("kbd.shortcut")).toHaveCount(3);
     await click(b);
     for (const p of wrong) await click(p);
     // a, b, the three wrong points and the pointer's segment
@@ -1273,8 +1271,7 @@ test("change: a click on the first point closes a clicked line, Grid fills it, a
 
 // Who goes where on a Line (#528): a line drawn on marchers who all stand on
 // one placed Line keeps their order along it (Keep order, the default), the
-// menu offers Least travel and Reverse order too, each pictured as the new
-// line read as numbers, and the choice is saved in the
+// menu offers Least travel and Reverse order too, and the choice is saved in the
 // recipe, where a reopened line can pick again. Page 2 has no positions of
 // its own, so the line placed on page 1 is still standing there.
 test.describe("who goes where", () => {
@@ -1341,10 +1338,27 @@ test.describe("who goes where", () => {
             "nearest",
         );
         await page.getByTestId("shape-order").click();
-        // Nobody stands on a placed line yet: no Keep order
+        // Nobody stands on a placed line yet: Keep order is listed, greyed out
+        // (09-who-goes-where.md: every option listed, the ones that don't fit
+        // greyed with why)
         await expect(
-            page.getByTestId("shape-order-content").getByRole("menuitemradio"),
-        ).toHaveText([/Least travel$/, /Reverse order$/]);
+            page
+                .getByTestId("shape-order-content")
+                .getByRole("menuitemradio")
+                .locator("[data-label]"),
+        ).toHaveText([
+            "Least travel",
+            "Keep order",
+            "Reverse order",
+            "Inside out",
+            "Zipper",
+            "Within sections",
+            "By hand",
+        ]);
+        await expect(page.getByTestId("shape-order-keep")).toHaveAttribute(
+            "aria-disabled",
+            "true",
+        );
         await page.keyboard.press("Escape");
         await page.keyboard.press("Enter");
         await expect(page.getByTestId("shape-tool-readout")).toBeHidden();
@@ -1373,24 +1387,27 @@ test.describe("who goes where", () => {
         await expect(order).toHaveAttribute("data-value", "keep");
         await order.click();
         await expect(
-            page.getByTestId("shape-order-content").getByRole("menuitemradio"),
-        ).toHaveText([/Least travel$/, /Keep order$/, /Reverse order$/]);
-        for (const [choice, sequence] of [
-            ["nearest", "2143"],
-            ["keep", "1234"],
-            ["reverse", "4321"],
-        ])
-            await expect(
-                page.getByTestId(`shape-order-${choice}-picture`),
-            ).toHaveAttribute("data-sequence", sequence);
+            page
+                .getByTestId("shape-order-content")
+                .getByRole("menuitemradio")
+                .locator("[data-label]"),
+        ).toHaveText([
+            "Least travel",
+            "Keep order",
+            "Reverse order",
+            "Inside out",
+            "Zipper",
+            "Within sections",
+            "By hand",
+        ]);
+        await expect(page.getByTestId("shape-order-keep")).not.toHaveAttribute(
+            "aria-disabled",
+            "true",
+        );
 
         // Reverse order, then back to Keep order
         await page.getByTestId("shape-order-reverse").click();
         await expect(order).toHaveAttribute("data-value", "reverse");
-        await expect(page.getByTestId("shape-order-picture")).toHaveAttribute(
-            "data-sequence",
-            "4321",
-        );
         await order.click();
         await page.getByTestId("shape-order-keep").click();
         await expect(order).toHaveAttribute("data-value", "keep");
@@ -1447,7 +1464,7 @@ test("change: Curve in the Shapes tab draws a line bending through smooth points
     // In the Shapes tab after the Line
     await page.getByRole("tab", { name: "Shapes" }).click();
     const curve = page.getByTestId("shapes-tab-curve");
-    await expect(curve).toHaveAccessibleName("Curve");
+    await expect(curve).toHaveAccessibleName("Curve / Draw");
     await curve.click();
     await expect(curve).toHaveAttribute("aria-pressed", "true");
 

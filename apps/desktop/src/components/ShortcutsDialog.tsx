@@ -16,10 +16,6 @@ import { getDisplayBindings, type ShortcutOverrides } from "@/shortcuts/keymap";
 import { getActionLabel, type Translate } from "@/shortcuts/labels";
 import { isMacPlatform } from "@/shortcuts/platform";
 import { isBasicMode, useIsBasicMode } from "@/stores/EditorModeStore";
-import {
-    isActionOffByFollowTheLeader,
-    useFollowTheLeader,
-} from "@/pathways/followTheLeader";
 
 /**
  * The order and names of the groups, by each action's category (`shortcuts/definitions.ts`). The
@@ -50,7 +46,7 @@ interface Row {
     readonly label: string;
     /**
      * Its shortcut as a binding ("Shift+Space", "Mod + Drag", "?"), or alternatives joined by
-     * " / " ("W / A / S / D"); shown as `Shortcut`s for this platform
+     * " / " ("ArrowUp / ArrowDown"); shown as `Shortcut`s for this platform
      */
     readonly keys: string;
 }
@@ -60,6 +56,11 @@ interface ExtraRow extends Row {
     readonly labelKey: string;
     /** Left out in Basic mode, which has no such gesture */
     readonly expertOnly?: true;
+    /**
+     * Actions whose keys the row shows instead of `keys`: each one's first key as the user
+     * bound it, joined by " / " (#1422). `keys` is then their default, for reading the list.
+     */
+    readonly keysFrom?: readonly ActionId[];
 }
 
 /**
@@ -102,7 +103,13 @@ const EXTRA_ROWS: Readonly<Record<string, readonly ExtraRow[]>> = {
         {
             label: "Nudge the selected marchers",
             labelKey: "shortcutsDialog.movement.nudge",
-            keys: "W / A / S / D",
+            keys: "ArrowUp / ArrowDown / ArrowLeft / ArrowRight",
+            keysFrom: [
+                "moveSelectedMarchersUp",
+                "moveSelectedMarchersDown",
+                "moveSelectedMarchersLeft",
+                "moveSelectedMarchersRight",
+            ],
         },
         {
             label: "Fine control while dragging marchers",
@@ -136,7 +143,7 @@ const EXTRA_ROWS: Readonly<Record<string, readonly ExtraRow[]>> = {
     ],
 };
 
-/** Shown elsewhere: the nudge (`EXTRA_ROWS`) */
+/** Shown elsewhere: the nudge (one `EXTRA_ROWS` row for every direction and step) */
 const LISTED_ELSEWHERE: ReadonlySet<ActionId> = new Set(NUDGE_ACTION_IDS);
 
 /**
@@ -149,23 +156,36 @@ const shortcutKeys = (binding: string, isMac: boolean) =>
         : binding;
 
 /**
+ * An extra row's keys: its fixed `keys`, or its actions' first keys as rebound, with "/" between.
+ * Null when none of its actions has a key left, so the row is left out as an unbound action is.
+ */
+function extraRowKeys(
+    row: ExtraRow,
+    overrides: ShortcutOverrides,
+    isMac: boolean,
+): string | null {
+    if (!row.keysFrom) return row.keys;
+    const keys = row.keysFrom
+        .map((id) => getDisplayBindings(id, overrides, isMac)[0])
+        .filter((binding): binding is string => binding !== undefined);
+    return keys.length > 0 ? keys.join(" / ") : null;
+}
+
+/**
  * Every shortcut, grouped (the actions in `shortcuts/definitions.ts`, as rebound, plus
- * `EXTRA_ROWS`), without the Expert-only ones in Basic mode, nor those a setting switches off
- * (Follow-the-leader, #1095)
+ * `EXTRA_ROWS`), without the Expert-only ones in Basic mode
  */
 export function shortcutGroups(
     translate: Translate,
     overrides: ShortcutOverrides = {},
     isMac: boolean = isMacPlatform(),
     basic: boolean = isBasicMode(),
-    switchedOff: (id: ActionId) => boolean = isActionOffByFollowTheLeader,
 ): readonly { readonly title: string; readonly rows: readonly Row[] }[] {
     const byCategory = new Map<string, Row[]>();
     for (const id of ACTION_IDS) {
         const action = getActionDefinition(id);
         if (LISTED_ELSEWHERE.has(id)) continue;
         if (basic && action.expertOnly) continue;
-        if (switchedOff(id)) continue;
         const [binding] = getDisplayBindings(id, overrides, isMac);
         if (!binding) continue;
         const rows = byCategory.get(action.category) ?? [];
@@ -181,10 +201,12 @@ export function shortcutGroups(
             ...(byCategory.get(category) ?? []),
             ...(EXTRA_ROWS[category] ?? [])
                 .filter((row) => !(basic && row.expertOnly))
-                .map((row) => ({
-                    label: tolgee.t(row.labelKey, row.label),
-                    keys: row.keys,
-                })),
+                .flatMap((row) => {
+                    const keys = extraRowKeys(row, overrides, isMac);
+                    return keys === null
+                        ? []
+                        : [{ label: tolgee.t(row.labelKey, row.label), keys }];
+                }),
         ];
         byCategory.delete(category);
         if (rows.length === 0) continue;
@@ -232,8 +254,6 @@ export default function ShortcutsDialog() {
     const overrides = useShortcutOverridesStore((s) => s.overrides);
     const { t } = useTolgee(["language"]);
     const basic = useIsBasicMode();
-    // Read so the list follows the switch
-    useFollowTheLeader();
     if (!open) return null;
     const groups = shortcutGroups(
         (key, params) => t(key, params as never),

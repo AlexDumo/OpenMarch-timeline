@@ -1,6 +1,7 @@
 /* eslint-disable no-console */
 // cspell:ignore Millis (drizzle's `folderMillis`)
 import { readMigrationFiles, type MigrationMeta } from "drizzle-orm/migrator";
+import { movePropTurnsToFacing } from "../propTurnsToFacing";
 import * as schema from "../migrations/schema";
 import path from "path";
 import fs from "fs";
@@ -26,6 +27,7 @@ import {
     PAGE_MODEL_USER_VERSION,
     readUserVersion,
     markLaneModelIfLaned,
+    markOrderModelIfOrdered,
     markShapeAtCountModel,
 } from "../fileVersion";
 
@@ -55,6 +57,9 @@ export const CONVERTER_SCHEMA_MIGRATION_TAGS = [
     // Route sources (K6, pathways step 3c): not read by the converter or the resolver, but a new
     // table, so it is made here with the others and the conversion's own stage only drops tables
     "0028_timeline_route_sources",
+    // Exact paths (ADR 0018 step 3): a column on `timeline_routes`, which the resolver's cold
+    // build selects with the rest of the table. Safe twice (`addColumnGuard.ts`)
+    "0029_timeline_exact_paths",
 ];
 
 /** The migrations folder, also found from a built `dist-electron/main`. */
@@ -284,7 +289,9 @@ export class DrizzleMigrationService {
      *
      * Runs only on files whose `user_version` this build supports (7, the page
      * model, which is an artifact of the previous migration system, and 8, the
-     * timeline model). It never changes the version. See `../fileVersion.ts`.
+     * timeline model). It never lowers the version, and raises it only for what the file
+     * already holds: lanes (11, `markLaneModelIfLaned`) and order marks in a file at 8 or below
+     * (21, `markOrderModelIfOrdered`). See `../fileVersion.ts`.
      */
     async applyPendingMigrations(migrationsFolder?: string): Promise<void> {
         const userVersion = readUserVersion(this.rawDb);
@@ -336,6 +343,11 @@ export class DrizzleMigrationService {
                 this.rawDb.exec("PRAGMA foreign_keys = OFF");
                 runMigrationQuery(this.rawDb, query);
             }
+            // A prop's turn is its Facing (ADR 0015, 2026-12-05): turns stored the old way move
+            // into Facing cues, with the history triggers dropped so the move is no undo step. A
+            // page-model file has no props until its conversion.
+            if (userVersion !== PAGE_MODEL_USER_VERSION)
+                movePropTurnsToFacing(this.rawDb);
             inOneTransaction(this.rawDb, () => createAllTriggers(this.rawDb));
             this.rawDb.prepare("PRAGMA foreign_keys = ON").run();
 
@@ -345,7 +357,9 @@ export class DrizzleMigrationService {
             recreateChangeLogTriggers(this.rawDb);
             // A step-15 file whose paths 0025 moved to lanes is written as 11 (ADR 0017 §9)
             markLaneModelIfLaned(this.rawDb);
-            // Every file 0030 has run on is written as 20, so builds before it refuse it
+            // A file at 8 or below holding an order mark saved before #1099 is written as 21
+            markOrderModelIfOrdered(this.rawDb);
+            // Every file 0031 has run on is written as 23, so builds before it refuse it
             markShapeAtCountModel(this.rawDb);
 
             console.log("Drizzle migrations applied successfully.");

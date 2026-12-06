@@ -94,7 +94,7 @@ describe("DatabaseSync Repair", () => {
     };
 
     describe("initializeAndMigrateDatabase", () => {
-        it("should successfully initialize database as a new file, written as 20 once 0030 has run", async () => {
+        it("should successfully initialize database as a new file, written as 23 once 0031 has run", async () => {
             const dbPath = path.join(tempDir, "test.db");
             const db = new DatabaseSync(dbPath);
 
@@ -972,7 +972,7 @@ describe("DatabaseSync Repair", () => {
             fs.unlinkSync(originalDbPath);
         });
 
-        it("repairs a timeline-model file (user_version 8) as a new file is, at 20", async () => {
+        it("repairs a timeline-model file (user_version 8) as a new file is, at 23", async () => {
             const originalDbPath = path.join(tempDir, "timeline.dots");
             const originalDb =
                 await createNewDatabaseWithMigrations(originalDbPath);
@@ -1056,8 +1056,8 @@ describe("DatabaseSync Repair", () => {
             }
         });
 
-        it("gives the shape recipes of a file from before 0030 the counts and clean-up 0030 would", async () => {
-            const originalDbPath = path.join(tempDir, "before-0030.dots");
+        it("gives the shape recipes of a file from before 0031 the counts and clean-up 0031 would", async () => {
+            const originalDbPath = path.join(tempDir, "before-0031.dots");
             (await createNewDatabaseWithMigrations(originalDbPath)).close();
             rollBackMigrationsFrom(
                 originalDbPath,

@@ -193,7 +193,7 @@ describe("parked floor recovery (user_version 9)", () => {
     });
 
     it("never touches a timeline file (8) that names no floor", () => {
-        // As a build before migration 0030 wrote it (a new file is written as 20 now)
+        // As a build before migration 0031 wrote it (a new file is written as 23 now)
         db.exec("PRAGMA user_version = 8");
         const before = fieldRow(db);
         applyFileVersionDecision(db, false);

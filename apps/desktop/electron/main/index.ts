@@ -1,5 +1,9 @@
 /* eslint-disable no-console */
-import { MENU_ACTION_CHANNEL } from "../../src/global/menuActions";
+import {
+    MENU_ACTION_CHANNEL,
+    MENU_CHECKED_CHANNEL,
+    parseMenuChecked,
+} from "../../src/global/menuActions";
 import {
     app,
     autoUpdater as nativeAutoUpdater,
@@ -810,6 +814,26 @@ function initDatabaseIpcHandlers() {
     ipcMain.handle("newShow:choosePreviousDotsFile", async () =>
         choosePreviousDotsFile(win, showFileDialogFilters()),
     );
+    // A drill from another drill-design app: the renderer reads it (@openmarch/drill-interop)
+    ipcMain.handle("newShow:chooseDrillFile", async () => {
+        if (!win) return null;
+        const result = await dialog.showOpenDialog(win, {
+            filters: [
+                {
+                    name: t("fileDialog.filters.drillFile"),
+                    extensions: ["drl", "3dz"],
+                },
+                { name: t("fileDialog.filters.allFiles"), extensions: ["*"] },
+            ],
+            properties: ["openFile"],
+        });
+        const filePath = result.filePaths[0];
+        if (result.canceled || !filePath) return null;
+        return {
+            path: filePath,
+            bytes: new Uint8Array(await fs.promises.readFile(filePath)),
+        };
+    });
     ipcMain.handle("database:repair", async (_, dbPath: string) => {
         try {
             // Repair reads the show file, so it must hold the latest changes (ADR 0018).
@@ -1246,14 +1270,25 @@ function broadcastSettingsChanged(
 
 /** The application menu, in the current app language. */
 let applicationMenu: Menu | null = null;
+/** Which of the menu's ticked items are on, as the editor last said (`MENU_CHECKED_CHANNEL`) */
+let menuChecked: Record<string, boolean> = {};
 
 function showApplicationMenu() {
     applicationMenu = buildApplicationMenu({
         basic: store.get("editorMode") === "basic",
         saveNow: workingCopySavesEnabled(store.get(WORKING_COPY_SETTING)),
+        checked: menuChecked,
     });
     Menu.setApplicationMenu(applicationMenu);
 }
+
+// The editor says which View ▸ Show on field items are on; the menu is built again when one changes
+ipcMain.on(MENU_CHECKED_CHANNEL, (_event, payload: unknown) => {
+    const next = parseMenuChecked(payload);
+    if (JSON.stringify(next) === JSON.stringify(menuChecked)) return;
+    menuChecked = next;
+    showApplicationMenu();
+});
 
 ipcMain.on(`menu:open`, () => {
     if (!isMacOS) {
@@ -2525,6 +2560,7 @@ async function openShowWithSaveMode(
                     showPath: session.showPath,
                     workingPath: session.workingPath,
                     onActivity: () => session.noteActivity(),
+                    quietly: (write) => session.quietly(write),
                 }),
         });
     } catch (error) {

@@ -12,7 +12,10 @@ import {
     displayedBeat,
     useTimelineSelectionStore,
 } from "@/stores/TimelineSelectionStore";
-import { writePlacement } from "../tool/shapePlacement";
+import { partlyHeldAt, writePlacement } from "../tool/shapePlacement";
+import { useHeldMarksStore } from "@/timeline/useHeldMarks";
+import { toastTimelineError } from "@/timeline/timelineErrorMessages";
+import { TimelineEditRefusedError } from "@/timeline/timelineEditRefusals";
 import { liveTargets } from "./liveBox";
 import type { PlacedBox } from "./placedBox";
 import { placedOrderChoice } from "./placedOrder";
@@ -63,12 +66,17 @@ export const recipeOrderFields = (
     box: PlacedBox,
     order: OrderChoice,
 ): { orderMode: OrderMode; reverse?: boolean } =>
-    box.kind.ordered ? orderFields(order) : { orderMode: "nearest" };
+    box.kind.ordered || order === "hand"
+        ? orderFields(order)
+        : { orderMode: "nearest" };
 
 /**
  * Saves a selected placed shape drawn with `params` through `writePlacement`: its members move to
  * their spots in it and its recipe is saved, as one edit at the edit window (a canvas edit). A
- * shape held from an earlier move gets its own copy on this one; the earlier one stays.
+ * shape shown from an earlier move gets its own copy on this one, and the earlier one stays; a
+ * shape Held there is edited where its hold grows out of, recipe and all, as dragging any Held
+ * marcher does (owner, 2026-11-15). A shape only partly Held there is refused at once
+ * (`partlyHeldAt`): its members' edits would go to two moves.
  *
  * The shape is shown as saved at once (`useSavingBoxStore`), and saves run one at a time: each
  * starts from the shape as the last one read it back, so quick edits add up. Each goes to the edit
@@ -88,11 +96,16 @@ export function commitBox(
     origins?: ReadonlyMap<number, XY>,
     /** Who goes where, picked anew (#528): the recipe's otherwise */
     order: OrderChoice = placedOrderChoice(box),
+    /**
+     * Members' spots set by hand (By hand, 09-who-goes-where.md): each marcher's
+     * slot, by id, in place of the one saved; the shape itself stays as it is
+     */
+    slots?: ReadonlyMap<number, number>,
 ): Promise<void> {
     const field = currentShapeField();
     if (!field) return Promise.resolve();
     const shown = liveTargets(
-        box,
+        withSlots(box, slots),
         params,
         shapeContextFor(field),
         layOutAgain,
@@ -104,9 +117,18 @@ export function commitBox(
         beat: displayedBeat(useTimelineSelectionStore.getState()),
         waits: unsaved > 0 || historyStepsPending(),
     };
+    const memberIds = box.recipe.members.map((m) => m.marcherId);
+    if (partlyHeldAt(memberIds, at.plan, useHeldMarksStore.getState().marks)) {
+        toastTimelineError(
+            new TimelineEditRefusedError("shapePartlyHeld", {
+                marcherIds: [...memberIds].sort((a, b) => a - b),
+            }),
+        );
+        return Promise.resolve();
+    }
     useSavingBoxStore.setState({
         // As it's stored now: a kept drag's box may be from before this page got its own copy
-        box: savedAs(storedBox(box, at.beat), params, shown),
+        box: savedAs(withSlots(storedBox(box, at.beat), slots), params, shown),
         // Isolation takes the playhead to the edit's end as it writes, so it's shown there too
         beats: at.plan.ok ? [at.beat, at.plan.beat] : [at.beat],
     });
@@ -119,7 +141,7 @@ export function commitBox(
             // Ungrouped meanwhile (or every member taken by another shape): nothing to edit
             if (!shownStill(box, at.beat)) return;
             await saveBox(
-                storedBox(box, at.beat),
+                withSlots(storedBox(box, at.beat), slots),
                 params,
                 at,
                 queryClient,
@@ -136,6 +158,24 @@ export function commitBox(
                 useSavingBoxStore.setState({ box: null, beats: [] });
         }
     }, undefined);
+}
+
+/** `box` with its members on `slots` (by marcher id) where it gives one */
+function withSlots(
+    box: PlacedBox,
+    slots: ReadonlyMap<number, number> | undefined,
+): PlacedBox {
+    if (!slots) return box;
+    return {
+        ...box,
+        recipe: {
+            ...box.recipe,
+            members: box.recipe.members.map((m) => ({
+                ...m,
+                slot: slots.get(m.marcherId) ?? m.slot,
+            })),
+        },
+    };
 }
 
 /** Where a save goes: the edit window and beat it was made at */

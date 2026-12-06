@@ -24,6 +24,7 @@ import {
     onlyUnlitChanged,
     refreshShadows,
     shadowsNeedUpdate,
+    syncMovesCasters,
     wake,
 } from "./drawPolicy";
 import { registerDrawWaker } from "./drawWake";
@@ -80,7 +81,11 @@ export default function DrawWhenNeeded() {
             useDirectorStore.subscribe(() => kick(WAKE.camera)),
             // Following a performer, its settings, or a body left out.
             useFollowStore.subscribe(() => kick(WAKE.camera)),
-            useView3dSyncStore.subscribe(() => kickLit(WAKE.sync)),
+            useView3dSyncStore.subscribe((next, prev) =>
+                syncMovesCasters(next, prev)
+                    ? kickLit(WAKE.sync)
+                    : kick(WAKE.sync),
+            ),
             queryClient.getQueryCache().subscribe((event) => {
                 // A component starting or stopping to read a query, or the
                 // show's camera lists, change nothing that casts or lights.
@@ -147,6 +152,7 @@ export default function DrawWhenNeeded() {
         const delay = nextFrameDelay(state.current, now, {
             moving: !!clock?.playing,
             onBattery: scene.onBattery,
+            playing: !!clock?.playing,
         });
         if (delay === null) return;
         if (delay === 0) {

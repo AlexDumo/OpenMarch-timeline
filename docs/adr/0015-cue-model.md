@@ -5,7 +5,8 @@
 - Status: accepted by the owner on 2026-11-15, decision by decision, in a
   design pass (the record is under "Decisions with the owner"). Amended on
   2026-11-25 for Facing: a cue is its result, and its transition leads into
-  it (see the amendment at the end).
+  it (see the amendment at the end). Amended on 2026-12-05: props get cues,
+  starting with Facing for their turn.
 - Date: 2026-11-15
 - Supersedes in part: [ADR 0004](0004-performer-cues.md) D-1 to D-3 and its
   channels, including those of its 2026-10-11 amendment, and the Feet default
@@ -83,8 +84,9 @@ file on fork main holds cues.
 
 ### D-1 What is a cue, and what isn't
 
-- **Entity:** a performer (a `marchers` row of type `marcher`). Props may get
-  cues later.
+- **Entity:** a performer (a `marchers` row of type `marcher`). Amended
+  2026-12-05: props get the cue types that fit them, starting with Facing
+  (see the amendment).
 - **Cue type:** controls exactly one parameter of a performer.
 - **Cue:** a type, a value, a moment (a beat id, at the count's click) and the
   performers it applies to.
@@ -123,7 +125,7 @@ Each type is a lane on the timeline (D-6).
 | Equipment | Position  | How it is held           | Horn up, down, trail; sticks playing, in, down; set, port, present; tosses | Up, playing or set     |
 | Equipment | Silk      | A held flag's design     | Plain color; artwork later                                                 | The section's color    |
 | Looks     | Look      | Which uniform look       | A look from #972                                                           | The band or guard look |
-| Facing    | Facing    | Where the performer faces | Front, back, side 1, side 2, direction of travel, an angle, toward a point | Front                  |
+| Facing    | Facing    | Where the performer faces | Front, back, side 1, side 2, direction of travel, an angle, toward a point | Front (bass drums: side 2) |
 | Body      | Posture   | The body's posture       | Neutral, kneel; body visuals later                                         | Neutral                |
 
 - **Lights** is its own on/off type under Looks, added later. Lights are not
@@ -361,7 +363,11 @@ Facing row.
     left), Turn left 45° and Turn right 45° from it, and an angle exactly.
   - Facing cues are lasting only, and a snap unless given a transition (the
     2-count default above no longer holds for Facing).
-  - Before a performer's first Facing cue they face front (0°).
+  - Before a performer's first Facing cue they face their section's default:
+    front (0°) unless the section gives another. Bass drum and flub drum
+    sections give side 2 (90°, the right side toward the front), set on the
+    section (`Section.defaultFacing`), not stored as a cue (2026-11-26). Parade
+    sections can give their own the same way.
   - Direction of travel and toward a point stay in the library, not yet
     offered.
 - **The feet follow the path for any facing.** A facing that differs from
@@ -375,3 +381,93 @@ Facing row.
 - A transition's length as people see it (the counts before the cue) is one
   less than the stored `transition`, which counts the cue's own count too.
 - Equipment stays an instant swap on its count.
+
+## Amendment 2026-11-25: the show's flags are Equipment
+
+Owner, 2026-11-25: designers import as many flags as the show uses and hand
+them out as equipment ("select those flags as equipment"), with the 2D field
+showing who holds which.
+
+- **A show's flag is an Equipment value.** Each flag is a show asset of kind
+  `flag` (fork #985: a name, a built-in silk shape, its painted Artwork and a
+  small picture). An Equipment cue hands it out by its asset reference,
+  `library:<id>@<version hash>` (ADR 0004), and compile knows it as a value
+  the show adds (`CompileInput.values`): Guard family, holding it counts as
+  holding a flag. Changing silks is therefore an equipment change, as it is
+  on the floor, where a performer picks up another pole.
+- **The Silk type stays for colors.** D-3's Silk row (a plain silk in the
+  section's color) is unchanged; a show's flag carries its own design, so it
+  needs no Silk cue.
+- **Where it shows.** The field menu's Equipment › Guard equipment lists the
+  show's flags after the catalog's, with their pictures; the 2D field's
+  equipment icon for a show's flag is its picture in its own colors; the
+  Equipment lane names it by its name; the 3D View hands its holders the
+  6 ft flag in the flag's shape.
+
+### Consequences
+
+- An Equipment value may now be a show asset reference, so its name comes
+  from the show's assets, not the translations. A build that doesn't know
+  the asset (or a show missing it) treats the cue as an unknown value and
+  ignores it (D-9).
+- A flag nothing hands out is unused and may be removed (Remove unused…),
+  unless an undo or redo step names it.
+- Still to come: each flag's own Artwork on its silks in the 3D View (today
+  they show the guard's one Artwork, or a plain silk), and editing a flag
+  after it's added.
+
+## Amendment 2026-12-05: props get cues, and a prop's turn is its Facing
+
+Owner, 2026-12-05, after in-app report 14 (0.2.0-beta.7): a prop turned between
+two pages slid to its new spot at its old angle, then snapped to the new angle
+on the page's count. Its turn was an `item_geometry` row with a 1-count
+transition, apart from the move. Fork #1094 had planned a prop-only Turn cue
+type; the owner chose to reuse Facing instead.
+
+### Decision
+
+- **Props are cue entities** for the types that fit them. A cue may name a
+  prop (a `marchers` row of type `item` whose item is a prop) in
+  `cue_marchers` exactly as it names a performer. Equipment items still get
+  no cues.
+- **A prop's turn is its Facing.** It is the same parameter (where its front
+  points) with the same values, speed and rules as a performer's (the
+  2026-11-25 amendment): Front, Back and the sides turn the nearest way,
+  Angle goes to exactly its degrees, and angles aren't wrapped. Compile
+  resolves Facing for props; every other type still skips them.
+- **A prop's default Facing** is front (0°). A prop placed at another angle
+  gets a lasting Facing Angle cue on the count it appears on.
+- **Where it shows.** On the 2D field a prop's Facing turns its whole outline,
+  and no facing caret is drawn for it. In the 3D View it turns the model or
+  block, as `item_geometry.rotation` did.
+- **Turning a prop on the field** (its turn handle, or the Props panel's
+  Rotation) writes a Facing Angle cue at the playhead, with its transition
+  taken from the start flag → playhead window, so the prop turns while it
+  moves.
+- **Storage.** `item_geometry.rotation` is no longer read. A data migration
+  turns each prop's rotations into Facing cues: its first row's angle becomes
+  a lasting Angle cue on that row's count (none when it is 0°), and each later
+  row whose angle changed becomes an Angle cue on its count with that row's
+  transition length (none when it is 1).
+
+Props are in the Facing lane, and the field menu's Facing submenu turns a
+selected prop: the editor's compile counts props (marchers rows of items whose
+kind is `prop`) as `CueMarcherType` `"prop"`, and the Facing commands reach
+selected props while the Equipment commands still reach performers alone.
+
+### Still to build (fork #1094)
+
+- **Visible**: an on/off cue type for performers and props, instant, with no
+  fade or roll-out style. It replaces "on field from its creation count".
+- **Size**, then **Tilt** and **Lift**, as prop cue types. Tarps (props whose
+  surface is `floor`) can crop or stretch on a Size change and don't tilt or
+  lift. Dragging an edge writes Size and the move over the same window, so the
+  opposite edge stays put. `rolls_out` and `leading_edge` go away.
+
+### Consequences
+
+- Shows written by a build without this step keep their turns: the migration
+  moves them into cues when the file opens.
+- A build from before this step ignores Facing cues on props and reads
+  `item_geometry.rotation`, so it would show stale turns. The file version
+  rises with this step, so those builds don't edit such a file.

@@ -1,10 +1,8 @@
-import {
-    itemGeometryAt,
-    type ItemGeometry,
-    type RgbaColor,
-} from "@openmarch/core";
+import { type ItemGeometry, type RgbaColor } from "@openmarch/core";
+import { itemGeometryWithTurn, type PropTurns } from "@/items/propTurns";
 import {
     insideOutline,
+    nearOutline,
     outlineShape,
     PIXELS_PER_METER,
     placeOutline,
@@ -70,6 +68,7 @@ export class FieldItems implements FieldItemSource {
     /** Goes up whenever the items, their Outlines or a preview change. */
     version = 0;
     private changes: ItemOutlineChanges = new Map();
+    private turns: PropTurns = new Map();
     private hidden: ReadonlySet<number> = new Set();
     private colors: ReadonlyMap<number, RgbaColor> = new Map();
     private locked: ReadonlySet<number> = new Set();
@@ -103,7 +102,8 @@ export class FieldItems implements FieldItemSource {
     }
 
     /**
-     * The items by marcher id, their Outline changes, those the user hid, the
+     * The items by marcher id, their Outline changes, the props' turns (their Facing), those the
+     * user hid, the
      * colors of those that have one, those locked, the models
      * of those that name one, and the show's imported models by `items.model`
      * value.
@@ -111,6 +111,7 @@ export class FieldItems implements FieldItemSource {
     set({
         itemIds,
         changes,
+        turns = new Map(),
         hidden,
         colors = new Map(),
         locked = new Set(),
@@ -119,6 +120,7 @@ export class FieldItems implements FieldItemSource {
     }: {
         itemIds: ReadonlySet<number>;
         changes: ItemOutlineChanges;
+        turns?: PropTurns;
         hidden: ReadonlySet<number>;
         colors?: ReadonlyMap<number, RgbaColor>;
         locked?: ReadonlySet<number>;
@@ -127,6 +129,7 @@ export class FieldItems implements FieldItemSource {
     }) {
         this.ids = itemIds;
         this.changes = changes;
+        this.turns = turns;
         this.hidden = hidden;
         this.colors = colors;
         this.locked = locked;
@@ -222,17 +225,24 @@ export class FieldItems implements FieldItemSource {
         return outlines;
     }
 
-    /** The topmost item drawn whose Outline holds `point`, or null. */
+    /**
+     * The topmost item drawn under `point`, or null. An item drawn as a model is hit on the
+     * model's silhouette, not on the rest of its footprint; any other item anywhere inside its
+     * Outline. With a `reach`, an item none holds whose silhouette is that near: so thin parts
+     * stay easy to press, without taking a press that lands on another item.
+     */
     itemAt(
         point: Pt,
         accept: (id: number) => boolean = () => true,
+        reach = 0,
     ): number | null {
         const outlines = this.outlines();
         for (let i = outlines.length - 1; i >= 0; i--)
-            if (
-                accept(outlines[i].id) &&
-                insideOutline(outlines[i].points, point)
-            )
+            if (accept(outlines[i].id) && hits(outlines[i], point, 0))
+                return outlines[i].id;
+        if (reach <= 0) return null;
+        for (let i = outlines.length - 1; i >= 0; i--)
+            if (accept(outlines[i].id) && hits(outlines[i], point, reach))
                 return outlines[i].id;
         return null;
     }
@@ -254,6 +264,15 @@ export class FieldItems implements FieldItemSource {
             rotation: geometry.rotation,
             ...(this.keepsProportions(id) ? { keepsProportions: true } : {}),
         };
+    }
+
+    /**
+     * Item `id`'s stored Outline where the field is drawn, without a handle's preview: what a
+     * resize or turn being saved started from. Null when it isn't on field there.
+     */
+    storedGeometryOf(id: number): ItemGeometry | null {
+        const beat = this.marchers.drawnBeat;
+        return beat === null ? null : this.geometryAt(id, beat);
     }
 
     /** Whether item `id` is drawn as an imported model, which resizes evenly (fork #1078). */
@@ -295,7 +314,11 @@ export class FieldItems implements FieldItemSource {
         const { byId } = this.geometries;
         let geometry = byId.get(id);
         if (geometry === undefined) {
-            geometry = itemGeometryAt(this.changes.get(id) ?? [], beat);
+            geometry = itemGeometryWithTurn(
+                this.changes.get(id) ?? [],
+                beat,
+                this.turns.get(id),
+            );
             byId.set(id, geometry);
         }
         return geometry;
@@ -336,4 +359,15 @@ export class FieldItems implements FieldItemSource {
     private emit() {
         for (const listener of this.listeners) listener();
     }
+}
+
+/** Whether `point` lands on `outline`: on its model's silhouette when it's drawn as one. */
+function hits(outline: DrawnItemOutline, point: Pt, reach: number): boolean {
+    const silhouette = outline.plan?.outlines;
+    if (!silhouette?.length) return insideOutline(outline.points, point);
+    return silhouette.some(
+        (ring) =>
+            insideOutline(ring, point) ||
+            (reach > 0 && nearOutline(ring, point, reach)),
+    );
 }

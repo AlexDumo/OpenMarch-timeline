@@ -64,8 +64,6 @@ test.use({
         })),
         positions: [HOME, HOME, HOME],
     }),
-    // The time-stretch worklet (#216) can't load in the harness (see props.spec.mts)
-    allowedPageErrors: [/Audio worklet error/],
 });
 
 type Point = { x: number; y: number };
@@ -694,31 +692,66 @@ test("change: while a box is open everyone else fades, and nobody once it closes
     await expect.poll(dimmedIds).toEqual([]);
 });
 
-test("change: the field display bar holds paths, labels, equipment icons, shapes and the venue; the rest is in Settings › Field", async ({
+test("change: the field display bar holds paths and one Show on field panel (a switch per thing shown); set-once looks are in Settings › Field", async ({
     show,
 }) => {
     const { page } = show;
     // The toolbar's View tab is gone: display settings sit on the field
     await expect(page.getByRole("tab", { name: "View" })).toHaveCount(0);
     const bar = page.getByTestId("field-display-bar");
-    for (const id of [
-        "start-flag-positions",
-        "field-display-labels",
-        // What each performer holds, as an icon by the drill number (fork #992)
-        "field-display-equipment",
-        "field-display-shapes",
-        // The show's 3D venue under the grid (#1207), off by default
-        "field-display-venue",
-    ])
-        await expect(bar.getByTestId(id)).toBeVisible();
+    await expect(bar.getByTestId("start-flag-positions")).toBeVisible();
+    // One button for what the field draws, not an icon for every setting (owner, 2026-11-25)
+    const overlays = bar.getByTestId("field-display-overlays");
+    await expect(overlays).toBeVisible();
     // Nothing else crept in
-    await expect(bar.getByRole("button")).toHaveCount(5);
+    await expect(bar.getByRole("button")).toHaveCount(2);
     await expect(page.getByTestId("open-view3d")).toBeVisible();
+    await overlays.click();
+    const panel = page.getByTestId("field-display-overlays-panel");
+    // One row per thing the field can show, each a switch (fork #1332's redesign)
+    for (const name of ["Drill numbers", "Equipment icons", "Shape outlines"])
+        await expect(panel.getByRole("switch", { name })).toBeChecked();
+    for (const name of ["Facing", "Venue"])
+        await expect(panel.getByRole("switch", { name })).not.toBeChecked();
+    // A row's choice shows beside its switch while it's on
+    await expect(
+        panel.getByRole("group", { name: "Drill numbers" }),
+    ).toBeVisible();
+    await panel.getByRole("switch", { name: "Drill numbers" }).click();
+    await expect(
+        panel.getByRole("group", { name: "Drill numbers" }),
+    ).toHaveCount(0);
+    // The row's name stays on one line beside Holding something else: the who button gives way
+    const equipmentName = panel.getByText("Equipment icons", { exact: true });
+    expect(
+        await equipmentName.evaluate(
+            (el) =>
+                el.getBoundingClientRect().height <
+                parseFloat(getComputedStyle(el).lineHeight) * 1.5,
+        ),
+    ).toBe(true);
+    // Equipment icons for some sections only: the who menu lists the show's sections
+    await panel.getByTestId("field-display-equipment-who").click();
+    const menu = page.getByTestId("field-display-equipment-menu");
+    await expect(
+        menu.getByRole("menuitemcheckbox", { name: "Everyone" }),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+    const facing = panel.getByRole("switch", { name: "Facing" });
+    await facing.click();
+    await expect(facing).toBeChecked();
+    await page.keyboard.press("Escape");
+    await expect(panel).toHaveCount(0);
 
     const settings = await openSettings(page, "Field");
     for (const name of ["Grid lines", "Half lines", "Step size warnings"])
         await expect(settings.getByRole("switch", { name })).toBeVisible();
-    for (const name of ["Normal", "Above the dot"])
+    for (const name of [
+        "Auto: smaller when crowded",
+        "Above the dot",
+        "After the drill number",
+        "Faint",
+    ])
         await expect(settings.getByRole("radio", { name })).toBeChecked();
     // While shaping is gone: an open shape always fades the rest
     await expect(
@@ -1719,8 +1752,9 @@ test("change: a selected placed box is calm with the pointer away, shows its con
     const barOpacity = () =>
         bar.evaluate((el) => Number(getComputedStyle(el).opacity));
 
-    // Away from the box, on empty field: faint controls, no fill, a faded editor
-    const away = await toScreen(page, { x: cf.x + 20 * S, y: cf.y - 5 * S });
+    // Away from the box, on empty field: faint controls, no fill, a faded editor (clear of the
+    // editor's two rows under the box)
+    const away = await toScreen(page, { x: cf.x + 20 * S, y: cf.y - 20 * S });
     await page.mouse.move(away.x, away.y);
     await expect.poll(calm).toBe(true);
     await expect.poll(handleOpacity).toBe("0.25");
@@ -2317,13 +2351,13 @@ test("change: Expand twice and Shrink once keep the across:deep ratio and the pi
     );
 });
 
-test("change: in a narrow window the editor goes onto two rows, inside the field; one row when it fits (owner)", async ({
+test("change: in a narrow window the editor keeps its two rows inside the field, folding the turn into one button; unfolded when it fits (owner, 2026-12-01)", async ({
     show,
 }) => {
     const { page } = show;
     await drawBox(show);
     const bar = page.getByTestId("shape-tool-readout-bar");
-    await expect(bar).toHaveAttribute("data-rows", "1");
+    await expect(bar).toHaveAttribute("data-fold", "0");
     /** The bar and the field it floats over, on screen */
     const boxes = () =>
         bar.evaluate((el) => {
@@ -2339,24 +2373,27 @@ test("change: in a narrow window the editor goes onto two rows, inside the field
     const wide = await boxes();
 
     await page.setViewportSize({ width: 820, height: 800 });
-    await expect(bar).toHaveAttribute("data-rows", "2");
+    await expect(bar).not.toHaveAttribute("data-fold", "0");
     await expect
         .poll(async () => {
             const { left, right } = await boxes();
             return Math.min(left, right);
         })
         .toBeGreaterThanOrEqual(0);
-    expect((await boxes()).height).toBeGreaterThan(wide.height * 1.5);
-    // Every control is still there to press
+    // Still two rows, not more
+    expect((await boxes()).height).toBeLessThan(wide.height * 1.3);
+    // Every control is still there to press, Expand in the turn's panel
+    await page.getByTestId("shape-editor-turn-fold").click();
     await expect(page.getByTestId("shape-editor-expand")).toBeInViewport({
         ratio: 1,
     });
+    await page.keyboard.press("Escape");
 
     await page.setViewportSize({ width: 1400, height: 900 });
-    await expect(bar).toHaveAttribute("data-rows", "1");
+    await expect(bar).toHaveAttribute("data-fold", "0");
 });
 
-test("change: a press that makes the editor too wide for one row keeps its rows until let go, so the pressed control stays put (review of #493)", async ({
+test("change: a press that makes the editor too wide keeps its folds until let go, so the pressed control stays put (review of #493)", async ({
     show,
 }) => {
     const { page } = show;
@@ -2367,7 +2404,7 @@ test("change: a press that makes the editor too wide for one row keeps its rows 
     await page.setViewportSize({ width: 1034, height: 1000 });
     await drawBox(show);
     const bar = page.getByTestId("shape-tool-readout-bar");
-    await expect(bar).toHaveAttribute("data-rows", "1");
+    const before = await bar.getAttribute("data-fold");
     const more = page.getByRole("button", { name: "One more across" });
     const at = (await more.boundingBox())!;
     await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
@@ -2377,10 +2414,9 @@ test("change: a press that makes the editor too wide for one row keeps its rows 
         "data-held",
         "true",
     );
-    await expect(bar).toHaveAttribute("data-rows", "1");
+    await expect(bar).toHaveAttribute("data-fold", before!);
     expect(Math.abs((await more.boundingBox())!.x - at.x)).toBeLessThan(1);
-    // Let go, it goes onto two rows, inside the field
-    await expect(bar).toHaveAttribute("data-rows", "2");
+    // Let go, it folds as it needs to, inside the field
     await expect
         .poll(() =>
             bar.evaluate((el) => {
@@ -3004,23 +3040,28 @@ test("change: a placed box keeps its distribution, Files with the short rank at 
     );
 });
 
-test("change: the editor's second row holds the mode menu, a divider and then the layout menu, the gap menu only in Outline and Reshuffle only in Spread (#435)", async ({
+test("change: the shape's row holds, after its numbers, the mode menu, a divider and then the layout menu, the gap menu only in Outline and Reshuffle only in Spread (#435)", async ({
     show,
 }) => {
     const { page } = show;
     await drawBox(show);
     const editor = page.getByTestId("shape-tool-readout");
-    const bar = editor.getByTestId("shape-tool-readout-bar");
-    const row = editor.getByTestId("shape-tool-readout-fill");
+    const shapeRow = editor.getByTestId("shape-tool-readout-shape");
+    const row = shapeRow.getByTestId("shape-tool-readout-fill");
     const modes = row.getByTestId("shape-mode-menu");
     const layout = row.getByTestId("shape-layout-menu");
     await expect(modes).toBeVisible();
     await expect(layout).toBeVisible();
-    await expect(bar.getByTestId("shape-mode-menu")).toHaveCount(0);
     const box = async (l: Locator) => (await l.boundingBox())!;
-    // Under the bar, the mode menu first, then a divider before the layout menu
-    expect((await box(row)).y).toBeGreaterThan((await box(bar)).y);
+    // After the numbers, the mode menu first, then a divider before the layout menu; the move's
+    // row, with Place, under them (two rows, owner 2026-12-01)
+    expect((await box(modes)).x).toBeGreaterThan(
+        (await box(editor.getByTestId("shape-tool-readout-text"))).x,
+    );
     expect((await box(modes)).x).toBeLessThan((await box(layout)).x);
+    expect(
+        (await box(editor.getByTestId("shape-tool-readout-move"))).y,
+    ).toBeGreaterThan((await box(shapeRow)).y);
     const extras = row.getByTestId("shape-tool-readout-mode-extras");
     await expect(extras.getByTestId("shape-layout-menu")).toBeVisible();
     expect(
@@ -3036,10 +3077,9 @@ test("change: the editor's second row holds the mode menu, a divider and then th
     // Nothing after the menu: no divider either
     await expect(extras).toBeHidden();
 
-    // Spread: Reshuffle on the second row, not the bar
+    // Spread: Reshuffle after the mode menu
     await pickMode(page, "spread");
     await expect(row.getByTestId("shape-editor-reshuffle")).toBeVisible();
-    await expect(bar.getByTestId("shape-editor-reshuffle")).toHaveCount(0);
     expect((await box(modes)).x).toBeLessThan(
         (await box(row.getByTestId("shape-editor-reshuffle"))).x,
     );
@@ -3078,8 +3118,16 @@ test("change: from the keyboard, Tab reaches the mode menu, Enter opens it on Gr
     await drawBox(show);
     const editor = page.getByTestId("shape-tool-readout");
     const modes = editor.getByTestId("shape-mode-menu");
-    await editor.getByTestId("shape-editor-place").focus();
-    await page.keyboard.press("Tab");
+    // The mode menu follows the shape's numbers on its row: Tab from the last of them
+    const numbers = editor.getByTestId("shape-tool-readout-shape");
+    await numbers.locator("button").first().focus();
+    for (
+        let i = 0;
+        i < 12 &&
+        !(await modes.evaluate((el) => el === document.activeElement));
+        i++
+    )
+        await page.keyboard.press("Tab");
     await expect(modes).toBeFocused();
     await page.keyboard.press("Enter");
     const menu = page.getByTestId("shape-mode-menu-content");
@@ -4273,6 +4321,10 @@ test("change: Keep in view: an edit that leaves the box and editor in view doesn
     show,
 }) => {
     const { page } = show;
+    // Room under the editor's rows, so the edits keep it in view
+    const viewport = page.viewportSize()!;
+    await page.setViewportSize({ ...viewport, height: viewport.height + 80 });
+    await expectCanvasMatchesShow(show);
     await drawBox(show);
     const size = page.getByTestId("shape-editor-size");
     const before = await settledPan(page);
@@ -4562,13 +4614,13 @@ test("change: the pivot of a box placed on a page and again on the next one chan
 });
 
 /**
- * The field menu's first entry after Copy, Paste and Paste exactly (#961), which always lead it:
- * where the shape entries (Group, Ungroup) start
+ * The field menu's first entry after Copy, Paste and Paste exactly (#961), then Select › and
+ * Select all (#1359), which always lead it: where the shape entries (Group, Ungroup) start
  */
 const firstShapeItem = (menu: Locator) =>
     menu
         .getByRole("menuitem")
-        .filter({ hasNotText: /^(Copy|Paste)/ })
+        .filter({ hasNotText: /^(Copy|Paste|Select)/ })
         .first();
 
 test.describe("a box carried onto a page with no positions of its own (#485)", () => {
@@ -5573,7 +5625,7 @@ test("change: every shortcut is in the command palette: the ring opens latched f
     // A nudge, with its key
     await page.keyboard.press("ControlOrMeta+k");
     await palette.fill("nudge up");
-    await expect(page.getByRole("option").first()).toHaveText(/^Nudge up.*W$/);
+    await expect(page.getByRole("option").first()).toHaveText(/^Nudge up.*↑$/);
 
     // Box and Circle are Shape › Box and Shape › Circle, with their keys
     await palette.fill("box");
