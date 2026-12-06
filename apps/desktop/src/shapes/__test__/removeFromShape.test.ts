@@ -18,6 +18,7 @@ import {
     removedFromShape,
     writeRemoveFromShape,
 } from "../placed/removeFromShape";
+import { removeFromShapeRefusal } from "../placed/useRemoveFromShape";
 import { placementOf, writePlacement } from "../tool/shapePlacement";
 import type { ToolEnv } from "../tool/toolKind";
 import { openTool, pointerMove, press, release } from "../tool/toolMachine";
@@ -197,4 +198,48 @@ describe("Remove from shape on a group", () => {
             }
         },
     );
+});
+
+describe("Remove from shape while a move is isolated", () => {
+    // A shape at count 17 with members 1 and 2; member 2's spot is open
+    const box = {
+        recipe: {
+            id: 1,
+            beat: 17,
+            shapeKey: 1,
+            kind: "group",
+            kindVersion: 1,
+            params: {},
+            orderMode: "nearest",
+            reverse: false,
+            members: [
+                { marcherId: 1, slot: 0, x: 0, y: 0 },
+                { marcherId: 2, slot: 1, x: 20, y: 0 },
+            ],
+        },
+    } as unknown as PlacedBox;
+    const found = [{ box }];
+    const move = (end: number, ids: number[]) => ({
+        end,
+        marcherIds: new Set(ids),
+    });
+
+    plainIt("runs outside isolation", () => {
+        expect(removeFromShapeRefusal(found, null)).toBeNull();
+    });
+    plainIt("runs when the isolated move holds the whole shape", () => {
+        expect(removeFromShapeRefusal(found, move(17, [1, 2, 3]))).toBeNull();
+    });
+    plainIt("is greyed out when the shape has marchers in other moves", () => {
+        expect(removeFromShapeRefusal(found, move(17, [2]))).toBe("isolated");
+    });
+    plainIt("is greyed out when the isolated move ends elsewhere", () => {
+        expect(removeFromShapeRefusal(found, move(9, [1, 2]))).toBe("isolated");
+    });
+    plainIt("keeps the other reasons first", () => {
+        expect(removeFromShapeRefusal([], move(9, []))).toBe("needsOpenSpot");
+        expect(removeFromShapeRefusal([...found, ...found], null)).toBe(
+            "oneShape",
+        );
+    });
 });

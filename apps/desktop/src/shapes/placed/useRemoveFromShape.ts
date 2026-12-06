@@ -5,6 +5,7 @@ import { queueHistoryStep } from "@/shortcuts/handlers/historyQueue";
 import { useActionHandler } from "@/shortcuts/useActionHandler";
 import {
     displayedBeat,
+    isolatedTimeline,
     useTimelineSelectionStore,
 } from "@/stores/TimelineSelectionStore";
 import {
@@ -15,6 +16,7 @@ import { currentShapeField, shapeContextFor } from "../field/shapeFieldContext";
 import { toolEnvFor } from "../tool/toolEnv";
 import { useShapeToolStore } from "../tool/shapeToolStore";
 import { useBoxSelectionStore } from "./boxSelectionStore";
+import { shapeInIsolatedMove, type IsolatedMove } from "./isolatedShape";
 import type { PlacedBox } from "./placedBox";
 import { placedBoxesAt, placedBoxesRead } from "./placedBoxStore";
 import { writeRemoveFromShape } from "./removeFromShape";
@@ -39,12 +41,38 @@ export function openSpotsOf(
 const selectedNow = (): readonly number[] =>
     activeFieldEditor()?.selected() ?? [];
 
+/** Why Remove from shape can't run on `found` now, or `null` when it can */
+export type RemoveFromShapeRefusal = "needsOpenSpot" | "oneShape" | "isolated";
+
+/**
+ * Whether Remove from shape can take `found` (from `openSpotsOf`) out, and if not, why. While a
+ * move is isolated, only a shape the isolated move holds can lose a member (ADR 0006 §4,
+ * "Isolates"; ADR 0012 §8): isolation promises edits stay in one move.
+ */
+export function removeFromShapeRefusal(
+    found: readonly { box: PlacedBox }[],
+    isolated: IsolatedMove | null,
+): RemoveFromShapeRefusal | null {
+    if (found.length === 0) return "needsOpenSpot";
+    if (found.length > 1) return "oneShape";
+    if (isolated && !shapeInIsolatedMove(found[0]!.box, isolated))
+        return "isolated";
+    return null;
+}
+
+const refusalNow = (): RemoveFromShapeRefusal | null =>
+    removeFromShapeRefusal(
+        openSpotsOf(selectedNow()),
+        isolatedTimeline(useTimelineSelectionStore.getState()),
+    );
+
 /**
  * **Remove from shape** (`shapeRemoveFromShape`, ADR 0006 §9.1): the selected marchers whose spots
  * in one shape drawn at the playhead are open, taken out of it (`writeRemoveFromShape`), as one
  * undo step. The field's menu offers it on an open spot's ring and on such a marcher; the palette
- * has it too. Greyed out, with the reason, while no selected marcher has an open spot, or they are
- * in two shapes. Off while the Shape tool is open.
+ * has it too. Greyed out, with the reason, while no selected marcher has an open spot, they are in
+ * two shapes, or a move is isolated and the shape has marchers in other moves
+ * (`removeFromShapeRefusal`). Off while the Shape tool is open.
  */
 export function useRemoveFromShapeAction(): void {
     const queryClient = useQueryClient();
@@ -54,8 +82,8 @@ export function useRemoveFromShapeAction(): void {
     useActionHandler(
         "shapeRemoveFromShape",
         () => {
+            if (refusalNow() !== null) return;
             const found = openSpotsOf(selectedNow());
-            if (found.length !== 1) return;
             const { box, marcherIds } = found[0]!;
             const field = currentShapeField();
             if (!field) return;
@@ -74,20 +102,29 @@ export function useRemoveFromShapeAction(): void {
             }, undefined);
         },
         {
-            enabled: () => ready && openSpotsOf(selectedNow()).length === 1,
+            enabled: () => ready && refusalNow() === null,
             ignoreRepeat: true,
             disabledReason: () => {
                 if (!ready) return undefined;
-                const found = openSpotsOf(selectedNow());
-                return found.length > 1
-                    ? tolgee.t(
-                          "shapes.placed.removeFromShape.oneShape",
-                          "Select open spots in one shape at a time",
-                      )
-                    : tolgee.t(
-                          "shapes.placed.removeFromShape.needsOpenSpot",
-                          "Select a marcher whose spot in a shape is open",
-                      );
+                switch (refusalNow()) {
+                    case "oneShape":
+                        return tolgee.t(
+                            "shapes.placed.removeFromShape.oneShape",
+                            "Select open spots in one shape at a time",
+                        );
+                    case "isolated":
+                        return tolgee.t(
+                            "shapes.placed.removeFromShape.isolated",
+                            "This shape has marchers in other moves. Edit it outside isolation.",
+                        );
+                    case "needsOpenSpot":
+                        return tolgee.t(
+                            "shapes.placed.removeFromShape.needsOpenSpot",
+                            "Select a marcher whose spot in a shape is open",
+                        );
+                    default:
+                        return undefined;
+                }
             },
         },
     );

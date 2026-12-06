@@ -2364,6 +2364,7 @@
             "selectWholeShape": "Select {shape, select, block {box} circle {circle} other {shape}}",
             "removeFromShape": {
                 "error": "Couldn't remove the marcher from the shape",
+                "isolated": "This shape has marchers in other moves. Edit it outside isolation.",
                 "needsOpenSpot": "Select a marcher whose spot in a shape is open",
                 "oneShape": "Select open spots in one shape at a time"
             },
