@@ -1009,6 +1009,11 @@ For one marcher on one page:
     §9.1: membership changes only when the shape is edited at that count).
   - The edit is not refused once shapes are stored at a count; `shapePartlyHeld` is interim.
   - Expert's rule is unchanged: a move added inside a hold ends the hold there.
+  - **Decided, to be confirmed by trying it in a build** (owner, 2026-12-06). When quizzed, the
+    owner's first answer was twice that a held member walks to its new spot. The rule changes an
+    earlier page while the designer looks at a later one, so #1460 puts a build in front of the
+    owner before it ships. The alternative on the table is that a shape edit ends the hold at
+    that page and the rest of the hold continues from the new spot.
 - Hold from last keyframe holds exactly the selected marchers. A box is never held as a whole.
 - The resolver's `hold` span means any standing still and is an internal word.
 
