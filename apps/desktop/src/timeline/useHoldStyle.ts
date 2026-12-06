@@ -5,10 +5,9 @@ import { isInsideHeldMark } from "@/db-functions/timelineHeldArrival";
 import { setHoldStyle } from "@/db-functions/timelineHoldStyle";
 import { useTimelineSelectionStore } from "@/stores/TimelineSelectionStore";
 import { sharedHoldStyle, type HoldStyle } from "./holdStyle";
-import { heldAt, readMarcherStates } from "./marcherState";
-import { resolverSpans, useTimelineResolverStore } from "./timelineStore";
+import { heldAt } from "./marcherState";
 import { toastTimelineError } from "./timelineErrorMessages";
-import { useHeldMarksStore } from "./useHeldMarks";
+import { useHeldMarksStore, useSelectionStateReads } from "./useHeldMarks";
 
 /** The selection's hold style at the playhead (`useSelectionHoldStyle`). */
 export interface SelectionHoldStyle {
@@ -39,21 +38,9 @@ export function useSelectionHoldStyle(
         s.selection.kind === "range" ? s.selection.end : null,
     );
     const marks = useHeldMarksStore((s) => s.marks);
-    const resolver = useTimelineResolverStore((s) => s.resolver);
-    const version = useTimelineResolverStore((s) => s.version);
+    const reads = useSelectionStateReads(marcherIds);
     return useMemo(() => {
-        void version; // a new version means new spans
-        const heldIds =
-            beat === null || !resolver
-                ? null
-                : heldAt(
-                      readMarcherStates(
-                          marcherIds,
-                          (id) => resolverSpans(resolver, id),
-                          marks,
-                      ),
-                      beat,
-                  );
+        const heldIds = beat === null || !reads ? null : heldAt(reads, beat);
         // The hold each Held marcher is in: the mark that takes the style
         const held =
             beat === null || !heldIds
@@ -79,5 +66,5 @@ export function useSelectionHoldStyle(
                 );
             },
         };
-    }, [marcherIds, marks, beat, resolver, version]);
+    }, [marcherIds, marks, beat, reads]);
 }
