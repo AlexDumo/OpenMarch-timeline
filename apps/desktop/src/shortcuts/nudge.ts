@@ -4,7 +4,25 @@ import {
     nextLineShift,
     type FieldLines,
 } from "@/field/editor/linePull";
+import { useFieldViewStore } from "@/field/three/fieldView";
 import type { NudgeArgs } from "./definitions";
+
+const OPPOSITE = {
+    up: "down",
+    down: "up",
+    left: "right",
+    right: "left",
+} as const satisfies Record<NudgeArgs["direction"], NudgeArgs["direction"]>;
+
+/**
+ * A nudge as the field shows it: the arrow keys move what's selected the way they point on
+ * screen, so seen from the performers' side (the field turned half a turn, `fieldViewFrom.ts`)
+ * Up moves toward the front sideline.
+ */
+export function nudgeOnScreen(nudge: NudgeArgs): NudgeArgs {
+    if (!useFieldViewStore.getState().turned) return nudge;
+    return { ...nudge, direction: OPPOSITE[nudge.direction] };
+}
 
 const FIXED_STEPS = { quarter: 0.25, tenth: 0.1, one: 1, four: 4 } as const;
 

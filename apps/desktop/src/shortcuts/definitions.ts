@@ -1054,6 +1054,17 @@ const STATIC_ACTIONS = {
         scope: "canvas",
         defaultBindings: [],
     },
+    // The field seen from the performers' side, turned half a turn (`fieldViewFrom.ts`), or back to
+    // the audience's. Unbound: from the display bar's View from button, the View menu or the palette
+    toggleFieldViewFrom: {
+        labelKey: "actions.ui.toggleFieldViewFrom",
+        keywordsKey: "actions.ui.toggleFieldViewFromKeywords",
+        toggleOnKey: "actions.ui.viewFromPerformers",
+        toggleOffKey: "actions.ui.viewFromAudience",
+        category: "ui",
+        scope: "canvas",
+        defaultBindings: [],
+    },
     toggleView3dCameraOnField: {
         labelKey: "actions.ui.toggleView3dCameraOnField",
         toggleOnKey: "actions.ui.showView3dCameraOnField",

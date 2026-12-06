@@ -105,6 +105,8 @@ function ShownCamera({
             zoom: s.zoom,
             width: s.width,
             height: s.height,
+            turned: s.turned,
+            field: s.field,
         })),
     );
     const dragging = useFieldCameraStore((s) => s.dragging);

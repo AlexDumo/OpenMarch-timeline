@@ -52,7 +52,11 @@ import { runAction } from "@/shortcuts/registry";
 import { readShortcutContext } from "@/shortcuts/context";
 import type { FieldMarchers } from "@/field/three/fieldMarchers";
 import type { FieldTheme } from "@openmarch/core";
-import { useFieldViewStore, type FieldView } from "@/field/three/fieldView";
+import {
+    turnedPoint,
+    useFieldViewStore,
+    type MaybeTurnedView,
+} from "@/field/three/fieldView";
 import { ordersInForce } from "@/db-functions/rememberedOrder";
 import { DOT_RADIUS } from "@/field/editor/hitTest";
 import { setSelectionCover } from "@/field/editor/selectionCoverStore";
@@ -123,6 +127,8 @@ import { resolveMarcherLook } from "@/entity-components/appearance";
 const LANE_INK = "#1c1f26";
 /** How far the selection box stands clear of the selection's lane and names, in CSS px (step 4j) */
 const SELECTION_CLEARANCE = 5;
+/** A view with no pan or zoom, for turning field points (`turnedPoint`) */
+const NO_PAN = { width: 0, height: 0, zoom: 1, panX: 0, panY: 0 };
 /**
  * Whether known orders run their comet (`OrderCometRings`): not for someone who turned motion down,
  * nor while the field doesn't animate (Performance mode, a slow machine). Follows either changing.
@@ -574,12 +580,14 @@ export default function MarcherOrderOverlay({
     );
     const view = useFieldViewStore(
         useShallow(
-            (s): FieldView => ({
+            (s): MaybeTurnedView => ({
                 width: s.width,
                 height: s.height,
                 zoom: s.zoom,
                 panX: s.panX,
                 panY: s.panY,
+                turned: s.turned,
+                field: s.field,
             }),
         ),
     );
@@ -619,9 +627,25 @@ export default function MarcherOrderOverlay({
     // Worked out on screen but with the pan left out (the field scaled by the zoom, then moved by
     // the pan), so panning only moves what's drawn (the SVG group below) and works nothing out again
     const zoom = view.zoom;
+    // Seen from the performers' side the field is turned (`fieldViewFrom.ts`): points are turned
+    // before they're scaled, so what's worked out on screen reads as drawn
+    const turned = view.turned;
+    const area = view.field;
+    const asDrawn = useCallback(
+        (p: XY): XY =>
+            turnedPoint({ ...NO_PAN, turned, field: area }, p.x, p.y),
+        [turned, area],
+    );
+    const scaled = useCallback(
+        (p: XY): XY => {
+            const t = asDrawn(p);
+            return { x: t.x * zoom, y: t.y * zoom };
+        },
+        [asDrawn, zoom],
+    );
     const everyone = useMemo(
-        () => everyoneAt.map((p) => ({ x: p.x * zoom, y: p.y * zoom })),
-        [everyoneAt, zoom],
+        () => everyoneAt.map(scaled),
+        [everyoneAt, scaled],
     );
     // The size the labels are drawn at: Auto's for where everyone stands, else the style's
     const labelSize = useMemo(
@@ -653,9 +677,11 @@ export default function MarcherOrderOverlay({
                     labelSize * zoom <= labels.fadeFrom
                 )
                     return null;
+                // Drawn upright above (or beside) its turned spot
+                const at = asDrawn(p);
                 const box = labelBoxAt(
-                    p.x,
-                    p.y,
+                    at.x,
+                    at.y,
                     labels.atlas.measure(text),
                     labelSize,
                     labels.style.beside,
@@ -668,7 +694,7 @@ export default function MarcherOrderOverlay({
                     maxY: (box.y + box.height / 2) * zoom,
                 };
             },
-        [labels, labelSize, zoom],
+        [labels, labelSize, zoom, asDrawn],
     );
     const selectedSet = useMemo(() => new Set(ids), [ids]);
     // A guessed order isn't drawn at rest. Alt shows every one showing, hollow and dashed; the
@@ -680,8 +706,11 @@ export default function MarcherOrderOverlay({
         [alt, orderHover, selectedSet],
     );
     const drawn = useMemo((): DrawnLine[] => {
-        const onScreen = (p: XY): XY => ({ x: p.x * zoom, y: p.y * zoom });
-        const floorAt = (p: XY) => floor.brightnessAt(p.x / zoom, p.y / zoom);
+        const onScreen = scaled;
+        const floorAt = (p: XY) => {
+            const at = asDrawn({ x: p.x / zoom, y: p.y / zoom });
+            return floor.brightnessAt(at.x, at.y);
+        };
         const busyOf = (
             order: readonly number[],
             at: ReadonlyMap<number, XY>,
@@ -805,6 +834,8 @@ export default function MarcherOrderOverlay({
         lineIds,
         linesAt,
         zoom,
+        scaled,
+        asDrawn,
         dotRadius,
         reach,
         alt,
@@ -855,11 +886,20 @@ export default function MarcherOrderOverlay({
             const label = p && labelBox(id, p);
             if (label) add(label);
         }
+        // Back on the field from what's drawn: turned, its corners swap
+        const a = asDrawn({
+            x: (b.minX - SELECTION_CLEARANCE) / zoom,
+            y: (b.minY - SELECTION_CLEARANCE) / zoom,
+        });
+        const c = asDrawn({
+            x: (b.maxX + SELECTION_CLEARANCE) / zoom,
+            y: (b.maxY + SELECTION_CLEARANCE) / zoom,
+        });
         const rect = {
-            left: (b.minX - SELECTION_CLEARANCE) / zoom,
-            top: (b.minY - SELECTION_CLEARANCE) / zoom,
-            right: (b.maxX + SELECTION_CLEARANCE) / zoom,
-            bottom: (b.maxY + SELECTION_CLEARANCE) / zoom,
+            left: Math.min(a.x, c.x),
+            top: Math.min(a.y, c.y),
+            right: Math.max(a.x, c.x),
+            bottom: Math.max(a.y, c.y),
         };
         return Object.values(rect).every(Number.isFinite) ? rect : null;
     }, [
@@ -874,6 +914,7 @@ export default function MarcherOrderOverlay({
         linesAt,
         labelBox,
         zoom,
+        asDrawn,
     ]);
     // Before paint, so the box drawn this frame stands round this frame's lane
     useLayoutEffect(() => setSelectionCover(cover), [cover]);
@@ -883,16 +924,14 @@ export default function MarcherOrderOverlay({
         const selectedAt = [
             ...(sweep ? sweep.ids : ids).flatMap((id) => {
                 const p = (sweep ? sweep.at : linesAt).get(id);
-                return p
-                    ? [{ at: { x: p.x * zoom, y: p.y * zoom }, r: reach }]
-                    : [];
+                return p ? [{ at: scaled(p), r: reach }] : [];
             }),
         ];
         return [
             ...everyone.map((at) => ({ at, r: dotRadius + 0.5 })),
             ...selectedAt,
         ];
-    }, [sweep, ids, linesAt, everyone, zoom, dotRadius, reach]);
+    }, [sweep, ids, linesAt, everyone, scaled, dotRadius, reach]);
     const fieldBackground = theme.background;
     const ink = useMemo(
         () => orderInk(isDarkField(fieldBackground)),
@@ -937,7 +976,7 @@ export default function MarcherOrderOverlay({
                 selectedSet.has(id) || sweep ? reach : dotRadius + 0.5;
             return [
                 {
-                    at: { x: p.x * zoom, y: p.y * zoom },
+                    at: scaled(p),
                     r: inner + width / 2,
                     width,
                     tone: haloTone(fill),
@@ -955,7 +994,7 @@ export default function MarcherOrderOverlay({
         dotRadius,
         reach,
         selectedSet,
-        zoom,
+        scaled,
     ]);
 
     // The names the halos are cut away from, as the lanes are: a selected dot's halo reaches out to

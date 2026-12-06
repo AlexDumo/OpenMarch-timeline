@@ -120,7 +120,7 @@ import { attachFieldGestures } from "./fieldGestures";
 import { fingerRole, holdDragArea, penDrag } from "./fieldDragModes";
 import { useFieldAreaTool } from "@/field/fieldSelectTool";
 import { runFieldHistory } from "./fieldHistory";
-import { cameraBounds, useFieldViewStore } from "./fieldView";
+import { aimFieldCamera, useFieldViewStore } from "./fieldView";
 import {
     attachFieldNavigation,
     enterFieldEditView,
@@ -129,6 +129,7 @@ import {
     glideToFitAfterResize,
     resetView,
     settleView,
+    setViewTurned,
 } from "./fieldNavigation";
 import { GlyphAtlas } from "./sdfText";
 import { selectionBoxPadding } from "./selectionRing";
@@ -151,6 +152,7 @@ import {
     washedColor,
     withLightLines,
 } from "./venueUnderlay/fieldVenue";
+import { useFieldViewFromAction } from "@/field/fieldViewFromAction";
 import { useFieldVenueAction } from "./venueUnderlay/useFieldVenueAction";
 import { useVenueSettings } from "@/hooks/queries/useVenueSettings";
 import { KIT_FIELD_STYLE, kitFieldStyle } from "@/view3d/core/kits/fieldStyle";
@@ -299,6 +301,7 @@ function ThreeFieldView() {
         : KIT_FIELD_STYLE[venueKit];
     const venue3d = venueLook(fieldVenue, venueStyle);
     useFieldVenueAction(venueStyle);
+    useFieldViewFromAction();
     // What the venue paints in Full color (its yard lines, hashes and numbers on turf): the grid
     // leaves those out, so the field's own markings show once
     const [venuePainted, setVenuePainted] =
@@ -1315,12 +1318,19 @@ function FieldCamera({
         }
     }, [width, height, fieldProperties, strips, ready, opened, settled]);
 
+    // Seen from the performers' side (`fieldViewFrom.ts`), the field turns half a turn. The Edit
+    // field mode's rulers read the field as the audience sees it, so it turns back while it's on
+    const viewFrom = useUiSettingsStore((s) => s.uiSettings.fieldViewFrom);
+    const fieldEditing = useIsFieldEditMode();
+    useLayoutEffect(() => {
+        setViewTurned(viewFrom === "performer" && !fieldEditing);
+    }, [viewFrom, fieldEditing]);
+
     useLayoutEffect(() => {
         const apply = () => {
             const view = useFieldViewStore.getState();
             if (view.width <= 0 || view.height <= 0) return;
-            Object.assign(camera, cameraBounds(view));
-            camera.updateProjectionMatrix();
+            aimFieldCamera(camera, view);
             invalidate();
         };
         apply();

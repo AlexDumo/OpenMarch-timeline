@@ -1,4 +1,5 @@
 import { useEffect, useMemo } from "react";
+import { useStore } from "zustand";
 import type { FieldViewFrom } from "@/field/fieldViewFrom";
 import type { PaintedMarkings } from "@/field/fieldPlan";
 import { useFrame, useThree } from "@react-three/fiber";
@@ -18,6 +19,13 @@ import { fieldGeometry, rgba01, type FieldRects } from "../fieldGeometry";
 import type { FieldShapeMesh } from "../fieldShapes";
 import { useFieldDraw } from "../fieldDrawContext";
 import { TextBatch, type GlyphAtlas, type TextLabel } from "../sdfText";
+
+/** A label turned upright about its anchor reaches the other way from it */
+const SWAPPED_ALIGN = {
+    left: "right",
+    center: "center",
+    right: "left",
+} as const;
 
 /**
  * Every rectangle of the field in one instanced draw. A rectangle thinner than
@@ -220,6 +228,9 @@ export default function FieldLayer({
     const draw = useFieldDraw();
     const dpr = useThree((s) => s.viewport.dpr);
     const gridLines = useUiSettingsStore((s) => s.uiSettings.gridLines);
+    // Under the turned camera (the performers' view on screen) the labels round the field keep
+    // upright in the box they'd fill; the painted yard numbers turn with the grass
+    const turned = useStore(draw.view, (s) => s.turned === true);
     const halfLines = useUiSettingsStore((s) => s.uiSettings.halfLines);
 
     const layer = useMemo(() => {
@@ -236,13 +247,15 @@ export default function FieldLayer({
         const batch = (atlas: GlyphAtlas, font: "number" | "label") => {
             const chosen = texts.filter((text) => text.font === font);
             const text = new TextBatch(atlas);
+            const upright = turned && font === "label";
+            text.upright = upright;
             text.setLabels(
                 chosen.map(
                     (t): TextLabel => ({
                         text: t.text,
                         size: t.size,
                         rotation: t.rotation,
-                        align: t.align,
+                        align: upright ? SWAPPED_ALIGN[t.align] : t.align,
                         baseline: t.baseline,
                         letterSpacing: t.letterSpacing,
                         color: rgba01(t.color),
@@ -270,6 +283,7 @@ export default function FieldLayer({
         labelAtlas,
         viewFrom,
         painted,
+        turned,
     ]);
 
     useEffect(() => {

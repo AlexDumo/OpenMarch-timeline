@@ -164,6 +164,7 @@ attribute vec4 aStroke;
 attribute float aShape;
 uniform float uUnit;
 uniform float uPixel;
+uniform float uTurn; // -1 under a camera turned half a turn: the marker shape stays upright
 varying vec2 vLocal;
 varying float vRadius;
 varying float vHalfStroke;
@@ -183,7 +184,7 @@ void main() {
     float extent = radius * (aShape > 2.5 ? 1.35 : aShape > 0.5 ? 1.2 : 1.0) + vHalfStroke + uPixel;
     vLocal.x = (position.x * 2.0 - 1.0) * extent;
     vLocal.y = position.y * extent;
-    gl_Position = projectionMatrix * viewMatrix * vec4(aDot.xy + vLocal, 0.0, 1.0);
+    gl_Position = projectionMatrix * viewMatrix * vec4(aDot.xy + uTurn * vLocal, 0.0, 1.0);
 }`;
 
 const DOT_FRAGMENT = /* glsl */ `
@@ -234,7 +235,11 @@ function material(vertexShader: string, fragmentShader: string) {
     return new ShaderMaterial({
         vertexShader,
         fragmentShader,
-        uniforms: { uUnit: { value: 1 }, uPixel: { value: 1 } },
+        uniforms: {
+            uUnit: { value: 1 },
+            uPixel: { value: 1 },
+            uTurn: { value: 1 },
+        },
         transparent: true,
         depthTest: false,
         depthWrite: false,
@@ -351,6 +356,11 @@ export class DotBatch {
 
     setScale(unit: number, pixel: number) {
         setScale(this.mesh, unit, pixel);
+    }
+
+    /** Drawn under a camera turned half a turn (`aimFieldCamera`): marker shapes stay upright */
+    set upright(turned: boolean) {
+        this.mesh.material.uniforms.uTurn.value = turned ? -1 : 1;
     }
 
     dispose() {

@@ -157,6 +157,7 @@ attribute vec4 aColor;
 attribute float aScaled; // 1 for an icon in place of a dot: it grows as dots do when zoomed out
 attribute float aPicture; // 1 for a picture in its own colors (a show's flag), 0 for a tinted icon
 uniform vec2 uOffset;
+uniform float uTurn;    // -1 to draw upright under a camera turned half a turn, else 1
 uniform float uDotScale;
 varying vec2 vUv;
 varying vec4 vColor;
@@ -167,7 +168,7 @@ void main() {
     // y runs down on the field and up in the texture
     vUv = vec2(mix(aUv.x, aUv.z, position.x), mix(aUv.w, aUv.y, position.y));
     vColor = aColor;
-    gl_Position = projectionMatrix * viewMatrix * vec4(aAnchor + uOffset + local, 0.0, 1.0);
+    gl_Position = projectionMatrix * viewMatrix * vec4(aAnchor + uTurn * (uOffset + local), 0.0, 1.0);
 }`;
 
 const FRAGMENT = /* glsl */ `
@@ -315,6 +316,7 @@ export class IconBatch {
                     uPictures: { value: blankPictures() },
                     uOpacity: { value: 1 },
                     uOffset: { value: [0, 0] },
+                    uTurn: { value: 1 },
                     uDotScale: { value: 1 },
                 },
                 transparent: true,
@@ -408,6 +410,15 @@ export class IconBatch {
     /** Moves every icon by the same amount, in field units. */
     setOffset(x: number, y: number) {
         this.mesh.material.uniforms.uOffset.value = [x, y];
+    }
+
+    /**
+     * Drawn under a camera turned half a turn (the performers' view, `aimFieldCamera`): each
+     * label is turned with it about its anchor, offset included, so it reads upright on screen
+     * where it would sit unturned.
+     */
+    set upright(turned: boolean) {
+        this.mesh.material.uniforms.uTurn.value = turned ? -1 : 1;
     }
 
     /** How much larger than its field size a dot is drawn (`dotSizes`): icons in its place follow */

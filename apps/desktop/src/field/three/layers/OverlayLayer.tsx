@@ -58,7 +58,10 @@ export default function OverlayLayer({
     }, [plan, batches, invalidate]);
 
     useFrame(({ gl }) => {
-        const { zoom } = draw.view.getState();
+        const { zoom, turned } = draw.view.getState();
+        // Centered on their points, the labels read upright under a turned camera
+        if (batches.text) batches.text.upright = turned === true;
+        batches.dots.upright = turned === true;
         const unit = plan?.units === "screen" ? 1 / zoom : 1;
         const pixel = 1 / (zoom * gl.getPixelRatio());
         batches.strokes.setScale(unit, pixel);

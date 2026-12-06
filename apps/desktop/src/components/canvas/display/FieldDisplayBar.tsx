@@ -4,6 +4,7 @@ import { TransportTooltipProvider } from "@/components/timeline/ShortcutTooltip"
 import { StartFlagPositionsButton } from "./StartFlagPositionsButton";
 import SelectToolBar from "./SelectToolBar";
 import OverlaysButton from "./OverlaysButton";
+import ViewFromButton from "./ViewFromButton";
 import { useShowsSelectTool } from "@/field/fieldSelectTool";
 
 const BAR_CLASS =
@@ -11,10 +12,11 @@ const BAR_CLASS =
 
 /**
  * How the field is displayed, apart from the timeline: a small bar at the field's top right (the
- * zoom controls hold the bottom right). It replaced the toolbar's View tab. Two buttons: start
+ * zoom controls hold the bottom right). It replaced the toolbar's View tab. Three buttons: start
  * flag positions and path overlays (held with N as well as set, so a button of its own), and Show
  * on field, one panel for everything else drawn over the performers and the field (drill
- * numbers, equipment icons, facing, order, shape outlines, the venue). The Select tool's Box and
+ * numbers, equipment icons, facing, order, shape outlines, the venue), and View from performers,
+ * which turns the field around (`fieldViewFrom.ts`). The Select tool's Box and
  * Lasso sit above it in a bar of their own, outside the touch layout (whose pill has its own
  * drag modes).
  */
@@ -39,6 +41,7 @@ export default function FieldDisplayBar() {
                 >
                     <StartFlagPositionsButton />
                     <OverlaysButton />
+                    <ViewFromButton />
                 </div>
             </div>
         </TransportTooltipProvider>

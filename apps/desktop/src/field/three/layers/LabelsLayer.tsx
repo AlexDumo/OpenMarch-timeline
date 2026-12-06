@@ -10,6 +10,7 @@ import {
     type FieldNotDefined,
 } from "../fieldNotDefined";
 import { useFieldDraw } from "../fieldDrawContext";
+import { turnedPoint, type MaybeTurnedView } from "../fieldView";
 import { labelsShown, writeMarcherLooks } from "../marcherLooks";
 import { dotSizes } from "../selectionRing";
 import { TextBatch, type GlyphAtlas } from "../sdfText";
@@ -157,6 +158,39 @@ export function autoLabelSizeOf(
  * rewrites the colors, the keyframe look only the weights, and a frame only
  * the anchors.
  */
+/**
+ * `points` (x, y pairs) turned as the view turns them (`turnedPoint`), into the scratch buffer
+ * `key`, which grows to fit and is reused frame to frame.
+ */
+function turnedInto<K extends "shownSpots" | "fieldAnchors">(
+    buffers: Record<K, Float64Array>,
+    key: K,
+    points: Float64Array,
+    view: MaybeTurnedView,
+): Float64Array {
+    if (buffers[key].length !== points.length)
+        buffers[key] = new Float64Array(points.length);
+    const out = buffers[key];
+    for (let i = 0; i + 1 < points.length; i += 2) {
+        const p = turnedPoint(view, points[i]!, points[i + 1]!);
+        out[i] = p.x;
+        out[i + 1] = p.y;
+    }
+    return out;
+}
+
+/** Directions (x, y pairs) as the turned view draws them: reversed, into a reused buffer. */
+function reversed(
+    buffers: { directions: Float32Array },
+    directions: Float32Array,
+): Float32Array {
+    if (buffers.directions.length !== directions.length)
+        buffers.directions = new Float32Array(directions.length);
+    const out = buffers.directions;
+    for (let i = 0; i < directions.length; i++) out[i] = -directions[i]!;
+    return out;
+}
+
 export default function LabelsLayer({
     marchers,
     dimming,
@@ -275,6 +309,8 @@ export default function LabelsLayer({
         figurePictures: null as FigurePictures | null,
         /** The beat they were moved past turned figures at */
         turnBeat: null as number | null,
+        /** Placed for the turned camera (the performers' view) */
+        turned: false,
     });
     // The labels' widths, how far each caret starts in dot radii, and the anchors moved off the
     // carets, reused frame to frame
@@ -283,6 +319,10 @@ export default function LabelsLayer({
         reach: new Float32Array(0),
         anchors: new Float64Array(0),
         clear: new Float64Array(0),
+        /** Turned: the spots, and the anchors placed for them, as drawn */
+        shownSpots: new Float64Array(0),
+        fieldAnchors: new Float64Array(0),
+        directions: new Float32Array(0),
     });
 
     useEffect(() => {
@@ -306,7 +346,13 @@ export default function LabelsLayer({
     useEffect(() => look.subscribe(invalidate), [look, invalidate]);
 
     useFrame(() => {
-        const { zoom } = draw.view.getState();
+        const view = draw.view.getState();
+        const { zoom } = view;
+        // Seen from the performers' side the camera is turned half a turn (`aimFieldCamera`): the
+        // labels are placed round the spots as drawn, then turned back, and read upright
+        const turned = view.turned === true && view.field !== undefined;
+        text.upright = turned;
+        if (iconBatch) iconBatch.upright = turned;
         // Labels scale with the field and fade out when they'd be too small to read
         // (`QUALITY_SETTINGS`: low-quality mode hides them sooner)
         const { labelFadeFrom, labelFadeTo } = draw.quality();
@@ -354,6 +400,7 @@ export default function LabelsLayer({
             // The dots' colors
             (onDots && marchers.appearanceVersion !== last.appearanceVersion) ||
             marchers.idsVersion !== last.idsVersion ||
+            turned !== last.turned ||
             labels !== last.labels ||
             theme !== last.theme ||
             shown !== last.shown ||
@@ -449,12 +496,28 @@ export default function LabelsLayer({
                 figures?.turns !== undefined &&
                 marchers.drawnBeat !== last.turnBeat)
         ) {
-            const offCaret = offCarets
-                ? anchorsOffCarets(caretSizes(zoom), size)
+            const spots = turned
+                ? turnedInto(
+                      scratch.current,
+                      "shownSpots",
+                      marchers.positions,
+                      view,
+                  )
                 : marchers.positions;
-            const anchors = figurePictures
-                ? clearOfFigures(offCaret, figurePictures, size)
+            const offCaret = offCarets
+                ? anchorsOffCarets(caretSizes(zoom), size, spots, turned)
+                : spots;
+            const shownAnchors = figurePictures
+                ? clearOfFigures(offCaret, figurePictures, size, spots, turned)
                 : offCaret;
+            const anchors = turned
+                ? turnedInto(
+                      scratch.current,
+                      "fieldAnchors",
+                      shownAnchors,
+                      view,
+                  )
+                : shownAnchors;
             text.setAnchors(anchors);
             // In place of a dot an icon stays on the spot
             iconBatch?.setAnchors(onDots ? marchers.positions : anchors);
@@ -483,6 +546,7 @@ export default function LabelsLayer({
             caretSelection: marchers.selectionVersion,
             figurePictures,
             turnBeat: marchers.drawnBeat,
+            turned,
         };
     });
 
@@ -491,14 +555,20 @@ export default function LabelsLayer({
         anchors: Float64Array,
         pictures: FigurePictures,
         size: number,
+        spots: Float64Array,
+        turned: boolean,
     ): Float64Array {
         const buffers = scratch.current;
         const beat = marchers.drawnBeat;
         const n = marchers.positions.length;
         if (buffers.clear.length !== n) buffers.clear = new Float64Array(n);
+        const turns =
+            beat === null
+                ? null
+                : (figures?.turns?.(marchers.ids, beat) ?? null);
         return anchorsClearOfFigures({
             ids: marchers.ids,
-            positions: marchers.positions,
+            positions: spots,
             anchors,
             pictures,
             label: {
@@ -507,25 +577,28 @@ export default function LabelsLayer({
                 inkAbove: CENTER_CAP_TOP * size,
                 inkBelow: CENTER_BASELINE * size,
             },
-            turns:
-                beat === null
-                    ? null
-                    : (figures?.turns?.(marchers.ids, beat) ?? null),
+            turns: turned && turns ? reversed(buffers, turns) : turns,
             skip: marchers.isItem,
             out: buffers.clear,
         });
     }
 
     /** Each label's anchor: its marcher's spot, moved off its facing caret (#1316). */
-    function anchorsOffCarets(caret: CaretSizes, size: number): Float64Array {
+    function anchorsOffCarets(
+        caret: CaretSizes,
+        size: number,
+        spots: Float64Array,
+        turned: boolean,
+    ): Float64Array {
         const beat = marchers.drawnBeat;
-        if (!facing || beat === null) return marchers.positions;
+        if (!facing || beat === null) return spots;
         const n = marchers.positions.length;
         const buffers = scratch.current;
         if (buffers.anchors.length !== n) buffers.anchors = new Float64Array(n);
+        const directions = facing.directions(marchers.ids, beat);
         return anchorsClearOfCarets({
-            positions: marchers.positions,
-            directions: facing.directions(marchers.ids, beat),
+            positions: spots,
+            directions: turned ? reversed(buffers, directions) : directions,
             widths: buffers.widths,
             reach: buffers.reach,
             selected: marchers.selected,

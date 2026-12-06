@@ -317,7 +317,11 @@
             "showShapeOutlines": "Show shape outlines",
             "hideShapeOutlines": "Hide shape outlines",
             "addFlag": "Add a flag to the show",
-            "addFlagKeywords": "flag silk guard equipment import artwork asset custom design"
+            "addFlagKeywords": "flag silk guard equipment import artwork asset custom design",
+            "toggleFieldViewFrom": "View field from audience or performers",
+            "toggleFieldViewFromKeywords": "turn rotate flip around upside down behind back sideline perspective side",
+            "viewFromPerformers": "View field from performers",
+            "viewFromAudience": "View field from audience"
         },
         "items": {
             "edit": "Edit selected prop or equipment",
@@ -870,7 +874,10 @@
         "lineOrder": "Line order",
         "while3d": "While the 3D View is open",
         "footer": "Sizes, icon place and venue look:",
-        "footerLink": "Settings › Field"
+        "footerLink": "Settings › Field",
+        "viewFrom": "View from performers",
+        "viewFromAudienceTip": "Viewing from the audience. Click to view from the performers, the field turned around",
+        "viewFromPerformersTip": "Viewing from the performers: the front sideline is at the top. Click to view from the audience"
     },
     "fieldSelectTool": {
         "label": "Select tool",
@@ -4709,7 +4716,8 @@
             "toggleFullScreen": "Toggle Full Screen",
             "movesLane": "Show or Hide Moves Lane",
             "equipmentLane": "Show or Hide Equipment Lane",
-            "showOnField": "Show on field"
+            "showOnField": "Show on field",
+            "fromPerformers": "View from performers"
         },
         "playback": {
             "title": "Playback",

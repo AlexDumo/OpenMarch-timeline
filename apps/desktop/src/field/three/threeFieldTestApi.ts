@@ -135,8 +135,12 @@ export function createThreeFieldTestApi(field: ThreeFieldState): FieldTestApi {
         },
         selection: () => [...field.selection()].sort((a, b) => a - b),
         viewport() {
-            const { zoom, panX, panY } = field.view();
-            return { zoom, pan: { x: panX, y: panY } };
+            const view = field.view();
+            return {
+                zoom: view.zoom,
+                pan: fieldToElement(view, 0, 0),
+                turned: view.turned,
+            };
         },
         handles: () => handlesOnScreen(field),
         selectionPivot: () => pivotOnScreen(field),

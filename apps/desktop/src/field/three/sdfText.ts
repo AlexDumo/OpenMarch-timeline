@@ -267,6 +267,7 @@ attribute vec2 aScaleRot; // field units per em, rotation in radians
 attribute vec4 aColor;
 attribute float aWeight;  // em thinner off each side of a stroke; 0 as drawn
 uniform vec2 uOffset;
+uniform float uTurn;    // -1 to draw upright under a camera turned half a turn, else 1
 varying vec2 vUv;
 varying vec4 vColor;
 varying float vWeight;
@@ -277,7 +278,7 @@ void main() {
     vUv = mix(aUv.xy, aUv.zw, position.xy);
     vColor = aColor;
     vWeight = aWeight;
-    gl_Position = projectionMatrix * viewMatrix * vec4(aAnchor + uOffset + local, 0.0, 1.0);
+    gl_Position = projectionMatrix * viewMatrix * vec4(aAnchor + uTurn * (uOffset + local), 0.0, 1.0);
 }`;
 
 const FRAGMENT = /* glsl */ `
@@ -362,6 +363,7 @@ export class TextBatch {
                 },
                 uOpacity: { value: 1 },
                 uOffset: { value: [0, 0] },
+                uTurn: { value: 1 },
             },
             transparent: true,
             depthTest: false,
@@ -484,6 +486,15 @@ export class TextBatch {
     /** Moves every label by the same amount, in field units. */
     setOffset(x: number, y: number) {
         this.mesh.material.uniforms.uOffset.value = [x, y];
+    }
+
+    /**
+     * Drawn under a camera turned half a turn (the performers' view, `aimFieldCamera`): each
+     * label is turned with it about its anchor, offset included, so it reads upright on screen
+     * where it would sit unturned.
+     */
+    set upright(turned: boolean) {
+        this.mesh.material.uniforms.uTurn.value = turned ? -1 : 1;
     }
 
     set opacity(value: number) {

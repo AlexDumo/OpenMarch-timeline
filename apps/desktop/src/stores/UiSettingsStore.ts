@@ -1,3 +1,4 @@
+import { FIELD_VIEWS_FROM, type FieldViewFrom } from "@/field/fieldViewFrom";
 import { create } from "zustand";
 import type { EquipmentIconPlace, EquipmentIcons } from "@/cues/equipmentIcons";
 import { parseTimelineHeight } from "@/components/timeline/timelineSplit";
@@ -153,6 +154,12 @@ export interface UiSettings {
      * default; `fieldVenueLast` is the look turning it back on picks
      */
     fieldVenue?: FieldVenueLook;
+    /**
+     * Which side the editor shows the field from (`fieldViewFrom.ts`): the audience's (front
+     * sideline at the bottom), or the performers' (turned half a turn, front sideline at the top).
+     * Audience by default. Exports pick their own side
+     */
+    fieldViewFrom?: FieldViewFrom;
     /** The look last picked, for Show venue on field */
     fieldVenueLast?: Exclude<FieldVenueLook, "off">;
     /** What of the venue shows around the field: none, a turf edge, or its stands from above */
@@ -216,6 +223,10 @@ const oneOf = <T extends string>(
 ): T =>
     (values as readonly unknown[]).includes(value) ? (value as T) : fallback;
 
+/** The side the editor shows the field from; the audience's unless the performers' was saved */
+const parseViewFrom = (value: unknown): FieldViewFrom =>
+    oneOf(FIELD_VIEWS_FROM, value, "audience");
+
 /** How much each label size scales the labels' normal size (Auto shrinks from normal) */
 export const LABEL_SIZE_SCALE: Record<MarcherLabelSize, number> = {
     auto: 1,
@@ -271,6 +282,7 @@ export const defaultSettings: UiSettings = {
     facingArrows: false,
     shapeWalks: false,
     fieldVenue: "off",
+    fieldViewFrom: "audience",
     fieldVenueLast: "faint",
     fieldVenueAround: "edge",
     view3dCameraOnField: false,
@@ -379,6 +391,7 @@ export const parseSettings = (raw: string): UiSettings => {
         facingArrows: parsed.facingArrows === true,
         startFlagPositions: parseStartFlagPositions(parsed.startFlagPositions),
         fieldVenue: oneOf(FIELD_VENUE_LOOKS, parsed.fieldVenue, "off"),
+        fieldViewFrom: parseViewFrom(parsed.fieldViewFrom),
         fieldVenueLast: oneOf(
             FIELD_VENUE_LOOKS.filter((l) => l !== "off"),
             parsed.fieldVenueLast,

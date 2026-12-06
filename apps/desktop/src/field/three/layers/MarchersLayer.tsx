@@ -49,6 +49,7 @@ attribute float aOpacity;
 attribute float aNotDefined;
 attribute float aSelected;
 uniform float uScale;
+uniform float uTurn; // -1 under a camera turned half a turn: the marker shape stays upright
 uniform float uMargin;
 uniform float uRingOuter;
 varying vec2 vLocal;
@@ -72,7 +73,7 @@ void main() {
     }
     // The largest shape (the X's line ends) and its ring, plus a margin for the antialiased edge
     vLocal = position.xy * (7.0 + aSelected * uRingOuter + uMargin);
-    gl_Position = projectionMatrix * viewMatrix * vec4(aPos + vLocal * uScale, 0.0, 1.0);
+    gl_Position = projectionMatrix * viewMatrix * vec4(aPos + uTurn * vLocal * uScale, 0.0, 1.0);
 }`;
 
 const L = NOT_DEFINED_LOOK;
@@ -300,6 +301,7 @@ export default function MarchersLayer({
                 fragmentShader: FRAGMENT,
                 uniforms: {
                     uScale: { value: 1 },
+                    uTurn: { value: 1 },
                     uMargin: { value: 1 },
                     uRing: { value: SELECTION_RGBA01 },
                     uRingInner: { value: 1 },
@@ -334,12 +336,13 @@ export default function MarchersLayer({
     );
 
     useFrame(() => {
-        const { zoom } = draw.view.getState();
+        const { zoom, turned } = draw.view.getState();
         const sizes = dotSizes(zoom);
         const { ringGap, ringWidth } = sizes;
         const scale = figuresUnder ? sizes.scale * DOT_ON_FIGURE : sizes.scale;
         const { uniforms } = mesh.material;
         uniforms.uScale.value = scale;
+        uniforms.uTurn.value = turned ? -1 : 1;
         // In the shape's own units, as the edge distance `d`
         uniforms.uRingInner.value = ringGap / scale;
         uniforms.uRingOuter.value = (ringGap + ringWidth) / scale;

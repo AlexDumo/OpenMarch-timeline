@@ -5,6 +5,7 @@ import { app, dialog, Menu, shell } from "electron";
 import type { MenuItemConstructorOptions } from "electron";
 import {
     CHECK_FOR_UPDATES_MENU_ACTION,
+    FIELD_VIEW_MENU_ACTIONS,
     FILE_MENU_ACTIONS,
     HELP_MENU_ACTIONS,
     PLAYBACK_MENU_ACTIONS,
@@ -249,6 +250,9 @@ export function applicationMenuTemplate({
                 // What the field draws (fork #1332), as Show on field's switches set it
                 { label: t("menu.view.showOnField"), enabled: false },
                 ...SHOW_ON_FIELD_MENU_ACTIONS.map(checkedActionItem(checked)),
+                { type: "separator" },
+                // Which side the field is seen from: the audience's, or turned for the performers'
+                ...FIELD_VIEW_MENU_ACTIONS.map(checkedActionItem(checked)),
                 { type: "separator" },
                 // The timeline's lanes (fork #992), as the Lanes menu shows and hides them
                 ...VIEW_MENU_ACTIONS.filter(

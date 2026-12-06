@@ -21,7 +21,7 @@ import {
 import { SpringValue } from "@react-spring/web";
 import type { ZoomControlsCanvas } from "@/components/canvas/CanvasZoomControls";
 import { isMacPlatform } from "@/shortcuts/platform";
-import { useFieldViewStore } from "./fieldView";
+import { elementToField, turnedPoint, useFieldViewStore } from "./fieldView";
 import { currentQualitySettings } from "./useFieldQuality";
 
 /**
@@ -61,6 +61,31 @@ export function setView(next: FieldView) {
         field,
     );
     navigate({ width, height, zoom, panX, panY });
+}
+
+/**
+ * Turns the view to show the field from the performers' side, or back to the audience's
+ * (`fieldViewFrom.ts`), keeping the zoom and the field point in the middle of the pane.
+ */
+export function setViewTurned(turned: boolean) {
+    const now = view();
+    if (now.turned === turned) return;
+    if (now.width <= 0 || now.height <= 0 || now.field.width <= 0) {
+        useFieldViewStore.setState({ turned });
+        return;
+    }
+    stopGlide();
+    const middle = elementToField(now, now.width / 2, now.height / 2);
+    const shown = turnedPoint({ ...now, turned }, middle.x, middle.y);
+    const { panX, panY } = clampPan(
+        {
+            ...now,
+            panX: now.width / 2 - shown.x * now.zoom,
+            panY: now.height / 2 - shown.y * now.zoom,
+        },
+        now.field,
+    );
+    useFieldViewStore.setState({ turned, panX, panY });
 }
 
 /**
