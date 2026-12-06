@@ -47,11 +47,8 @@ import { PreviewModeHost } from "./components/preview/PreviewMode";
 import { useEditorModeStore } from "./stores/EditorModeStore";
 import { useIsFieldEditMode } from "./field/editMode/fieldEditModeStore";
 import ErrorBoundary from "./ErrorBoundary";
-import {
-    QueryCache,
-    QueryClient,
-    QueryClientProvider,
-} from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { queryClient } from "./global/queryClient";
 import { ReactQueryDevtools } from "@tanstack/react-query-devtools";
 import { createAllUndoTriggers, resetTimelineChangeLog } from "./db-functions";
 import { db } from "./global/database/db";
@@ -97,20 +94,6 @@ import { siteUrl } from "@/global/siteUrl";
 // The field's own chunk, so the launch page doesn't load three.js
 const ThreeField = lazy(() => import("@/field/three/ThreeField"));
 
-export const queryClient = new QueryClient({
-    defaultOptions: {
-        queries: {
-            networkMode: "always",
-        },
-    },
-    queryCache: new QueryCache({
-        onError: (_error, query) => {
-            if (query?.meta?.errorMessage) {
-                console.error(query.meta.errorMessage);
-            }
-        },
-    }),
-});
 // The Props panel's model import (fork #999) runs in a worker and saves through this client
 configureModelImportSession(appModelImportDeps(queryClient));
 

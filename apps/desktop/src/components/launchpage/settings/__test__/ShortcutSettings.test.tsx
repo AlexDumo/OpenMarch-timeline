@@ -102,6 +102,83 @@ describe("ShortcutSettings", () => {
         expect(useShortcutOverridesStore.getState().overrides).toEqual({});
     });
 
+    it("refuses a key macOS keeps, says why and keeps recording", () => {
+        Object.defineProperty(navigator, "platform", {
+            value: "MacIntel",
+            configurable: true,
+        });
+        try {
+            render(<ShortcutSettings />, { wrapper: Providers });
+            search("next page");
+            const row = rowFor(/^Next page$/);
+            fireEvent.click(within(row).getByLabelText(/Add shortcut/));
+
+            press({ key: "q", code: "KeyQ", metaKey: true });
+
+            expect(within(row).getByRole("alert")).toHaveTextContent(
+                /macOS uses .*Q.* to quit, so it can't be used here/,
+            );
+            expect(within(row).getByRole("status")).toBeInTheDocument();
+            expect(useShortcutOverridesStore.getState().overrides).toEqual({});
+
+            // Still recording: the next key is saved, and the reason goes
+            press({ key: "j", code: "KeyJ" });
+            expect(within(row).queryByRole("alert")).toBeNull();
+            expect(within(row).queryByRole("status")).toBeNull();
+            expect(useShortcutOverridesStore.getState().overrides).toEqual({
+                nextPage: ["E", "J"],
+            });
+        } finally {
+            delete (navigator as { platform?: string }).platform;
+        }
+    });
+
+    it("refuses a Win-key shortcut on Windows", () => {
+        Object.defineProperty(navigator, "platform", {
+            value: "Win32",
+            configurable: true,
+        });
+        try {
+            render(<ShortcutSettings />, { wrapper: Providers });
+            search("next page");
+            const row = rowFor(/^Next page$/);
+            fireEvent.click(within(row).getByLabelText(/Add shortcut/));
+
+            press({ key: "e", code: "KeyE", metaKey: true });
+
+            expect(within(row).getByRole("alert")).toHaveTextContent(
+                /Windows keeps every shortcut with .*Win.* for itself/,
+            );
+            expect(within(row).getByRole("status")).toBeInTheDocument();
+            expect(useShortcutOverridesStore.getState().overrides).toEqual({});
+        } finally {
+            delete (navigator as { platform?: string }).platform;
+        }
+    });
+
+    it("calls the system key Super on Linux", () => {
+        Object.defineProperty(navigator, "platform", {
+            value: "Linux x86_64",
+            configurable: true,
+        });
+        try {
+            render(<ShortcutSettings />, { wrapper: Providers });
+            search("next page");
+            const row = rowFor(/^Next page$/);
+            fireEvent.click(within(row).getByLabelText(/Add shortcut/));
+
+            press({ key: "e", code: "KeyE", metaKey: true });
+
+            const alert = within(row).getByRole("alert");
+            expect(alert).toHaveTextContent(
+                /Linux keeps every shortcut with .*Super.* for itself/,
+            );
+            expect(alert).not.toHaveTextContent(/Win/);
+        } finally {
+            delete (navigator as { platform?: string }).platform;
+        }
+    });
+
     it("warns on a conflict and reassigns on request", () => {
         render(<ShortcutSettings />, { wrapper: Providers });
         search("page");

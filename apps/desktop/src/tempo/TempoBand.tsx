@@ -51,7 +51,7 @@ import Shortcut from "@/components/ui/Shortcut";
 import { isMacPlatform } from "@/shortcuts/platform";
 import { keyPressTime } from "@/shortcuts/registry";
 import { useActionHandler } from "@/shortcuts/useActionHandler";
-import { queryClient } from "@/App";
+import { queryClient } from "@/global/queryClient";
 import { allMarchersQueryOptions } from "@/hooks/queries/useMarchers";
 import { historyKeys } from "@/hooks/queries/useHistory";
 import { subscribeHistoryChanges } from "@/db-functions/history";

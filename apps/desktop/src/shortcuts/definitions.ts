@@ -558,7 +558,8 @@ const STATIC_ACTIONS = {
         labelKey: "actions.playback.toggleMetronome",
         category: "playback",
         scope: "global",
-        defaultBindings: ["$mod+M", "Control+M"],
+        // Not ⌘M: macOS minimizes with it (fork #1492)
+        defaultBindings: ["Control+M"],
     },
 
     // Batch editing
@@ -604,16 +605,16 @@ const STATIC_ACTIONS = {
         defaultBindings: [],
     },
     // Holds (#472): the selected marchers on the current page box are Held where the previous
-    // page leaves them, as the page box menu's entry. ⌘H / Ctrl+H for hold (owner, 2026-11-02); plain
-    // H is the shape editor's hide-marchers. On macOS the app menu's Hide takes ⌘H, so Control+H is
-    // listed as well, as Metronome does with ⌘M
+    // page leaves them, as the page box menu's entry. Ctrl+H for hold (owner, 2026-11-02), ⌃H on a
+    // Mac, where the system's Hide takes ⌘H (fork #1491, #1492); plain H is the shape editor's
+    // hide-marchers
     timelineHoldFromPrevious: {
         labelKey: "actions.batchEdit.holdFromPrevious",
         labelHoldTerms: true,
         keywordsKey: "actions.batchEdit.holdKeywords",
         category: "batchEdit",
         scope: "canvas",
-        defaultBindings: ["$mod+H", "Control+H"],
+        defaultBindings: ["Control+H"],
     },
     // Holds, Expert (#476): the selected marchers are Held from the start flag to the playhead,
     // their moves inside the window taken out (holds review R8). Unbound
