@@ -24,8 +24,10 @@ import type { AnyToolKind, ClickedPoint, ToolEnv } from "./toolKind";
 import {
     pencilPoints,
     STROKE_CLOSE_STEPS,
+    clearOfEnd,
     strokeBends,
     strokeGap,
+    type PencilPoint,
 } from "../pencil/pencilStroke";
 import type { FlipAxis } from "../frame/frame";
 import {
@@ -545,25 +547,29 @@ function strokeOn(
             ? null
             : landed;
     const before = start ? [...g.points, start] : g.points;
-    const drawn = pencilPoints(before.at(-1)!, stroke, env).map(({ at }) => at);
+    const drawn = pencilPoints(before.at(-1)!, stroke, env);
     if (drawn.length === 0) return { points: before, closes: false };
+    const xy = (p: readonly PencilPoint[]) => p.map(({ at }) => at);
     const end = draw.land(
-        [...before, ...drawn.slice(0, -1)],
-        drawn.at(-1)!,
+        [...before, ...xy(drawn.slice(0, -1))],
+        drawn.at(-1)!.at,
         env,
     );
     const first = before[0]!;
+    // The points before the stroke's end keep clear of where it lands, or of the first point
+    // when it closes the line (#1419)
+    const around = xy(clearOfEnd(drawn.slice(0, -1), first, env));
     const closes =
         draw.close !== undefined &&
-        before.length + drawn.length >= 3 &&
+        before.length + around.length >= 2 &&
         Math.hypot(end.x - first.x, end.y - first.y) <=
             STROKE_CLOSE_STEPS * env.stepPx;
     return closes
-        ? { points: [...before, ...drawn.slice(0, -1)], closes }
+        ? { points: [...before, ...around], closes }
         : {
               points: [
                   ...before,
-                  ...drawn.slice(0, -1),
+                  ...xy(clearOfEnd(drawn.slice(0, -1), end, env)),
                   { ...end, tension: 0 },
               ],
               closes,

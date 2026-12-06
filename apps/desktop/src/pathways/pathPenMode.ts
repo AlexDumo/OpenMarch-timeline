@@ -125,6 +125,7 @@ import {
 } from "./pathPenStore";
 import { useTimelineResolverStore } from "@/timeline/timelineStore";
 import {
+    clearOfEnd,
     pencilPoints,
     strokeBends,
     strokeGap,
@@ -1089,7 +1090,12 @@ class PathPenMode implements FieldMode {
         // The stroke ends on a corner, so a click after it draws a straight leg (owner): the
         // stroke's own bends stay smooth, and the corner can be made round afterwards
         const landed = landPoint(drawn.at(-1)!.at, env);
-        setDrawnPoints([...before, ...drawn.slice(0, -1), { at: landed }]);
+        // The points before it keep clear of where it landed (#1419)
+        setDrawnPoints([
+            ...before,
+            ...clearOfEnd(drawn.slice(0, -1), landed, strokeScale(env, p)),
+            { at: landed },
+        ]);
         this.pointerNow(landed);
         return true;
     }

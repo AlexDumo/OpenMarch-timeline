@@ -68,6 +68,28 @@ export function strokeGap(scale: StrokeScale): number {
 }
 
 /**
+ * A stroke's points before its end, once the end has moved (landed on the grid, or onto the
+ * line's start when the stroke closes it): the last of them now closer than `strokeGap` to it are
+ * dropped, so no two points end up near enough that dragging one makes a spike (#1419). The
+ * points before them are spaced already (`pencilPoints`).
+ */
+export function clearOfEnd(
+    points: readonly PencilPoint[],
+    end: XY,
+    scale: StrokeScale,
+): PencilPoint[] {
+    const gap = strokeGap(scale);
+    let n = points.length;
+    while (
+        n > 0 &&
+        Math.hypot(points[n - 1]!.at.x - end.x, points[n - 1]!.at.y - end.y) <
+            gap
+    )
+        n--;
+    return points.slice(0, n);
+}
+
+/**
  * What one move adds to a stroke: every position the browser merged into it (#1430), or the
  * pointer alone. The preview is still laid out once for the move, not once a sample.
  */
