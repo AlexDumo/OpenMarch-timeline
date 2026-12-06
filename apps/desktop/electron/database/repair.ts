@@ -65,6 +65,10 @@ const DEPENDENT_TABLE_COPY_ORDER = [
     // Cues after the beats and marchers they name, then their performers (ADR 0015 D-9)
     "cues",
     "cue_marchers",
+    // Stage cameras and sequences before the shots that name them and their beats (ADR 0021)
+    "cinema_cameras",
+    "cinema_sequences",
+    "cinema_shots",
 ];
 
 /**

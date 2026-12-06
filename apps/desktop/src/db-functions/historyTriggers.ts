@@ -52,6 +52,10 @@ export const tablesWithHistory = [
     // Performer cues and the performers each applies to (ADR 0015 D-9)
     schema.cues,
     schema.cue_marchers,
+    // Stage cameras, camera sequences and their shots (ADR 0021 D-5)
+    schema.cinema_cameras,
+    schema.cinema_sequences,
+    schema.cinema_shots,
 ];
 
 /**

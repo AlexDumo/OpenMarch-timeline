@@ -1154,6 +1154,91 @@ export const cue_marchers = sqliteTable(
     ],
 );
 
+/* ========================== DIRECTOR ========================== */
+/*
+ * Stage cameras, camera sequences and their shots (ADR 0021). All three are in the undo history
+ * (D-5) and written only by the editor's history transactions (D-6). The JSON columns hold the
+ * core `cinema` types, checked by the zod schemas `@openmarch/core` exports.
+ */
+
+/**
+ * A stage camera (ADR 0021 D-2): a named place for a camera in one venue. Shots point at it, and
+ * a camera that shots use can't be deleted (`cinema_shots.camera_id` is RESTRICT).
+ */
+export const cinema_cameras = sqliteTable(
+    "cinema_cameras",
+    {
+        id: integer().primaryKey(),
+        /** The venue kit's id, the same keys as `view3d_cameras`' `venues` */
+        venue: text().notNull(),
+        name: text().notNull(),
+        /** Order in the venue's list */
+        sort: real().notNull().default(0),
+        /** JSON object `{ rig, rigSettings? }`: a built-in rig or a fixed pose (`stageCameraRigSchema`) */
+        rig_json: text().notNull(),
+        ...timestamps,
+    },
+    (table) => [
+        index("cinema_cameras_venue_idx").on(table.venue, table.sort),
+        check("cinema_cameras_rig_json_check", isJsonObject("rig_json")),
+    ],
+);
+
+/** A camera sequence (ADR 0021 D-2): a named camera lane, such as "Winds" or "Guard". */
+export const cinema_sequences = sqliteTable("cinema_sequences", {
+    id: integer().primaryKey(),
+    name: text().notNull(),
+    /** Order in the list of sequences */
+    sort: real().notNull().default(0),
+    notes: text(),
+    ...timestamps,
+});
+
+/**
+ * A shot on a camera sequence (ADR 0021 D-2, D-3): it starts on a beat and points at a stage
+ * camera, or carries its own rig in `shot_json` when `camera_id` is null.
+ */
+export const cinema_shots = sqliteTable(
+    "cinema_shots",
+    {
+        id: integer().primaryKey(),
+        sequence_id: integer()
+            .notNull()
+            .references(() => cinema_sequences.id, { onDelete: "cascade" }),
+        /**
+         * The count the shot starts on. The write paths carry a shot past a deleted beat first;
+         * the cascade is the backstop.
+         */
+        beat_id: integer()
+            .notNull()
+            .references(() => beats.id, { onDelete: "cascade" }),
+        /** Deleting a camera that shots use is refused */
+        camera_id: integer().references(() => cinema_cameras.id, {
+            onDelete: "restrict",
+        }),
+        /** cut, crossfade, dipBlack, smooth, whip, craneThrough; checked in code (a later build's plays a cut) */
+        transition: text().notNull().default("cut"),
+        /** Whole counts, at least 1; `NULL` for the transition's default */
+        transition_counts: integer(),
+        /** JSON object `{ subject, tightness, move, moveSettings?, rig?, rigSettings? }` */
+        shot_json: text().notNull(),
+        ...timestamps,
+    },
+    (table) => [
+        unique("cinema_shots_sequence_beat_unique").on(
+            table.sequence_id,
+            table.beat_id,
+        ),
+        index("cinema_shots_beat_id_idx").on(table.beat_id),
+        index("cinema_shots_camera_id_idx").on(table.camera_id),
+        check("cinema_shots_shot_json_check", isJsonObject("shot_json")),
+        check(
+            "cinema_shots_transition_counts_check",
+            sql`transition_counts IS NULL OR (typeof(transition_counts) = 'integer' AND transition_counts >= 1)`,
+        ),
+    ],
+);
+
 /* =========================== VIEWS =========================== */
 /**
  * An ordered list of the beats, pages, and measures in the app.

@@ -274,6 +274,9 @@ const ROLLBACKS: Record<number, (db: DatabaseSync) => void> = {
         `),
     // Performer figures (ADR 0019): a new table only.
     30: (db) => dropTables(db, ["performer_figures"]),
+    // Stage cameras, camera sequences and shots (ADR 0021): shots first, they name the others
+    31: (db) =>
+        dropTables(db, ["cinema_shots", "cinema_sequences", "cinema_cameras"]),
 };
 
 /**
