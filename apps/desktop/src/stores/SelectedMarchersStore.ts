@@ -17,7 +17,13 @@ interface SelectedMarchersState {
 export const useSelectedMarchersStore = create<SelectedMarchersState>(
     (set) => ({
         selectedMarchers: [],
-        setSelectedMarchers: (selectedMarchers) => set({ selectedMarchers }),
+        // The same array again changes nothing and re-renders no one, as React state did
+        setSelectedMarchers: (selectedMarchers) =>
+            set((state) =>
+                state.selectedMarchers === selectedMarchers
+                    ? state
+                    : { selectedMarchers },
+            ),
     }),
 );
 
