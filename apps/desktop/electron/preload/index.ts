@@ -622,6 +622,10 @@ const APP_API = {
     openExportDirectory: (exportDir: string) =>
         ipcRenderer.invoke("open-export-directory", exportDir),
 
+    buffer: {
+        from: (data: any) => Buffer.from(data),
+    },
+
     // 3D View
     /**
      * Opens the 3D View window, or focuses it. With `background`, it opens

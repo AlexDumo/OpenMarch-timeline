@@ -109,8 +109,9 @@ let restoring: Promise<void> | null = null;
 
 /**
  * Keeps tokens for this session and saves them encrypted for the next one.
- * Saving is asynchronous (Electron's synchronous `safeStorage` calls are
- * deprecated); the tokens are usable at once.
+ * Saving is asynchronous (Electron recommends the async `safeStorage` calls;
+ * the synchronous ones are deprecated in 45 and removed in 46); the tokens
+ * are usable at once.
  */
 export function storeTokens(tokens: AuthTokens): void {
     cachedTokens = tokens;
