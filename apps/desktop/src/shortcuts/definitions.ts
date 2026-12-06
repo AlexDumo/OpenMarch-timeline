@@ -1589,6 +1589,18 @@ const STATIC_ACTIONS = {
         defaultBindings: [],
         ignoreRepeat: true,
     },
+    // Record path: arms Record mode on the edit window (start flag to playhead) for the selected
+    // marchers; pressed again it records a take (a count-in, then the window plays while you drag
+    // them; what you drag becomes their exact paths), and pressed while recording it stops and
+    // keeps the take. Alt+Shift+R: R and Shift+R are the shape ring's
+    recordPath: {
+        labelKey: "actions.path.record",
+        keywordsKey: "actions.path.keywords",
+        category: "path",
+        scope: "canvas",
+        defaultBindings: ["Alt+Shift+R"],
+        ignoreRepeat: true,
+    },
     // Remove path (AP-R2), the path open or not: the move goes straight again. No key, so it
     // can't happen by accident (owner, 2026-11-04): the path's menu, its bar and the palette
     removePath: {
