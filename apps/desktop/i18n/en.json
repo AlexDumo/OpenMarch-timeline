@@ -1092,9 +1092,11 @@
             "swapMarchers": "Swap marchers",
             "timeline": {
                 "goToHeldPage": "Go to Page {page}, where this hold starts",
+                "goToLandingPage": "Go to Page {page}, where this move lands",
                 "goToPage": "Go to Page {page}, where these marchers last moved",
                 "goToStart": "Go to the start",
                 "heldFromStart": "{held} · since the start",
+                "heldOfSelected": "{count} of {total} selected {held}",
                 "heldSince": "{held} · since Page {page}",
                 "holdFrom": "Last moved on Page {page}",
                 "holdFromStart": "No moves since the start",
@@ -1107,9 +1109,9 @@
                     "stand": "Stand"
                 },
                 "movesOnThisPage": "Moves on this page",
+                "movingLandsOn": "{moving} · lands on Page {page}",
                 "notDefinedFromStart": "{notDefined} · showing the start",
-                "notDefinedShowing": "{notDefined} · showing Page {page}",
-                "heldOfSelected": "{count} of {total} selected {held}"
+                "notDefinedShowing": "{notDefined} · showing Page {page}"
             },
             "title": "{count} Marchers",
             "titleSingle": "Marcher {drillNumber}",
@@ -3161,10 +3163,11 @@
             "held": "Held",
             "heldLower": "held",
             "holdFromPrevious": "Hold from last keyframe",
+            "holdOverWindow": "Hold from start flag to playhead",
+            "moving": "Moving",
             "notDefined": "Not defined",
             "notDefinedLower": "not defined",
             "removeKeyframe": "Remove keyframe",
-            "holdOverWindow": "Hold from start flag to playhead",
             "splitHold": "Split hold here"
         },
         "startFlagPositions": {

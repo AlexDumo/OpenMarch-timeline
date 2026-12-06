@@ -1067,6 +1067,12 @@
         "width": 1600,
         "height": 216
     },
+    "timeline-moving-line": {
+        "chapter": "timeline",
+        "kind": "still",
+        "width": 412,
+        "height": 84
+    },
     "timeline-next-paths": {
         "chapter": "timeline",
         "kind": "still",

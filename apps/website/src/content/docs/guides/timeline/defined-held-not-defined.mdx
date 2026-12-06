@@ -4,7 +4,7 @@ description: Why marchers move, or stay put, on later pages when you change an e
 type: concept
 covers:
   - apps/desktop/src/timeline/holdTerms.ts
-  - apps/desktop/src/timeline/timelineHoldState.ts
+  - apps/desktop/src/timeline/marcherState.ts
   - apps/desktop/src/components/timeline/TimelineKeyframes.tsx
   - apps/desktop/src/timeline/timelineHoldBars.ts
   - apps/desktop/src/components/timeline/TimelineHoldBars.tsx
@@ -25,7 +25,7 @@ import Media from "@/components/docs/Media.astro";
 import Ui from "@/components/docs/Ui.astro";
 import Term from "@/components/docs/Term.astro";
 
-On every page, each marcher is <Ui k="timeline.terms.defined" />, <Ui k="timeline.terms.held" /> or <Ui k="timeline.terms.notDefined" />. The state decides what happens to the marcher on this page when you change an earlier one. Most of the time you don't need to think about it: a marcher you move on a page is Defined there, and one you haven't moved yet is Not defined.
+On every page, each marcher is <Ui k="timeline.terms.defined" />, <Ui k="timeline.terms.held" /> or <Ui k="timeline.terms.notDefined" />. The state decides what happens to the marcher on this page when you change an earlier one. Most of the time you don't need to think about it: a marcher you move on a page is Defined there, and one you haven't moved yet is Not defined. A marcher that is partway through a longer move on a page is <Ui k="timeline.terms.moving" />: it's on its way to a keyframe on a later page.
 
 <Media
   id="timeline-held"
@@ -56,11 +56,17 @@ On the field, a marcher is drawn with a dashed outline where it's Not defined at
   maxWidth={420}
 />
 
-The inspector says it in words, for example <Ui k="inspector.marcher.timeline.heldSince" values={{ held: "Held", page: 3 }} plain />, with a link to that page.
+The inspector says it in words, for example <Ui k="inspector.marcher.timeline.heldSince" values={{ held: "Held", page: 3 }} plain />, with a link to that page. For a marcher that's walking through the page, it names the page where the move lands: <Ui k="inspector.marcher.timeline.movingLandsOn" values={{ moving: "Moving", page: 5 }} plain />.
 
 <Media
   id="timeline-not-defined-line"
   alt="The inspector's line for a marcher that's Not defined on the page: Not defined · showing Page 9, with an arrow to go to Page 9."
+  maxWidth={360}
+/>
+
+<Media
+  id="timeline-moving-line"
+  alt="The inspector's line for a marcher that's Moving on the page: Moving · lands on Page 5, with an arrow to go to Page 5."
   maxWidth={360}
 />
 
