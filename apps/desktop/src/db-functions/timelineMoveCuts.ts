@@ -15,8 +15,6 @@ import {
     type SplitIdKeeper,
     type SplitTimelineResult,
 } from "./timelineSplitAtBeat";
-import { hasShapeRecipes } from "./shapeRecipes";
-import { marcherRecipeTimelines } from "./timelineHeldMarks";
 import { setTimelineTransitionDestinationInTransaction } from "./timelineTransitionsInTransaction";
 import { timelinesWithRange } from "./timelines";
 import { clearOwnPageMoves, sampleShape } from "./timelineMoveHelpers";
@@ -62,12 +60,16 @@ import {
  *    are named (`followTheLeaderOrder`). A direct path is cut for everyone, as no one's motion
  *    changes.
  *
- * **Shape and follow-the-leader members stay** (owner, 2026-10-30, holds README decisions 6–14,
- * interim until fork #504): a marcher in a shape recipe of the move (#363), or whose row is in a
- * follow-the-leader transition, is left in it and reported in `skipped` with the reason. The
- * others are still removed. `skippedRefusal` words them for the toast. A transition into a stored
- * shape (Q-14, no recipe) is switched to individual points first, as a canvas move switches it,
- * so the marchers who stay keep their spots.
+ * **Follow-the-leader members stay** (owner, 2026-10-30, holds README decisions 6–14, interim
+ * until fork #504): a marcher whose row is in a follow-the-leader transition is left in it and
+ * reported in `skipped` with the reason. The others are still removed. `skippedRefusal` words them
+ * for the toast. A transition into a stored shape (Q-14, no recipe) is switched to individual
+ * points first, as a canvas move switches it, so the marchers who stay keep their spots.
+ *
+ * **A placed shape's members go like anyone** (owner, 2026-11-15, reversing the 2026-10-30
+ * interim rule for them). A shape stands at a count, not in a move (ADR 0006 revision of
+ * 2026-11-22): a cut or a split leaves it where it is, members taken into a move of their own stay
+ * listed, and a member cleared off the count shows as an open spot (§9.1).
  *
  * **Into a move of their own** (`takeMarchersIntoOwnMoveInTransaction`, R4, #471): a removal over
  * the move's whole counts whose marchers aren't left with nothing there but go, rows and motion as
@@ -403,15 +405,6 @@ async function membersThatStay(
     };
     for (const r of rows)
         if (r.pathStyle === "follow_the_leader") note(r, "followTheLeader");
-    if (rows.length === 0 || !(await hasShapeRecipes(tx))) return out;
-    // Members of a shape at the move's end that the move brings there
-    const inRecipes = await marcherRecipeTimelines(
-        tx,
-        ascending(rows.map((r) => r.timelineId)),
-    );
-    for (const r of rows)
-        if (inRecipes.get(r.timelineId)?.has(r.row.marcher_id))
-            note(r, "shape");
     return out;
 }
 
@@ -597,7 +590,7 @@ async function removeFromMove(
     await clearOwnPageMoves(
         tx,
         removed.map((r) => r.row),
-        { tidyShared: true, dropUngrouped: plan.removed },
+        { tidyShared: true, dropLeavers: plan.removed },
     );
     const deleted = !(await readTimeline(tx, pieceId));
     return {

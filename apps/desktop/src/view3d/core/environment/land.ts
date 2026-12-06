@@ -18,10 +18,12 @@ import {
     Mesh,
     ShaderMaterial,
     Vector2,
+    Vector4,
     type Vector3Tuple,
 } from "three";
-import type { LightingPreset } from "../types";
+import type { LandRoad, LightingPreset } from "../types";
 import { GROUND_LAYER, setGroundLayer } from "./groundLayers";
+import { HAZE_GLSL } from "./fog";
 import { lightingValues } from "./lighting";
 import { NOISE_GLSL } from "./skyShader";
 import { ft } from "./units";
@@ -57,8 +59,11 @@ uniform vec3 uHaze;
 uniform float uLight;
 uniform float uWindows;
 uniform float uSpill;
-uniform float uFogNear;
-uniform float uFogFar;
+uniform float uFogDensity;
+${HAZE_GLSL}
+uniform vec4 uRoads[MAX_ROADS];
+uniform float uRoadHalf[MAX_ROADS];
+uniform int uRoadCount;
 varying vec3 vWorld;
 ${NOISE_GLSL}
 float aa(float edge, float value) {
@@ -106,6 +111,15 @@ void main() {
     float roadA = abs(mod(q.x + 210.0, 840.0) - 420.0);
     float roadB = abs(mod(q.y + 330.0, 760.0) - 380.0);
     float road = (1.0 - min(aa(4.0, roadA), aa(3.0, roadB))) * grounds;
+    // The venue's own roads, carried on past its painted ground.
+    for (int i = 0; i < MAX_ROADS; i++) {
+        if (i >= uRoadCount) break;
+        vec4 kr = uRoads[i];
+        float across = kr.x < 0.5 ? p.y : p.x;
+        float along = kr.x < 0.5 ? p.x : p.y;
+        float span = step(kr.z, along) * step(along, kr.w);
+        road = max(road, (1.0 - aa(uRoadHalf[i], abs(across - kr.y))) * span);
+    }
 
     // The town: a block grid in the sector toward -Z.
     float ang = atan(p.x, -p.y);
@@ -138,10 +152,9 @@ void main() {
     }
     col += vec3(0.42, 0.40, 0.31) * uSpill * exp(-max(r - 60.0, 0.0) / 70.0);
 
-    // Haze with distance from the camera.
-    float dist = length(vWorld - cameraPosition);
-    float haze = clamp((dist - uFogNear) / (uFogFar - uFogNear), 0.0, 1.0);
-    col = mix(col, uHaze, pow(haze, 1.2));
+    // Haze with distance from the camera: the scene fog's curve (fog.ts),
+    // so the kits' fogged ground meets the land cleanly.
+    col = mix(col, uHaze, omHaze(length(vWorld - cameraPosition), uFogDensity));
     gl_FragColor = vec4(col, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -194,8 +207,13 @@ export function landGeometry(segments = 96): BufferGeometry {
     return g;
 }
 
+/** How many of a kit's roads the land carries on. */
+export const LAND_MAX_ROADS = 4;
+
 export interface Land {
     mesh: Mesh;
+    /** Carries the venue's roads on past its painted ground. */
+    setRoads(roads: readonly LandRoad[]): void;
     /** Recolors for a preset (and shows or hides with the sky). */
     setPreset(preset: LightingPreset, venue?: string): void;
     /** Centers the land on the venue (only x and z are used). */
@@ -213,9 +231,17 @@ export function createLand(): Land {
             uLight: { value: 1 },
             uWindows: { value: 0 },
             uSpill: { value: 0 },
-            uFogNear: { value: 140 },
-            uFogFar: { value: 1700 },
+            uFogDensity: { value: 0 },
+            uRoads: {
+                value: Array.from(
+                    { length: LAND_MAX_ROADS },
+                    () => new Vector4(),
+                ),
+            },
+            uRoadHalf: { value: new Array<number>(LAND_MAX_ROADS).fill(0) },
+            uRoadCount: { value: 0 },
         },
+        defines: { MAX_ROADS: LAND_MAX_ROADS },
         vertexShader: VERTEX,
         fragmentShader: FRAGMENT,
     });
@@ -236,9 +262,21 @@ export function createLand(): Land {
             u.uLight.value = v.sky.landLight;
             u.uWindows.value = v.sky.windows;
             u.uSpill.value = v.sky.landSpill;
-            u.uFogNear.value = v.fogNear;
-            u.uFogFar.value = v.fogFar;
+            u.uFogDensity.value = v.fogDensity;
             mesh.visible = v.skyVisible;
+        },
+        setRoads(roads) {
+            const list = roads.slice(0, LAND_MAX_ROADS);
+            list.forEach((r, i) => {
+                (u.uRoads.value as Vector4[])[i].set(
+                    r.along === "x" ? 0 : 1,
+                    r.at,
+                    r.from ?? -1e6,
+                    r.to ?? 1e6,
+                );
+                (u.uRoadHalf.value as number[])[i] = r.width / 2;
+            });
+            u.uRoadCount.value = list.length;
         },
         setCenter(center) {
             mesh.position.x = center[0];

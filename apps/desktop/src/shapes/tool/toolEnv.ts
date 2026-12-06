@@ -1,4 +1,9 @@
-import { getRoundCoordinates2 } from "@/utilities/CoordinateActions";
+import {
+    getRoundCoordinates2,
+    roundingLinesOf,
+} from "@/utilities/CoordinateActions";
+import { nudgeToNextLine, resolveNudgeDistance } from "@/shortcuts/nudge";
+import type { UiSettings } from "@/stores/UiSettingsStore";
 import type { ShapeField } from "../field/shapeField";
 import { useShapeEditorStore } from "../frame/shapeEditorStore";
 import type { XY } from "../types";
@@ -14,6 +19,7 @@ import {
     thresholdsFor,
     type PointerKind,
 } from "@/field/editor/pointerThresholds";
+import { hitRadius as marcherHitRadius } from "@/field/editor/hitTest";
 
 /**
  * How far from a handle a mouse press still takes it, in screen pixels (`pointerThresholds.ts`).
@@ -57,8 +63,9 @@ export const NO_ROLES: Roles = {
  * docs/timeline/research/shapes/modifier-roles.md). `snapOn` is the Snap toggle, read from the
  * settings when the env is made unless given, so a change mid-drag applies on the next move. A
  * dragged pivot snaps to every marcher drawn, and to `spots` (an open shape's, where its marchers
- * will stand). `kind` is what presses: a pen or finger reaches handles from further away (tablet
- * 1.4); a mouse when absent.
+ * will stand). `kind` is what presses: a pen or finger reaches handles from further away, and
+ * that reach gives way to a move on a marcher or on the shape (`marcherReach`, tablet 1.4); it
+ * drags them keeping its offset from the press (#873). A mouse when absent.
  */
 export function toolEnvFor(
     field: ShapeField,
@@ -96,6 +103,11 @@ export function toolEnvFor(
         },
         hitRadius: thresholdsFor(kind).shapeHandleReach / (field.zoom() || 1),
         stemUnit: HANDLE_REACH_PX / (field.zoom() || 1),
+        marcherReach:
+            kind === "mouse"
+                ? undefined
+                : marcherHitRadius(field.zoom() || 1, kind),
+        keepGrab: kind !== "mouse",
         zoom: field.zoom() || 1,
         fieldLines: fieldLinesOf(fieldProperties),
         pullRadius: EDGE_PULL_PX / (field.zoom() || 1),
@@ -128,4 +140,44 @@ export function nudgeEnvFor(
         { ...NO_ROLES, fine },
         { snapOn: isSnapOn() && (nudge.snap || fine) },
     );
+}
+
+const NUDGE_DIRECTIONS = {
+    up: { x: 0, y: -1 },
+    down: { x: 0, y: 1 },
+    left: { x: -1, y: 0 },
+    right: { x: 1, y: 0 },
+} as const;
+
+/**
+ * How a keyboard nudge moves a shape: by how much, in field units, and the env to move it with.
+ * With Coordinate Rounding's Lines option on the nudge's axis, the plain arrow moves it on to the
+ * next line or half line, the first that one of `points` (the shape's corners and center, its
+ * `snapPoints`) reaches, exactly, as it moves marchers (`nudgeToNextLine`); otherwise by the
+ * nudge's steps ({@link nudgeEnvFor}).
+ */
+export function shapeNudge(
+    field: ShapeField,
+    nudge: NudgeArgs,
+    rounding: UiSettings["coordinateRounding"],
+    points: readonly XY[],
+): { delta: XY; env: ToolEnv } {
+    const { fieldProperties } = field;
+    const env = nudgeEnvFor(field, nudge);
+    const toLine = nudgeToNextLine(
+        { ...nudge, snap: nudge.snap && isSnapOn() },
+        rounding,
+        points,
+        roundingLinesOf(fieldProperties),
+        fieldProperties.pixelsPerStep,
+    );
+    const px =
+        (toLine ?? resolveNudgeDistance(nudge, rounding)) *
+        fieldProperties.pixelsPerStep;
+    const d = NUDGE_DIRECTIONS[nudge.direction];
+    return {
+        delta: { x: d.x * px, y: d.y * px },
+        // On a line exactly: the half-step grid would round it off one that isn't on it (a hash)
+        env: toLine === null ? env : { ...env, snap: false },
+    };
 }

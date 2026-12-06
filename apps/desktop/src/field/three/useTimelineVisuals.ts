@@ -15,19 +15,14 @@ import {
     resolverSpans,
     useTimelineResolverStore,
 } from "@/timeline/timelineStore";
-import { followingAt, marcherSetBeats } from "@/timeline/timelineSetFollowing";
 import {
-    marcherDecided,
     marksByMarcher,
     notDefinedAt,
-    type DecidedStretch,
-} from "@/timeline/timelineDecided";
+    offKeyframeAt,
+    readMarcherState,
+    type MarcherStateRead,
+} from "@/timeline/marcherState";
 import { useHeldMarksStore } from "@/timeline/useHeldMarks";
-import { carriedMembers } from "@/timeline/timelineCarried";
-import {
-    placedBoxesAt,
-    usePlacedBoxStore,
-} from "@/shapes/placed/placedBoxStore";
 import { useTimelineFocusScene } from "@/timeline/useTimelineFocusScene";
 import { ghostColorFor } from "@/timeline/useTimelineFocusScene";
 import { useTimelinePathSamples } from "@/timeline/useTimelinePathSamples";
@@ -165,7 +160,7 @@ export function useTimelineVisuals({
 
     const dimming = useFieldDimming(ready);
     useEffect(() => dimming.setHidden(hiddenIds), [dimming, hiddenIds]);
-    const look = useFieldDecidedLook(ready, isPlaying);
+    const look = useFieldStateLook(ready, isPlaying);
     return { paths, focus, collisions, dimming, look, ready };
 }
 
@@ -199,19 +194,17 @@ function useFieldDimming(enabled: boolean): FieldDimming {
 }
 
 /**
- * #478 (holds decisions 8 and 9): while paused or scrubbing, the marchers whose position nothing
- * decides on the count shown are Not defined, drawn with a dashed edge; walking, Held, arriving
- * and carried shape members are solid (`timelineDecided.ts`). Labels are bold only on a keyframe,
- * the count a marcher's own coordinate is set (`marcherSetBeats`). Playing, everyone is solid and
- * bold.
+ * #478 (holds decisions 8 and 9): while paused or scrubbing, the marchers that are Not defined on
+ * the count shown are drawn with a dashed edge; Defined, Moving and Held marchers are solid. Labels
+ * are bold only on a keyframe (Defined). Playing, everyone is solid and bold. The states are the
+ * one calculation's (`marcherState.ts`, ADR 0012 §8.3).
  *
- * Each marcher's Set beats and decided stretches are worked out once per resolver version and set
- * of Held marks, so a playhead move only looks them up; the carried shapes are read per count,
- * only when someone would otherwise be Not defined. `FieldNotDefined` redraws only when the look
+ * Each marcher's state read is worked out once per resolver version and set of Held marks, so a
+ * playhead move only looks it up. `FieldNotDefined` redraws only when the look
  * changes. Stopping eases the look in (#302), unless the system asks for reduced motion. The
  * count is the one the field draws (`fieldBeat`), so a dragged start flag (UI-26) shows its own.
  */
-function useFieldDecidedLook(
+function useFieldStateLook(
     ready: boolean,
     isPlaying: boolean,
 ): FieldNotDefined {
@@ -227,7 +220,7 @@ function useFieldDecidedLook(
         // Only the first look after playback eases in; later ones are instant
         let ease = played.current && !prefersReducedMotion();
         played.current = false;
-        let read: DecidedRead | null = null;
+        let reads: ReadonlyMap<number, MarcherStateRead> | null = null;
         const update = () => {
             const { resolver, version } = useTimelineResolverStore.getState();
             if (!resolver) {
@@ -238,14 +231,12 @@ function useFieldDecidedLook(
             // they arrive, keep the look as it is, so a Held marcher doesn't flash Not defined
             // (after Hold from last keyframe, undo, redo or opening a file)
             if (useHeldMarksStore.getState().version !== version) return;
-            read ??= readDecided(resolver);
+            reads ??= readStates(resolver);
             const beat = fieldBeat(useTimelineSelectionStore.getState());
             look.set(
                 {
-                    notDefined: notDefinedAt(read.decided, beat, () =>
-                        carriedAt(beat),
-                    ),
-                    offKeyframe: followingAt(read.setBeats, beat),
+                    notDefined: notDefinedAt(reads, beat),
+                    offKeyframe: offKeyframeAt(reads, beat),
                 },
                 { ease },
             );
@@ -253,7 +244,7 @@ function useFieldDecidedLook(
         };
         // Called inside the stores' writes: a failed update mustn't stop their other listeners
         const safely = (fresh: boolean) => {
-            if (fresh) read = null;
+            if (fresh) reads = null;
             try {
                 update();
             } catch (error) {
@@ -276,9 +267,6 @@ function useFieldDecidedLook(
                 )
                     safely(true);
             }),
-            usePlacedBoxStore.subscribe((state, previous) => {
-                if (state.recipes !== previous.recipes) safely(false);
-            }),
             useTimelineSelectionStore.subscribe((state, previous) => {
                 if (fieldBeat(state) !== fieldBeat(previous)) safely(false);
             }),
@@ -290,30 +278,16 @@ function useFieldDecidedLook(
     return look;
 }
 
-/** Each marcher's Set beats and decided stretches, worked out once per resolver version and marks. */
-type DecidedRead = {
-    readonly setBeats: ReadonlyMap<number, readonly number[]>;
-    readonly decided: ReadonlyMap<number, readonly DecidedStretch[]>;
-};
-
-function readDecided(resolver: Resolver): DecidedRead {
+/** Each marcher's state read, worked out once per resolver version and marks. */
+function readStates(resolver: Resolver): Map<number, MarcherStateRead> {
     const marks = marksByMarcher(useHeldMarksStore.getState().marks);
-    const setBeats = new Map<number, readonly number[]>();
-    const decided = new Map<number, readonly DecidedStretch[]>();
-    for (const id of resolver.marcherIds()) {
-        const spans = resolverSpans(resolver, id);
-        setBeats.set(id, marcherSetBeats(spans));
-        decided.set(id, marcherDecided(spans, marks.get(id) ?? []));
-    }
-    return { setBeats, decided };
-}
-
-/**
- * The members of the shapes carried onto `beat` (`placedBoxesAt`): a shape carried onto later pages
- * is the shape's hold (owner, 2026-11-01 on #477), so they draw decided.
- */
-function carriedAt(beat: number): Set<number> {
-    return carriedMembers(placedBoxesAt(beat));
+    const reads = new Map<number, MarcherStateRead>();
+    for (const id of resolver.marcherIds())
+        reads.set(
+            id,
+            readMarcherState(resolverSpans(resolver, id), marks.get(id) ?? []),
+        );
+    return reads;
 }
 
 const prefersReducedMotion = () =>

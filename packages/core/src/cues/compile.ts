@@ -30,6 +30,30 @@ import {
 
 const segmentKey = (marcherId: number, type: CueType) => `${marcherId}:${type}`;
 
+/** The cue types a prop takes (ADR 0015, 2026-12-05 amendment): its turn is its Facing. */
+const PROP_CUE_TYPES: readonly CueType[] = ["facing"];
+
+const isProp = (marcher: CueMarcher) => marcher.type === "prop";
+
+/** Whether a cue of `type` reaches `marcher`: every type reaches a performer, Facing a prop too. */
+const takesCue = (marcher: CueMarcher, type: CueType) =>
+    !isItem(marcher) || (isProp(marcher) && PROP_CUE_TYPES.includes(type));
+
+/** A prop's defaults: it holds nothing and faces front (0°) until its first Facing cue. */
+function propDefaults(): PerformerDefaults {
+    return {
+        equipment: {
+            source: "marcher_carries",
+            value: defaultCueValue("equipment", "none"),
+            holds: "none",
+        },
+        facing: { source: "library", value: "builtin:facing.front" },
+        silk: { source: "library", value: null },
+        look: { source: "library", value: null },
+        holds: [{ at: 0, holds: "none" }],
+    };
+}
+
 /** A cue this build can compile, on its count. */
 interface PlacedCue {
     cue: CueInput;
@@ -176,12 +200,17 @@ function lastingTimeline(
 
 /**
  * Adds each performer's angle to their Facing segments (fork #993), which come from the same
- * lasting timeline as every type's (`lastingTimeline`): front, 0°, until their first cue; a cue's
- * turn leads into its count (`transitionSegment`) at an even speed, from the angle they held
- * before to where the value takes them from there (`facingTargetDegrees`).
+ * lasting timeline as every type's (`lastingTimeline`): `start`, their default, until their first
+ * cue (front, 0°, unless the section gives another: bass drums, side 2, 90°); a cue's turn leads
+ * into its count (`transitionSegment`) at an even speed, from the angle they held before to where
+ * the value takes them from there (`facingTargetDegrees`). `start` is passed in rather than read
+ * from the default segment, which isn't there when their first turn starts on count 0.
  */
-function withFacingDegrees(segments: readonly CueSegment[]): CueSegment[] {
-    let current = 0;
+function withFacingDegrees(
+    segments: readonly CueSegment[],
+    start: number,
+): CueSegment[] {
+    let current = start;
     return segments.map((seg) => {
         if (seg.kind === "transition") {
             const from = current;
@@ -373,13 +402,15 @@ interface TypeResult {
 }
 
 /**
- * A performer's Equipment, Silk and Look defaults, and what Equipment gives
+ * A performer's Equipment, Silk, Look and Facing defaults, and what Equipment gives
  * over the show, which sets the Position default and the cues that fit.
  */
 interface PerformerDefaults {
     equipment: CueTraceDefault & { holds: PerformerCarry };
     silk: CueTraceDefault;
     look: CueTraceDefault;
+    /** Where they face before their first Facing cue: the section's, else front. */
+    facing: CueTraceDefault;
     /** What Equipment gives from each count where its value changes, from count 0. */
     holds: readonly { at: number; holds: PerformerCarry }[];
 }
@@ -389,6 +420,8 @@ interface CompileState {
     lookup: CueValueLookup;
     /** The performers, in the input's order. */
     performers: readonly CueMarcher[];
+    /** The props, in the input's order: they take Facing only. */
+    props: readonly CueMarcher[];
     results: Map<string, TypeResult>;
     /** Flags raised while resolving each type (clashes, overlaps, cuts). */
     typeFlags: Map<CueType, FlagCollector<CueFlagKind>>;
@@ -428,6 +461,8 @@ function defaultTrace(
             return defaults.silk;
         case "look":
             return defaults.look;
+        case "facing":
+            return defaults.facing;
         case "position": {
             const holds = holdsAt(defaults, count);
             return {
@@ -588,7 +623,7 @@ function compileLookup(input: CompileInput): CueValueLookup {
     ]);
 }
 
-/** Each performer's Equipment, Silk and Look defaults. */
+/** Each performer's Equipment, Silk, Look and Facing defaults. */
 function performerDefaultsOf(
     input: CompileInput,
 ): (marcher: CueMarcher) => Omit<PerformerDefaults, "holds"> {
@@ -646,6 +681,16 @@ function performerDefaults(
     const show = input.showDefaults ?? {};
     return {
         equipment,
+        facing: section?.facing
+            ? {
+                  source: "section_facing",
+                  value: section.facing,
+                  section: marcher.section,
+              }
+            : {
+                  source: "library",
+                  value: defaultCueValue("facing", marcher.carries),
+              },
         silk: {
             source: "section_color",
             value: defaultCueValue("silk", marcher.carries),
@@ -702,6 +747,8 @@ function defaultSpans(
             ];
         case "look":
             return [{ at: 0, value: defaults.look.value }];
+        case "facing":
+            return [{ at: 0, value: defaults.facing.value }];
         case "position":
             return defaults.holds.map(({ at, holds }) => ({
                 at,
@@ -785,12 +832,16 @@ function newPass(
     const reused = (type: CueType) =>
         previous !== undefined && !edited.has(type);
     const performers = input.marchers.filter((m) => !isItem(m));
-    const performerIds = new Set(performers.map((m) => m.id));
+    const props = input.marchers.filter(isProp);
+    const entities = new Map(
+        [...performers, ...props].map((m) => [m.id, m] as const),
+    );
     const placed = placeAll(input, lookup, flags);
     const cuesOf = new Map<string, PlacedCue[]>();
     for (const p of placed)
         for (const marcherId of new Set(p.cue.marcherIds)) {
-            if (!performerIds.has(marcherId)) continue;
+            const entity = entities.get(marcherId);
+            if (!entity || !takesCue(entity, p.type)) continue;
             const key = segmentKey(marcherId, p.type);
             const list = cuesOf.get(key);
             if (list) list.push(p);
@@ -806,6 +857,7 @@ function newPass(
         state: {
             lookup,
             performers,
+            props,
             results: new Map(),
             typeFlags: new Map(
                 CUE_TYPES.map((type) => [
@@ -900,6 +952,11 @@ function resolveType(
                     flags,
                     spans,
                 ),
+                facingTargetDegrees(
+                    spans[0]!.value,
+                    spans[0]!.settings ?? {},
+                    0,
+                ),
             ),
         };
     const resolved = overlay(
@@ -967,6 +1024,7 @@ export function compileCues(
         );
         state.defaults.set(marcher.id, defaults);
     }
+    for (const prop of state.props) state.defaults.set(prop.id, propDefaults());
     checkCues(pass, flags, notes);
     for (const marcher of state.performers) {
         const defaults = state.defaults.get(marcher.id)!;
@@ -977,6 +1035,14 @@ export function compileCues(
                     : resolve(pass, marcher, type, defaults);
             byKey.set(segmentKey(marcher.id, type), result.segments);
         }
+    }
+    for (const prop of state.props) {
+        const defaults = state.defaults.get(prop.id)!;
+        for (const type of PROP_CUE_TYPES)
+            byKey.set(
+                segmentKey(prop.id, type),
+                resolve(pass, prop, type, defaults).segments,
+            );
     }
 
     const holds = holdStyles(input);
@@ -1053,13 +1119,13 @@ function checkCues(
             const marcher = marchers.get(id);
             return marcher ? [marcher] : [];
         });
-        const performers = named.filter((m) => !isItem(m));
+        const performers = named.filter((m) => takesCue(m, placed.type));
         const fits = (m: CueMarcher) =>
             fitsHolding(
                 placed,
                 holdsAt(state.defaults.get(m.id)!, placed.count),
             );
-        // A cue naming only items reaches nobody.
+        // A cue naming only items it doesn't reach reaches nobody.
         if (!performers.some(fits))
             for (const m of performers.length > 0 ? performers : named)
                 flags.add("fits_nobody", [placed.cue.id], m.id);

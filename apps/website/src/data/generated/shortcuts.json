@@ -570,44 +570,44 @@
                     "other": [
                         {
                             "keys": [
-                                "W"
+                                "↑"
                             ]
                         },
                         {
                             "keys": [
-                                "A"
+                                "↓"
                             ]
                         },
                         {
                             "keys": [
-                                "S"
+                                "←"
                             ]
                         },
                         {
                             "keys": [
-                                "D"
+                                "→"
                             ]
                         }
                     ],
                     "mac": [
                         {
                             "keys": [
-                                "W"
+                                "↑"
                             ]
                         },
                         {
                             "keys": [
-                                "A"
+                                "↓"
                             ]
                         },
                         {
                             "keys": [
-                                "S"
+                                "←"
                             ]
                         },
                         {
                             "keys": [
-                                "D"
+                                "→"
                             ]
                         }
                     ]
@@ -1025,6 +1025,23 @@
                     ]
                 },
                 {
+                    "label": "Shape: Pick who goes where by hand",
+                    "other": [
+                        {
+                            "keys": [
+                                "W"
+                            ]
+                        }
+                    ],
+                    "mac": [
+                        {
+                            "keys": [
+                                "W"
+                            ]
+                        }
+                    ]
+                },
+                {
                     "label": "Shape: Hide the marchers (hold to peek, tap to keep hidden)",
                     "other": [
                         {
@@ -1156,6 +1173,82 @@
                         {
                             "keys": [
                                 "P"
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "label": "Follow",
+                    "other": [
+                        {
+                            "keys": [
+                                "Shift",
+                                "L"
+                            ]
+                        }
+                    ],
+                    "mac": [
+                        {
+                            "keys": [
+                                "⇧",
+                                "L"
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "label": "Reverse leader",
+                    "other": [
+                        {
+                            "keys": [
+                                "Alt",
+                                "L"
+                            ]
+                        }
+                    ],
+                    "mac": [
+                        {
+                            "keys": [
+                                "⌥",
+                                "L"
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "label": "Show order",
+                    "other": [
+                        {
+                            "keys": [
+                                "Alt",
+                                "O"
+                            ]
+                        }
+                    ],
+                    "mac": [
+                        {
+                            "keys": [
+                                "⌥",
+                                "O"
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "label": "Set order",
+                    "other": [
+                        {
+                            "keys": [
+                                "Shift",
+                                "O"
+                            ]
+                        }
+                    ],
+                    "mac": [
+                        {
+                            "keys": [
+                                "⇧",
+                                "O"
                             ]
                         }
                     ]
@@ -2444,44 +2537,44 @@
                     "other": [
                         {
                             "keys": [
-                                "W"
+                                "↑"
                             ]
                         },
                         {
                             "keys": [
-                                "A"
+                                "↓"
                             ]
                         },
                         {
                             "keys": [
-                                "S"
+                                "←"
                             ]
                         },
                         {
                             "keys": [
-                                "D"
+                                "→"
                             ]
                         }
                     ],
                     "mac": [
                         {
                             "keys": [
-                                "W"
+                                "↑"
                             ]
                         },
                         {
                             "keys": [
-                                "A"
+                                "↓"
                             ]
                         },
                         {
                             "keys": [
-                                "S"
+                                "←"
                             ]
                         },
                         {
                             "keys": [
-                                "D"
+                                "→"
                             ]
                         }
                     ]
@@ -2899,6 +2992,23 @@
                     ]
                 },
                 {
+                    "label": "Shape: Pick who goes where by hand",
+                    "other": [
+                        {
+                            "keys": [
+                                "W"
+                            ]
+                        }
+                    ],
+                    "mac": [
+                        {
+                            "keys": [
+                                "W"
+                            ]
+                        }
+                    ]
+                },
+                {
                     "label": "Shape: Hide the marchers (hold to peek, tap to keep hidden)",
                     "other": [
                         {
@@ -3030,6 +3140,82 @@
                         {
                             "keys": [
                                 "P"
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "label": "Follow",
+                    "other": [
+                        {
+                            "keys": [
+                                "Shift",
+                                "L"
+                            ]
+                        }
+                    ],
+                    "mac": [
+                        {
+                            "keys": [
+                                "⇧",
+                                "L"
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "label": "Reverse leader",
+                    "other": [
+                        {
+                            "keys": [
+                                "Alt",
+                                "L"
+                            ]
+                        }
+                    ],
+                    "mac": [
+                        {
+                            "keys": [
+                                "⌥",
+                                "L"
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "label": "Show order",
+                    "other": [
+                        {
+                            "keys": [
+                                "Alt",
+                                "O"
+                            ]
+                        }
+                    ],
+                    "mac": [
+                        {
+                            "keys": [
+                                "⌥",
+                                "O"
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "label": "Set order",
+                    "other": [
+                        {
+                            "keys": [
+                                "Shift",
+                                "O"
+                            ]
+                        }
+                    ],
+                    "mac": [
+                        {
+                            "keys": [
+                                "⇧",
+                                "O"
                             ]
                         }
                     ]

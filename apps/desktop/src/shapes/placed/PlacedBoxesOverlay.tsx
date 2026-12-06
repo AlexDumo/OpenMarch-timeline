@@ -42,13 +42,20 @@ export interface PlacedBoxDrawing {
         readonly right: number;
         readonly bottom: number;
     };
-    /** Its outline as drawn, half a step out, turned with it: a box's back-left corner first */
+    /**
+     * Its outline as drawn, turned with it: a box's back-left corner first, half a step out. A
+     * line's runs along its path through its marchers, as the selected one's does.
+     */
     readonly corners: readonly { readonly x: number; readonly y: number }[];
+    /** Whether the outline is open, drawn without joining its last point to its first (a line) */
+    readonly open: boolean;
+    /** Its other rows (spec #1190), each drawn as its own line is */
+    readonly rows: readonly (readonly XY[])[];
     readonly label: string;
     /** Whether its outline and label are drawn here: not for the selected one, which draws its own */
     readonly outlined: boolean;
     /** Its open spots (ADR 0006 §9.1), each a ring, with its status where it's shown */
-    readonly open: readonly DrawnOpenSpot[];
+    readonly openSpots: readonly DrawnOpenSpot[];
 }
 
 /** An open spot as the field draws it, in field units */
@@ -93,6 +100,27 @@ export function boxLabel(box: PlacedBox, stepPx: number): string {
 }
 
 /**
+ * How the field outlines `box` when it isn't the one being edited. A line, curve or arc (a kind
+ * with an open outline, closed or not) is drawn as the selected one is (`LiveBoxMode`): along its
+ * path through its marchers, with its other rows, never as the box around its chord. Other kinds
+ * are outlined half a step out (`pad`).
+ */
+export function placedOutline(
+    box: PlacedBox,
+    pad: number,
+    stepPx: number,
+): Pick<PlacedBoxDrawing, "corners" | "open" | "rows"> {
+    const { kind, params, spots } = box;
+    if (kind.outlineOpen === undefined)
+        return { corners: outlineOut(box, pad), open: false, rows: [] };
+    return {
+        corners: shapeOutline(kind, params, spots),
+        open: kind.outlineOpen(params, spots),
+        rows: kind.rowOutlines?.(params, spots, stepPx) ?? [],
+    };
+}
+
+/**
  * The shape's outline `pad` further out. A shape with corners (or none of its own) grows its
  * frame, so every edge moves out the same; a round one grows from its center.
  */
@@ -117,9 +145,12 @@ function outlineOut(box: PlacedBox, pad: number): XY[] {
     });
 }
 
-/** The field-aligned rectangle around the shape's outline, however it's turned */
-function boundsOf(box: PlacedBox) {
-    const outline = shapeOutline(box.kind, box.params, box.spots);
+/** The field-aligned rectangle around the shape's outline and rows, however it's turned */
+function boundsOf(box: PlacedBox, rows: readonly (readonly XY[])[]) {
+    const outline = [
+        ...shapeOutline(box.kind, box.params, box.spots),
+        ...rows.flat(),
+    ];
     const xs = outline.map((p) => p.x);
     const ys = outline.map((p) => p.y);
     return {
@@ -146,7 +177,7 @@ export function openSpotAt(
     let best: number | null = null;
     let bestD = radius;
     for (const box of drawn)
-        for (const spot of box.open) {
+        for (const spot of box.openSpots) {
             const d = Math.hypot(spot.x - point.x, spot.y - point.y);
             if (d <= bestD) {
                 bestD = d;
@@ -261,8 +292,8 @@ export function PlacedBoxesOverlay({
                     box.recipe.members.some((m) => ids.has(m.marcherId)),
             )
             .map((box): PlacedBoxDrawing => {
-                const corners = outlineOut(box, pad);
-                const f = boundsOf(box);
+                const outline = placedOutline(box, pad, stepPx);
+                const f = boundsOf(box, outline.rows);
                 return {
                     id: box.recipe.id,
                     rect: {
@@ -271,10 +302,14 @@ export function PlacedBoxesOverlay({
                         right: f.right + pad,
                         bottom: f.bottom + pad,
                     },
-                    corners,
+                    ...outline,
                     label: boxLabel(box, stepPx),
                     outlined: box.recipe.id !== editing,
-                    open: openSpotsOf(box, beat, box.recipe.id === editing),
+                    openSpots: openSpotsOf(
+                        box,
+                        beat,
+                        box.recipe.id === editing,
+                    ),
                 };
             });
         // placedBoxesAt reads the resolver and the move end beats, which these stand for
@@ -308,80 +343,114 @@ export function PlacedBoxesOverlay({
             className="pointer-events-none absolute inset-0 h-full w-full"
             data-testid="placedBoxes"
         >
-            {drawings.map(({ id, corners, label, outlined, open }) => {
-                const points = corners.map((c) =>
-                    fieldToElement(view, c.x, c.y),
-                );
-                // The label sits over the corner highest on screen
-                const a = points.reduce((top, p) => (p.y < top.y ? p : top));
-                return (
-                    <g
-                        key={id}
-                        data-testid="placedBox"
-                        data-outlined={outlined}
-                    >
-                        {outlined && (
-                            <>
-                                <polygon
-                                    points={points
-                                        .map((p) => `${p.x},${p.y}`)
-                                        .join(" ")}
-                                    fill="none"
-                                    stroke={color}
-                                    strokeWidth={1}
-                                />
-                                <text
-                                    x={a.x}
-                                    y={a.y - LABEL_GAP_PX}
-                                    fontSize={LABEL_PX}
-                                    className="font-sans"
-                                    fill={color}
-                                    dominantBaseline="hanging"
-                                >
-                                    {label}
-                                </text>
-                            </>
-                        )}
-                        {open.map((spot) => {
-                            const p = fieldToElement(view, spot.x, spot.y);
-                            return (
-                                <g
-                                    key={spot.marcherId}
-                                    data-testid="placedOpenSpot"
-                                    data-marcher-id={spot.marcherId}
-                                    data-status={spot.status ?? undefined}
-                                >
-                                    <circle
-                                        cx={p.x}
-                                        cy={p.y}
-                                        r={ring}
-                                        fill="none"
-                                        className="stroke-yellow"
-                                        strokeWidth={1.5}
-                                        strokeDasharray={
-                                            spot.taken ? "2 2" : undefined
-                                        }
-                                    />
-                                    {spot.label && (
-                                        <text
-                                            x={p.x + ring + OPEN_LABEL_GAP_PX}
-                                            y={p.y}
-                                            fontSize={LABEL_PX}
-                                            className="fill-yellow font-sans"
-                                            dominantBaseline="middle"
-                                            stroke={halo}
-                                            strokeWidth={3}
-                                            paintOrder="stroke"
-                                        >
-                                            {spot.label}
-                                        </text>
+            {drawings.map(
+                ({ id, corners, open, rows, label, outlined, openSpots }) => {
+                    const toPoints = (line: readonly XY[]) =>
+                        line.map((c) => fieldToElement(view, c.x, c.y));
+                    const points = toPoints(corners);
+                    const rowPoints = rows.map(toPoints);
+                    const attr = (line: readonly XY[]) =>
+                        line.map((p) => `${p.x},${p.y}`).join(" ");
+                    // The label sits over the point highest on screen; no outline without one
+                    const all = [...points, ...rowPoints.flat()];
+                    const a =
+                        all.length === 0
+                            ? null
+                            : all.reduce((top, p) => (p.y < top.y ? p : top));
+                    return (
+                        <g
+                            key={id}
+                            data-testid="placedBox"
+                            data-outlined={outlined}
+                        >
+                            {outlined && a && (
+                                <>
+                                    {open ? (
+                                        // A line is drawn along its path, as the selected one is
+                                        <polyline
+                                            points={attr(points)}
+                                            fill="none"
+                                            stroke={color}
+                                            strokeWidth={1}
+                                            strokeLinejoin="round"
+                                            strokeLinecap="round"
+                                        />
+                                    ) : (
+                                        <polygon
+                                            points={attr(points)}
+                                            fill="none"
+                                            stroke={color}
+                                            strokeWidth={1}
+                                        />
                                     )}
-                                </g>
-                            );
-                        })}
-                    </g>
-                );
-            })}
+                                    {rowPoints.map((row, i) => (
+                                        <polyline
+                                            key={i}
+                                            points={attr(row)}
+                                            fill="none"
+                                            stroke={color}
+                                            strokeWidth={1}
+                                            strokeLinejoin="round"
+                                            strokeLinecap="round"
+                                        />
+                                    ))}
+                                    <text
+                                        x={a.x}
+                                        y={a.y - LABEL_GAP_PX}
+                                        fontSize={LABEL_PX}
+                                        className="font-sans"
+                                        fill={color}
+                                        dominantBaseline="hanging"
+                                    >
+                                        {label}
+                                    </text>
+                                </>
+                            )}
+                            {openSpots.map((spot) => {
+                                const p = fieldToElement(view, spot.x, spot.y);
+                                return (
+                                    <g
+                                        key={spot.marcherId}
+                                        data-testid="placedOpenSpot"
+                                        data-marcher-id={spot.marcherId}
+                                        data-status={spot.status ?? undefined}
+                                    >
+                                        <circle
+                                            cx={p.x}
+                                            cy={p.y}
+                                            r={ring}
+                                            fill="none"
+                                            className="stroke-yellow"
+                                            strokeWidth={1.5}
+                                            strokeDasharray={
+                                                spot.taken ? "2 2" : undefined
+                                            }
+                                        />
+                                        {spot.label && (
+                                            <text
+                                                x={
+                                                    p.x +
+                                                    ring +
+                                                    OPEN_LABEL_GAP_PX
+                                                }
+                                                y={p.y}
+                                                fontSize={LABEL_PX}
+                                                className="fill-yellow font-sans"
+                                                dominantBaseline="middle"
+                                                stroke={halo}
+                                                strokeWidth={3}
+                                                paintOrder="stroke"
+                                            >
+                                                {spot.label}
+                                            </text>
+                                        )}
+                                    </g>
+                                );
+                            })}
+                        </g>
+                    );
+                },
+            )}
         </svg>
     );
 }

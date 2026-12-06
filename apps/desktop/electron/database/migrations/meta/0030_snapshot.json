@@ -1,8 +1,8 @@
 {
     "version": "6",
     "dialect": "sqlite",
-    "id": "c36d46ac-4f37-4b18-8ae9-7770eff052da",
-    "prevId": "b6cd9d52-203b-491d-9e3f-abbf9d6ddf83",
+    "id": "43902056-4fc8-41a4-bd61-050a8269e57f",
+    "prevId": "63854116-8c2a-4f68-9a01-7e4f13a0e1e1",
     "tables": {
         "audio_files": {
             "name": "audio_files",
@@ -1116,6 +1116,54 @@
                 }
             }
         },
+        "performer_figures": {
+            "name": "performer_figures",
+            "columns": {
+                "fingerprint": {
+                    "name": "fingerprint",
+                    "type": "text",
+                    "primaryKey": true,
+                    "notNull": true,
+                    "autoincrement": false
+                },
+                "image": {
+                    "name": "image",
+                    "type": "blob",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "autoincrement": false
+                },
+                "layout": {
+                    "name": "layout",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "autoincrement": false
+                },
+                "created_at": {
+                    "name": "created_at",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "autoincrement": false,
+                    "default": "(CURRENT_TIMESTAMP)"
+                }
+            },
+            "indexes": {},
+            "foreignKeys": {},
+            "compositePrimaryKeys": {},
+            "uniqueConstraints": {},
+            "checkConstraints": {
+                "performer_figures_fingerprint_check": {
+                    "name": "performer_figures_fingerprint_check",
+                    "value": "length(fingerprint) = 64 AND fingerprint NOT GLOB '*[^0-9a-f]*'"
+                },
+                "performer_figures_layout_check": {
+                    "name": "performer_figures_layout_check",
+                    "value": "json_valid(layout) AND json_type(layout) = 'object'"
+                }
+            }
+        },
         "section_appearances": {
             "name": "section_appearances",
             "columns": {
@@ -2047,6 +2095,13 @@
                     "primaryKey": false,
                     "notNull": true,
                     "autoincrement": false
+                },
+                "exact_path": {
+                    "name": "exact_path",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": false,
+                    "autoincrement": false
                 }
             },
             "indexes": {},
@@ -2057,6 +2112,10 @@
                 "timeline_routes_geometry_check": {
                     "name": "timeline_routes_geometry_check",
                     "value": "json_valid(geometry)"
+                },
+                "timeline_routes_exact_path_check": {
+                    "name": "timeline_routes_exact_path_check",
+                    "value": "exact_path IS NULL OR json_valid(exact_path)"
                 }
             }
         },
@@ -2152,18 +2211,11 @@
                     "notNull": true,
                     "autoincrement": false
                 },
-                "beat": {
-                    "name": "beat",
-                    "type": "real",
-                    "primaryKey": false,
-                    "notNull": true,
-                    "autoincrement": false
-                },
-                "shape_key": {
-                    "name": "shape_key",
+                "timeline_id": {
+                    "name": "timeline_id",
                     "type": "integer",
                     "primaryKey": false,
-                    "notNull": true,
+                    "notNull": false,
                     "autoincrement": false
                 },
                 "kind": {
@@ -2211,29 +2263,24 @@
                     "default": "(CURRENT_TIMESTAMP)"
                 }
             },
-            "indexes": {
-                "timeline_shape_recipes_beat": {
-                    "name": "timeline_shape_recipes_beat",
-                    "columns": ["beat"],
-                    "isUnique": false
-                },
-                "timeline_shape_recipes_shape_key": {
-                    "name": "timeline_shape_recipes_shape_key",
-                    "columns": ["shape_key"],
-                    "isUnique": false
+            "indexes": {},
+            "foreignKeys": {
+                "timeline_shape_recipes_timeline_id_timelines_id_fk": {
+                    "name": "timeline_shape_recipes_timeline_id_timelines_id_fk",
+                    "tableFrom": "timeline_shape_recipes",
+                    "tableTo": "timelines",
+                    "columnsFrom": ["timeline_id"],
+                    "columnsTo": ["id"],
+                    "onDelete": "cascade",
+                    "onUpdate": "no action"
                 }
             },
-            "foreignKeys": {},
             "compositePrimaryKeys": {},
             "uniqueConstraints": {},
             "checkConstraints": {
                 "timeline_shape_recipes_params_check": {
                     "name": "timeline_shape_recipes_params_check",
                     "value": "json_valid(params)"
-                },
-                "timeline_shape_recipes_beat_check": {
-                    "name": "timeline_shape_recipes_beat_check",
-                    "value": "typeof(beat) IN ('integer', 'real') AND beat >= 0"
                 }
             }
         },

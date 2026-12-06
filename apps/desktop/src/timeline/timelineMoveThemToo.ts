@@ -328,7 +328,7 @@ export async function moveMarchersAndOfferFollowUp({
      * them out (a copy of a shape without them would drop them from it)
      */
     setAll?: boolean;
-    /** App data written in the same edit (`moveMarchersInTarget`) */
+    /** App data written in the same edit (`moveMarchersInTarget`), once per move written */
     afterWrite?: AfterWrite;
     /**
      * The edit saves shape recipes itself (the Shape tool's Place, filling a box), so placed
@@ -362,11 +362,11 @@ export async function moveMarchersAndOfferFollowUp({
         keepLaterPages,
         keepUnchanged,
         afterWrite: membership
-            ? async (tx, beat) => {
+            ? async (tx, beat, written) => {
                   const own = afterWrite
-                      ? (await afterWrite(tx, beat)) !== false
+                      ? (await afterWrite(tx, beat, written)) !== false
                       : false;
-                  const boxes = await membership.afterWrite(tx, beat);
+                  const boxes = await membership.afterWrite(tx, beat, written);
                   return own || boxes;
               }
             : afterWrite,

@@ -645,7 +645,7 @@ const shots = [
     {
         id: "timeline-lanes-menu",
         kind: "still",
-        // Page 3 with a move mid-page, the list open from the Lanes row under the lane names:
+        // Page 3 with a move mid-page, the list open from the Lanes button in the bottom-left corner:
         // the search box, Moves ticked under In this show, and Equipment to add; the Moves heading
         // with its eye button over the move's row
         async setup({ page, around, union, wait }) {
@@ -653,7 +653,7 @@ const shots = [
             await withMove(page, wait);
             await page.keyboard.press("Escape");
             await wait(600);
-            await page.getByTestId("timeline-lanes-row").click();
+            await page.getByTestId("timeline-lanes-button").click();
             await page.getByTestId("timeline-lanes-menu").waitFor();
             await wait(500);
             await tidy(page);
@@ -1122,6 +1122,37 @@ const shots = [
             const line = page.getByTestId("timeline-hold-line").first();
             await line.evaluate((el) => el.scrollIntoView({ block: "center" }));
             await wait(400);
+            return { box: await around(line, 14) };
+        },
+    },
+    {
+        id: "timeline-moving-line",
+        kind: "still",
+        // The inspector's state line for a marcher walking through a page: T4 has one move over
+        // Pages 4 and 5 (the start flag dragged back to Page 3's flag, then a drag on Page 5), so
+        // on Page 4 it reads "Moving · lands on Page 5"
+        async setup({ page, wait, around }) {
+            await ready(page, wait);
+            await selectPage(page, 13, wait);
+            const { box, perCount } = await countWidth(page, 12);
+            await dragStartFlag(
+                page,
+                perCount,
+                -Math.round(box.width / perCount),
+                wait,
+            );
+            const [t4] = await select(page, ["T4"], wait);
+            await dragMarchers(page, t4, 0, -40, wait);
+            await tidy(page);
+            await selectPage(page, 12, wait);
+            await select(page, ["T4"], wait);
+            await tidy(page);
+            const line = page.getByTestId("timeline-hold-line").first();
+            await line.evaluate((el) => el.scrollIntoView({ block: "center" }));
+            await wait(400);
+            const text = await line.innerText();
+            if (!text.startsWith("Moving"))
+                throw new Error(`The line reads "${text}", not Moving`);
             return { box: await around(line, 14) };
         },
     },

@@ -43,7 +43,6 @@ import type { DatabaseTimelineAssignment } from "./timelineAssignments";
 import { setPositionsAtBeatInTransaction } from "./timelinePointMoves";
 import {
     clearHeldMarksOverInTransaction,
-    dropShapeHomeHoldsInTransaction,
     nameHeldConflict,
     splitHeldEditsInTransaction,
     trimHeldMarksUnderRowsInTransaction,
@@ -1180,12 +1179,16 @@ const wroteSomething = (r: TimelineMoveResult): boolean =>
     (r.cleared?.length ?? 0) > 0;
 
 /**
- * App data an edit writes about the positions it wrote (a shape recipe, ADR 0006), inside the
- * edit: given the count the positions are written at. `false` says it wrote nothing.
+ * App data written inside a coordinate edit, after its positions (a shape recipe, which stands at
+ * a count, ADR 0006): called once per move the positions went to, with the count the edit writes
+ * at (0 for the starting spots) and the marchers whose positions went there. A drag inside holds
+ * writes Held marchers to the moves arriving at their holds, beside the window's move for everyone
+ * else, so one edit can call it several times. Resolving to `false` says that call wrote nothing.
  */
 export type AfterWrite = (
     tx: DbTransaction,
     beat: number,
+    marcherIds: readonly number[],
 ) => Promise<void | boolean>;
 
 /**
@@ -1232,11 +1235,10 @@ export const moveMarchersInTarget = async ({
      */
     onStart?: () => void;
     /**
-     * Called inside the edit after the positions are written, with the count they are written at
-     * (0 for homes, and for a drag inside holds from the starting spots only), so app data about
-     * them (a shape recipe, which stands at a count, ADR 0006) is part of the same undo step.
-     * Resolving to `false` says it wrote nothing, so an edit that changed no positions either is
-     * still no undo step.
+     * Called inside the edit after the positions are written, once per move they went to
+     * (`AfterWrite`), so app data about them (a shape recipe, which stands at a count, ADR 0006)
+     * is part of the same undo step. Resolving to `false` every time says it wrote nothing, so an
+     * edit that changed no positions either is still no undo step.
      */
     afterWrite?: AfterWrite;
 }): Promise<TimelineMoveResult> => {
@@ -1277,7 +1279,12 @@ export const moveMarchersInTarget = async ({
                     .from(schema.timelines)
                     .where(eq(schema.timelines.id, target.timelineId))
                     .get();
-                if (end) await afterWrite(tx, end.end);
+                if (end)
+                    await afterWrite(
+                        tx,
+                        end.end,
+                        moves.map((m) => m.marcherId),
+                    );
             }
             return result;
         }
@@ -1392,31 +1399,39 @@ export const moveMarchersInTarget = async ({
                 keepUnchanged,
             });
             await moveHeldHomesInTransaction(tx, homes, result);
-            // The count the edit writes at (0 for marchers Held from their starting spots
-            // only, whose edit went to the homes), so app data about their positions (a shape
-            // recipe) is saved there
-            const marcherIds = rest.map((m) => m.marcherId);
-            const onlyHomes =
-                marcherIds.length === 0 &&
-                held.length === 0 &&
-                homes.length > 0;
-            const editedBeat = onlyHomes
-                ? 0
-                : target.kind === "range"
-                  ? target.end
-                  : target.beat;
-            const wroteAppData =
-                afterWrite &&
-                (marcherIds.length > 0 || held.length > 0 || onlyHomes)
-                    ? (await afterWrite(tx, editedBeat)) !== false
-                    : false;
-            // A shape placed at the starting spots is those marchers' hold: their Held
-            // holds from the starting spots go, in the same edit (owner, 2026-11-01)
-            if (onlyHomes && wroteAppData)
-                await dropShapeHomeHoldsInTransaction(
-                    tx,
-                    homes.map((h) => h.move.marcherId),
-                );
+            // App data goes with each move the positions went to: Held marchers' edits to the
+            // moves arriving at their holds, those Held from their starting spots to the homes
+            // (count 0), and the rest to the window's move. One call per move, so a shape whose
+            // members went to two (some Held, some not) is told so (`oneMoveForShape`). A recipe
+            // stands at a count (ADR 0006): every call but the homes' gets the count the edit
+            // writes at, and the shape's writer works out where it stands from there
+            const editedBeat =
+                target.kind === "range" ? target.end : target.beat;
+            const writes: { beat: number; ids: number[] }[] = [];
+            if (afterWrite) {
+                const byArrival = new Map<number, number[]>();
+                for (const h of held)
+                    byArrival.set(h.timelineId, [
+                        ...(byArrival.get(h.timelineId) ?? []),
+                        h.move.marcherId,
+                    ]);
+                for (const ids of byArrival.values())
+                    writes.push({ beat: editedBeat, ids });
+                if (homes.length > 0)
+                    writes.push({
+                        beat: 0,
+                        ids: homes.map((h) => h.move.marcherId),
+                    });
+                if (rest.length > 0)
+                    writes.push({
+                        beat: editedBeat,
+                        ids: rest.map((m) => m.marcherId),
+                    });
+            }
+            let wroteAppData = false;
+            for (const { beat, ids } of writes)
+                if ((await afterWrite!(tx, beat, ids)) !== false)
+                    wroteAppData = true;
             // An edit that writes nothing (and no app data beside it) can't be an undo step
             if (!wroteAppData && !wroteSomething(result))
                 throw new NothingWritten(result);
@@ -1432,13 +1447,10 @@ export const moveMarchersInTarget = async ({
                 home: [m.x, m.y],
             })),
         });
-        const placed =
-            afterWrite !== undefined && (await afterWrite(tx, 0)) !== false;
-        // A shape placed at the starting spots is those marchers' hold, as when it's placed
-        // through a hold (above): their Held holds from the starting spots go, in this edit
-        if (placed)
-            await dropShapeHomeHoldsInTransaction(
+        if (afterWrite)
+            await afterWrite(
                 tx,
+                0,
                 moves.map((m) => m.marcherId),
             );
         return {

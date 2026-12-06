@@ -19,6 +19,11 @@
         "category": "file",
         "bindings": []
     },
+    "importDrillIntoShow": {
+        "label": "Add a drill from another app…",
+        "category": "file",
+        "bindings": []
+    },
     "launchInsertAudioFileDialogue": {
         "label": "Add audio file…",
         "category": "file",
@@ -639,7 +644,7 @@
         "bindings": []
     },
     "equipmentIconsChanged": {
-        "label": "Equipment icons: Changed only",
+        "label": "Equipment icons: Holding something else",
         "category": "field",
         "bindings": []
     },
@@ -648,18 +653,23 @@
         "category": "field",
         "bindings": []
     },
+    "toggleEquipmentIcons": {
+        "label": "Show or hide equipment icons",
+        "category": "field",
+        "bindings": []
+    },
     "equipmentIconsBeside": {
-        "label": "Equipment icons: Next to the number",
+        "label": "Equipment icons: After the drill number",
         "category": "field",
         "bindings": []
     },
     "equipmentIconsOnDot": {
-        "label": "Equipment icons: In place of the dot",
+        "label": "Equipment icons: Instead of the dot",
         "category": "field",
         "bindings": []
     },
     "equipmentIconsOnNumber": {
-        "label": "Equipment icons: In place of the number",
+        "label": "Equipment icons: Instead of the drill number",
         "category": "field",
         "bindings": []
     },
@@ -805,6 +815,21 @@
     },
     "cueEditTurn": {
         "label": "Edit turn…",
+        "category": "batchEdit",
+        "bindings": []
+    },
+    "cueMoveToCount": {
+        "label": "Move to count…",
+        "category": "batchEdit",
+        "bindings": []
+    },
+    "cueMoveEarlier": {
+        "label": "Move a count earlier",
+        "category": "batchEdit",
+        "bindings": []
+    },
+    "cueMoveLater": {
+        "label": "Move a count later",
         "category": "batchEdit",
         "bindings": []
     },
@@ -1132,6 +1157,26 @@
             }
         ]
     },
+    "toggleMarcherLabels": {
+        "label": "Show or hide drill numbers",
+        "category": "ui",
+        "bindings": []
+    },
+    "toggleShapeOutlines": {
+        "label": "Show or hide shape outlines",
+        "category": "ui",
+        "bindings": []
+    },
+    "togglePerformerFigures": {
+        "label": "Show or hide performer figures",
+        "category": "ui",
+        "bindings": []
+    },
+    "toggleFacingArrows": {
+        "label": "Show or hide which way performers face",
+        "category": "ui",
+        "bindings": []
+    },
     "toggleFieldVenue": {
         "label": "Show or hide venue on field",
         "category": "ui",
@@ -1270,6 +1315,21 @@
     "openAssets": {
         "label": "Open the show's assets",
         "category": "ui",
+        "bindings": []
+    },
+    "addFlag": {
+        "label": "Add a flag to the show",
+        "category": "ui",
+        "bindings": []
+    },
+    "equipmentShowFlag": {
+        "label": "Equipment: one of the show's flags",
+        "category": "batchEdit",
+        "bindings": []
+    },
+    "selectHoldingShowFlag": {
+        "label": "Select who holds one of the show's flags",
+        "category": "select",
         "bindings": []
     },
     "removeUnusedAssets": {
@@ -1415,7 +1475,7 @@
         ]
     },
     "shapeCurve": {
-        "label": "Shape: Curve",
+        "label": "Shape: Curve / Draw",
         "category": "shape",
         "bindings": []
     },
@@ -1525,6 +1585,11 @@
         "category": "edit",
         "bindings": []
     },
+    "propCancelDrawing": {
+        "label": "Prop: Cancel drawing",
+        "category": "edit",
+        "bindings": []
+    },
     "mirrorSideToSide": {
         "label": "Mirrored paste: Mirror side to side",
         "category": "shape",
@@ -1594,6 +1659,29 @@
                 }
             }
         ]
+    },
+    "shapePickByHand": {
+        "label": "Shape: Pick who goes where by hand",
+        "category": "shape",
+        "bindings": [
+            {
+                "mac": {
+                    "keys": [
+                        "W"
+                    ]
+                },
+                "other": {
+                    "keys": [
+                        "W"
+                    ]
+                }
+            }
+        ]
+    },
+    "shapePreviewMove": {
+        "label": "Shape: Preview the move",
+        "category": "shape",
+        "bindings": []
     },
     "shapeHideMarchers": {
         "label": "Shape: Hide the marchers (hold to peek, tap to keep hidden)",
@@ -1684,6 +1772,21 @@
                 }
             }
         ]
+    },
+    "shapeSplitHere": {
+        "label": "Shape: Split here",
+        "category": "shape",
+        "bindings": []
+    },
+    "shapeSplit": {
+        "label": "Shape: Split…",
+        "category": "shape",
+        "bindings": []
+    },
+    "shapeSplitFromHere": {
+        "label": "Shape: Split from here…",
+        "category": "shape",
+        "bindings": []
     },
     "pathPen": {
         "label": "Path pen",
@@ -2088,6 +2191,31 @@
                 }
             }
         ]
+    },
+    "selectSameSection": {
+        "label": "Select same section",
+        "category": "select",
+        "bindings": []
+    },
+    "selectSameEquipment": {
+        "label": "Select same equipment",
+        "category": "select",
+        "bindings": []
+    },
+    "selectSection": {
+        "label": "Select section",
+        "category": "select",
+        "bindings": []
+    },
+    "selectFamily": {
+        "label": "Select family",
+        "category": "select",
+        "bindings": []
+    },
+    "selectTag": {
+        "label": "Select tag",
+        "category": "select",
+        "bindings": []
     },
     "toggleLassoSelect": {
         "label": "Switch between box and lasso select",
@@ -2567,18 +2695,6 @@
             {
                 "mac": {
                     "keys": [
-                        "W"
-                    ]
-                },
-                "other": {
-                    "keys": [
-                        "W"
-                    ]
-                }
-            },
-            {
-                "mac": {
-                    "keys": [
                         "↑"
                     ]
                 },
@@ -2594,20 +2710,6 @@
         "label": "Nudge up (no snap)",
         "category": "movement",
         "bindings": [
-            {
-                "mac": {
-                    "keys": [
-                        "⌥",
-                        "W"
-                    ]
-                },
-                "other": {
-                    "keys": [
-                        "Alt",
-                        "W"
-                    ]
-                }
-            },
             {
                 "mac": {
                     "keys": [
@@ -2632,20 +2734,6 @@
                 "mac": {
                     "keys": [
                         "⇧",
-                        "W"
-                    ]
-                },
-                "other": {
-                    "keys": [
-                        "Shift",
-                        "W"
-                    ]
-                }
-            },
-            {
-                "mac": {
-                    "keys": [
-                        "⇧",
                         "↑"
                     ]
                 },
@@ -2653,22 +2741,6 @@
                     "keys": [
                         "Shift",
                         "↑"
-                    ]
-                }
-            },
-            {
-                "mac": {
-                    "keys": [
-                        "⌥",
-                        "⇧",
-                        "W"
-                    ]
-                },
-                "other": {
-                    "keys": [
-                        "Alt",
-                        "Shift",
-                        "W"
                     ]
                 }
             },
@@ -2779,18 +2851,6 @@
             {
                 "mac": {
                     "keys": [
-                        "S"
-                    ]
-                },
-                "other": {
-                    "keys": [
-                        "S"
-                    ]
-                }
-            },
-            {
-                "mac": {
-                    "keys": [
                         "↓"
                     ]
                 },
@@ -2806,20 +2866,6 @@
         "label": "Nudge down (no snap)",
         "category": "movement",
         "bindings": [
-            {
-                "mac": {
-                    "keys": [
-                        "⌥",
-                        "S"
-                    ]
-                },
-                "other": {
-                    "keys": [
-                        "Alt",
-                        "S"
-                    ]
-                }
-            },
             {
                 "mac": {
                     "keys": [
@@ -2844,20 +2890,6 @@
                 "mac": {
                     "keys": [
                         "⇧",
-                        "S"
-                    ]
-                },
-                "other": {
-                    "keys": [
-                        "Shift",
-                        "S"
-                    ]
-                }
-            },
-            {
-                "mac": {
-                    "keys": [
-                        "⇧",
                         "↓"
                     ]
                 },
@@ -2865,22 +2897,6 @@
                     "keys": [
                         "Shift",
                         "↓"
-                    ]
-                }
-            },
-            {
-                "mac": {
-                    "keys": [
-                        "⌥",
-                        "⇧",
-                        "S"
-                    ]
-                },
-                "other": {
-                    "keys": [
-                        "Alt",
-                        "Shift",
-                        "S"
                     ]
                 }
             },
@@ -2991,18 +3007,6 @@
             {
                 "mac": {
                     "keys": [
-                        "A"
-                    ]
-                },
-                "other": {
-                    "keys": [
-                        "A"
-                    ]
-                }
-            },
-            {
-                "mac": {
-                    "keys": [
                         "←"
                     ]
                 },
@@ -3018,20 +3022,6 @@
         "label": "Nudge left (no snap)",
         "category": "movement",
         "bindings": [
-            {
-                "mac": {
-                    "keys": [
-                        "⌥",
-                        "A"
-                    ]
-                },
-                "other": {
-                    "keys": [
-                        "Alt",
-                        "A"
-                    ]
-                }
-            },
             {
                 "mac": {
                     "keys": [
@@ -3056,20 +3046,6 @@
                 "mac": {
                     "keys": [
                         "⇧",
-                        "A"
-                    ]
-                },
-                "other": {
-                    "keys": [
-                        "Shift",
-                        "A"
-                    ]
-                }
-            },
-            {
-                "mac": {
-                    "keys": [
-                        "⇧",
                         "←"
                     ]
                 },
@@ -3077,22 +3053,6 @@
                     "keys": [
                         "Shift",
                         "←"
-                    ]
-                }
-            },
-            {
-                "mac": {
-                    "keys": [
-                        "⌥",
-                        "⇧",
-                        "A"
-                    ]
-                },
-                "other": {
-                    "keys": [
-                        "Alt",
-                        "Shift",
-                        "A"
                     ]
                 }
             },
@@ -3203,18 +3163,6 @@
             {
                 "mac": {
                     "keys": [
-                        "D"
-                    ]
-                },
-                "other": {
-                    "keys": [
-                        "D"
-                    ]
-                }
-            },
-            {
-                "mac": {
-                    "keys": [
                         "→"
                     ]
                 },
@@ -3230,20 +3178,6 @@
         "label": "Nudge right (no snap)",
         "category": "movement",
         "bindings": [
-            {
-                "mac": {
-                    "keys": [
-                        "⌥",
-                        "D"
-                    ]
-                },
-                "other": {
-                    "keys": [
-                        "Alt",
-                        "D"
-                    ]
-                }
-            },
             {
                 "mac": {
                     "keys": [
@@ -3268,20 +3202,6 @@
                 "mac": {
                     "keys": [
                         "⇧",
-                        "D"
-                    ]
-                },
-                "other": {
-                    "keys": [
-                        "Shift",
-                        "D"
-                    ]
-                }
-            },
-            {
-                "mac": {
-                    "keys": [
-                        "⇧",
                         "→"
                     ]
                 },
@@ -3289,22 +3209,6 @@
                     "keys": [
                         "Shift",
                         "→"
-                    ]
-                }
-            },
-            {
-                "mac": {
-                    "keys": [
-                        "⌥",
-                        "⇧",
-                        "D"
-                    ]
-                },
-                "other": {
-                    "keys": [
-                        "Alt",
-                        "Shift",
-                        "D"
                     ]
                 }
             },

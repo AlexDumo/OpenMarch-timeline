@@ -36,25 +36,53 @@
  *   them would walk the leg straight, or refuse the route, so a file is written as 14 when a route
  *   first gets a bulge. A file without one stays at the version it had, and the number is not
  *   lowered when the last arc goes.
- * - 15 to 18 are taken by open pull requests on other branches: pathways steps 5 (pins, 15) and 26
- *   (sub-group Adjust, 16), outlines (pathways step 10, 17) and order marks (pathways step 4g,
- *   #1083, 18). This build doesn't know them, so it refuses such a file as written by a newer
- *   build (`UNKNOWN_USER_VERSIONS`); each takes its number out of that list when it merges here.
- * - 19 is taken by exact paths (fork PR #1322, migration 0029, `exact_path` on `timeline_routes`),
- *   open when this was written. This build doesn't know it and refuses it as too new
- *   (`UNKNOWN_USER_VERSIONS`); take it out of that list when #1322 is merged here. Its migration
- *   must then be dated after 0030 (the runner skips migrations dated before a file's newest), as
- *   `0030_shape_recipes_at_count.sql` says.
- * - 20: shapes at a count (ADR 0006 revision of 2026-11-22, §1.8; migration
- *   `0030_shape_recipes_at_count`): a placed shape's recipe stands at a count (`beat`) instead of
- *   in a move (`timeline_id`), with a shape key (`shape_key`). A build before 0030 selects
- *   `timeline_id` and would fail on every recipe query, so every file is written as 20 once 0030
+ * - 15 to 18 are taken by pathways steps on branches not merged here: 5 (pins), 26 (sub-group
+ *   Adjust), 10 (outlines) and 4g (order marks, #1099). Lab builds wrote them, so they are never
+ *   reused. This build doesn't know them and refuses such a file as written by a newer build
+ *   (`UNKNOWN_USER_VERSIONS`). A step that merges after 19 writes a new number above the newest,
+ *   because a file's version only goes up: a file with pins and an exact path would otherwise be 19
+ *   and open, pins unplayed, in this build. It may still open its lab number by taking it out of
+ *   that list.
+ * - 19: exact paths (ADR 0018 step 3, spec Appendix M): a route holds one marcher's walk as fixed
+ *   shapes plus timing keys (`timeline_routes.exact_path`, migration 0029), walked through its own
+ *   lane. A build that doesn't know it would walk that marcher on the route's plain `geometry`, a
+ *   straight line between the ends, and edit it as a drawn path, so a file is written as 19 with its
+ *   first exact path. A file without one stays at the version it had, and the number is not
+ *   lowered when the last one goes.
+ * - 20 was the lab number of shapes at a count (`shape-count/host` before it took in 21 and 22).
+ *   Its lab and dev builds wrote it on every file, with that step's migration numbered 0030, so it
+ *   is never reused and stays refused as unknown (`UNKNOWN_USER_VERSIONS`).
+ * - 21: order marks (pathways step 4g, #1099): a line's order set or cleared by hand (Set order,
+ *   Reverse, Clear order) is a shape recipe of kind `order` or `orderClear` in no move
+ *   (`timeline_id` NULL, `marcherOrder.ts`). 0.2.0-beta.6 and later read them; 0.2.0-beta.5 and
+ *   older (which open up to 8) read such a recipe as a shape placed at the starting spots: its
+ *   marchers get no Held hold, move cuts count them as in a shape, and placing a shape there takes
+ *   them out of the mark and deletes it. So a file is written as 21 with its first order mark. A
+ *   file that opens holding a mark saved before #1099 is written as 21 only when it is at 8 or
+ *   below (`markOrderModelIfOrdered`), the only versions those builds open: a file at 10 to 19
+ *   is already refused by them, and raising it would only lock out 0.2.0-beta.6 and beta.7, which
+ *   read its marks. A file without one stays at the version it had, and the number is not lowered
+ *   when the last mark goes. 18 was this step's lab number, but a lab file at 18 may also hold outlines (17), so it
+ *   stays refused. v0.1.7 opens only version 7, so it refuses these files as it does every
+ *   timeline file.
+ * - 22: a prop turns by its Facing cues (ADR 0015, 2026-12-05 amendment; fork #1094), and its
+ *   Outline's `rotation` stays 0. A build that doesn't know it ignores Facing cues on props and
+ *   would draw every prop facing front, so a file is written as 22 with its first Facing cue on a
+ *   prop (`createCuesInTransaction`, `updateCuesInTransaction`), or when it opens holding a prop
+ *   turned the old way, whose turns move into Facing cues (`movePropTurnsToFacing`). A file
+ *   without one stays at the version it had, and the number is not lowered when the last one goes.
+ * - 23: shapes at a count (ADR 0006 revision of 2026-11-22, §1.8; migration
+ *   `0031_shape_recipes_at_count`): a placed shape's recipe stands at a count (`beat`) instead of
+ *   in a move (`timeline_id`), with a shape key (`shape_key`). A build before 0031 selects
+ *   `timeline_id` and would fail on every recipe query, so every file is written as 23 once 0031
  *   has run on it, new files included (`markShapeAtCountModel`, after the migrations on every
  *   open). Unlike the versions above, this one isn't kept for files that use a feature: every
- *   file this build opens has the new column.
+ *   file this build opens has the new column. It merged after 22, so it took the next number above
+ *   the newest rather than its lab number (20).
  */
 import type { DatabaseSync } from "node:sqlite";
 import { recoverParkedFloorInTransaction } from "./parkedFloor";
+import { propTurnsPending } from "./propTurnsToFacing";
 
 /** Version of a page-model file. */
 export const PAGE_MODEL_USER_VERSION = 7;
@@ -77,22 +105,30 @@ export const TRAIL_MODEL_USER_VERSION = 13;
 /** Version of a file with an arc leg on a route (pathways step 10a, spec Appendix L). */
 export const ARC_MODEL_USER_VERSION = 14;
 
+/** Version of a file with an exact path (ADR 0018 step 3, spec Appendix M). */
+export const EXACT_PATH_USER_VERSION = 19;
+
+/** Version of a file with an order mark: a line's order set or cleared by hand (step 4g, #1099). */
+export const ORDER_MODEL_USER_VERSION = 21;
+
+/** Version of a file where a prop turns by its Facing cues (ADR 0015, 2026-12-05; fork #1094). */
+export const PROP_FACING_USER_VERSION = 22;
+
 /**
- * Version of every file migration 0030 has run on: shape recipes stand at a count (ADR 0006
+ * Version of every file migration 0031 has run on: shape recipes stand at a count (ADR 0006
  * revision of 2026-11-22, §1.8)
  */
-export const SHAPE_AT_COUNT_USER_VERSION = 20;
+export const SHAPE_AT_COUNT_USER_VERSION = 23;
 
 /** Oldest version this build opens. Older files must go through 0.0.10 first. */
 export const MIN_SUPPORTED_USER_VERSION = PAGE_MODEL_USER_VERSION;
 /**
- * Versions below the newest that this build doesn't know (15 to 19, taken by pull requests not
- * merged here): refused as too new, never played wrong. A step takes its number out when it merges.
- * 19 is fork PR #1322's exact paths: drop it when #1322 is merged into `shape-count/host` (its
- * migration dated after 0030).
+ * Versions below the newest that this build doesn't know (pathways steps 5, 26, 10 and 4g's lab
+ * number, and the lab number of shapes at a count): refused as too new, never played wrong. A step
+ * that merges writes a number above the newest, and may take its lab number out of this list to
+ * open its lab files. 20 stays: shapes-at-a-count lab files ran that step's migration as 0030.
  */
-export const UNKNOWN_USER_VERSIONS: readonly number[] = [15, 16, 17, 18, 19];
-
+export const UNKNOWN_USER_VERSIONS: readonly number[] = [15, 16, 17, 18, 20];
 /** Newest version this build opens. Anything higher was written by a newer release. */
 export const MAX_SUPPORTED_USER_VERSION = SHAPE_AT_COUNT_USER_VERSION;
 
@@ -100,7 +136,6 @@ export const MAX_SUPPORTED_USER_VERSION = SHAPE_AT_COUNT_USER_VERSION;
 export const isTooNewUserVersion = (userVersion: number): boolean =>
     userVersion > MAX_SUPPORTED_USER_VERSION ||
     UNKNOWN_USER_VERSIONS.includes(userVersion);
-
 /** Version written into a brand-new file: a new show is a timeline show. */
 export const NEW_FILE_USER_VERSION = TIMELINE_MODEL_USER_VERSION;
 
@@ -206,7 +241,25 @@ export function applyFileVersionDecision(
 
 /** Message for a file from a newer release. The renderer shows a translated one. */
 export function fileTooNewMessage(userVersion: number): string {
-    return `This file was saved by a newer version of OpenMarch (file format ${userVersion}; this version supports up to ${MAX_SUPPORTED_USER_VERSION}). Update OpenMarch to open it.`;
+    const known = UNKNOWN_USER_VERSIONS.includes(userVersion)
+        ? ", which this version doesn't know"
+        : `; this version supports up to ${MAX_SUPPORTED_USER_VERSION}`;
+    return `This file was saved by a newer version of OpenMarch (file format ${userVersion}${known}). Update OpenMarch to open it.`;
+}
+
+/** Whether `table` exists in the file (an older file may not have it before its migrations). */
+const hasTable = (db: DatabaseSync, table: string): boolean =>
+    db
+        .prepare(
+            "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?",
+        )
+        .get(table) !== undefined;
+
+/** Whether `markLaneModelIfLaned` would raise the file's version. */
+function laneMarkPending(db: DatabaseSync): boolean {
+    if (!hasTable(db, "timeline_lanes")) return false;
+    if (!db.prepare("SELECT 1 FROM timeline_lanes LIMIT 1").get()) return false;
+    return readUserVersion(db) < LANE_MODEL_USER_VERSION;
 }
 
 /**
@@ -215,22 +268,42 @@ export function fileTooNewMessage(userVersion: number): string {
  * without lanes, or already at 11, is left as it is (ADR 0017 §9, QA-FV-L1).
  */
 export function markLaneModelIfLaned(db: DatabaseSync): void {
-    const hasTable = db
-        .prepare(
-            "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'timeline_lanes'",
-        )
-        .get();
-    if (!hasTable) return;
-    if (!db.prepare("SELECT 1 FROM timeline_lanes LIMIT 1").get()) return;
-    if (readUserVersion(db) < LANE_MODEL_USER_VERSION)
+    if (laneMarkPending(db))
         db.prepare(`PRAGMA user_version = ${LANE_MODEL_USER_VERSION}`).run();
 }
 
+/** Whether `markOrderModelIfOrdered` would raise the file's version. */
+function orderMarkPending(db: DatabaseSync): boolean {
+    if (readUserVersion(db) > TIMELINE_MODEL_USER_VERSION) return false;
+    if (!hasTable(db, "timeline_shape_recipes")) return false;
+    // The kinds are ORDER_RECIPE_KIND and ORDER_CLEAR_RECIPE_KIND (`src/db-functions/shapeRecipes.ts`),
+    // written out here because importing them would make an import cycle
+    return (
+        db
+            .prepare(
+                "SELECT 1 FROM timeline_shape_recipes WHERE kind IN ('order', 'orderClear') LIMIT 1",
+            )
+            .get() !== undefined
+    );
+}
+
 /**
- * Writes the shape-at-a-count version (20) once migration 0030 has run on the file: its shape
+ * Writes the order-mark version (21) when the file holds an order mark saved before #1099 and is
+ * at 8 or below, the newest version 0.2.0-beta.5 and older open. A file at 10 to 19 is left as it
+ * is: those builds already refuse it, and 0.2.0-beta.6 and beta.7 (which open up to 14) read its
+ * marks. Run after the migrations, on every open.
+ */
+export function markOrderModelIfOrdered(db: DatabaseSync): void {
+    if (orderMarkPending(db))
+        db.prepare(`PRAGMA user_version = ${ORDER_MODEL_USER_VERSION}`).run();
+}
+
+/**
+ * Writes the shape-at-a-count version (23) once migration 0031 has run on the file: its shape
  * recipes have a `beat`. Run after the migrations, on every open (a new file and a converted one
- * included). A page-model file waiting to convert stays at 7 (it hasn't taken 0030, and its
- * conversion writes it as a timeline file first); a file already at 20 is left as it is (ADR 0006 revision of 2026-11-22, §1.8).
+ * included), after the marks above. A page-model file waiting to convert stays at 7 (it hasn't
+ * taken 0031, and its conversion writes it as a timeline file first); a file already at 23 is left
+ * as it is (ADR 0006 revision of 2026-11-22, §1.8).
  */
 export function markShapeAtCountModel(db: DatabaseSync): void {
     const hasBeat = db
@@ -240,10 +313,19 @@ export function markShapeAtCountModel(db: DatabaseSync): void {
         .get();
     if (!hasBeat) return;
     const version = readUserVersion(db);
-    // A page-model file is written as a timeline file by its conversion, then as 20 when it opens
+    // A page-model file is written as a timeline file by its conversion, then as 23 when it opens
     if (version === PAGE_MODEL_USER_VERSION) return;
     if (version < SHAPE_AT_COUNT_USER_VERSION)
         db.prepare(
             `PRAGMA user_version = ${SHAPE_AT_COUNT_USER_VERSION}`,
         ).run();
+}
+
+/**
+ * Whether opening the file would raise its version (`markLaneModelIfLaned`,
+ * `markOrderModelIfOrdered`) although no migration is pending: the open backs it up first, as it
+ * does before migrating, so the person keeps a copy an older version opens.
+ */
+export function versionMarkPending(db: DatabaseSync): boolean {
+    return laneMarkPending(db) || orderMarkPending(db) || propTurnsPending(db);
 }

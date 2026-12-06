@@ -66,19 +66,20 @@ export const sampleShape = (
  * a transition sharing a marcher with an inheriting follow-the-leader one, stays (`compact`).
  *
  * An emptied page timeline that a move split off it still shares the range with is kept, empty
- * (UI-25, `oldestOnSharedRange`). Ungrouped marks on the moves let go of `dropUngrouped`, the
- * marchers the edit clears off them (`dropUngroupedLeavers`).
+ * (UI-25, `oldestOnSharedRange`). Ungrouped marks at the moves' ends let go of `dropLeavers`,
+ * the marchers the edit clears off them (`dropUngroupedLeavers`). A shape keeps them listed: off
+ * their spots they show as open spots (ADR 0006 §9.1, ADR 0012 §8.4).
  */
 export const clearOwnPageMoves = async (
     tx: DbTransaction,
     rows: readonly DatabaseTimelineAssignment[],
     {
         tidyShared = false,
-        dropUngrouped = [],
+        dropLeavers = [],
     }: {
         tidyShared?: boolean;
-        /** The marchers cleared off these moves, who leave the moves' ungrouped marks */
-        dropUngrouped?: readonly number[];
+        /** The marchers cleared off these moves, who leave the ungrouped marks at their ends */
+        dropLeavers?: readonly number[];
     } = {},
 ): Promise<void> => {
     if (rows.length === 0) return;
@@ -102,7 +103,7 @@ export const clearOwnPageMoves = async (
         deleteEmptied: tidyShared,
     });
     // An Ungroup on a page they're cleared off no longer claims them (`dropUngroupedLeavers`)
-    await dropUngroupedLeavers(tx, timelineIds, dropUngrouped);
+    await dropUngroupedLeavers(tx, timelineIds, dropLeavers);
     const left = new Set(
         (
             await tx

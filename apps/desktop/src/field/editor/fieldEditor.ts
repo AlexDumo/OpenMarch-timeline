@@ -36,6 +36,7 @@ import {
     itemSelectionFrame,
     type ItemFrame,
     type ItemSize,
+    insideItemFrame,
 } from "./itemTransform";
 import { PropTool, type PropToolShape, type PropToolStamp } from "./propTool";
 import type { OutlineType } from "@/db-functions/items";
@@ -215,8 +216,15 @@ export type FieldEditorPorts = {
      * and moved. A right-click on it offers to unlock it ({@link LOCKED_ITEM_MENU}).
      */
     isLocked?(id: number): boolean;
-    /** The topmost item whose Outline holds `point` among those `accept` takes, or null. */
-    itemAt?(point: FieldPoint, accept?: (id: number) => boolean): number | null;
+    /**
+     * The topmost item under `point` among those `accept` takes, or null. `reach` (field units)
+     * is how far outside a model's silhouette a press still lands on it.
+     */
+    itemAt?(
+        point: FieldPoint,
+        accept?: (id: number) => boolean,
+        reach?: number,
+    ): number | null;
     /**
      * Whether item `id`'s resize and turn handles are shown: only once asked for (its right-click
      * menu's Resize and turn), since a prop is usually drawn at its real size and a click on it
@@ -437,6 +445,11 @@ export type FieldModeDrawing = {
     /** The marcher at each of `rings`, whose ghost is drawn in its own color */
     ringIds?: readonly number[];
     /**
+     * The move is being previewed (09-who-goes-where.md): `rings` are the marchers part way to
+     * their spots, drawn solid rather than as faint ghosts
+     */
+    movePreview?: boolean;
+    /**
      * The real marchers drawn somewhere else than the show has them, full size (pathways step 4c,
      * DL-16): the Follow tool's line at its end spots (`spots`, which then aren't drawn as spots),
      * or, with `walk`, looping the walk (▶ Preview, DL-17: `walk(p)` is where each is at progress
@@ -512,6 +525,35 @@ export type FieldModeDrawing = {
     stage?: "drawing" | "open";
     /** Who will stand on each spot */
     labels?: readonly { at: FieldPoint; text: string }[];
+    /**
+     * Picking who goes where by hand (09-who-goes-where.md): which shape is in front (the
+     * marchers' start ghosts or the spots; the other is drawn faint), the picks waiting for a
+     * partner, numbered in the order picked, what a press would pick, the walks of marchers placed
+     * by hand (drawn heavier, in the shape's color), and the drag's trail
+     */
+    pick?: {
+        readonly front: "marchers" | "spots";
+        /**
+         * Picking by hand, each marcher's name where it starts, in place of the spots' names;
+         * `done` for one already paired, faded with its ghost
+         */
+        readonly names: readonly {
+            at: FieldPoint;
+            text: string;
+            done?: boolean;
+        }[];
+        readonly marks: readonly { at: FieldPoint; text: string }[];
+        /** Both ends of a pair a press landed on (it isn't picked again), flashing a moment */
+        readonly flash: readonly FieldPoint[];
+        /**
+         * Each pair made, the marcher going there drawn on its spot in their own shape and color,
+         * so a picked spot shows who (their section's look) without more text (owner, 2026-11-30)
+         */
+        readonly paired: readonly { at: FieldPoint; id: number }[];
+        readonly hover: { at: FieldPoint; text: string } | null;
+        readonly picked: readonly { from: FieldPoint; to: FieldPoint }[];
+        readonly trail: readonly FieldPoint[] | null;
+    };
     /** The rotate knob and the foot of its stem on the shape's back edge */
     knob?: { at: FieldPoint; stem: FieldPoint };
     /** The dot that moves the whole shape */
@@ -2586,10 +2628,17 @@ export class FieldEditor {
     }
 
     /** The topmost locked item drawn under `pointer` that can be selected, or null */
-    private lockedItemAt({ field }: FieldPointer): number | null {
+    private lockedItemAt({ field, kind }: FieldPointer): number | null {
         const isLocked = this.ports.isLocked;
         if (!isLocked) return null;
-        const item = this.ports.itemAt?.(field, isLocked) ?? null;
+        const item =
+            this.ports.itemAt?.(field, isLocked) ??
+            this.ports.itemAt?.(
+                field,
+                isLocked,
+                itemReach(this.ports.zoom(), kind),
+            ) ??
+            null;
         return item !== null && this.ports.canSelect(item) ? item : null;
     }
 
@@ -2647,7 +2696,19 @@ export class FieldEditor {
         );
         if (performer !== null) return performer;
         const isLocked = this.ports.isLocked ?? (() => false);
-        const item = this.ports.itemAt?.(point, (id) => !isLocked(id)) ?? null;
+        const unlocked = (id: number) => !isLocked(id);
+        // On an item's silhouette, else inside the frame of the one whose handles are shown,
+        // else near a silhouette
+        const shown = this.selectedItem();
+        const item =
+            this.ports.itemAt?.(point, unlocked) ??
+            (shown && insideItemFrame(shown.frame, point) ? shown.id : null) ??
+            this.ports.itemAt?.(
+                point,
+                unlocked,
+                itemReach(this.ports.zoom(), kind),
+            ) ??
+            null;
         return item !== null && this.ports.canSelect(item) ? item : null;
     }
 
@@ -2754,3 +2815,12 @@ const sameIds = (a: readonly number[], b: readonly number[]) => {
     const set = new Set(b);
     return a.every((id) => set.has(id));
 };
+
+/**
+ * How far outside a model's silhouette a press by `kind` still lands on its item, in field
+ * units: the pointer's reach on screen, with no dot-sized floor, so the empty corners of the
+ * footprint stay empty when zoomed in.
+ */
+function itemReach(zoom: number, kind: PointerKind): number {
+    return thresholdsFor(kind).hitRadius / zoom;
+}

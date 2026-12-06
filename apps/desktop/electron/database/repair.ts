@@ -59,7 +59,7 @@ const DEPENDENT_TABLE_COPY_ORDER = [
     // Items after the marchers that back them, Outline changes after their item (ADR 0010 D-10)
     "items",
     "item_geometry",
-    // Shape recipes, then their members (ADR 0006). A recipe from before 0030 reads its count
+    // Shape recipes, then their members (ADR 0006). A recipe from before 0031 reads its count
     // from its move (`recipeCountsFromMoves`), so it comes after the moves
     "timeline_shape_recipes",
     "timeline_shape_recipe_marchers",
@@ -135,7 +135,7 @@ const copyTablesFromAttachedOriginal = (
     const attachName = "original_db";
     newDb.prepare(`ATTACH DATABASE ? AS ${attachName}`).run(originalDbPath);
 
-    // Whether pre-0030 recipes were copied with counts, so 0030's clean-up runs after the copy
+    // Whether pre-0031 recipes were copied with counts, so 0031's clean-up runs after the copy
     let recipesFromMoves = false;
     try {
         for (const tableName of singleRowTables) {
@@ -175,8 +175,8 @@ const copyTablesFromAttachedOriginal = (
                 continue;
             }
 
-            // A recipe from before 0030 stood in a move: its count comes from there, when the
-            // repaired file stores counts (a page-era repair stops before 0030)
+            // A recipe from before 0031 stood in a move: its count comes from there, when the
+            // repaired file stores counts (a page-era repair stops before 0031)
             if (
                 tableName === "timeline_shape_recipes" &&
                 originalColumns.some((c) => c.name === "timeline_id") &&
@@ -211,9 +211,9 @@ const copyTablesFromAttachedOriginal = (
 };
 
 /**
- * Copies the shape recipes of a file from before migration 0030 (`attachName`), giving each the
- * count and shape key 0030 would: an order mark's own beat, else its move's end, else 0, and its
- * own id (ADR 0006 revision of 2026-11-22, §1.6). A recipe whose move is gone is left out, as 0030
+ * Copies the shape recipes of a file from before migration 0031 (`attachName`), giving each the
+ * count and shape key 0031 would: an order mark's own beat, else its move's end, else 0, and its
+ * own id (ADR 0006 revision of 2026-11-22, §1.6). A recipe whose move is gone is left out, as 0031
  * leaves it out.
  */
 const recipeCountsFromMoves = (attachName: string) =>
@@ -223,7 +223,7 @@ const recipeCountsFromMoves = (attachName: string) =>
     `FROM ${attachName}."timeline_shape_recipes" r LEFT JOIN ${attachName}."timelines" t ON t."id" = r."timeline_id" WHERE r."timeline_id" IS NULL OR t."id" IS NOT NULL`;
 
 /**
- * 0030's clean-up after its copy, for recipes copied by `recipeCountsFromMoves`, so a repaired file
+ * 0031's clean-up after its copy, for recipes copied by `recipeCountsFromMoves`, so a repaired file
  * matches a migrated one: no member of a recipe left out, a marcher listed twice at one count stays
  * in the newer recipe (shapes and ungroup marks one class, order marks the other), and recipes
  * left with no member go

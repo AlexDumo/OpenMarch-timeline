@@ -1,4 +1,12 @@
-import { useId, useRef, type KeyboardEvent, type PointerEvent } from "react";
+import {
+    createContext,
+    useContext,
+    useId,
+    useRef,
+    useState,
+    type KeyboardEvent,
+    type PointerEvent,
+} from "react";
 import { create } from "zustand";
 import { keepFocus } from "./keepFocus";
 
@@ -11,16 +19,28 @@ const useEditorMenuStore = create<{ open: string | null }>(() => ({
     open: null,
 }));
 
-/** A menu of the floating editor's open state, shared so only one is open at a time */
+/**
+ * Inside a panel of the editor's own (a folded group's, `FoldMenu`): its menus keep their own open
+ * state, so opening one doesn't close the panel, and they hand focus back to their own buttons
+ */
+export const EditorMenuNested = createContext(false);
+
+/**
+ * A menu of the floating editor's open state, shared so only one is open at a time; its own inside
+ * a folded group's panel ({@link EditorMenuNested})
+ */
 export function useEditorMenu(): [boolean, (open: boolean) => void] {
+    const nested = useContext(EditorMenuNested);
     const id = useId();
-    const open = useEditorMenuStore((s) => s.open === id);
+    const shared = useEditorMenuStore((s) => s.open === id);
+    const own = useState(false);
+    if (nested) return own;
     const setOpen = (next: boolean) => {
         if (next) useEditorMenuStore.setState({ open: id });
         else if (useEditorMenuStore.getState().open === id)
             useEditorMenuStore.setState({ open: null });
     };
-    return [open, setOpen];
+    return [shared, setOpen];
 }
 
 /**
@@ -31,7 +51,13 @@ export function useEditorMenu(): [boolean, (open: boolean) => void] {
  */
 export function useMenuFocus(
     focusTarget: (content: HTMLElement) => HTMLElement | null,
+    /**
+     * Opened inside another of the editor's menus (the Rows menu's "Rows go", #1193): that menu
+     * stays open, so closing this one always hands focus back to its own button
+     */
+    nestedHere = false,
 ) {
+    const nested = useContext(EditorMenuNested) || nestedHere;
     /** Whether the menu was last opened, or closed, by a pointer press */
     const pressed = useRef(false);
     /** Whether it was opened from the keyboard: then the menu has the keys it gets */
@@ -77,7 +103,7 @@ export function useMenuFocus(
                 // Not when another menu opening closed it: focus stays with that one
                 if (
                     !pressed.current &&
-                    useEditorMenuStore.getState().open === null
+                    (nested || useEditorMenuStore.getState().open === null)
                 )
                     button.current?.focus();
             },

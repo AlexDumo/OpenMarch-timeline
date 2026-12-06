@@ -52,7 +52,7 @@ export function isArcParams(params: unknown): params is LineParams {
 }
 
 /** Whether two points run on the same ellipse, give or take float noise from turning it */
-const sameEllipse = (a?: LineEllipse, b?: LineEllipse): boolean =>
+export const sameEllipse = (a?: LineEllipse, b?: LineEllipse): boolean =>
     a === b ||
     (!!a &&
         !!b &&
@@ -576,7 +576,12 @@ export function withStretch(p: LineParams, stretch: number): LineParams {
         const point: LinePoint = round
             ? first
             : { ...first, ellipse: { ratio: stretch, axis } };
-        return { ...p, points: [point, b] };
+        // Closed round, the rest of the turn goes on the same ellipse
+        const points = [point, b];
+        return {
+            ...p,
+            points: withPoints({ ...p, points }, bendOf(p), arcEnds(p)),
+        };
     }
     const box = extentOnAxes(g);
     const k = stretch / now;

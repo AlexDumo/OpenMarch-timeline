@@ -19,9 +19,10 @@ import { isTimelineOwnKey } from "@/components/timeline/timelineHotkeys";
 import TimelineHoldLine, { TimelineHeldCount } from "../TimelineHoldLine";
 
 /**
- * UI-18: the marcher inspector's line for the selected marchers on the current page, "Moves on
- * this page" or "Hold from Page X →", a link to that page's flag, only where they agree, and only
- * in timeline mode (worded by defined-coordinates 08).
+ * UI-18: the marcher inspector's line for the selected marchers on the current page: their state
+ * there (`marcherState.ts`, ADR 0012 §8.3). "Moves on this page" for Defined, or a link to the
+ * page the state points at ("Moving · lands on Page 4 →", "Held · since Page 2 →", "Not defined ·
+ * showing Page 2 →"), only where they agree, and only in timeline mode.
  */
 
 /** A page whose beats run from `first` to `last` (`pageEndBeat` is `last + 1`). */
@@ -43,7 +44,7 @@ const PAGES = [
 const mocks = vi.hoisted(() => ({
     selectedPage: null as unknown,
     pages: [] as unknown[],
-    /** The placed shapes carried onto the flag asked: members and the beat each was placed at */
+    /** The placed shapes shown at the flag asked: members and the beat each was placed at */
     carried: [] as { members: number[]; endBeat: number }[],
 }));
 
@@ -53,7 +54,8 @@ vi.mock("@/context/SelectedPageContext", () => ({
 vi.mock("@/hooks", () => ({
     useTimingObjects: () => ({ pages: mocks.pages }),
 }));
-// Which shapes are carried is boxesAt's rule (tested with it); here, what the line makes of them
+// A placed shape shown on the page decides nothing by itself (owner, 2026-11-15): the line must
+// read its members as any others
 vi.mock("@/shapes/placed/placedBoxStore", async (importOriginal) => ({
     ...(await importOriginal<
         typeof import("@/shapes/placed/placedBoxStore")
@@ -74,6 +76,7 @@ const span = (
     start: number,
     end: number,
     kind: SpanInfo["kind"],
+    assignmentEnd: number | null = null,
 ): SpanInfo => ({
     marcherId,
     start,
@@ -82,13 +85,15 @@ const span = (
     assignmentId: kind === "hold" ? null : nextAssignment++,
     transitionId: null,
     slot: null,
-    assignmentEnd: null,
+    assignmentEnd,
 });
 
 /**
  * Marcher 1 moves on page 2 and holds; marcher 2 also moves on page 3; marcher 3 never moves;
  * marcher 4 moves on page 2, then has a move that goes nowhere on page 3 (Set as shown there);
- * marcher 5 moves as marcher 1 does.
+ * marcher 5 moves as marcher 1 does; marcher 6 moves on page 2, then walks one long move through
+ * page 3 that lands on page 4; marcher 7's long move over pages 3 and 4 is cut off partway into
+ * page 3 by a breakaway that lands on page 4.
  */
 const SPANS: Record<number, SpanInfo[]> = {
     1: [
@@ -108,6 +113,19 @@ const SPANS: Record<number, SpanInfo[]> = {
         span(5, 1, 9, "founding"),
         span(5, 9, Infinity, "hold"),
     ],
+    6: [
+        span(6, -Infinity, 1, "hold"),
+        span(6, 1, 9, "founding"),
+        span(6, 9, 25, "founding"),
+        span(6, 25, Infinity, "hold"),
+    ],
+    7: [
+        span(7, -Infinity, 1, "hold"),
+        span(7, 1, 9, "founding"),
+        span(7, 9, 13, "founding", 25),
+        span(7, 13, 25, "join"),
+        span(7, 25, Infinity, "hold"),
+    ],
     4: [
         span(4, -Infinity, 1, "hold"),
         span(4, 1, 9, "founding"),
@@ -117,7 +135,7 @@ const SPANS: Record<number, SpanInfo[]> = {
 };
 
 const resolver = {
-    marcherIds: () => [1, 2, 3, 4, 5],
+    marcherIds: () => [1, 2, 3, 4, 5, 6, 7],
     spanInfos: (id: number) => SPANS[id] ?? [],
 } as unknown as Resolver;
 
@@ -207,6 +225,38 @@ describe("TimelineHoldLine", () => {
         expect(line()?.className).not.toMatch(/text-text\/60/);
     });
 
+    it("says a marcher walking through the page is Moving, names the page it lands on, and jumps there (#1457)", async () => {
+        show([6]);
+        expect(line()?.textContent).toBe("Moving · lands on Page 4");
+        expect(line()?.tagName).toBe("BUTTON");
+        fireEvent.focus(line()!);
+        expect(
+            (await screen.findAllByText("Go to Page 4, where this move lands"))
+                .length,
+        ).toBeGreaterThan(0);
+        fireEvent.click(line()!);
+        expect(useTimelineSelectionStore.getState().playheadBeat).toBe(25);
+    });
+
+    it("says Moving, not Moves on this page, where a breakaway cuts a long move off with no keyframe on the page", () => {
+        show([7]);
+        expect(line()?.textContent).toBe("Moving · lands on Page 4");
+        cleanup();
+        // On the page where both land, they are Defined
+        mocks.selectedPage = PAGES[3];
+        show([6, 7]);
+        expect(line()?.textContent).toBe("Moves on this page");
+    });
+
+    it("shares Moving only among marchers landing on the same page", () => {
+        show([6, 7]);
+        expect(line()?.textContent).toBe("Moving · lands on Page 4");
+        cleanup();
+        // Marcher 2 lands on this page
+        show([6, 2]);
+        expect(line()).toBeNull();
+    });
+
     it("names the page held from only where every marcher agrees, and says nothing otherwise", () => {
         mocks.selectedPage = PAGES[3];
         show([1, 2]);
@@ -275,43 +325,21 @@ describe("TimelineHoldLine", () => {
         expect(line()?.textContent).toBe("Last moved on Page 2");
     });
 
-    it("says a carried shape's members are Held since the page the shape was placed on, and jumps there", async () => {
-        // Marcher 1 arrives on page 2 into a shape placed there, carried onto page 4
+    it("reads a placed shape's members by their own holds: a shape shown there decides nothing (owner, 2026-11-15)", () => {
+        // Marcher 1 arrives on page 2 into a shape placed there, shown on page 4
         mocks.selectedPage = PAGES[3];
-        mocks.carried = [{ members: [1], endBeat: 9 }];
+        mocks.carried = [{ members: [1, 5], endBeat: 9 }];
         show([1]);
-        expect(line()?.textContent).toBe("Held · since Page 2");
-        fireEvent.focus(line()!);
-        expect(
-            (await screen.findAllByText("Go to Page 2, where this hold starts"))
-                .length,
-        ).toBeGreaterThan(0);
-        fireEvent.click(line()!);
-        expect(useTimelineSelectionStore.getState().playheadBeat).toBe(9);
+        expect(line()?.textContent).toBe("Not defined · showing Page 2");
         cleanup();
-        // Marcher 3 never moves, but the shape around it was laid out on page 3: Held since then
-        mocks.carried = [{ members: [3], endBeat: 17 }];
-        show([3]);
-        expect(line()?.textContent).toBe("Held · since Page 3");
-        cleanup();
-        // A shape placed on the first page holds from the start
-        mocks.carried = [{ members: [3], endBeat: 0 }];
-        show([3]);
-        expect(line()?.textContent).toBe("Held · since the start");
-    });
-
-    it("reads Held for Held and carried marchers together, and names neither with Not defined ones", () => {
-        mocks.selectedPage = PAGES[3];
+        // Held, it reads Held
         useHeldMarksStore.setState({
             marks: [{ id: 1, marcherId: 1, start: 9, end: 25 }],
         });
-        mocks.carried = [{ members: [5], endBeat: 9 }];
-        // Marcher 1 Held, marcher 5 carried, both since page 2
-        show([1, 5]);
+        show([1]);
         expect(line()?.textContent).toBe("Held · since Page 2");
         cleanup();
-        useHeldMarksStore.setState({ marks: [] });
-        // Marcher 1 Not defined, marcher 5 carried
+        // Held and Not defined together name neither
         show([1, 5]);
         expect(line()?.textContent).toBe("Last moved on Page 2");
     });

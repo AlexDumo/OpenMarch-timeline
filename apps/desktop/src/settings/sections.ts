@@ -25,7 +25,7 @@ import PrivacySettings from "@/components/launchpage/settings/PrivacySettings";
 import DeveloperSettings from "@/components/launchpage/settings/DeveloperSettings";
 import DatabaseRepairSettings from "@/components/launchpage/settings/DatabaseRepairSettings";
 import { isWebBuild } from "@/utilities/webBuild";
-import { isActionOffByFollowTheLeader } from "@/pathways/followTheLeader";
+import { SETTINGS_SECTION_STORAGE_KEY } from "./openSettingsAt";
 
 export type SettingsSectionId =
     | "general"
@@ -52,7 +52,7 @@ export interface SettingsSection {
     searchLabels?: (t: Translate) => readonly string[];
 }
 
-export const SETTINGS_SECTION_STORAGE_KEY = "openmarch:settingsSection";
+export { SETTINGS_SECTION_STORAGE_KEY };
 
 /*
  * Grouping, once there are enough sections to need it: give each section an optional
@@ -152,8 +152,10 @@ export const ALL_SETTINGS_SECTIONS: readonly SettingsSection[] = [
             "settings.field.halfLines",
             "settings.field.labelSize",
             "settings.field.labelPosition",
+            "settings.field.iconPlace",
+            "fieldDisplay.venueLook",
+            "toolbar.view.venueAround",
             "settings.field.stepSizeWarnings",
-            "settings.field.followTheLeader",
         ],
     },
     {
@@ -164,9 +166,7 @@ export const ALL_SETTINGS_SECTIONS: readonly SettingsSection[] = [
         descriptionKey: "settings.shortcuts.description",
         searchKeys: [],
         searchLabels: (t) => [
-            ...ACTION_IDS.filter((id) => !isActionOffByFollowTheLeader(id)).map(
-                (id) => getActionLabel(id, t),
-            ),
+            ...ACTION_IDS.map((id) => getActionLabel(id, t)),
             ...new Set(
                 ACTION_IDS.map((id) =>
                     t(

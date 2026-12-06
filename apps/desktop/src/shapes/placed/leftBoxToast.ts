@@ -13,6 +13,7 @@ import { nameOf } from "./leftOutToast";
 import { sameCount } from "./recipeCount";
 import { closeUp, isPlacedBox, resplit, type BoxRecipe } from "./placedBox";
 import { closedOf } from "../distribute/modes";
+import { oneMoveForShape } from "../tool/shapePlacement";
 
 /** One toast per box, so marchers leaving two boxes in one edit can fill either */
 const leftBoxToastId = (recipeId: number) => `shape-left-box-${recipeId}`;
@@ -44,6 +45,7 @@ async function refill(
         })),
     );
     if (!out) return;
+    const inThisMove = oneMoveForShape(out.members.map((m) => m.marcherId));
     try {
         await rewrite(
             out.members.map((m) => ({
@@ -51,7 +53,8 @@ async function refill(
                 x: m.x,
                 y: m.y,
             })),
-            async (tx, beat) => {
+            async (tx, beat, written) => {
+                if (inThisMove(written).length === 0) return false;
                 // No keepOrderMarks: Close up and Re-split lay the shape out again, so it redefines the line's order there, as any later shape does (pathways step 4g)
                 await saveShapeRecipeInTransaction({
                     tx,

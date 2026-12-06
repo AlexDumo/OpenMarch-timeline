@@ -53,16 +53,25 @@ export function boxMembershipEdit({
     beat: number;
     positionOf: (marcherId: number) => XY | undefined;
 }): {
-    afterWrite: (tx: DbTransaction, beat: number) => Promise<boolean>;
+    afterWrite: (
+        tx: DbTransaction,
+        beat: number,
+        written: readonly number[],
+    ) => Promise<boolean>;
     readonly leaves: readonly BoxLeave[];
 } {
     const leaves: BoxLeave[] = [];
-    const moved = new Map(
+    const movedAll = new Map(
         moves.map((m) => [m.marcherId, { x: m.x, y: m.y }] as const),
     );
     return {
         leaves,
-        async afterWrite(tx, at) {
+        async afterWrite(tx, at, written) {
+            // Only the marchers whose positions went to this count: a drag inside a hold writes
+            // the Held ones to the move arriving at it, and is called again for the rest
+            const here = new Set(written);
+            const moved = new Map([...movedAll].filter(([id]) => here.has(id)));
+            if (moved.size === 0) return false;
             const recipes = await readShapeRecipesOf({
                 db: tx,
                 marcherIds: [...moved.keys()],

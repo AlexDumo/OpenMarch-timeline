@@ -3,7 +3,7 @@
  *
  * The order is stored as an **order mark**, a shape recipe of kind `order` (or `orderClear` for
  * Clear) at the beat it was set at (its `beat`, as every recipe stands at a count since migration
- * 0030), and `rememberedOrder` reads it there, as a form made at that beat. A line standing still
+ * 0031), and `rememberedOrder` reads it there, as a form made at that beat. A line standing still
  * on page 3 has its positions in page 2's move, but the mark belongs to no move: deleting page 2's
  * move never takes it, and an edit on page 2 never changes page 3's order. The page ripple moves
  * its beat with the page it was set on. It goes when its
@@ -13,7 +13,9 @@
  * mark there.
  *
  * Reusing the recipe tables needs no schema change (v0.1.7 files have none of them; the app's own
- * migrations add them), and an older build skips a kind it doesn't know.
+ * migrations add them). A build before 0.2.0-beta.6 would read a mark as a shape at the starting
+ * spots, so saving the first one writes file version 21 (#1099, `fileVersion.ts`) and such a build
+ * refuses the file.
  */
 import { schema } from "@/global/database/db";
 import { transactionWithHistory } from "./history";

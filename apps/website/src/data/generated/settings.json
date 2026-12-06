@@ -164,12 +164,20 @@
                 "label": "Label position"
             },
             {
-                "key": "settings.field.stepSizeWarnings",
-                "label": "Step size warnings"
+                "key": "settings.field.iconPlace",
+                "label": "Icon place"
             },
             {
-                "key": "settings.field.followTheLeader",
-                "label": "Follow-the-leader (preview)"
+                "key": "fieldDisplay.venueLook",
+                "label": "Look"
+            },
+            {
+                "key": "toolbar.view.venueAround",
+                "label": "Around the field"
+            },
+            {
+                "key": "settings.field.stepSizeWarnings",
+                "label": "Step size warnings"
             }
         ]
     },

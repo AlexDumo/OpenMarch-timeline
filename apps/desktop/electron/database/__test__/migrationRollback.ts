@@ -26,12 +26,11 @@ export const migrationTagged = (tag: string) =>
     journal.entries.find((e) => e.tag === tag)!;
 
 /**
- * Shapes at a count (ADR 0006 revision of 2026-11-22). Numbered 0030 because fork PR #1322 holds
- * 0029; found by its tag, so nothing here changes however #1322's migration is merged (it must be
- * dated after this one, see `0030_shape_recipes_at_count.sql`).
+ * Shapes at a count (ADR 0006 revision of 2026-11-22), migration 0031: 0030 on `shape-count/host`
+ * until that branch took in 0029 and 0030, and dated after them. Found by its tag.
  */
 export const SHAPE_AT_COUNT_MIGRATION = migrationTagged(
-    "0030_shape_recipes_at_count",
+    "0031_shape_recipes_at_count",
 );
 
 /** The tables and indexes of a file at upstream's 0016, by name. */
@@ -273,6 +272,19 @@ const ROLLBACKS: Record<number, (db: DatabaseSync) => void> = {
     27: () => {},
     // Route sources, pathways step 3c: a new table only
     28: (db) => dropTables(db, ["timeline_route_sources"]),
+    // Exact paths (ADR 0018 step 3): the column goes, once the change-log and history triggers
+    // that name it are off the table (they are rebuilt on open)
+    29: (db) =>
+        db.exec(`
+            DROP TRIGGER IF EXISTS timeline_log_routes_ins;
+            DROP TRIGGER IF EXISTS timeline_log_routes_upd;
+            DROP TRIGGER IF EXISTS timeline_log_routes_del;
+            DROP TRIGGER IF EXISTS timeline_routes_ut;
+            DROP TRIGGER IF EXISTS timeline_routes_dt;
+            ALTER TABLE timeline_routes DROP COLUMN exact_path;
+        `),
+    // Performer figures (ADR 0019): a new table only.
+    30: (db) => dropTables(db, ["performer_figures"]),
 };
 // Shapes at a count (ADR 0006 revision of 2026-11-22, §1.7): `timeline_shape_recipes` as 0017
 // made it. Registered by tag, so it follows the migration wherever the journal puts it
@@ -282,7 +294,7 @@ ROLLBACKS[SHAPE_AT_COUNT_MIGRATION.idx] = rollBackShapeRecipesAtCount;
  * Rebuilds `timeline_shape_recipes` as 0017 made it, keeping its ids and so its members. A shape
  * points at the move where most of its members have a row ending at its count (the lowest id on
  * a tie; `NULL` for none, or for the starting spots). An order mark goes in no move with its count
- * in `params.beat`, as this build's marks were saved. Opening the file runs 0030 again, which
+ * in `params.beat`, as this build's marks were saved. Opening the file runs 0031 again, which
  * reads each recipe back at the same count.
  */
 function rollBackShapeRecipesAtCount(db: DatabaseSync) {

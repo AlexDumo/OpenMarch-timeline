@@ -1,5 +1,6 @@
 import { and, eq, inArray, notInArray, sql } from "drizzle-orm";
 import * as schema from "@om-electron/database/migrations/schema";
+import { markOrderModelInTransaction } from "./timelineLanes";
 import type { DbConnection, DbTransaction } from "./types";
 
 /**
@@ -92,6 +93,9 @@ export async function saveShapeRecipeInTransaction({
     shapeKey?: number;
     keepOrderMarks?: boolean;
 }): Promise<number> {
+    // A build before 0.2.0-beta.6 reads an order mark as a shape at the starting spots: the file
+    // says it's newer (version 21, #1099)
+    if (isOrderMarkKind(recipe.kind)) await markOrderModelInTransaction(tx);
     const marcherIds = placed.map((m) => m.marcherId);
     const values = {
         beat,

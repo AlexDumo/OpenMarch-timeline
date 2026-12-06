@@ -37,7 +37,14 @@ describe("FieldSettings", () => {
         expect(
             screen.getByRole("switch", { name: "Step size warnings" }),
         ).not.toBeChecked();
-        expect(screen.getByRole("radio", { name: "Normal" })).toBeChecked();
+        expect(
+            screen.getByRole("radio", { name: "Auto: smaller when crowded" }),
+        ).toBeChecked();
+        expect(
+            screen.getByRole("radio", { name: "After the drill number" }),
+        ).toBeChecked();
+        expect(screen.getByRole("radio", { name: "Faint" })).toBeChecked();
+        expect(screen.getByRole("radio", { name: "Turf edge" })).toBeChecked();
         expect(
             screen.getByRole("radio", { name: "Above the dot" }),
         ).toBeChecked();
@@ -75,18 +82,36 @@ describe("FieldSettings", () => {
         });
     });
 
-    it("has Follow-the-leader (preview), off until it's turned on, and saves it (#1095)", async () => {
+    it("saves where equipment icons go and the venue's look, without turning the venue on (#1332)", async () => {
         await renderSettings();
-        const toggle = screen.getByRole("switch", {
-            name: "Follow-the-leader (preview)",
+        const user = userEvent.setup();
+        await user.click(
+            screen.getByRole("radio", { name: "Instead of the dot" }),
+        );
+        await user.click(screen.getByRole("radio", { name: "Lines only" }));
+        await user.click(screen.getByRole("radio", { name: "Stands" }));
+        expect(settings()).toMatchObject({
+            equipmentIconPlace: "dot",
+            fieldVenue: "off",
+            fieldVenueLast: "markings",
+            fieldVenueAround: "stands",
         });
-        expect(toggle).not.toBeChecked();
-        expect(settings().followTheLeader).toBe(false);
-        await userEvent.setup().click(toggle);
-        expect(settings().followTheLeader).toBe(true);
+        // While it shows, the look changes at once
+        useUiSettingsStore.setState({
+            uiSettings: { ...settings(), fieldVenue: "faint" },
+        });
+        await user.click(await screen.findByRole("radio", { name: "Soft" }));
+        expect(settings()).toMatchObject({
+            fieldVenue: "soft",
+            fieldVenueLast: "soft",
+        });
+    });
+
+    it("has no Follow-the-leader switch: its tools are always there", async () => {
+        await renderSettings();
         expect(
-            JSON.parse(localStorage.getItem(UI_SETTINGS_STORAGE_KEY)!),
-        ).toMatchObject({ followTheLeader: true });
+            screen.queryByRole("switch", { name: /Follow-the-leader/ }),
+        ).toBeNull();
     });
 
     it("shows a change made elsewhere, such as the main window", async () => {

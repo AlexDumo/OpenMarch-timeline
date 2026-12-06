@@ -25,6 +25,16 @@ export type FieldTestMarcher = {
      * Equipment icons setting shows one (#992); "" for none.
      */
     equipmentIcon: string;
+    /**
+     * Which way the field's facing caret points for them (fork #1316), in unwrapped degrees (0
+     * front, 90 side 2), or null for no caret (Show facing off, a prop, or hidden)
+     */
+    facing: number | null;
+    /**
+     * How far its label is drawn from its usual place round the dot, in field units: moved to the
+     * dot's other side, off its facing caret (fork #1316). 0, 0 when it isn't moved.
+     */
+    labelMoved: { x: number; y: number };
     /** Where the dot is drawn, in field units. */
     x: number;
     y: number;
@@ -48,7 +58,7 @@ export type FieldTestMarcher = {
     labelShown: boolean;
     /**
      * Drawn Not defined (a dashed edge) because nothing decides its position on the count shown:
-     * no move it's walking or arriving in, no Held hold, no shape carried there (#478, holds
+     * no move it's walking or arriving in, no Held hold (#478, holds
      * decisions 8 and 9). Reports the drawn look: false while playing, and false when dimmed,
      * which takes over. A Not defined marcher can still be selected.
      */
