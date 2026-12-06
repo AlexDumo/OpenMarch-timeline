@@ -229,7 +229,12 @@ test("turns a prop over the move to the playhead, not on its last count (report 
     const handles = await selectRiser(page);
     const [riser] = await drawnItems(page);
     const reach = handles.rot.y - riser.screen.y;
-    await dragFrom(page, handles.rot, { x: -reach, y: -reach + 2 }, { steps: 20 });
+    await dragFrom(
+        page,
+        handles.rot,
+        { x: -reach, y: -reach + 2 },
+        { steps: 20 },
+    );
     await waitForIdle(page);
     await expect
         .poll(async () => (await drawnItems(page))[0].rotation)
