@@ -105,7 +105,7 @@ function ShownCamera({
             zoom: s.zoom,
             width: s.width,
             height: s.height,
-            turned: s.turned,
+            turn: s.turn,
             field: s.field,
         })),
     );

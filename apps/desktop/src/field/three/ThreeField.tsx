@@ -129,7 +129,7 @@ import {
     glideToFitAfterResize,
     resetView,
     settleView,
-    setViewTurned,
+    setViewTurn,
 } from "./fieldNavigation";
 import { GlyphAtlas } from "./sdfText";
 import { selectionBoxPadding } from "./selectionRing";
@@ -152,7 +152,10 @@ import {
     washedColor,
     withLightLines,
 } from "./venueUnderlay/fieldVenue";
-import { useFieldViewFromAction } from "@/field/fieldViewFromAction";
+import {
+    useFieldViewTurnActions,
+    useFieldViewTurns,
+} from "@/field/fieldViewTurns";
 import { useFieldVenueAction } from "./venueUnderlay/useFieldVenueAction";
 import { useVenueSettings } from "@/hooks/queries/useVenueSettings";
 import { KIT_FIELD_STYLE, kitFieldStyle } from "@/view3d/core/kits/fieldStyle";
@@ -301,7 +304,7 @@ function ThreeFieldView() {
         : KIT_FIELD_STYLE[venueKit];
     const venue3d = venueLook(fieldVenue, venueStyle);
     useFieldVenueAction(venueStyle);
-    useFieldViewFromAction();
+    useFieldViewTurnActions();
     // What the venue paints in Full color (its yard lines, hashes and numbers on turf): the grid
     // leaves those out, so the field's own markings show once
     const [venuePainted, setVenuePainted] =
@@ -1318,13 +1321,13 @@ function FieldCamera({
         }
     }, [width, height, fieldProperties, strips, ready, opened, settled]);
 
-    // Seen from the performers' side (`fieldViewFrom.ts`), the field turns half a turn. The Edit
-    // field mode's rulers read the field as the audience sees it, so it turns back while it's on
-    const viewFrom = useUiSettingsStore((s) => s.uiSettings.fieldViewFrom);
+    // The field turned on screen (`fieldViewTurns.ts`). The Edit field mode's rulers read the
+    // field as the audience sees it, so it turns back while it's on
+    const turns = useFieldViewTurns();
     const fieldEditing = useIsFieldEditMode();
     useLayoutEffect(() => {
-        setViewTurned(viewFrom === "performer" && !fieldEditing);
-    }, [viewFrom, fieldEditing]);
+        setViewTurn(fieldEditing ? 0 : turns);
+    }, [turns, fieldEditing]);
 
     useLayoutEffect(() => {
         const apply = () => {

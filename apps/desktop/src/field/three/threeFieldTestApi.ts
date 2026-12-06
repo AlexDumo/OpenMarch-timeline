@@ -139,7 +139,7 @@ export function createThreeFieldTestApi(field: ThreeFieldState): FieldTestApi {
             return {
                 zoom: view.zoom,
                 pan: fieldToElement(view, 0, 0),
-                turned: view.turned,
+                turn: view.turn,
             };
         },
         handles: () => handlesOnScreen(field),

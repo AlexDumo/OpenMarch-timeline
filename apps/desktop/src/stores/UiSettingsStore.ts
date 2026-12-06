@@ -1,4 +1,4 @@
-import { FIELD_VIEWS_FROM, type FieldViewFrom } from "@/field/fieldViewFrom";
+import type { QuarterTurns } from "@/field/three/fieldView";
 import { create } from "zustand";
 import type { EquipmentIconPlace, EquipmentIcons } from "@/cues/equipmentIcons";
 import { parseTimelineHeight } from "@/components/timeline/timelineSplit";
@@ -155,11 +155,11 @@ export interface UiSettings {
      */
     fieldVenue?: FieldVenueLook;
     /**
-     * Which side the editor shows the field from (`fieldViewFrom.ts`): the audience's (front
-     * sideline at the bottom), or the performers' (turned half a turn, front sideline at the top).
-     * Audience by default. Exports pick their own side
+     * How the editor's field is turned on screen, in quarter turns clockwise (`fieldViewTurns.ts`):
+     * 0 seen from the audience (the default), 2 from the performers, 1 and 3 from an end. Exports
+     * pick their own side
      */
-    fieldViewFrom?: FieldViewFrom;
+    fieldViewTurns?: QuarterTurns;
     /** The look last picked, for Show venue on field */
     fieldVenueLast?: Exclude<FieldVenueLook, "off">;
     /** What of the venue shows around the field: none, a turf edge, or its stands from above */
@@ -223,9 +223,9 @@ const oneOf = <T extends string>(
 ): T =>
     (values as readonly unknown[]).includes(value) ? (value as T) : fallback;
 
-/** The side the editor shows the field from; the audience's unless the performers' was saved */
-const parseViewFrom = (value: unknown): FieldViewFrom =>
-    oneOf(FIELD_VIEWS_FROM, value, "audience");
+/** The field view's quarter turns; none unless a whole number 1 to 3 was saved */
+const parseViewTurns = (value: unknown): QuarterTurns =>
+    value === 1 || value === 2 || value === 3 ? value : 0;
 
 /** How much each label size scales the labels' normal size (Auto shrinks from normal) */
 export const LABEL_SIZE_SCALE: Record<MarcherLabelSize, number> = {
@@ -282,7 +282,7 @@ export const defaultSettings: UiSettings = {
     facingArrows: false,
     shapeWalks: false,
     fieldVenue: "off",
-    fieldViewFrom: "audience",
+    fieldViewTurns: 0,
     fieldVenueLast: "faint",
     fieldVenueAround: "edge",
     view3dCameraOnField: false,
@@ -391,7 +391,7 @@ export const parseSettings = (raw: string): UiSettings => {
         facingArrows: parsed.facingArrows === true,
         startFlagPositions: parseStartFlagPositions(parsed.startFlagPositions),
         fieldVenue: oneOf(FIELD_VENUE_LOOKS, parsed.fieldVenue, "off"),
-        fieldViewFrom: parseViewFrom(parsed.fieldViewFrom),
+        fieldViewTurns: parseViewTurns(parsed.fieldViewTurns),
         fieldVenueLast: oneOf(
             FIELD_VENUE_LOOKS.filter((l) => l !== "off"),
             parsed.fieldVenueLast,

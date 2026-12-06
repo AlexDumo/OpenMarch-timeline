@@ -53,7 +53,8 @@ import { readShortcutContext } from "@/shortcuts/context";
 import type { FieldMarchers } from "@/field/three/fieldMarchers";
 import type { FieldTheme } from "@openmarch/core";
 import {
-    turnedPoint,
+    fieldPointAt,
+    shownPoint,
     useFieldViewStore,
     type MaybeTurnedView,
 } from "@/field/three/fieldView";
@@ -586,7 +587,7 @@ export default function MarcherOrderOverlay({
                 zoom: s.zoom,
                 panX: s.panX,
                 panY: s.panY,
-                turned: s.turned,
+                turn: s.turn,
                 field: s.field,
             }),
         ),
@@ -627,14 +628,18 @@ export default function MarcherOrderOverlay({
     // Worked out on screen but with the pan left out (the field scaled by the zoom, then moved by
     // the pan), so panning only moves what's drawn (the SVG group below) and works nothing out again
     const zoom = view.zoom;
-    // Seen from the performers' side the field is turned (`fieldViewFrom.ts`): points are turned
-    // before they're scaled, so what's worked out on screen reads as drawn
-    const turned = view.turned;
+    // The field may be turned on screen (`fieldViewTurns.ts`): points are turned before they're
+    // scaled, so what's worked out on screen reads as drawn
+    const turn = view.turn;
     const area = view.field;
     const asDrawn = useCallback(
-        (p: XY): XY =>
-            turnedPoint({ ...NO_PAN, turned, field: area }, p.x, p.y),
-        [turned, area],
+        (p: XY): XY => shownPoint({ ...NO_PAN, turn, field: area }, p.x, p.y),
+        [turn, area],
+    );
+    /** The field point drawn at `p`, in drawn units: the inverse of `asDrawn` */
+    const onField = useCallback(
+        (p: XY): XY => fieldPointAt({ ...NO_PAN, turn, field: area }, p.x, p.y),
+        [turn, area],
     );
     const scaled = useCallback(
         (p: XY): XY => {
@@ -708,7 +713,7 @@ export default function MarcherOrderOverlay({
     const drawn = useMemo((): DrawnLine[] => {
         const onScreen = scaled;
         const floorAt = (p: XY) => {
-            const at = asDrawn({ x: p.x / zoom, y: p.y / zoom });
+            const at = onField({ x: p.x / zoom, y: p.y / zoom });
             return floor.brightnessAt(at.x, at.y);
         };
         const busyOf = (
@@ -835,7 +840,7 @@ export default function MarcherOrderOverlay({
         linesAt,
         zoom,
         scaled,
-        asDrawn,
+        onField,
         dotRadius,
         reach,
         alt,
@@ -887,11 +892,11 @@ export default function MarcherOrderOverlay({
             if (label) add(label);
         }
         // Back on the field from what's drawn: turned, its corners swap
-        const a = asDrawn({
+        const a = onField({
             x: (b.minX - SELECTION_CLEARANCE) / zoom,
             y: (b.minY - SELECTION_CLEARANCE) / zoom,
         });
-        const c = asDrawn({
+        const c = onField({
             x: (b.maxX + SELECTION_CLEARANCE) / zoom,
             y: (b.maxY + SELECTION_CLEARANCE) / zoom,
         });
@@ -914,7 +919,7 @@ export default function MarcherOrderOverlay({
         linesAt,
         labelBox,
         zoom,
-        asDrawn,
+        onField,
     ]);
     // Before paint, so the box drawn this frame stands round this frame's lane
     useLayoutEffect(() => setSelectionCover(cover), [cover]);

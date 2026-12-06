@@ -4,24 +4,33 @@ import {
     nextLineShift,
     type FieldLines,
 } from "@/field/editor/linePull";
-import { useFieldViewStore } from "@/field/three/fieldView";
+import { fieldDirection, useFieldViewStore } from "@/field/three/fieldView";
 import type { NudgeArgs } from "./definitions";
 
-const OPPOSITE = {
-    up: "down",
-    down: "up",
-    left: "right",
-    right: "left",
-} as const satisfies Record<NudgeArgs["direction"], NudgeArgs["direction"]>;
+type Direction = NudgeArgs["direction"];
+
+/** Each arrow's way on screen (y down) */
+const ON_SCREEN: Record<Direction, { x: number; y: number }> = {
+    up: { x: 0, y: -1 },
+    down: { x: 0, y: 1 },
+    left: { x: -1, y: 0 },
+    right: { x: 1, y: 0 },
+};
+
+/** The arrow whose way on the field is `(x, y)` (one of the four, exactly) */
+const arrowOf = (x: number, y: number): Direction =>
+    x < 0 ? "left" : x > 0 ? "right" : y < 0 ? "up" : "down";
 
 /**
  * A nudge as the field shows it: the arrow keys move what's selected the way they point on
- * screen, so seen from the performers' side (the field turned half a turn, `fieldViewFrom.ts`)
- * Up moves toward the front sideline.
+ * screen, however the field is turned (`fieldViewTurns.ts`). Seen from the performers' side, Up
+ * moves toward the front sideline.
  */
 export function nudgeOnScreen(nudge: NudgeArgs): NudgeArgs {
-    if (!useFieldViewStore.getState().turned) return nudge;
-    return { ...nudge, direction: OPPOSITE[nudge.direction] };
+    const way = ON_SCREEN[nudge.direction];
+    const onField = fieldDirection(useFieldViewStore.getState(), way.x, way.y);
+    const direction = arrowOf(onField.x, onField.y);
+    return direction === nudge.direction ? nudge : { ...nudge, direction };
 }
 
 const FIXED_STEPS = { quarter: 0.25, tenth: 0.1, one: 1, four: 4 } as const;

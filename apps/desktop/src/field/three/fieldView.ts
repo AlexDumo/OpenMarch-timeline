@@ -23,55 +23,117 @@ export type FieldViewState = FieldView & {
     /** The size of the field shown, in field units, for the pan limit. */
     field: FieldSize;
     /**
-     * Seen from the performers' side (`fieldViewFrom.ts`): the field is drawn turned half a turn
-     * about the middle of the area shown (`field`), the front sideline at the top.
+     * How the field is turned on screen, in quarter turns clockwise (`fieldViewTurns.ts`): 0 as
+     * the audience sees it, 2 as the performers do (the front sideline at the top), 1 and 3 from
+     * an end. It turns about the middle of the area shown (`field`).
      */
-    turned: boolean;
+    turn: QuarterTurns;
 };
 
+/** Quarter turns clockwise on screen. */
+export type QuarterTurns = 0 | 1 | 2 | 3;
+
 /**
- * A view that may be turned: the store's. Pan and zoom place the turned field, so the pan
- * limits, fitting and zooming at a point work the same either way; only the field point a
- * spot on screen shows changes ({@link turnedPoint}).
+ * A view that may be turned: the store's. Pan and zoom place the field as drawn, turned, so the
+ * pan limits, fitting and zooming at a point work on the area as drawn ({@link shownArea}); only
+ * the field point a spot on screen shows changes ({@link shownPoint}, {@link fieldPointAt}).
  */
 export type MaybeTurnedView = FieldView & {
-    turned?: boolean;
+    turn?: number;
     field?: FieldSize;
 };
 
+/** The view's quarter turns, 0 to 3; 0 without a field to turn about. */
+export const turnOf = (view: MaybeTurnedView): QuarterTurns =>
+    view.field
+        ? ((((Math.round(view.turn ?? 0) % 4) + 4) % 4) as QuarterTurns)
+        : 0;
+
+/** The middle of an area, in its units. */
+const middleOf = (area: FieldSize) => ({
+    x: area.width / 2,
+    y: (area.top ?? 0) + area.height / 2,
+});
+
 /**
- * The center the field turns about when seen from the performers' side, in field units: the
- * middle of the area shown, so the turned area covers the same rectangle.
+ * The area `field` takes on screen turned `turn` quarter turns, in drawn units: as it is, or
+ * across and down swapped from 0 for a quarter turn. Pan limits and fitting work on it.
  */
-export function turnCenter(field: FieldSize): { x: number; y: number } {
-    return { x: field.width / 2, y: (field.top ?? 0) + field.height / 2 };
+export function shownArea(field: FieldSize, turn: number): FieldSize {
+    return turn % 2 === 0
+        ? field
+        : { width: field.height, height: field.width, top: 0 };
+}
+
+/** `(x, y)` turned `turn` quarter turns clockwise on screen (y down): exact, no rounding. */
+function rotate(turn: QuarterTurns, x: number, y: number) {
+    switch (turn) {
+        case 1:
+            return { x: -y, y: x };
+        case 2:
+            return { x: -x, y: -y };
+        case 3:
+            return { x: y, y: -x };
+        default:
+            return { x, y };
+    }
 }
 
 /**
- * Where a field point is drawn in the turned view, in field units, or the field point drawn at a
- * turned spot: a half turn about {@link turnCenter}, its own inverse. Unturned, the point itself.
+ * Where a field point is drawn, in drawn units (field units turned with the view): turned about
+ * the middle of the area onto the middle of {@link shownArea}. Unturned, the point itself.
  */
-export function turnedPoint(
+export function shownPoint(
     view: MaybeTurnedView,
     x: number,
     y: number,
 ): { x: number; y: number } {
-    if (!view.turned || !view.field) return { x, y };
-    const c = turnCenter(view.field);
-    return { x: 2 * c.x - x, y: 2 * c.y - y };
+    const turn = turnOf(view);
+    if (turn === 0) return { x, y };
+    const from = middleOf(view.field!);
+    const to = middleOf(shownArea(view.field!, turn));
+    const r = rotate(turn, x - from.x, y - from.y);
+    return { x: to.x + r.x, y: to.y + r.y };
 }
 
-/**
- * A direction on the field as drawn: reversed in the turned view. For directions given on
- * screen, such as an arrow key's, too.
- */
-export function turnedDirection(
+/** The field point drawn at `(x, y)` in drawn units: the inverse of {@link shownPoint}. */
+export function fieldPointAt(
     view: MaybeTurnedView,
     x: number,
     y: number,
 ): { x: number; y: number } {
-    return view.turned && view.field ? { x: -x, y: -y } : { x, y };
+    const turn = turnOf(view);
+    if (turn === 0) return { x, y };
+    const from = middleOf(view.field!);
+    const to = middleOf(shownArea(view.field!, turn));
+    const r = rotate(((4 - turn) % 4) as QuarterTurns, x - to.x, y - to.y);
+    return { x: from.x + r.x, y: from.y + r.y };
 }
+
+/** A direction on the field as drawn, turned with the view. */
+export function shownDirection(
+    view: MaybeTurnedView,
+    x: number,
+    y: number,
+): { x: number; y: number } {
+    return rotate(turnOf(view), x, y);
+}
+
+/** The direction on the field that shows as `(x, y)` on screen, such as an arrow key's. */
+export function fieldDirection(
+    view: MaybeTurnedView,
+    x: number,
+    y: number,
+): { x: number; y: number } {
+    return rotate(((4 - turnOf(view)) % 4) as QuarterTurns, x, y);
+}
+
+/**
+ * The angle, in radians clockwise on screen, that turns what's drawn in screen terms (text, an
+ * icon, a marker's shape) so it reads upright under the turned camera: the view's turn undone.
+ */
+export const uprightAngle = (view: MaybeTurnedView): number =>
+    (-turnOf(view) * Math.PI) / 2;
 
 /** A field point's position in the element, in CSS pixels. */
 export function fieldToElement(
@@ -79,7 +141,7 @@ export function fieldToElement(
     x: number,
     y: number,
 ): { x: number; y: number } {
-    const p = turnedPoint(view, x, y);
+    const p = shownPoint(view, x, y);
     return { x: view.panX + p.x * view.zoom, y: view.panY + p.y * view.zoom };
 }
 
@@ -89,7 +151,7 @@ export function elementToField(
     x: number,
     y: number,
 ): { x: number; y: number } {
-    return turnedPoint(
+    return fieldPointAt(
         view,
         (x - view.panX) / view.zoom,
         (y - view.panY) / view.zoom,
@@ -102,9 +164,11 @@ export function elementToField(
  */
 export function fieldSvgTransform(view: MaybeTurnedView): string {
     const base = `translate(${view.panX} ${view.panY}) scale(${view.zoom})`;
-    if (!view.turned || !view.field) return base;
-    const c = turnCenter(view.field);
-    return `${base} rotate(180 ${c.x} ${c.y})`;
+    const turn = turnOf(view);
+    if (turn === 0) return base;
+    const from = middleOf(view.field!);
+    const to = middleOf(shownArea(view.field!, turn));
+    return `${base} translate(${to.x} ${to.y}) rotate(${turn * 90}) translate(${-from.x} ${-from.y})`;
 }
 
 /** The parts of a pointer event the editor hears about. */
@@ -161,8 +225,8 @@ export function cameraBounds(view: FieldView) {
 }
 
 /**
- * Points an orthographic camera at `view`. Turned, it sits over {@link turnCenter} and is
- * turned half a turn about its view axis, with its bounds taken from there.
+ * Points an orthographic camera at `view`. Turned, it sits over the middle of the area and is
+ * turned about its view axis, with its bounds taken from the middle of the area as drawn.
  */
 export function aimFieldCamera(
     camera: Pick<
@@ -172,15 +236,19 @@ export function aimFieldCamera(
     view: MaybeTurnedView,
 ): void {
     const bounds = cameraBounds(view);
-    if (view.turned && view.field) {
-        const c = turnCenter(view.field);
-        camera.left = bounds.left - c.x;
-        camera.right = bounds.right - c.x;
-        camera.top = bounds.top - c.y;
-        camera.bottom = bounds.bottom - c.y;
-        camera.position.x = c.x;
-        camera.position.y = c.y;
-        camera.rotation.z = Math.PI;
+    const turn = turnOf(view);
+    if (turn !== 0) {
+        const from = middleOf(view.field!);
+        const to = middleOf(shownArea(view.field!, turn));
+        camera.left = bounds.left - to.x;
+        camera.right = bounds.right - to.x;
+        camera.top = bounds.top - to.y;
+        camera.bottom = bounds.bottom - to.y;
+        camera.position.x = from.x;
+        camera.position.y = from.y;
+        // The projection runs y down (top < bottom), so turning the camera one way turns the
+        // picture the other
+        camera.rotation.z = (-turn * Math.PI) / 2;
     } else {
         Object.assign(camera, bounds);
         camera.position.x = 0;
@@ -200,5 +268,5 @@ export const useFieldViewStore = create<FieldViewState>(() => ({
     baseZoom: 1,
     panning: false,
     field: { width: 0, height: 0 },
-    turned: false,
+    turn: 0,
 }));

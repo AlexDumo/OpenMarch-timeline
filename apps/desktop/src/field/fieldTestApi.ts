@@ -145,13 +145,13 @@ export interface FieldTestApi {
     selection(): number[];
     /**
      * `zoom` is screen pixels per field unit; `pan` is where field point (0, 0)
-     * sits, in CSS pixels from the field's top-left corner. `turned`: seen from the performers'
-     * side, the field drawn half a turn round (`fieldViewFrom.ts`).
+     * sits, in CSS pixels from the field's top-left corner. `turn`: how the field is drawn turned,
+     * in quarter turns clockwise (`fieldViewTurns.ts`).
      */
     viewport(): {
         zoom: number;
         pan: { x: number; y: number };
-        turned: boolean;
+        turn: number;
     };
     /** The selection box's handles, or null when none are shown. */
     handles(): Record<FieldTestHandle, ScreenPoint> | null;

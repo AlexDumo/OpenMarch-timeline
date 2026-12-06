@@ -321,7 +321,9 @@
             "toggleFieldViewFrom": "View field from audience or performers",
             "toggleFieldViewFromKeywords": "turn rotate flip around upside down behind back sideline perspective side",
             "viewFromPerformers": "View field from performers",
-            "viewFromAudience": "View field from audience"
+            "viewFromAudience": "View field from audience",
+            "rotateFieldViewClockwise": "Rotate field view clockwise",
+            "rotateFieldViewCounterclockwise": "Rotate field view counterclockwise"
         },
         "items": {
             "edit": "Edit selected prop or equipment",
@@ -875,9 +877,14 @@
         "while3d": "While the 3D View is open",
         "footer": "Sizes, icon place and venue look:",
         "footerLink": "Settings › Field",
-        "viewFrom": "View from performers",
-        "viewFromAudienceTip": "Viewing from the audience. Click to view from the performers, the field turned around",
-        "viewFromPerformersTip": "Viewing from the performers: the front sideline is at the top. Click to view from the audience"
+        "rotateView": "Rotate field view",
+        "rotateViewHint": "Click turns it a quarter turn clockwise; Shift-click turns it back",
+        "seenFrom": {
+            "audience": "Seen from the audience",
+            "performers": "Seen from the performers: the front sideline is at the top",
+            "side1": "Seen from the side 1 end",
+            "side2": "Seen from the side 2 end"
+        }
     },
     "fieldSelectTool": {
         "label": "Select tool",

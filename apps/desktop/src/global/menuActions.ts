@@ -94,11 +94,23 @@ export const SHOW_ON_FIELD_MENU_ACTIONS: readonly MenuAction[] = [
 ];
 
 /**
- * The View menu's ticked item for which side the field is seen from (`fieldViewFrom.ts`): the same
- * switch as the field display bar's View from button and the palette's action. Unbound.
+ * The View menu's ticked item for which side the field is seen from (`fieldViewTurns.ts`): the
+ * same switch as the palette's action. Unbound.
  */
 export const FIELD_VIEW_MENU_ACTIONS: readonly MenuAction[] = [
     { action: "toggleFieldViewFrom", labelKey: "menu.view.fromPerformers" },
+];
+
+/** The View menu's items that turn the field a quarter turn, as the zoom box's rotate button does */
+export const ROTATE_VIEW_MENU_ACTIONS: readonly MenuAction[] = [
+    {
+        action: "rotateFieldViewClockwise",
+        labelKey: "actions.ui.rotateFieldViewClockwise",
+    },
+    {
+        action: "rotateFieldViewCounterclockwise",
+        labelKey: "actions.ui.rotateFieldViewCounterclockwise",
+    },
 ];
 
 /** Every ticked item in the menu, whose state the renderer sends over `MENU_CHECKED_CHANNEL` */
@@ -144,5 +156,6 @@ export const isMenuAction = (action: unknown): action is string =>
         ...FILE_MENU_ACTIONS,
         ...VIEW_MENU_ACTIONS,
         ...CHECKED_MENU_ACTIONS,
+        ...ROTATE_VIEW_MENU_ACTIONS,
         ...HELP_MENU_ACTIONS,
     ].some((item) => item.action === action);

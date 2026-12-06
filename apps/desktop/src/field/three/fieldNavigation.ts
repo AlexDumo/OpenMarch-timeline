@@ -4,6 +4,7 @@ import { fieldEditMode } from "@/field/editMode/fieldEditModeStore";
 import { rulerPx } from "@/field/editMode/lines";
 import { OUTSIDE_LABEL_ROOM } from "@/field/fieldPlan";
 import {
+    baseZoom as fitZoom,
     centerAtBase,
     clampPan,
     clampZoom,
@@ -21,7 +22,13 @@ import {
 import { SpringValue } from "@react-spring/web";
 import type { ZoomControlsCanvas } from "@/components/canvas/CanvasZoomControls";
 import { isMacPlatform } from "@/shortcuts/platform";
-import { elementToField, turnedPoint, useFieldViewStore } from "./fieldView";
+import {
+    elementToField,
+    shownArea,
+    shownPoint,
+    useFieldViewStore,
+    type QuarterTurns,
+} from "./fieldView";
 import { currentQualitySettings } from "./useFieldQuality";
 
 /**
@@ -31,6 +38,12 @@ import { currentQualitySettings } from "./useFieldQuality";
  */
 
 const view = () => useFieldViewStore.getState();
+
+/** The area the pan limits and fits work on: the field and its strips as drawn, turned */
+const shown = () => {
+    const { field, turn } = view();
+    return shownArea(field, turn);
+};
 
 /** The user has moved the view since it was last centered. */
 let navigated = false;
@@ -55,37 +68,48 @@ function navigate(next: FieldView) {
  * actions that move the view (zoom to collisions) go through here too.
  */
 export function setView(next: FieldView) {
-    const { field } = view();
     const { width, height, zoom, panX, panY } = clampPan(
         { ...next, zoom: clampZoom(next.zoom) },
-        field,
+        shown(),
     );
     navigate({ width, height, zoom, panX, panY });
 }
 
 /**
- * Turns the view to show the field from the performers' side, or back to the audience's
- * (`fieldViewFrom.ts`), keeping the zoom and the field point in the middle of the pane.
+ * Turns the field on screen to `turn` quarter turns clockwise (`fieldViewTurns.ts`). A field still
+ * at its fit is fitted again, turned; otherwise the zoom and the field point in the middle of the
+ * pane stay. 100% in the zoom controls is the turned field's fit.
  */
-export function setViewTurned(turned: boolean) {
+export function setViewTurn(turn: QuarterTurns) {
     const now = view();
-    if (now.turned === turned) return;
+    if (now.turn === turn) return;
     if (now.width <= 0 || now.height <= 0 || now.field.width <= 0) {
-        useFieldViewStore.setState({ turned });
+        useFieldViewStore.setState({ turn });
         return;
     }
     stopGlide();
     const middle = elementToField(now, now.width / 2, now.height / 2);
-    const shown = turnedPoint({ ...now, turned }, middle.x, middle.y);
+    const area = shownArea(now.field, turn);
+    if (!navigated) {
+        useFieldViewStore.setState({ turn });
+        resetView();
+        return;
+    }
+    const at = shownPoint({ ...now, turn }, middle.x, middle.y);
     const { panX, panY } = clampPan(
         {
             ...now,
-            panX: now.width / 2 - shown.x * now.zoom,
-            panY: now.height / 2 - shown.y * now.zoom,
+            panX: now.width / 2 - at.x * now.zoom,
+            panY: now.height / 2 - at.y * now.zoom,
         },
-        now.field,
+        area,
     );
-    useFieldViewStore.setState({ turned, panX, panY });
+    useFieldViewStore.setState({
+        turn,
+        panX,
+        panY,
+        baseZoom: fitZoom(now.width, now.height, area),
+    });
 }
 
 /**
@@ -95,7 +119,8 @@ export function setViewTurned(turned: boolean) {
  * size.
  */
 function fittedView(): FieldView | null {
-    const { width, height, field } = view();
+    const { width, height } = view();
+    const field = shown();
     if (width <= 0 || height <= 0) return null;
     if (viewLocked()) {
         const touch = useInputModeStore.getState().mode === "touch";
@@ -229,7 +254,10 @@ export function glideToFit() {
  */
 export function glideTo(next: FieldView): number | null {
     const current = view();
-    const to = clampPan({ ...next, zoom: clampZoom(next.zoom) }, current.field);
+    const to = clampPan(
+        { ...next, zoom: clampZoom(next.zoom) },
+        shownArea(current.field, current.turn),
+    );
     if (prefersReducedMotion() || !currentQualitySettings().animateView) {
         setView(to);
         return null;
@@ -377,7 +405,7 @@ export const threeZoomControls: ZoomControlsCanvas = {
         return view().height;
     },
     get fieldProperties() {
-        const { field } = view();
+        const field = shown();
         return field.width > 0 && field.height > 0 ? field : undefined;
     },
     getWidth: () => view().width,
@@ -492,7 +520,7 @@ function listenForWheel(
                 metaKey: event.metaKey,
             },
             settings(),
-            current.field,
+            shownArea(current.field, current.turn),
         );
         if (next !== current) navigate(next);
     };
