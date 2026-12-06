@@ -8,8 +8,12 @@ import type { CarrySpan } from "./timelineCarryForward";
  * | --------------- | ---------------------------------------------------------- |
  * | **Defined**     | A move of its own lands here: the keyframe, the diamond    |
  * | **Moving**      | It is traveling to a later landing. Not a keyframe        |
- * | **Held**        | A saved hold covers the count (a Held mark)                |
+ * | **Held**        | A saved hold (a Held mark) covers the count, and no move   |
+ * |                 | of its own does                                            |
  * | **Not defined** | Nothing has been said yet; it shows its last spot          |
+ *
+ * Every reader of a state reads it here (fork #1507): the info panel's Held count and the hold
+ * style under it (`heldAt`), and the timeline's hold bars (`MarcherStateRead.held`), as well.
  *
  * The state comes from the marcher's own moves (its resolver spans) and its saved holds (its Held
  * marks, `timeline_held_marks`), and from nothing else. A shape's mark is never read: a shape that
@@ -26,6 +30,13 @@ import type { CarrySpan } from "./timelineCarryForward";
  *   the saved marks and doesn't work that out again.
  * - The count a move starts on belongs to whatever came before it (a landing, a hold, or nothing):
  *   the move hasn't moved the marcher yet.
+ * - **A move wins over a saved hold.** A saved file never has a hold over a move of the same
+ *   marcher: a move written over a hold is refused at commit (`E-H1`,
+ *   `timeline_held_violations`), and a move re-timed into one trims it (`timelineHeldUpkeep`).
+ *   The renderer can still see the two overlap for a moment, since the marks are read after the
+ *   resolver takes an edit, undo or redo (`useHeldMarksStore`). There the marcher is Moving
+ *   (Defined where the move lands), and `held` leaves those counts out, so no reader calls it
+ *   Held, and a hold after the move is since the page the move lands on.
  *
  * **On a page** (`marcherStateOnPage`) a marcher is Defined when it has a keyframe anywhere in the
  * page's counts; otherwise its state is the one at the page's flag.
@@ -63,7 +74,10 @@ export interface MarcherStateRead {
     readonly keyframes: readonly number[];
     /** Where it is in a move of its own, `(start, end]`, ascending and merged */
     readonly moving: readonly StateStretch[];
-    /** Where a saved hold covers it, `(start, end]`, ascending and merged */
+    /**
+     * Where it is Held: a saved hold covers the count and no move of its own does. `(start, end]`,
+     * ascending and merged. The hold bars draw these as the ranges `[start, end)`.
+     */
     readonly held: readonly StateStretch[];
 }
 
@@ -124,6 +138,27 @@ function mergeStretches(stretches: readonly StateStretch[]): StateStretch[] {
     return merged;
 }
 
+/** `stretches` without `cuts` (both ascending and merged), as the stretches left. */
+function withoutStretches(
+    stretches: readonly StateStretch[],
+    cuts: readonly StateStretch[],
+): StateStretch[] {
+    const out: StateStretch[] = [];
+    let next = 0;
+    for (const stretch of stretches) {
+        let from = stretch.start;
+        while (next < cuts.length && cuts[next]!.end <= from) next++;
+        for (let i = next; i < cuts.length; i++) {
+            const cut = cuts[i]!;
+            if (cut.start >= stretch.end) break;
+            if (cut.start > from) out.push({ start: from, end: cut.start });
+            from = Math.max(from, cut.end);
+        }
+        if (from < stretch.end) out.push({ start: from, end: stretch.end });
+    }
+    return out;
+}
+
 /** The stretch of `stretches` (ascending, merged) that covers `beat`, if any. */
 function stretchOver(
     stretches: readonly StateStretch[],
@@ -151,17 +186,19 @@ export function readMarcherState(
     spans: readonly StateSpan[],
     marks: readonly StateStretch[],
 ): MarcherStateRead {
+    const moving = mergeStretches(
+        spans.filter(
+            (s) =>
+                s.kind !== "hold" &&
+                Number.isFinite(s.start) &&
+                Number.isFinite(s.end),
+        ),
+    );
     return {
         keyframes: marcherKeyframes(spans),
-        moving: mergeStretches(
-            spans.filter(
-                (s) =>
-                    s.kind !== "hold" &&
-                    Number.isFinite(s.start) &&
-                    Number.isFinite(s.end),
-            ),
-        ),
-        held: mergeStretches(marks),
+        moving,
+        // A move wins over a saved hold (see the module comment)
+        held: withoutStretches(mergeStretches(marks), moving),
     };
 }
 
@@ -189,6 +226,24 @@ export function marksByMarcher<M extends StateMark>(
     return byMarcher;
 }
 
+/**
+ * Each of `marcherIds`' state read, by id.
+ *
+ * @param spansOf a marcher's resolver spans (`resolverSpans`)
+ * @param marks every Held mark, or at least these marchers'
+ */
+export function readMarcherStates(
+    marcherIds: Iterable<number>,
+    spansOf: (marcherId: number) => readonly StateSpan[],
+    marks: readonly StateMark[],
+): Map<number, MarcherStateRead> {
+    const held = marksByMarcher(marks);
+    const reads = new Map<number, MarcherStateRead>();
+    for (const id of marcherIds)
+        reads.set(id, readMarcherState(spansOf(id), held.get(id) ?? []));
+    return reads;
+}
+
 /** The marchers in one of `states` at `beat`, from each one's read by id. */
 export function marchersInStateAt(
     reads: ReadonlyMap<number, MarcherStateRead>,
@@ -206,6 +261,12 @@ export const notDefinedAt = (
     reads: ReadonlyMap<number, MarcherStateRead>,
     beat: number,
 ): Set<number> => marchersInStateAt(reads, beat, ["notDefined"]);
+
+/** The marchers Held at `beat` (the info panel counts them, and their holds take a style). */
+export const heldAt = (
+    reads: ReadonlyMap<number, MarcherStateRead>,
+    beat: number,
+): Set<number> => marchersInStateAt(reads, beat, ["held"]);
 
 /** The marchers with no keyframe at `beat`: Moving, Held or Not defined there. */
 export const offKeyframeAt = (

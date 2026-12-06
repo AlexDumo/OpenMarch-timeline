@@ -409,4 +409,21 @@ describe("TimelineHeldCount, how many are Held (#476, #805)", () => {
         show([5]);
         expect(count()).toBeNull();
     });
+
+    it("doesn't count a marcher with a saved hold over a count it is moving on: the line under it says Moving (#1507)", () => {
+        // Marcher 6 walks 9–25. Marks read before an undo reached them still hold it over that move
+        useHeldMarksStore.setState({
+            marks: [
+                { id: 1, marcherId: 1, start: 9, end: 25 },
+                { id: 2, marcherId: 6, start: 9, end: 25 },
+            ],
+        });
+        setWindow(9, 17);
+        show([1, 6, 5]);
+        expect(count()?.textContent).toBe("1 of 3 selected Held");
+        cleanup();
+        show([6]);
+        expect(count()).toBeNull();
+        expect(line()?.textContent).toContain("Moving");
+    });
 });
