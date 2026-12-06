@@ -24,6 +24,7 @@ import { host } from "../host";
 import EmbedControls from "./EmbedControls";
 import { EmbedError, type EmbedParams } from "./params";
 import { useOpeningView } from "./useOpeningView";
+import { useRedrawOnReveal } from "./useRedrawOnReveal";
 
 // As View3dRoot: this window composes the uniforms it draws.
 composeChecksUniformPacks();
@@ -89,7 +90,8 @@ function EmbedWindow({
     }, [glKind, onError]);
     const [scene, setScene] = useState<HTMLDivElement | null>(null);
     const [controls, setControls] = useState<HTMLDivElement | null>(null);
-    const placed = useOpeningView(scene, controls, !params.camera);
+    const placed = useOpeningView(scene, controls, params.camera);
+    useRedrawOnReveal(scene);
     const ready = useFirstFrame(glKind !== "none" && placed, marchers);
 
     useEffect(() => {

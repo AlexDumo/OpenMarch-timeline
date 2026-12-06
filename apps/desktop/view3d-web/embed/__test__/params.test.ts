@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
     EmbedError,
     fileNameOf,
+    isRedrawRequest,
     parseEmbedParams,
     postToParent,
 } from "../params";
@@ -80,5 +81,35 @@ describe("postToParent", () => {
         postToParent({ type: "om-viewer:error", message: "x" }, window);
         expect(spy).not.toHaveBeenCalled();
         spy.mockRestore();
+    });
+});
+
+describe("isRedrawRequest", () => {
+    const parent = {} as Window;
+
+    it("accepts the parent's redraw message", () => {
+        expect(
+            isRedrawRequest(
+                { data: { type: "om-viewer:redraw" }, source: parent },
+                parent,
+            ),
+        ).toBe(true);
+    });
+
+    it("ignores other senders, other messages and an unframed page", () => {
+        const other = {} as Window;
+        const redraw = { type: "om-viewer:redraw" };
+        expect(isRedrawRequest({ data: redraw, source: other }, parent)).toBe(
+            false,
+        );
+        expect(
+            isRedrawRequest({ data: { type: "x" }, source: parent }, parent),
+        ).toBe(false);
+        expect(isRedrawRequest({ data: null, source: parent }, parent)).toBe(
+            false,
+        );
+        expect(isRedrawRequest({ data: redraw, source: null }, null)).toBe(
+            false,
+        );
     });
 });

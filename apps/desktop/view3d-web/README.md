@@ -81,7 +81,7 @@ It never plays music, has no settings, and writes nothing.
   `frontRow`, `endZone`, `topDown`, the gym's `geJudge`, ... or a camera the
   show saved)
   instead of the embed's own opening view. An id the venue doesn't list is
-  ignored.
+  ignored: the embed opens on its own view.
 
 Frame it with `allow="fullscreen"`, or the fullscreen button hides itself:
 
@@ -107,6 +107,14 @@ nothing private):
 
 `<html data-viewer-state="loading|ready|error">` says the same for tests.
 
+### Messages from the framing page
+
+The scene draws only when something changes. It draws a fresh frame when
+the frame scrolls into or out of view (an IntersectionObserver, every 5%),
+is resized, or gets focus or visibility back. The framing page can also ask
+for one with `{ type: "om-viewer:redraw" }`, posted to the frame's window;
+the viewer only takes it from its parent.
+
 ### What it opens
 
 Any `.dots` the app opens: a page-era show from OpenMarch 0.1 (converted to
@@ -119,12 +127,20 @@ stand-ins in `web/worker/`); nothing is uploaded or saved.
 
 Unless the show saved its own cameras (then it opens on its first, as the 3D
 View does) or the link names one, it opens on `embed/openingView.ts`'s view:
-from the press box, aimed so the whole field sits above the controls, or, in
-a frame too narrow for that (a phone held upright), from high over the same
-side, framing the middle of the field. It refits when the frame changes shape
-until the viewer moves the camera. Drag orbits, right-drag pans, the wheel or
-a pinch zooms, as in the 3D View. Space plays or pauses and F toggles
-fullscreen.
+the field between the sidelines, from side to side only as wide as the
+performers go over the show plus 4 yards each side (never narrower than 40
+yards), seen from the press box side at about a raised press box's angle,
+above the controls. Narrower frames look down more steeply; a frame held
+upright frames the middle 80% of that. It refits when the frame changes
+shape until the viewer moves the camera. Drag orbits, right-drag pans, the
+wheel or a pinch zooms, as in the 3D View. Space plays or pauses and F
+toggles fullscreen.
+
+The controls are one row: play or pause, a scrubber with a tick where each
+set ends, the set and count ("Set 2A · count 5 of 16"; the first set reads
+"Set 0 · start"), and fullscreen. Below 560 px wide the row is about 40 px
+tall and the readout shortens to "2A · 5/16"; the buttons keep 44 px touch
+areas.
 
 ### Build and serve it locally
 

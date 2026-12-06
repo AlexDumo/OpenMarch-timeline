@@ -82,3 +82,21 @@ export function postToParent(
         // A closed or unreachable parent: nothing to tell.
     }
 }
+
+/**
+ * Whether `event` is the framing page asking for a fresh frame
+ * (`{ type: "om-viewer:redraw" }`), say after it scrolled the frame back
+ * into view. Only the parent may ask.
+ */
+export function isRedrawRequest(
+    event: Pick<MessageEvent, "data" | "source">,
+    parent: Window | null = window.parent,
+): boolean {
+    if (!parent || event.source !== parent) return false;
+    const data = event.data as { type?: unknown } | null;
+    return (
+        typeof data === "object" &&
+        data !== null &&
+        data.type === "om-viewer:redraw"
+    );
+}
