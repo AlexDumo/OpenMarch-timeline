@@ -14,6 +14,7 @@ import {
 } from "./keymap";
 import { ACTIONS, NUDGE_ACTION_IDS, type ActionId } from "./definitions";
 import { fieldEditMode } from "@/field/editMode/fieldEditModeStore";
+import { CLICK_FOCUS_ATTRIBUTE } from "@/utilities/clickFocus";
 import {
     actionDisabledReason,
     actionIgnoresRepeat,
@@ -63,17 +64,26 @@ export default function ShortcutDispatcher({
         };
         const onKeyDown = (event: KeyboardEvent) => {
             if (event.key === "Escape" && layerOpenAtPress) return;
-            // Space on a Shape tool control reached by keyboard presses that control, not Play
-            // (sims, draw round 1: Shift+Tab to Natural, Space, and the show played). A clicked
-            // control keeps Space for Play.
-            const active = document.activeElement;
+            const focused = document.activeElement;
             if (
-                event.key === " " &&
-                active instanceof HTMLElement &&
-                active.matches(":focus-visible") &&
-                active.closest("[data-shape-ui]")
-            )
-                return;
+                (event.key === " " || event.key === "Enter") &&
+                focused instanceof HTMLElement &&
+                focused.matches(":focus-visible")
+            ) {
+                // Keep Space on the keyboard-focused shape tool controls.
+                if (event.key === " " && focused.closest("[data-shape-ui]"))
+                    return;
+                // A keyboard-focused floating editor control owns plain Space and Enter.
+                if (
+                    !event.altKey &&
+                    !event.ctrlKey &&
+                    !event.metaKey &&
+                    !event.shiftKey &&
+                    !focused.hasAttribute(CLICK_FOCUS_ATTRIBUTE) &&
+                    focused.closest("[data-shape-editor]")
+                )
+                    return;
+            }
             if (
                 (event.defaultPrevented && !shortcutStillRuns(event)) ||
                 event.isComposing
@@ -81,7 +91,6 @@ export default function ShortcutDispatcher({
                 return;
             // UI-14 round-2 review: Enter and the arrows on the timeline's move controls are
             // theirs; Space still plays
-            const focused = document.activeElement;
             if (isTimelineOwnKey(event, focused)) return;
             // No nudge on a timeline move control (code review). While the Field panel is
             // open (#824) the drill's canvas keys are off: a line key that can't run now
