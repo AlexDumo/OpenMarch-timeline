@@ -21,7 +21,8 @@ import { toast } from "sonner";
 import { carriedOnto, storedBox } from "./commitBox";
 import { UNGROUPED_KIND, type PlacedBox } from "./placedBox";
 import { invalidatePlacedBoxes, placedBoxesRead } from "./placedBoxStore";
-import { recipeCount, sameCount } from "./recipeCount";
+import { shapeInIsolatedMove } from "./isolatedShape";
+import { recipeCount } from "./recipeCount";
 
 /** What an ungrouped mark stores: no shape, only who it claims */
 const UNGROUPED_RECIPE = {
@@ -68,7 +69,7 @@ export function ungroupShape(
             const stored = storedBox(box, beat);
             if (carriedOnto(plan, stored))
                 await markUngrouped(stored, plan, queryClient);
-            else if (isolated && !inIsolatedMove(stored, isolated))
+            else if (isolated && !shapeInIsolatedMove(stored, isolated))
                 toast.error(
                     tolgee.t(
                         "shapes.placed.ungroupIsolated",
@@ -81,17 +82,6 @@ export function ungroupShape(
         }
     }, undefined);
 }
-
-/**
- * Whether the isolated move holds `box`: it stands at the move's end and every member is in the
- * move (ADR 0006 revision of 2026-11-22, §3)
- */
-const inIsolatedMove = (
-    box: PlacedBox,
-    move: { readonly end: number; readonly marcherIds: ReadonlySet<number> },
-): boolean =>
-    sameCount(recipeCount(box.recipe), move.end) &&
-    box.recipe.members.every((m) => move.marcherIds.has(m.marcherId));
 
 const failure = () =>
     tolgee.t("shapes.placed.ungroupError", "Couldn't ungroup the shape");
