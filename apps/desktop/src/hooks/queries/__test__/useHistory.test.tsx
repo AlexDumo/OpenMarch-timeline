@@ -44,7 +44,11 @@ vi.mock("@/context/SelectedMarchersContext", () => ({
     }),
 }));
 
-const { usePerformHistoryAction } = await import("../useHistory");
+const { usePerformHistoryAction, runHistoryAction } =
+    await import("../useHistory");
+const { getSelectedMarchers, setSelectedMarchers } =
+    await import("@/stores/SelectedMarchersStore");
+const { useHistoryFocusStore } = await import("@/stores/HistoryFocusStore");
 const { marcherKeys } = await import("../useMarchers");
 
 const page = (id: number): TestPage => ({ id, name: String(id) });
@@ -151,5 +155,47 @@ describe("usePerformHistoryAction", () => {
         await act(() => hook.result.current.mutateAsync("undo"));
         expect(selectedMarcherIds()).toEqual([1]);
         expect(state.setSelectedPage).not.toHaveBeenCalled();
+    });
+
+    // Undo and redo outside React (fork #376): the selection stores and the focus store
+    describe("runHistoryAction", () => {
+        beforeEach(() => {
+            setSelectedMarchers([]);
+            useHistoryFocusStore.setState({ pendingFocus: null });
+        });
+
+        it("selects the marchers in the selection store", async () => {
+            state.performHistoryAction.mockResolvedValue({
+                pageIdToGoTo: undefined,
+                marcherIdsToSelect: new Set([2]),
+                queriesToInvalidate: [],
+            });
+            const { qc } = setUp([{ id: 1 }, { id: 2 }]);
+            await runHistoryAction("undo", qc);
+            expect(getSelectedMarchers().map((m) => m.id)).toEqual([2]);
+            // No show selection in the store: the action keeps no page
+            expect(state.performHistoryAction).toHaveBeenCalledWith(
+                "undo",
+                expect.anything(),
+                { currentPageId: undefined },
+            );
+        });
+
+        it("leaves the page to go to for a mounted editor, which goes there once", async () => {
+            state.performHistoryAction.mockResolvedValue({
+                pageIdToGoTo: 1,
+                marcherIdsToSelect: new Set([1]),
+                queriesToInvalidate: [],
+            });
+            const { qc, hook } = setUp([{ id: 1 }, { id: 2 }]);
+            await act(() => runHistoryAction("redo", qc));
+            await waitFor(() =>
+                expect(state.setSelectedPage).toHaveBeenCalledWith(page(1)),
+            );
+            expect(selectedMarcherIds()).toEqual([1]);
+            expect(useHistoryFocusStore.getState().pendingFocus).toBeNull();
+            hook.rerender();
+            expect(state.setSelectedPage).toHaveBeenCalledTimes(1);
+        });
     });
 });
