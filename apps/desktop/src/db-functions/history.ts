@@ -69,22 +69,32 @@ export const withTimelineWriteLock = <T>(
     operation: () => Promise<T>,
 ): Promise<T> => withTransactionWithHistoryLock(operation);
 
-const historyChangeListeners = new Set<() => void>();
+/**
+ * What a history change listener hears. `tables` are the tables an undo or redo wrote; an edit
+ * leaves it out, since which tables it wrote isn't known without reading them back.
+ */
+export type HistoryChange = { readonly tables?: ReadonlySet<string> };
+
+type HistoryChangeListener = (change: HistoryChange) => void;
+
+const historyChangeListeners = new Set<HistoryChangeListener>();
 
 /**
  * Calls `listener` after every committed undoable edit, undo and redo, until the returned function
  * unsubscribes it. A toast whose action undoes one edit (UI-14's delete toast) closes on the next
  * change, so its Undo can't undo something else.
  */
-export function subscribeHistoryChanges(listener: () => void): () => void {
+export function subscribeHistoryChanges(
+    listener: HistoryChangeListener,
+): () => void {
     historyChangeListeners.add(listener);
     return () => historyChangeListeners.delete(listener);
 }
 
-function notifyHistoryChange(): void {
+function notifyHistoryChange(change: HistoryChange = {}): void {
     for (const listener of [...historyChangeListeners]) {
         try {
-            listener();
+            listener(change);
         } catch (error) {
             console.error("A history change listener failed", error);
         }
@@ -755,7 +765,7 @@ async function executeHistoryActionUnlocked(
         notifyTimelineBatch(committedBatch);
         if (touchesTimelineDisplayTables(tableNames))
             bumpTimelineDisplayVersion();
-        notifyHistoryChange();
+        notifyHistoryChange({ tables: tableNames });
 
         response = {
             success: true,

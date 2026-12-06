@@ -13,9 +13,8 @@ import { useBoxSelectionStore } from "./boxSelectionStore";
 import type { PlacedBox } from "./placedBox";
 import { placedNumbers } from "./placedBoxText";
 import {
-    followPlacedBoxChanges,
-    invalidatePlacedBoxes,
     placedBoxesAt,
+    usePlacedBoxChanges,
     usePlacedBoxStore,
     usePlacedBoxBeat,
 } from "./placedBoxStore";
@@ -163,12 +162,8 @@ export function PlacedBoxesOverlay({
     const selected = useSelectedMarchers()?.selectedMarchers;
     const view = useFieldViewStore();
 
-    // The recipes change with the show: every resolver change re-reads them, and so does every
-    // undoable edit, undo and redo, for those that change only a recipe
-    useEffect(() => {
-        invalidatePlacedBoxes();
-    }, [version]);
-    useEffect(() => followPlacedBoxChanges(), []);
+    // The recipes change with the show
+    usePlacedBoxChanges();
 
     const drawings = useMemo(() => {
         if (mode === "off" || isPlaying || toolOpen) return [];
