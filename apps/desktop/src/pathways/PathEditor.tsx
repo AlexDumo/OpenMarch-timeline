@@ -1,4 +1,10 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+    useLayoutEffect,
+    useMemo,
+    useRef,
+    useState,
+    useSyncExternalStore,
+} from "react";
 import clsx from "clsx";
 import { toast } from "sonner";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
@@ -32,7 +38,6 @@ import { runAction } from "@/shortcuts/registry";
 import { useShortcutOverridesStore } from "@/stores/ShortcutOverridesStore";
 import { getActionShortcutKeys } from "@/shortcuts/labels";
 import { fieldToElement, useFieldViewStore } from "@/field/three/fieldView";
-import { stackedPlacement } from "@/shapes/editor/editorPlacement";
 import {
     fieldLayersIn,
     subscribeFieldLayers,
@@ -41,6 +46,7 @@ import {
     type Rect,
 } from "@/components/canvas/fieldLayers";
 import { pathBarPlacement } from "./pathBarPlacement";
+import type { FieldMarchers } from "@/field/three/fieldMarchers";
 import { useShapeEditorRect } from "@/shapes/editor/shapeEditorRect";
 import {
     KEEP_MENU_EVENTS,
@@ -139,9 +145,13 @@ function reverseLabel(along: boolean | undefined): string {
  */
 export function PathEditor({
     fieldProperties,
+    marchers,
 }: {
     fieldProperties: FieldProperties;
+    /** Where the field draws every marcher: the bar keeps off them (#1375) */
+    marchers?: FieldMarchers;
 }) {
+    const everyone = useMarchersAt(marchers);
     const session = usePathPenStore((s) => s.session);
     const hidden = usePathPenStore((s) => s.hidden);
     const ownable = usePathPenStore((s) => s.ownable);
@@ -154,7 +164,7 @@ export function PathEditor({
         const lines = ownLinesDrawn(ownLines, null, hidden, shapeToolOpen);
         return lines.length > 1 ? (
             <RichTips>
-                <OwnPathsBar lines={lines} />
+                <OwnPathsBar lines={lines} marchers={everyone} />
             </RichTips>
         ) : null;
     }
@@ -187,6 +197,7 @@ export function PathEditor({
                     <PathEditorBar
                         session={session}
                         fieldProperties={fieldProperties}
+                        marchers={everyone}
                     />
                 )}
             </RichTips>
@@ -205,6 +216,7 @@ export function PathEditor({
                 <PathEditorBar
                     session={session}
                     fieldProperties={fieldProperties}
+                    marchers={everyone}
                 />
             </RichTips>
         </>
@@ -215,7 +227,13 @@ export function PathEditor({
  * The bar for several selected marchers each on their own path (sim round 3): how many there are,
  * and the Path pen, which draws one path for all of them
  */
-function OwnPathsBar({ lines }: { lines: readonly OwnLine[] }) {
+function OwnPathsBar({
+    lines,
+    marchers,
+}: {
+    lines: readonly OwnLine[];
+    marchers: readonly XY[];
+}) {
     const ref = useRef<HTMLDivElement>(null);
     const size = useBarSize(ref);
     const view = useFieldViewStore();
@@ -228,15 +246,18 @@ function OwnPathsBar({ lines }: { lines: readonly OwnLine[] }) {
             }),
         [lines],
     );
-    const place = stackedPlacement(
+    const place = pathBarPlacement(
         {
             outline: outline.map((p) => fieldToElement(view, p.x, p.y)),
             width: size.width,
             height: size.height,
             fieldWidth: size.fw,
             fieldHeight: size.fh,
+            layers: size.layers,
+            marchers: marchers.map((p) => fieldToElement(view, p.x, p.y)),
         },
         shapeBar,
+        false,
     );
     return (
         <div
@@ -275,6 +296,35 @@ function OwnPathsBar({ lines }: { lines: readonly OwnLine[] }) {
  * The bar's size and the field's, measured as they change; `measuredWhile` is the `phase` it was
  * last measured in, as the bar's contents change with it
  */
+const NO_MARCHERS: readonly XY[] = [];
+const noSubscribe = () => () => {};
+
+/**
+ * Where the field draws every marcher (not an item, not hidden), in field units, as the same array
+ * until one of them moves
+ */
+function useMarchersAt(marchers: FieldMarchers | undefined): readonly XY[] {
+    const version = useSyncExternalStore(
+        marchers?.subscribe ?? noSubscribe,
+        () => marchers?.version ?? 0,
+    );
+    const last = useRef<readonly XY[]>(NO_MARCHERS);
+    return useMemo(() => {
+        void version;
+        if (!marchers) return NO_MARCHERS;
+        const at: XY[] = [];
+        const { positions, hidden, isItem } = marchers;
+        for (let i = 0; i < marchers.ids.length; i++)
+            if (!hidden[i] && !isItem[i])
+                at.push({ x: positions[i * 2]!, y: positions[i * 2 + 1]! });
+        const before = last.current;
+        const same =
+            before.length === at.length &&
+            before.every((p, i) => p.x === at[i]!.x && p.y === at[i]!.y);
+        return same ? before : (last.current = at);
+    }, [marchers, version]);
+}
+
 /** The layers the path bar keeps off while drawing: the pen's banner, the field's controls (#1374) */
 const BAR_AVOIDS: readonly FieldLayerKind[] = ["info", "control", "cover"];
 
@@ -518,9 +568,11 @@ function PathPenBanner({ session }: { session: PathSession }) {
 function PathEditorBar({
     session,
     fieldProperties,
+    marchers,
 }: {
     session: PathSession;
     fieldProperties: FieldProperties;
+    marchers: readonly XY[];
 }) {
     const ref = useRef<HTMLDivElement>(null);
     const size = useBarSize(ref, session.phase);
@@ -564,6 +616,7 @@ function PathEditorBar({
             fieldWidth: size.fw,
             fieldHeight: size.fh,
             layers: size.layers,
+            marchers: marchers.map((p) => fieldToElement(view, p.x, p.y)),
         },
         shapeBar,
         drawing,

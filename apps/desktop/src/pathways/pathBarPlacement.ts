@@ -5,7 +5,18 @@ import {
     type Placement,
     type PlacementInput,
 } from "@/shapes/editor/editorPlacement";
-import { clearSpot, type Rect } from "@/components/canvas/fieldLayers";
+import {
+    boxAround,
+    clearSpot,
+    type Rect,
+} from "@/components/canvas/fieldLayers";
+import type { XY } from "@/shapes/types";
+
+/**
+ * How far the bar keeps off a marcher's middle, in CSS px, on top of the layers' gap: the dot and
+ * room to click it (#1375)
+ */
+export const MARCHER_REACH_PX = 12;
 
 /** How far the drawing bar sits in from the field's edge: as far as the pen's banner at the top */
 export const EDGE_GAP_PX = 12;
@@ -16,6 +27,59 @@ export interface PathBarInput extends PlacementInput {
      * the field's controls (the zoom box, the Inspector's tab) and the touch toolbar's panel
      */
     readonly layers?: readonly Rect[];
+    /** Where every marcher is drawn, in the field element's px: the bar keeps off them (#1375) */
+    readonly marchers?: readonly XY[];
+}
+
+/**
+ * The marchers inside the field as boxes `reach` px out: those close together (less than `2 *
+ * reach` apart, top to bottom and then side to side) share a box, so a block of hundreds stays a
+ * handful of boxes, while the gaps between them that the bar fits in stay open
+ */
+export function marcherBoxes(
+    marchers: readonly XY[],
+    fieldWidth: number,
+    fieldHeight: number,
+    reach = MARCHER_REACH_PX,
+): Rect[] {
+    const inField = marchers.filter(
+        (m) =>
+            m.x >= -reach &&
+            m.x <= fieldWidth + reach &&
+            m.y >= -reach &&
+            m.y <= fieldHeight + reach,
+    );
+    const boxes: Rect[] = [];
+    const split = (
+        points: XY[],
+        along: (p: XY) => number,
+        then: (run: XY[]) => void,
+    ) => {
+        const sorted = [...points].sort((a, b) => along(a) - along(b));
+        let run: XY[] = [];
+        for (const p of sorted) {
+            if (run.length > 0 && along(p) - along(run.at(-1)!) >= 2 * reach) {
+                then(run);
+                run = [];
+            }
+            run.push(p);
+        }
+        if (run.length > 0) then(run);
+    };
+    split(
+        inField,
+        (p) => p.y,
+        (row) =>
+            split(
+                row,
+                (p) => p.x,
+                (run) => {
+                    const box = boxAround(run, reach);
+                    if (box) boxes.push(box);
+                },
+            ),
+    );
+    return boxes;
 }
 
 /** The line's extent (its outline and its handles inside the field) as one box, CLEAR_PX out */
@@ -45,12 +109,14 @@ function lineBox(input: PathBarInput): Rect | null {
  * Where the path pen's floating bar goes, in the field element's px.
  *
  * Once a path is drawn (open or closed) it sits beside the line, as the shape editor sits beside a
- * shape, stacked clear of a placed shape's bar (`stackedPlacement`).
+ * shape, stacked clear of a placed shape's bar (`stackedPlacement`), and moved the least way off
+ * the marchers around it and the field's layers, so a click (or Shift-click) on a marcher next
+ * to it reaches the marcher (#1375).
  *
  * While the pen draws, the next corner goes anywhere around the marchers, so a bar beside them sat
  * where a person clicks (#1374). It keeps to the field's edge instead, centered: the bottom edge, or
  * the top edge under the pen's banner when the line is in the field's lower half, off the line,
- * the shape's bar and the field's layers (slid along the edge to clear them), the other edge when
+ * the shape's bar and the field's layers (slid along the edge to clear them, and off the marchers), the other edge when
  * that one has no room. `PathEditorBar` pins it there while the
  * line grows, so Finish never moves under the pointer.
  */
@@ -68,6 +134,7 @@ export function pathBarPlacement(
             ? [shapeBar]
             : []),
         ...(input.layers ?? []),
+        ...marcherBoxes(input.marchers ?? [], fieldWidth, fieldHeight),
     ];
     const clearAt = (at: Placement): Placement | null => {
         const spot = clearSpot({ ...at, width, height }, keepOff, bounds);
@@ -75,7 +142,12 @@ export function pathBarPlacement(
             ? { left: spot.left, top: spot.top, above: at.above }
             : null;
     };
-    if (!drawing) return stackedPlacement(input, shapeBar);
+    if (!drawing) {
+        // Off the marchers too, slid along its side of the line first (#1375); where it would be
+        // when nothing clears them all
+        const place = stackedPlacement(input, shapeBar);
+        return clearAt(place) ?? place;
+    }
     const left = Math.max(0, (fieldWidth - width) / 2);
     const bottom: Placement = {
         left,

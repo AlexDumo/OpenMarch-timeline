@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { overlaps, type Rect } from "@/components/canvas/fieldLayers";
-import { EDGE_GAP_PX, pathBarPlacement } from "../pathBarPlacement";
+import {
+    EDGE_GAP_PX,
+    MARCHER_REACH_PX,
+    pathBarPlacement,
+} from "../pathBarPlacement";
 
 const FIELD = { fieldWidth: 1000, fieldHeight: 600 };
 const BAR = { width: 240, height: 36 };
@@ -72,5 +76,92 @@ describe("pathBarPlacement while drawing (#1374)", () => {
         expect(place.above).toBe(false);
         expect(place.top).toBeLessThan(360);
         expect(place.left).toBe(380);
+    });
+});
+
+describe("pathBarPlacement keeps off the marchers (#1375)", () => {
+    // T1's own line, from its start to where it is now, and the block's next row just under it
+    const outline = [
+        { x: 300, y: 300 },
+        { x: 600, y: 300 },
+    ];
+    const nextRow = [
+        { x: 500, y: 325 },
+        { x: 525, y: 325 },
+    ];
+    const reach = (m: { x: number; y: number }): Rect => ({
+        left: m.x - MARCHER_REACH_PX,
+        top: m.y - MARCHER_REACH_PX,
+        width: 2 * MARCHER_REACH_PX,
+        height: 2 * MARCHER_REACH_PX,
+    });
+
+    it("the closed bar moves off the next row of marchers, still beside the line", () => {
+        const before = pathBarPlacement(
+            { outline, ...BAR, ...FIELD },
+            null,
+            false,
+        );
+        // Without the marchers, the bar sits on the next row
+        expect(nextRow.some((m) => overlaps(rectOf(before), reach(m)))).toBe(
+            true,
+        );
+        const place = pathBarPlacement(
+            { outline, ...BAR, ...FIELD, marchers: nextRow },
+            null,
+            false,
+        );
+        for (const m of nextRow)
+            expect(overlaps(rectOf(place), reach(m))).toBe(false);
+        // Off the line too, and still near it
+        expect(place.top).toBeGreaterThan(306);
+        expect(Math.abs(place.top - before.top)).toBeLessThan(60);
+    });
+
+    it("marchers off the field don't move it", () => {
+        const before = pathBarPlacement(
+            { outline, ...BAR, ...FIELD },
+            null,
+            false,
+        );
+        const place = pathBarPlacement(
+            {
+                outline,
+                ...BAR,
+                ...FIELD,
+                marchers: [{ x: 450, y: -40 }],
+            },
+            null,
+            false,
+        );
+        expect(place).toEqual(before);
+    });
+
+    it("the drawing bar keeps off marchers along the field's edge", () => {
+        const edgeRow = [450, 500, 550].map((x) => ({ x, y: 580 }));
+        const place = pathBarPlacement(
+            { outline, ...BAR, ...FIELD, marchers: edgeRow },
+            null,
+            true,
+        );
+        for (const m of edgeRow)
+            expect(overlaps(rectOf(place), reach(m))).toBe(false);
+    });
+
+    it("stays where it would be when no spot clears them", () => {
+        const crowd = Array.from({ length: 40 }, (_, i) =>
+            Array.from({ length: 24 }, (_, j) => ({ x: i * 25, y: j * 25 })),
+        ).flat();
+        const before = pathBarPlacement(
+            { outline, ...BAR, ...FIELD },
+            null,
+            false,
+        );
+        const place = pathBarPlacement(
+            { outline, ...BAR, ...FIELD, marchers: crowd },
+            null,
+            false,
+        );
+        expect(place).toEqual(before);
     });
 });
