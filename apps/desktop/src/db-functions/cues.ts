@@ -13,6 +13,7 @@ import { schema } from "@/global/database/db";
 import { DbConnection, DbTransaction } from "./types";
 import { afterHistoryCommit, transactionWithHistory } from "./history";
 import { nearestSurvivingBeatByTime } from "./itemBeatRemap";
+import { storedBeatIdInTransaction } from "./endlessCounts";
 
 export interface DatabaseCue {
     id: number;
@@ -214,9 +215,14 @@ export const createCuesInTransaction = async ({
     const created: DatabaseCue[] = [];
     for (const args of newCues) {
         assertHasPerformers(args.marcherIds);
+        // Set past the stored counts: they are stored up to its beat first (endless counts)
+        const beatId = await storedBeatIdInTransaction({
+            tx,
+            beatId: args.beatId,
+        });
         const row = await tx
             .insert(schema.cues)
-            .values(newCueArgsToRealNewCue(args))
+            .values(newCueArgsToRealNewCue({ ...args, beatId }))
             .returning()
             .get();
         await insertPerformersInTransaction(tx, row.id, args.marcherIds);
@@ -245,7 +251,12 @@ export const updateCuesInTransaction = async ({
     for (const { id, marcherIds, ...args } of modifiedCues) {
         const set: Partial<RealNewCue> = {};
         if (args.type !== undefined) set.type = args.type;
-        if (args.beatId !== undefined) set.beat_id = args.beatId;
+        // Moved past the stored counts: they are stored up to its beat first (endless counts)
+        if (args.beatId !== undefined)
+            set.beat_id = await storedBeatIdInTransaction({
+                tx,
+                beatId: args.beatId,
+            });
         if (args.value !== undefined) set.value = args.value;
         if (args.settings !== undefined)
             set.settings_json = serializeSettings(args.settings);
