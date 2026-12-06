@@ -23,6 +23,10 @@ import {
     isGpuCrash,
     isWindows7,
 } from "./gpu";
+import {
+    MACOS_12_NOTICE_CHANNEL,
+    shouldShowMacOS12Notice,
+} from "./macOS12Notice";
 import { randomUUID } from "node:crypto";
 import {
     isSameFile,
@@ -384,6 +388,17 @@ app.on("child-process-gone", (_event, details) => {
         window.webContents.send(GPU_PROCESS_GONE_CHANNEL);
 });
 ipcMain.handle(GPU_CRASHED_CHANNEL, () => gpuCrashed);
+
+// The launch page's note that updates for macOS 12 end (macOS12Notice.ts)
+ipcMain.handle(MACOS_12_NOTICE_CHANNEL, () =>
+    shouldShowMacOS12Notice({
+        platform: process.platform,
+        systemVersion: process.getSystemVersion(),
+        osRelease: release(),
+        isPackaged: app.isPackaged,
+        env: process.env,
+    }),
+);
 
 // Set application name for Windows 10+ notifications
 if (process.platform === "win32") app.setAppUserModelId(app.getName());
