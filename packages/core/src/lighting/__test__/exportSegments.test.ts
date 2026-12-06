@@ -70,10 +70,10 @@ describe("buildLightingSegmentShow", () => {
         expect(show).toEqual({
             scenes: [
                 {
-                    devices: [
+                    performers: [
                         {
-                            group: 10,
-                            deviceNum: 1,
+                            performerId: 1,
+                            lightingGroupId: 10,
                             drillNumber: "T1",
                             segments: [
                                 {
@@ -84,8 +84,8 @@ describe("buildLightingSegmentShow", () => {
                             ],
                         },
                         {
-                            group: 10,
-                            deviceNum: 2,
+                            performerId: 2,
+                            lightingGroupId: 10,
                             drillNumber: "B4",
                             segments: [
                                 {
@@ -105,7 +105,7 @@ describe("buildLightingSegmentShow", () => {
         const source = makeSource();
         source.showData.marchers = [];
 
-        const [device] = buildLightingSegmentShow(source).scenes[0]!.devices;
+        const [device] = buildLightingSegmentShow(source).scenes[0]!.performers;
         expect(device!.drillNumber).toBeNull();
     });
 
@@ -145,7 +145,7 @@ describe("buildLightingSegmentShow", () => {
             }),
         );
 
-        expect(show.scenes[0]!.devices[0]!.segments).toEqual([
+        expect(show.scenes[0]!.performers[0]!.segments).toEqual([
             { type: "solid", color: "#ff0000", durationMs: 1000 },
             {
                 type: "fade",
@@ -188,7 +188,7 @@ describe("buildLightingSegmentShow", () => {
             }),
         );
 
-        const [walker, stander] = show.scenes[0]!.devices;
+        const [walker, stander] = show.scenes[0]!.performers;
         const lit = walker!.segments.filter((s) => s.type === "solid");
 
         expect(walker!.segments.length).toBeLessThanOrEqual(5);
@@ -220,12 +220,12 @@ describe("buildLightingSegmentShow", () => {
             }),
         );
 
-        expect(show.scenes.map((scene) => scene.devices[0]!.group)).toEqual([
-            90, 70,
-        ]);
+        expect(
+            show.scenes.map((scene) => scene.performers[0]!.lightingGroupId),
+        ).toEqual([90, 70]);
         expect(
             show.scenes.map(
-                (scene) => scene.devices[0]!.segments[0]!.durationMs,
+                (scene) => scene.performers[0]!.segments[0]!.durationMs,
             ),
         ).toEqual([2000, 2000]);
     });

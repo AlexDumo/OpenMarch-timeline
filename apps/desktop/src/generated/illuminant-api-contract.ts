@@ -56,9 +56,9 @@ export type ExportRequestFields = {
 
 export type SegmentExportRequest = {
     scenes: {
-        devices: {
-            group: number;
-            deviceNum: number;
+        performers: {
+            performerId: number;
+            lightingGroupId: number;
             drillNumber: string | null;
             segments: (
                 | { type: "solid"; color: string; durationMs: number }

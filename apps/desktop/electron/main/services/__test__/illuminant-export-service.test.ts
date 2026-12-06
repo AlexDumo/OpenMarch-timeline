@@ -1,3 +1,4 @@
+import { gunzipSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { exportIlluminantShow } from "../illuminant-export-service";
@@ -54,7 +55,11 @@ describe("exportIlluminantShow", () => {
         expect(url).toBe("https://illuminant.openmarch.com/api/export/v3");
         expect(init?.headers).toMatchObject({
             authorization: "Bearer id-token",
+            "content-encoding": "gzip",
         });
+        expect(
+            JSON.parse(gunzipSync(init?.body as Buffer).toString("utf8")),
+        ).toEqual({ scenes: [] });
         expect(writeFile).toHaveBeenCalledWith(
             "/shows/spring.illuminant",
             Buffer.from([1, 2, 3]),
@@ -85,6 +90,25 @@ describe("exportIlluminantShow", () => {
         expect((result as { error: string }).error).toContain(
             "over the 25.0 MB limit",
         );
+        expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("refuses a show with too many lighting changes without sending it", async () => {
+        const segments = Array.from({ length: 200_001 }, () => ({
+            type: "solid",
+            color: "#ffffff",
+            durationMs: 1,
+        }));
+        const result = await exportIlluminantShow({
+            scenes: [{ performers: [{ segments }] }],
+        });
+
+        expect(result).toEqual({
+            success: false,
+            error:
+                "This show has 200,001 lighting changes, over the limit of 200,000. " +
+                "Shorten or remove some lighting effects and try again.",
+        });
         expect(fetchMock).not.toHaveBeenCalled();
     });
 

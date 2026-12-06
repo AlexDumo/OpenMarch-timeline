@@ -42,10 +42,10 @@ describe("buildIlluminantSegmentScenes", () => {
 
         expect(scenes).toEqual([
             {
-                devices: [
+                performers: [
                     {
-                        group: 3,
-                        deviceNum: 7,
+                        performerId: 7,
+                        lightingGroupId: 3,
                         drillNumber: "T2",
                         segments: [
                             {

@@ -40,18 +40,19 @@ export type LightingSegment =
           durationMs: number;
       };
 
-export type LightingSegmentDevice = {
-    /** Lighting group the performer is in for this scene. */
-    group: number;
+/** One performer's light for one scene. */
+export type LightingSegmentPerformer = {
     /** The performer's id. */
-    deviceNum: number;
+    performerId: number;
+    /** The lighting group the performer is in for this scene. */
+    lightingGroupId: number;
     /** Drill number such as `"T1"`, or null when the roster has no entry. */
     drillNumber: string | null;
     segments: LightingSegment[];
 };
 
 export type LightingSegmentScene = {
-    devices: LightingSegmentDevice[];
+    performers: LightingSegmentPerformer[];
 };
 
 export type LightingSegmentShow = {
@@ -483,7 +484,7 @@ export function buildLightingSegmentShow(
             scenePlan,
         );
 
-        const devices = lightingData.groups
+        const performers = lightingData.groups
             .filter((group) => group.scene_id === scene.id)
             .sort((a, b) => a.id - b.id)
             .flatMap((group) =>
@@ -495,9 +496,9 @@ export function buildLightingSegmentShow(
                     )
                     .sort((a, b) => a.marcher_id - b.marcher_id)
                     .map(
-                        (groupMarcher): LightingSegmentDevice => ({
-                            group: group.id,
-                            deviceNum: groupMarcher.marcher_id,
+                        (groupMarcher): LightingSegmentPerformer => ({
+                            performerId: groupMarcher.marcher_id,
+                            lightingGroupId: group.id,
                             drillNumber:
                                 drillNumberByMarcherId.get(
                                     groupMarcher.marcher_id,
@@ -513,7 +514,7 @@ export function buildLightingSegmentShow(
                     ),
             );
 
-        return { devices };
+        return { performers };
     });
 
     return { scenes };

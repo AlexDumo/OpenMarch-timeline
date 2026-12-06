@@ -1,10 +1,17 @@
 import { app, BrowserWindow, dialog } from "electron";
 import { promises as fsPromises } from "node:fs";
+import { gzip } from "node:zlib";
+import { promisify } from "node:util";
 import { basename, dirname, extname, join } from "node:path";
 import * as DatabaseServices from "../../database/database.services";
 import { getValidAccessToken } from "../auth/token-manager";
 import type { HealthCheckResponse } from "../../../src/generated/illuminant-api-contract";
-import { illuminantExportTooLargeMessage } from "../../../src/components/exporting/illuminant/illuminantExportLimits";
+import {
+    illuminantExportTooLargeMessage,
+    illuminantExportTooManySegmentsMessage,
+} from "../../../src/components/exporting/illuminant/illuminantExportLimits";
+
+const gzipAsync = promisify(gzip);
 
 const ILLUMINANT_API_URL = "https://illuminant.openmarch.com";
 
@@ -57,9 +64,11 @@ export async function exportIlluminantShow(
     console.log(
         `[illuminant-export] outbound payload size=${byteLength} bytes`,
     );
-    const tooLargeMessage = illuminantExportTooLargeMessage(byteLength);
-    if (tooLargeMessage) {
-        return { success: false, error: tooLargeMessage };
+    const refusal =
+        illuminantExportTooManySegmentsMessage(requestBody) ??
+        illuminantExportTooLargeMessage(byteLength);
+    if (refusal) {
+        return { success: false, error: refusal };
     }
     // The export service only accepts signed-in OpenMarch users.
     const accessToken = await getValidAccessToken();
@@ -71,9 +80,12 @@ export async function exportIlluminantShow(
             method: "POST",
             headers: {
                 "content-type": "application/json",
+                "content-encoding": "gzip",
                 authorization: `Bearer ${accessToken}`,
             },
-            body,
+            // Segments repeat a lot, so gzip makes the upload many times
+            // smaller.
+            body: await gzipAsync(body),
         });
     } catch (error) {
         return {
