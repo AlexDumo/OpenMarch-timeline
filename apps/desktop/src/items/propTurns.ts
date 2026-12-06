@@ -14,6 +14,7 @@ import {
     facingAt,
     itemGeometryAt,
     type CompiledCues,
+    type CompileInput,
     type CueInput,
     type GeometryChange,
     type ItemGeometry,
@@ -62,9 +63,11 @@ export function compilePropFacing(
     beats: readonly PropTurnBeat[],
     cues: readonly CueInput[],
     propIds: readonly number[],
+    travelHeadings?: CompileInput["travelHeadings"],
 ): CompiledCues {
     const props = new Set(propIds);
     return compileCues({
+        travelHeadings,
         beats: beats
             .filter((b) => b.duration > 0)
             .map((b) => ({ id: b.id, duration: b.duration })),
@@ -91,9 +94,10 @@ export function propTurns(
     beats: readonly PropTurnBeat[],
     cues: readonly CueInput[],
     propIds: readonly number[],
+    travelHeadings?: CompileInput["travelHeadings"],
 ): PropTurns {
     if (propIds.length === 0) return new Map();
-    const compiled = compilePropFacing(beats, cues, propIds);
+    const compiled = compilePropFacing(beats, cues, propIds, travelHeadings);
     const counts = countsOfBeats(beats);
     return new Map(
         propIds.map((id) => [

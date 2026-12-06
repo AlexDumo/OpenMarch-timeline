@@ -843,6 +843,14 @@ const STATIC_ACTIONS = {
         scope: "canvas",
         defaultBindings: ["Alt+2"],
     },
+    facingTravel: {
+        labelKey: "actions.cues.setFacing",
+        labelItemKey: "cues.facing.travel",
+        keywordsKey: "actions.cues.facingKeywords",
+        category: "batchEdit",
+        scope: "canvas",
+        defaultBindings: [],
+    },
     facingTurnLeft: {
         labelKey: "actions.cues.facingTurnLeft",
         keywordsKey: "actions.cues.facingKeywords",
