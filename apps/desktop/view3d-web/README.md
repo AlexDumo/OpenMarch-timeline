@@ -9,8 +9,12 @@
 >
 > - `apps/desktop/view3d-web/` (including `public/demos/`, which holds real shows,
 >   and `bench/`, the GPU benchmark)
-> - the `view3d-web:dev`, `view3d-web:build`, `view3d-web:deploy` and
->   `view3d-bench` scripts in `apps/desktop/package.json`
+> - the `view3d-web:dev`, `view3d-web:build`, `view3d-web:build-embed`,
+>   `view3d-web:deploy` and `view3d-bench` scripts in `apps/desktop/package.json`,
+>   and `view3d-web/dist-embed` in `apps/desktop/.gitignore`
+>
+> The embed (below) is what OpenMarch Community's show pages frame, so before
+> deleting this folder, move the embed somewhere that stays.
 
 A static site that runs the 3D View window in a browser, with no Electron. It
 shows a demo show, or any `.dots` file the viewer opens or drops on the page.
@@ -23,7 +27,8 @@ From `apps/desktop`:
 
 ```bash
 pnpm run view3d-web:dev      # local server with hot reload
-pnpm run view3d-web:build    # static site in view3d-web/dist
+pnpm run view3d-web:build    # static site in view3d-web/dist (demo and embed)
+pnpm run view3d-web:build-embed  # the embed alone, in view3d-web/dist-embed
 pnpm run view3d-web:deploy   # build, then upload to Cloudflare Pages
 pnpm run view3d-bench        # GPU benchmark and captures (bench/README.md)
 ```
@@ -51,3 +56,102 @@ mute. A dropped or opened file is read in the browser and never uploaded.
 `public/demos/` holds the demo `.dots` files, listed in `demos.ts`. To add one,
 copy the file there and add an entry. Cloudflare Pages rejects files over
 25 MiB, which includes a show's embedded music.
+
+## Embed
+
+`embed.html` is a viewer for one show that another site frames: OpenMarch
+Community's show pages put it in an `<iframe>`. It shows the 3D View's scene
+and camera with its own small controls (play or pause, a scrubber with the
+set and count, fullscreen) in place of the editor's title bar and overlay.
+It never plays music, has no settings, and writes nothing.
+
+### URL
+
+```text
+<viewer base>/embed.html?src=<url-encoded absolute URL of a .dots file>[&autoplay=1][&camera=<id>]
+```
+
+- `src` (required): an `http` or `https` URL. The viewer fetches it with a
+  CORS request without cookies (`credentials: "omit"`), so **the server
+  hosting the `.dots` must send `Access-Control-Allow-Origin`** for the
+  viewer's origin (or `*`). A refused CORS request looks like a network
+  error to the page.
+- `autoplay=1` (or `true`): start playing once the first frame is drawn.
+- `camera=<id>`: open on one of the venue's listed cameras (`pressBox`,
+  `frontRow`, `endZone`, `topDown`, the gym's `geJudge`, ... or a camera the
+  show saved)
+  instead of the embed's own opening view. An id the venue doesn't list is
+  ignored.
+
+Frame it with `allow="fullscreen"`, or the fullscreen button hides itself:
+
+```html
+<iframe
+  src="https://viewer.example/embed.html?src=https%3A%2F%2Fcommunity.example%2Fshows%2Fabc%2Ffile.dots"
+  allow="fullscreen"
+  style="width: 100%; aspect-ratio: 16 / 9; border: 0"
+></iframe>
+```
+
+### Messages to the framing page
+
+The viewer posts to `window.parent` (target origin `"*"`; they carry
+nothing private):
+
+- `{ type: "om-viewer:ready" }` once the first frame with the venue and the
+  performers is drawn;
+- `{ type: "om-viewer:error", message }` when it can't show the show. The
+  frame shows the same plain message: no `src`, a bad URL, a download or
+  CORS failure, a 404, a file that isn't a show, a show from a newer
+  OpenMarch, or no WebGL.
+
+`<html data-viewer-state="loading|ready|error">` says the same for tests.
+
+### What it opens
+
+Any `.dots` the app opens: a page-era show from OpenMarch 0.1 (converted to
+timelines in memory), a fork build's show (repaired), or a current one. A
+file that needs more than plain migrations goes through the app's own open
+steps in a worker (`embed/prepare.worker.ts`, on the web editor's SQLite
+stand-ins in `web/worker/`); nothing is uploaded or saved.
+
+### Opening view and controls
+
+Unless the show saved its own cameras (then it opens on its first, as the 3D
+View does) or the link names one, it opens on `embed/openingView.ts`'s view:
+from the press box, aimed so the whole field sits above the controls, or, in
+a frame too narrow for that (a phone held upright), from high over the same
+side, framing the middle of the field. It refits when the frame changes shape
+until the viewer moves the camera. Drag orbits, right-drag pans, the wheel or
+a pinch zooms, as in the 3D View. Space plays or pauses and F toggles
+fullscreen.
+
+### Build and serve it locally
+
+```bash
+# once per checkout, from the repository root
+pnpm exec turbo run build --filter="./packages/*"
+# from apps/desktop
+pnpm run view3d-web:build-embed          # -> view3d-web/dist-embed
+npx serve -l 4173 view3d-web/dist-embed  # or: python3 -m http.server 4173 -d view3d-web/dist-embed
+```
+
+Then open
+`http://localhost:4173/embed.html?src=<encoded URL of a .dots>`. The show
+must come from a server that sends CORS headers, for example:
+
+```bash
+npx serve -l 4174 --cors path/to/folder/with/shows
+# http://localhost:4173/embed.html?src=http%3A%2F%2Flocalhost%3A4174%2Fmy-show.dots
+```
+
+`pnpm run view3d-web:dev` serves it with hot reload at `/embed.html` too. The
+output is static files with relative paths: any static host serves it from
+any folder. It needs no special headers.
+
+### Size
+
+The first view downloads about 50 MB (about 16 MB gzipped), almost all of it
+the 3D View's own performer models and animation (`om-pose` clips and their
+manifest), plus SQLite's WebAssembly. A page-era or fork file also loads the
+web editor's SQLite build (0.9 MB) for the conversion.

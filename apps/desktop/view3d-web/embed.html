@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en" class="dark">
+    <head>
+        <meta charset="UTF-8" />
+        <meta
+            name="viewport"
+            content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+        />
+        <meta name="robots" content="noindex" />
+        <meta name="color-scheme" content="dark" />
+        <title>OpenMarch show viewer</title>
+        <style>
+            /* Before the app's styles load: dark from the first paint. */
+            html,
+            body {
+                margin: 0;
+                height: 100%;
+                background: rgb(15, 14, 19);
+                color: rgb(208, 208, 208);
+                overflow: hidden;
+            }
+            #status {
+                position: fixed;
+                inset: 0;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                padding: 24px;
+                text-align: center;
+                font:
+                    14px/1.5 "DM Sans",
+                    system-ui,
+                    sans-serif;
+            }
+            #status[hidden] {
+                display: none;
+            }
+        </style>
+    </head>
+    <body>
+        <div id="root"></div>
+        <p id="status" aria-live="polite">Loading show…</p>
+        <script type="module" src="./embed/main.tsx"></script>
+    </body>
+</html>
