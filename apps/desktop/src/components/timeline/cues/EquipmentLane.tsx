@@ -270,6 +270,7 @@ export function EquipmentLaneView({
             beats,
             cues,
             show.values,
+            show.propIds,
         );
         return equipmentLane({
             compiled: compiled.compiled,

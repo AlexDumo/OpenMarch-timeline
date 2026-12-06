@@ -450,11 +450,13 @@ type; the owner chose to reuse Facing instead.
   row whose angle changed becomes an Angle cue on its count with that row's
   transition length (none when it is 1).
 
+Props are in the Facing lane, and the field menu's Facing submenu turns a
+selected prop: the editor's compile counts props (marchers rows of items whose
+kind is `prop`) as `CueMarcherType` `"prop"`, and the Facing commands reach
+selected props while the Equipment commands still reach performers alone.
+
 ### Still to build (fork #1094)
 
-- **Props in the Facing lane and the field menu.** Props' Facing cues are
-  stored and played, but the Facing lane and the field menu's Facing
-  submenu still list performers only.
 - **Visible**: an on/off cue type for performers and props, instant, with no
   fade or roll-out style. It replaces "on field from its creation count".
 - **Size**, then **Tilt** and **Lift**, as prop cue types. Tarps (props whose

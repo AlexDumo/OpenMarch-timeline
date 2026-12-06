@@ -288,12 +288,47 @@ test("turns a prop over the move to the playhead, not on its last count (report 
     expect(await facingCues(show)).toEqual([
         { beat_id: 9, degrees: -90, transition: 9, marcher_id: 10 },
     ]);
+    // The turn shows in the Facing lane, the selected prop's row and its keyframe on count 8
+    await expect(page.getByTestId("facing-lane-row")).toHaveCount(1);
+    await expect(
+        page.locator('[data-testid="facing-lane-key"][data-count="8"]'),
+    ).toHaveCount(1);
     // Halfway through the move it's halfway round
     await goTo(page, "m2");
     await waitForIdle(page);
     await expect
         .poll(async () => (await drawnItems(page))[0].rotation)
         .toBe(45);
+});
+
+test("faces a prop a direction from the field's right-click Facing menu, as a performer", async ({
+    show,
+}) => {
+    const { page } = show;
+    await goTo(page, "m3");
+    await waitForIdle(page);
+    await expect.poll(() => drawnItems(page)).toHaveLength(1);
+    const at = await insideRiser(page, 1);
+    await page.mouse.click(at.x, at.y);
+    await page.mouse.click(at.x, at.y, { button: "right" });
+    await page.getByTestId("field-menu-facing").hover();
+    await page.getByTestId("field-menu-facingSide2").click();
+    await waitForIdle(page);
+    await expect
+        .poll(() =>
+            show.query(
+                `SELECT c.beat_id, c.value, m.marcher_id FROM cues c
+                 JOIN cue_marchers m ON m.cue_id = c.id WHERE c.type = 'facing'`,
+            ),
+        )
+        .toEqual([
+            { beat_id: 9, value: "builtin:facing.side2", marcher_id: 10 },
+        ]);
+    // Side 2 is a quarter turn anticlockwise: the Outline turns −90°
+    await expect
+        .poll(async () => (await drawnItems(page))[0].rotation)
+        .toBe(-90);
+    await expect(page.getByTestId("facing-lane-row")).toHaveCount(1);
 });
 
 /** Picks an Outline in the Props panel's Draw, which closes the panel for drawing. */

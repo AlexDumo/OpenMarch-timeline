@@ -94,7 +94,12 @@ import {
     useSplitRest,
 } from "@/cues/facingSplit";
 import { countToSpecBeat } from "@/cues/equipmentLane";
-import { useShowCues, type EditorCues } from "@/cues/useShowCues";
+import {
+    facingMarcherIds,
+    takesFacing,
+    useShowCues,
+    type EditorCues,
+} from "@/cues/useShowCues";
 import { pickedCueIn, useCueSelectionStore } from "@/cues/cueSelectionStore";
 import { describePerformers } from "@/cues/cueLabel";
 import { cueChangeEdit, relabelIn } from "@/cues/useCueCommands";
@@ -180,11 +185,14 @@ export function restRowsFor(
     return facingRowsFor(rows, restIds).filter((r) => !shown.includes(r));
 }
 
-/** The selected performers' ids, items left out, kept the same while the selection is */
-function useSelectedPerformerIds(): readonly number[] {
+/**
+ * The selected performers' and props' ids (who takes Facing, `takesFacing`), equipment left out,
+ * kept the same while the selection is
+ */
+function useSelectedPerformerIds(show: EditorCues | null): readonly number[] {
     const selected = useSelectedMarchers()?.selectedMarchers;
     const key = (selected ?? [])
-        .filter(isPerformer)
+        .filter((m) => (show ? takesFacing(show, m) : isPerformer(m)))
         .map((m) => m.id)
         .sort((a, b) => a - b)
         .join(",");
@@ -202,16 +210,14 @@ export function useFacingLaneParts(): {
     const shown = useLaneShown("facing");
     const show = useShowCues();
     const beats = useTimingObjects()?.beats;
-    const selectedIds = useSelectedPerformerIds();
+    const selectedIds = useSelectedPerformerIds(show);
     const lane = useMemo(
         () =>
             show
                 ? facingLane({
                       compiled: show.compiled,
                       cues: show.cues,
-                      marcherIds: show.marchers
-                          .filter(isPerformer)
-                          .map((m) => m.id),
+                      marcherIds: facingMarcherIds(show),
                   })
                 : null,
         [show],
@@ -396,10 +402,15 @@ export function FacingLaneView({
             })),
         );
         return facingLane({
-            compiled: compileShowCues(show.marchers, beats, cues, show.values)
-                .compiled,
+            compiled: compileShowCues(
+                show.marchers,
+                beats,
+                cues,
+                show.values,
+                show.propIds,
+            ).compiled,
             cues,
-            marcherIds: show.marchers.filter(isPerformer).map((m) => m.id),
+            marcherIds: facingMarcherIds(show),
         });
     }, [drag, show, beats]);
     const shownLane = previewLane ?? lane;
