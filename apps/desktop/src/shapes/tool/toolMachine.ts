@@ -22,10 +22,10 @@ import { gapPickAt } from "../distribute/outlineGap";
 import type { ShapeContext, Slot, XY } from "../types";
 import type { AnyToolKind, ClickedPoint, ToolEnv } from "./toolKind";
 import {
-    PENCIL_MIN_GAP_STEPS,
     pencilPoints,
     STROKE_CLOSE_STEPS,
     strokeBends,
+    strokeGap,
 } from "../pencil/pencilStroke";
 import type { FlipAxis } from "../frame/frame";
 import {
@@ -538,16 +538,14 @@ function strokeOn(
 ): { readonly points: readonly ClickedPoint[]; readonly closes: boolean } {
     const draw = state.kind.clickPoints!;
     const last = g.points.at(-1)!;
-    const gap = PENCIL_MIN_GAP_STEPS * env.stepPx;
+    const gap = strokeGap(env);
     const landed = draw.land(g.points, stroke[0]!, env);
     const start =
         g.onLast || Math.hypot(landed.x - last.x, landed.y - last.y) < gap
             ? null
             : landed;
     const before = start ? [...g.points, start] : g.points;
-    const drawn = pencilPoints(before.at(-1)!, stroke, env.stepPx).map(
-        ({ at }) => at,
-    );
+    const drawn = pencilPoints(before.at(-1)!, stroke, env).map(({ at }) => at);
     if (drawn.length === 0) return { points: before, closes: false };
     const end = draw.land(
         [...before, ...drawn.slice(0, -1)],
@@ -687,7 +685,7 @@ export function pointerMove(
     if (g.type === "points") {
         if (!g.pressed || !g.stroke) return previewPoints(state, g, at, env);
         const stroke = [...g.stroke, ...samples];
-        const bent = g.bent || strokeBends(stroke, env.stepPx);
+        const bent = g.bent || strokeBends(stroke, env);
         // Bent: drawn on freehand from the points. Straight so far: a click where it's let go
         if (!bent) return previewPoints(state, { ...g, stroke }, at, env);
         const drawnOn = strokeOn(state, g, stroke, env);
@@ -707,7 +705,7 @@ export function pointerMove(
     }
     if (g.type === "draw" && g.sketch && state.kind.sketch) {
         const sketch = [...g.sketch, ...samples];
-        const bent = g.bent || strokeBends(sketch, env.stepPx);
+        const bent = g.bent || strokeBends(sketch, env);
         state = { ...state, gesture: { ...g, sketch, bent } };
         // Curved: drawn freehand. Too short to be a shape, the one being replaced shows until
         // the stroke is one

@@ -125,10 +125,11 @@ import {
 } from "./pathPenStore";
 import { useTimelineResolverStore } from "@/timeline/timelineStore";
 import {
-    PENCIL_MIN_GAP_STEPS,
     pencilPoints,
     strokeBends,
+    strokeGap,
     strokeSamples,
+    type StrokeScale,
 } from "@/shapes/pencil/pencilStroke";
 
 /**
@@ -139,17 +140,22 @@ import {
 function strokeStart(
     from: XY,
     landed: XY | null,
-    step: number | undefined,
+    scale: StrokeScale | undefined,
 ): { stroke: XY[]; strokeFrom: XY; anchor?: PathPoint } {
     const away =
         landed &&
-        step !== undefined &&
-        Math.hypot(landed.x - from.x, landed.y - from.y) >=
-            PENCIL_MIN_GAP_STEPS * step;
+        scale !== undefined &&
+        Math.hypot(landed.x - from.x, landed.y - from.y) >= strokeGap(scale);
     return away
         ? { stroke: [], strokeFrom: landed, anchor: { at: landed } }
         : { stroke: [], strokeFrom: from };
 }
+
+/** A stroke's thresholds: the env's step and zoom, and what pressed (#1429) */
+const strokeScale = (
+    env: ToolEnv,
+    p: { readonly start: Pick<FieldPointer, "kind"> },
+): StrokeScale => ({ stepPx: env.stepPx, zoom: env.zoom, kind: p.start.kind });
 
 /** The env for the roles held, as the shape tool's (half steps, the field's lines, the Snap toggle) */
 const envOf = (roles?: Roles): ToolEnv | null => {
@@ -582,7 +588,7 @@ class PathPenMode implements FieldMode {
                 ? strokeStart(
                       s.points.at(-1)?.at ?? base.from,
                       landed,
-                      env?.stepPx,
+                      env ? { ...env, kind: pointer.kind } : undefined,
                   )
                 : {}),
         };
@@ -614,7 +620,7 @@ class PathPenMode implements FieldMode {
     ): PathPoint[] {
         return [
             ...this.beforeStroke(p),
-            ...pencilPoints(p.strokeFrom!, p.stroke!, env.stepPx),
+            ...pencilPoints(p.strokeFrom!, p.stroke!, strokeScale(env, p)),
         ];
     }
 
@@ -631,7 +637,7 @@ class PathPenMode implements FieldMode {
         const env = envOf(roles);
         p.bent ||=
             env !== null &&
-            strokeBends([p.start.field, ...p.stroke!], env.stepPx);
+            strokeBends([p.start.field, ...p.stroke!], strokeScale(env, p));
         if (p.bent) {
             this.pencilMove(p);
             return;
@@ -1033,7 +1039,7 @@ class PathPenMode implements FieldMode {
         const from = p.strokeFrom!;
         if (
             Math.hypot(pointer.field.x - from.x, pointer.field.y - from.y) <
-            PENCIL_MIN_GAP_STEPS * env.stepPx
+            strokeGap(strokeScale(env, p))
         ) {
             if (p.anchored) setDrawnPoints(p.before);
             return false;
@@ -1061,7 +1067,11 @@ class PathPenMode implements FieldMode {
         if (!env) return true;
         this.clickAdded = null;
         p.stroke!.push(pointer.field);
-        const drawn = pencilPoints(p.strokeFrom!, p.stroke!, env.stepPx);
+        const drawn = pencilPoints(
+            p.strokeFrom!,
+            p.stroke!,
+            strokeScale(env, p),
+        );
         if (drawn.length === 0) {
             setDrawnPoints(p.before);
             return false;

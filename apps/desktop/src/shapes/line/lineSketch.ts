@@ -31,7 +31,7 @@ export function sketchLine(
     env: ToolEnv,
 ): LineParams | undefined {
     const start = landPoint(from, env);
-    const drawn = pencilPoints(start, samples, env.stepPx);
+    const drawn = pencilPoints(start, samples, env);
     if (drawn.length === 0) return undefined;
     const last = drawn.at(-1)!.at;
     const closes =
