@@ -13,6 +13,7 @@ import { SelectedMarchersProvider } from "@/context/SelectedMarchersContext";
 import { IsPlayingProvider } from "@/context/IsPlayingContext";
 import StateInitializer from "@/components/singletons/StateInitializer";
 import { View3dPublisher } from "@/view3d/sync/useView3dPublisher";
+import FieldOrDirector3d from "@/view3d/embed/FieldOrDirector3d";
 import TimelineResolverHost from "@/timeline/TimelineResolverHost";
 import LaunchPage from "@/components/launchpage/LaunchPage";
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
@@ -387,9 +388,12 @@ function App() {
                                                                     <SidebarModal />
                                                                 </div>
                                                             )}
-                                                            <Suspense>
-                                                                <ThreeField />
-                                                            </Suspense>
+                                                            {/* SPIKE (fork #1532): the 3D View in place of the field, behind a dev flag */}
+                                                            <FieldOrDirector3d
+                                                                field={
+                                                                    <ThreeField />
+                                                                }
+                                                            />
                                                             {/* The Edit field mode holds the view still, fitted inside its rulers */}
                                                             {!fieldEditing && (
                                                                 <>

@@ -30,7 +30,7 @@
  * model (`props/PitModels.tsx`) follow the editor's playback.
  */
 // cspell:ignore frameloop
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import DrawWhenNeeded from "./DrawWhenNeeded";
 import { requestDraw } from "./drawWake";
@@ -167,7 +167,12 @@ function useStable<T>(value: T, key: string): T {
 }
 
 /** The 3D View canvas, filling its parent. */
-export default function Scene() {
+export default function Scene({
+    children,
+}: {
+    /** SPIKE (fork #1532): extra things inside the canvas (frame stats) */
+    children?: ReactNode;
+} = {}) {
     const venue = useVenueSettings();
     const showCameras = useShowCameras();
     const field = useQuery(fieldPropertiesQueryOptions());
@@ -223,6 +228,7 @@ export default function Scene() {
                 {ready && <CameraRig />}
                 {ready && <CameraPosePublisher />}
                 <DrawWhenNeeded />
+                {children}
             </Canvas>
         </div>
     );

@@ -68,6 +68,10 @@ import { useUiSettingsStore } from "@/stores/UiSettingsStore";
 import { isWebBuild } from "@/utilities/webBuild";
 import { view3dAutoOpenOnShow } from "./view3dAutoOpen";
 import { installEditorPlaybackProbe } from "./editorPlaybackProbe";
+// SPIKE (fork #1532): the in-editor 3D listens on an in-page bus too
+import { onLocalRequest, publishLocally } from "../embed/inEditorHost";
+import { useDirector3dStore } from "../embed/director3dFlag";
+import type { View3dPayloads, View3dPublishChannel } from "./protocol";
 import {
     VIEW3D_AUTO_OPEN_SETTING,
     VIEW3D_CLOCK_CHANNEL,
@@ -85,6 +89,16 @@ import {
     type View3dPlaybackAction,
     type View3dSelection,
 } from "./protocol";
+
+/** SPIKE (fork #1532): sends to the 3D window (through main) and to the in-editor 3D */
+function publish<C extends View3dPublishChannel>(
+    channel: C,
+    payload: View3dPayloads[C],
+) {
+    window.electron?.publishToView3d?.(channel, payload);
+    if (useDirector3dStore.getState().mode !== "off")
+        publishLocally(channel, payload);
+}
 
 /** How often the clock is re-sent while playing, to correct drift. */
 export const CLOCK_HEARTBEAT_MS = 1000;
@@ -185,7 +199,10 @@ export function useView3dPublisher() {
     const { mutateAsync: setUniformPack } = useMutation(
         setUniformPackMutationOptions(queryClient),
     );
-    const windowOpen = useView3dWindowStore((s) => s.open);
+    const realWindowOpen = useView3dWindowStore((s) => s.open);
+    // SPIKE (fork #1532): the in-editor 3D needs the same clock and selection
+    const embedded = useDirector3dStore((s) => s.mode !== "off");
+    const windowOpen = realWindowOpen || embedded;
     const setWindowOpen = useView3dWindowStore((s) => s.setOpen);
     // The window goes with the show
     useEffect(() => () => setWindowOpen(false), [setWindowOpen]);
@@ -237,7 +254,7 @@ export function useView3dPublisher() {
             chosenSpeed: usePlaybackSpeedStore.getState().speed,
             playLoops: loops,
         };
-        window.electron.publishToView3d(VIEW3D_CLOCK_CHANNEL, clock);
+        publish(VIEW3D_CLOCK_CHANNEL, clock);
     }, []);
 
     const sendSelection = useCallback(() => {
@@ -247,11 +264,11 @@ export function useView3dPublisher() {
             selectedPageId: page?.id ?? null,
             selectedMarcherIds: ids ? ids.split(",").map(Number) : [],
         };
-        window.electron.publishToView3d(VIEW3D_SELECTION_CHANNEL, selection);
+        publish(VIEW3D_SELECTION_CHANNEL, selection);
     }, []);
 
     const sendHiddenProps = useCallback(() => {
-        window.electron.publishToView3d(
+        publish(
             VIEW3D_HIDDEN_PROPS_CHANNEL,
             hiddenPropsOf(
                 useUiSettingsStore.getState().uiSettings.hiddenPropIds,
@@ -261,7 +278,7 @@ export function useView3dPublisher() {
 
     // The window sends its camera only while the field shows it (#1207)
     const sendCameraWanted = useCallback(() => {
-        window.electron.publishToView3d(VIEW3D_CAMERA_WANTED_CHANNEL, {
+        publish(VIEW3D_CAMERA_WANTED_CHANNEL, {
             wanted:
                 useUiSettingsStore.getState().uiSettings.view3dCameraOnField ===
                 true,
@@ -287,6 +304,70 @@ export function useView3dPublisher() {
             .catch((error: unknown) =>
                 console.warn("3D View: couldn't ask whether it's open", error),
             );
+        const onVenueChangeRequest = (
+            request: Parameters<
+                Parameters<typeof electron.onView3dVenueChangeRequest>[0]
+            >[0],
+        ) => {
+            if (request?.uniformPack !== undefined) {
+                void storeUniformPackRequest(
+                    request.uniformPack,
+                    setUniformPack,
+                );
+                return;
+            }
+            if (request?.silkArtwork !== undefined) {
+                if (request.silkArtwork === null) {
+                    setSilkArtwork(null);
+                    return;
+                }
+                const artwork = silkArtworkImportSchema.safeParse(
+                    request.silkArtwork,
+                );
+                if (artwork.success) setSilkArtwork(artwork.data);
+                else
+                    console.warn(
+                        "3D View: ignored an invalid silk Artwork",
+                        artwork.error,
+                    );
+                return;
+            }
+            if (request?.cameras !== undefined) {
+                const cameras = showCamerasSchema.safeParse(request.cameras);
+                if (cameras.success) updateCameras(cameras.data);
+                else
+                    console.warn(
+                        "3D View: ignored an invalid camera change request",
+                        cameras.error,
+                    );
+                return;
+            }
+            const parsed = venueSettingsSchema.safeParse(request?.settings);
+            if (!parsed.success) {
+                console.warn(
+                    "3D View: ignored an invalid venue change request",
+                    parsed.error,
+                );
+                return;
+            }
+            // Writes with history, then invalidates ["view3d_venue"],
+            // which the relay below forwards to the window.
+            updateVenue({
+                settings: parsed.data,
+                base: parseVenuePickBase(request?.base),
+            });
+        };
+        // SPIKE (fork #1532): the in-editor 3D's hello and venue requests
+        const sendAll = () => {
+            sendClock();
+            sendSelection();
+            sendHiddenProps();
+            sendCameraWanted();
+        };
+        const local = [
+            onLocalRequest("hello", sendAll),
+            onLocalRequest("venue-change-request", onVenueChangeRequest),
+        ];
         const cleanups = [
             electron.onView3dWindowState(setWindowOpen),
             electron.onView3dHello(() => {
@@ -296,60 +377,11 @@ export function useView3dPublisher() {
                 sendHiddenProps();
                 sendCameraWanted();
             }),
-            electron.onView3dVenueChangeRequest((request) => {
-                if (request?.uniformPack !== undefined) {
-                    void storeUniformPackRequest(
-                        request.uniformPack,
-                        setUniformPack,
-                    );
-                    return;
-                }
-                if (request?.silkArtwork !== undefined) {
-                    if (request.silkArtwork === null) {
-                        setSilkArtwork(null);
-                        return;
-                    }
-                    const artwork = silkArtworkImportSchema.safeParse(
-                        request.silkArtwork,
-                    );
-                    if (artwork.success) setSilkArtwork(artwork.data);
-                    else
-                        console.warn(
-                            "3D View: ignored an invalid silk Artwork",
-                            artwork.error,
-                        );
-                    return;
-                }
-                if (request?.cameras !== undefined) {
-                    const cameras = showCamerasSchema.safeParse(
-                        request.cameras,
-                    );
-                    if (cameras.success) updateCameras(cameras.data);
-                    else
-                        console.warn(
-                            "3D View: ignored an invalid camera change request",
-                            cameras.error,
-                        );
-                    return;
-                }
-                const parsed = venueSettingsSchema.safeParse(request?.settings);
-                if (!parsed.success) {
-                    console.warn(
-                        "3D View: ignored an invalid venue change request",
-                        parsed.error,
-                    );
-                    return;
-                }
-                // Writes with history, then invalidates ["view3d_venue"],
-                // which the relay below forwards to the window.
-                updateVenue({
-                    settings: parsed.data,
-                    base: parseVenuePickBase(request?.base),
-                });
-            }),
+            electron.onView3dVenueChangeRequest(onVenueChangeRequest),
         ];
         return () => {
             cancelled = true;
+            local.forEach((cleanup) => cleanup());
             cleanups.forEach((cleanup) => cleanup());
         };
     }, [
@@ -434,18 +466,18 @@ export function useView3dPublisher() {
     }, [windowOpen, cameraWanted, sendCameraWanted]);
 
     useEffect(() => {
-        if (!windowOpen) return;
+        if (!realWindowOpen) return;
         return relayInvalidations(queryClient, (queryKeys) =>
             window.electron.publishToView3d(VIEW3D_INVALIDATE_CHANNEL, {
                 queryKeys,
             }),
         );
-    }, [windowOpen, queryClient]);
+    }, [realWindowOpen, queryClient]);
 
     useEffect(() => {
         if (!windowOpen) return;
         return relayTimelineChanges(() =>
-            window.electron.publishToView3d(VIEW3D_INVALIDATE_CHANNEL, {
+            publish(VIEW3D_INVALIDATE_CHANNEL, {
                 queryKeys: [[...VIEW3D_TIMELINE_QUERY_KEY]],
             }),
         );
@@ -458,7 +490,7 @@ export function useView3dPublisher() {
         if (!windowOpen || sentDisplayVersion.current === displayVersion)
             return;
         sentDisplayVersion.current = displayVersion;
-        window.electron.publishToView3d(VIEW3D_INVALIDATE_CHANNEL, {
+        publish(VIEW3D_INVALIDATE_CHANNEL, {
             queryKeys: [[...VIEW3D_HOLD_STYLES_QUERY_KEY]],
         });
     }, [windowOpen, displayVersion]);
@@ -509,25 +541,29 @@ export function useView3dPlaybackRequests() {
         };
         const letGoAll = () =>
             [...held.keys()].forEach((action) => letGo(action, "lost"));
+        const onRequest = (
+            request: Parameters<
+                Parameters<typeof electron.onView3dPlaybackRequest>[0]
+            >[0],
+        ) => {
+            if (request?.action === VIEW3D_SET_SPEED) {
+                const { speed } = request;
+                if (typeof speed === "number" && Number.isFinite(speed))
+                    usePlaybackSpeedStore.getState().setSpeed(speed);
+                return;
+            }
+            if (!isView3dPlaybackAction(request?.action)) return;
+            // A release, or a second press without one
+            letGo(request.action, request.release === true ? "keyup" : "lost");
+            if (request.release === true) return;
+            // The 3D View's keys and buttons arrive the same way
+            const release = pressAction(request.action, "other");
+            if (release) held.set(request.action, release);
+        };
         const cleanups = [
-            electron.onView3dPlaybackRequest((request) => {
-                if (request?.action === VIEW3D_SET_SPEED) {
-                    const { speed } = request;
-                    if (typeof speed === "number" && Number.isFinite(speed))
-                        usePlaybackSpeedStore.getState().setSpeed(speed);
-                    return;
-                }
-                if (!isView3dPlaybackAction(request?.action)) return;
-                // A release, or a second press without one
-                letGo(
-                    request.action,
-                    request.release === true ? "keyup" : "lost",
-                );
-                if (request.release === true) return;
-                // The 3D View's keys and buttons arrive the same way
-                const release = pressAction(request.action, "other");
-                if (release) held.set(request.action, release);
-            }),
+            electron.onView3dPlaybackRequest(onRequest),
+            // SPIKE (fork #1532): the in-editor 3D's buttons and keys
+            onLocalRequest("playback-request", onRequest),
         ];
         if (electron.onView3dWindowState)
             cleanups.push(
