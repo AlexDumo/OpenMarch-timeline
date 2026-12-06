@@ -3732,3 +3732,39 @@ describe("FieldEditor long press (tablet 1.5)", () => {
         expect(ports.openMenu).not.toHaveBeenCalled();
     });
 });
+
+describe("selectionBounds (zoom to selection, #443)", () => {
+    it("is the box around where the selected marchers are drawn", () => {
+        const { editor } = setup({
+            selected: [2, 4],
+            positions: [100, 100, 200, 50, 300, 100, 400, 180],
+        });
+        expect(editor.selectionBounds()).toEqual({
+            left: 200,
+            top: 50,
+            right: 400,
+            bottom: 180,
+        });
+    });
+
+    it("takes in a locked item selected with them, and leaves out hidden ones", () => {
+        const { editor } = setup({
+            selected: [1, 2, 3],
+            locked: [1],
+            hidden: [3],
+        });
+        expect(editor.selectionBounds()).toEqual({
+            left: 100,
+            top: 100,
+            right: 200,
+            bottom: 100,
+        });
+    });
+
+    it("is null with nothing selected, or none of it drawn", () => {
+        expect(setup().editor.selectionBounds()).toBeNull();
+        expect(
+            setup({ selected: [3], hidden: [3] }).editor.selectionBounds(),
+        ).toBeNull();
+    });
+});

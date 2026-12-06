@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useRef } from "react";
 import clsx from "clsx";
-import { PlusIcon, MinusIcon } from "@phosphor-icons/react";
+import { PlusIcon, MinusIcon, FrameCornersIcon } from "@phosphor-icons/react";
 import { Slider } from "@openmarch/ui";
 import { useTranslate } from "@tolgee/react";
 import { MAX_ZOOM, MIN_ZOOM } from "@/field/editor/view";
 import { useIsTouchMode } from "@/stores/InputModeStore";
+import ActionButton from "@/shortcuts/ActionButton";
 import {
     fieldLayersIn,
     LAYER_GAP,
@@ -246,7 +247,7 @@ export default function CanvasZoomControls({
             )}
             style={lift ? { bottom: 6 + lift } : undefined}
         >
-            <div className="border-stroke flex items-center border-b px-12 py-2">
+            <div className="border-stroke flex items-center gap-6 border-b py-2 pr-2 pl-12">
                 <Slider
                     aria-label={t("canvas.zoom.group")}
                     data-testid="canvas-zoom-slider"
@@ -259,6 +260,16 @@ export default function CanvasZoomControls({
                     onValueChange={handleSliderChange}
                     disabled={!canvas}
                 />
+                {/* #443: frame the selected marchers, or fit the field with none. Its negative margin
+                    keeps the row (and the box) as tall as the slider alone: the shape editor and the
+                    pill place themselves around the box's height */}
+                <ActionButton
+                    action="fieldZoomToSelection"
+                    data-testid="canvas-zoom-to-selection"
+                    className="text-text touch:size-36 touch:-my-12 rounded-6 -my-4 flex size-20 shrink-0 items-center justify-center transition-colors duration-150 hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                    <FrameCornersIcon size={16} className="touch:size-20" />
+                </ActionButton>
             </div>
             <div className="flex items-stretch justify-between">
                 {/* Zoom Out Button */}

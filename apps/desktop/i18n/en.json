@@ -154,7 +154,9 @@
             "nextBeat": "Next beat",
             "nextPage": "Next page",
             "previousBeat": "Previous beat",
-            "previousPage": "Previous page"
+            "previousPage": "Previous page",
+            "zoomToSelection": "Zoom to selection",
+            "zoomToSelectionKeywords": "frame fit focus find selected marchers field view"
         },
         "playback": {
             "pause": "Pause",

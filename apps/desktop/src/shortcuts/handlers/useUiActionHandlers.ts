@@ -4,6 +4,8 @@ import { useShortcutsDialogStore } from "@/stores/ShortcutsDialogStore";
 import { isBasicMode, useEditorModeStore } from "@/stores/EditorModeStore";
 import tolgee from "@/global/singletons/Tolgee";
 import { useActionHandler } from "../useActionHandler";
+import { activeFieldEditor } from "@/field/editor/activeFieldEditor";
+import { zoomToSelection } from "@/field/zoomToSelection";
 import { useFieldShowActionHandlers } from "@/field/useFieldShowActionHandlers";
 import { useTempoModeStore } from "@/tempo/tempoModeStore";
 import {
@@ -43,6 +45,10 @@ export function useUiActionHandlers() {
     useActionHandler("toggleTempoMode", () =>
         useTempoModeStore.getState().toggle(),
     );
+    // #443: only with the 2D field on screen, whose view it moves
+    useActionHandler("fieldZoomToSelection", zoomToSelection, {
+        enabled: () => activeFieldEditor() !== null,
+    });
     useActionHandler("openView3d", () => {
         void window.electron.openView3d();
     });
