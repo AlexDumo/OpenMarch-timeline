@@ -5,6 +5,7 @@ import {
     selectedPageSync,
     useSelectedPageStore,
 } from "@/stores/SelectedPageStore";
+import { setPendingHistoryFocus } from "@/stores/HistoryFocusStore";
 
 /**
  * Keeps the page selection store (`SelectedPageStore`) in step with the open show: hands it the
@@ -18,6 +19,8 @@ export function SelectedPageProvider({ children }: { children: ReactNode }) {
     if (!opened.current) {
         opened.current = true;
         selectedPageSync.pageToSelect = null;
+        // An undo's page from another show, too (not reactive until a show is open)
+        setPendingHistoryFocus(null);
     }
     // The latest page list, for a setter called through an older render's closure
     selectedPageSync.pages = pages;
@@ -27,6 +30,7 @@ export function SelectedPageProvider({ children }: { children: ReactNode }) {
         () => () => {
             selectedPageSync.pages = [];
             selectedPageSync.pageToSelect = null;
+            setPendingHistoryFocus(null);
             putSelectedPage(null);
         },
         [],
