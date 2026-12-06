@@ -6,11 +6,11 @@ import { beatAtTime, type BeatTiming } from "./timeMap";
 import type { PositionSource } from "./positionBuffer";
 import { readTimelineTablesSnapshot } from "./timelineRows";
 import {
-    buildKeyframes,
-    keyframesToJson,
-    DEFAULT_KEYFRAME_TOLERANCE,
-    type KeyframeExportOptions,
-} from "./timelineKeyframes";
+    buildSamples,
+    samplesToJson,
+    DEFAULT_SAMPLE_TOLERANCE,
+    type SampleExportOptions,
+} from "./timelineSamples";
 
 /**
  * What the exports need from the timeline (docs/timeline/phases/07-page-parity.md P7.8, P7.9):
@@ -67,19 +67,19 @@ export class ResolverFrameSampler {
 }
 
 /**
- * Builds the keyframe export for the open file and returns it as JSON text. A dev and console
- * export only (`window.openmarchTimeline.exportKeyframes()`); no UI, and nothing reads it back.
+ * Builds the sample export for the open file and returns it as JSON text. A dev and console
+ * export only (`window.openmarchTimeline.exportSamples()`); no UI, and nothing reads it back.
  */
-export async function exportTimelineKeyframesJson(
+export async function exportTimelineSamplesJson(
     db: DbConnection,
-    options: KeyframeExportOptions = {},
+    options: SampleExportOptions = {},
 ): Promise<string> {
     const [resolver, beats] = await Promise.all([
         acquireExportResolver(db),
         readExportBeats(db),
     ]);
-    return keyframesToJson(
-        buildKeyframes(resolver, beats, options),
-        options.tolerance ?? DEFAULT_KEYFRAME_TOLERANCE,
+    return samplesToJson(
+        buildSamples(resolver, beats, options),
+        options.tolerance ?? DEFAULT_SAMPLE_TOLERANCE,
     );
 }
