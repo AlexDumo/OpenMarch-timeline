@@ -877,8 +877,8 @@ edit, inside `transactionWithHistory` and in the same undo step, an **upkeep** s
 Held marks' upkeep, never during undo or redo replay) deletes recipes whose every member no longer
 arrives at the count because the moves that brought them there were deleted. It replaces the
 foreign-key cascade from moves. Where the table below says a member "leaves", read §9.1: only a
-drag at the count, Remove from shape, joining another shape at the count, or deleting the marcher
-takes it off the list; anything else changes its status.
+drag at the count, a clear at the count, Remove from shape, joining another shape at the count, or
+deleting the marcher takes it off the list; anything else changes its status.
 
 | Edit                                                            | What happens to the shape                                                                                                                                                                                   |
 | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -890,7 +890,7 @@ takes it off the list; anything else changes its status.
 | Insert or delete counts, tempo edits, page flag edits           | The recipe's count ripples as an order mark's does (`orderMarkPlace`): with the page flag it's on, else with its count; a shape inside a deleted page goes.                                                 |
 | Member dragged away at the count                                | Leaves, leaving a hole, found by count instead of move. No toast; the hole is filled from the shape's bar (owner, 2026-11-22). It stays out over the pages that carry the shape (ADR 0012 §8.5).            |
 | A member's earlier keyframe edited                              | No effect while the member is pinned at the count (§2). A Held member's hold follows its arrival; if that takes it off its spot, it stays listed and shows off its spot (ADR 0012 §8.4).                    |
-| Remove keyframe, Clear this page at the count                   | Acts on exactly the selected marchers. Each leaves the shape (a hole), with no toast. Clearing every member deletes the shape (owner, 2026-11-22). See 5.3.                                                 |
+| Remove keyframe, Clear this page at the count                   | Acts on exactly the marchers cleared. Each leaves; its spot stays, empty (spot count pinned), no toast. Clearing every member deletes the shape (owner, 2026-11-22, 2026-12-06). See 5.3.                   |
 | Marcher deleted                                                 | Its member rows cascade, as now.                                                                                                                                                                            |
 
 - **Ungroup marks** (`UNGROUPED_RECIPE_KIND`) are stored at a count, like shapes: on the shape's
@@ -914,9 +914,9 @@ takes it off the list; anything else changes its status.
    `writePlacement`, which compare counts instead.
 3. Later, as a separate step that amends ADR 0012: the "shape members are skipped" interim in
    Clear this page, the drag back, Remove keyframe at a split, Hold from previous page and
-   `timelineMoveCuts.ts` (until fork #504). A member a hold command takes off its spot simply
-   leaves the shape. _Done for placed shapes by ADR 0012's amendment of 2026-11-15 (fork PR
-   #1015), which also removed `timelineCarried.ts`._
+   `timelineMoveCuts.ts` (until fork #504). A member a hold command takes off its spot stays
+   listed (§9.1); one cleared at the shape's own count leaves it. _Done for placed shapes by ADR
+   0012's amendment of 2026-11-15 (fork PR #1015), which also removed `timelineCarried.ts`._
 4. From fork PR #1118: `leftOutByOtherCounts` and `showLeftOutToast`,
    `snapshotRecipesInTransaction`, `recipesFollowMembersInTransaction` and
    `showDroppedAtFlagToast`, their i18n keys (`shapes.placed.leftOut.*`,
@@ -1021,8 +1021,10 @@ made late, and moving the clip back didn't restore it. Today's app does worse: `
 shape only while every member is on its spot, so the whole shape vanishes.
 
 - **Listed** is stored: the recipe's member rows. It changes only when the designer places or
-  edits the shape, drags a member off its spot at the count, uses **Remove from shape** on an
-  open spot, places the marcher in another shape at the same count (1.4), or deletes the marcher.
+  edits the shape, drags a member off its spot at the count, clears it at the count (Clear this
+  page or Remove keyframe there; its spot stays, empty: owner, 2026-12-06), uses **Remove from
+  shape** on an open spot, places the marcher in another shape at the same count (1.4), or deletes
+  the marcher.
 - **Status** is worked out from positions at the count and from the member's moves, for shapes
   drawn at the playhead only: **here**; **on the way** (before its arrival); **late** (arrives
   after the count); **taken over at N** (a higher layer cuts in before it arrives); **left at N**
