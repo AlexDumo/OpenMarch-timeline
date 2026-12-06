@@ -657,6 +657,7 @@ async function simplifyTo(
                     prim,
                     Math.max(ratio, floor / triangles),
                     Math.min(1, error * widen(mesh)),
+                    ofModel,
                 );
             }
         now = sceneTriangles(scene);
@@ -714,12 +715,88 @@ function partWidening(doc: Document, scene: Scene): (mesh: Mesh) => number {
  * and an empty part is invalid glTF that won't load. That costs the cap only for models of
  * hundreds of parts, which keep every part over fitting it.
  */
-function simplifyKeeping(prim: Primitive, ratio: number, error: number) {
+function simplifyKeeping(
+    prim: Primitive,
+    ratio: number,
+    error: number,
+    distant: boolean,
+) {
     // Shares its accessors, so the simplifier keeps them for it
     const before = prim.clone();
-    simplifyPrimitive(prim, { simplifier: MeshoptSimplifier, ratio, error });
+    simplifyPrimitive(prim, {
+        simplifier: distant ? distantSimplifier(prim) : MeshoptSimplifier,
+        ratio,
+        error,
+    });
     if (primitiveTriangles(prim) === 0) prim.copy(before);
     before.dispose();
+}
+
+// Some Light copies remain heavy. Bound the additional attribute buffer copied into WASM.
+const MAX_DISTANT_ATTRIBUTE_BYTES = 16 * 1024 ** 2;
+
+/**
+ * Let coincident vertices across shading and texture seams collapse in the far copy.
+ * The simplifier still weighs the appearance attributes when choosing a collapse.
+ * glTF Transform compacts the resulting indices with all original vertex attributes.
+ */
+function distantSimplifier(prim: Primitive): typeof MeshoptSimplifier {
+    return {
+        ...MeshoptSimplifier,
+        simplify(indices, positions, stride, target, error, flags = []) {
+            // Read the accessors here, after simplifyPrimitive has compacted sparse meshes.
+            const attributes = prim
+                .listSemantics()
+                .filter((semantic) =>
+                    /^(NORMAL$|TANGENT$|TEXCOORD_|COLOR_)/.test(semantic),
+                )
+                .map((semantic) => prim.getAttribute(semantic)!);
+            const width = attributes.reduce(
+                (sum, attr) => sum + attr.getElementSize(),
+                0,
+            );
+            const count = positions.length / stride;
+            const attributeBytes =
+                count * width * Float32Array.BYTES_PER_ELEMENT;
+            if (
+                width === 0 ||
+                width > 32 || // Meshoptimizer's attribute component limit
+                attributeBytes > MAX_DISTANT_ATTRIBUTE_BYTES
+            )
+                return MeshoptSimplifier.simplify(
+                    indices,
+                    positions,
+                    stride,
+                    target,
+                    error,
+                    flags,
+                );
+
+            const values = new Float32Array(count * width);
+            const element: number[] = [];
+            let offset = 0;
+            for (let i = 0; i < count; i++)
+                for (const attr of attributes) {
+                    attr.getElement(i, element);
+                    for (let j = 0; j < attr.getElementSize(); j++)
+                        values[offset++] = element[j];
+                }
+
+            return MeshoptSimplifier.simplifyWithAttributes(
+                indices,
+                positions,
+                stride,
+                values,
+                width,
+                // Keep position error dominant at the far-copy viewing distance.
+                Array<number>(width).fill(0.1),
+                null,
+                target,
+                error,
+                [...flags, "Permissive"],
+            );
+        },
+    };
 }
 
 /**
