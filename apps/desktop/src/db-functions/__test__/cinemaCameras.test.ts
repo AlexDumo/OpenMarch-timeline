@@ -187,6 +187,29 @@ describeDbTests("stage cameras", (it) => {
         expect(await names(db)).toEqual([]);
     });
 
+    it("renaming to the same name or updating to the same view makes no undo step", async ({
+        db,
+    }) => {
+        const [id] = await create(db, "hs", [
+            { name: "Press box", camera: fromView },
+        ]);
+        expect(
+            await applyStageCameraEdit({
+                db,
+                edit: { kind: "rename", id: id!, name: "Press box" },
+            }),
+        ).toEqual([]);
+        expect(
+            await applyStageCameraEdit({
+                db,
+                edit: { kind: "setRig", id: id!, camera: fromView },
+            }),
+        ).toEqual([]);
+        // Only the create is in the history
+        await performUndo(db);
+        expect(await names(db)).toEqual([]);
+    });
+
     it("refuses to delete a camera that shots use, naming their sequences", async ({
         db,
     }) => {

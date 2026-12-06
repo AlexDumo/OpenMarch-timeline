@@ -1,6 +1,6 @@
 -- Stage cameras, camera sequences and shots (ADR 0021, fork #1518). Additive: an older build
 -- ignores the tables. The file version rises only when a file first stores a shot (D-10).
-CREATE TABLE `cinema_cameras` (
+CREATE TABLE IF NOT EXISTS `cinema_cameras` (
 	`id` integer PRIMARY KEY NOT NULL,
 	`venue` text NOT NULL,
 	`name` text NOT NULL,
@@ -11,8 +11,8 @@ CREATE TABLE `cinema_cameras` (
 	CONSTRAINT "cinema_cameras_rig_json_check" CHECK(json_valid(rig_json) AND json_type(rig_json) = 'object')
 );
 --> statement-breakpoint
-CREATE INDEX `cinema_cameras_venue_idx` ON `cinema_cameras` (`venue`,`sort`);--> statement-breakpoint
-CREATE TABLE `cinema_sequences` (
+CREATE INDEX IF NOT EXISTS `cinema_cameras_venue_idx` ON `cinema_cameras` (`venue`,`sort`);--> statement-breakpoint
+CREATE TABLE IF NOT EXISTS `cinema_sequences` (
 	`id` integer PRIMARY KEY NOT NULL,
 	`name` text NOT NULL,
 	`sort` real DEFAULT 0 NOT NULL,
@@ -21,7 +21,7 @@ CREATE TABLE `cinema_sequences` (
 	`updated_at` text DEFAULT (CURRENT_TIMESTAMP) NOT NULL
 );
 --> statement-breakpoint
-CREATE TABLE `cinema_shots` (
+CREATE TABLE IF NOT EXISTS `cinema_shots` (
 	`id` integer PRIMARY KEY NOT NULL,
 	`sequence_id` integer NOT NULL,
 	`beat_id` integer NOT NULL,
@@ -38,6 +38,6 @@ CREATE TABLE `cinema_shots` (
 	CONSTRAINT "cinema_shots_transition_counts_check" CHECK(transition_counts IS NULL OR (typeof(transition_counts) = 'integer' AND transition_counts >= 1))
 );
 --> statement-breakpoint
-CREATE INDEX `cinema_shots_beat_id_idx` ON `cinema_shots` (`beat_id`);--> statement-breakpoint
-CREATE INDEX `cinema_shots_camera_id_idx` ON `cinema_shots` (`camera_id`);--> statement-breakpoint
-CREATE UNIQUE INDEX `cinema_shots_sequence_beat_unique` ON `cinema_shots` (`sequence_id`,`beat_id`);
+CREATE INDEX IF NOT EXISTS `cinema_shots_beat_id_idx` ON `cinema_shots` (`beat_id`);--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS `cinema_shots_camera_id_idx` ON `cinema_shots` (`camera_id`);--> statement-breakpoint
+CREATE UNIQUE INDEX IF NOT EXISTS `cinema_shots_sequence_beat_unique` ON `cinema_shots` (`sequence_id`,`beat_id`);

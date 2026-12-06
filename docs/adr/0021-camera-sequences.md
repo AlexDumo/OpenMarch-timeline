@@ -197,8 +197,12 @@ All three tables join `tablesWithHistory`.
 
 - Every change to these tables goes through `db-functions` and `transactionWithHistory`, in the
   editor. Electron and the web editor share that code.
-- The 3D window and the web 3D host **read** these tables and never write them. They get no
-  request like `requestCamerasChange`, and `writeCameras`' pattern is not copied.
+- The 3D window and the web 3D host **read** these tables and never write them themselves.
+- Until the Director workspace (#1520) brings the 3D picture into the editor, the stage camera UI
+  lives in the 3D window. The window sends each edit as a `requestStageCameraEdit` request on the
+  existing `view3d:venue-change-request` message, as venue settings and silk artwork already do.
+  The editor validates it with `stageCameraEditSchema` and writes it with history. Amended
+  2026-12-06 with #1518; the request can go once the editor hosts the camera UI.
 - The query keys match the table names, so the existing relay refreshes the 3D window after a
   write, as it does for `view3d_cameras`.
 - This adds no IPC channel.
@@ -288,8 +292,8 @@ needs no migration.
   as the same shots built in memory.
 - **Count edits:** one test per edit that moves counts (insert, delete, tempo change, page
   delete). Shots stay on their beat, and a deletion carries them, with the later shot winning.
-- **Undo:** one undo restores a beat deletion together with its carried shots, and a camera
-  deletion together with its shots.
+- **Undo:** one undo restores a beat deletion together with its carried shots. A camera that
+  shots use can't be deleted (D-2), so there is no camera deletion with shots to restore.
 - **Fades:** the incoming shot is fully in on its beat for both fades, across a tempo change.
   Scrubbing in any order gives the same frames.
 - **File version:** a file is written with the new number on its first shot and not before. The

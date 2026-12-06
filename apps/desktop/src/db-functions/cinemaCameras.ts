@@ -133,14 +133,30 @@ async function countIn(tx: DbTransaction, venue: string): Promise<number> {
     return row?.n ?? 0;
 }
 
-/** Throws {@link NothingToDo} unless camera `id` is there. */
-async function mustExist(tx: DbTransaction, id: number): Promise<void> {
+/** Camera `id`'s stored name and rig; throws {@link NothingToDo} unless it is there. */
+async function mustExist(
+    tx: DbTransaction,
+    id: number,
+): Promise<{ name: string; rig_json: string }> {
     const row = await tx
-        .select({ id: schema.cinema_cameras.id })
+        .select({
+            name: schema.cinema_cameras.name,
+            rig_json: schema.cinema_cameras.rig_json,
+        })
         .from(schema.cinema_cameras)
         .where(eq(schema.cinema_cameras.id, id))
         .get();
     if (!row) throw new NothingToDo<number[]>([]);
+    return row;
+}
+
+/** Whether stored `rig_json` already says what `camera` says. */
+function sameRig(rig_json: string, camera: unknown): boolean {
+    try {
+        return JSON.stringify(JSON.parse(rig_json)) === JSON.stringify(camera);
+    } catch {
+        return false;
+    }
 }
 
 /** Adds `cameras` to the end of `venue`'s list; returns their ids. */
@@ -194,22 +210,29 @@ export async function applyStageCameraEditInTransaction({
                     rig_json: JSON.stringify(camera),
                 })),
             );
-        case "rename":
-            await mustExist(tx, edit.id);
+        case "rename": {
+            const row = await mustExist(tx, edit.id);
+            // Same name: no change, so no undo step
+            if (row.name === edit.name) throw new NothingToDo<number[]>([]);
             await tx
                 .update(schema.cinema_cameras)
                 .set({ name: edit.name })
                 .where(eq(schema.cinema_cameras.id, edit.id))
                 .run();
             return [];
-        case "setRig":
-            await mustExist(tx, edit.id);
+        }
+        case "setRig": {
+            const row = await mustExist(tx, edit.id);
+            // "Update camera to this view" without moving: no undo step
+            if (sameRig(row.rig_json, edit.camera))
+                throw new NothingToDo<number[]>([]);
             await tx
                 .update(schema.cinema_cameras)
                 .set({ rig_json: JSON.stringify(edit.camera) })
                 .where(eq(schema.cinema_cameras.id, edit.id))
                 .run();
             return [];
+        }
         case "delete": {
             await mustExist(tx, edit.id);
             const uses = (await getStageCameraUses({ db: tx })).get(edit.id);
