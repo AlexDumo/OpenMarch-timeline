@@ -3737,7 +3737,6 @@
         "timeline": {
             "dragWithoutSnapping": "Seret tanpa snap",
             "drawRange": "Gambar rentang (seret)",
-            "fitShow": "Paskan pertunjukan, atau kembali",
             "leaveIsolatedMove": "Keluar dari gerakan yang diisolasi",
             "zoom": "Zoom linimasa"
         },

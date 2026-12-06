@@ -261,7 +261,9 @@
             "zoomKeywords": "zoom magnify timeline wider narrower closer farther scale plus minus",
             "fit": "Fit the show in the timeline",
             "toggleTempoMode": "Edit music on / off",
-            "toggleTempoModeKeywords": "edit music tempo time signature rehearsal marks audio align counts"
+            "toggleTempoModeKeywords": "edit music tempo time signature rehearsal marks audio align counts",
+            "tapTempo": "Tap tempo",
+            "tapTempoKeywords": "tap tempo beat bpm speed music edit"
         },
         "ui": {
             "openFieldMenu": "Open the field menu",
@@ -2190,6 +2192,8 @@
         "shortcuts.reset": "Reset {action} to default",
         "shortcuts.resetAll": "Reset all",
         "shortcuts.search": "Search shortcuts",
+        "shortcuts.where.cueLane": "in a cue lane",
+        "shortcuts.where.tempo": "while editing music",
         "timeline": "Timeline",
         "timeline.description": "How the timeline looks.",
         "timeline.waveformStyle": "Waveform",
@@ -4648,7 +4652,6 @@
         "timeline": {
             "dragWithoutSnapping": "Drag without snapping",
             "drawRange": "Draw a range (drag)",
-            "fitShow": "Fit the show, or back",
             "leaveIsolatedMove": "Leave an isolated move",
             "zoom": "Zoom the timeline"
         },

@@ -22,6 +22,7 @@ import { START_INK } from "./startFlagInk";
 import { isMac } from "./platform";
 import { prefersReducedMotion } from "./reducedMotion";
 import {
+    TRANSPORT_SHORTCUTS,
     TransportButton,
     TransportNavigationButton,
     TransportPlayButton,
@@ -338,7 +339,8 @@ export const TimelineTransport = memo(function TimelineTransport({
     const fit = onFit && (
         <TransportButton
             label={t("timeline.fit.label")}
-            shortcut="Shift + Z"
+            shortcut={TRANSPORT_SHORTCUTS.fit}
+            action="timelineFit"
             hint={
                 <span className="text-text-subtitle text-sub flex items-center gap-4">
                     <T
