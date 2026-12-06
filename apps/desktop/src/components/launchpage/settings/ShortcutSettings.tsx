@@ -14,11 +14,7 @@ import {
     PlusIcon,
     XIcon,
 } from "@phosphor-icons/react";
-import {
-    bindingFromEvent,
-    formatBinding,
-    formatModifier,
-} from "@/shortcuts/bindings";
+import { bindingFromEvent, formatBinding } from "@/shortcuts/bindings";
 import {
     ACTION_IDS,
     getActionDefinition,
@@ -27,8 +23,18 @@ import {
 } from "@/shortcuts/definitions";
 import { findBindingOwners, getDisplayBindings } from "@/shortcuts/keymap";
 import { getActionLabel, type Translate } from "@/shortcuts/labels";
-import { currentShortcutOS, isMacPlatform } from "@/shortcuts/platform";
-import { OS_NAMES, reservedUse, type ReservedUse } from "@/shortcuts/reserved";
+import {
+    currentShortcutOS,
+    isMacPlatform,
+    type ShortcutOS,
+} from "@/shortcuts/platform";
+import {
+    OS_NAMES,
+    reservedBindingCaps,
+    reservedUse,
+    systemKeyCap,
+    type ReservedUse,
+} from "@/shortcuts/reserved";
 import { searchItems } from "@/shortcuts/search";
 import Shortcut from "@/components/ui/Shortcut";
 import { useShortcutOverridesStore } from "@/stores/ShortcutOverridesStore";
@@ -128,7 +134,7 @@ function ShortcutRow({
     isRecording,
     conflict,
     refusal,
-    osName,
+    os,
     t,
     language,
     isMac,
@@ -143,8 +149,8 @@ function ShortcutRow({
     isRecording: boolean;
     conflict: PendingConflict | null;
     refusal: Refusal | null;
-    /** The system's name, for a refusal ("macOS") */
-    osName: string;
+    /** The running system, which a refusal names */
+    os: ShortcutOS;
     t: Translate;
     /** The app's language, for the list of conflicting actions */
     language: string;
@@ -230,18 +236,16 @@ function ShortcutRow({
                     <T
                         keyName={REFUSAL_KEYS[refusal.use]}
                         params={{
-                            os: osName,
+                            os: OS_NAMES[os],
                             keys: () => (
                                 <Shortcut
-                                    binding={refusal.binding}
-                                    isMac={isMac}
+                                    keys={reservedBindingCaps(
+                                        refusal.binding,
+                                        os,
+                                    )}
                                 />
                             ),
-                            key: () => (
-                                <Shortcut
-                                    keys={[formatModifier("Meta", isMac)]}
-                                />
-                            ),
+                            key: () => <Shortcut keys={[systemKeyCap(os)]} />,
                         }}
                     />
                 </p>
@@ -430,7 +434,7 @@ export default function ShortcutSettings() {
                                     refusal={
                                         refusal?.id === row.id ? refusal : null
                                     }
-                                    osName={OS_NAMES[os]}
+                                    os={os}
                                     t={t}
                                     language={language}
                                     isMac={isMac}

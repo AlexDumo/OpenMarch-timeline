@@ -1,4 +1,10 @@
-import { canonicalBinding, parseBinding, platformBinding } from "./bindings";
+import {
+    canonicalBinding,
+    formatBindingKeys,
+    formatModifier,
+    parseBinding,
+    platformBinding,
+} from "./bindings";
 import type { ShortcutOS } from "./platform";
 
 /** What the system does with a key it keeps for itself; each has its own refusal message. */
@@ -63,3 +69,17 @@ export const OS_NAMES: Readonly<Record<ShortcutOS, string>> = {
     windows: "Windows",
     linux: "Linux",
 };
+
+/** The Win / Super key's cap: Linux calls it Super, where the app's key caps otherwise say Win. */
+export function systemKeyCap(os: ShortcutOS): string {
+    return os === "linux" ? "Super" : formatModifier("Meta", os === "mac");
+}
+
+/** A refused binding's caps, with the Win / Super key named as `os` names it. */
+export function reservedBindingCaps(binding: string, os: ShortcutOS): string[] {
+    const isMac = os === "mac";
+    const winCap = formatModifier("Meta", isMac);
+    return formatBindingKeys(binding, isMac).map((key) =>
+        key === winCap ? systemKeyCap(os) : key,
+    );
+}

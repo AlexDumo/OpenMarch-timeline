@@ -2,7 +2,12 @@ import { describe, expect, it } from "vitest";
 import { parseBinding } from "../bindings";
 import { ACTION_IDS, ACTIONS } from "../definitions";
 import type { ShortcutOS } from "../platform";
-import { RESERVED_KEYS, reservedUse } from "../reserved";
+import {
+    RESERVED_KEYS,
+    reservedBindingCaps,
+    reservedUse,
+    systemKeyCap,
+} from "../reserved";
 
 const SYSTEMS: readonly ShortcutOS[] = ["mac", "windows", "linux"];
 
@@ -32,6 +37,14 @@ describe("reserved keys (fork #1492)", () => {
         expect(reservedUse("Alt+F4", "mac")).toBeUndefined();
         expect(reservedUse("F4", "windows")).toBeUndefined();
         expect(reservedUse("Q", "mac")).toBeUndefined();
+    });
+
+    it("names the Win / Super key as each system does", () => {
+        expect(systemKeyCap("windows")).toBe("Win");
+        expect(systemKeyCap("linux")).toBe("Super");
+        expect(reservedBindingCaps("Meta+E", "windows")).toEqual(["Win", "E"]);
+        expect(reservedBindingCaps("Meta+E", "linux")).toEqual(["Super", "E"]);
+        expect(reservedBindingCaps("$mod+Q", "mac")).toEqual(["⌘", "Q"]);
     });
 
     it("lists only well-formed bindings", () => {

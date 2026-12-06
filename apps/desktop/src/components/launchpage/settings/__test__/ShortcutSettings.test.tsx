@@ -138,6 +138,29 @@ describe("ShortcutSettings", () => {
         }
     });
 
+    it("calls the system key Super on Linux", () => {
+        Object.defineProperty(navigator, "platform", {
+            value: "Linux x86_64",
+            configurable: true,
+        });
+        try {
+            render(<ShortcutSettings />, { wrapper: Providers });
+            search("next page");
+            const row = rowFor(/^Next page$/);
+            fireEvent.click(within(row).getByLabelText(/Add shortcut/));
+
+            press({ key: "e", code: "KeyE", metaKey: true });
+
+            const alert = within(row).getByRole("alert");
+            expect(alert).toHaveTextContent(
+                /Linux keeps every shortcut with .*Super.* for itself/,
+            );
+            expect(alert).not.toHaveTextContent(/Win/);
+        } finally {
+            delete (navigator as { platform?: string }).platform;
+        }
+    });
+
     it("warns on a conflict and reassigns on request", () => {
         render(<ShortcutSettings />, { wrapper: Providers });
         search("page");
