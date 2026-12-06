@@ -9,12 +9,15 @@ import {
 } from "@/global/classes/fieldTemplates/indoorFloors";
 import {
     VENUE_LOOKS,
+    fieldWash,
     planBaseColor,
+    standsWash,
     styleBaseColor,
     venueAround,
     venueLook,
     venuePaintedMarkings,
     venuePasses,
+    washBackground,
     washedColor,
     withLightLines,
 } from "../fieldVenue";
@@ -176,5 +179,89 @@ describe("colors", () => {
         });
         expect(fp.theme.primaryStroke).toMatchObject({ r: 0, g: 0, b: 0 });
         expect(light.width).toBe(fp.width);
+    });
+});
+
+describe("the wash around the field (#1228)", () => {
+    // The page around the field (`--color-bg-1`) in each theme, and a show's light field
+    const DARK_PAGE: [number, number, number] = [0.06, 0.05, 0.07];
+    const LIGHT_PAGE: [number, number, number] = [0.93, 0.92, 0.94];
+    const field = { r: 240, g: 240, b: 236 };
+    const fieldRgb = [240 / 255, 240 / 255, 236 / 255];
+    const brightness = ([r, g, b]: number[]) =>
+        0.299 * r + 0.587 * g + 0.114 * b;
+    const expectColor = (actual: number[], expected: number[]) =>
+        expected.forEach((c, i) => expect(actual[i]).toBeCloseTo(c, 9));
+
+    for (const [theme, page] of [
+        ["dark", DARK_PAGE],
+        ["light", LIGHT_PAGE],
+    ] as const) {
+        it(`washes the field toward the field's background in ${theme} mode`, () => {
+            const wash = fieldWash(VENUE_LOOKS.soft, field, page);
+            expectColor(washBackground(wash, 0), fieldRgb);
+        });
+
+        it(`fades the turf edge toward the page in ${theme} mode`, () => {
+            const wash = fieldWash(VENUE_LOOKS.soft, field, page);
+            // Where the edge starts to feather out, it washes toward the page it fades into
+            expectColor(washBackground(wash, 1), page);
+            expectColor(washBackground(wash, 2), page);
+            // In between it eases from one to the other, with no seam at the field's line
+            const mid = washBackground(wash, 0.5);
+            for (let i = 0; i < 3; i++) {
+                expect(mid[i]).toBeGreaterThanOrEqual(
+                    Math.min(fieldRgb[i], page[i]) - 1e-9,
+                );
+                expect(mid[i]).toBeLessThanOrEqual(
+                    Math.max(fieldRgb[i], page[i]) + 1e-9,
+                );
+            }
+        });
+    }
+
+    it("keeps the dark-mode edge dark, not a bright halo", () => {
+        const wash = fieldWash(VENUE_LOOKS.soft, field, DARK_PAGE);
+        expect(brightness(washBackground(wash, 1))).toBeLessThan(0.1);
+        expect(brightness(washBackground(wash, 0))).toBeGreaterThan(0.9);
+    });
+
+    it("keeps the look's numbers for the field", () => {
+        const look = VENUE_LOOKS.faint;
+        expect(fieldWash(look, field, DARK_PAGE)).toMatchObject({
+            amount: look.amount,
+            saturation: look.saturation,
+            detail: look.detail,
+            ink: false,
+            background: fieldRgb,
+        });
+    });
+
+    for (const [theme, page] of [
+        ["dark", DARK_PAGE],
+        ["light", LIGHT_PAGE],
+    ] as const) {
+        it(`fades the stands toward the page everywhere in ${theme} mode`, () => {
+            const look = VENUE_LOOKS.soft;
+            const wash = standsWash(look, page);
+            expect(wash).toEqual({
+                amount: look.aroundAmount,
+                saturation: look.saturation,
+                detail: 0,
+                ink: false,
+                background: page,
+                edgeBackground: page,
+            });
+            expectColor(washBackground(wash, 0), page);
+            expectColor(washBackground(wash, 1), page);
+        });
+    }
+
+    it("shows the stands without color under Markings only", () => {
+        expect(standsWash(VENUE_LOOKS.markings, DARK_PAGE)).toMatchObject({
+            amount: VENUE_LOOKS.markings.aroundAmount,
+            saturation: 0,
+            ink: false,
+        });
     });
 });
