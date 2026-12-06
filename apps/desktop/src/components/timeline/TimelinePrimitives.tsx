@@ -340,6 +340,7 @@ export const TimelineTransport = memo(function TimelineTransport({
         <TransportButton
             label={t("timeline.fit.label")}
             shortcut={TRANSPORT_SHORTCUTS.fit}
+            action="timelineFit"
             hint={
                 <span className="text-text-subtitle text-sub flex items-center gap-4">
                     <T

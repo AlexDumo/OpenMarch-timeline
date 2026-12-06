@@ -19,6 +19,7 @@ import {
 } from "../TimelinePrimitives";
 import { Timeline, TimelineWaveformProvider } from "../Timeline";
 import ShortcutDispatcher from "@/shortcuts/ShortcutDispatcher";
+import { useShortcutOverridesStore } from "@/stores/ShortcutOverridesStore";
 import { getActionDefinition } from "@/shortcuts/definitions";
 import { findConflicts, type ShortcutOverrides } from "@/shortcuts/keymap";
 import * as platform from "@/shortcuts/platform";
@@ -377,9 +378,18 @@ describe("timeline views", () => {
                 onPixelsPerBeatChange={onPixelsPerBeatChange}
             />,
         );
-        expect(
-            screen.getByRole("button", { name: /^Fit the show/ }),
-        ).toBeInTheDocument();
+        const fit = screen.getByRole("button", { name: /^Fit the show/ });
+        expect(fit).toHaveAttribute("aria-keyshortcuts", "Shift+Z");
+        // Rebound in Settings, the button names the new key (#1493)
+        act(() => {
+            useShortcutOverridesStore.setState({
+                overrides: { timelineFit: ["Shift+F"] },
+            });
+        });
+        expect(fit).toHaveAttribute("aria-keyshortcuts", "Shift+F");
+        act(() => {
+            useShortcutOverridesStore.setState({ overrides: {} });
+        });
     });
 
     it("synchronizes page boxes and clips with the selected range", () => {
