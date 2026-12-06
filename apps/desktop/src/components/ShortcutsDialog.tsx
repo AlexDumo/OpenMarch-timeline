@@ -9,10 +9,11 @@ import { platformBinding } from "@/shortcuts/bindings";
 import {
     ACTION_IDS,
     NUDGE_ACTION_IDS,
+    SCOPE_NOTE_KEYS,
     getActionDefinition,
     type ActionId,
 } from "@/shortcuts/definitions";
-import { getDisplayBindings, type ShortcutOverrides } from "@/shortcuts/keymap";
+import { getListedBindings, type ShortcutOverrides } from "@/shortcuts/keymap";
 import { getActionLabel, type Translate } from "@/shortcuts/labels";
 import { isMacPlatform } from "@/shortcuts/platform";
 import { isBasicMode, useIsBasicMode } from "@/stores/EditorModeStore";
@@ -49,6 +50,8 @@ interface Row {
      * " / " ("ArrowUp / ArrowDown"); shown as `Shortcut`s for this platform
      */
     readonly keys: string;
+    /** Where the keys work, for keys that work in one place ("in a cue lane") */
+    readonly note?: string;
 }
 
 interface ExtraRow extends Row {
@@ -57,23 +60,18 @@ interface ExtraRow extends Row {
     /** Left out in Basic mode, which has no such gesture */
     readonly expertOnly?: true;
     /**
-     * Actions whose keys the row shows instead of `keys`: each one's first key as the user
-     * bound it, joined by " / " (#1422). `keys` is then their default, for reading the list.
+     * Actions whose keys the row shows instead of `keys`: each one's keys as the user bound them,
+     * joined by " / " (#1422, #1493). `keys` is then their default, for reading the list.
      */
     readonly keysFrom?: readonly ActionId[];
 }
 
 /**
- * Keys outside the shortcut actions: the timeline's own listeners and gestures (UI-12, UI-14),
- * and the nudge, whose many actions (one per direction and step) show as one row
+ * Keys outside the shortcut actions: the timeline's own keys and gestures (UI-12, UI-14), and
+ * the nudge, whose many actions (one per direction and step) show as one row
  */
 const EXTRA_ROWS: Readonly<Record<string, readonly ExtraRow[]>> = {
     timeline: [
-        {
-            label: "Fit the show, or back",
-            labelKey: "shortcutsDialog.timeline.fitShow",
-            keys: "Shift + Z",
-        },
         {
             label: "Leave an isolated move",
             labelKey: "shortcutsDialog.timeline.leaveIsolatedMove",
@@ -156,19 +154,32 @@ const shortcutKeys = (binding: string, isMac: boolean) =>
         : binding;
 
 /**
- * An extra row's keys: its fixed `keys`, or its actions' first keys as rebound, with "/" between.
- * Null when none of its actions has a key left, so the row is left out as an unbound action is.
+ * Every key of `ids` as rebound, with "/" between (#1493: not just each one's first), or null
+ * when none has a key
+ */
+function actionKeys(
+    ids: readonly ActionId[],
+    overrides: ShortcutOverrides,
+    isMac: boolean,
+): string | null {
+    const keys = ids.flatMap((id) =>
+        getListedBindings(id, overrides, isMac).map((binding) =>
+            shortcutKeys(binding, isMac),
+        ),
+    );
+    return keys.length > 0 ? keys.join(" / ") : null;
+}
+
+/**
+ * An extra row's keys: its fixed `keys`, or its actions' keys as rebound. Null when none of its
+ * actions has a key left, so the row is left out as an unbound action is.
  */
 function extraRowKeys(
     row: ExtraRow,
     overrides: ShortcutOverrides,
     isMac: boolean,
 ): string | null {
-    if (!row.keysFrom) return row.keys;
-    const keys = row.keysFrom
-        .map((id) => getDisplayBindings(id, overrides, isMac)[0])
-        .filter((binding): binding is string => binding !== undefined);
-    return keys.length > 0 ? keys.join(" / ") : null;
+    return row.keysFrom ? actionKeys(row.keysFrom, overrides, isMac) : row.keys;
 }
 
 /**
@@ -186,12 +197,14 @@ export function shortcutGroups(
         const action = getActionDefinition(id);
         if (LISTED_ELSEWHERE.has(id)) continue;
         if (basic && action.expertOnly) continue;
-        const [binding] = getDisplayBindings(id, overrides, isMac);
-        if (!binding) continue;
+        const keys = actionKeys([id], overrides, isMac);
+        if (keys === null) continue;
         const rows = byCategory.get(action.category) ?? [];
+        const noteKey = SCOPE_NOTE_KEYS[action.scope];
         rows.push({
             label: getActionLabel(id, translate),
-            keys: shortcutKeys(binding, isMac),
+            keys,
+            ...(noteKey ? { note: translate(noteKey) } : {}),
         });
         byCategory.set(action.category, rows);
     }
@@ -228,7 +241,7 @@ export function shortcutGroups(
 /** A row's shortcut, or its alternatives with "/" between */
 function RowKeys({ keys }: { keys: string }) {
     return (
-        <span className="flex items-center gap-4">
+        <span className="flex flex-wrap items-center justify-end gap-4">
             {keys.split(" / ").map((binding, i) => (
                 <Fragment key={binding}>
                     {i > 0 && (
@@ -288,6 +301,11 @@ export default function ShortcutsDialog() {
                                     >
                                         <dt className="text-text">
                                             {row.label}
+                                            {row.note && (
+                                                <span className="text-text-subtitle text-sub ml-6">
+                                                    {row.note}
+                                                </span>
+                                            )}
                                         </dt>
                                         <dd className="shrink-0">
                                             <RowKeys keys={row.keys} />

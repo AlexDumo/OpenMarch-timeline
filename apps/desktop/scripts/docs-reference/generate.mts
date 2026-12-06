@@ -64,6 +64,7 @@ function dialog(basic: boolean) {
         title: group.title,
         rows: group.rows.map((row, r) => ({
             label: row.label,
+            ...(row.note ? { note: row.note } : {}),
             other: rowShortcuts(row.keys).map((s) => s.other),
             mac: rowShortcuts(mac[g].rows[r].keys).map((s) => s.mac),
         })),

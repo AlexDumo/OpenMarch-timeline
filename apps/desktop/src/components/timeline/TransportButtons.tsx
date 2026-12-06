@@ -80,6 +80,7 @@ export const TRANSPORT_SHORTCUTS = {
     playPage: "Shift + Space",
     playOn: "Alt + Space",
     loop: "C",
+    fit: "Shift + Z",
 } as const;
 
 export const TransportButton = memo(function TransportButton({

@@ -17,6 +17,7 @@ import {
 import { bindingFromEvent, formatBinding } from "@/shortcuts/bindings";
 import {
     ACTION_IDS,
+    SCOPE_NOTE_KEYS,
     getActionDefinition,
     type ActionCategory,
     type ActionId,
@@ -95,6 +96,8 @@ interface Row {
     id: ActionId;
     category: ActionCategory;
     label: string;
+    /** Where its keys work, for keys that work in one place ("in a cue lane", #1493) */
+    note?: string;
     bindings: string[];
     formatted: string[];
 }
@@ -130,7 +133,14 @@ function ShortcutRow({
     return (
         <li className="group/row flex flex-col gap-4 py-12">
             <div className="flex min-h-[24px] items-center justify-between gap-16">
-                <span className="text-body text-text min-w-0">{row.label}</span>
+                <span className="text-body text-text min-w-0">
+                    {row.label}
+                    {row.note && (
+                        <span className="text-text-subtitle text-sub ml-6">
+                            {row.note}
+                        </span>
+                    )}
+                </span>
                 <div className="flex flex-wrap items-center justify-end gap-4">
                     {row.bindings.map((binding, i) => (
                         <span key={binding} className="flex items-center gap-2">
@@ -274,10 +284,13 @@ export default function ShortcutSettings() {
         () =>
             ACTION_IDS.map((id) => {
                 const bindings = getDisplayBindings(id, overrides, isMac);
+                const { category, scope } = getActionDefinition(id);
+                const noteKey = SCOPE_NOTE_KEYS[scope];
                 return {
                     id,
-                    category: getActionDefinition(id).category,
+                    category,
                     label: getActionLabel(id, t),
+                    note: noteKey ? t(noteKey) : undefined,
                     bindings,
                     formatted: bindings.map((b) => formatBinding(b, isMac)),
                 };
@@ -287,6 +300,7 @@ export default function ShortcutSettings() {
 
     const visible = searchItems(rows, query, (row) => [
         row.label,
+        ...(row.note ? [row.note] : []),
         ...row.formatted,
     ]);
 

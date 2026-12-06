@@ -826,12 +826,42 @@
     "cueMoveEarlier": {
         "label": "Move a count earlier",
         "category": "batchEdit",
-        "bindings": []
+        "bindings": [
+            {
+                "mac": {
+                    "keys": [
+                        "⌥",
+                        "←"
+                    ]
+                },
+                "other": {
+                    "keys": [
+                        "Alt",
+                        "←"
+                    ]
+                }
+            }
+        ]
     },
     "cueMoveLater": {
         "label": "Move a count later",
         "category": "batchEdit",
-        "bindings": []
+        "bindings": [
+            {
+                "mac": {
+                    "keys": [
+                        "⌥",
+                        "→"
+                    ]
+                },
+                "other": {
+                    "keys": [
+                        "Alt",
+                        "→"
+                    ]
+                }
+            }
+        ]
     },
     "setAllMarchersToNextPage": {
         "label": "Move to next page's spots (all marchers)",
@@ -2334,12 +2364,60 @@
     "timelineFit": {
         "label": "Fit the show in the timeline",
         "category": "timeline",
-        "bindings": []
+        "bindings": [
+            {
+                "mac": {
+                    "keys": [
+                        "⇧",
+                        "Z"
+                    ]
+                },
+                "other": {
+                    "keys": [
+                        "Shift",
+                        "Z"
+                    ]
+                }
+            }
+        ]
     },
     "toggleTempoMode": {
         "label": "Edit music on / off",
         "category": "timeline",
-        "bindings": []
+        "bindings": [
+            {
+                "mac": {
+                    "keys": [
+                        "⇧",
+                        "T"
+                    ]
+                },
+                "other": {
+                    "keys": [
+                        "Shift",
+                        "T"
+                    ]
+                }
+            }
+        ]
+    },
+    "tapTempo": {
+        "label": "Tap tempo",
+        "category": "timeline",
+        "bindings": [
+            {
+                "mac": {
+                    "keys": [
+                        "T"
+                    ]
+                },
+                "other": {
+                    "keys": [
+                        "T"
+                    ]
+                }
+            }
+        ]
     },
     "fieldAddXCheckpoint": {
         "label": "Add X checkpoint on both sides",
