@@ -5,14 +5,15 @@
 - Scope: fork only (`AlexDumo/OpenMarch-timeline`), desktop app only.
 - Spec: fork issue #1501, part of #357. Work it governs: #1502 (history actors and atomic
   steps), #1503 ("for agents" commands), #1504 (server, setting, read tools, preview), #1505
-  (show setup tools). Related: #612 (agent undo and a proposal flow).
+  (show setup tools). Related: #612 (agent undo and a proposal flow), #376 (state out of React, needed
+  first).
 - Replaces the closed draft ADR 0008 (fork PR #373).
 
 ## Context
 
 Band directors want an AI agent to do the slow parts of setting up a show: the field, marchers by
 section, uniforms and colors, a background image, props. People who already use an agent (Claude,
-Cursor, ChatGPT) want to point it at OpenMarch. A built-in assistant for everyone else comes later
+Cursor, VS Code) want to point it at OpenMarch. A built-in assistant for everyone else comes later
 and should use the same tools.
 
 What the app has today:
@@ -43,138 +44,160 @@ the batch and undo parts were wrong, and the owner has since decided the questio
 This record is deliberately narrower: how outside agents reach the running app, what they may
 touch, and the contract of a tool call. The registry's own shape is #1503's work.
 
+The owner asked that the build follow current MCP practice. The choices below follow the MCP
+specification (revision 2026-07-28), its security guidance for local servers, and how Figma,
+JetBrains and Unity connect agents to a running desktop app. Where this record departs from
+them, it says why.
+
 ## Decision
+
+**In plain words**
+
+- It is off until the person turns it on in Settings.
+- It works only on this computer, and only for the person signed in to it.
+- An agent connects through a small helper that the setting sets up for it.
+- A tool only changes the show that is open. It can't touch other files, the network or the
+  app's settings.
+- One tool call is one undo step. ⌘Z takes it back.
+- An agent can only undo its own newest step.
+- Basic and Expert mode apply to agents as they do to the person.
+
+The numbered sections are the contract. The mechanics for #1504 and #1505 are in the
+Implementation notes at the end, which are part of this decision.
 
 ### 1. Where: an MCP server inside the running desktop app
 
 - The Electron main process hosts a [Model Context Protocol](https://modelcontextprotocol.io)
-  server. Agents connect to the app that's open and work on the show that's open. Their edits
-  appear live and ⌘Z undoes them.
+  server. Agents work on the show that's open in the app that's open. Their edits appear live.
 - It is **off by default**. A switch in a new **Agents** section of Settings turns it on. The
-  choice is stored like other app settings and survives restarts. Turning it off closes the socket
-  at once and ends every session; with it off, nothing listens.
+  choice survives restarts, so an agent set up once keeps working. Turning it off closes every
+  connection at once. With it off, nothing listens.
 - **Desktop only.** The web build and the iPad layout don't run it. They get the built-in
-  assistant later. WebMCP (tools exposed by a web page to an agent in the browser) is a possible
-  later addition, not part of this decision.
-- **Main is only the transport.** The tools, their parameters, their checks and their results all
+  assistant later. WebMCP (a web page offering tools to an agent in the browser) is a maybe for
+  later, not part of this decision.
+- **Bring your own agent first.** The built-in assistant comes later and calls the same tool
+  layer in-process, so the two can't drift apart.
+- **Main is only the transport.** The tools, their parameters, their checks and their results
   live in the editor window's renderer, next to the registry, the history and the query cache.
-  The built-in assistant will call that same renderer-side layer in-process, so the two clients
-  can't drift apart.
-- The server offers **tools only**. It doesn't offer resources or prompts and never asks the
-  client for anything (no sampling, elicitation or roots), so a connected agent can't make the app
-  start a model call.
+- The server offers **tools only**: no resources or prompts, and it never asks the client for
+  anything, so a connected agent can't make the app start a model call.
+- **The first tools are show setup** (#1505): the field, marchers by section, uniforms and
+  colors, a background image, props, plus the read tools and a page preview. Drill editing comes
+  later.
 
-### 2. Transport, port, discovery and authentication
+### 2. How agents connect
 
-- **Streamable HTTP** (the MCP spec's HTTP transport) at `http://127.0.0.1:<port>/mcp`, built on
-  the official TypeScript SDK, `@modelcontextprotocol/sdk`, pinned in `apps/desktop/package.json`.
-  It binds to `127.0.0.1` only: never `0.0.0.0`, `::` or a LAN address, so other machines can't
-  reach it. It needs a client on MCP protocol version 2025-06-18 or later (the first with
-  `structuredContent`, §6).
-- **Port.** A fixed default port, chosen in #1504 and editable in the setting. If the port is
-  taken, the server doesn't move to another one on its own, which would break the person's agent
-  config without telling them. The setting says "Port … is in use" and offers to change it.
-  Changing the port restarts the server, with a new token.
-- **Token.** A random 256-bit token is made each time the server starts (each app launch, and each
-  time the switch is turned on). It is held in main's memory and in the discovery file below, and
-  never stored in the app's settings. Every request must carry `Authorization: Bearer <token>`.
-  It is compared in constant time, and a missing or wrong token gets a bare `401` with no detail.
-  While the server runs, the setting shows the token with a Copy button and a **New token**
-  button. A new token rewrites the discovery file and ends every session; a call already running
-  finishes, and anything sent with the old token after that gets `401`.
-- **Browsers can't use it.** Three checks, each enough on its own against a web page:
-  - A request that carries an `Origin` header is refused with `403`. Browsers send `Origin` on
-    every cross-origin request and on every `POST`; MCP clients outside a browser don't. (The MCP
-    spec asks servers to validate `Origin`; refusing all of them is the strictest form.)
-  - A request whose `Host` isn't `127.0.0.1:<port>` or `localhost:<port>` is refused. A DNS
-    rebinding page reaches the port under its own domain name, so its `Host` is that name.
-  - `OPTIONS` gets `403` and no response carries CORS headers, so a browser never sends the
-    cross-origin request that would carry an `Authorization` header, and a page can't read a
-    reply. A page can't learn the token in any case.
-- **Discovery file.** While the server runs, main writes `connection.json` (port, token, app
-  version, process id) into an `agents` folder in the app's user data, readable only by the
-  current user (mode `0600` on macOS and Linux; Windows user data is already per-user). It is
-  written to a temp file and renamed into place, and deleted when the server stops. The app's
-  single-instance lock means one app per user-data folder, so one file has one owner. A file a
-  crash left behind is overwritten at the next start; until then the shim finds its process gone
-  or its port refusing and reports the app as not running. Nothing else is written outside the
-  show.
-- **Stdio shim.** Some clients only start a local command and talk over stdin and stdout. For them
-  the app's own executable runs with `--mcp-stdio`. Main checks for that flag first, before the
-  single-instance lock and before any window, and then only relays. It pairs the SDK's stdio
-  server transport with its Streamable HTTP client transport, so the HTTP session (the
-  `Mcp-Session-Id` from `initialize`, the protocol-version header, replies streamed as events)
-  is handled by the SDK, not by hand. One stdio connection is one HTTP session. It reads
-  `connection.json` when it starts and again if the server answers `401` or stops answering
-  (the app restarted), and then starts a new session; the client sees its next call fail once
-  and reconnects. It exits when stdin closes. If the app isn't running or the setting is off, it
-  answers with an error saying "Open OpenMarch and turn on Agents in Settings". It never starts
-  the app or opens a show. Because it reads the current port and token, the stdio config never
-  goes stale. The setting offers a ready-to-paste config for each kind of client.
-- **Sessions and actors.** Each MCP session is one **actor**, keyed by an id main makes for the
-  session and never reuses. Its display name is the client's `clientInfo.name` from `initialize`
-  ("Claude Desktop"), trimmed to 40 characters with control characters removed; the name is only
-  for showing. Undo ownership (§5) goes by the session id, so two windows of the same client are
-  different actors and a client can't claim another's steps by using its name.
-- **What the person sees.** While any session is connected, the app shows that an agent is
-  connected and which one, with a way to open the setting and disconnect. Exactly where and how it
-  looks is #1504's work.
+- **The default route is a relay over a private local socket.** An MCP client starts a small
+  helper command, the relay, and talks to it over stdio (the helper's standard input and
+  output). The relay passes the messages to the app over a socket only the current user can
+  open: a Unix domain socket in an owner-only folder in the app's user data on macOS and Linux,
+  a named pipe limited to the current user on Windows. Claude Desktop, Claude Code, Cursor and
+  VS Code can all run a command, so this covers them. No secret sits in any client's config.
+  - Why not a port: a port on `127.0.0.1` is shared by every user account on the machine. On a
+    shared school Mac or lab PC, another account could take the port first and pose as
+    OpenMarch to an agent. The MCP security guidance names sockets with restricted access as
+    the way to limit a local server, and Unity's relay reaches its editor the same way.
+  - The relay is the app's own executable run with `--mcp-stdio`. Before it sends anything it
+    checks that the socket belongs to the current user. If the app isn't running or the
+    setting is off, it answers "Open OpenMarch and turn on Agents in Settings". It never
+    starts the app or opens a show.
+- **Connecting by URL is a second switch, off by default**: "Also allow connections by URL", for
+  clients that can only connect that way. It serves Streamable HTTP (the MCP spec's transport
+  over web requests) at `http://127.0.0.1:6272/mcp`.
+  - The port is fixed, as Figma's `3845` is, so a client is set up once. It is editable. If it
+    is taken, the server doesn't move on its own; the setting says "Port … is in use".
+  - Every request must carry a token, 256 random bits, as `Authorization: Bearer <token>`. It
+    is **kept until the person presses New token** (#1501 suggested a per-session token):
+    client configs are static files, so a token that changed at every launch would break each
+    one. The spec's OAuth flow is optional and built for remote servers, so it isn't used.
+  - Web pages can't use it: any request a browser sends across origins is refused.
+  - This route is for single-user machines. The setting says so where it is turned on.
+- **Not supported:** agents that run on someone else's servers and can only reach a public
+  address (ChatGPT's connectors), and tunnels that would give the app one.
+- **Protocol.** Both routes speak MCP revision 2026-07-28, the current one, through the
+  official TypeScript SDK v2. Clients still on a 2025 revision are served too.
+- **No sessions.** Revision 2026-07-28 removed them: every request stands alone, and the server
+  remembers nothing about a caller. Which show an agent has looked at and which undo step it
+  made travel as ids in results and arguments (§4, §5), as the spec asks of stateful tools.
+- **Client setup.** The setting lists the common clients, each with the shortest way in: a
+  one-click install where the client has one (Cursor's install link, VS Code's
+  `vscode:mcp/install` link, an `.mcpb` bundle for Claude Desktop), otherwise a command to
+  copy. A one-click route goes through the client's own install dialog, which shows the person
+  what is being added. The app doesn't edit other apps' config files, though JetBrains and
+  Unity do.
+- **Who is calling.** A call's actor is shown by the name the client reports ("Claude
+  Desktop"). A client that sends none is "An agent". The name is self-reported and only for
+  showing; it grants nothing.
+- **What the person sees.** While agents are calling, the app shows which agent is at work,
+  with a way to turn the server off. Where and how is #1504's work.
 
 ### 3. One registry command per agent tool
 
 - An agent **write** tool is a registry command flagged **for agents**. Keys, the palette and
   agents run the same code. Only flagged commands are listed, and a command is flagged only once
   it has typed parameters, returns a result, runs headless and has tests (#1503). There is no
-  generic "run commands", "run script", SQL or action-by-name tool.
-- **Read tools** (show summary, marchers and sections, positions on a page, props, uniforms, the
-  person's current selection) and **`render_page_preview`** are agent-only tools in the same
-  renderer layer (#1504). They aren't palette commands, they never open a history step, and a test
-  checks that.
-- **Undo** is one more tool, `undo_my_last_change`, with the rule in §5.
-- The tool list is built from the registry and is the same for the whole run of the app; it doesn't
-  change with the mode or the open show, so the server never sends `tools/list_changed`. A tool's
-  input schema is JSON Schema generated from its declared parameters, and its description says
-  when it is Expert-only.
-- **No implicit selection.** Where the app's command acts on the selection by default, the agent's
-  tool takes the ids as a required parameter. An agent that wants "what I've selected" reads it
-  with the selection tool first, then passes those ids. So a person changing the selection while
-  an agent works can't redirect a call already made.
+  generic "run commands", script, SQL or action-by-name tool.
+- **Three kinds of tool sit outside the registry**, and only these: the read tools (show
+  summary, marchers and sections, positions on a page, props, uniforms, the person's current
+  selection), `render_page_preview`, and `undo_my_last_change` (§5). They live in the same
+  renderer layer. Read tools and the preview never open a history step. The selection read tool
+  is an addition to #1504's list.
+- **A headless command layer is the execution contract.** A flagged command is a function that
+  takes typed parameters and returns a typed result. The app's own handlers may call it.
+  Wrapping today's `runAction` dispatch or a mounted handler is not allowed. This depends on
+  #376 (selection, page, playing and history focus moved out of React), the spike's second
+  finding, which #1503 and #1504 need first.
+- The tool list is built from the registry and is the same for the whole run of the app,
+  whatever the mode, the open show or the caller. Each tool has a snake_case name, a title, a
+  description that says when it is Expert-only, input and output schemas, and the spec's
+  behaviour hints (read-only, destructive, idempotent).
+- **The app doesn't ask before an agent's edit, deletes included.** This is the interim rule
+  until #612's proposal flow is designed. Clients may ask the person first, and the hints help
+  them choose when, but a client must treat hints as untrusted. The real safety net is that
+  every edit is one undoable step (§5) and that a tool can touch only the open show (§7).
+- **No implicit selection.** #1503 makes the selection a parameter's default. That default
+  applies on the person's surfaces only. An agent's tool takes the ids as a required parameter;
+  an agent that wants "what I've selected" reads it with the selection tool first. So a person
+  changing the selection while an agent works can't redirect a call already made.
 - **Parameters are checked before anything runs.** Unknown parameters, wrong types and ids that
   don't exist in the open show are refused with `invalid_params` or `not_found`, naming the
   parameter.
 
 ### 4. How a call runs
 
-1. Main checks the token, `Host` and `Origin`, and the body size (1 MB, or 14 MB for a tool that
-   takes a file inline, since base64 adds a third).
-2. Main queues the call. Calls from all sessions run one at a time, in order. A call that can't
-   start within 30 s is refused with `busy`. Once started, a call isn't cut off: stopping it
-   halfway through a write would leave the agent not knowing what happened.
+1. Main checks the caller (the socket's owner, or the token and headers on the URL route) and
+   the size of the request (1 MB).
+2. Main queues the call. Calls from all clients run one at a time, in order. The queue has a
+   limit; a call over it, or one that can't start within 30 s, is refused with `busy`.
 3. Main sends it to the editor window over **one IPC channel pair**, `agents:call` (main to
-   renderer, `{ callId, tool, args, actor }`) and `agents:result` (renderer to main), in ADR
-   0003's style. The preload exposes `onAgentCall(callback)`, which returns an unsubscribe
-   function, and `sendAgentResult(result)`. Main accepts results only from the editor window's
-   `webContents`, and the renderer runs only names in its for-agents list. If the window reloads
-   or closes mid-call, the call ends with `app_closed`.
-4. The renderer checks, in order: a show is open (`no_show_open`); the session's show hasn't
-   changed (`show_changed`, below); the mode allows it (`expert_only`); the command is available
+   renderer, `{ callId, tool, args, client }`) and `agents:result` (renderer to main), in ADR
+   0003's style, with `agents:cancel` to stop one. Main accepts results only from the editor
+   window, and the renderer runs only names in its for-agents list. If the window reloads or
+   closes, calls end with `app_closed` until it has loaded again.
+4. The renderer checks, in order: a show is open (`no_show_open`); the call names the show that
+   is open (`show_changed`, below); the mode allows it (`expert_only`); the command is available
    now (for example `playing`, or `read_only_view` in Preview); the parameters are valid.
 5. A write tool runs as **one `transactionWithHistory`**: one atomic step. It either commits whole
    or leaves nothing applied. A command builds its step from `*InTransaction` bodies and never
    calls another command or opens a second transaction inside the first. The person's own edits
    land between agent steps, never inside one, because they wait on the same lock.
 6. After the commit, the renderer awaits the query invalidations the write needs, so the next read
-   sees the change, and then the tool's validators run, reading only. Their warnings go into the
-   result (§6).
+   sees the change. Then the tool's validators run, reading only.
 7. **The commit decides the result.** Anything that fails before or during the commit is a refusal
-   and nothing was written. Once the commit has happened the result is `ok: true`, even if an
-   invalidation or a validator fails afterwards; that failure becomes a `check_failed` warning
-   and is logged. An agent is never told a write failed when it was applied.
+   and nothing was written. Once the commit has happened the result is `ok: true`, whatever
+   fails afterwards; that failure becomes a `check_failed` warning and is logged. An agent is
+   never told a write failed when it was applied.
 
-**Which show.** A session is bound to the show open at its first call. If a different show is open
-later, every call from that session is refused with `show_changed`, naming the show now open,
-until the session reads the show summary. That read binds it to the show now open. So an agent
-can't write into a show the person switched to without first looking at it.
+**If the client hangs up.** The spec treats a disconnect as cancelling the call, and the client
+sends the call again. So a call that hasn't committed is stopped: a queued call is dropped, a
+running write is rolled back, an open file picker closes. A disconnect in the instant after the
+commit can't be taken back; the step is applied and the app shows it like any other.
+
+**Which show.** Each time a show is opened the app gives it a random id, kept in memory. Every
+result carries it (§6). Every write tool, and undo, takes it as a required `show` parameter. If
+it isn't the id of the show now open, the call is refused with `show_changed`, naming the show
+now open; the show summary gives the new id. So an agent can't write into a show the person
+switched to without first looking at it.
 
 **Mode.** Agents follow the app's Basic/Expert mode at the moment of the call. Expert-only tools
 stay listed and are refused in Basic with `expert_only` and the reason. Agents can't change the
@@ -182,35 +205,39 @@ mode.
 
 ### 5. Undo: one shared history that records who made each step
 
-As decided on #357 and #1502 (the 2026-11-01 decision on #612 still holds, with the actor added):
+#612's undo model holds with two changes: the unit is one tool call, not one request (#357), and
+the person may edit between an agent's calls; the agent's next undo is then refused.
 
-- There is **one history**. Each step records its **actor** (the person, an agent session, later
-  the assistant) and a **label** ("Add 12 Trumpets"). Each agent tool call is exactly one step.
-  Read tools make none.
+- There is **one history**. Each step records its **actor** (the person, an agent by its client
+  name, later the assistant) and a **label** ("Add 12 Trumpets"). Each agent tool call is exactly
+  one step. Read tools make none.
 - **⌘Z undoes the newest step, whoever made it.** The person's undo and redo are unchanged.
-- **An agent may only undo its own newest step.** `undo_my_last_change` succeeds only if the
-  newest step in the shared history belongs to that session. Otherwise it is refused with
-  `not_your_step` ("The last change wasn't made by you") or `nothing_to_undo`. There's no agent
-  redo; an agent that wants a change back runs the tool again.
-- **Actor and label are kept in memory**, in the renderer, keyed by history group. They aren't
-  written to the show file, so this needs no schema or file-version change. Sessions end when the
-  show closes, so nothing needs ownership after a reopen; steps from before a reopen count as the
-  person's. When a session ends, its steps keep their label and the client's name, but no session
-  owns them any more, so only the person can undo them. If a later feature wants labels to survive a reopen (the Edit menu, say), storing them
-  is a file-format change and needs its own decision.
-- Batching after the fact (`flattenUndoGroupsAbove`) is not used for agent calls. Atomic steps
-  come from running the call as one transaction (§4, step 5).
+- **An agent may only undo its own newest step.** Each write result carries a `step` id: random,
+  unguessable, and given only to the caller that made the step. `undo_my_last_change` takes that
+  id and succeeds only if it names the newest step still applied, the top of the undo stack.
+  Otherwise it is refused: `not_newest_step` ("The last change wasn't made by you") when a later
+  step sits above it, `already_undone` when the person has undone it, `nothing_to_undo` when the
+  history is empty. If the person redoes the step, it is the newest again and the agent may
+  undo it. A step the person made has no id an agent can get. There's no agent redo; an agent
+  that wants a change back runs the tool again.
+- **Actor, label and step id are kept in memory**, in the renderer, keyed by history group, and
+  follow the group through undo and redo. A new edit after an undo drops the redo groups and
+  their ids. Nothing is written to the show file, so this needs no schema or file-version
+  change. They are dropped when the show closes; steps from before a reopen count as the
+  person's.
+- Batching after the fact (`flattenUndoGroupsAbove`) is not used for agent calls.
 
-The Keep / Discard proposal flow in #612 is a later design pass. #1503 leaves room for it by
-letting `run(ctx)` compute a result without writing it (a dry run), without building a preview.
+The Keep / Discard proposal flow in #612 is a later design pass. #1503 leaves room for it: a
+command can compute its result without writing it (a dry run).
 
 ### 6. Results and refusals
 
-Every call returns an MCP tool result with `structuredContent` and the same JSON as text, for
-clients that only read text. A refusal sets `isError: true`; it is still a tool result, not a
-JSON-RPC error, so the agent's model sees the reason. JSON-RPC errors are kept for protocol
-faults (an unknown tool, a malformed request). `render_page_preview` returns its picture as image
-content (PNG, at most 1600 px on its long side) beside the JSON.
+Every call returns an MCP tool result with `structuredContent`, matching the tool's output
+schema, and the same JSON as text, as the spec asks for clients that only read text. A refusal
+sets `isError: true`; it is still a tool result, not a JSON-RPC error, so the agent's model sees
+the reason and can correct itself. That includes bad parameters. JSON-RPC errors are kept for
+protocol faults (an unknown tool, a malformed request). `render_page_preview` returns a PNG, at
+most 1600 px on its long side, beside the JSON.
 
 ```jsonc
 // Success
@@ -221,7 +248,8 @@ content (PNG, at most 1600 px on its long side) beside the JSON.
     "warnings": [
         { "code": "overlapping_marchers", "message": "T14 and T15 stand on the same spot.", "ids": [42, 43] }
     ],
-    "show": "Fall 2027"
+    "step": "st_5fK2…",
+    "show": { "id": "sh_9c41…", "name": "Fall 2027" }
 }
 
 // Refusal
@@ -229,84 +257,85 @@ content (PNG, at most 1600 px on its long side) beside the JSON.
     "ok": false,
     "code": "expert_only",
     "reason": "Splitting a move is only in Expert mode. Ask the person to switch to Expert in Settings.",
-    "show": "Fall 2027"
+    "show": { "id": "sh_9c41…", "name": "Fall 2027" }
 }
 ```
 
+- **One shape.** The output schema is one object with `ok` telling success from refusal.
+  `changed` lists the ids the step created or changed, by kind, so the agent doesn't have to
+  read everything again. `step` is only on write results.
 - **JSON-safe only.** Results contain plain objects, arrays, strings, finite numbers, booleans and
-  `null`. No `Set`, `Map`, `Date` (dates are ISO strings), `undefined`, `NaN`, `Infinity` or
-  `BigInt`. IPC's structured clone would carry a `Set` across intact and JSON would then turn it
-  into `{}` silently, so main checks every result before sending it. A result that fails the check
-  becomes `internal_error`, is logged, and fails tests.
+  `null`: no `Set`, `Map`, `Date` (dates are ISO strings), `undefined`, `NaN` or `BigInt`. The
+  spike's `Set`s turned into `{}` silently. The renderer checks every result against this rule
+  and the output schema before sending it.
+- **A failed check never hides a write.** If a result fails that check before anything was
+  written, the call is refused with `internal_error`. After a commit, the agent gets
+  `ok: true` with only `summary`, `step` and `show`, plus a `check_failed` warning.
 - **Coded refusals.** `code` is a stable snake_case string an agent can act on. `reason` is one
   plain sentence in the app's language, written to be passed on to the person, and says what
-  would make the call work. The codes this decision defines: `no_show_open`, `show_changed`,
-  `expert_only`, `read_only_view`, `playing`, `invalid_params`, `not_found`, `not_your_step`,
-  `nothing_to_undo`, `busy`, `cancelled`, `path_not_allowed`, `file_too_large`,
-  `unsupported_file`, `app_closed` and `internal_error`; the warning code `check_failed` (§4, step
-  7). Tools may add their own in their issue.
+  would make the call work. Tools may add their own codes in their issue.
+- **Text the person wrote stays in data fields.** Marcher names, notes and file names go in
+  `changed`, in read results and in warning ids, not into the `summary` and `reason`
+  sentences, so show text reads to a model as data and not as the app speaking.
 - **No raw errors.** An unexpected exception becomes `internal_error` with a generic reason. Its
   message and stack go to the app log (and to Sentry when the person allows error reports), never
   to the agent: they can hold SQL, file paths or show data.
 - **Warnings** come from validators after each write: out of bounds, overlapping marchers, a
   section with no uniform, and so on (#1505). Each has a `code`, a `message` and the ids involved.
-  They never fail the call. The agent can fix them itself and check with `render_page_preview`.
-- `changed` lists the ids the step created or changed, by kind, so the agent doesn't have to read
-  everything again.
+  They never fail the call.
 
 ### 7. What a tool may touch
 
 - **The open show, through its command's own code**: the same code a person's click runs, and
   nothing else.
-- **No other file access.** The only files a tool reads are an import's input, in the three ways
-  below. No tool writes a file. There are no export tools in this decision; when they come,
-  they write only to a place the person picks in a Save dialog.
-- **Imports** (a background image, later a 3D model) get their file in one of three ways:
+- **No other file access.** The only files a tool reads are an import's input, in the two ways
+  below. No tool writes a file. Export tools, when they come, write only to a place the person
+  picks in a Save dialog.
+- **Imports** (a background image, later a 3D model) get their file in one of two ways:
   - **The person picks it.** The tool opens the app's own Open dialog in front, titled with the
-    agent's name ("Claude Desktop wants an image for the field background"). The call waits for the
-    person and returns `cancelled` if they cancel.
-  - **Inline bytes.** The agent passes the file's contents as base64 with its media type, up to
-    10 MB. The same importer checks it as if the person had picked it (`unsupported_file`,
-    `file_too_large`).
+    agent's name in quotes ("“Claude Desktop” wants an image for the field background"). The
+    wait happens outside the queue, so other calls and the person's own edits go on. The call
+    returns `cancelled` if the person cancels or two minutes pass.
   - **A path in a folder the person allowed.** The Agents setting has a list of folders agents may
-    read from, empty by default. The person adds one with a folder picker; it is stored with the
-    app's settings. A path is accepted only if, after resolving symlinks and `..`, it lies inside
-    one of them and is a file type the import takes. Anything else is `path_not_allowed`. The
-    file is then opened once, checked to be the same file that was checked (device and inode), and
-    read into memory with the size cap; the import works from those bytes, so swapping the file
-    or a symlink after the check changes nothing.
+    read from, empty by default. A path is accepted only if, after resolving symlinks and
+    `..`, it lies inside one of them and is a file type the import takes. Anything else is
+    `path_not_allowed`. The file is read once into memory, at most 10 MB (`file_too_large`).
 - **No network.** No tool fetches a URL.
 - **No shell, no code.** Nothing a tool receives is run as code, SQL or a shell command.
 - **Not the app's settings.** Agents can't turn the server off or on, change the token, the allowed
   folders, the mode, privacy or any other app setting. They don't open, create, close, save or
   switch show files; the person opens the show they want the agent to work on.
 
-### 8. Telemetry
-
-When analytics aren't opted out, the app counts sessions and tool calls by tool name, result code
-and client name. It never sends arguments, results or show content.
-
 ## Consequences
 
-- **The desktop app can listen on a local port** for the first time. It is off by default, bound
-  to `127.0.0.1`, behind a per-launch token and refuses browser requests. Anything running as the
-  same user can read `connection.json` and connect; such a program could already read and change
-  the show file directly, so the token mainly keeps out other users on the machine and web pages.
+- **The desktop app accepts outside connections** for the first time. By default that is a
+  socket only the current user can open. Anything running as that user can connect; such a
+  program could already read and change the show file directly.
+- **The URL route is weaker and is opt-in.** Another user account on the same machine can take
+  the port while OpenMarch isn't listening, collect the token a client sends, and pose as
+  OpenMarch to that agent. The token also sits in client config files until the person presses
+  New token. It is meant for single-user machines.
 - **A confused or misled agent can only damage the open show, one undoable step at a time.** A
   show's text (marcher names, notes) reaches the agent's model and could carry instructions, so
   the limit of what tools can touch (§7) is the real safety boundary, not the agent's judgment.
   The working copy (ADR 0018) publishes edits to the show's folder within about 15 s, so undo, not
   closing without saving, is how a person takes back an agent's edits.
-- **The token changes every launch.** Clients that use the stdio shim never notice. Clients set up
-  with the URL and a header need the new token pasted after each launch.
+- **OpenMarch's limits stop at OpenMarch.** Text in a show file someone else shared could steer
+  an agent that also holds other tools (a shell, files, mail). Nothing in this app can contain
+  that. The setting says so.
+- **Agents carry two ids.** With no sessions, a model passes `show` on every write and `step` to
+  undo. In return, an app restart or a reconnect loses nothing the server was remembering.
+- **A dropped connection can cost a retry, not a duplicate.** A call cut off before its commit
+  leaves nothing applied, so the client's repeat is the only write.
 - **Show content goes to whichever model the agent uses.** The setting says so where it's turned
   on.
-- **The registry grows a contract.** A tool's name, parameters, result shape and refusal codes are
-  an outside API once agents use them. Renaming a tool or a code breaks people's agents, so it
-  needs a note in the release and, where cheap, an alias for a release.
+- **The registry grows a contract.** A tool's name, parameters, result shape, hints and refusal
+  codes are an outside API once agents use them. Renaming a tool or a code breaks people's agents,
+  so it needs a note in the release and, where cheap, an alias for a release.
 - **Basic/Expert gating moves into commands.** Expert-only agent tools are listed and refused with
   a reason, instead of being absent, as #1503 requires of flagged commands.
-- **New dependency:** `@modelcontextprotocol/sdk` in the desktop app's main process.
+- **New dependency:** the MCP TypeScript SDK in the desktop app's main process. A new protocol
+  revision means an SDK upgrade.
 - **Calls are one at a time.** An agent can't run two edits in parallel; on this app's scale (one
   person, one show, a few calls a second at most) that costs nothing worth having.
 
@@ -314,44 +343,167 @@ and client name. It never sends arguments, results or show content.
 
 Each item lands with the issue that builds it.
 
-- **Off means off (#1504):** with the setting off, a connection to the default port is refused;
-  turning it off mid-session closes the socket and ends the session.
-- **Transport (#1504):** unit tests that a missing or wrong token gets `401`; a request with an
-  `Origin` header, a foreign `Host` or an `OPTIONS` preflight is refused, and a page on another
-  origin in Electron's own Chromium can't get a reply; the server binds to `127.0.0.1` only;
-  `connection.json` is written with owner-only permissions and deleted on stop; the stdio shim
-  relays a whole session, including streamed replies, survives an app restart with one failed
-  call, and fails with the "turn on Agents" message when the app isn't running.
-- **Scripted client in CI (#1504):** an MCP client connects over HTTP and over the shim, lists
-  tools, reads the show summary and gets a page preview.
-- **Results (#1503, #1504):** a test runs every for-agents tool and read tool with valid and
-  invalid parameters and checks each result is JSON-safe and each refusal has a known code and a
-  reason. A thrown error with SQL in its message reaches the client as `internal_error` without it.
-- **Commit boundary (#1503):** a validator that throws after the commit gives `ok: true` with a
-  `check_failed` warning, and the step is in the history.
+- **Off means off (#1504):** with the setting off, the socket doesn't exist and the port is
+  closed; with only the first switch on, the port is still closed; turning it off closes open
+  connections.
+- **Socket route (#1504):** the socket's folder and the socket are owner-only; the relay refuses
+  an endpoint the current user doesn't own; in relay mode stdout carries only MCP messages; the
+  relay keeps working after an app restart and fails with the "turn on Agents" message when the
+  app isn't running.
+- **URL route (#1504):** a missing or wrong token gets `401`, and the old token gets `401` after
+  New token; the token is the same after an app restart; a request with an `Origin` header, a
+  foreign `Host` or an `OPTIONS` preflight is refused, and a page on another origin in
+  Electron's own Chromium can't get a reply; `/.well-known/*` is `404`; the server binds to
+  `127.0.0.1` only; `connection.json` is created owner-only, and the token appears in no log.
+- **Scripted client in CI (#1504):** an MCP client connects over the relay and over the URL, once
+  as a 2026-07-28 client and once as a 2025 one, lists tools, reads the show summary and gets a
+  page preview. As a 2026-07-28 client it also checks `server/discover`, `resultType` on
+  results, `ttlMs` and a private `cacheScope` on `tools/list`, `serverInfo` in result `_meta`,
+  a `-32020` error when `Mcp-Method` or `Mcp-Name` doesn't match the body, `400` for an
+  unsupported version, and `405` for `GET` and `DELETE`.
+- **Cancellation (#1502, #1504):** a call aborted before its commit leaves nothing applied and
+  no history step; an abort closes an open file picker; a cancellation sent through the relay
+  stops the call.
+- **Tool list (#1503, #1504):** every tool has a title, both schemas and its hints; every read
+  tool is marked read-only and makes no history step; no write tool is.
+- **Results (#1503, #1504):** a test runs every tool with valid and invalid parameters and checks
+  each result is JSON-safe and matches its output schema, and each refusal has a known code and
+  a reason. Bad parameters give `invalid_params`, not the SDK's own error text. A thrown error
+  with SQL in its message reaches the client as `internal_error` without it.
+- **Commit boundary (#1503):** a validator that throws after the commit, and a result that fails
+  its check after the commit, both give `ok: true` with a `check_failed` warning, and the step
+  is in the history.
 - **History (#1502):** a person's edit made while an agent call waits isn't folded into the agent's
-  step; a tool that fails partway leaves nothing applied; `undo_my_last_change` is refused when the
-  person edited last and succeeds when the agent did; read tools make no step. The desktop history
-  tests pass.
-- **Mode and show (#1503, #1504):** an Expert-only tool is refused in Basic with `expert_only`; the
-  calls after switching shows are refused with `show_changed` until the session reads the show
-  summary.
-- **Imports (#1505):** a path outside the allowed folders, a symlink that escapes one, and `..` are
-  refused with `path_not_allowed`; a file swapped for a symlink after the check is refused; an oversized inline file with `file_too_large`.
+  step; a tool that fails partway leaves nothing applied; `undo_my_last_change` is refused when
+  the person edited last, when the person has undone the step, and for an id that was never
+  issued; it succeeds when the agent's step is the newest, and again after the person redoes
+  it; a new edit after an undo retires the undone step's id; read tools make no step. The
+  desktop history tests pass.
+- **Mode and show (#1503, #1504):** an Expert-only tool is refused in Basic with `expert_only`; a
+  write that names a show no longer open is refused with `show_changed`, and works with the id
+  from a fresh show summary.
+- **Queue (#1504):** a call over the queue limit gets `busy`; a waiting file picker doesn't hold
+  up other calls; after a window reload, calls get `app_closed` until the window is back.
+- **Imports (#1505):** a path outside the allowed folders, a symlink that escapes one, `..`, a
+  folder that only shares a name prefix with an allowed one, and a relative path are refused
+  with `path_not_allowed`; UNC and device paths are refused before any file system call; a file
+  swapped for a symlink after the check is refused; an oversized file gets `file_too_large`.
 - **End to end (#1505):** from an external agent, "set up a 60-member show on an NCAA field with
   brass in red" works start to finish, each step one named undo step.
 
+## Implementation notes
+
+Part of the decision, for #1504 and #1505. One line each where possible.
+
+**Socket and relay**
+
+- The socket lives in an `agents` folder in the app's user data, created with mode `0700`. On
+  Windows it is a named pipe with an owner-only DACL and `PIPE_REJECT_REMOTE_CLIENTS`. #1504
+  picks how the relay checks ownership on each system.
+- The socket carries the spec's stdio framing (one JSON-RPC message per line), which the spec
+  recommends for custom transports over a byte stream.
+- `--mcp-stdio` is checked at the very top of main, before the single-instance lock
+  (`electron/main/index.ts:395`) and before any window, GPU or Dock setup. All console output
+  goes to stderr before other imports run. Stdout carries only MCP messages.
+- The relay exits when stdin closes. If the socket drops, it reconnects and sends a request
+  again only when the request never reached the app.
+- On stdio a client cancels with `notifications/cancelled`; the relay passes it on, and a
+  closed relay connection cancels its calls.
+- 2025-era clients send their name only at `initialize`, so the name is remembered per relay
+  connection. On the URL route the fallback is `User-Agent`.
+- The setting writes the command with the right path per package: `$APPIMAGE` for the AppImage
+  (not the path inside `/tmp/.mount_*`), `/snap/bin/<name>` for the snap. The snap's default
+  permissions lack `network-bind`, so the URL route may not work there; the socket does.
+- If #1504 finds the Electron binary can't be a clean stdio process on some system, the
+  fallback is a small bundled Node relay with the same behaviour.
+- The `.mcpb` bundle (Claude Desktop, macOS and Windows) holds either that small Node relay or
+  is built at click time with the real executable path; the manifest spec only shows bundled
+  commands.
+- No other file is created for agents.
+
+**URL route**
+
+- Built on `@modelcontextprotocol/server` and `@modelcontextprotocol/node`, pinned in
+  `apps/desktop/package.json`. `POST` only; `GET` and `DELETE` get `405`. 2025-era clients are
+  served by the SDK's stateless legacy mode, its default.
+- Binds `127.0.0.1` only: never `0.0.0.0`, `::` or a LAN address. Configs use `127.0.0.1`, not
+  `localhost`, which can resolve to `::1`.
+- Port 6272 ("MARC" on a phone keypad) is unassigned at IANA and below the ranges operating
+  systems hand out for outgoing connections.
+- The token is compared in constant time. A missing or wrong token gets a bare `401`.
+  `/.well-known/*` gets `404`, because some clients start an OAuth login after a `401`; the
+  setting explains that "needs login" in a client means a wrong token. The setting shows the
+  token with Copy and **New token** buttons.
+- A request with any `Origin` header gets `403`. Browsers send `Origin` on every cross-origin
+  request; MCP clients outside a browser don't. The SDK's `localhostOriginValidation` isn't
+  used: it lets `localhost` pages through.
+- A request whose `Host` isn't `127.0.0.1:<port>` or `localhost:<port>` is refused. This stops
+  DNS rebinding, where a web page points its own domain name at `127.0.0.1` to reach a local
+  server. The check is the app's own: the SDK's compares the name only and allows `[::1]`.
+  It is also why tunnels don't work.
+- `OPTIONS` gets `403` and no response carries CORS headers.
+- The token and the `Origin` check each keep web pages out on their own; the `Host` check only
+  covers rebinding.
+- `connection.json` (port, token, app version, process id) is in the `agents` folder. It is
+  created with the exclusive flag `wx` and mode `0o600`, not changed afterwards, and on Windows
+  with an explicit owner-only DACL, as Jupyter writes its runtime files. The result is
+  verified, and the URL route refuses to start if any step fails. It is written to a temp file
+  and renamed into place. It is where the token is kept; the token isn't claimed to be
+  encrypted at rest.
+- The token, `Authorization` headers and `connection.json` are never logged. The relay never
+  prints the token.
+
+**Tools and results**
+
+- Tools are registered with the SDK's low-level request handlers. The generated input schema
+  (JSON Schema 2020-12) is advertised, but the renderer validates, so bad parameters get the
+  coded `invalid_params` refusal and not the SDK's text-only error. Every handler is wrapped so
+  no thrown `error.message` reaches a client.
+- The output schema has an object at its root. Refusals carry `structuredContent` too.
+- Hints, set from the registry and not by hand: read tools and the preview are
+  `readOnlyHint: true`; write tools are `readOnlyHint: false`, with `destructiveHint: false`
+  when they only add and `true` when they overwrite or delete, and `idempotentHint: true` where
+  a repeat changes nothing (configure the field). Every tool is `openWorldHint: false`.
+- The server never sends `tools/list_changed` and never returns an `input_required` result
+  (no elicitation, and none of the deprecated sampling or roots).
+- Refusal codes: `no_show_open`, `show_changed`, `expert_only`, `read_only_view`, `playing`,
+  `invalid_params`, `not_found`, `not_newest_step`, `already_undone`, `nothing_to_undo`,
+  `busy`, `cancelled`, `path_not_allowed`, `file_too_large`, `unsupported_file`, `app_closed`
+  and `internal_error`. Warning code: `check_failed`.
+- The client's name is trimmed to 40 characters, with control, bidi and zero-width characters
+  removed.
+
+**Calls**
+
+- The SDK's abort signal (`ctx.mcpReq.signal`) is passed to the renderer as `agents:cancel`.
+  The renderer checks it as the last step inside the `transactionWithHistory` callback, and
+  between the command's own steps; an abort throws there, and the throw rolls the transaction
+  back, as any failed edit does today.
+- The preload exposes `onAgentCall(callback)` and `onAgentCancel(callback)`, each returning an
+  unsubscribe function, and `sendAgentResult(result)`. The renderer registers again each time
+  it loads.
+- The file picker takes the lock only for the import transaction. While it waits, the server
+  sends `notifications/progress` to clients that asked for progress.
+- The queue holds at most 20 waiting calls.
+
+**Import paths**
+
+- Refused before any file system call: UNC paths, `\\?\` and `\\.\` device paths, alternate
+  data streams and relative paths. Resolving an SMB path would send the person's Windows
+  credentials to the server it names.
+- Containment is tested with `path.relative`, never a string prefix, and without regard to case
+  on Windows. Both mistakes were real bugs in the reference filesystem server (CVE-2025-53110,
+  CVE-2025-53109).
+- The file is opened once. `fstat` on the open handle must say it is a regular file and the
+  same file that was checked (device and inode). So swapping the file or a symlink after the
+  check changes nothing.
+- Allowed folders are stored with the app's settings.
+- A tool doesn't take a file's bytes inline: a model can't write out megabytes of base64. The
+  built-in assistant will hand over bytes in-process.
+
 ## Open questions for the owner's review
 
-The record above takes a position on each; the owner's answer replaces it before acceptance.
-
-1. **Token per launch** (§2). Clients set up with the URL and a header must paste a new token after
-   each launch; the stdio shim isn't affected. The alternative keeps one token until **New token**
-   is pressed.
-2. **The switch survives restarts** (§1). The alternative turns it off when the app quits.
-3. **No show files** (§7). Agents work only on the show the person opened. The alternative lets a
-   tool create a new show through the Save dialog, as the AI brief's `create_show` did.
-4. **Deletes are undoable, not confirmed.** When later slices add deleting tools, are undo and the
-   live view enough, or does the app ask the person first?
-5. **Allowed folders in slice 1** (§7). The alternative ships only the file picker and inline
-   bytes, and adds allowed folders when someone needs them.
+1. **Can an agent create a new show?** This record says no (§7): agents work only on a show the
+   person opened. The alternative is a tool that goes through the Save dialog.
+2. **Do agent edits apply without asking?** Until #612's proposal flow, this record says yes,
+   deletes included (§3): undo is the net. Confirm.
