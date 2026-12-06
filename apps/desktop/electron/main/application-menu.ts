@@ -113,7 +113,7 @@ export function applicationMenuTemplate({
     isMacOS,
 }: {
     basic: boolean;
-    /** Show File ▸ Save Now (working-copy saves are on). */
+    /** Show File ▸ Save Now (the open show saves through a working copy). */
     saveNow?: boolean;
     /** Which ticked items are on, by action (`MENU_CHECKED_CHANNEL`) */
     checked?: Readonly<Record<string, boolean>>;

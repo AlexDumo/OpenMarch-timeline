@@ -40,6 +40,18 @@ export function workingCopySavesEnabled(
     return setting !== false;
 }
 
+/**
+ * Whether File ▸ Save Now is shown: the open show saves through a working copy. It follows the
+ * open session, not the setting: turning the setting off leaves the open show on its working copy
+ * until it closes, a recovered copy opens through one whatever the setting says, and a show that
+ * opened in place has nothing to publish.
+ */
+export function showsSaveNow(host: {
+    readonly current: WorkingCopySession | null;
+}): boolean {
+    return host.current !== null;
+}
+
 /** What the person chose for a show that has unpublished changes from an earlier session. */
 export type RecoverChoice = "recover" | "discard" | "cancel";
 

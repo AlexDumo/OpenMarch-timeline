@@ -33,6 +33,7 @@ import {
 import {
     WORKING_COPY_SETTING,
     createWorkingCopyHost,
+    showsSaveNow,
     workingCopySavesEnabled,
     type RecoverChoice,
     type WorkingCopyOpen,
@@ -302,11 +303,9 @@ ipcMain.on("settings:set", (event, settings) => {
         setMainLanguage(settings.language);
     }
 
-    // Basic leaves Play On and Loop out of the Playback menu; Save Now follows working-copy saves
-    if (
-        Object.prototype.hasOwnProperty.call(settings, "editorMode") ||
-        Object.prototype.hasOwnProperty.call(settings, WORKING_COPY_SETTING)
-    )
+    // Basic leaves Play On and Loop out of the Playback menu. Save Now follows the open show's
+    // working copy, not this setting (see onSessionChange).
+    if (Object.prototype.hasOwnProperty.call(settings, "editorMode"))
         showApplicationMenu();
 
     // Turning working-copy saves off publishes the open show now. It keeps its working copy
@@ -1276,7 +1275,7 @@ let menuChecked: Record<string, boolean> = {};
 function showApplicationMenu() {
     applicationMenu = buildApplicationMenu({
         basic: store.get("editorMode") === "basic",
-        saveNow: workingCopySavesEnabled(store.get(WORKING_COPY_SETTING)),
+        saveNow: showsSaveNow(workingCopies),
         checked: menuChecked,
     });
     Menu.setApplicationMenu(applicationMenu);
@@ -2218,6 +2217,8 @@ const workingCopies = createWorkingCopyHost({
                 syncServiceOf(session.showPath),
             );
         else workingCopyTelemetry.sessionEnded();
+        // File ▸ Save Now is there while the open show saves through a working copy
+        showApplicationMenu();
     },
 });
 

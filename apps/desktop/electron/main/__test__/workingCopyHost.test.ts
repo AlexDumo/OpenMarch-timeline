@@ -6,6 +6,7 @@ import { join } from "node:path";
 import {
     type RecoverChoice,
     createWorkingCopyHost,
+    showsSaveNow,
     workingCopySavesEnabled,
 } from "../workingCopyHost";
 import type { WorkingCopySession } from "../../database/workingCopy/WorkingCopySession";
@@ -184,6 +185,27 @@ describe("createWorkingCopyHost", () => {
         expect(await ended).toBe(true);
         expect(host.current).toBeNull();
         expect(fs.readdirSync(workingRoot)).toEqual([]);
+    });
+
+    it("shows Save Now while the open show saves through a working copy, whatever the setting", async () => {
+        // The menu is built again on each session change, from what showsSaveNow says then
+        const menu: boolean[] = [];
+        const host: ReturnType<typeof makeHost> = makeHost({
+            onSessionChange: () => menu.push(showsSaveNow(host)),
+        });
+        expect(showsSaveNow(host)).toBe(false);
+
+        await openThrough(host);
+        await host.end("close", () => undefined);
+        // A recovered copy opens through a working copy even with the setting off
+        await leaveUnpublishedChanges("recover me");
+        host.scanAtStartup();
+        const entry = await host.checkRecoveryBeforeOpen(showPath);
+        await openThrough(host, entry);
+        await host.discardCurrent(() => undefined);
+
+        expect(menu).toEqual([true, false, true, false]);
+        expect(showsSaveNow(host)).toBe(false);
     });
 
     it("asks before every open of a show with unpublished changes, and recovers them", async () => {
