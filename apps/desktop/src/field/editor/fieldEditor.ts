@@ -1380,6 +1380,22 @@ export class FieldEditor {
         return this.ports.selection.get();
     }
 
+    /**
+     * The box around where the selected marchers are drawn, in field units, or null when none is
+     * (Zoom to selection, #443). A locked item selected with them counts; a hidden marcher doesn't.
+     */
+    selectionBounds(): FieldRect | null {
+        const wanted = new Set(this.ports.selection.get());
+        const { ids, positions, hidden } = this.ports.marchers();
+        const points: FieldPoint[] = [];
+        for (let i = 0; i < ids.length; i++) {
+            if (!wanted.has(ids[i]) || hidden?.[i]) continue;
+            if (this.ports.marcherHidden?.(ids[i])) continue;
+            points.push({ x: positions[i * 2], y: positions[i * 2 + 1] });
+        }
+        return boundsOf(points);
+    }
+
     /** Selects the marchers in `ids` that are drawn and can be selected (an app action, such as "Select box"). */
     select(ids: readonly number[]): void {
         const wanted = new Set(ids);
