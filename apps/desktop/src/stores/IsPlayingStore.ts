@@ -4,6 +4,10 @@ import { create } from "zustand";
  * Whether the show is playing. A store rather than React state, so code outside React (commands,
  * agents) can read it and start or stop playback (fork #376). `IsPlayingProvider` clears it when
  * the show closes.
+ *
+ * Playback needs an open show, and the timeline's transport (`timelineTransport`) sets its cue
+ * before it sets this; a command should start playback through the transport while a show is open,
+ * not by setting this alone.
  */
 interface IsPlayingState {
     readonly isPlaying: boolean;
