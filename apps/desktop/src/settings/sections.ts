@@ -94,7 +94,7 @@ export const ALL_SETTINGS_SECTIONS: readonly SettingsSection[] = [
         Component: AppearanceSettings,
         descriptionKey: "settings.appearance.description",
         searchKeys: [
-            "settings.general.appearance",
+            "settings.appearance.theme",
             "settings.general.appearance.light",
             "settings.general.appearance.dark",
             "settings.general.showFullDatabasePath",
@@ -184,7 +184,6 @@ export const ALL_SETTINGS_SECTIONS: readonly SettingsSection[] = [
         descriptionKey: "settings.privacy.description",
         searchKeys: [
             "settings.privacy.analytics",
-            "settings.privacy.analytics.toggle",
             // Not in the web build, which can't reach the Discord app
             ...(isWebBuild
                 ? []

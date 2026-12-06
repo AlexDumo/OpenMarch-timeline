@@ -2,7 +2,7 @@
     {
         "id": "general",
         "label": "General",
-        "description": "Editor mode, language and other app-wide preferences.",
+        "description": "Language, updates and where windows open.",
         "settings": [
             {
                 "key": "settings.general.language",
@@ -40,18 +40,16 @@
         "description": "How OpenMarch looks.",
         "settings": [
             {
-                "key": "settings.general.appearance",
-                "label": "Appearance",
-                "options": [
-                    {
-                        "key": "settings.general.appearance.light",
-                        "label": "Light"
-                    },
-                    {
-                        "key": "settings.general.appearance.dark",
-                        "label": "Dark"
-                    }
-                ]
+                "key": "settings.appearance.theme",
+                "label": "Theme"
+            },
+            {
+                "key": "settings.general.appearance.light",
+                "label": "Light"
+            },
+            {
+                "key": "settings.general.appearance.dark",
+                "label": "Dark"
             },
             {
                 "key": "settings.general.showFullDatabasePath",
@@ -194,13 +192,7 @@
         "settings": [
             {
                 "key": "settings.privacy.analytics",
-                "label": "Share usage analytics",
-                "options": [
-                    {
-                        "key": "settings.privacy.analytics.toggle",
-                        "label": "Enable analytics"
-                    }
-                ]
+                "label": "Share usage analytics"
             },
             {
                 "key": "settings.privacy.discord",

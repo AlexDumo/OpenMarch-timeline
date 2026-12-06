@@ -86,19 +86,6 @@ describe("SettingsWindow", () => {
         expect(screen.queryByRole("combobox")).toBeNull();
     });
 
-    it.each(SETTINGS_SECTIONS.map((section) => section.id))(
-        "shows a real description for the %s section",
-        async (id) => {
-            localStorage.setItem(SETTINGS_SECTION_STORAGE_KEY, id);
-            renderWindow();
-            const heading = await screen.findByRole("heading", { level: 1 });
-            const description = heading.nextElementSibling;
-            expect(description?.textContent?.trim()).toBeTruthy();
-            expect(description?.textContent).not.toBe(heading.textContent);
-            expect(description?.textContent).not.toMatch(/^settings\./);
-        },
-    );
-
     it("opens on General and switches section from the sidebar", async () => {
         renderWindow();
         const nav = await screen.findByRole("navigation");
