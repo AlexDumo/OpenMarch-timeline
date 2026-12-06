@@ -1,4 +1,5 @@
 import {
+    buildMarcherArrivalTiming,
     buildMarcherTimelines,
     getMarcherCoordinateAtTime,
     type SampleMarcherCoordinatesBeat,
@@ -444,13 +445,19 @@ export function buildLightingSegmentShow(
         getSceneStartMs(scene, timingIndex),
     );
 
+    // A page's coordinates are where performers are at the end of the page,
+    // so positions are looked up on arrival timing, as the field does.
     // Built once: O(performers × pages), not O(performers × frames).
-    const marcherTimelines = buildMarcherTimelines({
+    const arrivalTiming = buildMarcherArrivalTiming({
         beats: showData.beats,
         pages: showData.pages.filter(
             (page): page is SampleMarcherCoordinatesPage =>
                 page.start_beat != null,
         ),
+    });
+    const marcherTimelines = buildMarcherTimelines({
+        beats: arrivalTiming.beats,
+        pages: arrivalTiming.pages,
         marchers: showData.marchers ?? [],
         marcherPages: showData.marcherPages,
         pathways: showData.pathways,

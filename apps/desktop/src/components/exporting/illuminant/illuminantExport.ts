@@ -2,6 +2,7 @@ import { db, schema, type DB } from "@/global/database/db";
 import type { SegmentExportRequest } from "@/generated/illuminant-api-contract";
 import {
     buildLightingSegmentShow,
+    buildMarcherArrivalTiming,
     LightingDataSchema,
     sampleMarcherCoordinates,
     type LightingData,
@@ -141,7 +142,7 @@ export function buildIlluminantVisualizerSource({
     fps = DEFAULT_EXPORT_FPS,
 }: BuildIlluminantVisualizerSourceArgs): IlluminantVisualizerSource {
     const parsedLightingData = LightingDataSchema.parse(lightingData);
-    const coordinateSamplingData = buildCoordinateSamplingTiming({
+    const coordinateSamplingData = buildMarcherArrivalTiming({
         beats,
         pages,
     });
@@ -185,55 +186,6 @@ export function buildIlluminantSegmentScenes({
         showData: { beats, pages, marchers, marcherPages, pathways, fps },
         lightingData: LightingDataSchema.parse(lightingData),
     }).scenes;
-}
-
-function buildCoordinateSamplingTiming({
-    beats,
-    pages,
-}: {
-    beats: SampleMarcherCoordinatesBeat[];
-    pages: SampleMarcherCoordinatesPage[];
-}): {
-    beats: SampleMarcherCoordinatesBeat[];
-    pages: SampleMarcherCoordinatesPage[];
-} {
-    if (beats.length === 0 || pages.length === 0) return { beats, pages };
-
-    const beatPositionById = new Map(
-        beats.map((beat) => [beat.id, beat.position]),
-    );
-    const sortedPages = [...pages].sort((a, b) => {
-        const aPosition = beatPositionById.get(a.start_beat) ?? Infinity;
-        const bPosition = beatPositionById.get(b.start_beat) ?? Infinity;
-        return aPosition - bPosition || a.id - b.id;
-    });
-    const pageIdToSamplingStartBeat = new Map<number, number>();
-    const lastBeat = [...beats].sort((a, b) => b.position - a.position)[0]!;
-    const syntheticShowEndBeat: SampleMarcherCoordinatesBeat = {
-        id: Math.max(...beats.map((beat) => beat.id)) + 1,
-        duration: 0,
-        position: lastBeat.position + 1,
-    };
-
-    for (let i = 0; i < sortedPages.length; i++) {
-        const page = sortedPages[i]!;
-        const nextPage = sortedPages[i + 1];
-        pageIdToSamplingStartBeat.set(
-            page.id,
-            i === 0
-                ? page.start_beat
-                : (nextPage?.start_beat ?? syntheticShowEndBeat.id),
-        );
-    }
-
-    return {
-        beats: [...beats, syntheticShowEndBeat],
-        pages: pages.map((page) => ({
-            ...page,
-            start_beat:
-                pageIdToSamplingStartBeat.get(page.id) ?? page.start_beat,
-        })),
-    };
 }
 
 export function serializeSampledMarcherCoordinates(

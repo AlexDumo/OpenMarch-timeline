@@ -202,6 +202,78 @@ describe("buildLightingSegmentShow", () => {
         ]);
     });
 
+    it("lights a wipe when the performer is in its area on the field", () => {
+        // A page's coordinates are where performers are at the END of the
+        // page. Four-second pages: the performer stands at x 0 through page
+        // 1 (0–4 s), walks to x 1000 during page 2 (4–8 s), then stays. So
+        // on the field they are inside the area (x 400–600) from 5.6 s.
+        const source: LightingSegmentShowSource = {
+            showData: {
+                fps: 30,
+                beats: [
+                    { id: 0, duration: 0, position: 0 },
+                    ...Array.from({ length: 12 }, (_, i) => ({
+                        id: i + 1,
+                        duration: 1,
+                        position: i + 1,
+                    })),
+                ],
+                pages: [
+                    { id: 0, start_beat: 0 },
+                    { id: 1, start_beat: 1 },
+                    { id: 2, start_beat: 5 },
+                    { id: 3, start_beat: 9 },
+                ],
+                marchers: [{ id: 1, drill_prefix: "T", drill_order: 1 }],
+                marcherPages: [0, 0, 1000, 1000].map((x, pageId) => ({
+                    marcher_id: 1,
+                    page_id: pageId,
+                    x,
+                    y: 100,
+                })),
+            },
+            lightingData: {
+                scenes: [{ id: 1, start_page_id: 0, name: null }],
+                groups: [{ id: 1, scene_id: 1, name: null }],
+                group_marchers: [
+                    { id: 1, group_id: 1, marcher_id: 1, scene_id: 1 },
+                ],
+                effects: [
+                    effect(
+                        1,
+                        1,
+                        "wipe",
+                        { color: "#ff0000", directionDegrees: 0 },
+                        1,
+                        11,
+                    ),
+                ],
+                effect_groups: [
+                    { id: 1, lighting_effect_id: 1, lighting_group_id: 1 },
+                ],
+                effect_layers: [
+                    {
+                        id: 1,
+                        lighting_effect_id: 1,
+                        left: 400,
+                        top: 0,
+                        width: 200,
+                        height: 200,
+                    },
+                ],
+            },
+        };
+
+        const [first, lit] =
+            buildLightingSegmentShow(source).scenes[0]!.performers[0]!.segments;
+
+        expect(first).toMatchObject({ type: "solid", color: "#000000" });
+        expect(lit).toMatchObject({ type: "solid", color: "#ff0000" });
+        // Off until the performer walks into the area at 5.6 s.
+        expect(first!.durationMs).toBeGreaterThan(5550);
+        expect(first!.durationMs).toBeLessThan(5650);
+    });
+
     it("orders scenes by where they start and ends each at the next one", () => {
         const show = buildLightingSegmentShow(
             makeSource({
