@@ -42,6 +42,12 @@ export type SampleMarcherCoordinatesArgs = {
     marcherPages: readonly SampleMarcherCoordinatesMarcherPage[];
     pathways?: readonly SampleMarcherCoordinatesPathway[];
     fps?: number;
+    /**
+     * Keep sampling to the end of the last beat instead of stopping when the
+     * last page's coordinates are reached. Performers hold their last
+     * position for the extra time.
+     */
+    sampleToEndOfBeats?: boolean;
 };
 
 export type SampledMarcherCoordinates = {
@@ -77,16 +83,24 @@ export function sampleMarcherCoordinates({
     marcherPages,
     pathways = [],
     fps = DEFAULT_FPS,
+    sampleToEndOfBeats = false,
 }: SampleMarcherCoordinatesArgs): SampledMarcherCoordinates {
     if (fps <= 0)
         throw new Error(`fps must be greater than 0. Received ${fps}`);
 
     const sortedPages = sortPagesByBeatPosition(pages, beats);
     const pageTimestamps = getPageTimestampsMilliseconds(sortedPages, beats);
-    const durationMilliseconds =
+    const lastPageMilliseconds =
         sortedPages.length > 0
             ? pageTimestamps.get(sortedPages.at(-1)!.id)!
             : 0;
+    const allBeatsMilliseconds = beats.reduce(
+        (total, beat) => total + Math.max(0, beat.duration) * 1000,
+        0,
+    );
+    const durationMilliseconds = sampleToEndOfBeats
+        ? Math.max(lastPageMilliseconds, allBeatsMilliseconds)
+        : lastPageMilliseconds;
     const sampleTimes = getSampleTimesMilliseconds(durationMilliseconds, fps);
     const timelines = buildMarcherTimelinesFromPageTimestamps({
         marchers,
@@ -121,6 +135,88 @@ export function sampleMarcherCoordinates({
         frameCount: sampleTimes.length,
         durationSeconds: durationMilliseconds / 1000,
         coordinatesByMarcher,
+    };
+}
+
+/**
+ * Moves each page to the moment its coordinates are reached.
+ *
+ * A page's coordinates are where performers stand at the END of that page:
+ * they travel there during the page's counts. The first page is the
+ * exception, since performers start the show on it. So for position lookups
+ * every later page is timed at the start of the page after it. The last page
+ * has no page after it: it lasts `lastPageCounts` beats (at least one, and
+ * never past the end of the show), or to the end of the show when
+ * `lastPageCounts` is omitted.
+ *
+ * Pass the result to {@link buildMarcherTimelines} or
+ * {@link sampleMarcherCoordinates} to get positions that match the field.
+ */
+export function buildMarcherArrivalTiming<
+    TBeat extends SampleMarcherCoordinatesBeat,
+    TPage extends SampleMarcherCoordinatesPage,
+>({
+    beats,
+    pages,
+    lastPageCounts,
+}: {
+    beats: readonly TBeat[];
+    pages: readonly TPage[];
+    /** How many beats the last page lasts. */
+    lastPageCounts?: number;
+}): {
+    beats: (TBeat | SampleMarcherCoordinatesBeat)[];
+    pages: TPage[];
+} {
+    if (beats.length === 0 || pages.length === 0) {
+        return { beats: [...beats], pages: [...pages] };
+    }
+
+    const sortedBeats = [...beats].sort((a, b) => a.position - b.position);
+    const beatIndexById = new Map(
+        sortedBeats.map((beat, index) => [beat.id, index]),
+    );
+    const sortedPages = [...pages].sort((a, b) => {
+        const aIndex = beatIndexById.get(a.start_beat) ?? Infinity;
+        const bIndex = beatIndexById.get(b.start_beat) ?? Infinity;
+        return aIndex - bIndex || a.id - b.id;
+    });
+    // A zero-length beat after the last one marks the end of the show.
+    const showEndBeat: SampleMarcherCoordinatesBeat = {
+        id: Math.max(...beats.map((beat) => beat.id)) + 1,
+        duration: 0,
+        position: sortedBeats.at(-1)!.position + 1,
+    };
+
+    const lastPageArrivalBeat = (page: TPage): number => {
+        const startIndex = beatIndexById.get(page.start_beat);
+        if (lastPageCounts === undefined || startIndex === undefined) {
+            return showEndBeat.id;
+        }
+        const endIndex = startIndex + Math.max(1, Math.round(lastPageCounts));
+        return sortedBeats[endIndex]?.id ?? showEndBeat.id;
+    };
+
+    const arrivalBeatByPageId = new Map<number, number>();
+    for (let i = 0; i < sortedPages.length; i++) {
+        const page = sortedPages[i]!;
+        const nextPage = sortedPages[i + 1];
+        arrivalBeatByPageId.set(
+            page.id,
+            i === 0
+                ? page.start_beat
+                : nextPage
+                  ? nextPage.start_beat
+                  : lastPageArrivalBeat(page),
+        );
+    }
+
+    return {
+        beats: [...beats, showEndBeat],
+        pages: pages.map((page) => ({
+            ...page,
+            start_beat: arrivalBeatByPageId.get(page.id) ?? page.start_beat,
+        })),
     };
 }
 

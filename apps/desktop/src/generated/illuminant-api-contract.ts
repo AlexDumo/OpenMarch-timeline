@@ -54,6 +54,46 @@ export type ExportRequestFields = {
     colorMapping: "RGB" | "GRB";
 };
 
+export type SegmentExportRequest = {
+    scenes: {
+        performers: {
+            performerId: number;
+            lightingGroupId: number;
+            drillNumber: string | null;
+            segments: (
+                | { type: "solid"; color: string; durationMs: number }
+                | {
+                      type: "fade";
+                      fromColor: string;
+                      toColor: string;
+                      durationMs: number;
+                  }
+                | {
+                      type: "flicker";
+                      color: string;
+                      onMinMs: number;
+                      onMaxMs: number;
+                      offMinMs: number;
+                      offMaxMs: number;
+                      durationMs: number;
+                  }
+            )[];
+        }[];
+    }[];
+    showColor:
+        | "RED"
+        | "ORANGE"
+        | "YELLOW"
+        | "GREEN"
+        | "CYAN"
+        | "BLUE"
+        | "PURPLE"
+        | "PINK";
+    title: string;
+    author?: string | undefined;
+    colorMapping?: "RGB" | "GRB" | undefined;
+};
+
 export type ShowColor =
     | "RED"
     | "ORANGE"

@@ -1,6 +1,8 @@
 import { db, schema, type DB } from "@/global/database/db";
-import type { OpenMarchSourceV2 } from "@/generated/illuminant-api-contract";
+import type { SegmentExportRequest } from "@/generated/illuminant-api-contract";
 import {
+    buildLightingSegmentShow,
+    buildMarcherArrivalTiming,
     LightingDataSchema,
     sampleMarcherCoordinates,
     type LightingData,
@@ -30,15 +32,8 @@ export type IlluminantVisualizerShowData = {
     /** Roster used by Illuminant to set each device's `drillNumber`. */
     marchers: SampleMarcherCoordinatesMarcher[];
     /**
-     * Sparse per-page marcher positions, sent alongside `sampledCoordinates`
-     * so the visualizer server can run the exact same
-     * `constructIlluminantShowFromOpenMarchSourceV2` pipeline the Illuminant
-     * Worker's `/api/export/v2` uses (which interpolates from these on
-     * demand rather than reading a dense per-frame track) — keeping the
-     * local preview representative of the real `/api/export/v2` output.
-     * `sampledCoordinates` is kept only so the Python renderer can draw
-     * marcher dots per video frame; it's not consulted by the
-     * lighting-command pipeline anymore.
+     * Sparse per-page marcher positions. Kept for visualizer servers that
+     * predate segments; the preview itself is built from `scenes`.
      */
     marcherPages: SampleMarcherCoordinatesMarcherPage[];
     pathways: SampleMarcherCoordinatesPathway[];
@@ -50,31 +45,24 @@ export type IlluminantVisualizerSource = {
 };
 
 /**
- * Sparse per-page marcher data — the same rows OpenMarch stores in its
- * `marcher_pages`/`pathways` tables — sent to the Illuminant Worker's
- * `/api/export/v2` instead of a dense per-frame coordinate track.
+ * What each performer's light does, as timed segments per scene: the part of
+ * the request sent to the Illuminant service's `/api/export/v3`.
  *
- * The Worker interpolates positions on demand at each scene's sample times
- * (via `@openmarch/core`'s `buildMarcherTimelines`/`getMarcherCoordinateAtTime`),
- * so there's no need to pre-expand a full playback track client-side. Doing
- * so used to produce millions of JSON numbers for a multi-minute show and
- * was the primary cause of Worker OOMs on large shows.
+ * The app works every effect out itself (wipes included, from the same
+ * positions the field shows), so the request carries no database tables and
+ * no positions.
  */
-export type IlluminantApiExportShowData = {
-    beats: SampleMarcherCoordinatesBeat[];
-    pages: SampleMarcherCoordinatesPage[];
-    marchers: SampleMarcherCoordinatesMarcher[];
-    marcherPages: SampleMarcherCoordinatesMarcherPage[];
-    pathways: SampleMarcherCoordinatesPathway[];
-};
-
-export type IlluminantApiExportSource = {
-    showData: IlluminantApiExportShowData;
-    lightingData: LightingData;
-};
+export type IlluminantSegmentScenes = SegmentExportRequest["scenes"];
 
 export type IlluminantVisualizerRequest = IlluminantVisualizerSource & {
     filename: string;
+    /**
+     * The same segments the real export sends. The local visualizer builds
+     * its preview from these, so the video shows exactly what gets exported;
+     * `showData`/`lightingData` are only used to draw performer dots and
+     * scene timing.
+     */
+    scenes: IlluminantSegmentScenes;
     fps?: number;
     width?: number;
     height?: number;
@@ -112,6 +100,8 @@ type BuildIlluminantVisualizerSourceArgs = {
     marcherPages: SampleMarcherCoordinatesMarcherPage[];
     pathways: SampleMarcherCoordinatesPathway[];
     lightingData: LightingData;
+    /** How many beats the last page lasts (the show's last page counts). */
+    lastPageCounts?: number;
     fps?: number;
 };
 
@@ -130,14 +120,13 @@ export async function buildIlluminantVisualizerRequest({
     height?: number;
     hideIds?: boolean;
 }): Promise<IlluminantVisualizerRequest> {
-    const source = buildIlluminantVisualizerSource({
-        ...(await fetchIlluminantVisualizerSourceData(database)),
-        fps,
-    });
+    const sourceData = await fetchIlluminantVisualizerSourceData(database);
+    const source = buildIlluminantVisualizerSource({ ...sourceData, fps });
 
     return {
         filename,
         ...source,
+        scenes: buildIlluminantSegmentScenes({ ...sourceData, fps }),
         fps,
         width,
         height,
@@ -152,12 +141,14 @@ export function buildIlluminantVisualizerSource({
     marcherPages,
     pathways,
     lightingData,
+    lastPageCounts,
     fps = DEFAULT_EXPORT_FPS,
 }: BuildIlluminantVisualizerSourceArgs): IlluminantVisualizerSource {
     const parsedLightingData = LightingDataSchema.parse(lightingData);
-    const coordinateSamplingData = buildCoordinateSamplingTiming({
+    const coordinateSamplingData = buildMarcherArrivalTiming({
         beats,
         pages,
+        lastPageCounts,
     });
     const sampledCoordinates = sampleMarcherCoordinates({
         beats: coordinateSamplingData.beats,
@@ -166,6 +157,8 @@ export function buildIlluminantVisualizerSource({
         marcherPages,
         pathways,
         fps,
+        // The lights run to the end of the music, so the dots must too.
+        sampleToEndOfBeats: true,
     });
 
     return {
@@ -183,80 +176,31 @@ export function buildIlluminantVisualizerSource({
 }
 
 /**
- * Builds the request body sent to the Illuminant Worker's `/api/export/v2`.
- * Unlike {@link buildIlluminantVisualizerSource} (used for the local ffmpeg
- * preview), this sends sparse per-page `marcherPages`/`pathways` rather than
- * a dense per-frame coordinate track — see {@link IlluminantApiExportSource}.
+ * Works out the per-performer lighting segments sent to the Illuminant
+ * service's `/api/export/v3`, and to the local visualizer.
  */
-export function buildIlluminantApiExportSource({
+export function buildIlluminantSegmentScenes({
     beats,
     pages,
     marchers,
     marcherPages,
     pathways,
     lightingData,
-}: BuildIlluminantVisualizerSourceArgs): IlluminantApiExportSource {
-    const parsedLightingData = LightingDataSchema.parse(lightingData);
-
-    return {
+    lastPageCounts,
+    fps = DEFAULT_EXPORT_FPS,
+}: BuildIlluminantVisualizerSourceArgs): IlluminantSegmentScenes {
+    return buildLightingSegmentShow({
         showData: {
             beats,
             pages,
             marchers,
             marcherPages,
             pathways,
+            fps,
+            lastPageCounts,
         },
-        lightingData: parsedLightingData,
-    } satisfies OpenMarchSourceV2;
-}
-
-function buildCoordinateSamplingTiming({
-    beats,
-    pages,
-}: {
-    beats: SampleMarcherCoordinatesBeat[];
-    pages: SampleMarcherCoordinatesPage[];
-}): {
-    beats: SampleMarcherCoordinatesBeat[];
-    pages: SampleMarcherCoordinatesPage[];
-} {
-    if (beats.length === 0 || pages.length === 0) return { beats, pages };
-
-    const beatPositionById = new Map(
-        beats.map((beat) => [beat.id, beat.position]),
-    );
-    const sortedPages = [...pages].sort((a, b) => {
-        const aPosition = beatPositionById.get(a.start_beat) ?? Infinity;
-        const bPosition = beatPositionById.get(b.start_beat) ?? Infinity;
-        return aPosition - bPosition || a.id - b.id;
-    });
-    const pageIdToSamplingStartBeat = new Map<number, number>();
-    const lastBeat = [...beats].sort((a, b) => b.position - a.position)[0]!;
-    const syntheticShowEndBeat: SampleMarcherCoordinatesBeat = {
-        id: Math.max(...beats.map((beat) => beat.id)) + 1,
-        duration: 0,
-        position: lastBeat.position + 1,
-    };
-
-    for (let i = 0; i < sortedPages.length; i++) {
-        const page = sortedPages[i]!;
-        const nextPage = sortedPages[i + 1];
-        pageIdToSamplingStartBeat.set(
-            page.id,
-            i === 0
-                ? page.start_beat
-                : (nextPage?.start_beat ?? syntheticShowEndBeat.id),
-        );
-    }
-
-    return {
-        beats: [...beats, syntheticShowEndBeat],
-        pages: pages.map((page) => ({
-            ...page,
-            start_beat:
-                pageIdToSamplingStartBeat.get(page.id) ?? page.start_beat,
-        })),
-    };
+        lightingData: LightingDataSchema.parse(lightingData),
+    }).scenes;
 }
 
 export function serializeSampledMarcherCoordinates(
@@ -299,6 +243,7 @@ export async function fetchIlluminantVisualizerSourceData(
         effects,
         effectGroups,
         effectLayers,
+        utilityRows,
     ] = await Promise.all([
         database
             .select({
@@ -404,6 +349,10 @@ export async function fetchIlluminantVisualizerSourceData(
             })
             .from(schema.lighting_effect_layers)
             .orderBy(asc(schema.lighting_effect_layers.id)),
+        database
+            .select({ last_page_counts: schema.utility.last_page_counts })
+            .from(schema.utility)
+            .limit(1),
     ]);
 
     return {
@@ -412,6 +361,7 @@ export async function fetchIlluminantVisualizerSourceData(
         marchers,
         marcherPages,
         pathways,
+        lastPageCounts: utilityRows[0]?.last_page_counts ?? undefined,
         lightingData: {
             scenes,
             groups,

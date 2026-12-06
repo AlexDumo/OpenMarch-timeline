@@ -1,3 +1,6 @@
+import { MAX_ILLUMINANT_TITLE_LENGTH } from "./illuminantExportLimits";
+import { SignInButton } from "@/auth/AuthButton";
+import { useAuth } from "@/auth/useAuth";
 import { useCallback, useEffect, useState } from "react";
 import {
     ArrowSquareOutIcon,
@@ -51,6 +54,18 @@ function ShowColorOption({ color }: { color: ShowColor }) {
 }
 
 export default function IlluminantExportTab() {
+    const {
+        isAuthenticated,
+        isLoading: isAuthLoading,
+        isSignInEnabled,
+    } = useAuth();
+    // Shown beside the disabled Export button for as long as the user is
+    // signed out, including while a sign-in is under way in the browser.
+    const signedOutReason = !isSignInEnabled
+        ? "Lighting export needs sign-in, which this build doesn't have."
+        : isAuthLoading
+          ? "Waiting for sign-in. If nothing happens, select Sign in again."
+          : "Sign in to export lighting.";
     const [healthState, setHealthState] = useState<HealthState>("checking");
     const [isExporting, setIsExporting] = useState(false);
     const [showColor, setShowColor] = useState<ShowColor>(DEFAULT_SHOW_COLOR);
@@ -98,7 +113,9 @@ export default function IlluminantExportTab() {
             const request = await buildIlluminantExportSource({
                 showColor,
                 colorMapping,
-                title: title.trim() || "Untitled",
+                title:
+                    title.trim().slice(0, MAX_ILLUMINANT_TITLE_LENGTH) ||
+                    "Untitled",
             });
             const result = await exportIlluminantShow(request);
 
@@ -180,6 +197,7 @@ export default function IlluminantExportTab() {
                     onChange={(e) => setTitle(e.target.value)}
                     className="w-[16rem]"
                     placeholder="Show title"
+                    maxLength={MAX_ILLUMINANT_TITLE_LENGTH}
                 />
             </div>
 
@@ -223,11 +241,24 @@ export default function IlluminantExportTab() {
                 </span>
             </div>
 
-            <div className="flex w-full justify-end">
+            <div className="flex w-full flex-wrap items-center justify-end gap-12">
+                {!isAuthenticated && (
+                    <>
+                        <span className="text-body text-text-subtitle">
+                            {signedOutReason}
+                        </span>
+                        <SignInButton
+                            size="compact"
+                            variant="secondary"
+                            className="shrink-0"
+                        />
+                    </>
+                )}
                 <Button
                     size="compact"
                     onClick={() => void handleExport()}
-                    disabled={isExporting}
+                    disabled={isExporting || !isAuthenticated}
+                    className="shrink-0"
                 >
                     <ArrowSquareOutIcon size={16} />
                     {isExporting ? "Exporting…" : "Export lighting data"}

@@ -1,12 +1,12 @@
 import { db, type DB } from "@/global/database/db";
 import type {
     ExportRequestFields,
+    SegmentExportRequest,
     ShowColor as GeneratedShowColor,
 } from "@/generated/illuminant-api-contract";
 import {
-    buildIlluminantApiExportSource,
+    buildIlluminantSegmentScenes,
     fetchIlluminantVisualizerSourceData,
-    type IlluminantApiExportSource,
 } from "./illuminantExport";
 
 export const SHOW_COLORS = [
@@ -48,8 +48,8 @@ export const COLOR_MAPPINGS = [
 
 export const DEFAULT_COLOR_MAPPING: ColorMapping = "RGB";
 
-export type IlluminantExportSource = IlluminantApiExportSource &
-    ExportRequestFields;
+/** Request body for the Illuminant service's `/api/export/v3`. */
+export type IlluminantExportSource = SegmentExportRequest;
 
 export type IlluminantHealthCheckResult = { ok: boolean };
 
@@ -71,12 +71,12 @@ export async function buildIlluminantExportSource({
     title: string;
     author?: string;
 }): Promise<IlluminantExportSource> {
-    const source = buildIlluminantApiExportSource(
+    const scenes = buildIlluminantSegmentScenes(
         await fetchIlluminantVisualizerSourceData(database),
     );
 
     return {
-        ...source,
+        scenes,
         showColor,
         colorMapping,
         title,
