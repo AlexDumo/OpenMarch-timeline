@@ -24,7 +24,18 @@ import {
 } from "@/shortcuts/definitions";
 import { findBindingOwners, getDisplayBindings } from "@/shortcuts/keymap";
 import { getActionLabel, type Translate } from "@/shortcuts/labels";
-import { isMacPlatform } from "@/shortcuts/platform";
+import {
+    currentShortcutOS,
+    isMacPlatform,
+    type ShortcutOS,
+} from "@/shortcuts/platform";
+import {
+    OS_NAMES,
+    reservedBindingCaps,
+    reservedUse,
+    systemKeyCap,
+    type ReservedUse,
+} from "@/shortcuts/reserved";
 import { searchItems } from "@/shortcuts/search";
 import Shortcut from "@/components/ui/Shortcut";
 import { useShortcutOverridesStore } from "@/stores/ShortcutOverridesStore";
@@ -58,6 +69,24 @@ interface PendingConflict {
     binding: string;
     owners: ActionId[];
 }
+
+/** A key the system keeps for itself, pressed while recording: refused, and the recorder stays open. */
+interface Refusal {
+    id: ActionId;
+    binding: string;
+    use: ReservedUse;
+}
+
+const REFUSAL_KEYS: Readonly<Record<ReservedUse, string>> = {
+    quit: "settings.shortcuts.reserved.quit",
+    hideApp: "settings.shortcuts.reserved.hideApp",
+    hideOthers: "settings.shortcuts.reserved.hideOthers",
+    minimize: "settings.shortcuts.reserved.minimize",
+    closeWindow: "settings.shortcuts.reserved.closeWindow",
+    switchApps: "settings.shortcuts.reserved.switchApps",
+    spotlight: "settings.shortcuts.reserved.spotlight",
+    systemKey: "settings.shortcuts.reserved.systemKey",
+};
 
 /** Captures the next key press, ahead of the shortcut dispatcher and any dialog's Escape handling. */
 function useKeyRecorder(
@@ -110,6 +139,8 @@ function ShortcutRow({
     isOverridden,
     isRecording,
     conflict,
+    refusal,
+    os,
     t,
     language,
     isMac,
@@ -123,6 +154,9 @@ function ShortcutRow({
     isOverridden: boolean;
     isRecording: boolean;
     conflict: PendingConflict | null;
+    refusal: Refusal | null;
+    /** The running system, which a refusal names */
+    os: ShortcutOS;
     t: Translate;
     /** The app's language, for the list of conflicting actions */
     language: string;
@@ -203,6 +237,28 @@ function ShortcutRow({
                     )}
                 </div>
             </div>
+            {refusal && (
+                <p
+                    role="alert"
+                    className="bg-fg-2 rounded-6 text-sub text-text px-8 py-6"
+                >
+                    <T
+                        keyName={REFUSAL_KEYS[refusal.use]}
+                        params={{
+                            os: OS_NAMES[os],
+                            keys: () => (
+                                <Shortcut
+                                    keys={reservedBindingCaps(
+                                        refusal.binding,
+                                        os,
+                                    )}
+                                />
+                            ),
+                            key: () => <Shortcut keys={[systemKeyCap(os)]} />,
+                        }}
+                    />
+                </p>
+            )}
             {conflict && (
                 <div
                     role="alert"
@@ -254,11 +310,13 @@ export default function ShortcutSettings() {
         [tolgeeT],
     );
     const isMac = isMacPlatform();
+    const os = currentShortcutOS();
     const { overrides, addBinding, removeBinding, resetAction, resetAll } =
         useShortcutOverridesStore();
     const [query, setQuery] = useState("");
     const [recording, setRecording] = useState<ActionId | null>(null);
     const [pending, setPending] = useState<PendingConflict | null>(null);
+    const [refusal, setRefusal] = useState<Refusal | null>(null);
     // The row "Change shortcut…" opened on, scrolled to once it shows
     const [scrollTo, setScrollTo] = useState<ActionId | null>(null);
 
@@ -270,6 +328,7 @@ export default function ShortcutSettings() {
             if (action === null || !isActionId(action)) return;
             setQuery("");
             setPending(null);
+            setRefusal(null);
             setRecording(action);
             setScrollTo(action);
         };
@@ -301,6 +360,12 @@ export default function ShortcutSettings() {
         isMac,
         (binding) => {
             if (!recording) return;
+            const use = reservedUse(binding, os);
+            if (use) {
+                setRefusal({ id: recording, binding, use });
+                return;
+            }
+            setRefusal(null);
             const owners = findBindingOwners(
                 recording,
                 binding,
@@ -312,7 +377,10 @@ export default function ShortcutSettings() {
             else addBinding(recording, binding);
             setRecording(null);
         },
-        () => setRecording(null),
+        () => {
+            setRefusal(null);
+            setRecording(null);
+        },
     );
 
     const rows = useMemo<Row[]>(
@@ -409,11 +477,16 @@ export default function ShortcutSettings() {
                                     conflict={
                                         pending?.id === row.id ? pending : null
                                     }
+                                    refusal={
+                                        refusal?.id === row.id ? refusal : null
+                                    }
+                                    os={os}
                                     t={t}
                                     language={language}
                                     isMac={isMac}
                                     onStartRecording={() => {
                                         setPending(null);
+                                        setRefusal(null);
                                         setRecording(row.id);
                                     }}
                                     onRemove={(binding) =>

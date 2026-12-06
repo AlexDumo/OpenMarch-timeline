@@ -49,7 +49,7 @@ import { useTranslate } from "@tolgee/react";
 import { formatBinding } from "@/shortcuts/bindings";
 import Shortcut from "@/components/ui/Shortcut";
 import { isMacPlatform } from "@/shortcuts/platform";
-import { queryClient } from "@/App";
+import { queryClient } from "@/global/queryClient";
 import { allMarchersQueryOptions } from "@/hooks/queries/useMarchers";
 import { historyKeys } from "@/hooks/queries/useHistory";
 import { subscribeHistoryChanges } from "@/db-functions/history";
