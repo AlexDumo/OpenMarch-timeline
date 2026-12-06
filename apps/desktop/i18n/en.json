@@ -3173,6 +3173,7 @@
             "hold": "Hold {key}",
             "holdHeading": "Hold <keys></keys>",
             "holdNoKey": "Hold (no key set)",
+            "toggledHeading": "When toggled on",
             "label": "Start flag positions",
             "level": {
                 "all": "All",
@@ -3183,6 +3184,7 @@
             "stateLine": "Always · Dots: {dots, select, all {All} selected {Selected} other {Off}} · Paths: {paths, select, all {All} selected {Selected} other {Off}}",
             "stateLineHoldText": "Hold {key} · Dots: {dots, select, all {All} selected {Selected} other {Off}} · Paths: {paths, select, all {All} selected {Selected} other {Off}}",
             "stateLineHoldNoKey": "Hold (no key set) · Dots: {dots, select, all {All} selected {Selected} other {Off}} · Paths: {paths, select, all {All} selected {Selected} other {Off}}",
+            "stateLineToggled": "When toggled on · Dots: {dots, select, all {All} selected {Selected} other {Off}} · Paths: {paths, select, all {All} selected {Selected} other {Off}}",
             "partLabel": "{block}: {part}",
             "buttonLabel": "Start flag positions: {state}",
             "stateLineHold": "Hold <keys></keys> · Dots: {dots, select, all {All} selected {Selected} other {Off}} · Paths: {paths, select, all {All} selected {Selected} other {Off}}"
