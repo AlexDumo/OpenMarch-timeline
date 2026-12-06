@@ -5,6 +5,7 @@ import { Slider } from "@openmarch/ui";
 import { useTranslate } from "@tolgee/react";
 import { MAX_ZOOM, MIN_ZOOM } from "@/field/editor/view";
 import { useIsTouchMode } from "@/stores/InputModeStore";
+import ViewFromButton from "./ViewFromButton";
 import {
     fieldLayersIn,
     LAYER_GAP,
@@ -241,7 +242,7 @@ export default function CanvasZoomControls({
             data-field-layer="control"
             data-lift={lift ?? "hidden"}
             className={clsx(
-                "group border-stroke bg-bg-1 rounded-8 touch:w-auto pointer-events-auto absolute right-6 bottom-6 z-10 flex w-160 flex-col overflow-hidden border shadow-lg",
+                "group border-stroke bg-bg-1 rounded-8 touch:w-auto pointer-events-auto absolute right-6 bottom-6 z-10 flex w-200 flex-col overflow-hidden border shadow-lg",
                 lift === null && "invisible",
             )}
             style={lift ? { bottom: 6 + lift } : undefined}
@@ -299,6 +300,12 @@ export default function CanvasZoomControls({
                         className="touch:size-24"
                     />
                 </button>
+
+                {/* View from performers: turns the field around */}
+                <ViewFromButton
+                    disabled={!canvas}
+                    className="border-stroke touch:min-h-48 touch:min-w-48 flex w-full items-center justify-center border-l p-2 transition-colors duration-150 hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-50"
+                />
             </div>
         </div>
     );
