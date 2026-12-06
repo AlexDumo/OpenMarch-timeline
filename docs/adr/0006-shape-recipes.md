@@ -820,7 +820,10 @@ every member:
 
 - **Held through the count** (a `timeline_held_marks` row covering it): editing the shape moves
   the member's arrival and the whole hold with it. It still gets there early, at its new spot.
-- **Not set at the count** (standing since its last keyframe, nothing stored): placing the shape
+  This is the one rule for every edit to a held marcher (ADR 0012 §8.4, owner 2026-12-06). Holds
+  are per marcher: Hold from last keyframe holds exactly the selected marchers, and never the
+  rest of the shape.
+- **Not defined at the count** (standing since its last keyframe, nothing stored): placing the shape
   sets it there, as placing does today (`setAll`): the move of the edit's window ends on its spot
   at the count, though it doesn't move. That pins it, so an edit at an earlier count stops at the
   shape's count instead of carrying through and quietly pulling it off its spot. Editing the shape
@@ -829,11 +832,12 @@ every member:
 Concerns:
 
 - **A hold that covers two shapes' counts.** Editing the later shape moves the whole hold, so the
-  marcher moves at the earlier shape's count too and leaves it (a hole), with the left-box toast
-  naming the earlier shape's count. The alternative is to refuse the edit for that marcher.
-  Proposed: leave and say so.
-- **Arrival timing.** "Got there early" survives a shape edit only for Held members. A Not-set
-  member's pinning move starts at the edit window's start, so an edit makes it travel until the
+  marcher moves at the earlier shape's count too. It **stays listed** in the earlier shape and is
+  shown off its spot there, with no toast (owner, 2026-12-06, ADR 0012 §8.4; 9.1 below:
+  membership changes only when the shape is edited at that count). The earlier text here proposed
+  that it leave with a toast.
+- **Arrival timing.** "Got there early" survives a shape edit only for Held members. A Not
+  defined member's pinning move starts at the edit window's start, so an edit makes it travel until the
   shape's count. This matches what a drag at that count does today.
 - **Starting spots.** A recipe at beat 0 is the starting spots, as `NULL` was. Placing a shape there
   still drops its members' holds from the starting spots (`dropShapeHomeHoldsInTransaction`).
@@ -856,8 +860,10 @@ A shape belongs to a count on the timeline, not to a clip.
   2026-10-29), anchored at that count.
 - **Isolates:** while one move is isolated, a shape shows when any member arrives at its count in
   that move. Members arriving elsewhere are ghosted like other marchers outside the move. Editing
-  or ungrouping it is allowed only when every member arrives in the isolated move, and refused
-  otherwise with a toast ("This shape has marchers in other moves. Edit it outside isolation.").
+  or ungrouping it is allowed only when every member arrives in the isolated move. Otherwise its
+  handles and menu items are greyed out and say why ("This shape has marchers in other moves. Edit
+  it outside isolation."), and a refused key shows the same reason (owner's rule of 2026-11-16:
+  no dead clicks, no refusal by toast alone).
   Isolation promises edits stay in one move, and this keeps that promise. It generalises today's
   Ungroup refusal (`ungroupShape.ts`).
 - **Carries:** a shape is shown at later counts while its members stand on their spots
@@ -882,9 +888,9 @@ takes it off the list; anything else changes its status.
 | Merge with a refit, clip drag, edge resize, flag drag           | If the edit re-times the arrival of **every** member at the count to one new count, the recipe moves there. Otherwise members no longer on their spot at the count leave (holes), and the toast names them. |
 | Delete a move                                                   | Members whose arrival went leave; a recipe with nobody left is deleted. Deleting a page's move with all members still deletes the shape, as the cascade did.                                                |
 | Insert or delete counts, tempo edits, page flag edits           | The recipe's count ripples as an order mark's does (`orderMarkPlace`): with the page flag it's on, else with its count; a shape inside a deleted page goes.                                                 |
-| Member dragged away at the count                                | Leaves, leaving a hole, with the left-box toast (`leftBoxToast.ts`), as now; found by count instead of move.                                                                                                |
-| A member's earlier keyframe edited                              | No effect while the member is pinned at the count (§2). A Held member's hold follows its arrival; if that takes it off its spot, it leaves.                                                                 |
-| Remove keyframe, Clear this page at the count                   | The member leaves the shape (a hole). See 5.3.                                                                                                                                                              |
+| Member dragged away at the count                                | Leaves, leaving a hole, found by count instead of move. No toast; the hole is filled from the shape's bar (owner, 2026-11-22). It stays out over the pages that carry the shape (ADR 0012 §8.5).            |
+| A member's earlier keyframe edited                              | No effect while the member is pinned at the count (§2). A Held member's hold follows its arrival; if that takes it off its spot, it stays listed and shows off its spot (ADR 0012 §8.4).                    |
+| Remove keyframe, Clear this page at the count                   | Acts on exactly the selected marchers. Each leaves the shape (a hole), with no toast. Clearing every member deletes the shape (owner, 2026-11-22). See 5.3.                                                 |
 | Marcher deleted                                                 | Its member rows cascade, as now.                                                                                                                                                                            |
 
 - **Ungroup marks** (`UNGROUPED_RECIPE_KIND`) are stored at a count, like shapes: on the shape's
@@ -989,8 +995,9 @@ which builds on this revision.
    - **Timeline:** a diamond with the shape's glyph at each mark's count, on the page row in Basic
      and as in §3 in Expert. One diamond: the shape doesn't change. Two: it changes between them.
    - **Field:** on a count with a mark, the shape draws solid with its handles. On a count that
-     carries one, it draws dotted and labeled "Same as page 14". Selecting it shows the handles
-     dashed; the first drag adds the mark (4).
+     carries one, its outline stays solid (owner, 2026-12-03: no dashed, dotted or faded outline
+     for members that are Not defined). Selecting it shows the handles; the first drag adds the
+     mark (4). A carried shape's members are Not defined unless held (ADR 0012 §8.3).
 8. **Edge cases:**
    - Deleting the earlier mark while the later one exists: the later keeps its shape, and a
      follow move between them unlinks and plays as it did.
