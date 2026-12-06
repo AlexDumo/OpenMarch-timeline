@@ -59,8 +59,17 @@ export default function ShortcutDispatcher({
         // and by the time the press reaches this dispatcher the layer may be gone, so the same
         // Escape would also cancel the shape tool (sims, round 7)
         let layerOpenAtPress = false;
+        // Whether a pointer pressed since the last key: focus a menu hands back after a click
+        // can still match :focus-visible, but that control wasn't reached by keyboard
+        let pointerSinceKey = false;
+        let pointerBeforePress = false;
+        const onPointerDownCapture = () => {
+            pointerSinceKey = true;
+        };
         const onKeyDownCapture = (event: KeyboardEvent) => {
             layerOpenAtPress = event.key === "Escape" && layerIsOpen();
+            pointerBeforePress = pointerSinceKey;
+            pointerSinceKey = false;
         };
         const onKeyDown = (event: KeyboardEvent) => {
             if (event.key === "Escape" && layerOpenAtPress) return;
@@ -79,6 +88,7 @@ export default function ShortcutDispatcher({
                     !event.ctrlKey &&
                     !event.metaKey &&
                     !event.shiftKey &&
+                    !pointerBeforePress &&
                     !focused.hasAttribute(CLICK_FOCUS_ATTRIBUTE) &&
                     focused.closest("[data-shape-editor]")
                 )
@@ -142,11 +152,17 @@ export default function ShortcutDispatcher({
             const release = pressAction(entry.id);
             if (release) held.set(event.code, release);
         };
+        window.addEventListener("pointerdown", onPointerDownCapture, true);
         window.addEventListener("keydown", onKeyDownCapture, true);
         window.addEventListener("keydown", onKeyDown);
         window.addEventListener("keyup", onKeyUp);
         window.addEventListener("blur", releaseAll);
         return () => {
+            window.removeEventListener(
+                "pointerdown",
+                onPointerDownCapture,
+                true,
+            );
             window.removeEventListener("keydown", onKeyDownCapture, true);
             window.removeEventListener("keydown", onKeyDown);
             window.removeEventListener("keyup", onKeyUp);
