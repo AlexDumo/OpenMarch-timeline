@@ -4655,7 +4655,9 @@
             "ui": "View",
             "field": "Field",
             "path": "Paths"
-        }
+        },
+        "settingsHint": "Change and add shortcuts:",
+        "settingsLink": "Settings › Keyboard shortcuts"
     },
     "shortcut": {
         "gesture": {
@@ -5983,5 +5985,9 @@
         "previewHelp": "Drill import is in preview; tell us on Discord or at {email}.",
         "skippedAnimations": "{count, plural, one {One animation has} other {# animations have}} no cue in OpenMarch yet, so {count, plural, one {it wasn't} other {they weren't}} brought in: {names}.",
         "skippedEquipment": "The other app's equipment {ids} isn't known yet, so switches to it weren't brought in."
+    },
+    "changeShortcut": {
+        "label": "Change shortcut…",
+        "ariaLabel": "Change the shortcut for {action}"
     }
 }

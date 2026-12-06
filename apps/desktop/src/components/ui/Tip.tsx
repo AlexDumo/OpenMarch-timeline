@@ -108,7 +108,8 @@ export function Tip({
             disabled={disabled}
             side={side}
             closeOnPress
-            className={oneLine ? "max-w-none" : TIP_MAX_WIDTH}
+            // Above the palette and dialogs, whose controls have tips too
+            className={`z-[1000] ${oneLine ? "max-w-none" : TIP_MAX_WIDTH}`}
         >
             {control}
         </ShortcutTooltip>

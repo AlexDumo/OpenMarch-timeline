@@ -17,6 +17,7 @@ import {
 import { bindingFromEvent, formatBinding } from "@/shortcuts/bindings";
 import {
     ACTION_IDS,
+    isActionId,
     getActionDefinition,
     type ActionCategory,
     type ActionId,
@@ -27,6 +28,11 @@ import { isMacPlatform } from "@/shortcuts/platform";
 import { searchItems } from "@/shortcuts/search";
 import Shortcut from "@/components/ui/Shortcut";
 import { useShortcutOverridesStore } from "@/stores/ShortcutOverridesStore";
+import {
+    SHORTCUT_TO_RECORD_EVENT,
+    SHORTCUT_TO_RECORD_STORAGE_KEY,
+    takeShortcutToRecord,
+} from "@/settings/openSettingsAt";
 
 /** What the settings view shows as one group; the command palette still groups by raw category. */
 const DISPLAY_GROUPS: readonly {
@@ -128,7 +134,10 @@ function ShortcutRow({
     onDismissConflict: () => void;
 }) {
     return (
-        <li className="group/row flex flex-col gap-4 py-12">
+        <li
+            className="group/row flex flex-col gap-4 py-12"
+            data-shortcut-row={row.id}
+        >
             <div className="flex min-h-[24px] items-center justify-between gap-16">
                 <span className="text-body text-text min-w-0">{row.label}</span>
                 <div className="flex flex-wrap items-center justify-end gap-4">
@@ -250,6 +259,42 @@ export default function ShortcutSettings() {
     const [query, setQuery] = useState("");
     const [recording, setRecording] = useState<ActionId | null>(null);
     const [pending, setPending] = useState<PendingConflict | null>(null);
+    // The row "Change shortcut…" opened on, scrolled to once it shows
+    const [scrollTo, setScrollTo] = useState<ActionId | null>(null);
+
+    // "Change shortcut…" in the command palette or the `?` list (#1496): this row, recording.
+    // Taken when the section opens, and when it's asked for while already showing.
+    useEffect(() => {
+        const take = () => {
+            const action = takeShortcutToRecord();
+            if (action === null || !isActionId(action)) return;
+            setQuery("");
+            setPending(null);
+            setRecording(action);
+            setScrollTo(action);
+        };
+        take();
+        const onStorage = (event: StorageEvent) => {
+            if (
+                event.key === SHORTCUT_TO_RECORD_STORAGE_KEY &&
+                event.newValue !== null
+            )
+                take();
+        };
+        window.addEventListener("storage", onStorage);
+        window.addEventListener(SHORTCUT_TO_RECORD_EVENT, take);
+        return () => {
+            window.removeEventListener("storage", onStorage);
+            window.removeEventListener(SHORTCUT_TO_RECORD_EVENT, take);
+        };
+    }, []);
+    useEffect(() => {
+        if (scrollTo === null) return;
+        document
+            .querySelector(`[data-shortcut-row="${scrollTo}"]`)
+            ?.scrollIntoView?.({ block: "center" });
+        setScrollTo(null);
+    }, [scrollTo]);
 
     useKeyRecorder(
         recording !== null,

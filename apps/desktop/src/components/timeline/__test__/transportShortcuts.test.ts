@@ -231,6 +231,7 @@ describe("the shortcuts list (UI-17 follow-up)", () => {
         expect(timeline?.rows).toContainEqual({
             label: "actions.timeline.goTo",
             keys: "G",
+            action: "timelineGoTo",
         });
         // K kept the selection on a page until kept spots were removed (holds, #467)
         expect(timeline?.rows.map((row) => row.keys)).not.toContain("K");

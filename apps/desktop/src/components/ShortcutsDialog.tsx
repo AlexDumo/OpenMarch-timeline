@@ -2,6 +2,7 @@ import { useTolgee } from "@tolgee/react";
 import tolgee from "@/global/singletons/Tolgee";
 import { Dialog, DialogContent, DialogTitle } from "@openmarch/ui";
 import { Fragment } from "react";
+import { GearSixIcon } from "@phosphor-icons/react";
 import Shortcut from "@/components/ui/Shortcut";
 import { useShortcutsDialogStore } from "@/stores/ShortcutsDialogStore";
 import { useShortcutOverridesStore } from "@/stores/ShortcutOverridesStore";
@@ -16,6 +17,14 @@ import { getDisplayBindings, type ShortcutOverrides } from "@/shortcuts/keymap";
 import { getActionLabel, type Translate } from "@/shortcuts/labels";
 import { isMacPlatform } from "@/shortcuts/platform";
 import { isBasicMode, useIsBasicMode } from "@/stores/EditorModeStore";
+import {
+    ChangeShortcutButton,
+    ChangeShortcutMenu,
+} from "@/shortcuts/ChangeShortcut";
+import {
+    openSettingsAt,
+    openShortcutSettingsAt,
+} from "@/settings/openSettingsAt";
 
 /**
  * The order and names of the groups, by each action's category (`shortcuts/definitions.ts`). The
@@ -49,6 +58,8 @@ interface Row {
      * " / " ("ArrowUp / ArrowDown"); shown as `Shortcut`s for this platform
      */
     readonly keys: string;
+    /** The action whose shortcut it is: "Change shortcut…" opens it in Settings (#1496) */
+    readonly action?: ActionId;
 }
 
 interface ExtraRow extends Row {
@@ -192,6 +203,7 @@ export function shortcutGroups(
         rows.push({
             label: getActionLabel(id, translate),
             keys: shortcutKeys(binding, isMac),
+            action: id,
         });
         byCategory.set(action.category, rows);
     }
@@ -205,7 +217,12 @@ export function shortcutGroups(
                     const keys = extraRowKeys(row, overrides, isMac);
                     return keys === null
                         ? []
-                        : [{ label: tolgee.t(row.labelKey, row.label), keys }];
+                        : [
+                              {
+                                  label: tolgee.t(row.labelKey, row.label),
+                                  keys,
+                              },
+                          ];
                 }),
         ];
         byCategory.delete(category);
@@ -246,7 +263,8 @@ function RowKeys({ keys }: { keys: string }) {
 /**
  * The keyboard shortcuts list (UI-17 follow-up), as GitHub's and Figma's `?`: every shortcut by
  * group, read from the action definitions and the user's changed shortcuts so it stays right,
- * plus the timeline's own keys. Settings has the full list, where shortcuts can be changed.
+ * plus the timeline's own keys. Settings has the full list, where shortcuts can be changed: its
+ * link at the top, or "Change shortcut…" on an action's row (a gear on hover, or right-click).
  */
 export default function ShortcutsDialog() {
     const open = useShortcutsDialogStore((s) => s.open);
@@ -255,6 +273,11 @@ export default function ShortcutsDialog() {
     const { t } = useTolgee(["language"]);
     const basic = useIsBasicMode();
     if (!open) return null;
+    // Settings opens once this list has closed
+    const changeShortcut = (action: ActionId) => {
+        setOpen(false);
+        openShortcutSettingsAt(action);
+    };
     const groups = shortcutGroups(
         (key, params) => t(key, params as never),
         overrides,
@@ -268,6 +291,21 @@ export default function ShortcutsDialog() {
                 aria-describedby={undefined}
             >
                 <DialogTitle>{t("shortcutsDialog.title")}</DialogTitle>
+                <p className="text-sub text-text-subtitle -mt-8 mb-8 flex flex-wrap items-center gap-x-4">
+                    <GearSixIcon size={16} aria-hidden />
+                    {t("shortcutsDialog.settingsHint")}
+                    <button
+                        type="button"
+                        data-testid="shortcuts-dialog-settings-link"
+                        onClick={() => {
+                            setOpen(false);
+                            openSettingsAt("shortcuts");
+                        }}
+                        className="text-accent focus-visible:ring-accent rounded-4 outline-hidden hover:underline focus-visible:ring-2"
+                    >
+                        {t("shortcutsDialog.settingsLink")}
+                    </button>
+                </p>
                 <div
                     data-testid="shortcuts-dialog"
                     className="columns-1 gap-24 md:columns-2"
@@ -281,19 +319,53 @@ export default function ShortcutsDialog() {
                                 {group.title}
                             </h3>
                             <dl className="flex flex-col gap-4">
-                                {group.rows.map((row) => (
-                                    <div
-                                        key={`${row.label}|${row.keys}`}
-                                        className="text-body flex items-center justify-between gap-12"
-                                    >
-                                        <dt className="text-text">
-                                            {row.label}
-                                        </dt>
-                                        <dd className="shrink-0">
-                                            <RowKeys keys={row.keys} />
-                                        </dd>
-                                    </div>
-                                ))}
+                                {group.rows.map((row) => {
+                                    const { action } = row;
+                                    const line = (
+                                        <div
+                                            key={`${row.label}|${row.keys}`}
+                                            data-testid="shortcuts-dialog-row"
+                                            className="text-body group/row flex items-center justify-between gap-12"
+                                        >
+                                            <dt className="text-text">
+                                                {row.label}
+                                            </dt>
+                                            <dd className="flex shrink-0 items-center gap-4">
+                                                <RowKeys keys={row.keys} />
+                                                {/* Gestures have no action: the room
+                                                    stays, so the keys line up */}
+                                                {action ? (
+                                                    <ChangeShortcutButton
+                                                        className="opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100"
+                                                        actionLabel={row.label}
+                                                        onChange={() =>
+                                                            changeShortcut(
+                                                                action,
+                                                            )
+                                                        }
+                                                    />
+                                                ) : (
+                                                    <span
+                                                        aria-hidden
+                                                        className="size-24 shrink-0"
+                                                    />
+                                                )}
+                                            </dd>
+                                        </div>
+                                    );
+                                    return action ? (
+                                        <ChangeShortcutMenu
+                                            key={`${row.label}|${row.keys}`}
+                                            onChange={() =>
+                                                changeShortcut(action)
+                                            }
+                                        >
+                                            {line}
+                                        </ChangeShortcutMenu>
+                                    ) : (
+                                        line
+                                    );
+                                })}
                             </dl>
                         </section>
                     ))}

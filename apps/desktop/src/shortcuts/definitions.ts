@@ -2266,6 +2266,11 @@ export type ActionId = keyof typeof ACTIONS;
 
 export const ACTION_IDS = Object.keys(ACTIONS) as ActionId[];
 
+/** Whether a string from outside the code (storage, a link) names an action */
+export function isActionId(id: string): id is ActionId {
+    return Object.hasOwn(ACTIONS, id);
+}
+
 export const NUDGE_ACTION_IDS = ACTION_IDS.filter((id) =>
     id.startsWith("moveSelectedMarchers"),
 );
