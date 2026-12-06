@@ -11,6 +11,7 @@ covers:
   - action:openSettings
   - i18n:settings.shortcuts
   - i18n:shortcutsDialog
+  - i18n:changeShortcut
 sidebar:
   order: 1
 ---
@@ -22,13 +23,23 @@ import ShortcutList from "@/components/docs/ShortcutList.astro";
 
 These are OpenMarch's default shortcuts. The tables are the app's own list, grouped the same way, with one key for each action; [Other keys](#other-keys) after them has the second keys some actions have, and the keys that work only in Edit music, on the timeline or in the 3D View. Keys are shown for your system: on a Mac, ⌘ is Command, ⌥ is Option and ⇧ is Shift; on Windows and Linux, the same shortcuts use Ctrl and Alt. Shortcuts marked Expert only work in [Expert mode](/guides/start/basic-and-expert/).
 
-In the app, press <Kbd action="showShortcuts" /> or choose <Ui k="menu.help.title" /> › <Ui k="menu.help.showShortcuts" /> to see the list, with any keys you have changed. To find a command and its shortcut by name, press <Kbd action="openCommandPalette" /> and start typing.
+In the app, press <Kbd action="showShortcuts" /> or choose <Ui k="menu.help.title" /> › <Ui k="menu.help.showShortcuts" /> to see the list, with any keys you have changed; <Ui k="shortcutsDialog.settingsLink" plain /> at its top opens Settings to change them. To find a command and its shortcut by name, press <Kbd action="openCommandPalette" /> and start typing.
 
 Some shortcuts in the table are held while you drag, scroll or click; those show the gesture after the keys. On a tablet without a keyboard, buttons over the field stand in for the held keys; see [Use OpenMarch on a tablet](/guides/workspace/on-a-tablet/#the-buttons-over-the-field).
 
 A shortcut whose command can't run right now does nothing, such as Delete when the lines you picked can't be deleted. If the command's button is on screen, it lights up and shows why for a moment.
 
 ## Change a shortcut
+
+The quickest way starts from the command: in the command palette (<Kbd action="openCommandPalette" />) or the shortcuts list (<Kbd action="showShortcuts" />), point at the command's row and select the gear at its end, or right-click the row and choose <Ui k="changeShortcut.label" />. Settings opens on that row, ready for the new keys: press them, or press <Kbd keys="Esc" /> to leave the shortcut as it was.
+
+<Media
+  id="reference-change-shortcut"
+  alt="The command palette with metronome typed. The Toggle metronome row is highlighted, with its Ctrl+M shortcut and a gear at the end of the row, whose tooltip reads Change shortcut…."
+  maxWidth={560}
+/>
+
+Or start from Settings:
 
 1. Open <Ui k="settings.title" /> (<Kbd action="openSettings" />) and select <Ui k="settings.shortcuts" />.
 2. Find the action in the list, or type part of its name in <Ui k="settings.shortcuts.search" />.

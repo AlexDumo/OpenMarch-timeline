@@ -287,8 +287,14 @@ export default function ShortcutsDialog() {
     return (
         <Dialog open onOpenChange={setOpen}>
             <DialogContent
-                className="max-h-[80vh] w-[min(56rem,90vw)] overflow-y-auto"
+                className="max-h-[80vh] w-[min(56rem,90vw)] overflow-y-auto outline-hidden"
                 aria-describedby={undefined}
+                // The list itself takes the focus, not the Settings link above it: a ring there
+                // reads as a selection, and Tab still reaches the link and the gears
+                onOpenAutoFocus={(event) => {
+                    event.preventDefault();
+                    (event.currentTarget as HTMLElement | null)?.focus();
+                }}
             >
                 <DialogTitle>{t("shortcutsDialog.title")}</DialogTitle>
                 <p className="text-sub text-text-subtitle -mt-8 mb-8 flex flex-wrap items-center gap-x-4">
