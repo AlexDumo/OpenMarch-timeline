@@ -5,7 +5,8 @@
 - Status: accepted by the owner on 2026-11-15, decision by decision, in a
   design pass (the record is under "Decisions with the owner"). Amended on
   2026-11-25 for Facing: a cue is its result, and its transition leads into
-  it (see the amendment at the end).
+  it (see the amendment at the end). Amended on 2026-12-05: props get cues,
+  starting with Facing for their turn.
 - Date: 2026-11-15
 - Supersedes in part: [ADR 0004](0004-performer-cues.md) D-1 to D-3 and its
   channels, including those of its 2026-10-11 amendment, and the Feet default
@@ -83,8 +84,9 @@ file on fork main holds cues.
 
 ### D-1 What is a cue, and what isn't
 
-- **Entity:** a performer (a `marchers` row of type `marcher`). Props may get
-  cues later.
+- **Entity:** a performer (a `marchers` row of type `marcher`). Amended
+  2026-12-05: props get the cue types that fit them, starting with Facing
+  (see the amendment).
 - **Cue type:** controls exactly one parameter of a performer.
 - **Cue:** a type, a value, a moment (a beat id, at the count's click) and the
   performers it applies to.
@@ -413,3 +415,59 @@ showing who holds which.
 - Still to come: each flag's own Artwork on its silks in the 3D View (today
   they show the guard's one Artwork, or a plain silk), and editing a flag
   after it's added.
+
+## Amendment 2026-12-05: props get cues, and a prop's turn is its Facing
+
+Owner, 2026-12-05, after in-app report 14 (0.2.0-beta.7): a prop turned between
+two pages slid to its new spot at its old angle, then snapped to the new angle
+on the page's count. Its turn was an `item_geometry` row with a 1-count
+transition, apart from the move. Fork #1094 had planned a prop-only Turn cue
+type; the owner chose to reuse Facing instead.
+
+### Decision
+
+- **Props are cue entities** for the types that fit them. A cue may name a
+  prop (a `marchers` row of type `item` whose item is a prop) in
+  `cue_marchers` exactly as it names a performer. Equipment items still get
+  no cues.
+- **A prop's turn is its Facing.** It is the same parameter (where its front
+  points) with the same values, speed and rules as a performer's (the
+  2026-11-25 amendment): Front, Back and the sides turn the nearest way,
+  Angle goes to exactly its degrees, and angles aren't wrapped. Compile
+  resolves Facing for props; every other type still skips them.
+- **A prop's default Facing** is front (0°). A prop placed at another angle
+  gets a lasting Facing Angle cue on the count it appears on.
+- **Where it shows.** On the 2D field a prop's Facing turns its whole outline,
+  and no facing caret is drawn for it. In the 3D View it turns the model or
+  block, as `item_geometry.rotation` did.
+- **Turning a prop on the field** (its turn handle, or the Props panel's
+  Rotation) writes a Facing Angle cue at the playhead, with its transition
+  taken from the start flag → playhead window, so the prop turns while it
+  moves.
+- **Storage.** `item_geometry.rotation` is no longer read. A data migration
+  turns each prop's rotations into Facing cues: its first row's angle becomes
+  a lasting Angle cue on that row's count (none when it is 0°), and each later
+  row whose angle changed becomes an Angle cue on its count with that row's
+  transition length (none when it is 1).
+
+Props are in the Facing lane, and the field menu's Facing submenu turns a
+selected prop: the editor's compile counts props (marchers rows of items whose
+kind is `prop`) as `CueMarcherType` `"prop"`, and the Facing commands reach
+selected props while the Equipment commands still reach performers alone.
+
+### Still to build (fork #1094)
+
+- **Visible**: an on/off cue type for performers and props, instant, with no
+  fade or roll-out style. It replaces "on field from its creation count".
+- **Size**, then **Tilt** and **Lift**, as prop cue types. Tarps (props whose
+  surface is `floor`) can crop or stretch on a Size change and don't tilt or
+  lift. Dragging an edge writes Size and the move over the same window, so the
+  opposite edge stays put. `rolls_out` and `leading_edge` go away.
+
+### Consequences
+
+- Shows written by a build without this step keep their turns: the migration
+  moves them into cues when the file opens.
+- A build from before this step ignores Facing cues on props and reads
+  `item_geometry.rotation`, so it would show stale turns. The file version
+  rises with this step, so those builds don't edit such a file.

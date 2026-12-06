@@ -13,6 +13,7 @@ import { schema } from "@/global/database/db";
 import { DbConnection, DbTransaction } from "./types";
 import { afterHistoryCommit, transactionWithHistory } from "./history";
 import { nearestSurvivingBeatByTime } from "./itemBeatRemap";
+import { markPropFacingModelInTransaction } from "./timelineLanes";
 
 export interface DatabaseCue {
     id: number;
@@ -199,8 +200,23 @@ const insertPerformersInTransaction = async (
         cue_id: cueId,
         marcher_id,
     }));
-    if (values.length > 0)
-        await tx.insert(schema.cue_marchers).values(values).run();
+    if (values.length === 0) return;
+    await tx.insert(schema.cue_marchers).values(values).run();
+    // A cue on a prop (its Facing, its turn) is read only by builds that know it (file version 22)
+    const onItem = await tx
+        .select({ id: schema.marchers.id })
+        .from(schema.marchers)
+        .where(
+            and(
+                inArray(
+                    schema.marchers.id,
+                    values.map((v) => v.marcher_id),
+                ),
+                eq(schema.marchers.type, "item"),
+            ),
+        )
+        .get();
+    if (onItem) await markPropFacingModelInTransaction(tx);
 };
 
 /** Creates cues with their performers. Throws if a cue names no marcher. */

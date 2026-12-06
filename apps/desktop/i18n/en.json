@@ -1092,9 +1092,11 @@
             "swapMarchers": "Swap marchers",
             "timeline": {
                 "goToHeldPage": "Go to Page {page}, where this hold starts",
+                "goToLandingPage": "Go to Page {page}, where this move lands",
                 "goToPage": "Go to Page {page}, where these marchers last moved",
                 "goToStart": "Go to the start",
                 "heldFromStart": "{held} · since the start",
+                "heldOfSelected": "{count} of {total} selected {held}",
                 "heldSince": "{held} · since Page {page}",
                 "holdFrom": "Last moved on Page {page}",
                 "holdFromStart": "No moves since the start",
@@ -1107,9 +1109,9 @@
                     "stand": "Stand"
                 },
                 "movesOnThisPage": "Moves on this page",
+                "movingLandsOn": "{moving} · lands on Page {page}",
                 "notDefinedFromStart": "{notDefined} · showing the start",
-                "notDefinedShowing": "{notDefined} · showing Page {page}",
-                "heldOfSelected": "{count} of {total} selected {held}"
+                "notDefinedShowing": "{notDefined} · showing Page {page}"
             },
             "title": "{count} Marchers",
             "titleSingle": "Marcher {drillNumber}",
@@ -2234,6 +2236,14 @@
         "utilityUpdateFailed": "Couldn't save the settings",
         "shortcuts.conflictWith": "<keys></keys> is already used by {actions}.",
         "shortcuts.recordingHint": "Press keys… (<keys></keys> to cancel)",
+        "shortcuts.reserved.quit": "{os} uses <keys></keys> to quit, so it can't be used here. Try another key.",
+        "shortcuts.reserved.hideApp": "{os} uses <keys></keys> to hide the app, so it can't be used here. Try another key.",
+        "shortcuts.reserved.hideOthers": "{os} uses <keys></keys> to hide other apps, so it can't be used here. Try another key.",
+        "shortcuts.reserved.minimize": "{os} uses <keys></keys> to minimize the window, so it can't be used here. Try another key.",
+        "shortcuts.reserved.closeWindow": "{os} uses <keys></keys> to close the window, so it can't be used here. Try another key.",
+        "shortcuts.reserved.switchApps": "{os} uses <keys></keys> to switch apps, so it can't be used here. Try another key.",
+        "shortcuts.reserved.spotlight": "{os} uses <keys></keys> to open Spotlight, so it can't be used here. Try another key.",
+        "shortcuts.reserved.systemKey": "{os} keeps every shortcut with <key></key> for itself, so <keys></keys> can't be used here. Try another key.",
         "shortcuts.category.field": "Field",
         "general.workingCopySaves": "Save shows through a working copy",
         "general.workingCopySaves.description": "Edits go to a private copy, and your show file is updated a few seconds after you stop editing, all at once. Safe in folders that OneDrive, iCloud Drive or Dropbox sync. Turn it off to write every change straight to the show file, as earlier versions did. Applies to the next show you open.",
@@ -3161,10 +3171,11 @@
             "held": "Held",
             "heldLower": "held",
             "holdFromPrevious": "Hold from last keyframe",
+            "holdOverWindow": "Hold from start flag to playhead",
+            "moving": "Moving",
             "notDefined": "Not defined",
             "notDefinedLower": "not defined",
             "removeKeyframe": "Remove keyframe",
-            "holdOverWindow": "Hold from start flag to playhead",
             "splitHold": "Split hold here"
         },
         "startFlagPositions": {

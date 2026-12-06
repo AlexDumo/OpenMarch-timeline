@@ -41,6 +41,7 @@ import {
     itemOutlineChanges,
 } from "@/items/itemOutlineTimeline";
 import { propColorsByMarcher } from "@/items/propColor";
+import { usePropTurns } from "@/items/usePropTurns";
 import { useDatabaseReady } from "@/hooks/useDatabaseReady";
 import { useTimingObjects } from "@/hooks";
 import { useFieldImage } from "@/view3d/window/useFieldImage";
@@ -1110,6 +1111,8 @@ function useFieldItems(
 ): ReadonlyMap<number, string> {
     const { data: itemRows } = useQuery(allItemsQueryOptions());
     const { data: geometry } = useQuery(itemGeometryQueryOptions());
+    // A prop's turn is its Facing (ADR 0015, 2026-12-05)
+    const turns = usePropTurns(itemRows);
     const { data: assets } = useQuery(showAssetsQueryOptions());
     const library = useMemo(() => libraryModels(assets), [assets]);
     const { hiddenPropIds, showPropNames, propNameOverrides } =
@@ -1129,6 +1132,7 @@ function useFieldItems(
                 geometry: geometry ?? [],
                 beatIndexes: beatIndexesById(beats),
             }),
+            turns,
             hidden: new Set(
                 rows
                     .filter((item) => hiddenPropIds[item.id])
@@ -1145,7 +1149,7 @@ function useFieldItems(
             ),
             library,
         });
-    }, [items, itemRows, geometry, beats, hiddenPropIds, library]);
+    }, [items, itemRows, geometry, turns, beats, hiddenPropIds, library]);
     return useMemo(
         () =>
             new Map(

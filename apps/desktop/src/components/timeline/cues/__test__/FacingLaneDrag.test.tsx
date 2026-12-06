@@ -135,7 +135,7 @@ function renderLane(
     } = {},
 ) {
     const compiled = compileShowCues(marchers, beats, cues);
-    const show = { ...compiled, cues, marchers };
+    const show = { ...compiled, cues, marchers, propIds: new Set<number>() };
     const lane = facingLane({
         compiled: compiled.compiled,
         cues,

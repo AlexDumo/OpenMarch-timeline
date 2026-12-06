@@ -14,7 +14,12 @@
  *   toward the audience) is +Z, so the 2D turn (clockwise on screen) turns
  *   +X toward +Z.
  */
-import { itemGeometryAt, type GeometryChange } from "@openmarch/core";
+import { type GeometryChange } from "@openmarch/core";
+import {
+    itemGeometryWithTurn,
+    type PropTurnAt,
+    type PropTurns,
+} from "@/items/propTurns";
 import type { ItemGeometry, WorldPoint } from "@openmarch/core";
 import { outlineShape, type Pt } from "@/items/itemOutlines";
 import type { ItemOutlineChanges } from "@/items/itemOutlineTimeline";
@@ -36,6 +41,8 @@ export interface PropTrack {
     changes: readonly GeometryChange[];
     /** Its own color, or null for the frame's default */
     color: BlockRgb | null;
+    /** A prop's turn, its Facing (`propTurns`); unset keeps the stored rotation */
+    turnAt?: PropTurnAt;
 }
 
 /**
@@ -49,8 +56,11 @@ export function propTracks(
     {
         hidden,
         colorOf,
+        turns,
     }: {
         hidden?: ReadonlySet<number>;
+        /** The props' turns by marcher id (`propTurns`) */
+        turns?: PropTurns;
         /** The prop's own color by marcher id, or null for none */
         colorOf?: (marcherId: number) => BlockRgb | null;
     } = {},
@@ -61,6 +71,7 @@ export function propTracks(
             marcherId,
             changes: [...list].sort((a, b) => a.beat - b.beat),
             color: colorOf?.(marcherId) ?? null,
+            turnAt: turns?.get(marcherId),
         }))
         .sort((a, b) => a.marcherId - b.marcherId);
 }
@@ -207,7 +218,11 @@ export function placePropBlocks(
 ): void {
     frame.counts.fill(0);
     for (const track of tracks) {
-        const geometry = itemGeometryAt(track.changes, beat);
+        const geometry = itemGeometryWithTurn(
+            track.changes,
+            beat,
+            track.turnAt,
+        );
         if (!geometry || !positionInto(track.marcherId, scratch)) continue;
         const k = frame.keys.indexOf(keyOf(geometry));
         if (k < 0) continue;

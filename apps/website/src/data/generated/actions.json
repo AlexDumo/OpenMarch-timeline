@@ -444,20 +444,6 @@
             {
                 "mac": {
                     "keys": [
-                        "⌘",
-                        "M"
-                    ]
-                },
-                "other": {
-                    "keys": [
-                        "Ctrl",
-                        "M"
-                    ]
-                }
-            },
-            {
-                "mac": {
-                    "keys": [
                         "⌃",
                         "M"
                     ]
@@ -548,20 +534,6 @@
         "label": "Hold from last keyframe",
         "category": "batchEdit",
         "bindings": [
-            {
-                "mac": {
-                    "keys": [
-                        "⌘",
-                        "H"
-                    ]
-                },
-                "other": {
-                    "keys": [
-                        "Ctrl",
-                        "H"
-                    ]
-                }
-            },
             {
                 "mac": {
                     "keys": [
