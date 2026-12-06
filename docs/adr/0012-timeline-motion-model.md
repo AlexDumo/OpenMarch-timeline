@@ -1053,15 +1053,17 @@ For one marcher on one page:
   console's sample loader. The code that reads them is still live in about 30 files.
 - The migration converts any such rows to plain end spots. It does not drop them.
 
-**Follow-up work** (none of it in this change):
+**Follow-up work** (none of it in this change; issue numbers are on the fork):
 
-- One migration for the page label and the stored-shape removal, after shapes-at-a-count merges.
-  It takes the next free migration number and file version at that time.
-- Fork issue #505, narrowed to the stored-shape link (its arc and follow-the-leader half is out
-  of date: both were rebuilt and are in use).
-- The single state calculation, and the "Moving" line in the info panel.
-- The timeline should show when dragging a move's edge changes which move wins.
-- A prototype for the Follow join and the single-marcher drag.
+- #1458: save which moves a page made, work out stacking levels, label old files on open, and the
+  new "Delete page and its moves" rule.
+- #505, narrowed to the stored-shape link. It shares one migration with #1458, after
+  shapes-at-a-count merges, and takes the next free migration number and file version then.
+- #1457: the single state calculation, the "Moving" line in the info panel, carried shapes as Not
+  defined, and "samples".
+- #1460: editing a shape with held members moves their holds.
+- #1459: the timeline shows when dragging a move's edge changes which move wins.
+- #1208: the Follow join and the single-marcher drag, which need a prototype.
 
 **Stale text this section does not rewrite:** migration numbers quoted in older amendments of this
 record predate the collapse of the fork's migrations (ADR 0011) and later merges; the files in
