@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-import { fetchShow, isSqlite, NOT_A_SHOW, openShow } from "../load";
+import {
+    fetchShow,
+    isSqlite,
+    NOT_A_SHOW,
+    openShow,
+    receiveShow,
+} from "../load";
 
 const sqliteBytes = () => {
     const bytes = new Uint8Array(100);
@@ -121,5 +127,71 @@ describe("openShow", () => {
                 "x",
             ),
         ).rejects.toThrow("may be damaged");
+    });
+});
+
+describe("receiveShow", () => {
+    /** A stand-in window that the test can send messages to. */
+    const listener = () => {
+        let onMessage: ((event: MessageEvent) => void) | null = null;
+        const target = {
+            addEventListener: vi.fn((_type: string, fn: never) => {
+                onMessage = fn;
+            }),
+            removeEventListener: vi.fn(() => {
+                onMessage = null;
+            }),
+        };
+        const send = (data: unknown, source: unknown) =>
+            onMessage?.({ data, source } as MessageEvent);
+        return { target: target as unknown as Window, send, raw: target };
+    };
+
+    it("asks the parent for the file and opens the first it sends", async () => {
+        const parent = { postMessage: vi.fn() } as unknown as Window;
+        const { target, send, raw } = listener();
+        const received = receiveShow(parent, target);
+        expect(parent.postMessage).toHaveBeenCalledWith(
+            { type: "om-viewer:awaiting-file" },
+            "*",
+        );
+        // Not from the parent, or not a file: still waiting
+        send({ type: "om-viewer:load", bytes: sqliteBytes().buffer }, {});
+        send({ type: "om-viewer:redraw" }, parent);
+        send(
+            {
+                type: "om-viewer:load",
+                bytes: sqliteBytes().buffer,
+                fileName: "Ballad.dots",
+            },
+            parent,
+        );
+        const { bytes, fileName } = await received;
+        expect(isSqlite(bytes)).toBe(true);
+        expect(fileName).toBe("Ballad");
+        expect(raw.removeEventListener).toHaveBeenCalled();
+    });
+
+    it("refuses a file that isn't a show", async () => {
+        const parent = { postMessage: vi.fn() } as unknown as Window;
+        const { target, send } = listener();
+        const received = receiveShow(parent, target);
+        send(
+            {
+                type: "om-viewer:load",
+                bytes: new TextEncoder().encode("<!doctype html>").buffer,
+            },
+            parent,
+        );
+        await expect(received).rejects.toThrow(NOT_A_SHOW);
+    });
+
+    it("needs a framing page", async () => {
+        await expect(receiveShow(null)).rejects.toThrow(
+            "needs a page that frames the viewer",
+        );
+        await expect(receiveShow(window)).rejects.toThrow(
+            "needs a page that frames the viewer",
+        );
     });
 });

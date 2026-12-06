@@ -1,8 +1,9 @@
 /**
- * TEMPORARY (see ../host.ts). Fetches the embed's show and opens it in the
- * host, turning each way it can fail into a message the viewer can read.
+ * TEMPORARY (see ../host.ts). Fetches the embed's show (or takes it from the
+ * framing page) and opens it in the host, turning each way it can fail into
+ * a message the viewer can read.
  */
-import { EmbedError } from "./params";
+import { EmbedError, parseParentRequest, postToParent } from "./params";
 
 /** Every SQLite 3 file starts with these 16 bytes ("SQLite format 3\0"). */
 const SQLITE_MAGIC = "SQLite format 3\u0000";
@@ -54,6 +55,36 @@ export async function fetchShow(
     }
     if (!isSqlite(bytes)) throw new EmbedError(NOT_A_SHOW);
     return bytes;
+}
+
+/**
+ * `src=parent`: asks the framing page for the show
+ * (`om-viewer:awaiting-file`) and waits for its first
+ * `{ type: "om-viewer:load", bytes, fileName? }`. Only the parent may send
+ * it, and later ones are ignored: to show another file, reload the frame.
+ * Resolves with the bytes and the show's name from `fileName` ("" without).
+ */
+export function receiveShow(
+    parent: Window | null = window.parent,
+    target: Pick<Window, "addEventListener" | "removeEventListener"> = window,
+): Promise<{ bytes: Uint8Array; fileName: string }> {
+    if (!parent || parent === window)
+        return Promise.reject(
+            new EmbedError(
+                "No show to open: src=parent needs a page that frames the viewer.",
+            ),
+        );
+    return new Promise((resolve, reject) => {
+        const onMessage = (event: MessageEvent) => {
+            const request = parseParentRequest(event, parent);
+            if (request?.type !== "om-viewer:load") return;
+            target.removeEventListener("message", onMessage);
+            if (!isSqlite(request.bytes)) reject(new EmbedError(NOT_A_SHOW));
+            else resolve({ bytes: request.bytes, fileName: request.fileName });
+        };
+        target.addEventListener("message", onMessage);
+        postToParent({ type: "om-viewer:awaiting-file" }, parent);
+    });
 }
 
 /** What `openShow` needs of the host (`../host.ts`). */
