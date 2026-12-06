@@ -61,6 +61,7 @@ import {
     takeMarchersOutOfRangeInTransaction,
 } from "./timelineMoveCuts";
 import { sampleShape } from "./timelineMoveHelpers";
+import { leaveShapesOnPageInTransaction } from "./shapeRecipes";
 import {
     keepNextPageInTransaction,
     readNextPageSpots,
@@ -1214,7 +1215,8 @@ export const moveMarchersInTarget = async ({
     moves: readonly TimelineMarcherMove[];
     /**
      * Range and point moves only: delete the marchers' own moves over the page box (set to
-     * previous page; a point move only when its beat is the box's flag)
+     * previous page; a point move only when its beat is the box's flag). Those it clears leave
+     * the shapes at the page's counts, their spots staying, empty (`leaveShapesOnPageInTransaction`)
      */
     clearPage?: boolean;
     /**
@@ -1393,6 +1395,13 @@ export const moveMarchersInTarget = async ({
                     { cutMovesAcross: true },
                 );
                 if (kept.length > 0) result.keptLaterPages = kept;
+                // Cleared at a shape's own count: they leave it, their spots stay, empty (ADR
+                // 0006 §9.1, owner 2026-12-06)
+                await leaveShapesOnPageInTransaction(
+                    tx,
+                    pageBox,
+                    result.cleared ?? [],
+                );
             }
             await moveHeldArrivalsInTransaction(tx, held, result, {
                 basic: target.kind === "point",

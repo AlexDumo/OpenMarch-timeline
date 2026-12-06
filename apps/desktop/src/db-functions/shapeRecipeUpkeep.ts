@@ -42,8 +42,9 @@ import {
  * there were deleted (Delete move, a page's move taken out). It isn't for anything else:
  *
  * - A member off its spot stays listed (§9.1): only placing or editing the shape, dragging a
- *   member off at the count, joining another shape there or deleting the marcher changes who is
- *   listed. The field shows it as a hole.
+ *   member off at the count, clearing it there (Clear this page or Remove keyframe, which take it
+ *   out themselves inside the edit: `leaveShapesAtCountInTransaction`), joining another shape
+ *   there or deleting the marcher changes who is listed. The field shows it as a hole.
  * - A member that stands still through the count had no arrival to lose, so a recipe with one is
  *   kept.
  * - A row only re-timed keeps its recipe (step 1 moved it, or it stays with that member late).

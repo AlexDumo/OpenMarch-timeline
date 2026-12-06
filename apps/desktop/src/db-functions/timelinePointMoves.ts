@@ -17,6 +17,7 @@ import { createTimelinesInTransaction, findTimelineByRange } from "./timelines";
 import { readPageGrid } from "./timelineRipple";
 import { updateTimelineSlotDestinationInTransaction } from "./timelineTransitions";
 import { clearOwnPageMoves } from "./timelineMoveHelpers";
+import { leaveShapesAtCountInTransaction } from "./shapeRecipes";
 import { hasHeldMarksTable, readHeldMarks } from "./timelineHeldArrival";
 import {
     isPageBox,
@@ -573,7 +574,8 @@ export async function setPositionsAtBeatInTransaction({
  * move's start, a Held hold's start or the flag), arriving where it did (`planRejoinHold`). A move
  * either leaves going nowhere is deleted instead and the marcher listed in `cleared` (see the
  * module comment). Marchers without a move ending at `beat` are untouched, as is one whose Held
- * hold starts at `beat` (`rejoinedHoldEnd`).
+ * hold starts at `beat` (`rejoinedHoldEnd`). A marcher whose position goes leaves a shape at
+ * `beat` (`leaveShapesAtCountInTransaction`, owner 2026-12-06).
  * `beat` must be strictly inside `box`; non-simple marchers are refused as by
  * `setPositionsAtBeatInTransaction`.
  */
@@ -594,15 +596,21 @@ export async function removePositionAtBeatInTransaction({
     const ids = [...new Set(marcherIds)];
     const state = await readBoxState(tx, box, ids);
     const plan = emptyPlan();
+    const removing: number[] = [];
     for (const marcherId of ids) {
         const rows = state.rowsOf(marcherId);
         const first = rows.find((r) => r.end === beat);
         if (!first) continue;
+        removing.push(marcherId);
         const second = rows.find((r) => r.start === beat);
         if (second) await planMerge(plan, state, first, second);
         else await planRejoinHold(plan, state, box, first);
     }
-    return await writePlan(tx, plan);
+    const result = await writePlan(tx, plan);
+    // Cleared at a shape's own count: they leave it, their spots stay, empty (ADR 0006 §9.1). One
+    // whose point stays (a Held hold grows out of it) still arrives there, and stays in
+    await leaveShapesAtCountInTransaction(tx, beat, removing);
+    return result;
 }
 
 /**

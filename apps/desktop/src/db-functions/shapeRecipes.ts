@@ -524,6 +524,116 @@ export async function dropUngroupedLeavers(
     await deleteEmptyRecipes(tx);
 }
 
+/**
+ * **Cleared at the shape's own count** (owner, 2026-12-06, ADR 0006 §9.1): after Clear this page
+ * or Remove keyframe cleared `marcherIds` at count `beat`, takes those that no longer arrive there
+ * (no row of theirs ends at `beat`) out of the shapes at `beat`. A shape losing members keeps its
+ * spot count (`params.spots`, pinned to its member count first when unset), so their spots stay,
+ * empty, and the others stay where they are; a shape left with nobody is deleted. Ungroup and order
+ * marks are left alone (`dropUngroupedLeavers` handles the ungrouped ones).
+ *
+ * Only those two commands call it, inside their edit, so it is in their undo step and runs before
+ * the upkeep after the edit (`shapeRecipeUpkeep.ts`), which then finds nothing of theirs to do. A
+ * member off its spot any other way (a hold, a re-time, a take-over, a deleted move) stays listed.
+ */
+export async function leaveShapesAtCountInTransaction(
+    tx: DbTransaction,
+    beat: number,
+    marcherIds: readonly number[],
+): Promise<void> {
+    if (
+        sameBeat(beat, 0) ||
+        marcherIds.length === 0 ||
+        !(await hasShapeRecipes(tx))
+    )
+        return;
+    const cleared = [...new Set(marcherIds)];
+    const a = schema.timeline_assignments;
+    const stillArriving = new Set(
+        (
+            await tx
+                .selectDistinct({ id: a.marcher_id })
+                .from(a)
+                .where(
+                    and(
+                        inArray(a.marcher_id, cleared),
+                        sql`abs(${a.end_beat} - ${beat}) < 1e-9`,
+                    ),
+                )
+                .all()
+        ).map((r) => r.id),
+    );
+    const leavers = cleared.filter((id) => !stillArriving.has(id));
+    if (leavers.length === 0) return;
+    const losing = (
+        await tx
+            .selectDistinct({ id: members.recipe_id })
+            .from(members)
+            .innerJoin(recipes, eq(recipes.id, members.recipe_id))
+            .where(
+                and(
+                    recipesAtBeat(beat),
+                    shapeRecipesOnly(),
+                    inArray(members.marcher_id, leavers),
+                ),
+            )
+            .all()
+    ).map((r) => r.id);
+    if (losing.length === 0) return;
+    // A shape losing members keeps its spot count, so the rest stay where they are
+    await tx
+        .update(recipes)
+        .set({
+            params: sql`json_set(${recipes.params}, '$.spots', (SELECT COUNT(*) FROM ${members} WHERE ${members.recipe_id} = ${recipes.id}))`,
+        })
+        .where(
+            and(
+                inArray(recipes.id, losing),
+                sql`json_type(${recipes.params}, '$.spots') IS NULL`,
+            ),
+        )
+        .run();
+    await tx
+        .delete(members)
+        .where(
+            and(
+                inArray(members.recipe_id, losing),
+                inArray(members.marcher_id, leavers),
+            ),
+        )
+        .run();
+    await tx
+        .delete(recipes)
+        .where(and(inArray(recipes.id, losing), noMembers()))
+        .run();
+}
+
+/**
+ * **Clear this page** on the page box `box`: `leaveShapesAtCountInTransaction` at every count of
+ * the page that a shape stands at (its flag, and any count inside it), since the clear takes
+ * `marcherIds` out of every move over the page.
+ */
+export async function leaveShapesOnPageInTransaction(
+    tx: DbTransaction,
+    box: { readonly start: number; readonly end: number },
+    marcherIds: readonly number[],
+): Promise<void> {
+    if (marcherIds.length === 0 || !(await hasShapeRecipes(tx))) return;
+    const counts = await tx
+        .selectDistinct({ beat: recipes.beat })
+        .from(recipes)
+        .where(
+            and(
+                sql`${recipes.beat} > ${box.start + 1e-9}`,
+                sql`${recipes.beat} <= ${box.end + 1e-9}`,
+                shapeRecipesOnly(),
+            ),
+        )
+        .all();
+    for (const { beat } of counts)
+        await leaveShapesAtCountInTransaction(tx, beat, marcherIds);
+}
+
 /** Whether the show stores shape recipes at all (a database from before them doesn't) */
 export async function hasShapeRecipes(
     tx: DbConnection | DbTransaction,

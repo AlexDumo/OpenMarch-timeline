@@ -67,8 +67,10 @@ export const sampleShape = (
  *
  * An emptied page timeline that a move split off it still shares the range with is kept, empty
  * (UI-25, `oldestOnSharedRange`). Ungrouped marks at the moves' ends let go of `dropLeavers`,
- * the marchers the edit clears off them (`dropUngroupedLeavers`). A shape keeps them listed: off
- * their spots they show as open spots (ADR 0006 §9.1, ADR 0012 §8.4).
+ * the marchers the edit clears off them (`dropUngroupedLeavers`). A shape keeps them listed here:
+ * off their spots they show as open spots (ADR 0006 §9.1, ADR 0012 §8.4). Clear this page and
+ * Remove keyframe take them out of a shape at its own count afterwards
+ * (`leaveShapesAtCountInTransaction`); the hold commands don't.
  */
 export const clearOwnPageMoves = async (
     tx: DbTransaction,

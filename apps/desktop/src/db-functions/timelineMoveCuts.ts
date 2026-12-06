@@ -69,7 +69,8 @@ import {
  * **A placed shape's members go like anyone** (owner, 2026-11-15, reversing the 2026-10-30
  * interim rule for them). A shape stands at a count, not in a move (ADR 0006 revision of
  * 2026-11-22): a cut or a split leaves it where it is, members taken into a move of their own stay
- * listed, and a member cleared off the count shows as an open spot (§9.1).
+ * listed, and a member cleared off the count shows as an open spot (§9.1), unless Clear this page
+ * or Remove keyframe cleared it at the shape's own count (`leaveShapesAtCountInTransaction`).
  *
  * **Into a move of their own** (`takeMarchersIntoOwnMoveInTransaction`, R4, #471): a removal over
  * the move's whole counts whose marchers aren't left with nothing there but go, rows and motion as
