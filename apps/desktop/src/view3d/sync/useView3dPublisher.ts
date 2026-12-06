@@ -55,6 +55,7 @@ import { venuePickMutationOptions } from "@/hooks/queries/useVenueSettings";
 import { parseVenuePickBase } from "./venuePick";
 import { venueSettingsSchema } from "@/view3d/core/venueSettings";
 import { updateShowCamerasMutationOptions } from "@/hooks/queries/useShowCameras";
+import { stageCameraEditMutationOptions } from "@/hooks/queries/useStageCameras";
 import { showCamerasSchema } from "@/view3d/core/cameraList";
 import { setSilkArtworkMutationOptions } from "@/hooks/queries/useSilkArtwork";
 import { silkArtworkImportSchema } from "@/view3d/core/silkArtwork";
@@ -177,6 +178,10 @@ export function useView3dPublisher() {
     const { mutate: updateCameras } = useMutation(
         updateShowCamerasMutationOptions(queryClient),
     );
+    // With history: each stage camera edit is one undo step (ADR 0021 D-5, D-6).
+    const { mutate: editStageCameras } = useMutation(
+        stageCameraEditMutationOptions(queryClient),
+    );
     // With history: an Artwork import or removal is one undo step.
     const { mutate: setSilkArtwork } = useMutation(
         setSilkArtworkMutationOptions(queryClient),
@@ -271,6 +276,7 @@ export function useView3dPublisher() {
     // Window state, hello and venue requests. Main pushes the state when the
     // window opens or closes; a hello also means it's open. An editor that
     // (re)loads with a window already open asks, after subscribing.
+    // eslint-disable-next-line max-lines-per-function
     useEffect(() => {
         const electron = window.electron;
         if (!electron?.onView3dWindowState) return;
@@ -320,6 +326,11 @@ export function useView3dPublisher() {
                         );
                     return;
                 }
+                if (request?.stageCameras !== undefined) {
+                    // Checked and written with history by the editor
+                    editStageCameras(request.stageCameras);
+                    return;
+                }
                 if (request?.cameras !== undefined) {
                     const cameras = showCamerasSchema.safeParse(
                         request.cameras,
@@ -359,6 +370,7 @@ export function useView3dPublisher() {
         sendCameraWanted,
         updateVenue,
         updateCameras,
+        editStageCameras,
         setSilkArtwork,
         setUniformPack,
         setWindowOpen,

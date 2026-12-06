@@ -166,6 +166,12 @@ class WebHost {
         },
         requestVenueChange: (settings) => this.writeVenue(settings),
         requestCamerasChange: (cameras) => this.writeCameras(cameras),
+        // Stage cameras are written only by the editor, with history (ADR 0021 D-6); this
+        // preview has no editor, so it reads them and never writes.
+        requestStageCameraEdit: () =>
+            console.warn(
+                "3D View preview: stage cameras are edited in the editor",
+            ),
         // The demo shows don't take imported Artwork
         requestSilkArtwork: () =>
             console.warn("3D View demo: silk Artwork can't be imported here"),

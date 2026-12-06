@@ -108,6 +108,17 @@ const VIEW3D_API = {
         } satisfies View3dVenueChangeRequest),
 
     /**
+     * Asks the editor for one edit to the show's stage cameras (ADR 0021,
+     * fork #1518), a `StageCameraEdit`. The editor checks it and writes it with
+     * history, so it is one undo step in the editor, then invalidates
+     * `cinema_cameras`. The window never writes these tables itself.
+     */
+    requestStageCameraEdit: (edit: unknown) =>
+        ipcRenderer.send("view3d:venue-change-request", {
+            stageCameras: edit,
+        } satisfies View3dVenueChangeRequest),
+
+    /**
      * Asks the editor to make an imported PNG the show's silk Artwork, or
      * to remove it with null (fork #973). The editor validates it, stores it
      * with history, then invalidates the Artwork and venue queries.

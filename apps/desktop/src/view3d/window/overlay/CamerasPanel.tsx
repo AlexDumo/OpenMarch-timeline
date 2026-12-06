@@ -60,7 +60,7 @@ import {
     verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { Button, Input } from "@openmarch/ui";
+import { Button } from "@openmarch/ui";
 import clsx from "clsx";
 import {
     CAMERA_NAME_MAX,
@@ -89,6 +89,9 @@ import {
     TimelineMenuClose,
 } from "@/components/timeline/TimelineRangeMenu";
 import { useCameraList, type CameraList } from "./useCameraList";
+import { NameField } from "./NameField";
+import { StageCamerasSection } from "./StageCamerasSection";
+import { directorAvailable } from "../cinema/directorStore";
 
 /** A dragged camera moves only up and down the list. */
 const verticalOnly: Modifier = ({ transform }) => ({ ...transform, x: 0 });
@@ -325,6 +328,8 @@ export function CamerasPanel({
                 <p className="text-sub text-text/60">
                     {t("view3d.cameras.hint")}
                 </p>
+                {/* Only where the Director is offered, until it ships (ADR 0021) */}
+                {directorAvailable() && <StageCamerasSection />}
             </div>
             <footer className="border-stroke flex flex-col gap-8 border-t p-8">
                 {pending ? (
@@ -759,71 +764,6 @@ function LinkButton({
         >
             {children}
         </button>
-    );
-}
-
-/**
- * A name saved on Enter or when focus leaves, so one rename is one change;
- * Esc puts the saved name back. With a placeholder (a default camera's own
- * label), clearing the name gives the label back; without one, an empty
- * name is ignored.
- */
-function NameField({
-    value,
-    placeholder,
-    focus = false,
-    onFocused,
-    maxLength,
-    label,
-    testId,
-    onCommit,
-}: {
-    value: string;
-    placeholder?: string;
-    focus?: boolean;
-    onFocused?: () => void;
-    maxLength: number;
-    label: string;
-    testId: string;
-    onCommit: (name: string) => void;
-}) {
-    const ref = useRef<HTMLInputElement>(null);
-    const [draft, setDraft] = useState(value);
-    useEffect(() => setDraft(value), [value]);
-    useEffect(() => {
-        if (!focus || !ref.current) return;
-        ref.current.focus();
-        ref.current.select();
-        onFocused?.();
-    }, [focus, onFocused]);
-
-    const commit = () => {
-        const name = draft.trim();
-        if (!name && !placeholder) setDraft(value);
-        else if (name !== value) onCommit(name);
-        else setDraft(value);
-    };
-    return (
-        <Input
-            ref={ref}
-            compact
-            value={draft}
-            maxLength={maxLength}
-            placeholder={placeholder}
-            aria-label={label}
-            data-testid={testId}
-            className="hover:border-stroke focus:border-accent min-w-0 flex-1 border-transparent bg-transparent"
-            onChange={(event) => setDraft(event.target.value)}
-            onBlur={commit}
-            onKeyDown={(event) => {
-                if (event.key === "Enter") {
-                    event.currentTarget.blur();
-                } else if (event.key === "Escape") {
-                    setDraft(value);
-                    event.preventDefault();
-                }
-            }}
-        />
     );
 }
 

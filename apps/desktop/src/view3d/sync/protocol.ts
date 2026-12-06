@@ -184,6 +184,11 @@ export interface View3dVenueChangeRequest {
     /** Unchecked: the editor validates it against `showCamerasSchema`. */
     cameras?: unknown;
     /**
+     * One edit to the show's stage cameras (ADR 0021). Unchecked: the editor
+     * validates it against `stageCameraEditSchema` and writes it with history.
+     */
+    stageCameras?: unknown;
+    /**
      * A silk Artwork import (unchecked: the editor validates it against
      * `silkArtworkImportSchema`), or null to remove the show's Artwork
      * (fork #973). The editor stores it with history.

@@ -107,6 +107,8 @@ import {
     useDirectorStore,
 } from "../cinema/directorStore";
 import { useCinemaContext } from "../cinema/subjectPoints";
+import { stageCameraPose } from "@openmarch/core";
+import { lookThroughSeat } from "./lookThrough";
 import { FOLLOW_KEY, framingOf, POV_KEY, useFollowStore } from "./followStore";
 import { FollowController } from "./followController";
 import { followTarget, type PerformerPose } from "./followMath";
@@ -594,6 +596,32 @@ export default function CameraRig() {
                 requestDraw(INPUT_WAKE_MS);
             }),
         [rig],
+    );
+
+    // lookThrough() from the overlay: the view goes to a stage camera, with
+    // its lens and focus, as to a listed camera, but none is chosen.
+    useEffect(
+        () =>
+            useCameraStore.subscribe((state, prev) => {
+                const look = state._lookThrough;
+                if (!look || look === prev._lookThrough) return;
+                const ctx = cinemaRef.current;
+                // A built-in rig frames the band, so it waits for the show to load
+                if (look.camera.rig.kind !== "pose" && !ctx) return;
+                endFollowRef.current();
+                useDirectorStore.getState().setDirecting(false);
+                const pose =
+                    look.camera.rig.kind === "pose"
+                        ? look.camera.rig.pose
+                        : stageCameraPose(
+                              look.camera,
+                              useView3dSyncStore.getState().showMs(),
+                              ctx!,
+                          );
+                flyToSeatRef.current(lookThroughSeat(look.id, pose));
+                requestDraw(INPUT_WAKE_MS);
+            }),
+        [],
     );
 
     // showEyeWidth() from the overlay: a typed or scrubbed eye width, shown

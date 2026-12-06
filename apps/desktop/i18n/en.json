@@ -4018,6 +4018,40 @@
             "importInvalid": "That cameras file has a mistake in it, so nothing was imported.",
             "importUnreadable": "Couldn't read that file."
         },
+        "stageCameras": {
+            "copyFromVenue": "Copy cameras from another venue…",
+            "copyFromVenueLabel": "Copy every stage camera from",
+            "copyFromVenueTooltip": "Add copies of another venue's stage cameras here",
+            "delete": "Delete",
+            "empty": "No stage cameras for this venue yet. Copy the view, or add a starting point.",
+            "full": "A venue can have up to {max} stage cameras",
+            "hint": "Saved with the show for camera sequences. Undo in the editor steps through these changes.",
+            "inUse": "Shots in {sequences} use this camera. Delete or change those shots first.",
+            "lookThrough": "Look through",
+            "lookThroughName": "Look through {name}",
+            "lookingHint": "Moving the view now doesn't change the camera. Use Update camera to this view to save it.",
+            "more": "More for {name}",
+            "name": "Stage camera name",
+            "newFromView": "New stage camera from this view",
+            "newFromViewTooltip": "Save where the view is now, with its zoom, roll, lens and focus",
+            "newName": "Stage camera {n}",
+            "noOtherVenues": "No other venue has stage cameras",
+            "noRoom": "This venue has room for only {room, plural, one {# more camera} other {# more cameras}}",
+            "numberedName": "{name} {n}",
+            "rename": "Rename",
+            "saveFailed": "Couldn't save the stage cameras",
+            "start": {
+                "endZone": "End zone",
+                "lowSideline": "Low sideline",
+                "pressBox": "Press box",
+                "yard25": "25 yard line"
+            },
+            "starts": "Starting points",
+            "startsTooltip": "Add a built-in camera around the field",
+            "title": "Stage cameras",
+            "updateToView": "Update camera to this view",
+            "venueCount": "{venue} ({count, plural, one {# camera} other {# cameras}})"
+        },
         "venue": {
             "updateFailed": "Couldn't change the 3D View venue"
         },

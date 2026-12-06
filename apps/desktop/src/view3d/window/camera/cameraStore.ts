@@ -41,6 +41,12 @@
  * - `showEyeWidth(id, widthDeg)`: puts the view at camera `id` with Human
  *   eye this wide (degrees, side to side), without saving it (typed or
  *   scrubbed camera settings).
+ * - `lookThrough(id, camera)`: puts the view where stage camera `id` is
+ *   (ADR 0021, the Cameras panel's Stage cameras), with its lens and focus,
+ *   without choosing a listed camera. `lookingThrough` is that camera's id
+ *   until a listed camera is chosen or saved, or another stage camera is
+ *   looked through. Moving the view keeps it: that is free look, and
+ *   "Update camera to this view" saves it.
  * - `_setEyeWidthSink(sink)`: the overlay saves a camera's eye width with
  *   this; the rig calls `_eyeWidthZoomed` when a scroll or pinch at a
  *   Human eye camera narrows or widens it.
@@ -50,6 +56,7 @@
 import { create } from "zustand";
 import { useView3dSceneStore } from "../sceneStore";
 import type { CameraFocus, ViewPose } from "@/view3d/core/cameraList";
+import type { StageCameraRig } from "@openmarch/core";
 
 /** A pending fly-to. `seq` changes on every request, even for the same id. */
 export interface CameraRequest {
@@ -98,6 +105,10 @@ export interface CameraState {
     _request: CameraRequest | null;
     /** Rig only. */
     _setActive: (id: string | null) => void;
+    lookingThrough: number | null;
+    lookThrough: (id: number, camera: StageCameraRig) => void;
+    /** Rig only: the latest `lookThrough` call. */
+    _lookThrough: { id: number; camera: StageCameraRig; seq: number } | null;
 }
 
 let poseSource: (() => ViewPose) | null = null;
@@ -112,12 +123,14 @@ export const useCameraStore = create<CameraState>()((set, get) => ({
         set({
             activeCameraId: id,
             pickMode: false,
+            lookingThrough: null,
             _request: { id, seq: (get()._request?.seq ?? 0) + 1 },
         });
     },
     pickMode: false,
     setPickMode: (on) => set({ pickMode: on }),
-    markActive: (id) => set({ activeCameraId: id, pickMode: false }),
+    markActive: (id) =>
+        set({ activeCameraId: id, pickMode: false, lookingThrough: null }),
     showPose: (pose, focus) =>
         set({
             pickMode: false,
@@ -162,4 +175,17 @@ export const useCameraStore = create<CameraState>()((set, get) => ({
     },
     _request: null,
     _setActive: (id) => set({ activeCameraId: id }),
+    lookingThrough: null,
+    lookThrough: (id, camera) =>
+        set({
+            activeCameraId: null,
+            pickMode: false,
+            lookingThrough: id,
+            _lookThrough: {
+                id,
+                camera,
+                seq: (get()._lookThrough?.seq ?? 0) + 1,
+            },
+        }),
+    _lookThrough: null,
 }));
