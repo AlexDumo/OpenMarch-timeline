@@ -1,5 +1,5 @@
 import * as jestDomMatchers from "@testing-library/jest-dom/matchers";
-import { expect, vi } from "vitest";
+import { afterEach, expect, vi } from "vitest";
 import { drizzle as drizzleSqliteProxy } from "drizzle-orm/sqlite-proxy";
 import { schema } from "./electron/database/db";
 import {
@@ -22,6 +22,14 @@ expect.extend(jestDomMatchers);
 
 // @ts-ignore
 global.jest = vi;
+
+// The selection is a module store (fork #376): a test that sets it without the provider (which
+// clears it on unmount) mustn't leave it to the next test
+afterEach(async () => {
+    const { setSelectedMarchers } =
+        await import("./src/stores/SelectedMarchersStore");
+    setSelectedMarchers([]);
+});
 
 // Mock Electron modules globally
 vi.mock("electron", () => import("./src/__mocks__/electron"));
