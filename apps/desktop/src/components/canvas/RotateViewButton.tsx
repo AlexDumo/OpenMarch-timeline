@@ -10,8 +10,8 @@ import { runAction } from "@/shortcuts/registry";
 
 /**
  * Rotate field view: turns the field a quarter turn clockwise on screen, or back with Shift
- * (`fieldViewTurns.ts`). Twice is the performers' view. Sits in the zoom box, beside the other
- * controls that move the view, and is lit while the field is turned. The tooltip says where it's
+ * (`fieldViewTurns.ts`). Twice is the performers' view. Sits in the zoom box beside the zoom slider,
+ * with the other controls that move the view, and is lit while the field is turned. The tooltip says where it's
  * seen from. The View menu and the palette run the same actions.
  */
 export default function RotateViewButton({
@@ -57,7 +57,7 @@ export default function RotateViewButton({
                     )}
                 >
                     <ArrowClockwiseIcon
-                        size={18}
+                        size={14}
                         weight="bold"
                         className="touch:size-24"
                     />

@@ -1182,6 +1182,21 @@
         "category": "ui",
         "bindings": []
     },
+    "toggleFieldViewFrom": {
+        "label": "View field from audience or performers",
+        "category": "ui",
+        "bindings": []
+    },
+    "rotateFieldViewClockwise": {
+        "label": "Rotate field view clockwise",
+        "category": "ui",
+        "bindings": []
+    },
+    "rotateFieldViewCounterclockwise": {
+        "label": "Rotate field view counterclockwise",
+        "category": "ui",
+        "bindings": []
+    },
     "toggleView3dCameraOnField": {
         "label": "Show or hide 3D View camera on field",
         "category": "ui",
