@@ -33,7 +33,7 @@ export function SelectedMarchersProvider({
     // Items too: a prop selected on the field stays selected
     const { data: marchers } = useQuery(allMarcherRowsQueryOptions());
     const { selectedMarchers, setSelectedMarchers } = useSelectedMarchers();
-    // A show that closes takes its selection with it, as the old React state did
+    // A show that closes (this unmounts) takes its selection with it
     useEffect(() => () => setSelectedMarchers([]), [setSelectedMarchers]);
     // Hidden marchers can't be selected: the appearance steps sampled at the beat the paused
     // field shows, as the field draws them (UI-9)

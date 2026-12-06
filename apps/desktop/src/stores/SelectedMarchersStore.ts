@@ -5,9 +5,11 @@ import type Marcher from "@/global/classes/Marcher";
  * The marchers (and props) selected in the open show. A store rather than React state, so code
  * outside React (commands, agents) can read and set the selection (fork #376).
  *
- * `SelectedMarchersProvider` keeps it in step with the show while a show is open: it drops
- * marchers that are deleted or hidden at the shown beat, and clears the selection when the show
- * closes. So a write from outside React should read the selection back.
+ * A write takes effect at once: reading it back returns exactly what was written.
+ * `SelectedMarchersProvider` then prunes it after React renders: hidden marchers leave on the next
+ * render, deleted or unknown ones only when the marcher list next changes. Its effects write back
+ * the selection their render saw, so a write made between a render and its effects can be lost,
+ * as a queued React state update could be.
  */
 interface SelectedMarchersState {
     readonly selectedMarchers: Marcher[];
