@@ -1128,6 +1128,12 @@
         "width": 868,
         "height": 276
     },
+    "timeline-record-mode": {
+        "chapter": "timeline",
+        "kind": "still",
+        "width": 1188,
+        "height": 1152
+    },
     "timeline-resize-move": {
         "chapter": "timeline",
         "kind": "clip",

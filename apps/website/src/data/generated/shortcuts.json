@@ -1178,6 +1178,27 @@
                     ]
                 },
                 {
+                    "label": "Record path",
+                    "other": [
+                        {
+                            "keys": [
+                                "Alt",
+                                "Shift",
+                                "R"
+                            ]
+                        }
+                    ],
+                    "mac": [
+                        {
+                            "keys": [
+                                "⌥",
+                                "⇧",
+                                "R"
+                            ]
+                        }
+                    ]
+                },
+                {
                     "label": "Follow",
                     "other": [
                         {
@@ -3140,6 +3161,27 @@
                         {
                             "keys": [
                                 "P"
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "label": "Record path",
+                    "other": [
+                        {
+                            "keys": [
+                                "Alt",
+                                "Shift",
+                                "R"
+                            ]
+                        }
+                    ],
+                    "mac": [
+                        {
+                            "keys": [
+                                "⌥",
+                                "⇧",
+                                "R"
                             ]
                         }
                     ]
