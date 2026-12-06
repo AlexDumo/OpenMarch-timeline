@@ -195,8 +195,10 @@ const finishHistoryAction = async (
 };
 
 /**
- * Undo or redo outside React, as the editor's keys do: the step, the queries it changed, and the
- * page and marchers it names (applied once the page is listed; see `HistoryFocusStore`).
+ * Undo or redo outside React: the step, the queries it changed, and the page and marchers it names
+ * (applied once the page is listed; see `HistoryFocusStore`). Unlike the editor's keys it doesn't go
+ * through `historyQueue`, so it isn't ordered with key presses or placed-shape saves; only
+ * `performHistoryAction`'s own lock orders it.
  */
 export const runHistoryAction = async (
     type: "undo" | "redo",
