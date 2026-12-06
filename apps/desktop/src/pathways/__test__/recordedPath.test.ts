@@ -3,7 +3,6 @@ import { checkExactPath, exactPointAt } from "@openmarch/core";
 import {
     exactPathFromSamples,
     smoothPathFromSamples,
-    withEvenSpeed,
     type RecordedSample,
 } from "../recordedPath";
 
@@ -100,19 +99,6 @@ describe("exactPathFromSamples (Record path)", () => {
                 TOL,
             ),
         ).toBeNull();
-    });
-});
-
-describe("withEvenSpeed (Make speed even)", () => {
-    it("walks the same shape at one steady speed", () => {
-        const path = exactPathFromSamples(take(), TICKS, TOL)!;
-        const even = withEvenSpeed(path);
-        expect(even.shapes).toBe(path.shapes);
-        expect(even.keys).toEqual([
-            { tick: 0, u: 0 },
-            { tick: TICKS, u: path.keys.at(-1)!.u },
-        ]);
-        expect(checkExactPath(even)).toEqual([]);
     });
 });
 

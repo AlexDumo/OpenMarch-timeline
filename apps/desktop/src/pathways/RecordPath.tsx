@@ -1,10 +1,9 @@
 /**
- * Record path (prototype): the command handlers, the Paths tab's Record button and the count shown
+ * Record path: the command handlers, the Paths tab's Record button and the count shown
  * over the field while a take counts in or records. The take itself is `recordPathStore.ts`.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { toast } from "sonner";
 import { useTranslate } from "@tolgee/react";
 import {
     Button,
@@ -17,7 +16,6 @@ import {
 } from "@openmarch/ui";
 import { useRecordSmooth } from "./recordSmooth";
 import { useSelectedMarchers } from "@/context/SelectedMarchersContext";
-import { db } from "@/global/database/db";
 import { useIsPlaying } from "@/context/IsPlayingContext";
 import { useTimingObjects } from "@/hooks";
 import { allMarcherRowsQueryOptions } from "@/hooks/queries";
@@ -37,12 +35,8 @@ import {
     useRecordCountIn,
     type CountInUnit,
 } from "./recordCountIn";
-import { activeFieldEditor } from "@/field/editor/activeFieldEditor";
 import { useTimelineSelectionStore } from "@/stores/TimelineSelectionStore";
-import { evenExactPathSpeed } from "@/db-functions/timelineExactPaths";
-import { toastTimelineError } from "@/timeline/timelineErrorMessages";
 import tolgee from "@/global/singletons/Tolgee";
-import { groupMoveAt } from "./pathTarget";
 import {
     discardRecordPath,
     flashRecordDone,
@@ -82,6 +76,11 @@ const inRecordBar = (target: EventTarget | null): boolean =>
         '[data-testid="record-mode-bar"], [data-radix-popper-content-wrapper]',
     ) !== null;
 
+/** In a menu opened from the Record bar (portaled out of it) */
+const inBarMenu = (target: EventTarget | null): boolean =>
+    target instanceof Element &&
+    target.closest("[data-radix-popper-content-wrapper]") !== null;
+
 /** Whether a press lands on the shaded app: inside a part Record mode made inert */
 const onShadedApp = (event: PointerEvent): boolean =>
     [...document.querySelectorAll("#app [inert]")].some((el) => {
@@ -102,13 +101,22 @@ export function useRecordPathActions(): void {
     useActionHandler("recordPath", () => {
         void toggleRecordPath({ countGrid, setIsPlaying });
     });
-    useActionHandler("evenPathSpeed", () => void evenSpeed());
     // Record mode's keys, before anything else hears them: Space records a take (or ends one and
-    // keeps it); Escape throws a take away, or leaves Record mode between takes
+    // keeps it); Escape throws a take away, or leaves Record mode between takes. While a take
+    // saves, every key waits (a Space then would start the show's own playback)
     useEffect(() => {
-        if (phase === "idle" || phase === "saving") return;
+        if (phase === "idle") return;
         const onKey = (event: KeyboardEvent) => {
             if (typing(event.target)) return;
+            // A menu opened from the bar (the count-in's unit) keeps its keys: Escape closes it
+            if (inBarMenu(event.target)) return;
+            if (phase === "saving") {
+                if (["Shift", "Control", "Alt", "Meta"].includes(event.key))
+                    return;
+                event.preventDefault();
+                event.stopImmediatePropagation();
+                return;
+            }
             const plain =
                 !event.altKey &&
                 !event.ctrlKey &&
@@ -161,39 +169,6 @@ export function useRecordPathActions(): void {
             });
         };
     }, [phase, countGrid, setIsPlaying]);
-}
-
-async function evenSpeed(): Promise<void> {
-    const ids = [...(activeFieldEditor()?.selected() ?? [])];
-    if (ids.length === 0) return;
-    const beat = useTimelineSelectionStore.getState().playheadBeat;
-    let move = await groupMoveAt(db, ids, beat);
-    if (move.kind !== "move") move = await groupMoveAt(db, ids, beat + 1e-6);
-    const notRecorded = () =>
-        toast.info(
-            tolgee.t(
-                "pathways.record.notRecorded",
-                "No recorded path to even out here: record one first",
-            ),
-        );
-    if (move.kind !== "move") {
-        notRecorded();
-        return;
-    }
-    try {
-        const count = await evenExactPathSpeed({
-            db,
-            timelineId: move.timelineId,
-            marcherIds: ids,
-        });
-        if (count === 0) notRecorded();
-        else
-            toast.success(
-                tolgee.t("pathways.record.evened", { count } as never),
-            );
-    } catch (error) {
-        toastTimelineError(error);
-    }
 }
 
 /**
@@ -373,29 +348,38 @@ function RecordModeBar() {
         const names = new Map((rows ?? []).map((m) => [m.id, m.drill_number]));
         return formatAndList(lastTake.map((id) => names.get(id) ?? `#${id}`));
     }, [lastTake, rows]);
+    // Two rows inside the field, wrapping rather than running off it on a laptop or tablet: what
+    // is armed and what to do next, then the controls
     return (
         <div
             data-testid="record-mode-bar"
             data-field-layer="task"
-            role="status"
-            className="border-red bg-bg-1 text-text rounded-6 text-sub pointer-events-auto absolute top-[calc(var(--field-top-inset,0px)+8px)] left-1/2 z-20 flex max-w-[calc(100%-32px)] -translate-x-1/2 items-center gap-12 border px-12 py-6 whitespace-nowrap shadow-md"
+            className="border-red bg-bg-1 text-text rounded-6 text-sub pointer-events-auto absolute top-[calc(var(--field-top-inset,0px)+8px)] left-1/2 z-40 flex w-max max-w-[min(720px,calc(100%-32px))] -translate-x-1/2 flex-col gap-6 border px-12 py-8 shadow-md"
         >
-            <span className="text-red flex items-center gap-6 font-medium">
-                <span
-                    aria-hidden
-                    className="bg-red block size-8 rounded-full"
-                />
-                {t("pathways.record.mode")}
-            </span>
-            <span>
-                {t("pathways.record.readyLine", {
-                    move: moveLabel,
-                    counts,
-                    count,
-                })}
-            </span>
+            <div className="flex flex-wrap items-center gap-x-12 gap-y-2">
+                <span className="text-red flex items-center gap-6 font-medium">
+                    <span
+                        aria-hidden
+                        className="bg-red block size-8 rounded-full"
+                    />
+                    {t("pathways.record.mode")}
+                </span>
+                <span className="text-sub">
+                    {moveLabel
+                        ? t("pathways.record.readyLine", {
+                              move: moveLabel,
+                              counts,
+                              count,
+                          })
+                        : t("pathways.record.readyLineNoPage", {
+                              counts,
+                              count,
+                          })}
+                </span>
+            </div>
             <span
-                className="text-text-subtitle truncate"
+                role="status"
+                className="text-text-subtitle text-sub"
                 data-testid="record-mode-hint"
             >
                 {recordedNames
@@ -404,30 +388,33 @@ function RecordModeBar() {
                       })
                     : t("pathways.record.readyHint")}
             </span>
-            <SmoothSwitch />
-            <CountInControl />
-            <PlayWindowButton />
-            <Tip label={t("pathways.record.take")} shortcut="Space">
-                <Button
-                    size="compact"
-                    variant="primary"
-                    onClick={() => runAction("recordPath")}
-                    data-testid="record-mode-take"
-                >
-                    {t("pathways.record.take")}
-                </Button>
-            </Tip>
-            <Tip label={t("pathways.record.doneTip")} shortcut="Escape">
-                <Button
-                    ref={doneRef}
-                    size="compact"
-                    variant="secondary"
-                    onClick={() => leaveRecordMode()}
-                    data-testid="record-mode-done"
-                >
-                    {t("pathways.record.doneLabel")}
-                </Button>
-            </Tip>
+            <div className="flex flex-wrap items-center gap-x-12 gap-y-6">
+                <SmoothSwitch />
+                <CountInControl />
+                <span className="grow" />
+                <PlayWindowButton />
+                <Tip label={t("pathways.record.take")} shortcut="Space">
+                    <Button
+                        size="compact"
+                        variant="primary"
+                        onClick={() => runAction("recordPath")}
+                        data-testid="record-mode-take"
+                    >
+                        {t("pathways.record.take")}
+                    </Button>
+                </Tip>
+                <Tip label={t("pathways.record.doneTip")} shortcut="Escape">
+                    <Button
+                        ref={doneRef}
+                        size="compact"
+                        variant="secondary"
+                        onClick={() => leaveRecordMode()}
+                        data-testid="record-mode-done"
+                    >
+                        {t("pathways.record.doneLabel")}
+                    </Button>
+                </Tip>
+            </div>
         </div>
     );
 }
@@ -567,9 +554,11 @@ function TakeCounter() {
     const { t } = useTranslate();
     const { phase, countIn, count, counts } = useRecordPathStore();
     if (phase !== "countIn" && phase !== "recording") return null;
+    // The card lets field presses through (the take's drag can start anywhere); only its buttons
+    // take presses: Stop and Discard, so a take ends without a keyboard (tablet parity)
     return (
         <div
-            className="pointer-events-none absolute top-12 left-80 z-20 flex"
+            className="pointer-events-none absolute top-12 left-80 z-40 flex"
             data-testid="record-path-counter"
         >
             <div className="bg-bg-1/90 border-stroke rounded-6 flex flex-col items-center border px-16 py-8 shadow-md">
@@ -580,16 +569,45 @@ function TakeCounter() {
                     {phase === "countIn" ? (
                         t("pathways.record.countIn")
                     ) : (
-                        <>
-                            <span className="text-red font-medium">
-                                ● {t("pathways.record.recording")}
-                            </span>{" "}
+                        <span className="flex items-center gap-6">
+                            <span className="text-red flex items-center gap-6 font-medium">
+                                <span
+                                    aria-hidden
+                                    className="bg-red block size-8 rounded-full"
+                                />
+                                {t("pathways.record.recording")}
+                            </span>
                             · {t("pathways.record.countOf", { count, counts })}
-                        </>
+                        </span>
                     )}
                 </div>
                 <div className="text-text-subtitle text-sub mt-4">
                     {t("pathways.record.hint")}
+                </div>
+                <div className="pointer-events-auto mt-8 flex gap-8">
+                    <Tip label={t("pathways.record.stopTip")} shortcut="Space">
+                        <Button
+                            size="compact"
+                            variant="primary"
+                            onClick={() => runAction("recordPath")}
+                            data-testid="record-take-stop"
+                        >
+                            {t("pathways.record.stopLabel")}
+                        </Button>
+                    </Tip>
+                    <Tip
+                        label={t("pathways.record.discardTip")}
+                        shortcut="Escape"
+                    >
+                        <Button
+                            size="compact"
+                            variant="secondary"
+                            onClick={() => discardRecordPath()}
+                            data-testid="record-take-discard"
+                        >
+                            {t("pathways.record.discardLabel")}
+                        </Button>
+                    </Tip>
                 </div>
             </div>
         </div>

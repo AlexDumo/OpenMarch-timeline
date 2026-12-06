@@ -8,9 +8,10 @@ import {
 } from "../app.mjs";
 import { seedShowSql, type SeedPosition } from "../seed.mjs";
 
-// Record path (prototype, 2026-11-25): with T1 selected, Alt+Shift+R arms Record mode (the field
-// shows the move's start), and Space counts in four clicks, then plays the move at the playhead while a drag on the field moves T1 with the pointer. The
-// take is saved as T1's exact path, with its end spot where it ended, in one undo step.
+// Record path (2026-11-25): with T1 selected, Alt+Shift+R arms Record mode over the edit window
+// (the field shows its start), and Space plays the count-in, then the window while a drag on the
+// field moves T1 with the pointer. The take is saved as T1's exact path, with its end spot where
+// it ended, in one undo step.
 
 const HOME: SeedPosition[] = [
     [1, 500, 300],

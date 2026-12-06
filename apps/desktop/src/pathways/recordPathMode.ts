@@ -1,5 +1,5 @@
 /**
- * Record path on the field (prototype): while a take counts in or records, every edit press is the
+ * Record path on the field: while a take counts in or records, every edit press is the
  * take's. The press can be anywhere; the selected marchers follow the pointer from where they are.
  * Nothing selects, moves or opens a menu. See `recordPathStore.ts`.
  *
@@ -54,7 +54,8 @@ class RecordPathMode implements FieldMode {
         click: { double: boolean; ownFirst: boolean } | null,
     ): void {
         if (armedOnly()) {
-            if (click) armAt(pointer);
+            if (click && useRecordPathStore.getState().phase === "armed")
+                armAt(pointer);
             return;
         }
         recordRelease();
@@ -134,9 +135,14 @@ class RecordPathMode implements FieldMode {
 
 export const recordPathMode = new RecordPathMode();
 
-/** In Record mode between takes (armed, not counting in or recording) */
-const armedOnly = (): boolean =>
-    useRecordPathStore.getState().phase === "armed" && armedMove() !== null;
+/**
+ * In Record mode between takes (armed, not counting in or recording), or while a take saves: the
+ * field still shows the window's start, so a press there mustn't edit at the playhead
+ */
+const armedOnly = (): boolean => {
+    const { phase } = useRecordPathStore.getState();
+    return (phase === "armed" || phase === "saving") && armedMove() !== null;
+};
 
 /** The marcher whose spot at the armed move's start is under `pointer` (within a step), or null */
 function marcherAt(pointer: FieldPointer): number | null {

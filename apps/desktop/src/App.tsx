@@ -1,6 +1,5 @@
 import AddDrillDialog from "@/drillImport/AddDrillDialog";
 import { threeZoomControls } from "@/field/three/fieldNavigation";
-import { RecordPathCounter } from "@/pathways/RecordPath";
 import { useRecordPathStore } from "@/pathways/recordPathStore";
 import { reportWindowLoaded } from "@/analytics/usageEvents";
 import {
@@ -427,7 +426,6 @@ function App() {
                                                             <Suspense>
                                                                 <ThreeField />
                                                             </Suspense>
-                                                            <RecordPathCounter />
                                                             {/* The Edit field mode holds the view still, fitted inside its rulers */}
                                                             {!fieldEditing && (
                                                                 <>

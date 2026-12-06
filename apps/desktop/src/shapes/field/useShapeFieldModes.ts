@@ -118,7 +118,7 @@ export function useShapeFieldModes(
     useEffect(() => () => showSplit(null), [live, toolOpen]);
 
     const order = useOrderSweepMode(isPlaying);
-    // Record path (prototype): in Record mode (armed) and while a take counts in or records, it
+    // Record path: in Record mode (armed) and while a take counts in or records, it
     // takes every press, playing
     const recording = useRecordPathStore(
         (s) =>

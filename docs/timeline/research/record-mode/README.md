@@ -1,6 +1,7 @@
 # Record mode and the start view
 
-Research, 2026-11-25. Status: proposal, waiting on the owner. Nothing here is built.
+Research, 2026-11-25. Status: built on fork PR #1331 (Record mode shows the window's start), with later owner
+changes: takes record the edit window, back to back, smooth by default (2026-12-02 to 12-03).
 
 ## Where this comes from
 

@@ -83,7 +83,7 @@ import {
 } from "@/shapes/placed/PlacedBoxesOverlay";
 import { ShapeEditor } from "@/shapes/editor/ShapeEditorBar";
 import { PathEditor } from "@/pathways/PathEditor";
-import { RecordModeFrame } from "@/pathways/RecordPath";
+import { RecordModeFrame, RecordPathCounter } from "@/pathways/RecordPath";
 import { useRecordPathStore } from "@/pathways/recordPathStore";
 import HandleMenu from "@/shapes/editor/HandleMenu";
 import FavoritesRing from "@/shapes/tool/FavoritesRing";
@@ -854,6 +854,8 @@ function ThreeFieldView() {
             data-testid="threeField"
         >
             <RecordModeFrame />
+            {/* Record mode's bar, or a take's count and its Stop and Discard, inside the field */}
+            <RecordPathCounter />
             {/* What a drag edits: Preview edits nothing */}
             {/* Record mode's bar says what a take records instead */}
             {!preview && !fieldEditing && !recordMode && (

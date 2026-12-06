@@ -1,5 +1,5 @@
 /**
- * Record path (prototype, 2026-11-25): a take recorded by dragging marchers while a move plays,
+ * Record path (2026-11-25): a take recorded by dragging marchers while a move plays,
  * stored as each marcher's exact path (ADR 0018). Pure: the samples in, the path out.
  *
  * Exact: the pointer's own motion, with no easing or smoothing: straight legs through the samples
@@ -187,15 +187,6 @@ function simplified(line: readonly XY[], tolerance: number): XY[] {
         }
     }
     return line.filter((_, i) => keep[i]);
-}
-
-/**
- * Make speed even: the same path walked at one steady speed from start to end (holds and speed
- * changes dropped), by keeping only its first and last keys.
- */
-export function withEvenSpeed(path: ExactPath): ExactPath {
-    const last = path.keys[path.keys.length - 1]!;
-    return { ...path, keys: [{ tick: 0, u: 0 }, { ...last }] };
 }
 
 /** In order, whole ticks from 0 to `ticks`, one sample per tick (the last one there wins). */

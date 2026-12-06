@@ -1,10 +1,10 @@
 /**
- * Record path (prototype, 2026-11-25; research thread "Research recorded live marcher paths"):
- * select marchers, press Record, the count-in plays (the music before the move, with clicks; a
- * number of counts or measures, `recordCountIn.ts`), then the move under the playhead plays while
- * you drag on the field. Each marcher you drag walks exactly what you dragged (no easing), saved
- * as its exact path (ADR 0018); where it is at the move's last count becomes its end spot, or its
- * old end spot when it ends within a step of it. One undo step for the whole take.
+ * Record path (2026-11-25; research thread "Research recorded live marcher paths"): select
+ * marchers, press Record, and a take plays the count-in (the music before the window, with clicks;
+ * a number of counts or measures, `recordCountIn.ts`), then the edit window while you drag on the
+ * field. What each dragged marcher walked is saved as its exact path (ADR 0018), smooth or exact
+ * (see below); where it is at the window's last count becomes its end spot, or its old end spot
+ * when it ends within a step of it. One undo step for the whole take.
  *
  * - The press can be anywhere on the field: the selected marchers move with the pointer from where
  *   they are (relative, so nobody jumps). Letting go leaves them standing there; pressing again
@@ -45,7 +45,11 @@ import {
 } from "@/components/timeline/audio/AudioPlayer";
 import type { CountGrid } from "@/timeline/countGrid";
 import { activeFieldEditor } from "@/field/editor/activeFieldEditor";
-import { useTimelineSelectionStore } from "@/stores/TimelineSelectionStore";
+import {
+    normalizePlayheadBeat,
+    useTimelineSelectionStore,
+} from "@/stores/TimelineSelectionStore";
+import { subscribeHistoryChanges } from "@/db-functions/history";
 import {
     effectivePlaybackSpeed,
     usePlaybackSpeedStore,
@@ -53,7 +57,11 @@ import {
 import { useTimelineResolverStore } from "@/timeline/timelineStore";
 import { timelinePositionsSettled } from "@/timeline/timelineCoordinateWrites";
 import { stopTimelinePlayback } from "@/timeline/timelineTransport";
-import { toastTimelineError } from "@/timeline/timelineErrorMessages";
+import {
+    timelineErrorMessage,
+    toastTimelineError,
+} from "@/timeline/timelineErrorMessages";
+import { TimelineWriteError } from "@/db-functions/timelineErrors";
 import { moveMarchersInTarget } from "@/db-functions/timelineMoves";
 import { setExactPathInTransaction } from "@/db-functions/timelineExactPaths";
 import { currentShapeField } from "@/shapes/field/shapeField";
@@ -180,7 +188,7 @@ export const isRecordingPath = (): boolean => {
 };
 
 /**
- * Record (Alt+Shift+R), and the transport's record button: arms Record mode, records a take
+ * Record (Alt+Shift+R, and the Paths tab's Record button): arms Record mode, records a take
  * while armed, or ends a take and keeps it
  */
 export async function toggleRecordPath(args: TakeArgs): Promise<void> {
@@ -284,7 +292,18 @@ async function arm(args: TakeArgs): Promise<void> {
     }));
     useTimelineSelectionStore.getState().cue(range.start);
     const current = armed;
-    current.unsubscribe = useTimelineSelectionStore.subscribe((s) => {
+    // Where the cursor lands for the window's start: the store rounds it (the show's first count,
+    // beat 1, is the top, beat 0), and comparing with the unrounded beat would cue forever
+    const shownStart = normalizePlayheadBeat(current.start);
+    // An undo or redo between takes (anything this mode didn't write) makes the last take stale:
+    // its paths may be gone, so it's no longer named, drawn as recorded, or saved again
+    const offHistory = subscribeHistoryChanges(() => {
+        if (armed !== current) return;
+        if (useRecordPathStore.getState().phase !== "armed") return;
+        lastSaved = null;
+        useRecordPathStore.setState({ recorded: [], lastTake: null });
+    });
+    const offSelection = useTimelineSelectionStore.subscribe((s) => {
         if (armed !== current) return;
         if (useRecordPathStore.getState().phase !== "armed") return;
         // Going somewhere else on the timeline leaves Record mode
@@ -296,9 +315,13 @@ async function arm(args: TakeArgs): Promise<void> {
             return;
         }
         // Saving a take (or anything else) put the cursor back on the playhead: show the start
-        if (s.playback === null && s.cursorBeat !== current.start)
+        if (s.playback === null && s.cursorBeat !== shownStart)
             s.cue(current.start);
     });
+    current.unsubscribe = () => {
+        offHistory();
+        offSelection();
+    };
 }
 
 /**
@@ -692,6 +715,7 @@ async function saveTake(current: Take, smooth: boolean): Promise<number[]> {
     }
     if (paths.length === 0) return [];
     const saved: number[] = [];
+    const skipped = new Map<number, string>();
     // The window's move, made or joined as a drag over it would (passing any flags inside)
     await moveMarchersInTarget({
         db,
@@ -702,17 +726,51 @@ async function saveTake(current: Take, smooth: boolean): Promise<number[]> {
             let wrote = false;
             for (const { marcherId, path } of paths) {
                 if (!marcherIds.includes(marcherId)) continue;
-                await setExactPathInTransaction({
-                    tx,
-                    timelineId,
-                    marcherId,
-                    path,
-                });
+                // One marcher who can't walk a recorded path here (a hold that ends it early,
+                // a follow move) keeps its old way there; the others' takes still save
+                const refused = await exactPathRefusal(() =>
+                    setExactPathInTransaction({
+                        tx,
+                        timelineId,
+                        marcherId,
+                        path,
+                    }),
+                );
+                if (refused !== null) {
+                    skipped.set(marcherId, refused);
+                    continue;
+                }
                 if (!saved.includes(marcherId)) saved.push(marcherId);
                 wrote = true;
             }
             return wrote;
         },
     });
+    for (const [marcherId, reason] of skipped)
+        if (!saved.includes(marcherId))
+            toast.info(
+                t("pathways.record.skipped", "Not recorded: {reason}", {
+                    reason,
+                }),
+                { id: `record-skipped-${marcherId}` },
+            );
     return saved;
+}
+
+/**
+ * Runs a write that may refuse (a `TimelineWriteError` with text, thrown before it writes): its
+ * reason, or null when it wrote. Anything else is thrown on, failing the take's save.
+ */
+async function exactPathRefusal(
+    write: () => Promise<unknown>,
+): Promise<string | null> {
+    try {
+        await write();
+        return null;
+    } catch (error) {
+        // A refusal for the user (it carries its text) is checked before anything is written
+        if (error instanceof TimelineWriteError && error.text)
+            return timelineErrorMessage(error);
+        throw error;
+    }
 }
