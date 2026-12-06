@@ -440,10 +440,10 @@ type; the owner chose to reuse Facing instead.
 - **Where it shows.** On the 2D field a prop's Facing turns its whole outline,
   and no facing caret is drawn for it. In the 3D View it turns the model or
   block, as `item_geometry.rotation` did.
-- **Turning a prop on the field** writes a Facing Angle cue at the playhead,
-  with its transition taken from the start flag → playhead window, so the
-  prop turns while it moves. The Facing lane shows props' cues like
-  performers'.
+- **Turning a prop on the field** (its turn handle, or the Props panel's
+  Rotation) writes a Facing Angle cue at the playhead, with its transition
+  taken from the start flag → playhead window, so the prop turns while it
+  moves.
 - **Storage.** `item_geometry.rotation` is no longer read. A data migration
   turns each prop's rotations into Facing cues: its first row's angle becomes
   a lasting Angle cue on that row's count (none when it is 0°), and each later
@@ -452,6 +452,9 @@ type; the owner chose to reuse Facing instead.
 
 ### Still to build (fork #1094)
 
+- **Props in the Facing lane and the field menu.** Props' Facing cues are
+  stored and played, but the Facing lane and the field menu's Facing
+  submenu still list performers only.
 - **Visible**: an on/off cue type for performers and props, instant, with no
   fade or roll-out style. It replaces "on field from its creation count".
 - **Size**, then **Tilt** and **Lift**, as prop cue types. Tarps (props whose

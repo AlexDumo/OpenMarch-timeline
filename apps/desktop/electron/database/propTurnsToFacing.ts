@@ -52,6 +52,57 @@ interface TurnRow {
 /** The Facing angle an Outline rotation draws: the same number, negated. */
 const facingOf = (rotation: number) => (rotation === 0 ? 0 : -rotation);
 
+/** A Facing cue the move writes for one prop. */
+interface PropFacingCue {
+    marcherId: number;
+    beatId: number;
+    degrees: number;
+    transition: number | null;
+}
+
+/**
+ * The Facing cues for props' stored turns, from their Outline changes in show order by prop (see
+ * the file comment). `firstCount` is the first beat with a count, for a change on beat 0.
+ */
+function facingCuesOf(
+    rows: readonly TurnRow[],
+    firstCount: number | undefined,
+): PropFacingCue[] {
+    const out: PropFacingCue[] = [];
+    let marcher: number | null = null;
+    let previous = 0;
+    let first = true;
+    for (const row of rows) {
+        if (row.marcher_id !== marcher) {
+            marcher = row.marcher_id;
+            previous = 0;
+            first = true;
+        }
+        const isFirst = first;
+        first = false;
+        if (row.rotation === previous) continue;
+        previous = row.rotation;
+        const beatId = row.duration > 0 ? row.beat_id : firstCount;
+        if (beatId === undefined) continue;
+        const cue: PropFacingCue = {
+            marcherId: row.marcher_id,
+            beatId,
+            degrees: facingOf(row.rotation),
+            // The first change has nothing to turn from: it is in place on its count
+            transition:
+                !isFirst && row.transition_length > 1
+                    ? row.transition_length
+                    : null,
+        };
+        // Changes on beat 0 and the first count share that count: the later one wins
+        const last = out.at(-1);
+        if (last?.marcherId === cue.marcherId && last.beatId === cue.beatId)
+            out[out.length - 1] = cue;
+        else out.push(cue);
+    }
+    return out;
+}
+
 /**
  * Moves every prop's stored turns into Facing cues (see the file comment) and writes the file as
  * {@link PROP_FACING_USER_VERSION}. Nothing when no prop turns. One transaction.
@@ -78,51 +129,18 @@ export function movePropTurnsToFacing(db: DatabaseSync): void {
         `INSERT INTO cues (type, beat_id, value, settings_json, length, transition)
          VALUES ('facing', ?, 'builtin:facing.angle', ?, NULL, ?)`,
     );
-    const updateCue = db.prepare(
-        "UPDATE cues SET settings_json = ?, transition = ? WHERE id = ?",
-    );
     const insertMarcher = db.prepare(
         "INSERT INTO cue_marchers (cue_id, marcher_id) VALUES (?, ?)",
     );
     db.exec("BEGIN IMMEDIATE");
     try {
-        let marcher: number | null = null;
-        let previous = 0;
-        let first = true;
-        let last = null as { id: number; beatId: number } | null;
-        for (const row of rows) {
-            if (row.marcher_id !== marcher) {
-                marcher = row.marcher_id;
-                previous = 0;
-                first = true;
-                last = null;
-            }
-            const isFirst = first;
-            first = false;
-            if (row.rotation === previous) continue;
-            previous = row.rotation;
-            const beatId = row.duration > 0 ? row.beat_id : firstCount?.id;
-            if (beatId === undefined) continue;
-            // The first change has nothing to turn from: it is in place on its count
-            const transition =
-                !isFirst && row.transition_length > 1
-                    ? row.transition_length
-                    : null;
-            const settings = JSON.stringify({
-                degrees: facingOf(row.rotation),
-            });
-            // Changes on beat 0 and the first count share that count: the later one wins
-            if (last?.beatId === beatId) {
-                updateCue.run(settings, transition, last.id);
-                continue;
-            }
-            const cue: { lastInsertRowid: number | bigint } = insertCue.run(
-                beatId,
-                settings,
-                transition,
+        for (const cue of facingCuesOf(rows, firstCount?.id)) {
+            const row: { lastInsertRowid: number | bigint } = insertCue.run(
+                cue.beatId,
+                JSON.stringify({ degrees: cue.degrees }),
+                cue.transition,
             );
-            last = { id: Number(cue.lastInsertRowid), beatId };
-            insertMarcher.run(last.id, row.marcher_id);
+            insertMarcher.run(Number(row.lastInsertRowid), cue.marcherId);
         }
         db.exec(
             `UPDATE item_geometry SET rotation = 0

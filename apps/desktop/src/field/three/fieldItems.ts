@@ -266,6 +266,15 @@ export class FieldItems implements FieldItemSource {
         };
     }
 
+    /**
+     * Item `id`'s stored Outline where the field is drawn, without a handle's preview: what a
+     * resize or turn being saved started from. Null when it isn't on field there.
+     */
+    storedGeometryOf(id: number): ItemGeometry | null {
+        const beat = this.marchers.drawnBeat;
+        return beat === null ? null : this.geometryAt(id, beat);
+    }
+
     /** Whether item `id` is drawn as an imported model, which resizes evenly (fork #1078). */
     keepsProportions(id: number): boolean {
         return this.modelSizeOf(id) !== undefined;

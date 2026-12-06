@@ -43,6 +43,7 @@ import {
 } from "@/showAssets/libraryModels";
 import { useShowLengths, type ShowLengths } from "@/hooks/useMeasurementSystem";
 import { drillNumber, type ItemWithMarcher } from "./ItemRows";
+import { nearestEquivalentDegrees } from "@openmarch/core";
 import { itemGeometryWithTurn } from "@/items/propTurns";
 import { usePropTurns } from "@/items/usePropTurns";
 import { usePropTurnWrite } from "@/items/usePropTurnWrite";
@@ -201,6 +202,9 @@ function CommitLength({
         </label>
     );
 }
+
+/** An angle as 0° to 359°: a prop's turn after spins, as the Props panel shows it */
+const withinATurn = (degrees: number) => ((degrees % 360) + 360) % 360 || 0;
 
 /**
  * An item's edit view, shared by the Props and Front ensemble panels: its name, its model (for
@@ -427,10 +431,21 @@ export function ItemEditor({ itemId }: { itemId: number }) {
                             unit="°"
                             min={-360}
                             step={15}
-                            value={shown.rotation}
+                            value={
+                                item.kind === "prop"
+                                    ? withinATurn(shown.rotation)
+                                    : shown.rotation
+                            }
                             onCommit={(rotation) =>
                                 item.kind === "prop"
-                                    ? void turnProp(item.marcher_id, rotation)
+                                    ? // A prop turns the short way round to a typed angle (#1087)
+                                      void turnProp(
+                                          item.marcher_id,
+                                          nearestEquivalentDegrees(
+                                              rotation,
+                                              shown.rotation,
+                                          ),
+                                      )
                                     : writeOutline({ rotation })
                             }
                         />

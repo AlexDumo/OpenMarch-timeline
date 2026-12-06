@@ -3,6 +3,7 @@ import { test, expect } from "../fixtures.mjs";
 import {
     dragFrom,
     expectCanvasMatchesShow,
+    goTo,
     readField,
     waitForIdle,
 } from "../app.mjs";
@@ -201,9 +202,48 @@ test("turns a prop from its rotate handle, snapped to 15°", async ({
     await expect
         .poll(async () => (await drawnItems(show.page))[0].rotation)
         .toBe(90);
+    // A prop's turn is its Facing (ADR 0015, 2026-12-05): a Facing cue, its Outline unturned.
+    // At home it faces that way from the first count (beat 1), at once
     expect(await show.query("SELECT rotation FROM item_geometry")).toEqual([
-        { rotation: 90 },
+        { rotation: 0 },
     ]);
+    expect(await facingCues(show)).toEqual([
+        { beat_id: 1, degrees: -90, transition: null, marcher_id: 10 },
+    ]);
+});
+
+/** The show's Facing cues and who they name. */
+const facingCues = (show: { query: (sql: string) => Promise<unknown[]> }) =>
+    show.query(
+        `SELECT c.beat_id, json_extract(c.settings_json, '$.degrees') AS degrees, c.transition, m.marcher_id
+         FROM cues c JOIN cue_marchers m ON m.cue_id = c.id WHERE c.type = 'facing' ORDER BY c.id`,
+    );
+
+test("turns a prop over the move to the playhead, not on its last count (report 14)", async ({
+    show,
+}) => {
+    const { page } = show;
+    // Playhead on measure 3 (beat 9): the window runs from the start flag, beat 0
+    await goTo(page, "m3");
+    await waitForIdle(page);
+    const handles = await selectRiser(page);
+    const [riser] = await drawnItems(page);
+    const reach = handles.rot.y - riser.screen.y;
+    await dragFrom(page, handles.rot, { x: -reach, y: -reach + 2 }, { steps: 20 });
+    await waitForIdle(page);
+    await expect
+        .poll(async () => (await drawnItems(page))[0].rotation)
+        .toBe(90);
+    // Lands on the playhead's count (8), turning from the start flag's (0): 9 counts
+    expect(await facingCues(show)).toEqual([
+        { beat_id: 9, degrees: -90, transition: 9, marcher_id: 10 },
+    ]);
+    // Halfway through the move it's halfway round
+    await goTo(page, "m2");
+    await waitForIdle(page);
+    await expect
+        .poll(async () => (await drawnItems(page))[0].rotation)
+        .toBe(45);
 });
 
 /** Picks an Outline in the Props panel's Draw, which closes the panel for drawing. */

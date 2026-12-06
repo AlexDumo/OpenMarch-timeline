@@ -23,6 +23,17 @@ import { usePropTurnWrite } from "@/items/usePropTurnWrite";
 /** A turn or size this close to the shown one is the same (degrees, meters) */
 const SAME = 1e-6;
 
+/** Saves a prop's turn alone (its Facing): nothing to write when it didn't turn. */
+async function turnSaved(
+    turnProp: (marcherId: number, rotation: number) => Promise<boolean>,
+    marcherId: number,
+    stored: { rotation: number },
+    rotation: number,
+): Promise<DropResult> {
+    if (Math.abs(rotation - stored.rotation) < SAME) return "saved";
+    return (await turnProp(marcherId, rotation)) ? "saved" : "refused";
+}
+
 /**
  * Saves an item's Outline resized or turned on the field (C2.1): the same
  * data the Props panel writes, on the beat at or before the playhead. A resize
@@ -62,16 +73,13 @@ export function useFieldItemWrites(
             const beat = outlineWriteBeatNow(beats);
             const shown = items.outlineOf(marcherId)?.geometry;
             if (!item || !beat || !shown || !rows) return "refused";
+            // What the gesture started from: `shown` already has its preview
+            const stored = items.storedGeometryOf(marcherId) ?? shown;
             const sizeKept =
-                Math.abs(size.width / PIXELS_PER_METER - shown.width) < SAME &&
-                Math.abs(size.depth / PIXELS_PER_METER - shown.depth) < SAME;
-            if (item.kind === "prop" && sizeKept && !size.center) {
-                if (Math.abs(size.rotation - shown.rotation) < SAME)
-                    return "saved";
-                return (await turnProp(marcherId, size.rotation))
-                    ? "saved"
-                    : "refused";
-            }
+                Math.abs(size.width / PIXELS_PER_METER - stored.width) < SAME &&
+                Math.abs(size.depth / PIXELS_PER_METER - stored.depth) < SAME;
+            if (item.kind === "prop" && sizeKept && !size.center)
+                return turnSaved(turnProp, marcherId, stored, size.rotation);
             const outline = fieldOutlineWrite({
                 itemId: item.id,
                 beatId: beat.id,
