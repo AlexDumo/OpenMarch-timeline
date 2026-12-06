@@ -33,6 +33,14 @@ import { useShortcutOverridesStore } from "@/stores/ShortcutOverridesStore";
 import { getActionShortcutKeys } from "@/shortcuts/labels";
 import { fieldToElement, useFieldViewStore } from "@/field/three/fieldView";
 import { stackedPlacement } from "@/shapes/editor/editorPlacement";
+import {
+    fieldLayersIn,
+    subscribeFieldLayers,
+    useFieldLayerRef,
+    type FieldLayerKind,
+    type Rect,
+} from "@/components/canvas/fieldLayers";
+import { pathBarPlacement } from "./pathBarPlacement";
 import { useShapeEditorRect } from "@/shapes/editor/shapeEditorRect";
 import {
     KEEP_MENU_EVENTS,
@@ -267,6 +275,9 @@ function OwnPathsBar({ lines }: { lines: readonly OwnLine[] }) {
  * The bar's size and the field's, measured as they change; `measuredWhile` is the `phase` it was
  * last measured in, as the bar's contents change with it
  */
+/** The layers the path bar keeps off while drawing: the pen's banner, the field's controls (#1374) */
+const BAR_AVOIDS: readonly FieldLayerKind[] = ["info", "control", "cover"];
+
 function useBarSize(
     ref: React.RefObject<HTMLDivElement | null>,
     phase?: string,
@@ -277,6 +288,7 @@ function useBarSize(
         fw: Infinity,
         fh: Infinity,
         measuredWhile: undefined as string | undefined,
+        layers: [] as Rect[],
     });
     useLayoutEffect(() => {
         const el = ref.current;
@@ -289,12 +301,17 @@ function useBarSize(
                 fw: field.clientWidth,
                 fh: field.clientHeight,
                 measuredWhile: phase,
+                layers: fieldLayersIn(field, BAR_AVOIDS, el),
             });
         measure();
         const observer = new ResizeObserver(measure);
         observer.observe(el);
         observer.observe(field);
-        return () => observer.disconnect();
+        const off = subscribeFieldLayers(measure);
+        return () => {
+            observer.disconnect();
+            off();
+        };
     }, [ref, phase]);
     return size;
 }
@@ -419,6 +436,8 @@ function selectWholeGroup(session: PathSession): void {
 
 /** While drawing: who it's for and the Line's ways to go on, the keys as keycaps */
 function PathPenBanner({ session }: { session: PathSession }) {
+    // An `info` layer: the drawing bar keeps off it (#1374)
+    const layerRef = useFieldLayerRef<HTMLDivElement>();
     const overrides = useShortcutOverridesStore((s) => s.overrides);
     const keys = getActionShortcutKeys("shapeRemoveLastPoint", { overrides });
     const esc = () => <Shortcut action="cancelAlignmentUpdates" />;
@@ -427,6 +446,8 @@ function PathPenBanner({ session }: { session: PathSession }) {
         <div
             className="rounded-6 border-stroke bg-bg-1 bg-modal text-body text-text shadow-modal pointer-events-none absolute top-12 left-1/2 z-10 -translate-x-1/2 border px-12 py-6"
             data-testid="path-pen-banner"
+            data-field-layer="info"
+            ref={layerRef}
         >
             {/* With the key unbound, only the right-click is said */}
             {session.follow && session.follow.grabbed === null ? (
@@ -529,7 +550,9 @@ function PathEditorBar({
     const footprint = useMemo(() => followFootprint(session), [session]);
     // Pointing at Follow shows who will lead
     const orderHover = useOrderHoverProps("follow");
-    const place = stackedPlacement(
+    const drawing = session.phase === "drawing";
+    // While drawing, along the field's edge, off where the next corner goes (#1374)
+    const place = pathBarPlacement(
         {
             outline: outline.map((p) => fieldToElement(view, p.x, p.y)),
             handles: footprint.flatMap((p) => {
@@ -540,13 +563,14 @@ function PathEditorBar({
             height: size.height,
             fieldWidth: size.fw,
             fieldHeight: size.fh,
+            layers: size.layers,
         },
         shapeBar,
+        drawing,
     );
-    const drawing = session.phase === "drawing";
-    // While drawing, the bar stays where it first appeared, beside the marchers (sim round 3: it
-    // re-placed itself as the line grew, so a click meant for Finish landed on the field and
-    // added a corner). It fades while a point is dragged, as the shape editor's bar does
+    // While drawing, the bar stays where it first appeared (sim round 3: it re-placed itself as
+    // the line grew, so a click meant for Finish landed on the field and added a corner). It
+    // fades while a point is dragged, as the shape editor's bar does
     const pinned = useRef<{ left: number; top: number } | null>(null);
     if (!drawing) pinned.current = null;
     // Pinned only once the drawing bar itself was measured: the closed bar's size came first
