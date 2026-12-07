@@ -51,6 +51,8 @@ export interface DrillChartDot {
     y: number;
     /** Highest priority first (`resolveAppearanceFromStack`); empty for the theme's default */
     appearances: AppearanceComponentOptional[];
+    /** Off the field on this page (a Visible cue, fork #1245): neither the dot nor its label is drawn */
+    offField?: boolean;
 }
 
 export interface DrillChartPath {
@@ -191,6 +193,7 @@ function fieldTextSvg(t: FieldPlanText): string {
 
 /** One dot's shape, centered on its coordinate */
 export function dotSvg(dot: DrillChartDot, theme: FieldTheme): string {
+    if (dot.offField) return "";
     const look = resolveMarcherLook(dot.appearances, theme);
     if (!look.visible) return "";
     const r = DOT_RADIUS;
@@ -227,6 +230,7 @@ export function dotSvg(dot: DrillChartDot, theme: FieldTheme): string {
 
 /** A dot's drill number above it, or nothing when its label is hidden */
 export function dotLabelSvg(dot: DrillChartDot, theme: FieldTheme): string {
+    if (dot.offField) return "";
     const look = resolveMarcherLook(dot.appearances, theme);
     if (!look.labelVisible) return "";
     return text({

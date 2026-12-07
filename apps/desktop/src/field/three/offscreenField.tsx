@@ -27,6 +27,7 @@ import { FieldDimming } from "./fieldDimming";
 import { FieldNotDefined } from "./fieldNotDefined";
 import { FieldDrawContext, type FieldDraw } from "./fieldDrawContext";
 import { FieldMarchers } from "./fieldMarchers";
+import type { OffFieldAt } from "@/cues/offField";
 import { cameraBounds, type FieldView } from "./fieldView";
 import { GlyphAtlas } from "./sdfText";
 import { CHECKPOINT_FONT, LABEL_FONT, NUMBER_FONT } from "./fieldFonts";
@@ -49,6 +50,8 @@ export interface OffscreenFieldArgs {
     height: number;
     /** The side the field is seen from; the audience's by default (#1265) */
     viewFrom?: FieldViewFrom;
+    /** Who's off the field (Visible cues, fork #1245): not drawn. Null for nobody. */
+    offFieldAt?: OffFieldAt | null;
 }
 
 /**
@@ -130,6 +133,9 @@ export async function createOffscreenField(
             : args.source,
     );
     marchers.setAppearanceSteps(args.appearanceSteps);
+    // Off the field is left out, never drawn faint: the video shows the show
+    if (args.offFieldAt)
+        marchers.setPresence({ showHidden: false, offAt: args.offFieldAt });
     const atlases = {
         label: new GlyphAtlas(LABEL_FONT),
         number: new GlyphAtlas(NUMBER_FONT),

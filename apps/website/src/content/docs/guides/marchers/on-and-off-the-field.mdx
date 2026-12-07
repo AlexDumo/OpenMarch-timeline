@@ -5,6 +5,7 @@ type: how-to
 covers:
   - apps/desktop/src/cues/visible.ts
   - apps/desktop/src/cues/useFieldPresence.ts
+  - apps/desktop/src/cues/offField.ts
   - apps/desktop/electron/database/hiddenAppearancesToVisible.ts
   - apps/desktop/src/services/appearance/hiddenAppearances.ts
   - apps/desktop/src/cues/equipmentLane.ts
@@ -60,6 +61,10 @@ The Visible lane appears under the timeline as soon as someone in the show is hi
 - Click the arrow by <Ui k="cues.lane.visible" plain /> to collapse the lane into one row that shows how many are off the field over the show, and the eye-slash button to hide the lane.
 
 The lane works like the Equipment lane ([The Equipment lane](/guides/marchers/equipment/#the-equipment-lane)), except a change lasts until the next one, so its bar has no end to drag.
+
+## In printed charts and videos
+
+Drill charts and videos leave out whoever is hidden, as the field does. A drill chart page checks who's hidden at the end of the page, where its dots are drawn; a marcher's own individual chart still has every page, with their coordinates ([Print coordinate sheets and drill charts](/guides/files/print-charts/), [Export a video](/guides/files/export-video/)). Coordinate sheets list every page's coordinates whether a marcher is hidden or not.
 
 ## Related
 

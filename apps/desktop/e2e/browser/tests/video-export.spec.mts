@@ -185,6 +185,43 @@ test("saves a video of the show with the marchers where the show puts them", asy
     expect(close(first(pixel(595, 300)), marcher)).toBe(false);
 });
 
+test.describe("with T2 off the field from measure 2 (a Visible cue, fork #1245)", () => {
+    test.use({
+        seedSql: [
+            ...seed,
+            // Beat 5 is 2 s in
+            `INSERT INTO cues (id, type, beat_id, value, settings_json, length, transition)
+             VALUES (900, 'visible', 5, 'builtin:visible.off', '{}', NULL, NULL)`,
+            "INSERT INTO cue_marchers (cue_id, marcher_id) VALUES (900, 2)",
+        ],
+    });
+
+    test("leaves T2 out of the frames from its cue on", async ({ show }) => {
+        const { page } = show;
+        await waitForField(page);
+        await openVideoExport(page);
+        await page.getByRole("combobox", { name: /^\d+ fps$/ }).click();
+        await page.getByRole("option", { name: "30 fps" }).click();
+        const exportButton = page.getByRole("button", {
+            name: "Export",
+            exact: true,
+        });
+        await expect(exportButton).toBeEnabled();
+        await exportButton.click();
+        await expect(page.getByText("Export completed!")).toBeVisible({
+            timeout: 200_000,
+        });
+
+        const file = show.videoExportPath;
+        const pixel = await framePixel(show);
+        // T1's dot on the first frame, the color every dot is drawn in
+        const marcher = frameAt(file, 0.05)(pixel(400, 300));
+        // T2 is drawn until its cue; after it the field shows where it stood
+        expect(close(frameAt(file, 1)(pixel(400, 500)), marcher)).toBe(true);
+        expect(close(frameAt(file, 3)(pixel(400, 500)), marcher)).toBe(false);
+    });
+});
+
 test.describe("losing WebGL mid-export", () => {
     test.use({
         // A 32 s show, so the export is still drawing when its context goes

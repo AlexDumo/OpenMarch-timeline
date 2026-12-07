@@ -492,9 +492,15 @@ first. Props and equipment had no eye and get no cue. Per-marcher-page
 appearance from page-era files is still dropped by the page conversion, as
 before.
 
+Exports follow Visible (step 4): `offFieldAt` (`cues/offField.ts`) answers who's
+off at a resolver beat, for the 2D field and the exports alike. Drill charts
+check each page's end beat, where their positions are sampled, and draw no dot
+or drill number for who's off (an individual chart keeps all its pages and
+coordinates); the video's off-screen field takes the same presence, never drawn
+faint. Coordinate sheets list every page.
+
 ### Still to build (fork #1094)
 
-- **Visible** step 4 above (exports).
 - **Size**, then **Tilt** and **Lift**, as prop cue types. Tarps (props whose
   surface is `floor`) can crop or stretch on a Size change and don't tilt or
   lift. Dragging an edge writes Size and the move over the same window, so the

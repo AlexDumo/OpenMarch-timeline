@@ -6,6 +6,7 @@ import { planVisibleSet, visibleAlready } from "../visible";
 import { visibleLane } from "../equipmentLane";
 import { planCueChange } from "../equipment";
 import { propShown } from "@/items/propTurns";
+import { offFieldAt } from "../offField";
 
 /** Two trumpets and a prop (marcher 20) over 16 counts; counts 0–15 are beat ids 100–115. */
 const MARCHERS = [1, 2].map((id) => ({ id, section: "Trumpet" }));
@@ -158,5 +159,35 @@ describe("the Visible lane (fork #1245)", () => {
                 marcherIds: [1, 2],
             }),
         ]);
+    });
+});
+
+describe("who's off the field at a beat, for the field and the exports (fork #1245)", () => {
+    // Resolver beat b is the start of count b - 1 here: beat 0 is the fixed beat at 0
+    const show = (cues: DatabaseCue[]) => ({
+        ...compileShowCues(MARCHERS, BEATS, cues, [], new Set([20])),
+        cues,
+        marchers: MARCHERS,
+        propIds: new Set([20]),
+    });
+
+    it("is null for a show with no Visible cue", () => {
+        expect(offFieldAt(show([]), BEATS)).toBeNull();
+    });
+
+    it("puts performers and props off from their cue's count until they're back on", () => {
+        const offAt = offFieldAt(
+            show([stored(4, false, [1, 20]), stored(8, true, [1])]),
+            BEATS,
+        )!;
+        const beatOfCount = (count: number) => count + 1;
+        expect(offAt(1, beatOfCount(3))).toBe(false);
+        expect(offAt(1, beatOfCount(4))).toBe(true);
+        expect(offAt(20, beatOfCount(4))).toBe(true);
+        expect(offAt(2, beatOfCount(4))).toBe(false);
+        expect(offAt(1, beatOfCount(8))).toBe(false);
+        expect(offAt(20, beatOfCount(12))).toBe(true);
+        // Equipment and anyone else the show doesn't know take no Visible cue
+        expect(offAt(99, beatOfCount(4))).toBe(false);
     });
 });

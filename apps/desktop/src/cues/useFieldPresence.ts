@@ -1,11 +1,10 @@
-import { useEffect } from "react";
-import { visibleAt } from "@openmarch/core";
+import { useEffect, useMemo } from "react";
 import { useTimingObjects } from "@/hooks/useTimingObjects";
 import { useUiSettingsStore } from "@/stores/UiSettingsStore";
 import type { FieldMarchers } from "@/field/three/fieldMarchers";
 import type { FieldDimming } from "@/field/three/fieldDimming";
-import { cueClockAtBeat } from "./fieldFacing";
-import { facingMarcherIds, type EditorCues } from "./useShowCues";
+import { useShowCues, type EditorCues } from "./useShowCues";
+import { offFieldAt, type OffFieldAt } from "./offField";
 
 /**
  * Who's on the 2D field at each beat drawn, from the show's Visible cues (fork #1245): a marcher
@@ -23,21 +22,8 @@ export function useFieldPresence(
         (s) => s.uiSettings.showHiddenOnField === true,
     );
     useEffect(() => {
-        if (!show || !beats || !show.cues.some((c) => c.type === "visible")) {
-            marchers.setPresence(null);
-            return;
-        }
-        const takers = new Set(facingMarcherIds(show));
-        marchers.setPresence({
-            showHidden,
-            offAt: (id, beat) =>
-                takers.has(id) &&
-                !visibleAt(
-                    show.compiled,
-                    id,
-                    cueClockAtBeat(beats, show.countOfBeat, beat),
-                ),
-        });
+        const offAt = show && beats ? offFieldAt(show, beats) : null;
+        marchers.setPresence(offAt && { showHidden, offAt });
     }, [marchers, show, beats, showHidden]);
     // Draw the off-but-shown ones faint, in every layer that reads the dimming
     useEffect(() => {
@@ -55,4 +41,17 @@ export function toggleHiddenOnField(): void {
         ...uiSettings,
         showHiddenOnField: uiSettings.showHiddenOnField !== true,
     });
+}
+
+/**
+ * Who's off the field at a resolver beat in the open show (`offFieldAt`), for the exports: null
+ * when the show has no Visible cue, undefined while its cues load (an export waits for them).
+ */
+export function useOffFieldAt(): OffFieldAt | null | undefined {
+    const show = useShowCues();
+    const beats = useTimingObjects()?.beats;
+    return useMemo(
+        () => (show && beats ? offFieldAt(show, beats) : undefined),
+        [show, beats],
+    );
 }
