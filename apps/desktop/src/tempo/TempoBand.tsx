@@ -49,6 +49,8 @@ import { useTranslate } from "@tolgee/react";
 import { formatBinding } from "@/shortcuts/bindings";
 import Shortcut from "@/components/ui/Shortcut";
 import { isMacPlatform } from "@/shortcuts/platform";
+import { keyPressTime } from "@/shortcuts/registry";
+import { useActionHandler } from "@/shortcuts/useActionHandler";
 import { queryClient } from "@/global/queryClient";
 import { allMarchersQueryOptions } from "@/hooks/queries/useMarchers";
 import { historyKeys } from "@/hooks/queries/useHistory";
@@ -1878,25 +1880,26 @@ function TempoLanes({ geometry }: { geometry: TimelineBandGeometry }) {
                 )
             )
                 return;
-            const key = e.key.toLowerCase();
             if (e.key === "Escape" && cancelDrag()) {
                 e.preventDefault();
                 e.stopPropagation();
-                return;
-            }
-            // T is a letter a dialog may want (or that would act behind it)
-            if (key === "t" && dialogHasKeys(target)) return;
-            if (key === "t") {
-                e.preventDefault();
-                e.stopPropagation();
-                if (e.repeat) return;
-                // when the key went down (same clock as performance.now), not when this runs
-                useTempoUi.getState().tap(e.timeStamp);
             }
         };
         window.addEventListener("keydown", onKey, true);
         return () => window.removeEventListener("keydown", onKey, true);
     });
+    // Tap tempo (T, #1493): a tap when the key went down (the same clock as performance.now),
+    // not when this runs. The key is a letter a dialog may want (or that would act behind it)
+    useActionHandler(
+        "tapTempo",
+        () => useTempoUi.getState().tap(performance.now()),
+        {
+            onPress: () => {
+                if (dialogHasKeys(document.activeElement)) return;
+                useTempoUi.getState().tap(keyPressTime() ?? performance.now());
+            },
+        },
+    );
     // Esc leaves tempo mode once nothing else takes it: a drag, a popover of the
     // band's, a dialog or menu, a text field, or selected counts (cleared first)
     const popoverOpen = !!(editor || menu || ask || ui.tapOpen);

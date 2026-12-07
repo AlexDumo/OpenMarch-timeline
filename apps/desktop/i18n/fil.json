@@ -3737,7 +3737,6 @@
         "timeline": {
             "dragWithoutSnapping": "I-drag nang walang snapping",
             "drawRange": "Gumuhit ng range (drag)",
-            "fitShow": "Ipagkasya ang palabas, o ibalik",
             "leaveIsolatedMove": "Umalis sa naka-isolate na galaw",
             "zoom": "I-zoom ang timeline"
         },

@@ -22,11 +22,11 @@
         "docs:pages": "node scripts/page-shots.mjs"
     },
     "dependencies": {
-        "@astrojs/check": "^0.9.9",
-        "@astrojs/mdx": "^5.0.6",
-        "@astrojs/react": "^5.0.5",
-        "@astrojs/sitemap": "^3.7.2",
-        "@astrojs/starlight": "^0.39.2",
+        "@astrojs/check": "^0.9.12",
+        "@astrojs/mdx": "^8.1.6",
+        "@astrojs/react": "^7.1.9",
+        "@astrojs/sitemap": "^3.7.7",
+        "@astrojs/starlight": "^0.43.2",
         "@fontsource/dm-mono": "^5.2.6",
         "@fontsource/dm-sans": "^5.2.6",
         "@openmarch/ui": "workspace:*",
@@ -36,15 +36,15 @@
         "@tailwindcss/vite": "^4.1.7",
         "@types/react": "^19.1.8",
         "@types/react-dom": "^19.1.6",
-        "@yeskunall/astro-umami": "^0.0.3",
-        "astro": "^6.3.7",
+        "@yeskunall/astro-umami": "^0.0.10",
+        "astro": "^7.4.14",
         "clsx": "^2.1.1",
         "ky": "^1.8.1",
         "react": "^19.0.0",
         "react-dom": "^19.0.0",
         "react-markdown": "^10.1.0",
-        "starlight-image-zoom": "^0.14.2",
-        "starlight-llms-txt": "^0.10.0",
+        "starlight-image-zoom": "^0.16.3",
+        "starlight-llms-txt": "^0.12.0",
         "tailwindcss": "^4.1.11",
         "typescript": "catalog:"
     },
@@ -53,7 +53,7 @@
         "@tailwindcss/typography": "^0.5.16",
         "tailwindcss-intersect": "^2.2.0",
         "tailwindcss-motion": "^1.1.1",
-        "vite": "^7.3.7",
+        "vite": "^8.4.1",
         "vitest": "^4.1.12"
     }
 }

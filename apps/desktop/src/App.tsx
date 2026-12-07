@@ -1,5 +1,6 @@
 import AddDrillDialog from "@/drillImport/AddDrillDialog";
 import { threeZoomControls } from "@/field/three/fieldNavigation";
+import { useRecordPathStore } from "@/pathways/recordPathStore";
 import { reportWindowLoaded } from "@/analytics/usageEvents";
 import {
     reportExtras,
@@ -275,6 +276,14 @@ function App() {
         "transition-opacity duration-200",
         tempoMode && "pointer-events-none opacity-30 select-none",
     );
+    // Record mode (Record path, owner 2026-12-03): only the field and its Record bar take input;
+    // the rest is shaded and inert until Done, so it's plain takes are still being recorded. The
+    // timeline is shaded less: its red band is where the takes record.
+    const recordMode = useRecordPathStore((s) => s.phase !== "idle");
+    const recordModeClass = clsx(
+        "transition-opacity duration-200",
+        recordMode && "pointer-events-none opacity-30 select-none",
+    );
 
     return (
         <ErrorBoundary>
@@ -354,11 +363,13 @@ function App() {
                                                             <PreviewToolbar />
                                                         ) : (
                                                             <div
-                                                                className={
-                                                                    tempoModeClass
-                                                                }
+                                                                className={clsx(
+                                                                    tempoModeClass,
+                                                                    recordModeClass,
+                                                                )}
                                                                 inert={
-                                                                    tempoMode
+                                                                    tempoMode ||
+                                                                    recordMode
                                                                 }
                                                             >
                                                                 <Toolbar
@@ -382,7 +393,15 @@ function App() {
                                                             inert={tempoMode}
                                                         >
                                                             {!preview && (
-                                                                <div className="flex h-full min-h-0 shrink-0">
+                                                                <div
+                                                                    className={clsx(
+                                                                        "flex h-full min-h-0 shrink-0",
+                                                                        recordModeClass,
+                                                                    )}
+                                                                    inert={
+                                                                        recordMode
+                                                                    }
+                                                                >
                                                                     <Sidebar />
                                                                     <SidebarModal />
                                                                 </div>
@@ -403,7 +422,16 @@ function App() {
                                                             )}
                                                         </div>
                                                         <TimelineSplitter>
-                                                            <div className="flex min-h-0 flex-1 flex-col">
+                                                            <div
+                                                                className={clsx(
+                                                                    "flex min-h-0 flex-1 flex-col transition-opacity duration-200",
+                                                                    recordMode &&
+                                                                        "pointer-events-none opacity-60 select-none",
+                                                                )}
+                                                                inert={
+                                                                    recordMode
+                                                                }
+                                                            >
                                                                 <TimelineContainer />
                                                             </div>
                                                         </TimelineSplitter>
@@ -414,10 +442,14 @@ function App() {
                                                             onOpenChange={
                                                                 setInspectorOpen
                                                             }
-                                                            className={
-                                                                tempoModeClass
+                                                            className={clsx(
+                                                                tempoModeClass,
+                                                                recordModeClass,
+                                                            )}
+                                                            inert={
+                                                                tempoMode ||
+                                                                recordMode
                                                             }
-                                                            inert={tempoMode}
                                                         >
                                                             <Inspector />
                                                         </InspectorDock>
