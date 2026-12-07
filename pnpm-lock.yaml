@@ -622,6 +622,9 @@ importers:
 
   packages/drill-interop:
     dependencies:
+      '@openmarch/schema':
+        specifier: 0.5.0
+        version: 0.5.0(typescript@6.0.3)
       jszip:
         specifier: ^3.10.1
         version: 3.10.1
@@ -4117,6 +4120,11 @@ packages:
 
   '@openmarch/schema@0.4.2':
     resolution: {integrity: sha512-VEb5avWFEF8wzpMINjeNOUctLBOnG4VJIo1I1/7jPS/g4EXM3ZKUoGXATyD4Z3DARv0hzsHFmEu0p7qlfDz8qQ==}
+    peerDependencies:
+      typescript: ^5
+
+  '@openmarch/schema@0.5.0':
+    resolution: {integrity: sha512-INObEig9VLJ1biOLvwYIcfNjqKAsRKiy9EbRMq/QAhryeX0e7/WBU4AOq5a7rA5Z0wVTKsboJzMKA+dmpv6uOw==}
     peerDependencies:
       typescript: ^5
 
@@ -17195,6 +17203,11 @@ snapshots:
   '@nolyfill/is-core-module@1.0.39': {}
 
   '@openmarch/schema@0.4.2(typescript@6.0.3)':
+    dependencies:
+      typescript: 6.0.3
+      zod: 4.6.7
+
+  '@openmarch/schema@0.5.0(typescript@6.0.3)':
     dependencies:
       typescript: 6.0.3
       zod: 4.6.7
