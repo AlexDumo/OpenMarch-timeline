@@ -65,16 +65,21 @@ In a closed shape, select the shape and then <Ui k="shapes.edit.closeUp.label" /
 
 A placed shape stays on the field when some of its marchers aren't on their spots, for example after you drag a move so that a marcher gets there late. They're still in the shape. Each of their spots shows as an open ring, with the marcher and the reason beside it:
 
-- <Ui k="shapes.placed.open.late" values={{ name: "B12", where: "Page 3" }} plain />: the marcher gets to the spot after the shape's page or count.
-- <Ui k="shapes.placed.open.onTheWay" values={{ name: "B12" }} plain />: on a later page, the marcher is still walking to the spot.
-- <Ui k="shapes.placed.open.takenOver" values={{ name: "B12", where: "Page 3" }} plain />: another move takes the marcher over before they get there.
-- <Ui k="shapes.placed.open.left" values={{ name: "B12", where: "Page 3" }} plain />: on a later page, the marcher stood on the spot and then moved off.
-- <Ui k="shapes.placed.open.empty" values={{ name: "B12" }} plain />: the marcher is in another shape now.
-- <Ui k="shapes.placed.open.away" values={{ name: "B12" }} plain />: none of these.
+- <Ui k="shapes.placed.open.late" values={{ name: "G20", where: "Page 4 count 3" }} plain />: the marcher gets to the spot after the shape's page or count.
+- <Ui k="shapes.placed.open.onTheWay" values={{ name: "G20" }} plain />: on a later page, the marcher is still walking to the spot.
+- <Ui k="shapes.placed.open.takenOver" values={{ name: "G20", where: "Page 3 count 5" }} plain />: another move takes the marcher over before they get there.
+- <Ui k="shapes.placed.open.left" values={{ name: "G20", where: "Page 5" }} plain />: on a later page, the marcher stood on the spot and then moved off.
+- <Ui k="shapes.placed.open.empty" values={{ name: "G20" }} plain />: the marcher is in another shape now.
+- <Ui k="shapes.placed.open.away" values={{ name: "G20" }} plain />: none of these.
+
+<Media
+  id="shapes-open-spot"
+  alt="A group of four guard marchers, selected, at the end of Page 3. G20's move now ends on Page 4, so it hasn't reached its spot yet: the spot is an open ring in the corner of the group's outline, with G20 a little short of it and the label “G20 · late, arrives Page 4 count 3” beside it. The other three stand on their spots."
+/>
 
 The labels show on the shape's own page or count, and on later pages while the shape is selected. The rings show whenever the shape does.
 
-To take such a marcher out of the shape for good, right-click their open ring and select <Ui k="actions.shape.removeFromShape" />. On a tablet, long press the ring. It's also in the field menu of the marcher, and in the command palette. The marcher and their spot leave the shape, and the shape spreads its spots again for the marchers left, as if you'd placed it with fewer marchers. It's one step you can undo. While a move is isolated (see [Work on one move alone](/guides/timeline/moves/#work-on-one-move-alone)), it's greyed out for a shape that has marchers in other moves, and says why: <Ui k="shapes.placed.removeFromShape.isolated" plain />
+To take such a marcher out of the shape for good, right-click their open ring and select <Ui k="actions.shape.removeFromShape" />. On a tablet, long press the ring. It's also in the field menu of the marcher, and in the command palette. The marcher and their spot leave the shape, and the shape spreads its spots again for the marchers left, as if you'd placed it with fewer marchers. It's one step you can undo. While a move is isolated (see [Work on one move alone](/guides/timeline/moves/#work-on-one-move-alone)), it's greyed out for a shape that has marchers in other moves, and says why: “<Ui k="shapes.placed.removeFromShape.isolated" plain />”
 
 ## Split a line in two
 
