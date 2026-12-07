@@ -79,7 +79,7 @@ export default function SettingsSidebar({
                         aria-label={t("settings.shortcuts.clearSearch")}
                         onClick={() => setQuery("")}
                     >
-                        <XIcon size={16} />
+                        <XIcon size={18} />
                     </button>
                 )}
             </div>

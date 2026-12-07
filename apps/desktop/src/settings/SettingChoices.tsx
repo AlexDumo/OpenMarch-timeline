@@ -22,15 +22,15 @@ export default function SettingChoices<V extends string>({
     keyPrefix: string;
     onChange: (value: V) => void;
     icons?: Partial<Record<V, Icon>>;
-    /** The switch's name for screen readers; defaults to the key `keyPrefix`, the row's label */
-    ariaLabel?: string;
+    /** The switch's name for screen readers, already translated: the row's label */
+    ariaLabel: string;
 }) {
     const { t } = useTranslate();
     return (
         <SegmentedTextSwitch
             id={id}
             size="body"
-            ariaLabel={ariaLabel ?? t(keyPrefix)}
+            ariaLabel={ariaLabel}
             selected={value}
             setSelected={(next) => onChange(next as V)}
             options={options.map((option) => {

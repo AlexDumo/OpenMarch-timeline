@@ -94,7 +94,7 @@ export const ALL_SETTINGS_SECTIONS: readonly SettingsSection[] = [
         Component: AppearanceSettings,
         descriptionKey: "settings.appearance.description",
         searchKeys: [
-            "settings.appearance.theme",
+            "settings.general.appearance",
             "settings.general.appearance.light",
             "settings.general.appearance.dark",
             "settings.general.showFullDatabasePath",

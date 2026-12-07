@@ -2082,7 +2082,6 @@
     "settings": {
         "appearance": "Appearance",
         "appearance.description": "How OpenMarch looks.",
-        "appearance.theme": "Theme",
         "database": "Database",
         "database.description": "Repair the file of the show that's open.",
         "database.noShowOpen": "Open a show to repair its file.",
@@ -2102,7 +2101,7 @@
         "field.stepSizeWarnings": "Step size warnings",
         "field.stepSizeWarnings.description": "Mark moves with steps too large to march, and always show their paths.",
         "general": "General",
-        "general.appearance": "Appearance",
+        "general.appearance": "Theme",
         "general.appearance.dark": "Dark",
         "general.appearance.light": "Light",
         "general.updates": "Updates",

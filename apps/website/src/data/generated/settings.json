@@ -40,16 +40,18 @@
         "description": "How OpenMarch looks.",
         "settings": [
             {
-                "key": "settings.appearance.theme",
-                "label": "Theme"
-            },
-            {
-                "key": "settings.general.appearance.light",
-                "label": "Light"
-            },
-            {
-                "key": "settings.general.appearance.dark",
-                "label": "Dark"
+                "key": "settings.general.appearance",
+                "label": "Theme",
+                "options": [
+                    {
+                        "key": "settings.general.appearance.light",
+                        "label": "Light"
+                    },
+                    {
+                        "key": "settings.general.appearance.dark",
+                        "label": "Dark"
+                    }
+                ]
             },
             {
                 "key": "settings.general.showFullDatabasePath",

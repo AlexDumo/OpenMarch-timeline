@@ -4,7 +4,7 @@ import {
     MagicWandIcon,
     type Icon,
 } from "@phosphor-icons/react";
-import { T } from "@tolgee/react";
+import { T, useTranslate } from "@tolgee/react";
 import {
     useInputModeStore,
     type InputModePreference,
@@ -22,6 +22,7 @@ const ICONS: Record<InputModePreference, Icon> = {
 
 /** Whether the interface is laid out for fingers or for a mouse. */
 export default function InputSettings() {
+    const { t } = useTranslate();
     const preference = useInputModeStore((state) => state.preference);
     const setPreference = useInputModeStore((state) => state.setPreference);
 
@@ -39,6 +40,7 @@ export default function InputSettings() {
                     value={preference}
                     options={OPTIONS}
                     keyPrefix="settings.input.interface"
+                    ariaLabel={t("settings.input.interface")}
                     icons={ICONS}
                     onChange={setPreference}
                 />

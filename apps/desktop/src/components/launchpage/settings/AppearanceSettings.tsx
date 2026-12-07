@@ -17,7 +17,7 @@ export default function AppearanceSettings() {
     return (
         <SettingsPanel>
             <SettingRow
-                label={<T keyName="settings.appearance.theme" />}
+                label={<T keyName="settings.general.appearance" />}
                 htmlFor="theme"
             >
                 <SettingChoices
@@ -25,7 +25,7 @@ export default function AppearanceSettings() {
                     value={theme === "light" ? "light" : "dark"}
                     options={THEMES}
                     keyPrefix="settings.general.appearance"
-                    ariaLabel={t("settings.appearance.theme")}
+                    ariaLabel={t("settings.general.appearance")}
                     icons={{ light: SunIcon, dark: MoonIcon }}
                     onChange={setTheme}
                 />
