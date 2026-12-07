@@ -1,6 +1,6 @@
 # 0022: An MCP server in the desktop app lets agents edit the open show
 
-- Status: proposed
+- Status: accepted (owner, 2026-12-07)
 - Date: 2026-12-06
 - Scope: fork only (`AlexDumo/OpenMarch-timeline`), desktop app only.
 - Spec: fork issue #1501, part of #357. Work it governs: #1502 (history actors and atomic steps),
