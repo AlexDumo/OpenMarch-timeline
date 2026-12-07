@@ -16,7 +16,7 @@ import { beatIdsInTransaction } from "./tempoWrites";
 import type { MeterPlan, NewMeasure } from "./meterPlan";
 import type { Meter } from "./meters";
 
-export { planMeter, type MeterPlan } from "./meterPlan";
+export { meterScope, planMeter, type MeterPlan } from "./meterPlan";
 
 /** A time signature as stored on a measure ("7/8" and "2+2+3"), or none */
 export const storedMeter = (m: Meter | null) => ({
