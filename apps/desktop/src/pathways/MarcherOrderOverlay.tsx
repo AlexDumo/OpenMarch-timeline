@@ -588,6 +588,7 @@ export default function MarcherOrderOverlay({
                 panX: s.panX,
                 panY: s.panY,
                 turn: s.turn,
+                angle: s.angle,
                 field: s.field,
             }),
         ),
@@ -631,15 +632,18 @@ export default function MarcherOrderOverlay({
     // The field may be turned on screen (`fieldViewTurns.ts`): points are turned before they're
     // scaled, so what's worked out on screen reads as drawn
     const turn = view.turn;
+    const angle = view.angle;
     const area = view.field;
     const asDrawn = useCallback(
-        (p: XY): XY => shownPoint({ ...NO_PAN, turn, field: area }, p.x, p.y),
-        [turn, area],
+        (p: XY): XY =>
+            shownPoint({ ...NO_PAN, turn, angle, field: area }, p.x, p.y),
+        [turn, angle, area],
     );
     /** The field point drawn at `p`, in drawn units: the inverse of `asDrawn` */
     const onField = useCallback(
-        (p: XY): XY => fieldPointAt({ ...NO_PAN, turn, field: area }, p.x, p.y),
-        [turn, area],
+        (p: XY): XY =>
+            fieldPointAt({ ...NO_PAN, turn, angle, field: area }, p.x, p.y),
+        [turn, angle, area],
     );
     const scaled = useCallback(
         (p: XY): XY => {

@@ -25,9 +25,15 @@ export type FieldViewState = FieldView & {
     /**
      * How the field is turned on screen, in quarter turns clockwise (`fieldViewTurns.ts`): 0 as
      * the audience sees it, 2 as the performers do (the front sideline at the top), 1 and 3 from
-     * an end. It turns about the middle of the area shown (`field`).
+     * an end. It turns about the middle of the area shown (`field`). While it turns
+     * (`setViewTurn`), {@link FieldViewState.angle} runs between the old turn and this one.
      */
     turn: QuarterTurns;
+    /**
+     * The angle the field is drawn at, in radians clockwise: `turn` quarter turns at rest, and in
+     * between while it turns. It may run past a whole turn on the way; at rest it's exact.
+     */
+    angle: number;
 };
 
 /** Quarter turns clockwise on screen. */
@@ -40,8 +46,30 @@ export type QuarterTurns = 0 | 1 | 2 | 3;
  */
 export type MaybeTurnedView = FieldView & {
     turn?: number;
+    /** The angle drawn at, in radians clockwise; `turn` quarter turns when missing */
+    angle?: number;
     field?: FieldSize;
 };
+
+const QUARTER = Math.PI / 2;
+
+const quarterOf = (n: number) => (((n % 4) + 4) % 4) as QuarterTurns;
+
+/**
+ * The angle the view draws the field at, in radians clockwise on screen: its `angle` while it
+ * turns, else its whole turns; 0 without a field to turn about.
+ */
+export function viewAngle(view: MaybeTurnedView): number {
+    if (!view.field) return 0;
+    return view.angle ?? turnOf(view) * QUARTER;
+}
+
+/** `angle` as whole quarter turns, when it is one (at rest); null part of the way round. */
+function exactQuarter(angle: number): QuarterTurns | null {
+    const k = angle / QUARTER;
+    const whole = Math.round(k);
+    return Math.abs(k - whole) < 1e-9 ? quarterOf(whole) : null;
+}
 
 /** The view's quarter turns, 0 to 3; 0 without a field to turn about. */
 export const turnOf = (view: MaybeTurnedView): QuarterTurns =>
@@ -79,6 +107,29 @@ function rotate(turn: QuarterTurns, x: number, y: number) {
     }
 }
 
+/** `(x, y)` turned `angle` radians clockwise on screen: exact at whole quarter turns. */
+function rotateBy(angle: number, x: number, y: number) {
+    const quarter = exactQuarter(angle);
+    if (quarter !== null) return rotate(quarter, x, y);
+    const c = Math.cos(angle);
+    const s = Math.sin(angle);
+    return { x: x * c - y * s, y: x * s + y * c };
+}
+
+/**
+ * Where the middle of the area is drawn at `angle`, in drawn units: the middle of
+ * {@link shownArea} at a whole turn, and on the way from one to the next while turning.
+ */
+function shownMiddle(field: FieldSize, angle: number) {
+    const k = angle / QUARTER;
+    const below = Math.floor(k + 1e-9);
+    const along = k - below;
+    const a = middleOf(shownArea(field, quarterOf(below)));
+    if (along < 1e-9) return a;
+    const b = middleOf(shownArea(field, quarterOf(below + 1)));
+    return { x: a.x + (b.x - a.x) * along, y: a.y + (b.y - a.y) * along };
+}
+
 /**
  * Where a field point is drawn, in drawn units (field units turned with the view): turned about
  * the middle of the area onto the middle of {@link shownArea}. Unturned, the point itself.
@@ -88,11 +139,11 @@ export function shownPoint(
     x: number,
     y: number,
 ): { x: number; y: number } {
-    const turn = turnOf(view);
-    if (turn === 0) return { x, y };
+    const angle = viewAngle(view);
+    if (angle === 0) return { x, y };
     const from = middleOf(view.field!);
-    const to = middleOf(shownArea(view.field!, turn));
-    const r = rotate(turn, x - from.x, y - from.y);
+    const to = shownMiddle(view.field!, angle);
+    const r = rotateBy(angle, x - from.x, y - from.y);
     return { x: to.x + r.x, y: to.y + r.y };
 }
 
@@ -102,11 +153,11 @@ export function fieldPointAt(
     x: number,
     y: number,
 ): { x: number; y: number } {
-    const turn = turnOf(view);
-    if (turn === 0) return { x, y };
+    const angle = viewAngle(view);
+    if (angle === 0) return { x, y };
     const from = middleOf(view.field!);
-    const to = middleOf(shownArea(view.field!, turn));
-    const r = rotate(((4 - turn) % 4) as QuarterTurns, x - to.x, y - to.y);
+    const to = shownMiddle(view.field!, angle);
+    const r = rotateBy(-angle, x - to.x, y - to.y);
     return { x: from.x + r.x, y: from.y + r.y };
 }
 
@@ -116,7 +167,7 @@ export function shownDirection(
     x: number,
     y: number,
 ): { x: number; y: number } {
-    return rotate(turnOf(view), x, y);
+    return rotateBy(viewAngle(view), x, y);
 }
 
 /** The direction on the field that shows as `(x, y)` on screen, such as an arrow key's. */
@@ -125,15 +176,14 @@ export function fieldDirection(
     x: number,
     y: number,
 ): { x: number; y: number } {
-    return rotate(((4 - turnOf(view)) % 4) as QuarterTurns, x, y);
+    return rotateBy(-viewAngle(view), x, y);
 }
 
 /**
  * The angle, in radians clockwise on screen, that turns what's drawn in screen terms (text, an
  * icon, a marker's shape) so it reads upright under the turned camera: the view's turn undone.
  */
-export const uprightAngle = (view: MaybeTurnedView): number =>
-    (-turnOf(view) * Math.PI) / 2;
+export const uprightAngle = (view: MaybeTurnedView): number => -viewAngle(view);
 
 /** A field point's position in the element, in CSS pixels. */
 export function fieldToElement(
@@ -164,11 +214,13 @@ export function elementToField(
  */
 export function fieldSvgTransform(view: MaybeTurnedView): string {
     const base = `translate(${view.panX} ${view.panY}) scale(${view.zoom})`;
-    const turn = turnOf(view);
-    if (turn === 0) return base;
+    const angle = viewAngle(view);
+    if (angle === 0) return base;
     const from = middleOf(view.field!);
-    const to = middleOf(shownArea(view.field!, turn));
-    return `${base} translate(${to.x} ${to.y}) rotate(${turn * 90}) translate(${-from.x} ${-from.y})`;
+    const to = shownMiddle(view.field!, angle);
+    const quarter = exactQuarter(angle);
+    const degrees = quarter !== null ? quarter * 90 : (angle * 180) / Math.PI;
+    return `${base} translate(${to.x} ${to.y}) rotate(${degrees}) translate(${-from.x} ${-from.y})`;
 }
 
 /** The parts of a pointer event the editor hears about. */
@@ -236,10 +288,10 @@ export function aimFieldCamera(
     view: MaybeTurnedView,
 ): void {
     const bounds = cameraBounds(view);
-    const turn = turnOf(view);
-    if (turn !== 0) {
+    const angle = viewAngle(view);
+    if (angle !== 0) {
         const from = middleOf(view.field!);
-        const to = middleOf(shownArea(view.field!, turn));
+        const to = shownMiddle(view.field!, angle);
         camera.left = bounds.left - to.x;
         camera.right = bounds.right - to.x;
         camera.top = bounds.top - to.y;
@@ -248,7 +300,7 @@ export function aimFieldCamera(
         camera.position.y = from.y;
         // The projection runs y down (top < bottom), so turning the camera one way turns the
         // picture the other
-        camera.rotation.z = (-turn * Math.PI) / 2;
+        camera.rotation.z = -angle;
     } else {
         Object.assign(camera, bounds);
         camera.position.x = 0;
@@ -269,4 +321,5 @@ export const useFieldViewStore = create<FieldViewState>(() => ({
     panning: false,
     field: { width: 0, height: 0 },
     turn: 0,
+    angle: 0,
 }));

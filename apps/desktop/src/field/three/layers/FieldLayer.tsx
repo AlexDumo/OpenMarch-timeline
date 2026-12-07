@@ -19,7 +19,7 @@ import { fieldGeometry, rgba01, type FieldRects } from "../fieldGeometry";
 import type { FieldShapeMesh } from "../fieldShapes";
 import { useFieldDraw } from "../fieldDrawContext";
 import { TextBatch, type GlyphAtlas, type TextLabel } from "../sdfText";
-import { turnOf } from "../fieldView";
+import { turnOf, uprightAngle } from "../fieldView";
 
 type Side = "top" | "right" | "bottom" | "left";
 /** The sides in clockwise order: a quarter turn moves each to the next */
@@ -271,7 +271,6 @@ export default function FieldLayer({
             const chosen = texts.filter((text) => text.font === font);
             const text = new TextBatch(atlas);
             const upright = turn !== 0 && font === "label";
-            text.upright = upright ? (-turn * Math.PI) / 2 : 0;
             text.setLabels(
                 chosen.map(
                     (t): TextLabel => ({
@@ -337,6 +336,9 @@ export default function FieldLayer({
         layer.shapes.material.uniforms.uPixel.value = pixel;
         layer.lines.material.uniforms.uMinCoverage.value =
             draw.quality().minLineCoverage;
+        // The labels round the field read upright at every angle, turning included; the painted
+        // yard numbers turn with the grass
+        layer.labels.upright = uprightAngle(draw.view.getState());
     });
 
     return (

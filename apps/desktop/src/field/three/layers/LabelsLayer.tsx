@@ -14,7 +14,7 @@ import {
     fieldPointAt,
     shownDirection,
     shownPoint,
-    turnOf,
+    viewAngle,
     uprightAngle,
     type MaybeTurnedView,
 } from "../fieldView";
@@ -364,7 +364,8 @@ export default function LabelsLayer({
         const { zoom } = view;
         // With the camera turned (`aimFieldCamera`) the labels are placed round the spots as drawn,
         // then turned back onto the field, and read upright
-        const turn = turnOf(view);
+        // While the field turns the angle moves every frame: the labels are placed again each one
+        const turn = viewAngle(view);
         const turned = turn !== 0;
         text.upright = uprightAngle(view);
         if (iconBatch) iconBatch.upright = uprightAngle(view);
@@ -595,7 +596,7 @@ export default function LabelsLayer({
                 inkBelow: CENTER_BASELINE * size,
             },
             turns:
-                turnOf(view) !== 0 && turns
+                viewAngle(view) !== 0 && turns
                     ? shownDirections(buffers, turns, view)
                     : turns,
             skip: marchers.isItem,
@@ -619,7 +620,7 @@ export default function LabelsLayer({
         return anchorsClearOfCarets({
             positions: spots,
             directions:
-                turnOf(view) !== 0
+                viewAngle(view) !== 0
                     ? shownDirections(buffers, directions, view)
                     : directions,
             widths: buffers.widths,

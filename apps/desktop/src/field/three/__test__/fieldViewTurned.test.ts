@@ -131,6 +131,52 @@ describe("turned view", () => {
     });
 });
 
+describe("part of the way round", () => {
+    const ANGLES = [0.3, Math.PI / 4, 1.2, -0.7, 2.5, Math.PI * 1.75];
+    const mid = (angle: number) => ({ ...at(0), angle });
+
+    it("reads a press back to the field point drawn there", () => {
+        for (const angle of ANGLES)
+            for (const [x, y] of POINTS) {
+                const p = fieldToElement(mid(angle), x, y);
+                const back = elementToField(mid(angle), p.x, p.y);
+                expect(back.x).toBeCloseTo(x);
+                expect(back.y).toBeCloseTo(y);
+            }
+    });
+
+    it("draws the SVG overlays and the camera where fieldToElement puts each point", () => {
+        const camera = new OrthographicCamera();
+        camera.position.set(0, 0, 10);
+        for (const angle of ANGLES) {
+            aimFieldCamera(camera, mid(angle));
+            for (const [x, y] of POINTS) {
+                const expected = fieldToElement(mid(angle), x, y);
+                const svg = applySvg(fieldSvgTransform(mid(angle)), x, y);
+                expect(svg.x).toBeCloseTo(expected.x);
+                expect(svg.y).toBeCloseTo(expected.y);
+                const ndc = new Vector3(x, y, 0).project(camera);
+                expect(((ndc.x + 1) / 2) * VIEW.width).toBeCloseTo(expected.x);
+                expect(((1 - ndc.y) / 2) * VIEW.height).toBeCloseTo(expected.y);
+            }
+        }
+    });
+
+    it("meets each whole turn exactly", () => {
+        for (const turn of TURNS)
+            for (const [x, y] of POINTS) {
+                const whole = shownPoint(at(turn), x, y);
+                const near = shownPoint(
+                    { ...at(0), angle: (turn * Math.PI) / 2 + 1e-7 },
+                    x,
+                    y,
+                );
+                expect(near.x).toBeCloseTo(whole.x, 3);
+                expect(near.y).toBeCloseTo(whole.y, 3);
+            }
+    });
+});
+
 describe("setViewTurn", () => {
     beforeEach(() => {
         useFieldViewStore.setState({
@@ -138,6 +184,7 @@ describe("setViewTurn", () => {
             baseZoom: 2,
             field: FIELD,
             turn: 0,
+            angle: 0,
         });
         // The user has moved the view: turning keeps the zoom and the middle
         setView(VIEW);
@@ -157,6 +204,17 @@ describe("setViewTurn", () => {
         }
     });
 
+    it("lands a turn under way at once when the view moves", () => {
+        setViewTurn(1, { animate: true });
+        // The view moved before the turn finished: it lands, and that move is dropped
+        setView({ ...useFieldViewStore.getState(), panX: 999 });
+        const { turn, angle, zoom, panX } = useFieldViewStore.getState();
+        expect(turn).toBe(1);
+        expect(angle).toBe(Math.PI / 2);
+        expect(zoom).toBe(2);
+        expect(panX).not.toBe(999);
+    });
+
     it("turns back to where it was", () => {
         setViewTurn(2);
         setViewTurn(0);
@@ -173,16 +231,16 @@ describe("nudgeOnScreen", () => {
         nudgeOnScreen({ ...up, direction }).direction;
 
     it("moves the way the arrow points on screen, however the field is turned", () => {
-        useFieldViewStore.setState({ turn: 0, field: FIELD });
+        useFieldViewStore.setState({ turn: 0, angle: 0, field: FIELD });
         expect(dir("up")).toBe("up");
-        useFieldViewStore.setState({ turn: 2 });
+        useFieldViewStore.setState({ turn: 2, angle: (2 * Math.PI) / 2 });
         expect(dir("up")).toBe("down");
         expect(dir("left")).toBe("right");
         // A quarter turn clockwise: up on screen is toward side 1 (left on the field)
-        useFieldViewStore.setState({ turn: 1 });
+        useFieldViewStore.setState({ turn: 1, angle: (1 * Math.PI) / 2 });
         expect(dir("up")).toBe("left");
         expect(dir("right")).toBe("up");
-        useFieldViewStore.setState({ turn: 3 });
+        useFieldViewStore.setState({ turn: 3, angle: (3 * Math.PI) / 2 });
         expect(dir("up")).toBe("right");
     });
 

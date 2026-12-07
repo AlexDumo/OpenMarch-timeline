@@ -106,6 +106,7 @@ function ShownCamera({
             width: s.width,
             height: s.height,
             turn: s.turn,
+            angle: s.angle,
             field: s.field,
         })),
     );

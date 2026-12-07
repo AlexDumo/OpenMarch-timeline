@@ -1325,8 +1325,16 @@ function FieldCamera({
     // field as the audience sees it, so it turns back while it's on
     const turns = useFieldViewTurns();
     const fieldEditing = useIsFieldEditMode();
+    // Only a turn picked while the field shows turns smoothly: opening a show turned, or the Edit
+    // field mode turning it back and forth, lands at once
+    const shownTurns = useRef<number | null>(null);
     useLayoutEffect(() => {
-        setViewTurn(fieldEditing ? 0 : turns);
+        const animate =
+            !fieldEditing &&
+            shownTurns.current !== null &&
+            shownTurns.current !== turns;
+        shownTurns.current = fieldEditing ? null : turns;
+        setViewTurn(fieldEditing ? 0 : turns, { animate });
     }, [turns, fieldEditing]);
 
     useLayoutEffect(() => {
