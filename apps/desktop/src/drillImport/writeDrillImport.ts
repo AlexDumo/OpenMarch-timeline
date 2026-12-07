@@ -1,6 +1,7 @@
 /**
  * Writes a {@link DrillImportPlan} into an empty show, inside one transaction (one undo step):
- * beats and pages, the cast, each page's move with its paths and trails, then the cues.
+ * beats and pages, the cast, each page's move with its paths, exact paths and trails, then the
+ * cues.
  * Uses the same checked write functions the app's tools use, so every timeline rule is checked
  * at commit like any other edit.
  */
@@ -19,17 +20,27 @@ import {
     createItemsInTransaction,
     updateItemsInTransaction,
 } from "@/db-functions/items";
+import {
+    createSectionAppearancesInTransaction,
+    updateSectionAppearancesInTransaction,
+    type ModifiedSectionAppearanceArgs,
+    type NewSectionAppearanceArgs,
+} from "@/db-functions/sectionAppearance";
+import { parsePropColor } from "@/items/propColor";
 import { createTimelinesInTransaction } from "@/db-functions/timelines";
 import { createTimelineTransitionsInTransaction } from "@/db-functions/timelineTransitionsInTransaction";
 import { insertTimelineAssignmentsBulkInTransaction } from "@/db-functions/timelineAssignments";
 import { drawRouteInTransaction } from "@/db-functions/timelineRoutes";
+import { setExactPathInTransaction } from "@/db-functions/timelineExactPaths";
 import { followTrailInTransaction } from "@/db-functions/timelineTrails";
-import { createCuesInTransaction } from "@/db-functions/cues";
+import { createCuesInTransaction, type NewCueArgs } from "@/db-functions/cues";
+import { facingOfRotation } from "@/items/propTurns";
 import type { DbTransaction } from "@/db-functions/types";
 import type {
     DrillImportPlan,
     PlannedItem,
     PlannedMarcher,
+    PlannedPage,
     XY,
 } from "./planDrillImport";
 import type { PlannedCue } from "./planDrillCues";
@@ -40,6 +51,8 @@ export interface DrillImportResult {
     /** Page index in the plan -> timeline id, for pages with a move */
     timelineIds: Map<number, number>;
     routeCount: number;
+    /** Walks stored as exact paths (ADR 0018) */
+    exactPathCount: number;
     trailCount: number;
     cueCount: number;
 }
@@ -111,6 +124,8 @@ export async function writeDrillImportInTransaction(
         plan.marchers,
         plan.items,
     );
+    await writeItemTurnsInTransaction(tx, plan.items, plan.pages, marcherIds);
+    await writeSectionColorsInTransaction(tx, plan.sectionColors);
     const homes = new Map<string, XY>([
         ...plan.marchers.map((m) => [m.key, m.home] as const),
         ...plan.items.map((m) => [m.key, m.home] as const),
@@ -179,6 +194,7 @@ async function writeMarchers(
             section: m.section,
             drill_prefix: m.drill_prefix,
             drill_order: m.drill_order,
+            notes: m.notes,
         })),
     });
     created.forEach((m, i) => marcherIds.set(marchers[i]!.key, m.id));
@@ -203,12 +219,14 @@ async function writeItems(
             name: item.name,
             surfaceType: item.surfaceType,
             home: item.home,
+            ...(item.model ? { model: item.model } : {}),
             beatId: FIRST_BEAT_ID,
             geometry: {
-                outlineType: "rectangle" as const,
+                outlineType: item.outline,
                 width: item.width,
                 depth: item.depth,
                 height: item.height,
+                rotation: item.rotation,
             },
         })),
     });
@@ -224,19 +242,115 @@ async function writeItems(
 }
 
 /**
+ * Each of `items`' turns, as a Facing Angle cue on its page's end beat (where the move arrives):
+ * a prop's turn is its Facing (ADR 0015, 2026-12-05 amendment), and its Outline never turns. The
+ * cue's transition is one longer than the page's counts, counted inclusively as every cue's is, so
+ * the prop starts turning as the move starts and finishes as it arrives. Pages are beat positions.
+ */
+export async function writeItemTurnsInTransaction(
+    tx: DbTransaction,
+    items: readonly PlannedItem[],
+    pages: readonly Pick<PlannedPage, "startBeat" | "endBeat">[],
+    marcherIds: Map<string, number>,
+): Promise<void> {
+    const turning = items.filter((i) => i.turns.length > 0);
+    if (turning.length === 0) return;
+    const beats = await tx
+        .select({ id: schema.beats.id })
+        .from(schema.beats)
+        .orderBy(asc(schema.beats.position), asc(schema.beats.id))
+        .all();
+    const newCues: NewCueArgs[] = [];
+    for (const item of turning) {
+        const marcherId = marcherIds.get(item.key);
+        if (marcherId === undefined) continue;
+        for (const [pageIndex, rotation] of item.turns) {
+            const page = pages[pageIndex];
+            const counts = page ? page.endBeat - page.startBeat : 0;
+            if (!page || counts < 1) continue;
+            // The last page's end beat is past the show's end, which no beat may be: one stored
+            // there belongs to no page and a later add-a-drill pushes it, and the turn with it, to
+            // the end of the new drill. There the turn finishes on the page's last beat, a count
+            // early.
+            const end =
+                pageIndex < pages.length - 1 ? beats[page.endBeat] : undefined;
+            const beat = end ?? beats[page.endBeat - 1];
+            if (!beat) continue;
+            newCues.push({
+                type: "facing",
+                beatId: beat.id,
+                value: "builtin:facing.angle",
+                settings: { degrees: facingOfRotation(rotation) },
+                transition: end ? counts + 1 : counts,
+                marcherIds: [marcherId],
+            });
+        }
+    }
+    if (newCues.length > 0) await createCuesInTransaction({ tx, newCues });
+}
+
+/** Each section's fill: the show's appearance for it updated, or a new one. */
+async function writeSectionColorsInTransaction(
+    tx: DbTransaction,
+    colors: ReadonlyMap<string, string>,
+): Promise<void> {
+    if (colors.size === 0) return;
+    const existing = await tx
+        .select({
+            id: schema.section_appearances.id,
+            section: schema.section_appearances.section,
+            visible: schema.section_appearances.visible,
+            label_visible: schema.section_appearances.label_visible,
+        })
+        .from(schema.section_appearances)
+        .all();
+    const modified: ModifiedSectionAppearanceArgs[] = [];
+    const created: NewSectionAppearanceArgs[] = [];
+    for (const [section, text] of colors) {
+        const fill_color = parsePropColor(text);
+        if (!fill_color) continue;
+        const rows = existing.filter((r) => r.section === section);
+        if (rows.length > 0)
+            modified.push(
+                ...rows.map((r) => ({
+                    id: r.id,
+                    fill_color,
+                    // Kept as they are
+                    visible: Boolean(r.visible),
+                    label_visible: Boolean(r.label_visible),
+                })),
+            );
+        else
+            created.push({
+                section,
+                fill_color,
+                visible: true,
+                label_visible: true,
+            });
+    }
+    if (modified.length > 0)
+        await updateSectionAppearancesInTransaction({
+            tx,
+            modifiedItems: modified,
+        });
+    if (created.length > 0)
+        await createSectionAppearancesInTransaction({ tx, newItems: created });
+}
+
+/**
  * One move per page of `plan`, from where everyone stands at its start (`start`, by source key):
- * whoever changes spot, walks a drawn path or follows a trail.
+ * whoever changes spot, walks a drawn path or an exact path, or follows a trail.
  */
 // eslint-disable-next-line max-lines-per-function -- moves, then the paths and trails drawn into them
 export async function writeMovesInTransaction(
     tx: DbTransaction,
-    plan: Pick<DrillImportPlan, "pages" | "routes" | "trails">,
+    plan: Pick<DrillImportPlan, "pages" | "routes" | "exactPaths" | "trails">,
     start: Map<string, XY>,
     marcherIds: Map<string, number>,
 ): Promise<Omit<DrillImportResult, "marcherIds" | "cueCount">> {
     // One move per page: whoever changes spot, walks a drawn path or follows a trail
     const drawn = new Map<number, Set<string>>();
-    for (const r of plan.routes) {
+    for (const r of [...plan.routes, ...plan.exactPaths]) {
         drawn.set(
             r.pageIndex,
             (drawn.get(r.pageIndex) ?? new Set()).add(r.key),
@@ -311,6 +425,20 @@ export async function writeMovesInTransaction(
         });
         routeCount++;
     }
+    // Walks a route can't reproduce, as drawn: each its marcher's own path, ends on its spots
+    let exactPathCount = 0;
+    for (const exact of plan.exactPaths) {
+        const timelineId = timelineIds.get(exact.pageIndex);
+        const marcherId = marcherIds.get(exact.key);
+        if (timelineId === undefined || marcherId === undefined) continue;
+        await setExactPathInTransaction({
+            tx,
+            timelineId,
+            marcherId,
+            path: exact.path,
+        });
+        exactPathCount++;
+    }
     let trailCount = 0;
     for (const trail of plan.trails) {
         const timelineId = timelineIds.get(trail.pageIndex);
@@ -327,5 +455,5 @@ export async function writeMovesInTransaction(
         trailCount++;
     }
 
-    return { timelineIds, routeCount, trailCount };
+    return { timelineIds, routeCount, exactPathCount, trailCount };
 }

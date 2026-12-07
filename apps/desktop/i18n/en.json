@@ -449,7 +449,8 @@
         "codegenBanner": "🎭 PLAYWRIGHT CODEGEN MODE - Recording test actions",
         "releaseNotes": "Release notes",
         "updated": "OpenMarch updated to v{version}",
-        "drillImported": "Drill imported. {count, plural, one {# move is} other {# moves are}} close but not exact; check pages {pages}.",
+        "drillImported": "Drill imported. {count, plural, one {# thing wasn't} other {# things weren't}} brought in exactly; check pages {pages}.",
+        "drillImportedShow": "Drill imported. {count, plural, one {# thing about the show as a whole wasn't} other {# things about the show as a whole weren't}} brought in exactly.",
         "drillImportedClean": "Drill imported."
     },
     "audio": {
@@ -479,7 +480,9 @@
         "silentPlaceholder": "Silent Audio",
         "insert": {
             "noFileOpen": "No file is open. Create or open a show first.",
-            "databaseUnavailable": "Database became unavailable. Please try again after ensuring the database file is ready."
+            "databaseUnavailable": "Database became unavailable. Please try again after ensuring the database file is ready.",
+            "invalidAudio": "The music could not be read, so it was not added.",
+            "tooLarge": "The music is larger than {limit} MB, so it was not added."
         }
     },
     "auth": {
@@ -6030,7 +6033,8 @@
         "add": "Add drill",
         "cancel": "Cancel",
         "done": "Drill added from page {page}.",
-        "doneCheck": "Drill added from page {page}. {count, plural, one {# move is} other {# moves are}} close but not exact; check pages {pages}.",
+        "doneCheck": "Drill added from page {page}. {count, plural, one {# thing wasn't} other {# things weren't}} brought in exactly; check pages {pages}.",
+        "doneCheckShow": "Drill added from page {page}. {count, plural, one {# thing about the drill as a whole wasn't} other {# things about the drill as a whole weren't}} brought in exactly.",
         "failed": "Couldn't add the drill: {error}",
         "readFailed": "Couldn't read {fileName}: {error}"
     },
@@ -6039,6 +6043,64 @@
         "previewNote": "Drill import is in preview. If something doesn't come in right, tell us on <discord>Discord</discord> or at {email}.",
         "previewHelp": "Drill import is in preview; tell us on Discord or at {email}.",
         "skippedAnimations": "{count, plural, one {One animation has} other {# animations have}} no cue in OpenMarch yet, so {count, plural, one {it wasn't} other {they weren't}} brought in: {names}.",
-        "skippedEquipment": "The other app's equipment {ids} isn't known yet, so switches to it weren't brought in."
+        "skippedEquipment": "Switches to equipment OpenMarch has no cue for yet weren't brought in: {names}.",
+        "equipmentName": {
+            "spinningBlade": "air blade",
+            "baton": "baton",
+            "drumMajorBaton": "drum major baton",
+            "smallSphere": "small sphere",
+            "smallPrism": "small prism",
+            "smallBox": "small box",
+            "unknown": "unknown equipment {id}"
+        },
+        "styleNotApplied": "OpenMarch has no march styles yet, so {count, plural, one {one march style change wasn't} other {# march style changes weren't}} brought in.",
+        "pictureNotApplied": "{count, plural, one {A picture} other {# pictures}} couldn't be put on {props, plural, one {# prop} other {# props}}, so {props, plural, one {that prop stays a plain block} other {those props stay plain blocks}} (first worn by {names}).",
+        "fieldPictureNotFitted": "The field picture isn't the shape OpenMarch expects, so it was put on the field whole and its lines may not line up with the grid.",
+        "performerPictures": "{count, plural, one {One performer wears} other {# performers wear}} a uniform or costume picture from the drill. OpenMarch doesn't bring those pictures in yet.",
+        "propsModeled": "{count, plural, one {One prop came in as a simple shape wearing its picture. You can replace it with a 3D prop.} other {# props came in as simple shapes wearing their pictures. You can replace them with 3D props.}}",
+        "propsStandIn": "{count, plural, =1 {One prop came in as a stand-in, since OpenMarch can't draw its shape yet} other {# props came in as stand-ins, since OpenMarch can't draw their shapes yet}}: {kinds}.",
+        "propKind": {
+            "flatTorus": "{count, plural, =1 {a torus lying flat} other {# tori lying flat}}",
+            "standingTorus": "{count, plural, =1 {a standing torus} other {# standing tori}}",
+            "piShape": "{count, plural, =1 {a pi shape} other {# pi shapes}}",
+            "torusKnot": "{count, plural, =1 {a torus knot} other {# torus knots}}",
+            "percussionRack": "{count, plural, =1 {a percussion rack} other {# percussion racks}}",
+            "speakers": "{count, plural, =1 {a set of speakers} other {# sets of speakers}}",
+            "timpaniSet": "{count, plural, =1 {a timpani set} other {# timpani sets}}",
+            "subwoofer": "{count, plural, =1 {a subwoofer} other {# subwoofers}}",
+            "pedalGlockenspiel": "{count, plural, =1 {a pedal glockenspiel} other {# pedal glockenspiels}}",
+            "frontEnsembleSmall": "{count, plural, =1 {a small front ensemble setup} other {# small front ensemble setups}}",
+            "frontEnsembleMedium": "{count, plural, =1 {a medium front ensemble setup} other {# medium front ensemble setups}}",
+            "frontEnsembleLarge": "{count, plural, =1 {a large front ensemble setup} other {# large front ensemble setups}}",
+            "frontEnsembleLargeDeep": "{count, plural, =1 {a large, deep front ensemble setup} other {# large, deep front ensemble setups}}",
+            "grandPiano": "{count, plural, =1 {a grand piano} other {# grand pianos}}",
+            "squareArch": "{count, plural, =1 {a square arch} other {# square arches}}",
+            "tubeArch": "{count, plural, =1 {a tube arch} other {# tube arches}}",
+            "arch": "{count, plural, =1 {an arch} other {# arches}}",
+            "interiorRoom": "{count, plural, =1 {an interior room} other {# interior rooms}}",
+            "podium4ft": "{count, plural, =1 {a four-foot podium} other {# four-foot podiums}}",
+            "tunnel": "{count, plural, =1 {a tunnel} other {# tunnels}}",
+            "bleachers": "{count, plural, =1 {a set of metal bleachers} other {# sets of metal bleachers}}",
+            "podium2Tier": "{count, plural, =1 {a two-tier podium} other {# two-tier podiums}}",
+            "podium3Tier": "{count, plural, =1 {a three-tier podium} other {# three-tier podiums}}",
+            "podium4Tier": "{count, plural, =1 {a four-tier podium} other {# four-tier podiums}}",
+            "quarterPipe": "{count, plural, =1 {a quarter pipe} other {# quarter pipes}}",
+            "wagon": "{count, plural, =1 {a wagon} other {# wagons}}",
+            "coveredWagon": "{count, plural, =1 {a covered wagon} other {# covered wagons}}",
+            "benchWithBack": "{count, plural, =1 {a bench with a back} other {# benches with backs}}",
+            "benchWithoutBack": "{count, plural, =1 {a bench without a back} other {# benches without backs}}",
+            "podium6ft": "{count, plural, =1 {a six-foot podium} other {# six-foot podiums}}",
+            "rampRailRight": "{count, plural, =1 {a ramp with a rail on the right} other {# ramps with a rail on the right}}",
+            "rampRailLeft": "{count, plural, =1 {a ramp with a rail on the left} other {# ramps with a rail on the left}}",
+            "rampBridge": "{count, plural, =1 {a ramp bridge} other {# ramp bridges}}",
+            "largeRampBridge": "{count, plural, =1 {a large ramp bridge} other {# large ramp bridges}}",
+            "ringStageQuadrant": "{count, plural, =1 {a ring stage quadrant} other {# ring stage quadrants}}",
+            "unknownShape": "{count, plural, =1 {an unknown shape} other {# unknown shapes}}",
+            "unknownPitPiece": "{count, plural, =1 {an unknown front ensemble piece} other {# unknown front ensemble pieces}}",
+            "unknownStructurePiece": "{count, plural, =1 {an unknown set piece} other {# unknown set pieces}}",
+            "customProp": "{count, plural, =1 {a custom prop} other {# custom props}}"
+        },
+        "propKindsMore": "{count, plural, other {# more}}",
+        "musicNotStored": "The drill's music couldn't be added. You can add it from the Music panel."
     }
 }
