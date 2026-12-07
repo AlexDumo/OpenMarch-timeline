@@ -56,8 +56,8 @@ them, it says why.
 - It is off until the person turns it on in Settings.
 - It works only on this computer, and only for the person signed in to it.
 - An agent connects through a small helper that the setting sets up for it.
-- A tool only changes the show that is open. It can't touch other files, the network or the
-  app's settings.
+- A tool only changes the show that is open, or makes a new show where the person picks. It
+  can't touch other files, the network or the app's settings.
 - One tool call is one undo step. ⌘Z takes it back.
 - An agent can only undo its own newest step.
 - Basic and Expert mode apply to agents as they do to the person.
@@ -151,8 +151,8 @@ Implementation notes at the end, which are part of this decision.
   whatever the mode, the open show or the caller. Each tool has a snake_case name, a title, a
   description that says when it is Expert-only, input and output schemas, and the spec's
   behaviour hints (read-only, destructive, idempotent).
-- **The app doesn't ask before an agent's edit, deletes included.** This is the interim rule
-  until #612's proposal flow is designed. Clients may ask the person first, and the hints help
+- **The app doesn't ask before an agent's edit, deletes included** (owner, 2026-12-07). This is
+  the rule until #612's proposal flow is designed. Clients may ask the person first, and the hints help
   them choose when, but a client must treat hints as untrusted. The real safety net is that
   every edit is one undoable step (§5) and that a tool can touch only the open show (§7).
 - **No implicit selection.** #1503 makes the selection a parameter's default. That default
@@ -289,8 +289,15 @@ most 1600 px on its long side, beside the JSON.
 - **The open show, through its command's own code**: the same code a person's click runs, and
   nothing else.
 - **No other file access.** The only files a tool reads are an import's input, in the two ways
-  below. No tool writes a file. Export tools, when they come, write only to a place the person
-  picks in a Save dialog.
+  below. The only file a tool writes is a new show, in a place the person picks (below). Export
+  tools, when they come, also write only to a place the person picks in a Save dialog.
+- **A new show** (owner, 2026-12-07). `create_show` takes the show's name and setup (field,
+  for a start) and opens the app's own Save dialog in front, filled in with that name and titled
+  with the agent's name, as the import picker is. The person picks the place; the wait is outside
+  the queue and returns `cancelled` after two minutes, as the picker's does. The open show is
+  published first (ADR 0018) and closed, as when the person makes a new show, and the new show
+  opens. The result carries the new show's id, so the agent's next calls go to it. The tool never
+  overwrites a file without the dialog's own replace question.
 - **Imports** (a background image, later a 3D model) get their file in one of two ways:
   - **The person picks it.** The tool opens the app's own Open dialog in front, titled with the
     agent's name in quotes ("“Claude Desktop” wants an image for the field background"). The
@@ -303,8 +310,8 @@ most 1600 px on its long side, beside the JSON.
 - **No network.** No tool fetches a URL.
 - **No shell, no code.** Nothing a tool receives is run as code, SQL or a shell command.
 - **Not the app's settings.** Agents can't turn the server off or on, change the token, the allowed
-  folders, the mode, privacy or any other app setting. They don't open, create, close, save or
-  switch show files; the person opens the show they want the agent to work on.
+  folders, the mode, privacy or any other app setting. Apart from `create_show`, they don't open,
+  close, save or switch show files; the person opens the show they want the agent to work on.
 
 ## Consequences
 
@@ -500,10 +507,3 @@ Part of the decision, for #1504 and #1505. One line each where possible.
 - Allowed folders are stored with the app's settings.
 - A tool doesn't take a file's bytes inline: a model can't write out megabytes of base64. The
   built-in assistant will hand over bytes in-process.
-
-## Open questions for the owner's review
-
-1. **Can an agent create a new show?** This record says no (§7): agents work only on a show the
-   person opened. The alternative is a tool that goes through the Save dialog.
-2. **Do agent edits apply without asking?** Until #612's proposal flow, this record says yes,
-   deletes included (§3): undo is the net. Confirm.
