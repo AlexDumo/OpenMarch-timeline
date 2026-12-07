@@ -464,7 +464,8 @@ Each item lands with the issue that builds it.
   back.
 - **New show (#1505):** `create_show` works with no show open and with one, and needs the open
   show's id when there is one; with a show open, the prompt names it and says it will be saved
-  and closed; declining or cancelling leaves the open show open and writes nothing; saving publishes and closes the open show, opens the new one without a window reload
+  and closed; declining or cancelling leaves the open show open and writes nothing; saving
+  publishes and closes the open show, opens the new one without a window reload
   and returns its id; a later write with the old show's id is refused with `show_changed`;
   picking an existing file asks the dialog's replace question; picking the open show's own file
   is refused; a name with a folder part, a UNC path or `..` is reduced to a bare file name in
