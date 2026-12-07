@@ -3057,7 +3057,6 @@
             "pickSeatTooltip": "選擇座位：按一下看台上的座位即可坐到該處",
             "venue": "場館",
             "freeCamera": "自由視角",
-            "director": "導播",
             "followPerformer": "跟隨隊員",
             "followPerformerTooltip": "跟隨隊員：按一下隊員即可跟隨",
             "following": "正在跟隨 {name}",

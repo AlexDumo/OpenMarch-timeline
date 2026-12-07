@@ -100,11 +100,16 @@ import { seatViewLook } from "@/view3d/core/post/seatViewSource";
 import { snapToSeatRows } from "./seatSnap";
 import { useTimingObjects } from "@/hooks/useTimingObjects";
 import { useView3dSyncStore } from "@/view3d/sync/view3dSyncStore";
-import { demoTrack } from "../cinema/demoTrack";
+import { useQuery } from "@tanstack/react-query";
+import { cameraCutsQueryOptions } from "@/hooks/queries/useCameraCuts";
+import { timedCuts } from "@/cameraLane/cameraLaneModel";
 import {
-    directedPose,
+    isLaneCutting,
+    laneCutAt,
     toggleDirector,
     useDirectorStore,
+    whileLaneCuts,
+    wideShotPose,
 } from "../cinema/directorStore";
 import { useCinemaContext } from "../cinema/subjectPoints";
 import { FOLLOW_KEY, framingOf, POV_KEY, useFollowStore } from "./followStore";
@@ -237,7 +242,8 @@ export default function CameraRig() {
                 poseInto: performerPoseInto,
                 setHidden: (id) => useFollowStore.getState()._setHidden(id),
                 setHeadless: (id) => useFollowStore.getState()._setHeadless(id),
-                instant: prefersReducedMotion,
+                // The camera lane cuts: a follow camera starts on its performer at once
+                instant: () => prefersReducedMotion() || isLaneCutting(),
                 turnWithPerformer: () =>
                     useFollowStore.getState().turnWithPerformer,
                 showOwnBody: () => useFollowStore.getState().showOwnBody,
@@ -265,26 +271,28 @@ export default function CameraRig() {
     const cinema = useCinemaContext(aspect);
     const cinemaRef = useRef(cinema);
     cinemaRef.current = cinema;
-    const directing = useDirectorStore((s) => s.directing);
-    const hasTrack = useDirectorStore((s) => s.track.length > 0);
-    const { countGrid } = useTimingObjects();
-
-    // Until shots are stored in the show, the Director plays a demo track.
+    // The camera lane's cuts in show time, read from the show (the editor writes them)
+    const { beats } = useTimingObjects();
+    const { data: storedCuts } = useQuery(cameraCutsQueryOptions());
     useEffect(() => {
-        if (!directing || hasTrack || countGrid.storedCount === 0) return;
         useDirectorStore
             .getState()
-            .setTrack(
-                demoTrack(
-                    countGrid.storedCount,
-                    (count) => countGrid.timeAtBeat(count) * 1000,
-                ),
-            );
-    }, [directing, hasTrack, countGrid]);
+            .setCuts(timedCuts(storedCuts ?? [], beats ?? []));
+    }, [storedCuts, beats]);
+    /**
+     * The cut the view was last put on, and the camera list it was found in: a new cut, or the
+     * camera edited, puts the view on it again. Cleared when the lane stops.
+     */
+    const laneShownRef = useRef<{
+        cutId: number;
+        cameraId: string | null;
+        cameras: readonly CameraSeat[];
+        missing: boolean;
+    } | null>(null);
 
     /** True while a camera starts following, so the follow doesn't clear the active camera. */
     const cameraFollowRef = useRef(false);
-    const flyToSeat = (seat: CameraSeat) => {
+    const flyToSeat = (seat: CameraSeat, cut = false) => {
         // The picture's lens is the camera's type, wherever it is. It blends
         // in over the flight, so the flag and the width are set now.
         const eye = cameraLens(seat) === "eye";
@@ -319,7 +327,8 @@ export default function CameraRig() {
         const aim = seatAim(seat);
         rig.flyTo(aim.position, aim.target, {
             nowMs: performance.now(),
-            instant: prefersReducedMotion(),
+            // The camera lane cuts: no flight
+            instant: cut || prefersReducedMotion(),
             fovDeg: seat.fovDeg ?? SEAT_FOV_DEG,
             rollDeg: seat.rollDeg,
             onArrive: (position) => {
@@ -520,7 +529,9 @@ export default function CameraRig() {
                 requestDraw(INPUT_WAKE_MS);
                 const cameraStore = useCameraStore.getState();
                 if (state.follow) {
-                    useDirectorStore.getState().setDirecting(false);
+                    // The lane's own cut to a follow camera keeps it playing
+                    if (!isLaneCutting())
+                        useDirectorStore.getState().setDirecting(false);
                     // Following from a camera keeps it the active camera,
                     // its focus and its lens type; P picks a plain camera.
                     if (!cameraFollowRef.current) {
@@ -1201,14 +1212,44 @@ export default function CameraRig() {
     // hiding) sees this frame's camera.
     useFrame(() => {
         const now = performance.now();
-        const ctx = cinemaRef.current;
-        const pose = ctx
-            ? directedPose(useView3dSyncStore.getState().showMs(), ctx)
-            : null;
-        if (pose) {
-            // Also ends a fly-to or a coast the Director interrupted.
-            rig.jumpTo(pose.position, pose.target, pose.fovDeg);
-            return;
+        const showMs = useView3dSyncStore.getState().showMs();
+        const cut = laneCutAt(showMs);
+        if (!cut) laneShownRef.current = null;
+        else {
+            const cameras = useView3dSceneStore.getState().cameras;
+            const shown = laneShownRef.current;
+            if (
+                !shown ||
+                shown.cutId !== cut.cutId ||
+                shown.cameraId !== cut.cameraId ||
+                shown.cameras !== cameras
+            ) {
+                const seat = cameras.find((c) => c.id === cut.cameraId);
+                whileLaneCuts(() => {
+                    endFollowRef.current();
+                    if (seat) flyToSeatRef.current(seat, true);
+                    else {
+                        // A missing camera: a wide shot, as a free view
+                        const store = useCameraStore.getState();
+                        store._setActive(null);
+                        store._setFocus(null);
+                        store._setEyeLens(false);
+                    }
+                });
+                laneShownRef.current = {
+                    cutId: cut.cutId,
+                    cameraId: cut.cameraId,
+                    cameras,
+                    missing: !seat,
+                };
+            }
+            const ctx = cinemaRef.current;
+            if (laneShownRef.current?.missing && ctx) {
+                const pose = wideShotPose(showMs, ctx);
+                // Also ends a fly-to or a coast the lane interrupted.
+                rig.jumpTo(pose.position, pose.target, pose.fovDeg);
+                return;
+            }
         }
         follow.apply(now);
         rig.update(now);

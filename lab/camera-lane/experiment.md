@@ -1,0 +1,39 @@
+---
+# The lab reads this file when this branch's test build is published.
+# Keep `id` stable: feedback is filed under it.
+id: camera-lane
+title: A camera lane that cuts between 3D View cameras
+summary: The timeline has a new Cameras lane. Each cut on it switches the 3D View to one of the venue's cameras at a count, and "Play camera lane" in the 3D View plays those cuts as the show plays.
+status: open
+questions:
+  - Was it clear how to add a cut, move it and change its camera?
+  - When you played the show with Play camera lane on, did the 3D View switch cameras on the counts you expected?
+  - After you changed a tempo or deleted counts, were the cuts still where you wanted them?
+  - Was it clear what happened when you removed a camera a cut uses?
+---
+
+Open a show with a few pages, then open the **3D View**. Keep the editor and
+the 3D View side by side.
+
+**What to try**
+
+- In the timeline, click the **Lanes** button in the bottom-left corner. Under
+  **Add a lane**, open **Camera** and tick **Cameras**.
+- Move the playhead to a count. In the Cameras lane, click **Cut to camera**
+  and choose a camera. Add two more cuts at other counts, to other cameras.
+- Drag a cut sideways to another count. It snaps to page lines and measures.
+  Hold Alt to drag it freely.
+- Right-click a cut (or press and hold it on a tablet). Try **Change camera**
+  and **Delete cut**. Undo (Ctrl+Z, ⌘Z on a Mac) takes back each change.
+- In the 3D View, open the camera menu at the top left and choose **Play camera
+  lane**. Press Play in the editor: the 3D View cuts to each camera on its
+  count. Scrub the playhead too.
+- Drag in the 3D View, or choose a camera from its menu: Play camera lane turns
+  off and the view stays where it was.
+- Change a tempo, or delete a few counts before a cut. Check the cuts stay on
+  their counts.
+- In the 3D View, choose **Edit cameras…**. Cameras the lane uses have a small
+  badge with how many cuts. Remove one: it asks first. The cut then reads
+  **Missing camera** on the lane, and the 3D View shows a wide shot there.
+
+Fades between cameras come in a later step. Each cut is instant for now.

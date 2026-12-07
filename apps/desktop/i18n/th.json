@@ -3223,7 +3223,6 @@
             "pickSeatTooltip": "เลือกที่นั่ง: คลิกที่นั่งบนอัฒจันทร์เพื่อนั่งตรงนั้น",
             "venue": "สถานที่",
             "freeCamera": "มุมมองอิสระ",
-            "director": "ผู้กำกับ",
             "followPerformer": "ติดตามผู้แสดง",
             "followPerformerTooltip": "ติดตามผู้แสดง: คลิกผู้แสดงเพื่อติดตาม",
             "following": "กำลังติดตาม {name}",

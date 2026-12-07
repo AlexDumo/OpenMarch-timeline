@@ -1,4 +1,4 @@
-import { describe, expect } from "vitest";
+import { describe, expect, it as unit } from "vitest";
 import { asc, sql } from "drizzle-orm";
 import { describeDbTests, schema, type DbConnection } from "@/test/base";
 import { getTestWithHistory } from "@/test/history";
@@ -265,7 +265,7 @@ describe("planCameraCutCarry", () => {
         (map: Record<number, { to: number; at: number }>) => (beatId: number) =>
             map[beatId] ?? null;
 
-    it("keeps the latest of several shots landing on one beat", () => {
+    unit("keeps the latest of several shots landing on one beat", () => {
         expect(
             planCameraCutCarry(
                 [
@@ -278,20 +278,23 @@ describe("planCameraCutCarry", () => {
         ).toEqual({ moved: [{ cutId: 2, toBeatId: 12 }], dropped: [1] });
     });
 
-    it("keeps a shot already on the beat, and lands shots of other sequences apart", () => {
-        expect(
-            planCameraCutCarry(
-                [
-                    { id: 1, sequenceId: 1, beatId: 10 },
-                    { id: 2, sequenceId: 2, beatId: 10 },
-                ],
-                [{ sequenceId: 1, beatId: 12 }],
-                landing({ 10: { to: 12, at: 0 } }),
-            ),
-        ).toEqual({ moved: [{ cutId: 2, toBeatId: 12 }], dropped: [1] });
-    });
+    unit(
+        "keeps a shot already on the beat, and lands shots of other sequences apart",
+        () => {
+            expect(
+                planCameraCutCarry(
+                    [
+                        { id: 1, sequenceId: 1, beatId: 10 },
+                        { id: 2, sequenceId: 2, beatId: 10 },
+                    ],
+                    [{ sequenceId: 1, beatId: 12 }],
+                    landing({ 10: { to: 12, at: 0 } }),
+                ),
+            ).toEqual({ moved: [{ cutId: 2, toBeatId: 12 }], dropped: [1] });
+        },
+    );
 
-    it("drops a shot with nowhere to go", () => {
+    unit("drops a shot with nowhere to go", () => {
         expect(
             planCameraCutCarry(
                 [{ id: 1, sequenceId: 1, beatId: 10 }],

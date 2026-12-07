@@ -808,6 +808,15 @@ const STATIC_ACTIONS = {
         scope: "global",
         defaultBindings: [],
     },
+    // The camera lane (fork #1519) is in dev and lab builds only: the Lanes menu reaches it there
+    toggleCamerasLane: {
+        labelKey: "actions.cues.toggleCamerasLane",
+        keywordsKey: "actions.cues.laneKeywords",
+        category: "timeline",
+        scope: "global",
+        defaultBindings: [],
+        hiddenFromPalette: true,
+    },
     // Facing cues (fork #993): where the selected performers face from the paused playhead, one
     // lasting cue that turns each from their own angle (`cues/facing.ts`). The field menu's Facing
     // submenu runs these; the sides' labels follow the field's side names (the handlers)

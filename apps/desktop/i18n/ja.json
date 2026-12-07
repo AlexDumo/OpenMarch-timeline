@@ -3223,7 +3223,6 @@
             "pickSeatTooltip": "座席を選択：スタンドの座席をクリックすると、その席からの視点になります。",
             "venue": "会場",
             "freeCamera": "自由視点",
-            "director": "ディレクター",
             "followPerformer": "メンバーを追う",
             "followPerformerTooltip": "メンバーを追う：メンバーをクリックすると、カメラがそのメンバーを追います。",
             "following": "{name}を追跡中",

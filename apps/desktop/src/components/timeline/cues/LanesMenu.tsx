@@ -74,7 +74,9 @@ function LaneItem({ state, family }: { state: LaneState; family?: string }) {
             {(family || state.cueCount !== null) && (
                 <span className="text-text-subtitle text-sub ml-auto pl-16">
                     {family ??
-                        t("cues.lane.cueCount", { count: state.cueCount ?? 0 })}
+                        t(lane.countLabelKey ?? "cues.lane.cueCount", {
+                            count: state.cueCount ?? 0,
+                        })}
                 </span>
             )}
         </DropdownMenu.CheckboxItem>

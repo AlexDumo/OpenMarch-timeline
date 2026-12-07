@@ -5,9 +5,10 @@
  * which opens the Cameras panel; then "Pick a seat" and "Follow a performer"
  * (P). While following, the menu button names the performer, and two more
  * buttons switch to their point of view (V) and stop following (Esc). Where
- * the Director is
- * available it is the menu's first item: a camera track that follows the
- * show. Camera movement belongs to the rig (P3.2); this only calls its store.
+ * the camera lane is available (dev and lab builds), "Play camera lane" (D)
+ * is the menu's first item: the view cuts between these cameras as the
+ * timeline's Cameras lane says, greyed out with its reason until the lane has
+ * a cut. Camera movement belongs to the rig (P3.2); this only calls its store.
  * In the touch layout the number keys show only once a hardware keyboard has
  * been used (#880).
  */
@@ -61,6 +62,7 @@ export function CameraBar({
     const pickMode = useCameraStore((s) => s.pickMode);
     const setPickMode = useCameraStore((s) => s.setPickMode);
     const directing = useDirectorStore((s) => s.directing);
+    const hasCuts = useDirectorStore((s) => s.cuts.length > 0);
     const pickingPerformer = useFollowStore((s) => s.picking);
     const setPickingPerformer = useFollowStore((s) => s.setPicking);
     const follow = useFollowStore((s) => s.follow);
@@ -121,7 +123,7 @@ export function CameraBar({
                     )}
                     <span className="truncate">
                         {directing
-                            ? t("view3d.overlay.director")
+                            ? t("view3d.overlay.cameraLane")
                             : follow?.mode === "pov"
                               ? t("view3d.overlay.povOf", {
                                     name: followedName,
@@ -148,6 +150,13 @@ export function CameraBar({
                                 <DropdownMenu.Item
                                     data-testid="view3d-camera-director"
                                     data-state={directing ? "on" : "off"}
+                                    // Greyed out with its reason until the lane has a cut
+                                    disabled={!hasCuts}
+                                    aria-describedby={
+                                        hasCuts
+                                            ? undefined
+                                            : "view3d-camera-director-reason"
+                                    }
                                     onSelect={toggleDirector}
                                     className={clsx(
                                         ITEM_CLASS,
@@ -162,10 +171,21 @@ export function CameraBar({
                                         )}
                                     />
                                     <span className="flex-1 truncate">
-                                        {t("view3d.overlay.director")}
+                                        {t("view3d.overlay.playCameraLane")}
                                     </span>
                                     {showHints && <Shortcut keys={["D"]} />}
                                 </DropdownMenu.Item>
+                                {!hasCuts && (
+                                    <p
+                                        id="view3d-camera-director-reason"
+                                        data-testid="view3d-camera-director-reason"
+                                        className="text-sub text-text/60 max-w-[13rem] px-8 pb-4 pl-30"
+                                    >
+                                        {t(
+                                            "view3d.overlay.playCameraLaneNoCuts",
+                                        )}
+                                    </p>
+                                )}
                                 <DropdownMenu.Separator
                                     className={MENU_SEPARATOR_CLASS}
                                 />

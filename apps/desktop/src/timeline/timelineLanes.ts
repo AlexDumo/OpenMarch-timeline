@@ -23,8 +23,10 @@ import { useUiSettingsStore } from "@/stores/UiSettingsStore";
 import { useIsBasicMode } from "@/stores/EditorModeStore";
 import { allCuesQueryOptions } from "@/hooks/queries/useCues";
 import { useDatabaseReady } from "@/hooks/useDatabaseReady";
+import { cameraCutsQueryOptions } from "@/hooks/queries/useCameraCuts";
+import { cameraLaneAvailable } from "@/cameraLane/available";
 
-export type TimelineLaneId = "moves" | "equipment" | "facing";
+export type TimelineLaneId = "moves" | "equipment" | "facing" | "cameras";
 
 export interface TimelineLaneDefinition {
     readonly id: TimelineLaneId;
@@ -36,6 +38,10 @@ export interface TimelineLaneDefinition {
     readonly cueType?: CueType;
     /** The family "Add a lane" files a cue lane under (ADR 0015 D-3's groups) */
     readonly familyKey?: string;
+    /** The muted count beside it in the lane list, when it isn't cues ("3 cuts") */
+    readonly countLabelKey?: string;
+    /** Offered only where this says so (a lane still in dev and lab builds); always when omitted */
+    readonly available?: () => boolean;
 }
 
 /** The lanes, in the order the menus list them and the timeline draws them. */
@@ -59,6 +65,15 @@ export const TIMELINE_LANES: readonly TimelineLaneDefinition[] = [
         cueType: "facing",
         familyKey: "cues.laneFamily.facing",
     },
+    // The camera lane's cuts between 3D View cameras (ADR 0021; fork #1519), dev and lab only
+    {
+        id: "cameras",
+        labelKey: "cameraLane.name",
+        toggleAction: "toggleCamerasLane",
+        familyKey: "cameraLane.family",
+        countLabelKey: "cameraLane.cutCount",
+        available: cameraLaneAvailable,
+    },
 ];
 
 /** One lane's state in this show. */
@@ -68,25 +83,39 @@ export interface LaneState {
     readonly inShow: boolean;
     /** Drawn on the timeline */
     readonly shown: boolean;
-    /** A cue lane's cue count; null for Moves */
+    /** A cue lane's cue count, or the Cameras lane's cut count; null for Moves */
     readonly cueCount: number | null;
 }
 
 /**
  * Each lane's state from the saved choices (`true` shown or added, `false` hidden), the show's cue
- * count per type, and whether Moves applies (Expert).
+ * count per type, the camera lane's cut count, and whether Moves applies (Expert). A lane that
+ * isn't available in this build is in neither list and never shows.
  */
 export function laneStates({
     saved,
     cueCounts,
+    cutCount = 0,
     expert,
 }: {
     saved: Readonly<Record<string, boolean>>;
     cueCounts: ReadonlyMap<string, number>;
+    cutCount?: number;
     expert: boolean;
 }): LaneState[] {
-    return TIMELINE_LANES.map((lane) => {
+    return TIMELINE_LANES.filter(
+        (lane) => !lane.available || lane.available(),
+    ).map((lane) => {
         const choice = saved[lane.id];
+        if (lane.id === "cameras") {
+            const inShow = cutCount > 0 || choice === true;
+            return {
+                lane,
+                inShow,
+                shown: inShow && choice !== false,
+                cueCount: cutCount,
+            };
+        }
         if (!lane.cueType)
             return {
                 lane,
@@ -156,14 +185,25 @@ function useCueCounts(): ReadonlyMap<string, number> {
     }, [data]);
 }
 
+/** How many cuts the camera lane has, where the lane is offered. */
+function useCutCount(): number {
+    const ready = useDatabaseReady();
+    const { data } = useQuery({
+        ...cameraCutsQueryOptions(),
+        enabled: ready && cameraLaneAvailable(),
+    });
+    return data?.length ?? 0;
+}
+
 /** Every lane's state in the open show. */
 export function useLaneStates(): LaneState[] {
     const saved = useUiSettingsStore((s) => s.uiSettings.timelineLanes);
     const cueCounts = useCueCounts();
+    const cutCount = useCutCount();
     const expert = !useIsBasicMode();
     return useMemo(
-        () => laneStates({ saved, cueCounts, expert }),
-        [saved, cueCounts, expert],
+        () => laneStates({ saved, cueCounts, cutCount, expert }),
+        [saved, cueCounts, cutCount, expert],
     );
 }
 

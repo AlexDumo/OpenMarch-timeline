@@ -3223,7 +3223,6 @@
             "pickSeatTooltip": "Escolher um assento: clique em um assento da arquibancada para sentar lá",
             "venue": "Local",
             "freeCamera": "Vista livre",
-            "director": "Diretor",
             "followPerformer": "Seguir um integrante",
             "followPerformerTooltip": "Seguir um integrante: clique em um integrante para segui-lo",
             "following": "Seguindo {name}",
