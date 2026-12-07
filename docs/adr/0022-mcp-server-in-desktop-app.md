@@ -336,8 +336,13 @@ most 1600 px on its long side, beside the JSON.
   calls and the person's own edits go on.
 - **A new show.** The owner decided on 2026-12-07 that an agent may create a new show, with the
   person picking where it goes. `create_show` takes the show's name and setup (field, for a
-  start) and the open show's id when one is open. After the prompt, the Save dialog opens in the
-  app's usual folder for shows with the name filled in. The name is used only as a bare file
+  start) and the open show's id when one is open.
+  - **The person is asked before the open show closes** (owner, 2026-12-07). When a show is
+    open, the in-app prompt says so: "“Claude Desktop” wants to make a new show. Your open show,
+    “Fall 2027”, will be saved and closed." with **Choose where to save…** and **Decline**. With
+    no show open it asks only where to save. Nothing closes unless the person goes on.
+  - After the prompt, the Save dialog opens in the app's usual folder for shows with the name
+    filled in. The name is used only as a bare file
   name: it goes through the new-show wizard's file-name cleaning (`sanitizeNewShowFilename`),
   loses leading dots and any folder part, is capped in length and ends in `.dots`. The open
   show's own file and any working copy are refused as the target (`path_not_allowed`), because
@@ -346,8 +351,8 @@ most 1600 px on its long side, beside the JSON.
   saved where the person picked. A reload would end the call before it could return. Then the
   open show, if any, is published (ADR 0018) and closed, and the new show is the open one. The
   result carries the new show's id. It makes no undo step and returns no `step`. Built in #1505.
-  - **Proposed, for the owner to confirm:** closing the open show rather than asking; filling in
-    the name; and the two-minute limit on every agent prompt.
+  - **Proposed, for the owner to confirm:** filling in the name, and the two-minute limit on
+    every agent prompt.
 - **Imports** (a background image, later a 3D model) get their file in one of two ways:
   - **The person picks it**, after the in-app prompt above. The call returns `cancelled` if the
     person declines or cancels the dialog, or two minutes pass.
@@ -458,8 +463,8 @@ Each item lands with the issue that builds it.
   doesn't hold up other calls; after a window reload, calls get `app_closed` until the window is
   back.
 - **New show (#1505):** `create_show` works with no show open and with one, and needs the open
-  show's id when there is one; declining or cancelling leaves the open show open and writes
-  nothing; saving publishes and closes the open show, opens the new one without a window reload
+  show's id when there is one; with a show open, the prompt names it and says it will be saved
+  and closed; declining or cancelling leaves the open show open and writes nothing; saving publishes and closes the open show, opens the new one without a window reload
   and returns its id; a later write with the old show's id is refused with `show_changed`;
   picking an existing file asks the dialog's replace question; picking the open show's own file
   is refused; a name with a folder part, a UNC path or `..` is reduced to a bare file name in
