@@ -39,7 +39,7 @@
         "chapter": "3d-view",
         "kind": "still",
         "width": 996,
-        "height": 1356
+        "height": 1412
     },
     "3d-front-ensemble-field": {
         "chapter": "3d-view",
@@ -51,7 +51,7 @@
         "chapter": "3d-view",
         "kind": "still",
         "width": 972,
-        "height": 1116
+        "height": 1320
     },
     "3d-front-ensemble-summary": {
         "chapter": "3d-view",
@@ -141,7 +141,7 @@
         "chapter": "3d-view",
         "kind": "still",
         "width": 996,
-        "height": 1356
+        "height": 1412
     },
     "3d-props-imported": {
         "chapter": "3d-view",
@@ -153,19 +153,19 @@
         "chapter": "3d-view",
         "kind": "still",
         "width": 996,
-        "height": 1072
+        "height": 1448
     },
     "3d-props-polygon": {
         "chapter": "3d-view",
         "kind": "clip",
         "width": 1280,
-        "height": 572,
+        "height": 1356,
         "seconds": 7.8
     },
     "3d-settings": {
         "chapter": "3d-view",
         "kind": "still",
-        "width": 768,
+        "width": 752,
         "height": 928
     },
     "3d-uniforms": {
@@ -312,7 +312,7 @@
         "chapter": "files",
         "kind": "still",
         "width": 1600,
-        "height": 176
+        "height": 154
     },
     "files-launch": {
         "chapter": "files",
@@ -369,7 +369,7 @@
         "chapter": "marchers",
         "kind": "clip",
         "width": 1280,
-        "height": 364,
+        "height": 350,
         "seconds": 6.6
     },
     "marchers-equipment-icons": {
@@ -406,13 +406,13 @@
         "chapter": "marchers",
         "kind": "still",
         "width": 1600,
-        "height": 660
+        "height": 678
     },
     "marchers-equipment-menu": {
         "chapter": "marchers",
         "kind": "still",
         "width": 1468,
-        "height": 1468
+        "height": 1668
     },
     "marchers-equipment-show-flags": {
         "chapter": "marchers",
@@ -437,25 +437,25 @@
         "chapter": "marchers",
         "kind": "still",
         "width": 1600,
-        "height": 456
+        "height": 438
     },
     "marchers-facing-menu": {
         "chapter": "marchers",
         "kind": "still",
         "width": 1104,
-        "height": 1404
+        "height": 1608
     },
     "marchers-facing-move-count": {
         "chapter": "marchers",
         "kind": "still",
         "width": 1288,
-        "height": 516
+        "height": 520
     },
     "marchers-facing-part": {
         "chapter": "marchers",
         "kind": "clip",
         "width": 1280,
-        "height": 364,
+        "height": 350,
         "seconds": 8.3
     },
     "marchers-facing-popover": {
@@ -474,7 +474,7 @@
         "chapter": "marchers",
         "kind": "clip",
         "width": 1280,
-        "height": 364,
+        "height": 350,
         "seconds": 5
     },
     "marchers-inspector": {
@@ -540,7 +540,7 @@
         "chapter": "marchers",
         "kind": "still",
         "width": 808,
-        "height": 480
+        "height": 312
     },
     "marchers-space": {
         "chapter": "marchers",
@@ -626,7 +626,7 @@
         "chapter": "music",
         "kind": "still",
         "width": 680,
-        "height": 504
+        "height": 500
     },
     "music-tempo-drag": {
         "chapter": "music",
@@ -1013,7 +1013,7 @@
         "chapter": "timeline",
         "kind": "still",
         "width": 656,
-        "height": 444
+        "height": 448
     },
     "timeline-isolate": {
         "chapter": "timeline",
@@ -1157,8 +1157,8 @@
     "timeline-start-flag-positions": {
         "chapter": "timeline",
         "kind": "still",
-        "width": 528,
-        "height": 588
+        "width": 516,
+        "height": 592
     },
     "timeline-swap": {
         "chapter": "timeline",
