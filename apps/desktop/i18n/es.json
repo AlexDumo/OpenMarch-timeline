@@ -3737,7 +3737,6 @@
         "timeline": {
             "dragWithoutSnapping": "Arrastrar sin ajuste",
             "drawRange": "Dibujar un rango (arrastrar)",
-            "fitShow": "Ajustar al show, o volver",
             "leaveIsolatedMove": "Salir de un movimiento aislado",
             "zoom": "Hacer zoom en la línea de tiempo"
         },

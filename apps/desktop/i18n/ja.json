@@ -3737,7 +3737,6 @@
         "timeline": {
             "dragWithoutSnapping": "スナップせずにドラッグ",
             "drawRange": "範囲を指定（ドラッグ）",
-            "fitShow": "ショー全体を表示／元に戻す",
             "leaveIsolatedMove": "動きの単独表示を終了",
             "zoom": "タイムラインをズーム"
         },

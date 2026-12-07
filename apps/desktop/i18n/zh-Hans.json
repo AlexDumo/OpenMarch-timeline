@@ -3571,7 +3571,6 @@
         "timeline": {
             "dragWithoutSnapping": "拖动时不吸附",
             "drawRange": "绘制范围（拖动）",
-            "fitShow": "适配整场表演，或返回",
             "leaveIsolatedMove": "退出单独显示的动作",
             "zoom": "缩放时间轴"
         },

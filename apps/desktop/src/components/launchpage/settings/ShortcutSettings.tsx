@@ -17,13 +17,25 @@ import {
 import { bindingFromEvent, formatBinding } from "@/shortcuts/bindings";
 import {
     ACTION_IDS,
+    SCOPE_NOTE_KEYS,
     getActionDefinition,
     type ActionCategory,
     type ActionId,
 } from "@/shortcuts/definitions";
 import { findBindingOwners, getDisplayBindings } from "@/shortcuts/keymap";
 import { getActionLabel, type Translate } from "@/shortcuts/labels";
-import { isMacPlatform } from "@/shortcuts/platform";
+import {
+    currentShortcutOS,
+    isMacPlatform,
+    type ShortcutOS,
+} from "@/shortcuts/platform";
+import {
+    OS_NAMES,
+    reservedBindingCaps,
+    reservedUse,
+    systemKeyCap,
+    type ReservedUse,
+} from "@/shortcuts/reserved";
 import { searchItems } from "@/shortcuts/search";
 import Shortcut from "@/components/ui/Shortcut";
 import { useShortcutOverridesStore } from "@/stores/ShortcutOverridesStore";
@@ -52,6 +64,24 @@ interface PendingConflict {
     binding: string;
     owners: ActionId[];
 }
+
+/** A key the system keeps for itself, pressed while recording: refused, and the recorder stays open. */
+interface Refusal {
+    id: ActionId;
+    binding: string;
+    use: ReservedUse;
+}
+
+const REFUSAL_KEYS: Readonly<Record<ReservedUse, string>> = {
+    quit: "settings.shortcuts.reserved.quit",
+    hideApp: "settings.shortcuts.reserved.hideApp",
+    hideOthers: "settings.shortcuts.reserved.hideOthers",
+    minimize: "settings.shortcuts.reserved.minimize",
+    closeWindow: "settings.shortcuts.reserved.closeWindow",
+    switchApps: "settings.shortcuts.reserved.switchApps",
+    spotlight: "settings.shortcuts.reserved.spotlight",
+    systemKey: "settings.shortcuts.reserved.systemKey",
+};
 
 /** Captures the next key press, ahead of the shortcut dispatcher and any dialog's Escape handling. */
 function useKeyRecorder(
@@ -95,6 +125,8 @@ interface Row {
     id: ActionId;
     category: ActionCategory;
     label: string;
+    /** Where its keys work, for keys that work in one place ("in a cue lane", #1493) */
+    note?: string;
     bindings: string[];
     formatted: string[];
 }
@@ -104,6 +136,8 @@ function ShortcutRow({
     isOverridden,
     isRecording,
     conflict,
+    refusal,
+    os,
     t,
     language,
     isMac,
@@ -117,6 +151,9 @@ function ShortcutRow({
     isOverridden: boolean;
     isRecording: boolean;
     conflict: PendingConflict | null;
+    refusal: Refusal | null;
+    /** The running system, which a refusal names */
+    os: ShortcutOS;
     t: Translate;
     /** The app's language, for the list of conflicting actions */
     language: string;
@@ -130,7 +167,14 @@ function ShortcutRow({
     return (
         <li className="group/row flex flex-col gap-4 py-12">
             <div className="flex min-h-[24px] items-center justify-between gap-16">
-                <span className="text-body text-text min-w-0">{row.label}</span>
+                <span className="text-body text-text min-w-0">
+                    {row.label}
+                    {row.note && (
+                        <span className="text-text-subtitle text-sub ml-6">
+                            {row.note}
+                        </span>
+                    )}
+                </span>
                 <div className="flex flex-wrap items-center justify-end gap-4">
                     {row.bindings.map((binding, i) => (
                         <span key={binding} className="flex items-center gap-2">
@@ -194,6 +238,28 @@ function ShortcutRow({
                     )}
                 </div>
             </div>
+            {refusal && (
+                <p
+                    role="alert"
+                    className="bg-fg-2 rounded-6 text-sub text-text px-8 py-6"
+                >
+                    <T
+                        keyName={REFUSAL_KEYS[refusal.use]}
+                        params={{
+                            os: OS_NAMES[os],
+                            keys: () => (
+                                <Shortcut
+                                    keys={reservedBindingCaps(
+                                        refusal.binding,
+                                        os,
+                                    )}
+                                />
+                            ),
+                            key: () => <Shortcut keys={[systemKeyCap(os)]} />,
+                        }}
+                    />
+                </p>
+            )}
             {conflict && (
                 <div
                     role="alert"
@@ -245,17 +311,25 @@ export default function ShortcutSettings() {
         [tolgeeT],
     );
     const isMac = isMacPlatform();
+    const os = currentShortcutOS();
     const { overrides, addBinding, removeBinding, resetAction, resetAll } =
         useShortcutOverridesStore();
     const [query, setQuery] = useState("");
     const [recording, setRecording] = useState<ActionId | null>(null);
     const [pending, setPending] = useState<PendingConflict | null>(null);
+    const [refusal, setRefusal] = useState<Refusal | null>(null);
 
     useKeyRecorder(
         recording !== null,
         isMac,
         (binding) => {
             if (!recording) return;
+            const use = reservedUse(binding, os);
+            if (use) {
+                setRefusal({ id: recording, binding, use });
+                return;
+            }
+            setRefusal(null);
             const owners = findBindingOwners(
                 recording,
                 binding,
@@ -267,17 +341,23 @@ export default function ShortcutSettings() {
             else addBinding(recording, binding);
             setRecording(null);
         },
-        () => setRecording(null),
+        () => {
+            setRefusal(null);
+            setRecording(null);
+        },
     );
 
     const rows = useMemo<Row[]>(
         () =>
             ACTION_IDS.map((id) => {
                 const bindings = getDisplayBindings(id, overrides, isMac);
+                const { category, scope } = getActionDefinition(id);
+                const noteKey = SCOPE_NOTE_KEYS[scope];
                 return {
                     id,
-                    category: getActionDefinition(id).category,
+                    category,
                     label: getActionLabel(id, t),
+                    note: noteKey ? t(noteKey) : undefined,
                     bindings,
                     formatted: bindings.map((b) => formatBinding(b, isMac)),
                 };
@@ -287,6 +367,7 @@ export default function ShortcutSettings() {
 
     const visible = searchItems(rows, query, (row) => [
         row.label,
+        ...(row.note ? [row.note] : []),
         ...row.formatted,
     ]);
 
@@ -364,11 +445,16 @@ export default function ShortcutSettings() {
                                     conflict={
                                         pending?.id === row.id ? pending : null
                                     }
+                                    refusal={
+                                        refusal?.id === row.id ? refusal : null
+                                    }
+                                    os={os}
                                     t={t}
                                     language={language}
                                     isMac={isMac}
                                     onStartRecording={() => {
                                         setPending(null);
+                                        setRefusal(null);
                                         setRecording(row.id);
                                     }}
                                     onRemove={(binding) =>

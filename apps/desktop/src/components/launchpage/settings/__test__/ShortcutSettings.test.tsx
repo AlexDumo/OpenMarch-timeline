@@ -74,6 +74,24 @@ describe("ShortcutSettings", () => {
         expect(screen.queryByText(/Nudge down/)).toBeNull();
     });
 
+    it("says where a cue lane's keys work, and records them apart from the marchers' nudge (#1493)", () => {
+        render(<ShortcutSettings />, { wrapper: Providers });
+        search("count earlier");
+        const row = rowFor(/^Move a count earlier/);
+        expect(within(row).getByText("in a cue lane")).toBeInTheDocument();
+        expect(within(row).getByLabelText(/Alt|⌥/)).toBeInTheDocument();
+        // Alt+Left is also the free nudge's key: no conflict, they work in different places
+        fireEvent.click(within(row).getByLabelText(/Add shortcut/));
+        press({ key: "ArrowLeft", code: "ArrowLeft", shiftKey: true });
+        expect(within(row).queryByRole("alert")).toBeNull();
+        expect(useShortcutOverridesStore.getState().overrides).toEqual({
+            cueMoveEarlier: ["Alt+ArrowLeft", "Shift+ArrowLeft"],
+        });
+        // The note is searchable, and Edit music's keys say theirs
+        search("editing music");
+        expect(rowFor(/^Tap tempo/)).toBeInTheDocument();
+    });
+
     it("cancels recording with Escape", () => {
         render(<ShortcutSettings />, { wrapper: Providers });
         search("next page");
@@ -82,6 +100,83 @@ describe("ShortcutSettings", () => {
         press({ key: "Escape", code: "Escape" });
         expect(within(row).queryByRole("status")).toBeNull();
         expect(useShortcutOverridesStore.getState().overrides).toEqual({});
+    });
+
+    it("refuses a key macOS keeps, says why and keeps recording", () => {
+        Object.defineProperty(navigator, "platform", {
+            value: "MacIntel",
+            configurable: true,
+        });
+        try {
+            render(<ShortcutSettings />, { wrapper: Providers });
+            search("next page");
+            const row = rowFor(/^Next page$/);
+            fireEvent.click(within(row).getByLabelText(/Add shortcut/));
+
+            press({ key: "q", code: "KeyQ", metaKey: true });
+
+            expect(within(row).getByRole("alert")).toHaveTextContent(
+                /macOS uses .*Q.* to quit, so it can't be used here/,
+            );
+            expect(within(row).getByRole("status")).toBeInTheDocument();
+            expect(useShortcutOverridesStore.getState().overrides).toEqual({});
+
+            // Still recording: the next key is saved, and the reason goes
+            press({ key: "j", code: "KeyJ" });
+            expect(within(row).queryByRole("alert")).toBeNull();
+            expect(within(row).queryByRole("status")).toBeNull();
+            expect(useShortcutOverridesStore.getState().overrides).toEqual({
+                nextPage: ["E", "J"],
+            });
+        } finally {
+            delete (navigator as { platform?: string }).platform;
+        }
+    });
+
+    it("refuses a Win-key shortcut on Windows", () => {
+        Object.defineProperty(navigator, "platform", {
+            value: "Win32",
+            configurable: true,
+        });
+        try {
+            render(<ShortcutSettings />, { wrapper: Providers });
+            search("next page");
+            const row = rowFor(/^Next page$/);
+            fireEvent.click(within(row).getByLabelText(/Add shortcut/));
+
+            press({ key: "e", code: "KeyE", metaKey: true });
+
+            expect(within(row).getByRole("alert")).toHaveTextContent(
+                /Windows keeps every shortcut with .*Win.* for itself/,
+            );
+            expect(within(row).getByRole("status")).toBeInTheDocument();
+            expect(useShortcutOverridesStore.getState().overrides).toEqual({});
+        } finally {
+            delete (navigator as { platform?: string }).platform;
+        }
+    });
+
+    it("calls the system key Super on Linux", () => {
+        Object.defineProperty(navigator, "platform", {
+            value: "Linux x86_64",
+            configurable: true,
+        });
+        try {
+            render(<ShortcutSettings />, { wrapper: Providers });
+            search("next page");
+            const row = rowFor(/^Next page$/);
+            fireEvent.click(within(row).getByLabelText(/Add shortcut/));
+
+            press({ key: "e", code: "KeyE", metaKey: true });
+
+            const alert = within(row).getByRole("alert");
+            expect(alert).toHaveTextContent(
+                /Linux keeps every shortcut with .*Super.* for itself/,
+            );
+            expect(alert).not.toHaveTextContent(/Win/);
+        } finally {
+            delete (navigator as { platform?: string }).platform;
+        }
     });
 
     it("warns on a conflict and reassigns on request", () => {

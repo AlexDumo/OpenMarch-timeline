@@ -4,7 +4,7 @@ import {
     performHistoryAction,
 } from "@/db-functions";
 import { db } from "@/global/database/db";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import {
     QueryClient,
     queryOptions,
@@ -25,6 +25,13 @@ import { toast } from "sonner";
 import tolgee from "@/global/singletons/Tolgee";
 import { useMarcherOrderStore } from "@/pathways/marcherOrderStore";
 import { undoInOrderSweep } from "@/pathways/orderSweepRoom";
+import type Marcher from "@/global/classes/Marcher";
+import { getSelectedPage } from "@/stores/SelectedPageStore";
+import { setSelectedMarchers as setStoreSelectedMarchers } from "@/stores/SelectedMarchersStore";
+import {
+    setPendingHistoryFocus,
+    useHistoryFocusStore,
+} from "@/stores/HistoryFocusStore";
 
 const KEY_BASE = "history";
 
@@ -99,11 +106,109 @@ export const toastHistoryActionFailure = (
     toast.error(message);
 };
 
-/** Where an undo or redo asked to go, kept until that page is in the page list. */
-interface PendingFocus {
-    pageId: number;
-    marcherIds: Set<number> | undefined;
+/** What an undo or redo found and where it asks to go. */
+type PerformHistoryActionResponse = Awaited<
+    ReturnType<typeof performHistoryAction>
+>;
+
+/** What an undo or redo reads and sets as it goes to the page it changed. */
+export interface HistoryFocusPorts {
+    /** The selected page's id, when the action starts */
+    readonly currentPageId: () => number | undefined;
+    readonly setSelectedMarchers: (marchers: Marcher[]) => void;
+    /** Marcher rows to select from when the query cache has none */
+    readonly marchers?: () => Marcher[] | undefined;
 }
+
+/** The selection stores: an undo or redo run outside React. */
+const storeFocusPorts: HistoryFocusPorts = {
+    currentPageId: () => getSelectedPage()?.id,
+    setSelectedMarchers: setStoreSelectedMarchers,
+};
+
+const selectHistoryMarchers = (
+    ids: Set<number>,
+    qc: QueryClient,
+    ports: HistoryFocusPorts,
+) => {
+    // The marchers as fetched again after the action, so restored marchers can be selected
+    const current =
+        qc.getQueryData(allMarcherRowsQueryOptions().queryKey) ??
+        ports.marchers?.();
+    if (current)
+        ports.setSelectedMarchers(current.filter((m) => ids.has(m.id)));
+};
+
+/** Undoes or redoes one step in the database (an open Set order closes instead). */
+const startHistoryAction = async (
+    type: "undo" | "redo",
+    ports: HistoryFocusPorts,
+): Promise<PerformHistoryActionResponse> => {
+    // Set order open: undo and redo only close it (and bring back a shape tool it put
+    // away), whichever control asked, the title bar's or a toast's as much as the keys
+    if (useMarcherOrderStore.getState().sweep) {
+        undoInOrderSweep(type === "redo");
+        return {
+            pageIdToGoTo: undefined,
+            marcherIdsToSelect: undefined,
+            queriesToInvalidate: undefined,
+            tableNames: new Set<string>(),
+        };
+    }
+    return performHistoryAction(type, db, {
+        currentPageId: ports.currentPageId(),
+    });
+};
+
+/** After the step: refreshes the queries it changed, and goes to the page and marchers it names. */
+const finishHistoryAction = async (
+    response: PerformHistoryActionResponse,
+    type: "undo" | "redo",
+    qc: QueryClient,
+    ports: HistoryFocusPorts,
+) => {
+    // Invalidate history query
+    void qc.invalidateQueries({
+        queryKey: [KEY_BASE],
+    });
+
+    if (response.failure) {
+        toastHistoryActionFailure(type, response.failure);
+        return;
+    }
+
+    if (response.queriesToInvalidate) {
+        await safelyInvalidateQueries(response.queriesToInvalidate, qc);
+    }
+
+    // Positions need nothing: the resolver store follows the action's change batch
+
+    // Page 0 has id 0, so compare with undefined. The page and its marchers are applied by
+    // `usePerformHistoryAction`'s effect, once the page is in the page list.
+    if (response.pageIdToGoTo != null)
+        setPendingHistoryFocus({
+            pageId: response.pageIdToGoTo,
+            marcherIds: response.marcherIdsToSelect,
+        });
+    else if (response.marcherIdsToSelect != null)
+        selectHistoryMarchers(response.marcherIdsToSelect, qc, ports);
+};
+
+/**
+ * Undo or redo outside React: the step, the queries it changed, and the page and marchers it names
+ * (applied once the page is listed; see `HistoryFocusStore`). Unlike the editor's keys it doesn't go
+ * through `historyQueue`, so it isn't ordered with key presses or placed-shape saves; only
+ * `performHistoryAction`'s own lock orders it.
+ */
+export const runHistoryAction = async (
+    type: "undo" | "redo",
+    qc: QueryClient,
+    ports: HistoryFocusPorts = storeFocusPorts,
+): Promise<PerformHistoryActionResponse> => {
+    const response = await startHistoryAction(type, ports);
+    await finishHistoryAction(response, type, qc, ports);
+    return response;
+};
 
 export const usePerformHistoryAction = () => {
     const qc = useQueryClient();
@@ -115,72 +220,33 @@ export const usePerformHistoryAction = () => {
         selectedMarchersContext?.setSelectedMarchers ?? (() => {});
     const selectedPageContext = useSelectedPage();
     const setSelectedPage = selectedPageContext?.setSelectedPage ?? (() => {});
-    const [pendingFocus, setPendingFocus] = useState<PendingFocus | null>(null);
-
-    const selectMarchers = (ids: Set<number>) => {
-        // The marchers as fetched again after the action, so restored marchers can be selected
-        const current =
-            qc.getQueryData(allMarcherRowsQueryOptions().queryKey) ?? marchers;
-        if (current) setSelectedMarchers(current.filter((m) => ids.has(m.id)));
+    const pendingFocus = useHistoryFocusStore((s) => s.pendingFocus);
+    const ports: HistoryFocusPorts = {
+        currentPageId: () => selectedPageContext?.selectedPage?.id,
+        setSelectedMarchers,
+        marchers: () => marchers,
     };
 
     // An action can target a page it just restored (redo "add page", undo "delete page"), which
     // the page list only has after it is fetched again. Go there, and select the marchers, once
     // it is in the list; the marchers are selected only together with that page.
     useEffect(() => {
-        if (!pendingFocus) return;
-        const page = pages?.find((p) => p.id === pendingFocus.pageId);
+        // The store's, not this render's: another mounted copy of this hook may have applied it
+        const focus = useHistoryFocusStore.getState().pendingFocus;
+        if (!focus) return;
+        const page = pages?.find((p) => p.id === focus.pageId);
         if (!page) return;
-        setPendingFocus(null);
+        setPendingHistoryFocus(null);
         if (selectedPageContext?.selectedPage?.id !== page.id)
             setSelectedPage(page);
-        if (pendingFocus.marcherIds) selectMarchers(pendingFocus.marcherIds);
+        if (focus.marcherIds)
+            selectHistoryMarchers(focus.marcherIds, qc, ports);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [pendingFocus, pages]);
 
     return useMutation({
-        mutationFn: async (type: "undo" | "redo") => {
-            // Set order open: undo and redo only close it (and bring back a shape tool it put
-            // away), whichever control asked, the title bar's or a toast's as much as the keys
-            if (useMarcherOrderStore.getState().sweep) {
-                undoInOrderSweep(type === "redo");
-                return {
-                    pageIdToGoTo: undefined,
-                    marcherIdsToSelect: undefined,
-                    queriesToInvalidate: undefined,
-                    tableNames: new Set<string>(),
-                };
-            }
-            return performHistoryAction(type, db, {
-                currentPageId: selectedPageContext?.selectedPage?.id,
-            });
-        },
-        onSuccess: async (response, type) => {
-            // Invalidate history query
-            void qc.invalidateQueries({
-                queryKey: [KEY_BASE],
-            });
-
-            if (response.failure) {
-                toastHistoryActionFailure(type, response.failure);
-                return;
-            }
-
-            if (response.queriesToInvalidate) {
-                await safelyInvalidateQueries(response.queriesToInvalidate, qc);
-            }
-
-            // Positions need nothing: the resolver store follows the action's change batch
-
-            // Page 0 has id 0, so compare with undefined. The page and its marchers are applied by
-            // the effect above, once the page is in the page list.
-            if (response.pageIdToGoTo != null)
-                setPendingFocus({
-                    pageId: response.pageIdToGoTo,
-                    marcherIds: response.marcherIdsToSelect,
-                });
-            else if (response.marcherIdsToSelect != null)
-                selectMarchers(response.marcherIdsToSelect);
-        },
+        mutationFn: (type: "undo" | "redo") => startHistoryAction(type, ports),
+        onSuccess: (response, type) =>
+            finishHistoryAction(response, type, qc, ports),
     });
 };

@@ -14,6 +14,7 @@ import {
     dialog,
 } from "electron";
 import Store from "electron-store";
+import { dialogDefaultPath, rememberDialogFolder } from "./dialogFolder";
 import * as fs from "fs";
 import { release } from "node:os";
 import {
@@ -22,6 +23,10 @@ import {
     isGpuCrash,
     isWindows7,
 } from "./gpu";
+import {
+    MACOS_12_NOTICE_CHANNEL,
+    shouldShowMacOS12Notice,
+} from "./macOS12Notice";
 import { randomUUID } from "node:crypto";
 import {
     isSameFile,
@@ -384,6 +389,17 @@ app.on("child-process-gone", (_event, details) => {
 });
 ipcMain.handle(GPU_CRASHED_CHANNEL, () => gpuCrashed);
 
+// The launch page's note that updates for macOS 12 end (macOS12Notice.ts)
+ipcMain.handle(MACOS_12_NOTICE_CHANNEL, () =>
+    shouldShowMacOS12Notice({
+        platform: process.platform,
+        systemVersion: process.getSystemVersion(),
+        osRelease: release(),
+        isPackaged: app.isPackaged,
+        env: process.env,
+    }),
+);
+
 // Set application name for Windows 10+ notifications
 if (process.platform === "win32") app.setAppUserModelId(app.getName());
 
@@ -613,7 +629,14 @@ async function showSaveDialogHandler(options: Electron.SaveDialogOptions) {
             filePath: process.env.PLAYWRIGHT_NEW_FILE_PATH,
         };
     }
-    return await dialog.showSaveDialog(win, options);
+    const result = await dialog.showSaveDialog(win, {
+        ...options,
+        defaultPath:
+            options.defaultPath ||
+            dialogDefaultPath({ nearFile: DatabaseServices.getDbPath() }),
+    });
+    if (!result.canceled) rememberDialogFolder(result.filePath);
+    return result;
 }
 
 /**
@@ -812,12 +835,18 @@ function initDatabaseIpcHandlers() {
     );
     ipcMain.handle("newShow:getDraftPath", () => currentNewShowDraftPath);
     ipcMain.handle("newShow:choosePreviousDotsFile", async () =>
-        choosePreviousDotsFile(win, showFileDialogFilters()),
+        choosePreviousDotsFile(
+            win,
+            showFileDialogFilters(),
+            dialogDefaultPath(),
+            rememberDialogFolder,
+        ),
     );
     // A drill from another drill-design app: the renderer reads it (@openmarch/drill-interop)
     ipcMain.handle("newShow:chooseDrillFile", async () => {
         if (!win) return null;
         const result = await dialog.showOpenDialog(win, {
+            defaultPath: dialogDefaultPath(),
             filters: [
                 {
                     name: t("fileDialog.filters.drillFile"),
@@ -829,6 +858,7 @@ function initDatabaseIpcHandlers() {
         });
         const filePath = result.filePaths[0];
         if (result.canceled || !filePath) return null;
+        rememberDialogFolder(filePath);
         return {
             path: filePath,
             bytes: new Uint8Array(await fs.promises.readFile(filePath)),
@@ -1722,6 +1752,9 @@ export async function newFile() {
     } else {
         const dialogResult = await dialog.showSaveDialog(win, {
             buttonLabel: t("fileDialog.newShow.button"),
+            defaultPath: dialogDefaultPath({
+                nearFile: DatabaseServices.getDbPath(),
+            }),
             filters: [
                 {
                     name: t("fileDialog.filters.openMarchFile"),
@@ -1731,6 +1764,7 @@ export async function newFile() {
         });
         if (dialogResult.canceled || !dialogResult.filePath) return;
         filePath = dialogResult.filePath;
+        rememberDialogFolder(filePath);
     }
 
     return createFileAtPath(filePath);
@@ -1753,6 +1787,9 @@ export async function saveFile() {
     try {
         const result = await dialog.showSaveDialog(win, {
             buttonLabel: t("fileDialog.saveCopy.button"),
+            defaultPath: dialogDefaultPath({
+                nearFile: DatabaseServices.getDbPath(),
+            }),
             filters: [
                 {
                     name: t("fileDialog.filters.openMarchFile"),
@@ -1761,6 +1798,7 @@ export async function saveFile() {
             ],
         });
         if (result.canceled || !result.filePath) return 0;
+        rememberDialogFolder(result.filePath);
         const target = resolve(result.filePath);
 
         // A copy over the open show would replace the file under its own connection, and the
@@ -1842,10 +1880,14 @@ export async function loadDatabaseFile() {
     // If there is no previous path, open a dialog
     dialog
         .showOpenDialog(win, {
+            defaultPath: dialogDefaultPath({
+                nearFile: DatabaseServices.getDbPath(),
+            }),
             filters: showFileDialogFilters(),
         })
         .then(async (path) => {
             if (path.canceled) return -1;
+            rememberDialogFolder(path.filePaths[0]);
 
             // setActiveDb saves the path once the file opens; a page-era file only asks first.
             // Add to recent files
@@ -1969,9 +2011,13 @@ function audioInsertError(
 async function pickAudioFilePath(): Promise<string | null> {
     if (!win) return null;
     const result = await dialog.showOpenDialog(win, {
+        defaultPath: dialogDefaultPath({
+            nearFile: DatabaseServices.getDbPath(),
+        }),
         filters: audioFileDialogFilters(),
     });
     if (result.canceled || !result.filePaths[0]) return null;
+    rememberDialogFolder(result.filePaths[0]);
     return result.filePaths[0];
 }
 
