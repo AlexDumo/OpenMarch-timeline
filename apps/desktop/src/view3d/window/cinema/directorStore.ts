@@ -1,5 +1,5 @@
 /**
- * "Play camera lane" (fork #1519): while it is on, the 3D View cuts between its own cameras as the
+ * "Play Cameras lane" (fork #1519): while it is on, the 3D View cuts between its own cameras as the
  * timeline's camera lane says, locked to show time. The camera at show time t is the camera of the
  * last cut at or before t (`cutAt`), so playing and scrubbing agree. `CameraRig.tsx` reads
  * {@link laneCutAt} every drawn frame and puts the view on that camera at once, following a
@@ -80,10 +80,10 @@ useCameraStore.subscribe((state, prev) => {
     if (chose || marked) useDirectorStore.getState().setDirecting(false);
 });
 
-/** Whether "Play camera lane" is offered: where the camera lane is (dev and lab builds). */
+/** Whether "Play Cameras lane" is offered: where the camera lane is (dev and lab builds). */
 export const directorAvailable = cameraLaneAvailable;
 
-/** Turns "Play camera lane" on or off, where it is offered and the lane has cuts. */
+/** Turns "Play Cameras lane" on or off, where it is offered and the lane has cuts. */
 export function toggleDirector(): void {
     if (!directorAvailable()) return;
     const { directing, setDirecting } = useDirectorStore.getState();

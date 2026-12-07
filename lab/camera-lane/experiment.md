@@ -3,11 +3,11 @@
 # Keep `id` stable: feedback is filed under it.
 id: camera-lane
 title: A camera lane that cuts between 3D View cameras
-summary: The timeline has a new Cameras lane. Each cut on it switches the 3D View to one of the venue's cameras at a count, and "Play camera lane" in the 3D View plays those cuts as the show plays.
+summary: The timeline has a new Cameras lane. Each cut on it switches the 3D View to one of the venue's cameras at a count, and "Play Cameras lane" in the 3D View plays those cuts as the show plays.
 status: open
 questions:
   - Was it clear how to add a cut, move it and change its camera?
-  - When you played the show with Play camera lane on, did the 3D View switch cameras on the counts you expected?
+  - When you played the show with Play Cameras lane on, did the 3D View switch cameras on the counts you expected?
   - After you changed a tempo or deleted counts, were the cuts still where you wanted them?
   - Was it clear what happened when you removed a camera a cut uses?
 ---
@@ -28,7 +28,7 @@ the 3D View side by side.
 - In the 3D View, open the camera menu at the top left and choose **Play camera
   lane**. Press Play in the editor: the 3D View cuts to each camera on its
   count. Scrub the playhead too.
-- Drag in the 3D View, or choose a camera from its menu: Play camera lane turns
+- Drag in the 3D View, or choose a camera from its menu: Play Cameras lane turns
   off and the view stays where it was.
 - Change a tempo, or delete a few counts before a cut. Check the cuts stay on
   their counts.

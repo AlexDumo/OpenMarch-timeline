@@ -1,6 +1,6 @@
 /**
  * Whether the camera lane is offered (fork #1519): the timeline's Cameras lane in the editor and
- * "Play camera lane" in the 3D View's camera menu. Both windows ask the same question.
+ * "Play Cameras lane" in the 3D View's camera menu. Both windows ask the same question.
  */
 import { webChannel } from "@/utilities/webBuild";
 

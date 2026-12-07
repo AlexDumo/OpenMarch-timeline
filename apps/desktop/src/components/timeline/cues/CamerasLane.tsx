@@ -13,6 +13,7 @@
  *   camera** and **Delete cut**.
  * - A press on empty lane space is the timeline's, as on the cue lanes: it moves the playhead.
  */
+import { useCueSelectionStore } from "@/cues/cueSelectionStore";
 import {
     useMemo,
     useRef,
@@ -143,6 +144,11 @@ export function CamerasLaneView({
     const venue = useVenueCameraNames(true);
     const pageBoxes = useTimelineSelectionStore((s) => s.pageBoxes);
     const [picked, setPicked] = useState<number | null>(null);
+    // One pick across lanes: picking a cut lets go of a picked cue, so cue keys don't act on it
+    const pickCut = (cutId: number) => {
+        useCueSelectionStore.getState().pick(null);
+        setPicked(cutId);
+    };
     const [menu, setMenu] = useState<CutMenu | null>(null);
     const [drag, setDrag] = useState<CutDrag | null>(null);
     const rootRef = useRef<HTMLDivElement>(null);
@@ -176,7 +182,7 @@ export function CamerasLaneView({
     const openMenu = (cutId: number, clientX: number, clientY: number) => {
         const rect = rootRef.current?.getBoundingClientRect();
         if (!rect) return;
-        setPicked(cutId);
+        pickCut(cutId);
         setMenu({ x: clientX - rect.left, y: clientY - rect.top, cutId });
     };
 
@@ -350,7 +356,7 @@ export function CamerasLaneView({
                             dragging={drag?.cutId === bar.cutId}
                             lockedReason={pausedReason}
                             onPress={(e) => {
-                                if (e.button === 0) setPicked(bar.cutId);
+                                if (e.button === 0) pickCut(bar.cutId);
                                 startDrag(e, bar);
                             }}
                             onMenu={(x, y) => openMenu(bar.cutId, x, y)}

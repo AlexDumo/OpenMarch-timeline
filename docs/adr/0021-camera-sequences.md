@@ -272,7 +272,7 @@ takes the nearer pose's lens and focus.
   loses shots through the cascade.
 - Shots use cameras that undo doesn't cover. Removing a camera can leave shots on the wide
   fallback; the Cameras panel asks first, and the lane says "Missing camera".
-- The demo track is gone: the 3D View's "Play camera lane" plays the stored shots (#1519).
+- The demo track is gone: the 3D View's "Play Cameras lane" plays the stored shots (#1519).
 - Nothing here needs a secure context. Export does (owner decision 7), and it is not part of this
   record.
 

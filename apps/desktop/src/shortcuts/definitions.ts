@@ -1,4 +1,5 @@
 import { isWebBuild } from "@/utilities/webBuild";
+import { cameraLaneAvailable } from "@/cameraLane/available";
 /**
  * Where an action's key works. `canvas` keys beat `global` ones on the same key; `fieldEdit` keys
  * work only in the Edit field mode (#824), whose handlers exist only while it's on, and beat both
@@ -808,14 +809,14 @@ const STATIC_ACTIONS = {
         scope: "global",
         defaultBindings: [],
     },
-    // The camera lane (fork #1519) is in dev and lab builds only: the Lanes menu reaches it there
+    // The Cameras lane (fork #1519) is in dev and lab builds only, and in the palette only there
     toggleCamerasLane: {
         labelKey: "actions.cues.toggleCamerasLane",
         keywordsKey: "actions.cues.laneKeywords",
         category: "timeline",
         scope: "global",
         defaultBindings: [],
-        hiddenFromPalette: true,
+        hiddenFromPalette: !cameraLaneAvailable(),
     },
     // Facing cues (fork #993): where the selected performers face from the paused playhead, one
     // lasting cue that turns each from their own angle (`cues/facing.ts`). The field menu's Facing

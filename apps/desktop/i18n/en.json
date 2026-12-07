@@ -3866,9 +3866,9 @@
             "pointOfView": "Point of view",
             "pointOfViewTooltip": "Point of view: see through the performer's eyes",
             "stopFollowing": "Stop following",
-            "playCameraLane": "Play camera lane",
-            "cameraLane": "Camera lane",
-            "playCameraLaneNoCuts": "Add a cut on the camera lane first"
+            "playCameraLane": "Play Cameras lane",
+            "cameraLane": "Cameras lane",
+            "playCameraLaneNoCuts": "Add a cut in the timeline's Cameras lane first"
         },
         "readout": {
             "count": "Count {count} of {total}",
@@ -4021,10 +4021,10 @@
             "importNotCameras": "That file isn't an OpenMarch cameras file.",
             "importInvalid": "That cameras file has a mistake in it, so nothing was imported.",
             "importUnreadable": "Couldn't read that file.",
-            "usedByLane": "{count, plural, one {Used by # cut on the camera lane} other {Used by # cuts on the camera lane}}",
-            "removeUsedConfirm": "{count, plural, one {The camera lane cuts to {name} once.} other {The camera lane cuts to {name} # times.}} Remove it anyway? Those cuts will show Missing camera.",
-            "resetUsedConfirm": "{count, plural, one {# cut on the camera lane uses a camera this removes.} other {# cuts on the camera lane use cameras this removes.}} Reset anyway? Those cuts will show Missing camera.",
-            "importUsedConfirm": "{count, plural, one {# cut on the camera lane uses a camera this file doesn't have.} other {# cuts on the camera lane use cameras this file doesn't have.}} Import anyway? Those cuts will show Missing camera."
+            "usedByLane": "{count, plural, one {Used by # cut in the Cameras lane} other {Used by # cuts in the Cameras lane}}",
+            "removeUsedConfirm": "{count, plural, one {The Cameras lane cuts to {name} once.} other {The Cameras lane cuts to {name} # times.}} Remove it anyway? Those cuts will show Missing camera.",
+            "resetUsedConfirm": "{count, plural, one {# cut in the Cameras lane uses a camera this removes.} other {# cuts in the Cameras lane use cameras this removes.}} Reset anyway? Those cuts will show Missing camera.",
+            "importUsedConfirm": "{count, plural, one {# cut in the Cameras lane uses a camera this file doesn't have.} other {# cuts in the Cameras lane use cameras this file doesn't have.}} Import anyway? Those cuts will show Missing camera."
         },
         "venue": {
             "updateFailed": "Couldn't change the 3D View venue"
@@ -6050,7 +6050,7 @@
     },
     "cameraLane": {
         "errors": {
-            "edit": "Couldn't change the camera lane"
+            "edit": "Couldn't change the Cameras lane"
         },
         "name": "Cameras",
         "family": "Camera",

@@ -1,6 +1,6 @@
 /**
  * What the camera lane shows and plays (fork #1519), from the stored cuts: pure functions shared by
- * the timeline's Cameras lane and the 3D View's "Play camera lane".
+ * the timeline's Cameras lane and the 3D View's "Play Cameras lane".
  */
 import type { CameraCut } from "@/db-functions/cameraCuts";
 import type { LaneCamera } from "./useVenueCameraNames";

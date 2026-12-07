@@ -73,7 +73,6 @@ import {
 } from "@/view3d/core/environment";
 import { supportsPostPipeline } from "@/view3d/core/post";
 import { useCameraStore } from "./camera/cameraStore";
-import { useDirectorStore } from "./cinema/directorStore";
 import { buildFieldSurface, venueFootprint } from "@/view3d/core/field";
 import { syncLightPools } from "./fieldLightPools";
 import {
@@ -500,11 +499,8 @@ function SceneContents({
             const post = supportsPostPipeline(gl);
             const cameras = useCameraStore.getState();
             const focusing = cameras.focus !== null;
-            // As `useSeatView` decides it: the Director draws without it.
-            const eyeLens =
-                cameras.eyeLens &&
-                cameras.eyeLensDrawable &&
-                !useDirectorStore.getState().directing;
+            // As `useSeatView` decides it; a lane cut to a Human eye camera draws it too.
+            const eyeLens = cameras.eyeLens && cameras.eyeLensDrawable;
             const quality = useView3dSceneStore.getState().quality;
             void warmLightingPresets(gl, scene, camera, {
                 env: environment,

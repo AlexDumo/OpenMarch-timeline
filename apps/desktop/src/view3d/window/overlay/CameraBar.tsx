@@ -5,7 +5,7 @@
  * which opens the Cameras panel; then "Pick a seat" and "Follow a performer"
  * (P). While following, the menu button names the performer, and two more
  * buttons switch to their point of view (V) and stop following (Esc). Where
- * the camera lane is available (dev and lab builds), "Play camera lane" (D)
+ * the camera lane is available (dev and lab builds), "Play Cameras lane" (D)
  * is the menu's first item: the view cuts between these cameras as the
  * timeline's Cameras lane says, greyed out with its reason until the lane has
  * a cut. Camera movement belongs to the rig (P3.2); this only calls its store.

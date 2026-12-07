@@ -914,6 +914,9 @@ export default function CameraRig() {
             moved += Math.abs(dx) + Math.abs(dy);
             if (dx === 0 && dy === 0) return;
             let changed: boolean;
+            // Looking around (a performer's eyes, a seat) takes the view from the camera lane too
+            if (follow.pov || seatLook())
+                useDirectorStore.getState().setDirecting(false);
             if (follow.pov) {
                 // Out of a performer's eyes: drag looks around, pinch zooms.
                 if (pointers.size >= 2) {
@@ -1022,6 +1025,8 @@ export default function CameraRig() {
             e.preventDefault();
             const action = wheelAction(scheme(), e);
             let changed: boolean;
+            if (follow.pov || seatLook())
+                useDirectorStore.getState().setDirecting(false);
             if (follow.pov) {
                 // Out of a performer's eyes: scroll zooms or looks around.
                 if (action === "pinch") {
