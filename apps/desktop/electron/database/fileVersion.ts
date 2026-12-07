@@ -70,6 +70,15 @@
  *   prop (`createCuesInTransaction`, `updateCuesInTransaction`), or when it opens holding a prop
  *   turned the old way, whose turns move into Facing cues (`movePropTurnsToFacing`). A file
  *   without one stays at the version it had, and the number is not lowered when the last one goes.
+ * - 23 and 24 are taken by branches not merged here: shapes at a count (`shape-count/host`) and
+ *   the Visible cue (`props/visible`). This build refuses them as unknown
+ *   (`UNKNOWN_USER_VERSIONS`).
+ * - 25: a camera lane cut (ADR 0021 D-10, fork #1519): a shot on a camera sequence, anchored to a
+ *   beat (`cinema_shots`, migration 0031). A build without these tables would lose the cuts on
+ *   deleted beats through the cascade, and its undo doesn't manage their triggers, so a file is
+ *   written as 25 with its first shot (`addCameraCut`). Sequences without shots don't raise it. A
+ *   file without a shot stays at the version it had, and the number is not lowered when the last
+ *   one goes.
  */
 import type { DatabaseSync } from "node:sqlite";
 import { recoverParkedFloorInTransaction } from "./parkedFloor";
@@ -105,17 +114,23 @@ export const ORDER_MODEL_USER_VERSION = 21;
 /** Version of a file where a prop turns by its Facing cues (ADR 0015, 2026-12-05; fork #1094). */
 export const PROP_FACING_USER_VERSION = 22;
 
+/** Version of a file with a camera lane cut: a shot on a camera sequence (ADR 0021 D-10, #1519). */
+export const CAMERA_SHOT_USER_VERSION = 25;
+
 /** Oldest version this build opens. Older files must go through 0.0.10 first. */
 export const MIN_SUPPORTED_USER_VERSION = PAGE_MODEL_USER_VERSION;
 /**
  * Versions below the newest that this build doesn't know (pathways steps 5, 26, 10 and 4g's lab
- * number, and shapes at a count, none merged here): refused as too new, never played wrong. A step
+ * number, shapes at a count's lab number and its 23, and the Visible cue's 24, none merged here):
+ * refused as too new, never played wrong. A step
  * that merges writes a number above the newest, and may take its lab number out of this list to
  * open its lab files.
  */
-export const UNKNOWN_USER_VERSIONS: readonly number[] = [15, 16, 17, 18, 20];
+export const UNKNOWN_USER_VERSIONS: readonly number[] = [
+    15, 16, 17, 18, 20, 23, 24,
+];
 /** Newest version this build opens. Anything higher was written by a newer release. */
-export const MAX_SUPPORTED_USER_VERSION = PROP_FACING_USER_VERSION;
+export const MAX_SUPPORTED_USER_VERSION = CAMERA_SHOT_USER_VERSION;
 
 /** Whether a newer build wrote `userVersion`: above the newest, or a number this build skips */
 export const isTooNewUserVersion = (userVersion: number): boolean =>

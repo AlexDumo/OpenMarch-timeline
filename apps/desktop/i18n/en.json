@@ -6040,5 +6040,10 @@
         "previewHelp": "Drill import is in preview; tell us on Discord or at {email}.",
         "skippedAnimations": "{count, plural, one {One animation has} other {# animations have}} no cue in OpenMarch yet, so {count, plural, one {it wasn't} other {they weren't}} brought in: {names}.",
         "skippedEquipment": "The other app's equipment {ids} isn't known yet, so switches to it weren't brought in."
+    },
+    "cameraLane": {
+        "errors": {
+            "edit": "Couldn't change the camera lane"
+        }
     }
 }
