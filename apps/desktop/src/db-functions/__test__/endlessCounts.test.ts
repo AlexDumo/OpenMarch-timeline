@@ -20,6 +20,7 @@ import { moveMarchersInRangeInTransaction } from "../timelineMoves";
 import { addMarchersToTimeline } from "../timelineMembership";
 import { createItems, setItemGeometry, type NewItemArgs } from "../items";
 import { endlessIdOf } from "@/timeline/endlessTimeline";
+import { createCues, editCues, getCues } from "../cues";
 import { createAllUndoTriggers } from "../historyTriggers";
 
 // These tests set the flag and convert the show themselves
@@ -521,6 +522,74 @@ describeDbTests("writes past the last stored count", (it) => {
                 [last, 2.4],
                 [await beatIdAt(db, 104), 4],
             ]);
+        });
+
+        const CUE_TABLES = [
+            schema.beats,
+            schema.measures,
+            schema.cues,
+            schema.cue_marchers,
+        ];
+
+        it("a cue set at the end of the last stored count stores that count and sits on it, one undo step (fork #1545)", async ({
+            db,
+            marchersAndPages,
+        }) => {
+            await setUp(db);
+            await createAllUndoTriggers(db);
+            const before = await snapshot(db, CUE_TABLES);
+            const marcherId = marchersAndPages.expectedMarchers[0]!.id;
+            // The playhead at the end of the stored counts names beat 97, one past the last
+            await createCues({
+                db,
+                newCues: [
+                    {
+                        type: "facing",
+                        beatId: endlessIdOf(97),
+                        value: "front",
+                        marcherIds: [marcherId],
+                    },
+                ],
+            });
+            expect(await beatCount(db)).toBe(98);
+            expect((await getCues({ db })).map((c) => c.beatId)).toEqual([
+                await beatIdAt(db, 97),
+            ]);
+            const undo = await performUndo(db);
+            expect(undo.success, undo.error?.message).toBe(true);
+            expect(await snapshot(db, CUE_TABLES)).toEqual(before);
+        });
+
+        it("a cue moved past the end stores the counts up to its new beat, one undo step", async ({
+            db,
+            marchersAndPages,
+        }) => {
+            await setUp(db);
+            await createAllUndoTriggers(db);
+            const marcherId = marchersAndPages.expectedMarchers[0]!.id;
+            const [cue] = await createCues({
+                db,
+                newCues: [
+                    {
+                        type: "equipment",
+                        beatId: await beatIdAt(db, 90),
+                        value: "rifle",
+                        marcherIds: [marcherId],
+                    },
+                ],
+            });
+            const before = await snapshot(db, CUE_TABLES);
+            await editCues({
+                db,
+                modifiedCues: [{ id: cue!.id, beatId: endlessIdOf(100) }],
+            });
+            expect(await beatCount(db)).toBe(101);
+            expect((await getCues({ db })).map((c) => c.beatId)).toEqual([
+                await beatIdAt(db, 100),
+            ]);
+            const undo = await performUndo(db);
+            expect(undo.success, undo.error?.message).toBe(true);
+            expect(await snapshot(db, CUE_TABLES)).toEqual(before);
         });
     });
 });
