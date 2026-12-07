@@ -1239,8 +1239,14 @@ describeDbTests("completeNewShow", (it) => {
         expect(window.electron.insertAudioBytes).not.toHaveBeenCalled();
     });
 
-    /** A new show from a drill with one move it can't keep exactly */
-    const completeDrillImport = async (taskId: string) => {
+    /**
+     * A new show from a drill with one move that holds partway, which it keeps exactly, and
+     * `notCarried` things about the whole show it can't bring in
+     */
+    const completeDrillImport = async (
+        taskId: string,
+        notCarried: string[] = ["test"],
+    ) => {
         const field = {
             template:
                 FieldPropertiesTemplates.COLLEGE_FOOTBALL_FIELD_NO_END_ZONES,
@@ -1289,6 +1295,7 @@ describeDbTests("completeNewShow", (it) => {
             field: grid.border,
             grid,
             totalCounts: 8,
+            notCarried,
         };
         takeDrillImportReport(); // nothing left from another test
         await completeNewShow(
@@ -1316,9 +1323,10 @@ describeDbTests("completeNewShow", (it) => {
     }) => {
         expect(db).toBeDefined(); // the fixture sets up the database
         await completeDrillImport(task.id);
+        // The hold is kept exactly, so no page needs checking
         expect(takeDrillImportReport()).toEqual({
             notices: 1,
-            pages: ["2"],
+            pages: [],
             animations: [],
             equipment: [],
             styleChanges: 0,
@@ -1330,6 +1338,15 @@ describeDbTests("completeNewShow", (it) => {
             standInKinds: [],
             musicNotStored: false,
         });
+        expect(takeDrillImportReport()).toBeNull();
+    });
+
+    it("leaves no drill import report when the drill's walks, holds included, are all kept exactly", async ({
+        task,
+        db,
+    }) => {
+        expect(db).toBeDefined(); // the fixture sets up the database
+        await completeDrillImport(task.id, []);
         expect(takeDrillImportReport()).toBeNull();
     });
 
