@@ -56,15 +56,21 @@ export async function parseDrillPackage(
         });
     }
 
-    // A prop names only a picture the package holds
+    // A prop or a performer names only a picture the package holds
     const imageNames = new Set(images.map((image) => image.name));
+    const changes = performerChanges(document).filter(
+        (c) => c.kind !== "picture" || imageNames.has(c.image),
+    );
     for (const prop of document.props) {
         if (prop.propImage !== undefined && !imageNames.has(prop.propImage)) {
             delete prop.propImage;
         }
     }
-
-    const changes = performerChanges(document);
+    for (const p of [...document.performers, ...document.supplemental]) {
+        if (p.wornImage !== undefined && !imageNames.has(p.wornImage)) {
+            delete p.wornImage;
+        }
+    }
 
     return {
         title: document.title,
@@ -91,17 +97,25 @@ export async function parseDrillPackage(
 }
 
 /**
- * The facing, equipment, visual and march-style changes the settings record for every marker
- * imported as a marcher: the cast and the supplemental performers. Props, cast props among
- * them, get none.
+ * The facing, equipment, visual, march-style and picture changes the settings record for every
+ * marker imported as a marcher: the cast and the supplemental performers. Props, cast props among
+ * them, get none. Run before the pictures the package doesn't hold are dropped, so a change from
+ * one of those to one it holds is still a change.
  */
 function performerChanges(document: DrillDocument) {
     if (!document.settings) return [];
     const setCounts = document.sets.map((set) => set.startCount);
+    const marchers = [...document.performers, ...document.supplemental];
     return settingsChanges(document.settings, {
-        performerIds: new Set(
-            [...document.performers, ...document.supplemental].map((p) => p.id),
-        ),
+        performerIds: new Set(marchers.map((p) => p.id)),
+        pictures: {
+            slots: document.pictureSlots ?? [],
+            atStart: new Map(
+                marchers.flatMap((p) =>
+                    p.wornImage === undefined ? [] : [[p.id, p.wornImage]],
+                ),
+            ),
+        },
         travelDegrees: moveTravel(
             document.tracks ?? {},
             document.grid,
