@@ -480,9 +480,21 @@ The Visible lane is the Equipment lane's view drawn from Visible cues
 history, a striped "Hidden" bar while hidden, and drags and menus as on
 Equipment bars, without an end edge or momentary lengths (lasting only).
 
+The eye is gone (step 3). Opening a file whose section style or tag appearance
+hides its marchers (`visible` = 0) moves them into Visible cues
+(`moveHiddenAppearancesToVisible`, planned by `planVisibleFromAppearances`):
+who was hidden at each page's flag is read as the field read it, and the changes
+become Visible cues on the beat at the flag (the first count for home; the last
+page ends its last page counts after its start, or on the last beat). Every appearance is then shown, keeping its colors,
+shape and drill-number switch. The file is written as version 24 (23 is shapes
+at a count's lab number), as is a file's first Visible cue; the open backs it up
+first. Props and equipment had no eye and get no cue. Per-marcher-page
+appearance from page-era files is still dropped by the page conversion, as
+before.
+
 ### Still to build (fork #1094)
 
-- **Visible** steps 3–4 above.
+- **Visible** step 4 above (exports).
 - **Size**, then **Tilt** and **Lift**, as prop cue types. Tarps (props whose
   surface is `floor`) can crop or stretch on a Size change and don't tilt or
   lift. Dragging an edge writes Size and the move over the same window, so the

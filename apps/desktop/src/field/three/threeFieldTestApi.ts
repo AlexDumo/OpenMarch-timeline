@@ -124,7 +124,15 @@ export function createThreeFieldTestApi(field: ThreeFieldState): FieldTestApi {
                         screen.x < rect.right &&
                         screen.y > rect.top &&
                         screen.y < rect.bottom,
-                    look: lookOf(stacks[i] ?? [], theme),
+                    look: {
+                        ...lookOf(stacks[i] ?? [], theme),
+                        // Off the field by a Visible cue (fork #1245), which replaced the eye
+                        ...(field.marchers.hidden[i] &&
+                            !field.marchers.isItem[i] && {
+                                visible: false,
+                                labelVisible: false,
+                            }),
+                    },
                     dimmed: field.dimmed(id),
                     // A hidden marcher (off the field, an item not drawn) isn't drawn at all
                     opacity: field.marchers.hidden[i] ? 0 : field.opacity(id),

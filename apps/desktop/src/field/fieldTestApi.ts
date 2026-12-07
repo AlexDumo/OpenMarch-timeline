@@ -77,7 +77,10 @@ export type FieldTestMarcher = {
  * `rgbaToString` writes them.
  */
 export type FieldTestLook = {
-    /** False for a hidden marcher: neither its dot nor its label is drawn. */
+    /**
+     * False for a hidden marcher (off the field by a Visible cue, or an appearance's `visible`):
+     * neither its dot nor its label is drawn.
+     */
     visible: boolean;
     labelVisible: boolean;
     shape: "circle" | "square" | "triangle" | "x";

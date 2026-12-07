@@ -180,6 +180,51 @@ describe("opening files by format version", () => {
         });
     });
 
+    describe("a file whose section style hides its marchers (the old eye, fork #1245)", () => {
+        it("opens with them off the field by a Visible cue, written as 24, and no undo step", async () => {
+            const filePath = path.join(tempDir, "eye-22.dots");
+            await createShowFile(filePath, 22);
+            const db = new DatabaseSync(filePath);
+            try {
+                db.exec(`
+                    INSERT INTO marchers (section, drill_prefix, drill_order) VALUES ('Trumpet', 'T', 1);
+                    INSERT INTO section_appearances (section, visible) VALUES ('Trumpet', 0);
+                `);
+            } finally {
+                db.close();
+            }
+            expect(await openLikeSetActiveDb(filePath)).toBe(200);
+            expect(userVersionOf(filePath)).toBe(24);
+            const after = new DatabaseSync(filePath, { readOnly: true });
+            try {
+                expect(
+                    after
+                        .prepare(
+                            "SELECT c.value, m.marcher_id FROM cues c JOIN cue_marchers m ON m.cue_id = c.id WHERE c.type = 'visible'",
+                        )
+                        .all()
+                        .map((row) => ({ ...row })),
+                ).toEqual([{ value: "builtin:visible.off", marcher_id: 1 }]);
+                expect(
+                    after
+                        .prepare("SELECT visible FROM section_appearances")
+                        .all()
+                        .map((row) => ({ ...row })),
+                ).toEqual([{ visible: 1 }]);
+                expect(
+                    after
+                        .prepare("SELECT COUNT(*) AS n FROM history_undo")
+                        .get(),
+                ).toEqual({ n: 0 });
+            } finally {
+                after.close();
+            }
+            // And opens again at 24 without moving anything twice
+            expect(await openLikeSetActiveDb(filePath)).toBe(200);
+            expect(userVersionOf(filePath)).toBe(24);
+        });
+    });
+
     describe("migration service", () => {
         it.each([7, 8])(
             "runs migrations on a file at %i without changing its version",

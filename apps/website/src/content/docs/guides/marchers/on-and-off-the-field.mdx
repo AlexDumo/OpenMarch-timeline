@@ -5,6 +5,8 @@ type: how-to
 covers:
   - apps/desktop/src/cues/visible.ts
   - apps/desktop/src/cues/useFieldPresence.ts
+  - apps/desktop/electron/database/hiddenAppearancesToVisible.ts
+  - apps/desktop/src/services/appearance/hiddenAppearances.ts
   - apps/desktop/src/cues/equipmentLane.ts
   - apps/desktop/src/components/timeline/cues/EquipmentLane.tsx
   - packages/core/src/cues/library.ts
@@ -42,6 +44,10 @@ Hidden marchers and props aren't drawn on the field, as in the 3D View. To place
 
 - Turn on <Ui k="fieldDisplay.overlays" /> › <Ui k="fieldDisplay.hidden" /> in the field's display bar. Hidden ones are drawn faint, and you can click and drag them.
 - Or select it another way, for example with a Select command: a selected marcher or prop is always drawn faint while it's hidden.
+
+## Shows saved with the eye button
+
+Older versions hid a section or a tag with an eye button in the <Ui k="sidebar.appearance" /> panel. When you open a show saved that way, its hidden marchers become Visible changes on the same counts, so they leave and come back as before, and the eye button is gone. Before it changes the file, OpenMarch saves a copy in its backups folder, which the older version can still open ([Open a show in an older version](/troubleshooting/open-in-an-older-version/)).
 
 ## The Visible lane
 
