@@ -527,9 +527,24 @@ describeDbTests("writes past the last stored count", (it) => {
         const CUE_TABLES = [
             schema.beats,
             schema.measures,
+            schema.pages,
+            schema.utility,
             schema.cues,
             schema.cue_marchers,
         ];
+        /** One undo restores `before`, counts and pages included; redo brings back `after` */
+        const cueRoundTrip = async (
+            db: DbConnection,
+            before: Record<string, unknown[]>,
+        ) => {
+            const after = await snapshot(db, CUE_TABLES);
+            const undo = await performUndo(db);
+            expect(undo.success, undo.error?.message).toBe(true);
+            expect(await snapshot(db, CUE_TABLES)).toEqual(before);
+            const redo = await performRedo(db);
+            expect(redo.success, redo.error?.message).toBe(true);
+            expect(await snapshot(db, CUE_TABLES)).toEqual(after);
+        };
 
         it("a cue set at the end of the last stored count stores that count and sits on it, one undo step (fork #1545)", async ({
             db,
@@ -555,9 +570,7 @@ describeDbTests("writes past the last stored count", (it) => {
             expect((await getCues({ db })).map((c) => c.beatId)).toEqual([
                 await beatIdAt(db, 97),
             ]);
-            const undo = await performUndo(db);
-            expect(undo.success, undo.error?.message).toBe(true);
-            expect(await snapshot(db, CUE_TABLES)).toEqual(before);
+            await cueRoundTrip(db, before);
         });
 
         it("a cue moved past the end stores the counts up to its new beat, one undo step", async ({
@@ -587,9 +600,7 @@ describeDbTests("writes past the last stored count", (it) => {
             expect((await getCues({ db })).map((c) => c.beatId)).toEqual([
                 await beatIdAt(db, 100),
             ]);
-            const undo = await performUndo(db);
-            expect(undo.success, undo.error?.message).toBe(true);
-            expect(await snapshot(db, CUE_TABLES)).toEqual(before);
+            await cueRoundTrip(db, before);
         });
     });
 });
