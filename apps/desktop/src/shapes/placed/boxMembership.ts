@@ -34,8 +34,9 @@ export interface BoxLeave {
  * step.
  *
  * - Every member of a box moved the same way: the box moves.
- * - Some members moved off their spots: they leave, and their spots stay as holes. `leaves` lists
- *   them after the edit, for the toast that offers to fill the holes.
+ * - Some members moved off their spots: they leave, and their spots stay as holes, with no toast
+ *   (ADR 0006 §4); the shape's bar fills them (Close up). `leaves` lists them after the
+ *   edit.
  *
  * A box placed at an earlier count and held to this moment is saved as a copy at this edit's
  * count, a mark of the same shape (its `shapeKey`); the earlier one stays as it was.

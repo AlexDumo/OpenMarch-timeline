@@ -765,6 +765,12 @@
         "width": 1488,
         "height": 928
     },
+    "shapes-open-spot": {
+        "chapter": "shapes",
+        "kind": "still",
+        "width": 832,
+        "height": 556
+    },
     "shapes-paste": {
         "chapter": "shapes",
         "kind": "clip",
