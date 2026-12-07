@@ -14,7 +14,7 @@
  * nearest new beat in time ({@link remapCameraCutsOntoReplacementBeatsInTransaction}). Where two
  * cuts land on one beat, the later one wins.
  */
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, max } from "drizzle-orm";
 import { schema } from "@/global/database/db";
 import type { DbConnection, DbTransaction } from "./types";
 import { transactionWithHistory } from "./history";
@@ -416,4 +416,28 @@ export async function remapCameraCutsOntoReplacementBeatsInTransaction({
     );
     await applyCarry(tx, carry);
     return carry;
+}
+
+/** A history row that puts back a row of the camera lane's tables, as the history triggers write it */
+const CAMERA_LANE_ROW =
+    /^(?:DELETE FROM|UPDATE|INSERT INTO) "cinema_(?:sequences|shots)"/;
+
+/** Whether the top step of the undo or redo stack only changes the camera lane. */
+export async function topStepIsCameraLaneOnly(
+    conn: DbConnection,
+    type: "undo" | "redo",
+): Promise<boolean> {
+    const table = type === "undo" ? schema.history_undo : schema.history_redo;
+    const top = await conn
+        .select({ group: max(table.history_group) })
+        .from(table)
+        .get();
+    if (top?.group == null) return false;
+    const rows = await conn
+        .select({ sql: table.sql })
+        .from(table)
+        .where(eq(table.history_group, top.group));
+    return (
+        rows.length > 0 && rows.every((row) => CAMERA_LANE_ROW.test(row.sql))
+    );
 }

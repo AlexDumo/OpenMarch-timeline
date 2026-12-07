@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { hiddenLaneCount, laneStates, lanesMenuModel } from "../timelineLanes";
 
 const NAMES: Record<string, string> = {
@@ -22,7 +22,6 @@ describe("timeline lanes in use (#992)", () => {
             moves: { inShow: true, shown: true },
             equipment: { inShow: false, shown: false },
             facing: { inShow: false, shown: false },
-            cameras: { inShow: false, shown: false },
         });
         expect(
             byId(
@@ -36,7 +35,6 @@ describe("timeline lanes in use (#992)", () => {
             moves: { inShow: false, shown: false },
             equipment: { inShow: true, shown: true },
             facing: { inShow: false, shown: false },
-            cameras: { inShow: false, shown: false },
         });
     });
 
@@ -56,7 +54,6 @@ describe("timeline lanes in use (#992)", () => {
             moves: { inShow: true, shown: false },
             equipment: { inShow: true, shown: false },
             facing: { inShow: false, shown: false },
-            cameras: { inShow: false, shown: false },
         });
         expect(hiddenLaneCount(hidden)).toBe(2);
     });
@@ -85,7 +82,6 @@ describe("the Lanes menu (#992)", () => {
         ).toEqual([
             ["cues.laneFamily.equipment", ["equipment"]],
             ["cues.laneFamily.facing", ["facing"]],
-            ["cameraLane.family", ["cameras"]],
         ]);
     });
 
@@ -97,7 +93,6 @@ describe("the Lanes menu (#992)", () => {
                     ["equipment", 1],
                     ["facing", 2],
                 ]),
-                cutCount: 4,
                 expert: true,
             }),
             "",
@@ -107,9 +102,7 @@ describe("the Lanes menu (#992)", () => {
             "moves",
             "equipment",
             "facing",
-            "cameras",
         ]);
-        expect(model.inShow[3].cueCount).toBe(4);
         expect(model.inShow[1].cueCount).toBe(1);
         expect(model.add).toEqual([]);
     });
@@ -131,42 +124,5 @@ describe("the Lanes menu (#992)", () => {
         const none = lanesMenuModel(states, "zzz", nameOf);
         expect(none.inShow).toEqual([]);
         expect(none.add).toEqual([]);
-    });
-});
-
-describe("the Cameras lane (#1519)", () => {
-    afterEach(() => vi.unstubAllEnvs());
-
-    it("is in the show once it has cuts, or once added; hidden, it stays listed while it has cuts", () => {
-        const lane = (saved: Record<string, boolean>, cutCount: number) =>
-            byId(
-                laneStates({
-                    saved,
-                    cueCounts: counts(),
-                    cutCount,
-                    expert: true,
-                }),
-            ).cameras;
-        expect(lane({}, 0)).toEqual({ inShow: false, shown: false });
-        expect(lane({}, 2)).toEqual({ inShow: true, shown: true });
-        expect(lane({ cameras: true }, 0)).toEqual({
-            inShow: true,
-            shown: true,
-        });
-        expect(lane({ cameras: false }, 2)).toEqual({
-            inShow: true,
-            shown: false,
-        });
-    });
-
-    it("isn't offered at all outside dev and lab builds", () => {
-        vi.stubEnv("DEV", false);
-        const states = laneStates({
-            saved: { cameras: true },
-            cueCounts: counts(),
-            cutCount: 3,
-            expert: true,
-        });
-        expect(states.map((s) => s.lane.id)).not.toContain("cameras");
     });
 });

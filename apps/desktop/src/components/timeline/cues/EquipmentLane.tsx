@@ -101,7 +101,6 @@ import {
 } from "@/timeline/timelineLanes";
 import { LanesButton, useLaneNameMenu } from "./LanesMenu";
 import { useFacingLaneParts } from "./FacingLane";
-import { useCamerasLaneParts } from "./CamerasLane";
 import { useLaneReveal } from "@/timeline/laneReveal";
 import {
     DRAG_SLOP_PX,
@@ -153,7 +152,6 @@ export function useEquipmentLaneBand(): TimelineBand | undefined {
     const shown = useLaneShown("equipment");
     const folded = useLaneFolded("equipment");
     const facing = useFacingLaneParts();
-    const cameras = useCamerasLaneParts();
     const show = useShowCues();
     const beats = useTimingObjects()?.beats;
     const lane = useMemo(
@@ -173,11 +171,11 @@ export function useEquipmentLaneBand(): TimelineBand | undefined {
         // timeline's bottom-left corner (`corner`), where it's in view however the timeline scrolls
         const equipmentHeight = shown ? equipmentLaneHeight(lane, folded) : 0;
         const facingHeight = facing.height;
-        const lanesHeight = equipmentHeight + facingHeight + cameras.height;
+        const lanesHeight = equipmentHeight + facingHeight;
         return {
             height: lanesHeight,
             // Only a shown cue lane keeps the playhead and start flag above it
-            takesPresses: shown || facingHeight > 0 || cameras.height > 0,
+            takesPresses: shown || facingHeight > 0,
             render: (geometry) => (
                 <>
                     {shown && (
@@ -193,15 +191,11 @@ export function useEquipmentLaneBand(): TimelineBand | undefined {
                         ...geometry,
                         top: geometry.top + equipmentHeight,
                     })}
-                    {cameras.render({
-                        ...geometry,
-                        top: geometry.top + equipmentHeight + facingHeight,
-                    })}
                 </>
             ),
             corner: <LanesButton />,
         };
-    }, [shown, folded, lane, show, beats, facing, cameras]);
+    }, [shown, folded, lane, show, beats, facing]);
 }
 
 type CueMenu = { x: number; y: number; cueId: number };

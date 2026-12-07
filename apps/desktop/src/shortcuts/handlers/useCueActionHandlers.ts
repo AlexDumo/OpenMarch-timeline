@@ -177,22 +177,16 @@ const SELECT_VALUES: ReadonlyMap<ActionId, readonly string[]> = new Map<
 ]);
 const SELECT_ACTIONS = [...SELECT_VALUES.keys()];
 
-/**
- * One lane's show/hide action, checked while it shows. Moves has move tracks only in Expert, and a
- * lane still in dev and lab builds (Cameras) is off elsewhere.
- */
+/** One lane's show/hide action, checked while it shows. Moves has move tracks only in Expert. */
 function useLaneToggle(lane: TimelineLaneDefinition, basic: boolean) {
     const shown = useLaneShown(lane.id);
-    const unavailable = lane.available !== undefined && !lane.available();
     useActionHandler(lane.toggleAction, () => setLaneShown(lane.id, !shown), {
         checked: shown,
-        enabled: !(lane.id === "moves" && basic) && !unavailable,
+        enabled: !(lane.id === "moves" && basic),
         disabledReason:
             lane.id === "moves" && basic
                 ? tolgee.t("cues.reason.movesBasic")
-                : unavailable
-                  ? tolgee.t("cameraLane.reason.unavailable")
-                  : undefined,
+                : undefined,
     });
 }
 

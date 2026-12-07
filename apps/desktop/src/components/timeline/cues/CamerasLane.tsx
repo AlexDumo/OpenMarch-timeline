@@ -1,6 +1,7 @@
 /**
- * The timeline's Cameras lane (ADR 0021; fork #1519): the camera lane's cuts between the 3D View's
- * own cameras, under the cue lanes. Dev and lab builds only (`cameraLaneAvailable`).
+ * The Cameras lane (ADR 0021; fork #1519): cuts between the 3D View's own cameras, in Preview's
+ * timeline under the pages. Camera work happens in Preview, where the drill is locked; cuts are the
+ * one thing Preview changes. Dev and lab builds only (`cameraLaneAvailable`).
  *
  * - Each cut is a bar from its count to the next cut (or the show's end), named for its camera. A
  *   cut whose camera the venue no longer has reads "Missing camera"; the 3D View plays a wide shot
@@ -24,7 +25,6 @@ import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import {
     CaretDownIcon,
     CaretRightIcon,
-    EyeSlashIcon,
     VideoCameraIcon,
     WarningIcon,
 } from "@phosphor-icons/react";
@@ -33,6 +33,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
 import {
     LANE_LABEL_STICKY_CLASS,
+    type TimelineBand,
     type TimelineBandGeometry,
 } from "@/components/timeline/TimelineBand";
 import {
@@ -65,8 +66,7 @@ import { createTimelineBeatAxis } from "@/timeline/timelineViewModel";
 import { useTimelineSelectionStore } from "@/stores/TimelineSelectionStore";
 import { beatWhere } from "@/timeline/timelineRangeWords";
 import { translateTimelineText } from "@/timeline/translateTimelineText";
-import { useLaneShown } from "@/timeline/timelineLanes";
-import { runAction } from "@/shortcuts/registry";
+import { cameraLaneAvailable } from "@/cameraLane/available";
 import { playheadCueBeat } from "@/cues/useCueCommands";
 import {
     useVenueCameraNames,
@@ -77,7 +77,6 @@ import {
     withCutMoved,
     type CameraLaneBar,
 } from "@/cameraLane/cameraLaneModel";
-import { useLaneNameMenu } from "./LanesMenu";
 import {
     DRAG_SLOP_PX,
     EMPTY,
@@ -92,12 +91,12 @@ export function camerasLaneHeight(cutCount: number): number {
     return HEADER + (cutCount === 0 ? EMPTY : ROW) + PAD;
 }
 
-/** The Cameras lane for the lanes band: its height (0 while hidden) and how it draws. */
-export function useCamerasLaneParts(): {
-    height: number;
-    render: (geometry: TimelineBandGeometry) => React.ReactNode;
-} {
-    const shown = useLaneShown("cameras");
+/**
+ * The Cameras lane as Preview's timeline `lanes` (camera work happens in Preview, where the drill
+ * is locked), or undefined where the lane isn't offered.
+ */
+export function useCamerasLaneBand(): TimelineBand | undefined {
+    const shown = cameraLaneAvailable();
     const ready = useDatabaseReady();
     const { data: cuts } = useQuery({
         ...cameraCutsQueryOptions(),
@@ -106,17 +105,20 @@ export function useCamerasLaneParts(): {
     const beats = useTimingObjects()?.beats;
     const cutCount = cuts?.length ?? 0;
     return useMemo(
-        () => ({
-            height: shown && beats ? camerasLaneHeight(cutCount) : 0,
-            render: (geometry: TimelineBandGeometry) =>
-                shown && beats ? (
-                    <CamerasLaneView
-                        geometry={geometry}
-                        cuts={cuts ?? []}
-                        beats={beats}
-                    />
-                ) : null,
-        }),
+        () =>
+            shown && beats
+                ? {
+                      height: camerasLaneHeight(cutCount),
+                      takesPresses: true,
+                      render: (geometry: TimelineBandGeometry) => (
+                          <CamerasLaneView
+                              geometry={geometry}
+                              cuts={cuts ?? []}
+                              beats={beats}
+                          />
+                      ),
+                  }
+                : undefined,
         [shown, beats, cuts, cutCount],
     );
 }
@@ -273,7 +275,6 @@ export function CamerasLaneView({
         });
     };
 
-    const nameMenu = useLaneNameMenu("cameras");
     const height = camerasLaneHeight(cuts.length);
     return (
         <div
@@ -308,9 +309,7 @@ export function CamerasLaneView({
                     LANE_LABEL_STICKY_CLASS,
                 )}
                 style={{ height: HEADER }}
-                onContextMenu={nameMenu.onContextMenu}
             >
-                {nameMenu.menu}
                 <span className="text-text pl-4 font-medium">
                     {t("cameraLane.name")}
                 </span>
@@ -322,16 +321,6 @@ export function CamerasLaneView({
                         run({ kind: "add", beatId, cameraId })
                     }
                 />
-                <button
-                    type="button"
-                    data-testid="cameras-lane-hide"
-                    aria-label={t("cues.lane.hide")}
-                    title={t("cues.lane.hide")}
-                    className="hover:text-text touch:before:absolute touch:before:-inset-14 touch:before:content-[''] relative flex size-16 items-center justify-center rounded-full"
-                    onClick={() => runAction("toggleCamerasLane")}
-                >
-                    <EyeSlashIcon size={12} />
-                </button>
             </div>
             {cuts.length === 0 ? (
                 <div

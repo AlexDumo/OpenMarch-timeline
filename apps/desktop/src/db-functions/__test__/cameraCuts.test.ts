@@ -10,9 +10,10 @@ import {
     planCameraCutCarry,
     remapCameraCutsOntoReplacementBeatsInTransaction,
     setCameraCutCamera,
+    topStepIsCameraLaneOnly,
 } from "../cameraCuts";
 import { deleteBeats } from "../beat";
-import { performUndo, transactionWithHistory } from "../history";
+import { performRedo, performUndo, transactionWithHistory } from "../history";
 
 /** The show's beat ids in order, the fixed first beat included. */
 const beatIds = async (db: DbConnection) =>
@@ -43,6 +44,26 @@ describeDbTests("camera lane cuts", (it) => {
         ...cutTables,
         schema.beats,
     ]);
+
+    describe("topStepIsCameraLaneOnly (Preview's Undo and Redo)", () => {
+        testWithHistory(
+            "is true only while the next step changes nothing but the camera lane",
+            async ({ db, marchersAndPages }) => {
+                void marchersAndPages;
+                const b = await beatIds(db);
+                expect(await topStepIsCameraLaneOnly(db, "undo")).toBe(false);
+                await addCameraCut({ db, beatId: b[4]!, cameraId: "pressBox" });
+                expect(await topStepIsCameraLaneOnly(db, "undo")).toBe(true);
+                expect(await topStepIsCameraLaneOnly(db, "redo")).toBe(false);
+                await performUndo(db);
+                expect(await topStepIsCameraLaneOnly(db, "redo")).toBe(true);
+                await performRedo(db);
+                // A drill edit on top (deleting a count) isn't Preview's to undo
+                await deleteBeats({ db, beatIds: new Set([b[8]!]) });
+                expect(await topStepIsCameraLaneOnly(db, "undo")).toBe(false);
+            },
+        );
+    });
 
     describe("addCameraCut", () => {
         testWithHistory(

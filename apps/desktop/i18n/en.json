@@ -388,8 +388,7 @@
             "moveToCount": "Move to count…",
             "moveEarlier": "Move a count earlier",
             "moveLater": "Move a count later",
-            "moveKeywords": "cue turn facing keyframe diamond count move nudge earlier later",
-            "toggleCamerasLane": "Show or hide the Cameras lane"
+            "moveKeywords": "cue turn facing keyframe diamond count move nudge earlier later"
         },
         "path": {
             "record": "Record path",
@@ -512,6 +511,7 @@
         "title": "Command palette",
         "unavailable": "Not available right now",
         "offInPreview": "Not in Preview — exit Preview to edit",
+        "previewUndoCutsOnly": "In Preview, Undo and Redo only take back changes to the Cameras lane",
         "offInEditMusic": "Not while editing music — select Done to go back",
         "shape": "Shape",
         "next": "Next",
@@ -3868,7 +3868,7 @@
             "stopFollowing": "Stop following",
             "playCameraLane": "Play Cameras lane",
             "cameraLane": "Cameras lane",
-            "playCameraLaneNoCuts": "Add a cut in the timeline's Cameras lane first"
+            "playCameraLaneNoCuts": "Add a cut in Preview's Cameras lane first"
         },
         "readout": {
             "count": "Count {count} of {total}",
@@ -6053,8 +6053,6 @@
             "edit": "Couldn't change the Cameras lane"
         },
         "name": "Cameras",
-        "family": "Camera",
-        "cutCount": "{count, plural, one {# cut} other {# cuts}}",
         "empty": "No cuts yet. Use Cut to camera to cut at the playhead.",
         "cutToCamera": "Cut to camera",
         "atPlayhead": "At the playhead",
@@ -6067,8 +6065,7 @@
             "paused": "Pause to change cuts",
             "loading": "The venue's cameras are loading",
             "noCameras": "This venue has no cameras. Add one in the 3D View's Cameras panel.",
-            "noCount": "Move the playhead onto a count",
-            "unavailable": "The Cameras lane is only in test builds for now"
+            "noCount": "Move the playhead onto a count"
         }
     }
 }

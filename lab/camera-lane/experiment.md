@@ -3,7 +3,7 @@
 # Keep `id` stable: feedback is filed under it.
 id: camera-lane
 title: A camera lane that cuts between 3D View cameras
-summary: The timeline has a new Cameras lane. Each cut on it switches the 3D View to one of the venue's cameras at a count, and "Play Cameras lane" in the 3D View plays those cuts as the show plays.
+summary: Preview's timeline has a new Cameras lane: camera work happens in Preview, where the drill is locked. Each cut on it switches the 3D View to one of the venue's cameras at a count, and "Play Cameras lane" in the 3D View plays those cuts as the show plays.
 status: open
 questions:
   - Was it clear how to add a cut, move it and change its camera?
@@ -17,16 +17,19 @@ the 3D View side by side.
 
 **What to try**
 
-- In the timeline, click the **Lanes** button in the bottom-left corner. Under
-  **Add a lane**, open **Camera** and tick **Cameras**.
+- Switch the editor to **Preview** (the Editor / Preview switch, or Alt+P). The
+  **Cameras** lane is under the pages in Preview's timeline. It isn't in the
+  Editor.
 - Move the playhead to a count. In the Cameras lane, click **Cut to camera**
   and choose a camera. Add two more cuts at other counts, to other cameras.
 - Drag a cut sideways to another count. It snaps to page lines and measures.
   Hold Alt to drag it freely.
 - Right-click a cut (or press and hold it on a tablet). Try **Change camera**
-  and **Delete cut**. Undo (Ctrl+Z, ⌘Z on a Mac) takes back each change.
-- In the 3D View, open the camera menu at the top left and choose **Play camera
-  lane**. Press Play in the editor: the 3D View cuts to each camera on its
+  and **Delete cut**. Undo (Ctrl+Z, ⌘Z on a Mac) takes back each change. In
+  Preview, Undo only takes back camera cuts: once they're all undone it greys
+  out and says why, and your drill edits stay.
+- In the 3D View, open the camera menu at the top left and choose **Play Cameras
+  lane**. Press Play in Preview: the 3D View cuts to each camera on its
   count. Scrub the playhead too.
 - Drag in the 3D View, or choose a camera from its menu: Play Cameras lane turns
   off and the view stays where it was.

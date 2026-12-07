@@ -41,8 +41,10 @@ anything is stored.
 
 ### The owner's decisions (2026-12-06, epic #1516)
 
-1. Director is a third workspace beside Editor and Preview. It shows the 3D picture inside the
-   editor window.
+1. Camera work happens in **Preview** (owner, 2026-12-07), not a third workspace. Preview's
+   timeline shows the Cameras lane, and its cuts are the one thing Preview changes; the drill stays
+   locked. The Editor has no Cameras lane. Preview will show the 3D picture inside the editor
+   window later (#1520). This replaces the earlier "Director is a third workspace" decision.
 2. The name is **camera sequence**, not program.
 3. Shots use the 3D View's own cameras, which belong to a venue (owner, 2026-12-07). Copying
    between venues is covered by camera export and import.
@@ -185,9 +187,11 @@ ADR 0010 D-5 stands for the 3D View's own cameras, which shots now use. It does 
 tables:
 
 - **Where they are edited.** D-5's cameras are changed from the 3D window, where the editor's
-  Ctrl+Z would undo something done in another window. Shots are changed on the editor's timeline
-  (the camera lane) and in the Director workspace, inside the editor window (owner decision 1).
-  Ctrl+Z there is expected to undo the last thing done there.
+  Ctrl+Z would undo something done in another window. Shots are changed on Preview's timeline
+  (the Cameras lane), inside the editor window (owner decision 1). Ctrl+Z there is expected to
+  undo the last thing done there. In Preview, Undo and Redo work only while the next step on their
+  stack changes nothing but the camera lane's tables; a drill edit from before Preview stays put,
+  and the greyed Undo says why.
 - **Shots point at cameras that undo doesn't bring back.** Undoing a shot can bring back a shot
   whose camera was removed since. It then plays the wide fallback and says so (D-8), and changing
   its camera is one more undoable step. Nothing breaks.
