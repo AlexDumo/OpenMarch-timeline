@@ -406,6 +406,24 @@
                     ]
                 },
                 {
+                    "label": "Hold while tapping along",
+                    "note": "while editing music",
+                    "other": [
+                        {
+                            "keys": [
+                                "H"
+                            ]
+                        }
+                    ],
+                    "mac": [
+                        {
+                            "keys": [
+                                "H"
+                            ]
+                        }
+                    ]
+                },
+                {
                     "label": "Leave an isolated move",
                     "other": [
                         {
@@ -2592,6 +2610,24 @@
                         {
                             "keys": [
                                 "T"
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "label": "Hold while tapping along",
+                    "note": "while editing music",
+                    "other": [
+                        {
+                            "keys": [
+                                "H"
+                            ]
+                        }
+                    ],
+                    "mac": [
+                        {
+                            "keys": [
+                                "H"
                             ]
                         }
                     ]
