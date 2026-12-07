@@ -490,6 +490,7 @@ const STATIC_ACTIONS = {
         category: "playback",
         scope: "canvas",
         defaultBindings: ["Space"],
+        ignoreRepeat: true,
     },
     // Shift+Space plays on from the playhead (timeline mode); Space plays from the start flag
     playPage: {
