@@ -3,10 +3,9 @@
 - Status: proposed
 - Date: 2026-12-06
 - Scope: fork only (`AlexDumo/OpenMarch-timeline`), desktop app only.
-- Spec: fork issue #1501, part of #357. Work it governs: #1502 (history actors and atomic
-  steps), #1503 ("for agents" commands), #1504 (server, setting, read tools, preview), #1505
-  (show setup tools). Related: #612 (agent undo and a proposal flow), #376 (state out of React, needed
-  first).
+- Spec: fork issue #1501, part of #357. Work it governs: #1502 (history actors and atomic steps),
+  #1503 ("for agents" commands), #1504 (server, setting, read tools, preview), #1505 (show setup
+  tools). Related: #612 (agent undo and a proposal flow), #376 (state out of React, needed first).
 - Replaces the closed draft ADR 0008 (fork PR #373).
 
 ## Context
@@ -54,11 +53,14 @@ them, it says why.
 **In plain words**
 
 - It is off until the person turns it on in Settings.
-- It works only on this computer, and only for the person signed in to it.
+- It works only on this computer, and only for the person signed in to it. (On Windows that
+  needs a private pipe built on the Windows API; until it exists, Windows has only the opt-in
+  URL route, meant for single-user machines.)
 - An agent connects through a small helper that the setting sets up for it.
 - A tool only changes the show that is open, or makes a new show where the person picks. It
   can't touch other files, the network or the app's settings.
-- One tool call is one undo step. ⌘Z takes it back.
+- Each tool call that edits the show is one undo step. ⌘Z takes it back.
+- When an agent needs a file or a new show, the app asks the person first, and the person picks.
 - An agent can only undo its own newest step.
 - The person can always see which changes an agent made: Undo names the step and who made it,
   and a list shows the recent steps, each marked as the agent's or the person's.
@@ -100,7 +102,7 @@ Implementation notes at the end, which are part of this decision.
     OpenMarch to an agent. The MCP security guidance names sockets with restricted access as
     the way to limit a local server, and Unity's relay reaches its editor the same way.
   - The relay is the app's own executable run with `--mcp-stdio`. Before it sends anything it
-    checks that the socket belongs to the current user. If the app isn't running or the
+    checks that the socket (or pipe) belongs to the current user. If the app isn't running or the
     setting is off, it answers "Open OpenMarch and turn on Agents in Settings". It never
     starts the app or opens a show.
 - **Connecting by URL is a second switch, off by default**: "Also allow connections by URL", for
@@ -129,18 +131,21 @@ Implementation notes at the end, which are part of this decision.
   Unity do.
 - **Who is calling.** A call's actor is shown by the name the client reports ("Claude
   Desktop"). A client that sends none is "An agent". The name is self-reported and only for
-  showing; it grants nothing.
+  showing; it grants nothing. Names that could pass for the person or the app ("You",
+  "OpenMarch" and their translations) are shown as "An agent", and everything an agent causes
+  on screen (a history row, a prompt) carries an agent mark that doesn't come from the name.
 - **What the person sees.** While agents are calling, the app shows which agent is at work,
   with a way to turn the server off. Where and how is #1504's work.
 - **Agent history** (owner, 2026-12-07). The person can always tell an agent's changes from their
   own:
   - **Undo and Redo name the step and who made it**: "Undo Color brass red · Claude Desktop" in
     the Edit menu, the palette and the undo toast. The person's own steps show their label alone.
-  - **A list of recent steps.** The agent indicator opens a list of the show's steps, newest first:
-    each step's label, who made it (the agent's name or "You") and when. Selecting a row goes to
-    the page that step changed. It reads the same in-memory actor and label as §5, so it covers
-    the steps since the show opened and is gone when it closes; keeping it in the show file is a
-    later decision.
+  - **A list of recent steps.** It opens from the agent indicator, which stays while the show
+    has any agent steps, not only while an agent is calling, and from the Edit menu. It lists the
+    show's steps, newest first: each step's label, who made it (the agent's name or "You") and
+    when. Selecting a row goes to the page that step changed. It reads the same in-memory record
+    as §5, which keeps each step's page from the command's result, so it covers the steps since
+    the show opened and is gone when it closes; keeping it in the show file is a later decision.
   - Built in #1504, once #1502 records the actor and label. Today's history has neither.
 
 ### 3. One registry command per agent tool
@@ -163,11 +168,11 @@ Implementation notes at the end, which are part of this decision.
   whatever the mode, the open show or the caller. Each tool has a snake_case name, a title, a
   description that says when it is Expert-only, input and output schemas, and the spec's
   behavior hints (read-only, destructive, idempotent).
-- **The app doesn't ask before an agent's edit, deletes included** (owner, 2026-12-07). This is
-  the rule until #612's proposal flow is designed. Clients may ask the person first, and the hints help
-  them choose when, but a client must treat hints as untrusted. The real safety net is that
-  every edit is one undoable step (§5) and that a tool can touch only the open show, or a new
-  show where the person picks (§7).
+- **The app doesn't ask before an agent's edit, deletes included** (owner, 2026-12-07). This is the
+  rule until #612's proposal flow is designed. Clients may ask the person first, and the hints help
+  them choose when, but a client must treat hints as untrusted. The real safety net is that every
+  edit is one undoable step (§5) and that a tool can touch only the open show, or a new show where
+  the person picks (§7).
 - **No implicit selection.** #1503 makes the selection a parameter's default. That default
   applies on the person's surfaces only. An agent's tool takes the ids as a required parameter;
   an agent that wants "what I've selected" reads it with the selection tool first. So a person
@@ -178,8 +183,9 @@ Implementation notes at the end, which are part of this decision.
 
 ### 4. How a call runs
 
-1. Main checks the caller (the socket's owner, or the token and headers on the URL route) and
-   the size of the request (1 MB).
+1. Main checks the size of the request (1 MB) and, on the URL route, the token and headers. On
+   the socket route the folder's and pipe's permissions are the check: only the current user
+   can connect.
 2. Main queues the call. Calls from all clients run one at a time, in order. The queue has a
    limit; a call over it, or one that can't start within 30 s, is refused with `busy`.
 3. Main sends it to the editor window over **one IPC channel pair**, `agents:call` (main to
@@ -187,11 +193,14 @@ Implementation notes at the end, which are part of this decision.
    0003's style, with `agents:cancel` to stop one. Main accepts results only from the editor
    window, and the renderer runs only names in its for-agents list. If the window reloads or
    closes, calls end with `app_closed` until it has loaded again.
-4. The renderer checks, in order: a show is open (`no_show_open`); the call names the show that
-   is open (`show_changed`, below), both skipped for `create_show`, which works with or without
-   a show open and takes no `show` id; the mode allows it (`expert_only`); the command is available
-   now (for example `playing`, or `read_only_view` in Preview); the parameters are valid.
-5. A write tool runs as **one `transactionWithHistory`**: one atomic step. It either commits whole
+4. The renderer checks, in order: a show is open (`no_show_open`, skipped for `create_show`,
+   which also works with none open); the call names the show that is open (`show_changed`,
+   below; `create_show` names it too when one is open, since it will close it); the mode allows
+   it (`expert_only`); the command is available now (for example `playing`, or `read_only_view`
+   in Preview); the parameters are valid. A tool that waits for the person (§7) runs these
+   checks again when the person answers, before it takes the lock.
+5. A write tool that edits the open show runs as **one `transactionWithHistory`**: one atomic
+   step. (`create_show` makes a file instead and no undo step; §7.) It either commits whole
    or leaves nothing applied. A command builds its step from `*InTransaction` bodies and never
    calls another command or opens a second transaction inside the first. The person's own edits
    land between agent steps, never inside one, because they wait on the same lock.
@@ -204,13 +213,17 @@ Implementation notes at the end, which are part of this decision.
 
 **If the client hangs up.** The spec treats a disconnect as cancelling the call, and the client
 sends the call again. So a call that hasn't committed is stopped: a queued call is dropped, a
-running write is rolled back, an open file picker closes. A disconnect in the instant after the
-commit can't be taken back; the step is applied and the app shows it like any other.
+running write is rolled back, and the app's prompt for the person (§7) closes. A disconnect in
+the instant after the commit can't be taken back; the step is applied and the app shows it like
+any other. Clients on a 2025 revision were told a disconnect isn't a cancel; treating it as one
+anyway is deliberate, because a write that might or might not have happened is worse than a
+retry.
 
 **Which show.** Each time a show is opened the app gives it a random id, kept in memory. Every
 result carries it (§6). Every write tool, and undo, takes it as a required `show` parameter. If
 it isn't the id of the show now open, the call is refused with `show_changed`, naming the show
-now open; the show summary gives the new id. So an agent can't write into a show the person
+now open but not giving its id; the show summary gives the new id. The id lives in the
+renderer, so a window reload also changes it. So an agent can't write into a show the person
 switched to without first looking at it.
 
 **Mode.** Agents follow the app's Basic/Expert mode at the moment of the call. Expert-only tools
@@ -227,18 +240,23 @@ the person may edit between an agent's calls; the agent's next undo is then refu
   one step. Read tools make none.
 - **⌘Z undoes the newest step, whoever made it.** The person's undo and redo are unchanged.
 - **An agent may only undo its own newest step.** Each write result carries a `step` id: random,
-  unguessable, and given only to the caller that made the step. `undo_my_last_change` takes that
-  id and succeeds only if it names the newest step still applied, the top of the undo stack.
-  Otherwise it is refused: `not_newest_step` ("The last change wasn't made by you") when a later
-  step sits above it, `already_undone` when the person has undone it, `nothing_to_undo` when the
-  history is empty. If the person redoes the step, it is the newest again and the agent may
-  undo it. A step the person made has no id an agent can get. There's no agent redo; an agent
-  that wants a change back runs the tool again.
-- **Actor, label and step id are kept in memory**, in the renderer, keyed by history group, and
-  follow the group through undo and redo. A new edit after an undo drops the redo groups and
-  their ids. Nothing is written to the show file, so this needs no schema or file-version
-  change. They are dropped when the show closes; steps from before a reopen count as the
-  person's.
+  unguessable, and given only to the caller that made the step. `undo_my_last_change` takes that id
+  and succeeds only if it names the newest step still applied, the top of the undo stack. Otherwise
+  it is refused, first match wins: `unknown_step` when the id was never issued or no longer exists
+  (retired by a new edit after an undo, dropped off the end of the history, or from a show since
+  closed); `already_undone` when the person has undone it; `not_newest_step` ("The last change
+  wasn't made by you") when a later step sits above it. If the person redoes the step, it is the
+  newest again and the agent may undo it. A step the person made has no id an agent can get. There's
+  no agent redo; an agent that wants a change back runs the tool again.
+- **Actor, label, page and step id are kept in memory**, in the renderer, one entry per step. The
+  history renumbers a step's group as it moves: an undo moves it to the redo side under a new
+  number, a redo moves it back on top, and a new edit after an undo reuses the number. The entry
+  moves with the group each time (or #1502 reuses the history's existing undo-entry token,
+  `getLatestUndoEntryToken`). A new edit after an undo drops the redo groups and their entries; a
+  step pushed off the end of the history (its group limit, 500 by default) drops its entry. A window
+  reload drops them all. Nothing is written to the show file, so this needs no schema or
+  file-version change. They are dropped when the show closes; steps from before a reopen count as
+  the person's.
 - Batching after the fact (`flattenUndoGroupsAbove`) is not used for agent calls.
 
 The Keep / Discard proposal flow in #612 is a later design pass. #1503 leaves room for it: a
@@ -271,13 +289,14 @@ most 1600 px on its long side, beside the JSON.
     "ok": false,
     "code": "expert_only",
     "reason": "Splitting a move is only in Expert mode. Ask the person to switch to Expert in Settings.",
-    "show": { "id": "sh_9c41…", "name": "Fall 2027" }
+    "show": { "name": "Fall 2027" }
 }
 ```
 
 - **One shape.** The output schema is one object with `ok` telling success from refusal.
   `changed` lists the ids the step created or changed, by kind, so the agent doesn't have to
-  read everything again. `step` is only on write results.
+  read everything again. `step` is only on write results. A refusal names the open show but
+  never carries its id, so an agent can't retry `show_changed` blindly.
 - **JSON-safe only.** Results contain plain objects, arrays, strings, finite numbers, booleans and
   `null`: no `Set`, `Map`, `Date` (dates are ISO strings), `undefined`, `NaN` or `BigInt`. The
   spike's `Set`s turned into `{}` silently. The renderer checks every result against this rule
@@ -305,22 +324,33 @@ most 1600 px on its long side, beside the JSON.
 - **No other file access.** The only files a tool reads are an import's input, in the two ways
   below. The only file a tool writes is a new show, in a place the person picks (below). Export
   tools, when they come, also write only to a place the person picks in a Save dialog.
-- **A new show.** The owner decided on 2026-12-07 that an agent may create a new show, through
-  the Save dialog so the person picks where it goes. `create_show` takes the show's name and setup
-  (field, for a start) and opens the app's own Save dialog in front, filled in with that name and
-  titled with the agent's name, as the import picker is. Nothing happens until the person saves;
-  cancelling returns `cancelled`. Then the open show, if any, is published (ADR 0018) and closed,
-  as when the person makes a new show, and the new show opens. The result carries the new show's
-  id, so the agent's next calls go to it. The tool never overwrites a file without the dialog's
-  own replace question. Built in #1505.
-  - **Proposed, for the owner to confirm:** closing the open show rather than opening the new one
-    in its place without a question; filling in the name; and the two-minute limit on the wait,
-    which this record uses for every dialog an agent opens.
+- **The person is asked first, in the app.** A native Open or Save dialog can't be closed by the
+  app once it is up, and it blocks the window. So a tool that needs the person shows an in-app
+  prompt first, with the agent mark and name: "“Claude Desktop” wants an image for the field
+  background", with **Choose file…** and **Decline**. Only the person's click opens the native
+  dialog. The app can close its own prompt: when the call is cancelled or two minutes pass, it
+  closes and the call returns `cancelled`. If the call ends while the native dialog is already
+  open, the person's answer is thrown away and nothing is written. One agent prompt at a time:
+  another gets `busy`. After **Decline**, agent prompts are refused for a minute (`declined`), so
+  an agent can't keep a prompt in front of the person. The wait is outside the queue, so other
+  calls and the person's own edits go on.
+- **A new show.** The owner decided on 2026-12-07 that an agent may create a new show, with the
+  person picking where it goes. `create_show` takes the show's name and setup (field, for a
+  start) and the open show's id when one is open. After the prompt, the Save dialog opens in the
+  app's usual folder for shows with the name filled in. The name is used only as a bare file
+  name: it goes through the new-show wizard's file-name cleaning (`sanitizeNewShowFilename`),
+  loses leading dots and any folder part, is capped in length and ends in `.dots`. The open
+  show's own file and any working copy are refused as the target (`path_not_allowed`), because
+  creating a show deletes a file already at its path. The tool follows the new-show wizard: the
+  show is made as a draft opened without reloading the window, the setup is applied, and it is
+  saved where the person picked. A reload would end the call before it could return. Then the
+  open show, if any, is published (ADR 0018) and closed, and the new show is the open one. The
+  result carries the new show's id. It makes no undo step and returns no `step`. Built in #1505.
+  - **Proposed, for the owner to confirm:** closing the open show rather than asking; filling in
+    the name; and the two-minute limit on every agent prompt.
 - **Imports** (a background image, later a 3D model) get their file in one of two ways:
-  - **The person picks it.** The tool opens the app's own Open dialog in front, titled with the
-    agent's name in quotes ("“Claude Desktop” wants an image for the field background"). The
-    wait happens outside the queue, so other calls and the person's own edits go on. The call
-    returns `cancelled` if the person cancels or two minutes pass.
+  - **The person picks it**, after the in-app prompt above. The call returns `cancelled` if the
+    person declines or cancels the dialog, or two minutes pass.
   - **A path in a folder the person allowed.** The Agents setting has a list of folders agents may
     read from, empty by default. A path is accepted only if, after resolving symlinks and
     `..`, it lies inside one of them and is a file type the import takes. Anything else is
@@ -330,6 +360,12 @@ most 1600 px on its long side, beside the JSON.
 - **Not the app's settings.** Agents can't turn the server off or on, change the token, the allowed
   folders, the mode, privacy or any other app setting. Apart from `create_show`, they don't open,
   close, save or switch show files; the person opens the show they want the agent to work on.
+
+**Calls made under the owner's "use best practice" (2026-12-06).** The owner left these to MCP
+practice rather than deciding them: the URL route's token is kept until **New token**, not
+made per session as #1501 suggested; the Agents switch survives restarts; allowed folders ship
+with the first tools; ChatGPT, which #1501 names as an example agent, isn't supported, because
+it can only reach a public address. The owner can reverse any of them at review.
 
 ## Consequences
 
@@ -341,7 +377,8 @@ most 1600 px on its long side, beside the JSON.
   OpenMarch to that agent. The token also sits in client config files until the person presses
   New token. It is meant for single-user machines.
 - **A confused or misled agent can only damage the open show, one undoable step at a time**, or
-  make a new show, which needs the person to pick its place. A
+  make a new show, which needs the person to pick its place. A runaway agent can still push the
+  person's older steps off the end of the history (500 steps by default). A
   show's text (marcher names, notes) reaches the agent's model and could carry instructions, so
   the limit of what tools can touch (§7) is the real safety boundary, not the agent's judgment.
   The working copy (ADR 0018) publishes edits to the show's folder within about 15 s, so undo, not
@@ -351,8 +388,10 @@ most 1600 px on its long side, beside the JSON.
   that. The setting says so.
 - **Agents carry two ids.** With no sessions, a model passes `show` on every write and `step` to
   undo. In return, an app restart or a reconnect loses nothing the server was remembering.
-- **A dropped connection can cost a retry, not a duplicate.** A call cut off before its commit
-  leaves nothing applied, so the client's repeat is the only write.
+- **A dropped connection usually costs a retry, not a duplicate.** A call cut off before its
+  commit leaves nothing applied, so the client's repeat is the only write. A connection lost in
+  the instant after a commit can't tell the agent the step happened; the relay answers
+  `connection_lost`, whose reason says to read the show before trying again.
 - **Show content goes to whichever model the agent uses.** The setting says so where it's turned
   on.
 - **The registry grows a contract.** A tool's name, parameters, result shape, hints and refusal
@@ -388,8 +427,11 @@ Each item lands with the issue that builds it.
   a `-32020` error when `Mcp-Method` or `Mcp-Name` doesn't match the body, `400` for an
   unsupported version, and `405` for `GET` and `DELETE`.
 - **Cancellation (#1502, #1504):** a call aborted before its commit leaves nothing applied and
-  no history step; an abort closes an open file picker; a cancellation sent through the relay
-  stops the call.
+  no history step; an abort closes the app's prompt; an answer given in a native dialog after the
+  call ended writes nothing; a cancellation sent through the relay stops the call.
+- **Prompts (#1504, #1505):** a second agent prompt while one is up gets `busy`; after
+  **Decline**, prompts get `declined` for a minute; the show, mode and `playing` are checked
+  again after the person answers.
 - **Tool list (#1503, #1504):** every tool has a title, both schemas and its hints; every read
   tool is marked read-only and makes no history step; no write tool is.
 - **Results (#1503, #1504):** a test runs every tool with valid and invalid parameters and checks
@@ -400,23 +442,28 @@ Each item lands with the issue that builds it.
   its check after the commit, both give `ok: true` with a `check_failed` warning, and the step
   is in the history.
 - **History (#1502):** a person's edit made while an agent call waits isn't folded into the agent's
-  step; a tool that fails partway leaves nothing applied; `undo_my_last_change` is refused when
-  the person edited last, when the person has undone the step, and for an id that was never
-  issued; it succeeds when the agent's step is the newest, and again after the person redoes
-  it; a new edit after an undo retires the undone step's id; read tools make no step. The
-  desktop history tests pass.
+  step; a tool that fails partway leaves nothing applied; `undo_my_last_change` is refused when the
+  person edited last (`not_newest_step`), when the person has undone the step (`already_undone`),
+  and for an id never issued or retired (`unknown_step`); it succeeds when the agent's step is the
+  newest, and again after the person redoes it; a new edit after an undo retires the undone step's
+  id; read tools make no step. The desktop history tests pass.
 - **Agent history (#1504):** after an agent step, Undo reads "Undo <label> · <agent>"; after the
   person's step, the label alone; the list shows both, newest first, with the right actor, and
-  follows undo and redo.
+  follows undo and redo; a client named "You" shows as "An agent"; the list opens after the agent
+  has disconnected.
 - **Mode and show (#1503, #1504):** an Expert-only tool is refused in Basic with `expert_only`; a
   write that names a show no longer open is refused with `show_changed`, and works with the id
   from a fresh show summary.
-- **Queue (#1504):** a call over the queue limit gets `busy`; a waiting file picker doesn't hold
-  up other calls; after a window reload, calls get `app_closed` until the window is back.
-- **New show (#1505):** `create_show` works with no show open and with one; cancelling the Save
-  dialog leaves the open show open and writes nothing; saving publishes and closes the open show,
-  opens the new one and returns its id; a later write with the old show's id is refused with
-  `show_changed`; picking an existing file asks the dialog's replace question.
+- **Queue (#1504):** a call over the queue limit gets `busy`; a prompt waiting for the person
+  doesn't hold up other calls; after a window reload, calls get `app_closed` until the window is
+  back.
+- **New show (#1505):** `create_show` works with no show open and with one, and needs the open
+  show's id when there is one; declining or cancelling leaves the open show open and writes
+  nothing; saving publishes and closes the open show, opens the new one without a window reload
+  and returns its id; a later write with the old show's id is refused with `show_changed`;
+  picking an existing file asks the dialog's replace question; picking the open show's own file
+  is refused; a name with a folder part, a UNC path or `..` is reduced to a bare file name in
+  the dialog's usual folder.
 - **Imports (#1505):** a path outside the allowed folders, a symlink that escapes one, `..`, a
   folder that only shares a name prefix with an allowed one, and a relative path are refused
   with `path_not_allowed`; UNC and device paths are refused before any file system call; a file
@@ -435,16 +482,20 @@ Part of the decision, for #1504 and #1505. One line each where possible.
   `net` module can't set either (it offers only `readableAll` and `writableAll`, and a pipe
   without its own descriptor lets Everyone read), so on Windows the pipe is created through the
   Win32 API (a native module or FFI call to `CreateNamedPipe` with a descriptor for the logon
-  user), or the URL route is the only route there until it is. Either way the relay checks the
-  pipe's server process belongs to the same user (`GetNamedPipeServerProcessId`) before sending
-  anything; on macOS and Linux it checks the socket's owner. #1504 picks the mechanisms.
+  user and `FILE_FLAG_FIRST_PIPE_INSTANCE`). The pipe's name includes the user's SID. If another
+  account already holds the name, the app doesn't start the route and the setting says why.
+  Until this exists, Windows doesn't offer the socket route; the URL switch stays opt-in with its
+  warning and never becomes the default. The relay checks the pipe's server process belongs to
+  the same user (`GetNamedPipeServerProcessId`) before sending anything; on macOS and Linux it
+  checks the socket's owner.
 - The socket carries the spec's stdio framing (one JSON-RPC message per line), which the spec
   recommends for custom transports over a byte stream.
-- `--mcp-stdio` is checked at the very top of main, before the single-instance lock
-  (`electron/main/index.ts:395`) and before any window, GPU or Dock setup. All console output
+- `--mcp-stdio` is checked at the very top of main, before `app.requestSingleInstanceLock()`
+  and before any window, GPU or Dock setup. All console output
   goes to stderr before other imports run. Stdout carries only MCP messages.
-- The relay exits when stdin closes. If the socket drops, it reconnects and sends a request
-  again only when the request never reached the app.
+- The relay exits when stdin closes. If the socket drops, it reconnects. A request not yet
+  written to the socket is sent on the new connection; one already written is answered with
+  `connection_lost`, because the relay can't know whether it committed.
 - On stdio a client cancels with `notifications/cancelled`; the relay passes it on, and a
   closed relay connection cancels its calls.
 - 2025-era clients send their name only at `initialize`, so the name is remembered per relay
@@ -482,12 +533,11 @@ Part of the decision, for #1504 and #1505. One line each where possible.
 - `OPTIONS` gets `403` and no response carries CORS headers.
 - The token and the `Origin` check each keep web pages out on their own; the `Host` check only
   covers rebinding.
-- `connection.json` (port, token, app version, process id) is in the `agents` folder. It is
-  created with the exclusive flag `wx` and mode `0o600`, not changed afterwards, and on Windows
-  with an explicit owner-only DACL, as Jupyter writes its runtime files. The result is
-  verified, and the URL route refuses to start if any step fails. It is written to a temp file
-  and renamed into place. It is where the token is kept; the token isn't claimed to be
-  encrypted at rest.
+- `connection.json` (port, token, app version, process id) is in the `agents` folder. Each write,
+  including New token's, creates a temp file with the exclusive flag `wx` and mode `0o600` (on
+  Windows with an explicit owner-only DACL, as Jupyter writes its runtime files), verifies it and
+  renames it into place. The URL route refuses to start if any step fails. It is where the token is
+  kept; the token isn't claimed to be encrypted at rest.
 - The token, `Authorization` headers and `connection.json` are never logged. The relay never
   prints the token.
 
@@ -505,11 +555,13 @@ Part of the decision, for #1504 and #1505. One line each where possible.
 - The server never sends `tools/list_changed` and never returns an `input_required` result
   (no elicitation, and none of the deprecated sampling or roots).
 - Refusal codes: `no_show_open`, `show_changed`, `expert_only`, `read_only_view`, `playing`,
-  `invalid_params`, `not_found`, `not_newest_step`, `already_undone`, `nothing_to_undo`,
-  `busy`, `cancelled`, `path_not_allowed`, `file_too_large`, `unsupported_file`, `app_closed`
-  and `internal_error`. Warning code: `check_failed`.
+  `invalid_params`, `not_found`, `unknown_step`, `already_undone`, `not_newest_step`,
+  `busy`, `cancelled`, `declined`, `path_not_allowed`, `file_too_large`, `unsupported_file`,
+  `app_closed`, `connection_lost` (from the relay) and `internal_error`. Warning code:
+  `check_failed`.
 - The client's name is trimmed to 40 characters, with control, bidi and zero-width characters
-  removed.
+  removed. On macOS the agent's name goes in a dialog's `message`, since a sheet may not show its
+  `title`.
 
 **Calls**
 
@@ -520,11 +572,12 @@ Part of the decision, for #1504 and #1505. One line each where possible.
 - The preload exposes `onAgentCall(callback)` and `onAgentCancel(callback)`, each returning an
   unsubscribe function, and `sendAgentResult(result)`. The renderer registers again each time
   it loads.
-- The file picker takes the lock only for the import transaction. While it waits, the server
-  sends `notifications/progress` to clients that asked for progress. Many clients give up on a
-  call after 60 s whatever progress says (the TypeScript SDK's default request timeout), so a
-  dialog an agent opens may be closed by the client's timeout before the person answers; that
-  writes nothing and returns `cancelled`, and the agent can ask again. The spec's Tasks
+- A tool waiting for the person takes the lock only for its own transaction. While it waits,
+  the server sends `notifications/progress` to clients that asked for progress. Many clients
+  give up on a call after 60 s whatever progress says (the TypeScript SDK's default request
+  timeout), so the client's timeout may end the call before the person answers; the prompt
+  closes, or the dialog's answer is thrown away, nothing is written, and the agent can ask
+  again. The spec's Tasks
   extension, which lets a call outlive one request, is the better fit once clients support it;
   #1504 checks the clients it targets and may use it.
 - The queue holds at most 20 waiting calls.
