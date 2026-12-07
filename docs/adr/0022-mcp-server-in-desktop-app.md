@@ -1,4 +1,4 @@
-# 0021: An MCP server in the desktop app lets agents edit the open show
+# 0022: An MCP server in the desktop app lets agents edit the open show
 
 - Status: proposed
 - Date: 2026-12-06
@@ -141,7 +141,7 @@ Implementation notes at the end, which are part of this decision.
     the page that step changed. It reads the same in-memory actor and label as §5, so it covers
     the steps since the show opened and is gone when it closes; keeping it in the show file is a
     later decision.
-  - Built in #1504, on #1502's actor and label.
+  - Built in #1504, once #1502 records the actor and label. Today's history has neither.
 
 ### 3. One registry command per agent tool
 
@@ -162,11 +162,12 @@ Implementation notes at the end, which are part of this decision.
 - The tool list is built from the registry and is the same for the whole run of the app,
   whatever the mode, the open show or the caller. Each tool has a snake_case name, a title, a
   description that says when it is Expert-only, input and output schemas, and the spec's
-  behaviour hints (read-only, destructive, idempotent).
+  behavior hints (read-only, destructive, idempotent).
 - **The app doesn't ask before an agent's edit, deletes included** (owner, 2026-12-07). This is
   the rule until #612's proposal flow is designed. Clients may ask the person first, and the hints help
   them choose when, but a client must treat hints as untrusted. The real safety net is that
-  every edit is one undoable step (§5) and that a tool can touch only the open show (§7).
+  every edit is one undoable step (§5) and that a tool can touch only the open show, or a new
+  show where the person picks (§7).
 - **No implicit selection.** #1503 makes the selection a parameter's default. That default
   applies on the person's surfaces only. An agent's tool takes the ids as a required parameter;
   an agent that wants "what I've selected" reads it with the selection tool first. So a person
@@ -187,7 +188,8 @@ Implementation notes at the end, which are part of this decision.
    window, and the renderer runs only names in its for-agents list. If the window reloads or
    closes, calls end with `app_closed` until it has loaded again.
 4. The renderer checks, in order: a show is open (`no_show_open`); the call names the show that
-   is open (`show_changed`, below); the mode allows it (`expert_only`); the command is available
+   is open (`show_changed`, below), both skipped for `create_show`, which works with or without
+   a show open and takes no `show` id; the mode allows it (`expert_only`); the command is available
    now (for example `playing`, or `read_only_view` in Preview); the parameters are valid.
 5. A write tool runs as **one `transactionWithHistory`**: one atomic step. It either commits whole
    or leaves nothing applied. A command builds its step from `*InTransaction` bodies and never
@@ -303,13 +305,17 @@ most 1600 px on its long side, beside the JSON.
 - **No other file access.** The only files a tool reads are an import's input, in the two ways
   below. The only file a tool writes is a new show, in a place the person picks (below). Export
   tools, when they come, also write only to a place the person picks in a Save dialog.
-- **A new show** (owner, 2026-12-07). `create_show` takes the show's name and setup (field,
-  for a start) and opens the app's own Save dialog in front, filled in with that name and titled
-  with the agent's name, as the import picker is. The person picks the place; the wait is outside
-  the queue and returns `cancelled` after two minutes, as the picker's does. The open show is
-  published first (ADR 0018) and closed, as when the person makes a new show, and the new show
-  opens. The result carries the new show's id, so the agent's next calls go to it. The tool never
-  overwrites a file without the dialog's own replace question.
+- **A new show.** The owner decided on 2026-12-07 that an agent may create a new show, through
+  the Save dialog so the person picks where it goes. `create_show` takes the show's name and setup
+  (field, for a start) and opens the app's own Save dialog in front, filled in with that name and
+  titled with the agent's name, as the import picker is. Nothing happens until the person saves;
+  cancelling returns `cancelled`. Then the open show, if any, is published (ADR 0018) and closed,
+  as when the person makes a new show, and the new show opens. The result carries the new show's
+  id, so the agent's next calls go to it. The tool never overwrites a file without the dialog's
+  own replace question. Built in #1505.
+  - **Proposed, for the owner to confirm:** closing the open show rather than opening the new one
+    in its place without a question; filling in the name; and the two-minute limit on the wait,
+    which this record uses for every dialog an agent opens.
 - **Imports** (a background image, later a 3D model) get their file in one of two ways:
   - **The person picks it.** The tool opens the app's own Open dialog in front, titled with the
     agent's name in quotes ("“Claude Desktop” wants an image for the field background"). The
@@ -334,7 +340,8 @@ most 1600 px on its long side, beside the JSON.
   the port while OpenMarch isn't listening, collect the token a client sends, and pose as
   OpenMarch to that agent. The token also sits in client config files until the person presses
   New token. It is meant for single-user machines.
-- **A confused or misled agent can only damage the open show, one undoable step at a time.** A
+- **A confused or misled agent can only damage the open show, one undoable step at a time**, or
+  make a new show, which needs the person to pick its place. A
   show's text (marcher names, notes) reaches the agent's model and could carry instructions, so
   the limit of what tools can touch (§7) is the real safety boundary, not the agent's judgment.
   The working copy (ADR 0018) publishes edits to the show's folder within about 15 s, so undo, not
@@ -406,6 +413,10 @@ Each item lands with the issue that builds it.
   from a fresh show summary.
 - **Queue (#1504):** a call over the queue limit gets `busy`; a waiting file picker doesn't hold
   up other calls; after a window reload, calls get `app_closed` until the window is back.
+- **New show (#1505):** `create_show` works with no show open and with one; cancelling the Save
+  dialog leaves the open show open and writes nothing; saving publishes and closes the open show,
+  opens the new one and returns its id; a later write with the old show's id is refused with
+  `show_changed`; picking an existing file asks the dialog's replace question.
 - **Imports (#1505):** a path outside the allowed folders, a symlink that escapes one, `..`, a
   folder that only shares a name prefix with an allowed one, and a relative path are refused
   with `path_not_allowed`; UNC and device paths are refused before any file system call; a file
@@ -420,8 +431,13 @@ Part of the decision, for #1504 and #1505. One line each where possible.
 **Socket and relay**
 
 - The socket lives in an `agents` folder in the app's user data, created with mode `0700`. On
-  Windows it is a named pipe with an owner-only DACL and `PIPE_REJECT_REMOTE_CLIENTS`. #1504
-  picks how the relay checks ownership on each system.
+  Windows it is a named pipe with an owner-only DACL and `PIPE_REJECT_REMOTE_CLIENTS`. Node's
+  `net` module can't set either (it offers only `readableAll` and `writableAll`, and a pipe
+  without its own descriptor lets Everyone read), so on Windows the pipe is created through the
+  Win32 API (a native module or FFI call to `CreateNamedPipe` with a descriptor for the logon
+  user), or the URL route is the only route there until it is. Either way the relay checks the
+  pipe's server process belongs to the same user (`GetNamedPipeServerProcessId`) before sending
+  anything; on macOS and Linux it checks the socket's owner. #1504 picks the mechanisms.
 - The socket carries the spec's stdio framing (one JSON-RPC message per line), which the spec
   recommends for custom transports over a byte stream.
 - `--mcp-stdio` is checked at the very top of main, before the single-instance lock
@@ -437,7 +453,7 @@ Part of the decision, for #1504 and #1505. One line each where possible.
   (not the path inside `/tmp/.mount_*`), `/snap/bin/<name>` for the snap. The snap's default
   permissions lack `network-bind`, so the URL route may not work there; the socket does.
 - If #1504 finds the Electron binary can't be a clean stdio process on some system, the
-  fallback is a small bundled Node relay with the same behaviour.
+  fallback is a small bundled Node relay with the same behavior.
 - The `.mcpb` bundle (Claude Desktop, macOS and Windows) holds either that small Node relay or
   is built at click time with the real executable path; the manifest spec only shows bundled
   commands.
@@ -505,7 +521,12 @@ Part of the decision, for #1504 and #1505. One line each where possible.
   unsubscribe function, and `sendAgentResult(result)`. The renderer registers again each time
   it loads.
 - The file picker takes the lock only for the import transaction. While it waits, the server
-  sends `notifications/progress` to clients that asked for progress.
+  sends `notifications/progress` to clients that asked for progress. Many clients give up on a
+  call after 60 s whatever progress says (the TypeScript SDK's default request timeout), so a
+  dialog an agent opens may be closed by the client's timeout before the person answers; that
+  writes nothing and returns `cancelled`, and the agent can ask again. The spec's Tasks
+  extension, which lets a call outlive one request, is the better fit once clients support it;
+  #1504 checks the clients it targets and may use it.
 - The queue holds at most 20 waiting calls.
 
 **Import paths**
