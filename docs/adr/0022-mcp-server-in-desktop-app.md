@@ -328,8 +328,10 @@ most 1600 px on its long side, beside the JSON.
   app once it is up, and it blocks the window. So a tool that needs the person shows an in-app
   prompt first, with the agent mark and name: "“Claude Desktop” wants an image for the field
   background", with **Choose file…** and **Decline**. Only the person's click opens the native
-  dialog. The app can close its own prompt: when the call is cancelled or two minutes pass, it
-  closes and the call returns `cancelled`. If the call ends while the native dialog is already
+  dialog. The app can close its own prompt: when the call is cancelled, or after two minutes
+  with no answer, it closes and the call returns `cancelled`. The two minutes are the app's own
+  backstop (owner, 2026-12-07); most clients stop waiting sooner, which closes the prompt at
+  once. If the call ends while the native dialog is already
   open, the person's answer is thrown away and nothing is written. One agent prompt at a time:
   another gets `busy`. After **Decline**, agent prompts are refused for a minute (`declined`), so
   an agent can't keep a prompt in front of the person. The wait is outside the queue, so other
@@ -351,8 +353,7 @@ most 1600 px on its long side, beside the JSON.
   saved where the person picked. A reload would end the call before it could return. Then the
   open show, if any, is published (ADR 0018) and closed, and the new show is the open one. The
   result carries the new show's id. It makes no undo step and returns no `step`. Built in #1505.
-  - **Proposed, for the owner to confirm:** filling in the name, and the two-minute limit on
-    every agent prompt.
+  - **Proposed, for the owner to confirm:** filling in the name.
 - **Imports** (a background image, later a 3D model) get their file in one of two ways:
   - **The person picks it**, after the in-app prompt above. The call returns `cancelled` if the
     person declines or cancels the dialog, or two minutes pass.
