@@ -30,6 +30,7 @@ export const TEMPO_MODE_ACTIONS: ReadonlySet<ActionId> = new Set<ActionId>([
     // leaving tempo mode (Shift+T, the touch transport's "…"), and tapping the tempo (T)
     "toggleTempoMode",
     "tapTempo",
+    "tapHold",
     // playback (Click is the metronome)
     "playPause",
     "playPage",

@@ -274,6 +274,15 @@ const ROLLBACKS: Record<number, (db: DatabaseSync) => void> = {
         `),
     // Performer figures (ADR 0019): a new table only.
     30: (db) => dropTables(db, ["performer_figures"]),
+    // Tapped counts (Tap along): the column goes, once the history triggers that name it are off
+    // the table (they are rebuilt on open)
+    31: (db) =>
+        db.exec(`
+            DROP TRIGGER IF EXISTS beats_it;
+            DROP TRIGGER IF EXISTS beats_ut;
+            DROP TRIGGER IF EXISTS beats_dt;
+            ALTER TABLE beats DROP COLUMN tempo_tapped;
+        `),
 };
 
 /**

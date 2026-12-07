@@ -263,7 +263,9 @@
             "toggleTempoMode": "Edit music on / off",
             "toggleTempoModeKeywords": "edit music tempo time signature rehearsal marks audio align counts",
             "tapTempo": "Tap tempo",
-            "tapTempoKeywords": "tap tempo beat bpm speed music edit"
+            "tapTempoKeywords": "tap tempo beat bpm speed music edit",
+            "tapHold": "Hold while tapping along",
+            "tapHoldKeywords": "hold fermata applause pause tap along tempo"
         },
         "ui": {
             "openFieldMenu": "Open the field menu",
@@ -5134,7 +5136,8 @@
                 "renumberedTitle": "Measure {measure}: renumbered by hand; the measures after count on from it. Right-click or double-click to change it.",
                 "shortMeasureTitle": "Measure {measure}: a short measure, {count, plural, one {# count} other {# counts}}",
                 "tempoLabelTitle": "{range}: click to type a tempo",
-                "timeSignatureTitle": "Time signature {meter}: click to change it from here to the next time signature"
+                "timeSignatureTitle": "Time signature {meter}: click to change it from here to the next time signature",
+                "tappedLabelTitle": "{range}: tapped, about {tempo}. Click to type an exact tempo"
             },
             "menu": {
                 "addChange": "Add a tempo change here",
@@ -5307,6 +5310,54 @@
             "offsetHelp": "Seconds after count 1 that the music starts. Negative skips into the music.",
             "offsetSet": "Set",
             "seconds": "seconds"
+        },
+        "tapAlong": {
+            "follow": {
+                "one": "One tempo",
+                "oneHint": "One steady tempo from your first tap to your last",
+                "loose": "Loosely",
+                "looseHint": "Steady stretches, gradual changes and sudden jumps, with the counts even inside each",
+                "close": "Closely",
+                "closeHint": "Each count leans toward your tap: for rubato and ballads"
+            },
+            "tapping": "Tapping along",
+            "liveCount": "{count, plural, one {# count} other {# counts}}",
+            "about": "about ♩{bpm}",
+            "from": "From {where}",
+            "holds": "{count, plural, one {# hold} other {# holds}}",
+            "lagNone": "as tapped",
+            "lagEarlier": "{ms} ms earlier",
+            "lagLater": "{ms} ms later",
+            "yourTaps": "Your taps",
+            "tapCount": "{count, plural, one {# tap} other {# taps}}",
+            "tooFew": "Tap at least 3 counts.",
+            "noRoom": "Select at least 2 counts to tap, or clear the selection.",
+            "tooFar": "Your first tap is far from any count. Start the music a little earlier and tap again, or select the counts first.",
+            "counts": "{count, plural, one {# count} other {# counts}}",
+            "changes": "{count, plural, =0 {no tempo changes} one {# tempo change} other {# tempo changes}}",
+            "startCount1": "Your first tap is count 1: the music moves {seconds} s to meet it.",
+            "startPinned": "Starts on {where}, where it was.",
+            "startLeadIn": "Starts on {where}. {before} are re-spaced to meet your first tap.",
+            "endStays": "The counts after it stay on the music.",
+            "endEnd": "It runs to the end of the counts.",
+            "fixes": "{filled, plural, =0 {} one {# missed tap filled in. } other {# missed taps filled in. }}{dropped, plural, =0 {} one {# extra tap dropped.} other {# extra taps dropped.}} Click one to undo it.",
+            "filledAt": "Filled in at {where}",
+            "droppedAt": "Dropped at {where}",
+            "keptTap": "Tap {n} as tapped",
+            "gap": "No taps for {seconds} s at {where}:",
+            "gapHold": "A hold",
+            "gapMissed": "{count, plural, one {# count I didn't tap} other {# counts I didn't tap}}",
+            "followLabel": "Follow my taps",
+            "timing": "Tap timing: {lag}",
+            "earlierButton": "Earlier",
+            "laterButton": "Later",
+            "discard": "Discard",
+            "keep": "Keep",
+            "instructions": "Tap <tap></tap> on every count. <hold></hold> holds a count (a fermata, applause). Stop the music to review.",
+            "reviewHint": "The lanes show the take. Tap <tap></tap> while the music plays to tap it again.",
+            "kept": "Tapped {where}",
+            "endMovesLater": "The counts from {where} on move {seconds} s later.",
+            "endMovesEarlier": "The counts from {where} on move {seconds} s earlier."
         }
     },
     "workspace": {

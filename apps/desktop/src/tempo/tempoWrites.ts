@@ -121,6 +121,7 @@ export async function writeDurations({
     holds,
     changes,
     audioOffset,
+    tapped,
 }: {
     before: readonly number[];
     after: readonly number[];
@@ -130,6 +131,11 @@ export async function writeDurations({
     changes?: ReadonlySet<number>;
     /** The music offset after the edit (a fit that moved the music), in the same undo step */
     audioOffset?: number;
+    /**
+     * Tap along: the counts (spec beats, `to` exclusive) whose lengths were tapped, flagged so the
+     * lane shows them as approximate. Every other count whose length changes is typed again
+     */
+    tapped?: { from: number; to: number };
 }): Promise<void> {
     const changed: number[] = [];
     for (let b = 1; b < after.length; b++)
@@ -157,10 +163,52 @@ export async function writeDurations({
                     .filter((b) => ids[b] !== undefined)
                     .map((b) => ({ id: ids[b]!, duration: after[b]! })),
             });
+        await writeTappedInTransaction(tx, ids, changed, tapped);
         await writeMarksInTransaction(tx, ids, { holds, changes });
         if (audioOffset !== undefined)
             await setAudioOffsetInTransaction(tx, audioOffset);
     });
+}
+
+/**
+ * Tap along's flag: the tapped counts get it, and every other count whose length `changed` loses
+ * it (a typed tempo, a drag or a hold makes that count exact again). Counts whose length didn't
+ * change keep what they had.
+ */
+async function writeTappedInTransaction(
+    tx: DbTransaction,
+    ids: readonly number[],
+    changed: readonly number[],
+    tapped: { from: number; to: number } | undefined,
+) {
+    const on: number[] = [];
+    const off: number[] = [];
+    if (tapped)
+        for (let b = Math.max(1, tapped.from); b < tapped.to; b++)
+            if (ids[b] !== undefined) on.push(ids[b]!);
+    const onSet = new Set(on);
+    for (const b of changed)
+        if (ids[b] !== undefined && !onSet.has(ids[b]!)) off.push(ids[b]!);
+    if (off.length)
+        await tx
+            .update(schema.beats)
+            .set({ tempo_tapped: 0 })
+            .where(
+                and(
+                    inArray(schema.beats.id, off),
+                    eq(schema.beats.tempo_tapped, 1),
+                ),
+            );
+    if (on.length)
+        await tx
+            .update(schema.beats)
+            .set({ tempo_tapped: 1 })
+            .where(
+                and(
+                    inArray(schema.beats.id, on),
+                    eq(schema.beats.tempo_tapped, 0),
+                ),
+            );
 }
 
 /** Holds and changes, as beat flags: the beats that change get the new value, in one statement each */

@@ -1,7 +1,7 @@
 # 0007: Tempo mode stores holds, tempo changes, time signatures, measure numbers and the music offset in the show
 
 - Status: accepted
-- Date: 2026-10-30, revised and accepted 2026-11-02; pins dropped 2026-11-03
+- Date: 2026-10-30, revised and accepted 2026-11-02; pins dropped 2026-11-03; tapped counts added 2026-12-07
 
 ## Context
 
@@ -44,6 +44,13 @@ with them.
    - `tempo_change`: a tempo point starts here. Between two points, the lane reads the shape back
      from the durations: steady, a ramp (straight or curved) or uneven (`tempo/tempoShape.ts`).
      Editing a shape writes the durations of its counts.
+   - `tempo_tapped` (added 2026-12-07, fork #1557, migration 0031): the count's length was tapped
+     along to the music (Tap along), so the lane shows its tempo as approximate ("≈ 112", one
+     rounded number per stretch, the exact one on hover) and draws no outlier dots over it. It
+     steers display only, like the others: Keep sets it on the take's counts, and any other edit
+     that changes a count's length clears it there. A build without the column plays the show the
+     same, so the file version doesn't change. The taps themselves are not stored: they would be a
+     second timing truth.
    - We didn't store tempo as BPM or as a tempo graph. Durations would still be needed by every
      reader, so either would be a second source of truth to keep in step. Holds (a length, not a
      tempo) are natural in seconds.

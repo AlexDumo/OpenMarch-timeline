@@ -53,6 +53,8 @@ export function TempoToolbar(props: {
     /** What Tap tempo's "Use" sets, in words, or null */
     tapTarget: string | null;
     onUseTap: (bpm: number) => void;
+    /** Tap along's take or review, shown in the Tap tempo panel while there is one */
+    tapAlong?: React.ReactNode;
 }) {
     const click = useMetronomeStore((s) => s.isMetronomeOn);
     const toggleClick = useMetronomeStore((s) => s.toggleMetronome);
@@ -80,7 +82,11 @@ export function TempoToolbar(props: {
                 {/* The music file, by the mode's name, like a document's name in a title bar */}
                 <TempoMusicFile />
                 <span className="bg-stroke h-16 w-px shrink-0" aria-hidden />
-                <TapTempo target={props.tapTarget} onUse={props.onUseTap} />
+                <TapTempo
+                    target={props.tapTarget}
+                    onUse={props.onUseTap}
+                    tapAlong={props.tapAlong}
+                />
                 {/* The metronome, up front: editing tempo is listening to the counts against the
                     music (owner, 2026-11-01: not hidden in the audio menu). Its label stays on
                     narrow windows too */}

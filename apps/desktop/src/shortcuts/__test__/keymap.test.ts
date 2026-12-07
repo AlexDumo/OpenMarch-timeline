@@ -332,9 +332,17 @@ describe("page navigation shortcuts", () => {
         expect(resolve(press("Delete", "Delete"), canvas)).toBe(
             "fieldEditDeleteLines",
         );
-        expect(resolve(press("KeyH", "h"), canvas)).toBe(
-            "fieldEditToggleVisible",
-        );
+        // H is also Tap along's Hold, but Edit music and Edit field are never on together:
+        // with Edit music off its actions have no handlers
+        const outsideTempo = (id: ActionId) => ACTIONS[id].scope !== "tempo";
+        expect(
+            resolveKeyEvent(
+                press("KeyH", "h"),
+                compileKeymap(buildKeymap({}, ACTIONS, false)),
+                canvas,
+                outsideTempo,
+            )?.id,
+        ).toBe("fieldEditToggleVisible");
         expect(resolve(press("Escape", "Escape"), canvas)).toBe(
             "fieldEditDone",
         );

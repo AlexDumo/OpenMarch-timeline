@@ -2086,6 +2086,16 @@ const STATIC_ACTIONS = {
         defaultBindings: ["T"],
         ignoreRepeat: true,
     },
+    // Tap along's Hold (#1556): while tapping along to the music, the count you're on is a hold
+    // (a fermata, applause) until your next tap. Only in tempo mode, like tapTempo
+    tapHold: {
+        labelKey: "actions.timeline.tapHold",
+        keywordsKey: "actions.timeline.tapHoldKeywords",
+        category: "timeline",
+        scope: "tempo",
+        defaultBindings: ["H"],
+        ignoreRepeat: true,
+    },
     // Field edits (#823, src/field/edits): the field's checkpoints, each one undo step. The ones
     // that need no checkpoint picked are here; remove, move, update, settings and templates are
     // called by name (runFieldEdit / applyFieldEdits) until the Edit field mode (#824) has a
@@ -2357,6 +2367,7 @@ const NON_EDIT_ACTIONS: ReadonlySet<string> = new Set([
     "toggleEditorMode",
     "toggleTempoMode",
     "tapTempo",
+    "tapHold",
     "copyFormation",
     "followPreview",
     "toggleMarcherOrder",

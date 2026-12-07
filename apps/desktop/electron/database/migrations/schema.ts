@@ -90,6 +90,11 @@ export const beats = sqliteTable(
         tempo_hold: integer().default(0).notNull(),
         /** Tempo mode: 1 when a tempo change starts on this beat (the tempo lane's points) */
         tempo_change: integer().default(0).notNull(),
+        /**
+         * Tempo mode: 1 when this count's length was tapped along to the music (Tap along), so the
+         * tempo lane shows it as approximate ("≈ 112"). Display only: the duration is the timing
+         */
+        tempo_tapped: integer().default(0).notNull(),
         ...timestamps,
     },
     (_table) => [
