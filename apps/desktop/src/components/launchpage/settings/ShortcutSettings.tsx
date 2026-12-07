@@ -360,8 +360,10 @@ export default function ShortcutSettings() {
 
     return (
         <div className="flex flex-col gap-24">
-            {/* The panel's own look (bg-1 under fg-1), so the bar sits on it unseen */}
-            <div className="bg-bg-1 bg-fg-1 sticky top-0 z-10 flex items-center gap-8 pb-8">
+            {/* The panel's own look (bg-1 under fg-1), so the bar sits on it unseen. fg-1 is a
+                gradient over the panel's height: stretched like that, the bar's slice matches
+                the panel around it instead of running its whole gradient in 48 px. */}
+            <div className="bg-bg-1 bg-fg-1 sticky top-0 z-10 flex items-center gap-8 bg-[length:100%_640px] pb-8">
                 <div className="relative grow">
                     <MagnifyingGlassIcon
                         size={16}

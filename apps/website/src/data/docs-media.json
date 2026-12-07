@@ -650,8 +650,8 @@
     "reference-shortcut-settings": {
         "chapter": "reference",
         "kind": "still",
-        "width": 1256,
-        "height": 1064
+        "width": 1244,
+        "height": 840
     },
     "shapes-arc-closed": {
         "chapter": "shapes",
