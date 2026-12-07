@@ -103,6 +103,42 @@ describeDbTests("tempo mode undo and redo", (it) => {
         expect(await lengths(db)).toEqual(lengthsAfter);
     });
 
+    it("a meter on a show with no measures stored writes the drawn ones", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        // the band draws 4/4 from count 1 when no measures are stored
+        const rows = await beats(db);
+        await db.delete(schema.measures).run();
+        const before = await lengths(db);
+        const starts = Array.from(
+            { length: Math.ceil((rows.length - 1) / 4) },
+            (_, i) => 1 + 4 * i,
+        );
+        const plan = planMeter({
+            durations: before,
+            measures: starts.map((start) => ({ start })),
+            beatCount: rows.length,
+            start: 5,
+            meter: parseMeter("3/4")!,
+        });
+        await writeMeter({ plan, before, storeThrough: rows.length });
+        const ordinalOf = new Map(rows.map((r, i) => [r.id, i]));
+        const stored = (await db.select().from(schema.measures).all())
+            .map((m) => [ordinalOf.get(m.start_beat), m.meter])
+            .sort((a, b) => (a[0] as number) - (b[0] as number));
+        // the 4/4 it showed is written in where it starts
+        expect(stored.slice(0, 3)).toEqual([
+            [1, "4/4"],
+            [5, "3/4"],
+            [8, null],
+        ]);
+        // one undo step back to no measures
+        await performUndo(db);
+        expect(await db.select().from(schema.measures).all()).toEqual([]);
+        expect(await lengths(db)).toEqual(before);
+    });
+
     it("one 2/4 bar moves the measures after it, and 4/4 for that bar puts them back", async ({
         db,
         marchersAndPages: _,

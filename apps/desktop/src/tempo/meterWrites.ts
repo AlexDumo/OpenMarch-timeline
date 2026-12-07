@@ -73,8 +73,14 @@ async function writeMeasuresInTransaction(
         const o = ordinalOf.get(r.start_beat);
         if (o !== undefined && !byStart.has(o)) byStart.set(o, r);
     }
+    // the stored measure a planned one was; none when it was only drawn (a show with no measures
+    // stored, or the endless measures past them), so it's added
+    const storedOf = (m: NewMeasure) =>
+        m.from === null ? undefined : byStart.get(m.from);
     const kept = new Set(
-        measures.flatMap((m) => (m.from === null ? [] : [m.from])),
+        measures.flatMap((m) =>
+            m.from !== null && storedOf(m) ? [m.from] : [],
+        ),
     );
     const gone = rows.filter((r) => {
         const o = ordinalOf.get(r.start_beat);
@@ -103,8 +109,8 @@ async function writeMeasuresInTransaction(
             itemIds: new Set(gone.map((r) => r.id)),
         });
     const updates = measures.flatMap((m) => {
-        if (m.from === null) return [];
-        const r = byStart.get(m.from)!;
+        const r = storedOf(m);
+        if (!r) return [];
         const stored = storedMeter(m.meter);
         const got = moved.get(m);
         const change = {
@@ -123,7 +129,7 @@ async function writeMeasuresInTransaction(
     });
     if (updates.length)
         await updateMeasuresInTransaction({ tx, modifiedItems: updates });
-    const added = measures.filter((m) => m.from === null);
+    const added = measures.filter((m) => !storedOf(m));
     if (added.length)
         await createMeasuresInTransaction({
             tx,
