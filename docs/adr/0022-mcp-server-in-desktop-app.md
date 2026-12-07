@@ -344,15 +344,15 @@ most 1600 px on its long side, beside the JSON.
     “Fall 2027”, will be saved and closed." with **Choose where to save…** and **Decline**. With
     no show open it asks only where to save. Nothing closes unless the person goes on.
   - After the prompt, the Save dialog opens in the app's usual folder for shows with the agent's
-    name filled in, which the person can change (owner, 2026-12-07). The name is used only as a bare file
-  name: it goes through the new-show wizard's file-name cleaning (`sanitizeNewShowFilename`),
-  loses leading dots and any folder part, is capped in length and ends in `.dots`. The open
-  show's own file and any working copy are refused as the target (`path_not_allowed`), because
-  creating a show deletes a file already at its path. The tool follows the new-show wizard: the
-  show is made as a draft opened without reloading the window, the setup is applied, and it is
-  saved where the person picked. A reload would end the call before it could return. Then the
-  open show, if any, is published (ADR 0018) and closed, and the new show is the open one. The
-  result carries the new show's id. It makes no undo step and returns no `step`. Built in #1505.
+    name filled in, which the person can change (owner, 2026-12-07). The name is used only as a bare
+    file name: it goes through the new-show wizard's file-name cleaning (`sanitizeNewShowFilename`),
+    loses leading dots and any folder part, is capped in length and ends in `.dots`. The open show's
+    own file and any working copy are refused as the target (`path_not_allowed`), because creating a
+    show deletes a file already at its path. The tool follows the new-show wizard: the show is made
+    as a draft opened without reloading the window, the setup is applied, and it is saved where the
+    person picked. A reload would end the call before it could return. Then the open show, if any,
+    is published (ADR 0018) and closed, and the new show is the open one. The result carries the new
+    show's id. It makes no undo step and returns no `step`. Built in #1505.
 - **Imports** (a background image, later a 3D model) get their file in one of two ways:
   - **The person picks it**, after the in-app prompt above. The call returns `cancelled` if the
     person declines or cancels the dialog, or two minutes pass.
