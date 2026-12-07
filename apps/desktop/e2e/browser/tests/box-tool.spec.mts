@@ -1850,11 +1850,10 @@ test("change: Close up shows only with holes, lays a box that lost two out for s
     await expect(page.getByTestId("shape-editor-close-up")).toHaveCount(0);
     await page.keyboard.press("Escape");
 
-    // Two leave: their spots stay empty, and the toast offers Close up
+    // Two leave: their spots stay empty, with no toast (ADR 0006 §4); the shape's bar offers Close up
     await dragOutOfBox(page, 7, { x: 0, y: 160 });
-    await expect(
-        toasts(page).filter({ hasText: "left the box" }),
-    ).toBeVisible();
+    await expect.poll(async () => (await latestRecipe(show)).members).toBe(7);
+    await expect(toasts(page).filter({ hasText: "left the" })).toHaveCount(0);
     await page.keyboard.press("Escape");
     await dragOutOfBox(page, 8, { x: 0, y: 160 });
     await page.keyboard.press("Escape");

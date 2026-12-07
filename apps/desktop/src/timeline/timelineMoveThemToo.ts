@@ -35,7 +35,6 @@ import { toastTimelineError } from "./timelineErrorMessages";
 import { toastPassThrough } from "./timelinePassThrough";
 import { offerOnlyThisPage, ownMovers } from "./timelineOnlyThisPage";
 import { boxMembershipEdit } from "@/shapes/placed/boxMembership";
-import { showLeftBoxToast } from "@/shapes/placed/leftBoxToast";
 import { invalidatePlacedBoxes } from "@/shapes/placed/placedBoxStore";
 import { editingPositionAt } from "./timelineIsolationPlan";
 import {
@@ -384,16 +383,6 @@ export async function moveMarchersAndOfferFollowUp({
     if (result.skipped) toastTimelineError(result.skipped);
     // The resolver's change re-reads them (`PlacedBoxesOverlay`), except where nobody moves (#455)
     if (writesShapes) invalidatePlacedBoxes();
-    if (membership && membership.leaves.length > 0)
-        showLeftBoxToast(membership.leaves, (refill, save) =>
-            moveMarchersAndOfferFollowUp({
-                database,
-                target,
-                moves: refill,
-                afterWrite: save,
-                writesShapes: true,
-            }),
-        );
     toastPassThrough(result);
     // The pass-through toast and its Keep as a stop win: Move them too would replace it (same id)
     if (result.passThrough) return result;

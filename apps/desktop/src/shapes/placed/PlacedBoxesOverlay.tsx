@@ -19,7 +19,7 @@ import { useShapeToolStore } from "../tool/shapeToolStore";
 import type { XY } from "../types";
 import { useBoxSelectionStore } from "./boxSelectionStore";
 import type { PlacedBox } from "./placedBox";
-import { nameOf } from "./leftOutToast";
+import { nameOf } from "./memberName";
 import { openSpotLabel, openSpotStatus } from "./openSpotStatus";
 import { sameCount } from "./recipeCount";
 import { placedNumbers } from "./placedBoxText";

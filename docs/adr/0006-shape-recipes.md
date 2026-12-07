@@ -885,7 +885,7 @@ deleting the marcher takes it off the list; anything else changes its status.
 | Split marchers into a new move (UI-25)                          | Nothing. Members stay, whichever move they're in. Rule 3's carry goes.                                                                                                                                      |
 | Split at playhead, Basic mid-page positions, **+** / Split page | Nothing. Positions at the count don't change. Fixes BUG 2.                                                                                                                                                  |
 | Merge moves over the same counts                                | Nothing.                                                                                                                                                                                                    |
-| Merge with a refit, clip drag, edge resize, flag drag           | If the edit re-times the arrival of **every** member at the count to one new count, the recipe moves there. Otherwise members no longer on their spot at the count leave (holes), and the toast names them. |
+| Merge with a refit, clip drag, edge resize, flag drag           | If the edit re-times the arrival of **every** member at the count to one new count, the recipe moves there. Otherwise every member stays listed, and one off its spot shows its status (§9.1). No toast.    |
 | Delete a move                                                   | Members whose arrival went leave; a recipe with nobody left is deleted. Deleting a page's move with all members still deletes the shape, as the cascade did.                                                |
 | Insert or delete counts, tempo edits, page flag edits           | The recipe's count ripples as an order mark's does (`orderMarkPlace`): with the page flag it's on, else with its count; a shape inside a deleted page goes.                                                 |
 | Member dragged away at the count                                | Leaves, leaving a hole, found by count instead of move. No toast; the hole is filled from the shape's bar (owner, 2026-11-22). It stays out over the pages that carry the shape (ADR 0012 §8.5).            |
@@ -921,7 +921,8 @@ deleting the marcher takes it off the list; anything else changes its status.
    `snapshotRecipesInTransaction`, `recipesFollowMembersInTransaction` and
    `showDroppedAtFlagToast`, their i18n keys (`shapes.placed.leftOut.*`,
    `shapes.placed.droppedAtFlag.*`) and the guide's lines about them; "BUG 2" becomes a plain
-   `it`. `nameOf` stays for the left-box toast.
+   `it`. The left-box toast goes too (no toast when a member leaves, §4); `nameOf` stays for the
+   open spots' labels, in `shapes/placed/memberName.ts`.
 
 ### 6. Risks
 
