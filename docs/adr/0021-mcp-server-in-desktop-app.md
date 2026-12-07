@@ -60,6 +60,8 @@ them, it says why.
   can't touch other files, the network or the app's settings.
 - One tool call is one undo step. ⌘Z takes it back.
 - An agent can only undo its own newest step.
+- The person can always see which changes an agent made: Undo names the step and who made it,
+  and a list shows the recent steps, each marked as the agent's or the person's.
 - Basic and Expert mode apply to agents as they do to the person.
 
 The numbered sections are the contract. The mechanics for #1504 and #1505 are in the
@@ -130,6 +132,16 @@ Implementation notes at the end, which are part of this decision.
   showing; it grants nothing.
 - **What the person sees.** While agents are calling, the app shows which agent is at work,
   with a way to turn the server off. Where and how is #1504's work.
+- **Agent history** (owner, 2026-12-07). The person can always tell an agent's changes from their
+  own:
+  - **Undo and Redo name the step and who made it**: "Undo Color brass red · Claude Desktop" in
+    the Edit menu, the palette and the undo toast. The person's own steps show their label alone.
+  - **A list of recent steps.** The agent indicator opens a list of the show's steps, newest first:
+    each step's label, who made it (the agent's name or "You") and when. Selecting a row goes to
+    the page that step changed. It reads the same in-memory actor and label as §5, so it covers
+    the steps since the show opened and is gone when it closes; keeping it in the show file is a
+    later decision.
+  - Built in #1504, on #1502's actor and label.
 
 ### 3. One registry command per agent tool
 
@@ -386,6 +398,9 @@ Each item lands with the issue that builds it.
   issued; it succeeds when the agent's step is the newest, and again after the person redoes
   it; a new edit after an undo retires the undone step's id; read tools make no step. The
   desktop history tests pass.
+- **Agent history (#1504):** after an agent step, Undo reads "Undo <label> · <agent>"; after the
+  person's step, the label alone; the list shows both, newest first, with the right actor, and
+  follows undo and redo.
 - **Mode and show (#1503, #1504):** an Expert-only tool is refused in Basic with `expert_only`; a
   write that names a show no longer open is refused with `show_changed`, and works with the id
   from a fresh show summary.
