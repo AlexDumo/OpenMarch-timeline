@@ -158,6 +158,7 @@ export function createAgentServerFactory(
                             request.params.arguments ?? {},
                             client,
                             signal,
+                            { readOnly: tool.annotations.readOnlyHint },
                         );
                     } finally {
                         deps.onActivity?.({ client, tool: name, phase: "end" });

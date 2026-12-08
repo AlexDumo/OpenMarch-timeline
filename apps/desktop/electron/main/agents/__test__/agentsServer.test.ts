@@ -1,5 +1,5 @@
 // @vitest-environment node
-// cspell:words Streamable modelcontextprotocol preflights
+// cspell:words José Streamable modelcontextprotocol preflights
 /**
  * The agents server end to end, as ADR 0022's Verification lists for #1504: a scripted MCP client
  * connects over the relay and over the URL, once as a 2026-07-28 client and once as a 2025 one,
@@ -66,7 +66,11 @@ const TOOLS = [
     listing("get_show_summary", true),
     listing("render_page_preview", true, { page: { type: "integer" } }),
     listing("slow_write", false, { show: { type: "string" } }),
+    listing("long_names", true),
 ];
+
+/** A name with a character that UTF-8 writes in two bytes, many times: crosses read boundaries */
+const LONG_NAMES = Array.from({ length: 20000 }, (_, i) => `José ${i}`);
 
 /** The editor window: answers calls as the renderer does */
 class FakeEditor {
@@ -114,6 +118,13 @@ class FakeEditor {
                 { ok: true, summary: "Attached.", show: SHOW, page_id: 1 },
                 PNG,
             );
+        else if (call.tool === "long_names")
+            reply({
+                ok: true,
+                summary: "Names.",
+                show: SHOW,
+                names: LONG_NAMES,
+            });
         else if (call.tool === "slow_write")
             this.held.set(call.callId, () => {
                 this.held.delete(call.callId);
@@ -513,6 +524,68 @@ describe.skipIf(process.platform === "win32")("the socket route", () => {
     });
 });
 
+describe.skipIf(process.platform === "win32")("the relay's edges", () => {
+    it("keeps text whole when a character falls across two reads", async () => {
+        await controller.apply(settings);
+        const { client } = await relayClient("legacy");
+        const result = await client.callTool({
+            name: "long_names",
+            arguments: {},
+        });
+        expect((result.structuredContent as { names: string[] }).names).toEqual(
+            LONG_NAMES,
+        );
+    });
+
+    it("answers connection_lost for a call already sent when the app goes away", async () => {
+        await controller.apply(settings);
+        const { client } = await relayClient("modern");
+        const call = client.callTool({
+            name: "slow_write",
+            arguments: { show: SHOW.id },
+        });
+        await expect.poll(() => editor.calls.length).toBe(1);
+        await controller.close();
+        const result = await call;
+        expect(result.structuredContent).toMatchObject({
+            ok: false,
+            code: "connection_lost",
+        });
+        expect(result.isError).toBe(true);
+    });
+});
+
+describe("the bridge's backstops", () => {
+    const stuck = () => {
+        const quiet = new RendererBridge({
+            readTimeoutMs: 50,
+            cancelGraceMs: 50,
+        });
+        const sent: string[] = [];
+        quiet.attach({ id: 1, send: (channel) => sent.push(channel) });
+        quiet.onReady(1, { tools: TOOLS });
+        return { quiet, sent };
+    };
+
+    it("a read the editor never answers ends with internal_error", async () => {
+        const { quiet } = stuck();
+        await expect(
+            quiet.call("get_show_summary", {}, null, undefined, {
+                readOnly: true,
+            }),
+        ).rejects.toMatchObject({ code: "internal_error" });
+    });
+
+    it("a call stops waiting a moment after its client hangs up, so the queue moves on", async () => {
+        const { quiet, sent } = stuck();
+        const abort = new AbortController();
+        const call = quiet.call("slow_write", {}, null, abort.signal);
+        abort.abort();
+        await expect(call).rejects.toMatchObject({ code: "cancelled" });
+        expect(sent).toEqual([AGENTS_CALL_CHANNEL, AGENTS_CANCEL_CHANNEL]);
+    });
+});
+
 describe("the queue", () => {
     it("runs calls one at a time and refuses one over the limit with busy", async () => {
         await controller.close();
@@ -670,6 +743,31 @@ describe("the URL route", () => {
         ).toBe(401);
         const { client } = await urlClient("modern", fresh);
         expect((await client.listTools()).tools.length).toBe(TOOLS.length);
+    });
+
+    it("takes the Bearer scheme in any case, and cancels a call whose client hangs up", async () => {
+        await controller.apply(settings);
+        const token = readToken(folder)!;
+        const lower = await post("/mcp", {
+            headers: { authorization: `bearer ${token}` },
+            body: JSON.stringify({
+                jsonrpc: "2.0",
+                id: 1,
+                method: "tools/list",
+            }),
+        });
+        expect(lower.status).not.toBe(401);
+
+        const { client } = await urlClient("modern", token);
+        const abort = new AbortController();
+        const call = client.callTool(
+            { name: "slow_write", arguments: { show: SHOW.id } },
+            { signal: abort.signal },
+        );
+        await expect.poll(() => editor.calls.length).toBe(1);
+        abort.abort();
+        await expect(call).rejects.toThrow();
+        await expect.poll(() => editor.cancels.length).toBe(1);
     });
 
     it("keeps the token across an app restart", async () => {

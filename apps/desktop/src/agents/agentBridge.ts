@@ -1,3 +1,5 @@
+import tolgee from "@/global/singletons/Tolgee";
+import { refuse } from "@/commands/runCommand";
 import { allAgentTools } from "./agentTools";
 import type { AgentToolSpec } from "./agentTool";
 import { runAgentCall } from "./runAgentCall";
@@ -21,6 +23,17 @@ export function startAgentBridge(): () => void {
         const controller = new AbortController();
         running.set(call.callId, controller);
         void runAgentCall(call, tools, controller.signal)
+            .catch((error: unknown) => {
+                // runAgentCall answers every call itself; this is the last backstop
+                console.error("An agent call failed", error);
+                return {
+                    callId: call.callId,
+                    result: refuse(
+                        "internal_error",
+                        tolgee.t("commands.refusals.internalError"),
+                    ),
+                };
+            })
             .then((answer) => api.sendResult(answer))
             .finally(() => running.delete(call.callId));
     });

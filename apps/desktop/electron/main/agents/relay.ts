@@ -1,5 +1,6 @@
 // cspell:words modelcontextprotocol
 import * as net from "node:net";
+import { StringDecoder } from "node:string_decoder";
 import type { Readable, Writable } from "node:stream";
 import { checkSocket, type SocketCheck } from "./agentsFolder";
 
@@ -41,8 +42,10 @@ export interface RelayOptions {
     readonly checkSocket?: (path: string, folder: string) => SocketCheck;
 }
 
-/** The largest line taken from either side, as the SDK's stdio transport */
-const MAX_LINE = 10 * 1024 * 1024;
+/** The largest request taken from the client (ADR 0022 §4.1) */
+export const MAX_REQUEST_LINE = 1024 * 1024;
+/** The largest answer taken from the app: a page preview's PNG rides in one */
+const MAX_ANSWER_LINE = 32 * 1024 * 1024;
 
 /** JSON-RPC's code for a server error the relay gives itself */
 const RELAY_ERROR = -32000;
@@ -56,20 +59,34 @@ interface JsonRpc {
     readonly params?: { readonly _meta?: Record<string, unknown> };
 }
 
-/** Splits a byte stream into lines, calling `onLine` for each non-empty one */
-function lineReader(onLine: (line: string) => void, onTooLong: () => void) {
+/**
+ * Splits a byte stream into lines, calling `onLine` for each non-empty one. Bytes are decoded as
+ * UTF-8 across chunks, so a character split between two reads stays whole. A line over `max`
+ * characters is dropped, up to its end, and `onTooLong` is called once for it.
+ */
+function lineReader(
+    onLine: (line: string) => void,
+    onTooLong: () => void,
+    max: number,
+) {
+    const decoder = new StringDecoder("utf8");
     let buffer = "";
+    /** Dropping the rest of a line that was too long */
+    let skipping = false;
     return (chunk: Buffer | string) => {
-        buffer += chunk.toString();
+        buffer += typeof chunk === "string" ? chunk : decoder.write(chunk);
         let newline: number;
         while ((newline = buffer.indexOf("\n")) >= 0) {
             const line = buffer.slice(0, newline).replace(/\r$/, "");
             buffer = buffer.slice(newline + 1);
-            if (line.trim().length > 0) onLine(line);
+            if (skipping) skipping = false;
+            else if (line.length > max) onTooLong();
+            else if (line.trim().length > 0) onLine(line);
         }
-        if (buffer.length > MAX_LINE) {
+        if (buffer.length > max) {
             buffer = "";
-            onTooLong();
+            if (!skipping) onTooLong();
+            skipping = true;
         }
     };
 }
@@ -207,7 +224,11 @@ export function runRelay(options: RelayOptions): Promise<number> {
                 socket = next;
                 next.on(
                     "data",
-                    lineReader(onSocketLine, () => next.destroy()),
+                    lineReader(
+                        onSocketLine,
+                        () => next.destroy(),
+                        MAX_ANSWER_LINE,
+                    ),
                 );
                 next.on("error", () => next.destroy());
                 next.once("close", () => dropped(next));
@@ -275,6 +296,7 @@ export function runRelay(options: RelayOptions): Promise<number> {
                         .catch(() => undefined);
                 },
                 () => log("A message from the client was too long"),
+                MAX_REQUEST_LINE,
             ),
         );
         stdin.once("end", () => void sending.then(finish));

@@ -6,6 +6,7 @@ import {
     StdioServerTransport,
     type StdioServerHandle,
 } from "@modelcontextprotocol/server/stdio";
+import { MAX_REQUEST_BYTES } from "./httpRoute";
 import {
     AgentsFolderError,
     ensureAgentsFolder,
@@ -93,7 +94,10 @@ export async function startSocketRoute({
     const server = net.createServer((socket) => {
         socket.on("error", () => socket.destroy());
         const handle = serveStdio(factory, {
-            transport: new StdioServerTransport(socket, socket),
+            // A request over 1 MB is refused (ADR 0022 §4.1)
+            transport: new StdioServerTransport(socket, socket, {
+                maxBufferSize: MAX_REQUEST_BYTES,
+            }),
             onerror: onError,
         });
         handles.set(socket, handle);

@@ -35,7 +35,8 @@ const digest = (text: string) => createHash("sha256").update(text).digest();
 
 /** Whether `header` is `Bearer <token>`, compared in constant time */
 export function hasToken(header: string | undefined, token: string): boolean {
-    const match = /^Bearer ([^\s]+)$/.exec(header ?? "");
+    // The scheme's name is case-insensitive (RFC 7235)
+    const match = /^Bearer ([^\s]+)$/i.exec(header ?? "");
     return match !== null && timingSafeEqual(digest(match[1]!), digest(token));
 }
 

@@ -24,7 +24,7 @@ export interface BridgeTarget {
 
 /** Why a call got no result from the renderer */
 export class BridgeRefusal extends Error {
-    constructor(readonly code: "app_closed") {
+    constructor(readonly code: "app_closed" | "cancelled" | "internal_error") {
         super(code);
         this.name = "BridgeRefusal";
     }
@@ -37,12 +37,25 @@ interface Pending {
 
 const MAX_RESULT_BYTES = 16 * 1024 * 1024;
 
+/**
+ * Backstops, so one call the renderer never answers can't hold the queue forever: a read gets
+ * `internal_error` after `readTimeoutMs`, and any call stops waiting `cancelGraceMs` after its
+ * client hung up (nobody is left to tell; a write that commits later is shown in the app like any
+ * other step). A write still running for its client has no limit: it may be waiting for the person.
+ */
+export interface BridgeTimeouts {
+    readonly readTimeoutMs?: number;
+    readonly cancelGraceMs?: number;
+}
+
 export class RendererBridge {
     private target: BridgeTarget | null = null;
     private ready = false;
     private tools: readonly AgentToolListing[] = [];
     private readonly pending = new Map<string, Pending>();
     private readonly readyWaiters = new Set<() => void>();
+
+    constructor(private readonly timeouts: BridgeTimeouts = {}) {}
 
     /** The editor window's contents: calls go there once it says it is ready */
     attach(target: BridgeTarget): void {
@@ -88,7 +101,7 @@ export class RendererBridge {
         if (!pending) return;
         this.pending.delete(result.callId);
         if (JSON.stringify(result).length > MAX_RESULT_BYTES) {
-            pending.reject(new BridgeRefusal("app_closed"));
+            pending.reject(new BridgeRefusal("internal_error"));
             return;
         }
         pending.resolve(result as AgentCallResult);
@@ -133,19 +146,39 @@ export class RendererBridge {
         args: unknown,
         client: string | null,
         signal?: AbortSignal,
+        { readOnly = false }: { readOnly?: boolean } = {},
     ): Promise<AgentCallResult> {
         const target = this.target;
         if (!target || !this.ready)
             return Promise.reject(new BridgeRefusal("app_closed"));
         const callId = randomUUID();
+        const { readTimeoutMs = 120_000, cancelGraceMs = 10_000 } =
+            this.timeouts;
         return new Promise<AgentCallResult>((resolve, reject) => {
-            const onAbort = () => {
-                if (this.pending.has(callId))
-                    target.send(AGENTS_CANCEL_CHANNEL, {
-                        callId,
-                    } satisfies AgentCancel);
+            const timers: ReturnType<typeof setTimeout>[] = [];
+            const giveUp = (code: "cancelled" | "internal_error") => {
+                const pending = this.pending.get(callId);
+                if (!pending) return;
+                this.pending.delete(callId);
+                pending.reject(new BridgeRefusal(code));
             };
-            const settle = () => signal?.removeEventListener("abort", onAbort);
+            const onAbort = () => {
+                if (!this.pending.has(callId)) return;
+                target.send(AGENTS_CANCEL_CHANNEL, {
+                    callId,
+                } satisfies AgentCancel);
+                timers.push(
+                    setTimeout(() => giveUp("cancelled"), cancelGraceMs),
+                );
+            };
+            if (readOnly)
+                timers.push(
+                    setTimeout(() => giveUp("internal_error"), readTimeoutMs),
+                );
+            const settle = () => {
+                signal?.removeEventListener("abort", onAbort);
+                for (const timer of timers) clearTimeout(timer);
+            };
             this.pending.set(callId, {
                 resolve: (result) => {
                     settle();
