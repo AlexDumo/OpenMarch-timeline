@@ -112,6 +112,36 @@ describe("a prop's turn is its Facing (ADR 0015, 2026-12-05)", () => {
         expect(itemGeometryWithTurn([made], 16, later)?.rotation).toBe(-180);
     });
 
+    it("turns a prop at a count before the one it was made on, facing that turn before it", () => {
+        // Made turned to side 2 on count 8; then turned to 45° on count 2 (spec beat 3)
+        const made = { ...square, beat: 9 };
+        const turnAt = propTurns(
+            beats,
+            [cue(1, 109, 90, [PROP]), cue(2, 103, 45, [PROP])],
+            [PROP],
+        ).get(PROP)!;
+        const rotationAt = (p: number) =>
+            itemGeometryWithTurn([made], p, turnAt)?.rotation;
+        // The earliest turn it was given, from the start of the show: no swing back
+        expect(rotationAt(0)).toBe(-45);
+        expect(rotationAt(3)).toBe(-45);
+        expect(rotationAt(8.5)).toBe(-45);
+        expect(rotationAt(9)).toBe(-90);
+    });
+
+    it("faces where an earlier turn over counts lands, until it has landed", () => {
+        // Made on count 8; a turn to side 2 over 3 counts landing on count 4 (spec beat 5)
+        const made = { ...square, beat: 9 };
+        const turnAt = propTurns(
+            beats,
+            [cue(1, 105, 90, [PROP], 3)],
+            [PROP],
+        ).get(PROP)!;
+        expect(turnAt.firstTurn).toEqual({ start: 3, lands: 5 });
+        for (const p of [0, 3, 4, 5, 9, 12])
+            expect(itemGeometryWithTurn([made], p, turnAt)?.rotation).toBe(-90);
+    });
+
     it("keeps a prop made facing front, front until it's turned", () => {
         // Made on count 0, turned to side 2 on count 8: front before, as it was made
         const turnAt = propTurns(beats, [cue(1, 109, 90, [PROP])], [PROP]).get(

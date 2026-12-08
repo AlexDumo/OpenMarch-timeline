@@ -410,6 +410,30 @@ test.describe("a riser made on measure 3, turned to side 2 there (#1242)", () =>
             .poll(async () => (await drawnItems(page))[0]?.rotation)
             .toBe(-90);
     });
+
+    test("turns there too, before the count it was made on", async ({
+        show,
+    }) => {
+        const { page } = show;
+        await goTo(page, "m1");
+        await waitForIdle(page);
+        await expect.poll(() => drawnItems(page)).toHaveLength(1);
+        const at = await insideRiser(page, 1);
+        await page.mouse.click(at.x, at.y);
+        await page.mouse.click(at.x, at.y, { button: "right" });
+        await page.getByTestId("field-menu-facing").hover();
+        await page.getByTestId("field-menu-facingSide1").click();
+        await waitForIdle(page);
+        // Side 1 from measure 1 on: the turn shows there, and it still faces side 2 once made
+        await expect
+            .poll(async () => (await drawnItems(page))[0]?.rotation)
+            .toBe(90);
+        await goTo(page, "m3");
+        await waitForIdle(page);
+        await expect
+            .poll(async () => (await drawnItems(page))[0]?.rotation)
+            .toBe(-90);
+    });
 });
 
 test("faces a prop a direction from the field's right-click Facing menu, as a performer", async ({
