@@ -9,7 +9,6 @@
  * The panel opens on the tab it was left on.
  */
 import * as Popover from "@radix-ui/react-popover";
-import { useRef } from "react";
 import { twMerge } from "tailwind-merge";
 import { HandTapIcon, RecordIcon } from "@phosphor-icons/react";
 import { T } from "@tolgee/react";
@@ -42,8 +41,11 @@ export function TapTempo(props: {
     // armed or tapping: red, as Record path shows it (owner, 2026-12-03), so it's plain that Play
     // will start a take
     const live = phase === "armed" || phase === "tapping";
-    /** The tab was changed by a click (not the arrow keys) */
-    const clickedTab = useRef(false);
+    // a clicked tab lets go of focus once it has it (after the click), so Space plays rather than
+    // pressing the tab again; the arrow keys between tabs keep focus
+    const letGoOnClick = (e: React.MouseEvent<HTMLButtonElement>) => {
+        if (e.detail > 0) e.currentTarget.blur();
+    };
     const open = useTempoUi((s) => s.tapOpen) || phase !== "idle";
     const taps = useTempoUi((s) => s.tapTimes);
     const setOpen = useTempoUi((s) => s.setTapOpen);
@@ -137,13 +139,6 @@ export function TapTempo(props: {
                                 setOpen(true);
                                 if (value === "along") take.arm();
                                 else take.disarm();
-                                // a clicked tab lets go of focus, so Space plays rather than
-                                // pressing it again; arrow keys between tabs keep it
-                                if (clickedTab.current)
-                                    (
-                                        document.activeElement as HTMLElement | null
-                                    )?.blur();
-                                clickedTab.current = false;
                             }}
                             className="gap-0"
                         >
@@ -151,9 +146,7 @@ export function TapTempo(props: {
                                 <TabItem
                                     value="along"
                                     data-testid="tap-tab-along"
-                                    onPointerDown={() => {
-                                        clickedTab.current = true;
-                                    }}
+                                    onClick={letGoOnClick}
                                 >
                                     {tolgee.t(
                                         "tempoMode.tap.alongTab",
@@ -163,9 +156,7 @@ export function TapTempo(props: {
                                 <TabItem
                                     value="find"
                                     data-testid="tap-tab-find"
-                                    onPointerDown={() => {
-                                        clickedTab.current = true;
-                                    }}
+                                    onClick={letGoOnClick}
                                 >
                                     {tolgee.t(
                                         "tempoMode.tap.findTab",

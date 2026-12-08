@@ -82,6 +82,8 @@ export interface TapAlongState {
     fromShowStart: boolean;
     /** The first tap is where Play started the take, exactly: tap timing doesn't move it */
     firstExact: boolean;
+    /** Play started the take as a hold ("Pressing Play is: A hold") */
+    playHeld: boolean;
     follow: FollowTaps;
     playIs: PlayIs;
     /** The Tap tempo panel's tab */
@@ -210,11 +212,31 @@ function preferenceActions(
     };
 }
 
+/** The review's choices: a silence read as a hold or missed counts, and fixes undone */
+function reviewActions(
+    set: SetTake,
+    get: () => TapAlongState,
+): Pick<TapAlongState, "setGapReading" | "toggleFix"> {
+    return {
+        setGapReading: (tap, reading) => {
+            const gapReadings = new Map(get().gapReadings);
+            gapReadings.set(tap, reading);
+            set({ gapReadings });
+        },
+        toggleFix: (tap) => {
+            const keepAsTapped = new Set(get().keepAsTapped);
+            if (!keepAsTapped.delete(tap)) keepAsTapped.add(tap);
+            set({ keepAsTapped });
+        },
+    };
+}
+
 export const useTapAlong = create<TapAlongState>((set, get) => ({
     phase: "idle",
     ...fresh,
     fromShowStart: false,
     firstExact: false,
+    playHeld: false,
     follow: readFollow(),
     playIs: readPlayIs(),
     tab: readTab(),
@@ -240,6 +262,7 @@ export const useTapAlong = create<TapAlongState>((set, get) => ({
             taps: [time],
             fromShowStart,
             firstExact: exact,
+            playHeld: held && exact,
         }),
     tap: (time) => {
         const { taps, phase } = get();
@@ -252,6 +275,7 @@ export const useTapAlong = create<TapAlongState>((set, get) => ({
                 holdTaps: new Set(),
                 taps: [time],
                 firstExact: false,
+                playHeld: false,
             });
             return;
         }
@@ -268,10 +292,11 @@ export const useTapAlong = create<TapAlongState>((set, get) => ({
         set(holdAt(taps, holdTaps, time));
     },
     stop: () => {
-        const { phase, taps } = get();
+        const { phase, taps, playHeld } = get();
         if (phase !== "tapping") return;
+        // a take Play started as a hold needs 3 taps of its own (Play's moment may not be a count)
         set(
-            taps.length >= 3
+            taps.length >= (playHeld ? 4 : 3)
                 ? { phase: "review" }
                 : { phase: "armed", ...fresh, holdTaps: new Set() },
         );
@@ -280,14 +305,5 @@ export const useTapAlong = create<TapAlongState>((set, get) => ({
     ignore: (why) => set((s) => ({ ignored: s.ignored + 1, ignoredWhy: why })),
     ...calibrationActions(set, get),
     ...preferenceActions(set),
-    setGapReading: (tap, reading) => {
-        const gapReadings = new Map(get().gapReadings);
-        gapReadings.set(tap, reading);
-        set({ gapReadings });
-    },
-    toggleFix: (tap) => {
-        const keepAsTapped = new Set(get().keepAsTapped);
-        if (!keepAsTapped.delete(tap)) keepAsTapped.add(tap);
-        set({ keepAsTapped });
-    },
+    ...reviewActions(set, get),
 }));

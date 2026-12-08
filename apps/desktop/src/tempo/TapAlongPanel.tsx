@@ -339,6 +339,8 @@ function Tapping(props: TapAlongPanelProps) {
     const holdTaps = useTapAlong((s) => s.holdTaps);
     const ignored = useTapAlong((s) => s.ignored);
     const ignoredWhy = useTapAlong((s) => s.ignoredWhy);
+    // at the show start, a hold from Play isn't a count: the intro goes before the show
+    const intro = useTapAlong((s) => s.playHeld && s.fromShowStart);
     return (
         <div className="flex flex-col gap-8" data-testid="tap-along">
             <div className="flex items-baseline gap-8">
@@ -352,7 +354,7 @@ function Tapping(props: TapAlongPanelProps) {
                     {tolgee.t(
                         "tempoMode.tapAlong.liveCount",
                         "{count, plural, one {# count} other {# counts}}",
-                        { count: taps.length },
+                        { count: taps.length - (intro ? 1 : 0) },
                     )}
                     {props.liveBpm !== null &&
                         ` · ${tolgee.t("tempoMode.tapAlong.about", "about ♩{bpm}", { bpm: Math.round(props.liveBpm) })}`}

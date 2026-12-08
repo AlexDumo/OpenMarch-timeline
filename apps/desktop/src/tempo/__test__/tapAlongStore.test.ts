@@ -40,6 +40,15 @@ describe("tap along's take", () => {
         expect(take().taps).toEqual([2]);
     });
 
+    it("needs three taps of its own when Play started the take as a hold", () => {
+        take().arm();
+        take().begin(0, true, true, true);
+        take().tap(3);
+        take().tap(3.5);
+        take().stop();
+        expect(take().phase).toBe("armed");
+    });
+
     it("stays armed after a take too short to review, and after Discard", () => {
         take().arm();
         take().begin(4, false);

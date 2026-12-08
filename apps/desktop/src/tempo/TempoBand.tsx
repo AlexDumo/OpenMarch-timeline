@@ -52,8 +52,6 @@ import { isMacPlatform } from "@/shortcuts/platform";
 import { keyPressTime } from "@/shortcuts/registry";
 import { useActionHandler } from "@/shortcuts/useActionHandler";
 import { queryClient } from "@/global/queryClient";
-import { beatKeys } from "@/hooks/queries/useBeats";
-import type { DatabaseBeat } from "@/db-functions/beat";
 import { allMarchersQueryOptions } from "@/hooks/queries/useMarchers";
 import { historyKeys } from "@/hooks/queries/useHistory";
 import { subscribeHistoryChanges } from "@/db-functions/history";
@@ -154,6 +152,7 @@ import {
 import { CountChoice, useHeaderSlot, useTempoUi } from "./tempoUi";
 import { useTapAlong } from "./tapAlongStore";
 import { tempoSettingsKey } from "./audioOffset";
+import { endTakePreview, previewTake } from "./takePreview";
 import { planTapAlong, type TapAlongResult } from "./tapAlongPlan";
 import { TapAlongPanel } from "./TapAlongPanel";
 import {
@@ -238,6 +237,7 @@ function TempoLanes({ geometry }: { geometry: TimelineBandGeometry }) {
                 fromShowStart: tapAlong.fromShowStart,
                 lag: tapAlong.lagMs / 1000,
                 firstExact: tapAlong.firstExact,
+                playHeld: tapAlong.playHeld,
             },
             {
                 follow: tapAlong.follow,
@@ -253,63 +253,23 @@ function TempoLanes({ geometry }: { geometry: TimelineBandGeometry }) {
         tapAlong.holdTaps,
         tapAlong.fromShowStart,
         tapAlong.firstExact,
+        tapAlong.playHeld,
         tapAlong.lagMs,
         tapAlong.follow,
         tapAlong.gapReadings,
         tapAlong.keepAsTapped,
     ]);
     const draft = tapPlan?.ok ? tapPlan.plan : null;
-    // Listen before Keep: while reviewing, playback, the metronome and the field run on the take,
-    // put in the queries' cache (the file is untouched): its count lengths in the beats query, its
-    // music offset (when it moves the music) in tempo settings. Leaving the review reads the file
-    // again: Discard goes back to it, Keep writes the take first
+    // Listen before Keep: while reviewing, playback, the metronome and the field run on the take
+    // (takePreview.ts). Leaving the review reads the file again: Discard goes back to it, Keep
+    // writes the take first
     useEffect(() => {
         if (!reviewing || !draft) return;
-        const key = beatKeys.all();
-        const apply = () => {
-            const beats = queryClient.getQueryData<DatabaseBeat[]>(key);
-            if (!beats) return;
-            let changed = false;
-            const next = beats.map((beat, i) => {
-                const take = draft.durations[i];
-                if (i < 1 || take === undefined || beat.duration === take)
-                    return beat;
-                changed = true;
-                return { ...beat, duration: take };
-            });
-            if (changed) queryClient.setQueryData(key, next);
-        };
-        // a reload already on its way would land on top of the take...
-        void queryClient.cancelQueries({ queryKey: key }).then(apply);
-        apply();
-        // ...and one during the review gets the take put back on it
-        const hash = JSON.stringify(key);
-        const stop = queryClient.getQueryCache().subscribe((event) => {
-            if (
-                event.type === "updated" &&
-                event.action.type === "success" &&
-                JSON.stringify(event.query.queryKey) === hash
-            )
-                apply();
-        });
-        if (draft.audioOffset !== undefined) {
-            const offset = draft.audioOffset;
-            queryClient.setQueryData<Record<string, unknown> | null>(
-                tempoSettingsKey,
-                (row) => ({
-                    ...(row ?? { id: 0 }),
-                    audio_offset_seconds: offset,
-                }),
-            );
-        }
-        return stop;
+        return previewTake(queryClient, draft);
     }, [reviewing, draft]);
     useEffect(() => {
         if (!reviewing) return;
-        return () => {
-            void queryClient.invalidateQueries({ queryKey: beatKeys.all() });
-            void queryClient.invalidateQueries({ queryKey: tempoSettingsKey });
-        };
+        return () => endTakePreview(queryClient);
     }, [reviewing]);
     const data = useMemo(() => {
         if (!draft) return stored;
@@ -2046,7 +2006,10 @@ function TempoLanes({ geometry }: { geometry: TimelineBandGeometry }) {
             starts[b + 1]! - first < first - starts[b]!
         )
             b++;
-        const recent = tapAlong.taps.slice(-5);
+        // a held first count (Play as a hold) isn't a tempo: leave its wait out
+        const recent = tapAlong.taps
+            .slice(tapAlong.holdTaps.has(0) ? 1 : 0)
+            .slice(-5);
         const bpm =
             recent.length >= 2
                 ? (60 * (recent.length - 1)) /

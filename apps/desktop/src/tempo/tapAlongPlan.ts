@@ -44,6 +44,8 @@ export interface TapAlongTake {
     lag: number;
     /** The first tap is where Play started the take, exactly: the lag doesn't apply to it */
     firstExact?: boolean;
+    /** Play started the take as a hold ("Pressing Play is: A hold"), not H pressed right after */
+    playHeld?: boolean;
 }
 
 export interface TapAlongOptions {
@@ -100,14 +102,18 @@ export function planTapAlong(
         !show.range &&
         take.fromShowStart &&
         !!take.firstExact &&
+        !!take.playHeld &&
         take.holdTaps.has(0);
     const playAt = take.taps[0] ?? 0;
-    const taps = (intro ? take.taps.slice(1) : take.taps).map((t, i) =>
+    let taps = (intro ? take.taps.slice(1) : take.taps).map((t, i) =>
         i === 0 && take.firstExact && !intro ? t : t - take.lag,
     );
     const holdTaps = intro
         ? new Set([...take.holdTaps].filter((i) => i > 0).map((i) => i - 1))
         : take.holdTaps;
+    // the first tap after an intro is late by however long it took to hear the music begin;
+    // count 1 is read from the steady taps after it
+    if (intro) taps = withDownbeat(taps, holdTaps);
     if (taps.length < 3) return { ok: false, reason: "tooFew" };
     const fit = fitTaps(
         { taps, holdTaps },
@@ -240,6 +246,38 @@ export function planTapAlong(
             extraTaps,
         },
     };
+}
+
+/** How late (s) the first tap after an intro may be and still be count 1, answered late */
+const REACTION = 0.35;
+
+/**
+ * After an intro, the first tap is count 1 heard and answered, so it's late; the counts after
+ * it are anticipated and land on the beat. Where those put count 1 (one count before the second
+ * tap) replaces a first tap that's a little late or a little early. One that's further off is
+ * kept: count 1 really is longer (a held first chord) or shorter. With a hold on either of the
+ * first two counts there's no steady count to read from
+ */
+function withDownbeat(taps: number[], holdTaps: ReadonlySet<number>): number[] {
+    if (taps.length < 4 || holdTaps.has(0) || holdTaps.has(1)) return taps;
+    const rest = fitTaps(
+        {
+            taps: taps.slice(1),
+            holdTaps: new Set(
+                [...holdTaps].filter((i) => i > 1).map((i) => i - 1),
+            ),
+        },
+        { follow: "loose" },
+    );
+    const count = rest.durations[0];
+    if (rest.onsets.length < 3 || !(count! > 0)) return taps;
+    const downbeat = rest.onsets[0]! - count!;
+    const off = taps[0]! - downbeat;
+    // at a fast tempo a slow reaction lands nearly on beat 2; after an intro that's still far
+    // likelier than a double tap on beat 2
+    if (off < -0.25 * count! || off > Math.min(REACTION, 0.95 * count!))
+        return taps;
+    return [downbeat, ...taps.slice(1)];
 }
 
 /** The typical time between counts in a take */

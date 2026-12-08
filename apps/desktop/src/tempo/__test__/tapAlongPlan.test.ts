@@ -153,7 +153,11 @@ describe("planTapAlong", () => {
         const taps = [0, ...Array.from({ length: 8 }, (_, i) => 3 + i * 0.5)];
         const result = planTapAlong(
             show(),
-            { ...take(taps, true, new Set([0])), firstExact: true },
+            {
+                ...take(taps, true, new Set([0])),
+                firstExact: true,
+                playHeld: true,
+            },
             { follow: "loose" },
         );
         if (!result.ok) throw new Error(result.reason);
@@ -172,12 +176,87 @@ describe("planTapAlong", () => {
         ];
         const result = planTapAlong(
             show(),
-            { ...take(taps, true, new Set([0])), firstExact: true },
+            {
+                ...take(taps, true, new Set([0])),
+                firstExact: true,
+                playHeld: true,
+            },
             { follow: "loose" },
         );
         if (!result.ok) throw new Error(result.reason);
         expect(result.plan.audioOffset ?? 0).toBeCloseTo(0, 6);
         expect(result.plan.holds.has(1)).toBe(false);
+    });
+
+    describe("a late first tap after a show-start hold (you can't hear the first beat coming)", () => {
+        const intro = (gap: number, wait: number, late: number) => {
+            const taps = [
+                0,
+                wait + late,
+                ...Array.from({ length: 10 }, (_, i) => wait + (i + 1) * gap),
+            ];
+            const s = show({
+                durations: [0, ...Array.from({ length: 64 }, () => gap)],
+            });
+            const result = planTapAlong(
+                s,
+                {
+                    ...take(taps, true, new Set([0])),
+                    firstExact: true,
+                    playHeld: true,
+                },
+                { follow: "loose" },
+            );
+            if (!result.ok) throw new Error(result.reason);
+            return result.plan;
+        };
+        for (const bpm of [120, 144, 160, 180])
+            for (const late of [0.1, 0.2, 0.3]) {
+                const gap = 60 / bpm;
+                it(`♩${bpm}, ${late} s late: a lined-up start stays put`, () => {
+                    const p = intro(gap, 0, late);
+                    expect(p.audioOffset ?? 0).toBeCloseTo(0, 2);
+                    expect(p.durations[1]).toBeCloseTo(gap, 2);
+                    expect(p.fit.fixes).toEqual([]);
+                });
+                it(`♩${bpm}, ${late} s late: after 3 s of applause count 1 is the downbeat`, () => {
+                    const p = intro(gap, 3, late);
+                    expect(p.audioOffset).toBeCloseTo(-3, 2);
+                    expect(p.durations[1]).toBeCloseTo(gap, 2);
+                    expect(p.fit.fixes).toEqual([]);
+                });
+            }
+    });
+
+    it("holds count 1 when H comes on the first tap after a show-start hold", () => {
+        // Play (a hold), applause, the first chord at 3 s held until 5 s, then ♩120
+        const taps = [0, 3, 5, 5.5, 6, 6.5, 7, 7.5];
+        const result = planTapAlong(
+            show(),
+            {
+                ...take(taps, true, new Set([0, 1])),
+                firstExact: true,
+                playHeld: true,
+            },
+            { follow: "loose" },
+        );
+        if (!result.ok) throw new Error(result.reason);
+        expect(result.plan.audioOffset).toBeCloseTo(-3, 2);
+        expect(result.plan.holds.has(1)).toBe(true);
+        expect(result.plan.durations[1]).toBeCloseTo(2, 2);
+    });
+
+    it("keeps H pressed right after Play (A count) as a held count 1, the music staying", () => {
+        const taps = [0, 2, 2.5, 3, 3.5, 4];
+        const result = planTapAlong(
+            show(),
+            { ...take(taps, true, new Set([0])), firstExact: true },
+            { follow: "loose" },
+        );
+        if (!result.ok) throw new Error(result.reason);
+        expect(result.plan.audioOffset ?? 0).toBeCloseTo(0, 6);
+        expect(result.plan.holds.has(1)).toBe(true);
+        expect(result.plan.durations[1]).toBeCloseTo(2, 2);
     });
 
     it("refuses fewer than three taps", () => {
