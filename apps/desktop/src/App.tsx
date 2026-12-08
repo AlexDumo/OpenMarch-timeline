@@ -58,6 +58,13 @@ import { queryClient } from "./global/queryClient";
 import { ReactQueryDevtools } from "@tanstack/react-query-devtools";
 import { createAllUndoTriggers, resetTimelineChangeLog } from "./db-functions";
 import { resetHistorySteps } from "./db-functions/historySteps";
+import { startAgentBridge } from "./agents/agentBridge";
+import {
+    nameOpenShow,
+    showClosed,
+    showNameFromPath,
+    showOpened,
+} from "./agents/openShow";
 import { db } from "./global/database/db";
 import {
     historyKeys,
@@ -107,6 +114,8 @@ configureModelImportSession(appModelImportDeps(queryClient));
 function App() {
     useLoadFileErrorHandler();
     const [databaseIsReady, setDatabaseIsReady] = useState(false);
+    /** Whether the window knows if a show is open: agents' calls wait for it (`app_closed`) */
+    const [showStateKnown, setShowStateKnown] = useState(false);
     /** Whether a show was open as this window loaded, rather than opened in it since */
     const [showOpenAtLoad, setShowOpenAtLoad] = useState(false);
     const editorModeLoaded = useEditorModeStore((s) => s.loaded);
@@ -165,6 +174,7 @@ function App() {
         // Check if database is ready
         void window.electron.databaseIsReady().then((result: boolean) => {
             setDatabaseIsReady(result);
+            setShowStateKnown(true);
             setShowOpenAtLoad(result);
             // Only here, as the window loads: opening, creating or closing a show reloads it,
             // and the page being left must not report the show it hands over
@@ -247,6 +257,29 @@ function App() {
     // Who made each undo step is kept for the open show only: steps from before an open count as
     // the person's, and an agent's step ids from another show are unknown (ADR 0022 §5)
     useEffect(() => resetHistorySteps(), [databaseIsReady]);
+
+    // Each open gives the show a new id for agents (ADR 0022 §4 "Which show")
+    useEffect(() => {
+        if (!databaseIsReady) {
+            showClosed();
+            return;
+        }
+        const { id } = showOpened();
+        void window.electron
+            ?.databaseGetPath?.()
+            .then((path: string | null | undefined) =>
+                nameOpenShow(id, showNameFromPath(path)),
+            )
+            .catch(() => undefined);
+    }, [databaseIsReady]);
+
+    // Agents' calls (ADR 0022): the server is in main and off unless turned on in Settings. The
+    // editor says it is ready only once it knows whether a show is open; until then main answers
+    // `app_closed`, not `no_show_open`
+    useEffect(
+        () => (isWebBuild || !showStateKnown ? undefined : startAgentBridge()),
+        [showStateKnown],
+    );
 
     useEffect(() => {
         // A file was just opened (the window reloads on every open): drop change-log rows left by
@@ -355,6 +388,9 @@ function App() {
                                             <EditorActionHandlers />
                                             <ModelFileDrop />
                                             <ExportCoordinatesModal />
+                                            {/* Below SelectedMarchersProvider: its page bridge moves the
+                                                playhead to a page in the same commit before the provider
+                                                drops hidden marchers (fork #1552) */}
                                             <TimelineResolverHost />
                                             <View3dPublisher />
                                             <SvgPreviewHandler />

@@ -520,6 +520,42 @@
         "notUnderstood": "Not understood — try again",
         "stepOf": "{step} of {count}"
     },
+    "commands": {
+        "agents": {
+            "expertOnlyNote": "Only in Expert mode: in Basic mode the call is refused."
+        },
+        "configureField": {
+            "description": "Sets the field up from a template (a football field, a grid) as one undo step. Running it again with the same template changes nothing.",
+            "summary": "The field now uses the {template} template.",
+            "summaryDryRun": "The field would use the {template} template.",
+            "title": "Configure the field"
+        },
+        "refusals": {
+            "cancelled": "The call was cancelled before anything changed.",
+            "editRefused": "The timeline won't take this edit where it is selected now. Ask the person to select the move or page to edit.",
+            "expertOnly": "{command} is only in Expert mode. Ask the person to switch to Expert in Settings.",
+            "internalError": "Something went wrong, so nothing was changed. Try again, and tell the person if it keeps happening.",
+            "invalidParams": "The “{param}” parameter isn't valid. Check the tool's input schema and try again.",
+            "invalidParamsAll": "The parameters aren't valid. Check the tool's input schema and try again.",
+            "locked": "A locked item can't be moved. Ask the person to unlock it, or choose another.",
+            "notFound": "Some ids in “{param}” aren't in the open show. Read the show again for the current ids.",
+            "playing": "The show is playing. Try again once playback stops.",
+            "readOnlyView": "The show is in Preview, which changes nothing. Ask the person to leave Preview."
+        },
+        "results": {
+            "applied": "The change was made.",
+            "unchanged": "Nothing changed: it was already that way."
+        },
+        "swapMarchers": {
+            "summary": "Swapped the two marchers' positions.",
+            "summaryDryRun": "Would swap the two marchers' positions."
+        },
+        "warnings": {
+            "checkFailed": "The change was made, but a check after it failed. Read the show to see where it stands.",
+            "expertMovesHere": "Some of these marchers use Expert moves here, so Basic mode left them where they are.",
+            "keptInMove": "Some of these marchers are in a shape or follow the leader, so they kept their move."
+        }
+    },
     "convertShow": {
         "backupFolder": "In {folder}",
         "backupIntro": "Before converting, OpenMarch saves an untouched copy of it next to your show:",
@@ -2082,6 +2118,7 @@
     "settings": {
         "appearance": "Appearance",
         "appearance.description": "How OpenMarch looks.",
+        "appearance.theme": "Theme",
         "database": "Database",
         "database.description": "Repair the file of the show that's open.",
         "database.noShowOpen": "Open a show to repair its file.",
@@ -2101,7 +2138,6 @@
         "field.stepSizeWarnings": "Step size warnings",
         "field.stepSizeWarnings.description": "Mark moves with steps too large to march, and always show their paths.",
         "general": "General",
-        "general.appearance": "Appearance",
         "general.appearance.dark": "Dark",
         "general.appearance.light": "Light",
         "general.updates": "Updates",
@@ -2115,7 +2151,7 @@
         "general.checkForUpdates": "Check for updates",
         "general.automaticDownload": "Download updates automatically",
         "general.automaticDownload.description": "Updates install when you quit OpenMarch, or right away with Update now.",
-        "general.description": "Editor mode, language and other app-wide preferences.",
+        "general.description": "Language, updates and where windows open.",
         "general.editorMode": "Editor mode",
         "general.editorMode.basic": "Basic",
         "general.editorMode.basic.description": "Pages, like a drill chart. Set each page; marchers hold until you move them again. Positions in the middle of a page are allowed.",
@@ -2148,10 +2184,8 @@
         "privacy": "Privacy",
         "privacy.analytics": "Share usage analytics",
         "privacy.analytics.description": "To help us improve OpenMarch, we collect analytics data, error logs, and session recordings. This helps us understand how you use the app and identify bugs. Read our <a>privacy policy</a> to learn more.",
-        "privacy.analytics.description.opt_out": "You can opt out of this if you'd prefer. Just know that OpenMarch is a free tool built by volunteers, and this data really helps us understand how designers are using the app and find bugs—especially when we don't hear about them right away on Discord or Facebook :)",
         "privacy.analytics.disabled": "You are not sharing analytics. If you experience issues or bugs, we will not be aware of them. If you have an issue, please <a>submit feedback</a> so that we can address it.",
         "privacy.analytics.enabled": "You're sharing usage analytics. Thank you for helping us improve OpenMarch for everyone.",
-        "privacy.analytics.toggle": "Enable analytics",
         "privacy.discord": "Discord status",
         "privacy.discord.about": "While Discord is open on this computer, your Discord status says you're designing a show in OpenMarch, and for how long. Your friends and the people in your servers can see it.",
         "privacy.discord.showName": "Show the show's name",
@@ -2165,6 +2199,7 @@
         "repairDotsFile.description": "This will create a new database file with '- FIXED' appended to the filename. The repair process will copy all data from the current database to a new one with the latest schema. History (undo/redo) will not be copied.",
         "repairDotsFile.error": "Error repairing database: {error}",
         "repairDotsFile.noFileOpen": "No database file is currently open",
+        "repairDotsFile.open": "Repair…",
         "repairDotsFile.repairing": "Repairing...",
         "repairDotsFile.success": "Database repaired successfully. Reloading...",
         "repairDotsFile.title": "Repair DOTS file",
@@ -6090,5 +6125,66 @@
     "changeShortcut": {
         "label": "Change shortcut…",
         "ariaLabel": "Change shortcut for {action}"
+    },
+    "agents": {
+        "anAgent": "An agent",
+        "refusals": {
+            "alreadyUndone": "That change has already been undone.",
+            "appClosed": "OpenMarch's editor isn't ready: it is loading or a show is opening. Try again in a moment.",
+            "busy": "OpenMarch is busy with other requests. Wait a moment and try again.",
+            "connectionLost": "The connection to OpenMarch dropped while this request was out, so it may or may not have been applied. Read the show before trying again.",
+            "noShowOpen": "No show is open. Ask the person to open the show they want you to work on.",
+            "notNewestStep": "The last change wasn't made by you, so yours can't be undone now. Ask the person.",
+            "showChanged": "Another show is open now. Read the show summary for its id, then try again.",
+            "unknownStep": "That change can't be undone by you any more: it isn't in the undo history. Read the show to see where it stands."
+        },
+        "relay": {
+            "notOwned": "OpenMarch's agent connection belongs to another account on this computer, so nothing was sent.",
+            "notRunning": "Open OpenMarch and turn on Agents in Settings.",
+            "unsupported": "On Windows, connect by URL: turn on Agents and Also allow connections by URL in OpenMarch's Settings."
+        },
+        "tools": {
+            "listMarchers": {
+                "description": "Lists every marcher (performer) in the open show with its id, drill number, name, section, year and notes. Props aren't included; list them with the props tool.",
+                "summary": "{count, plural, one {# marcher} other {# marchers}}.",
+                "title": "List the marchers"
+            },
+            "listProps": {
+                "description": "Lists the props and equipment in the open show with their ids (the same ids positions use), names, kind, color, whether they are locked, and their size in meters at the start of the show.",
+                "summary": "{count, plural, one {# prop} other {# props}}.",
+                "title": "List the props"
+            },
+            "pagePositions": {
+                "description": "Reads where every marcher and prop stands at the end of a page: in steps from the field's center front (x toward side 2, y toward the back), and as a written coordinate.",
+                "summary": "Positions of {count, plural, one {# marcher or prop} other {# marchers and props}}.",
+                "title": "Read positions on a page"
+            },
+            "pagePreview": {
+                "description": "Draws a page of the open show as a picture (PNG, at most 1600 pixels on its long side): the field and every marcher where they stand at the end of the page. Use it to check a change looks right.",
+                "summary": "The page's picture is attached.",
+                "title": "Preview a page"
+            },
+            "sectionAppearances": {
+                "description": "Reads how each section's marchers are drawn on the field: fill color, outline color, shape and whether they are shown.",
+                "summary": "{count, plural, one {# section has its own look} other {# sections have their own look}}.",
+                "title": "Read section colors"
+            },
+            "selection": {
+                "description": "Reads which marchers and props the person has selected now, and the selected page. Tools never act on the selection by themselves: pass these ids if the person asked you to change what they selected.",
+                "summary": "{count, plural, =0 {Nothing is selected.} one {# marcher or prop is selected.} other {# marchers and props are selected.}}",
+                "title": "Read the selection"
+            },
+            "showSummary": {
+                "description": "Reads the open show: its id (pass it as `show` to every change), the field, the mode (Basic or Expert), how many marchers each section has, the pages with their ids and counts, and the page the person has selected. Read this first.",
+                "summary": "The show has {marchers, plural, one {# marcher} other {# marchers}} on {pages, plural, one {# page} other {# pages}}.",
+                "title": "Read the show summary"
+            },
+            "undo": {
+                "description": "Undoes your own most recent change, named by the `step` id its result gave you. It works only while that change is the newest one: if the person changed something since, or already undid it, the call is refused. There is no redo; run the tool again instead.",
+                "summary": "Your change was undone.",
+                "title": "Undo my last change"
+            }
+        },
+        "you": "You"
     }
 }

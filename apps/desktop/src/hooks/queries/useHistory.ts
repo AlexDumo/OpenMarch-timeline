@@ -28,12 +28,22 @@ import tolgee from "@/global/singletons/Tolgee";
 import { useMarcherOrderStore } from "@/pathways/marcherOrderStore";
 import { undoInOrderSweep } from "@/pathways/orderSweepRoom";
 import type Marcher from "@/global/classes/Marcher";
-import { getSelectedPage } from "@/stores/SelectedPageStore";
+import { getSelectedPage, selectedPageSync } from "@/stores/SelectedPageStore";
 import { setSelectedMarchers as setStoreSelectedMarchers } from "@/stores/SelectedMarchersStore";
 import {
+    type HistoryIssue,
+    issueHistoryAction,
     setPendingHistoryFocus,
     useHistoryFocusStore,
+    userActedSince,
+    type SelectedPageBox,
 } from "@/stores/HistoryFocusStore";
+import {
+    selectionIsRange,
+    useTimelineSelectionStore,
+} from "@/stores/TimelineSelectionStore";
+import { getIsPlaying } from "@/stores/IsPlayingStore";
+import { pageFlags, type FlagPage } from "@/timeline/timelinePlayhead";
 
 const KEY_BASE = "history";
 
@@ -141,6 +151,53 @@ const selectHistoryMarchers = (
         ports.setSelectedMarchers(current.filter((m) => ids.has(m.id)));
 };
 
+/** The box of page `pageId` in `pages`, or `undefined` for home or a page not listed */
+const pageBoxOf = (
+    pages: readonly FlagPage[],
+    pageId: number,
+): SelectedPageBox | undefined => {
+    const range = pageFlags(pages).find((f) => f.page.id === pageId)?.range;
+    return range ? { pageId, start: range.start, end: range.end } : undefined;
+};
+
+/**
+ * The selected page's box, when it is the timeline's window (the page's own, not a move's clip
+ * over the same counts), read as an undo or redo starts (#1553).
+ */
+const selectedPageBoxNow = (
+    ports: HistoryFocusPorts,
+): SelectedPageBox | undefined => {
+    const pageId = ports.currentPageId();
+    if (pageId == null) return undefined;
+    const box = pageBoxOf(selectedPageSync.pages, pageId);
+    const store = useTimelineSelectionStore.getState();
+    return box &&
+        store.windowTimelineId === null &&
+        selectionIsRange(store.selection, box.start, box.end)
+        ? box
+        : undefined;
+};
+
+/**
+ * An undo or redo that goes to the page already selected and grows or shrinks it (a page deleted
+ * next to it, or brought back): when that page's box was the window as the action started, its
+ * box at the new size is selected, as the edit itself selected it (#1553). The timeline page
+ * bridge goes to a page only when another one is selected, so it doesn't here, and the old
+ * window would match no page box. A window changed since, playback and an isolated move are left
+ * alone, as the bridge leaves them.
+ */
+const followSelectedPageBox = (
+    pages: readonly FlagPage[],
+    before: SelectedPageBox,
+) => {
+    const store = useTimelineSelectionStore.getState();
+    if (getIsPlaying() || store.isolation) return;
+    if (!selectionIsRange(store.selection, before.start, before.end)) return;
+    const box = pageBoxOf(pages, before.pageId);
+    if (!box || (box.start === before.start && box.end === before.end)) return;
+    store.selectRange(box.start, box.end);
+};
+
 /** Undoes or redoes one step in the database (an open Set order closes instead). */
 const startHistoryAction = async (
     type: "undo" | "redo",
@@ -168,6 +225,9 @@ const finishHistoryAction = async (
     type: "undo" | "redo",
     qc: QueryClient,
     ports: HistoryFocusPorts,
+    issued: HistoryIssue | undefined,
+    /** The selected page's box as the action started, when it was the window */
+    pageBox?: SelectedPageBox,
 ) => {
     // Invalidate history query
     void qc.invalidateQueries({
@@ -186,13 +246,19 @@ const finishHistoryAction = async (
     // Positions need nothing: the resolver store follows the action's change batch
 
     // Page 0 has id 0, so compare with undefined. The page and its marchers are applied by
-    // `usePerformHistoryAction`'s effect, once the page is in the page list.
+    // `usePerformHistoryAction`'s effect, once the page is in the page list; neither if the user
+    // chose a page or marchers in the meantime.
     if (response.pageIdToGoTo != null)
         setPendingHistoryFocus({
             pageId: response.pageIdToGoTo,
             marcherIds: response.marcherIdsToSelect,
+            issued,
+            pageBox,
         });
-    else if (response.marcherIdsToSelect != null)
+    else if (
+        response.marcherIdsToSelect != null &&
+        !(issued && userActedSince(issued))
+    )
         selectHistoryMarchers(response.marcherIdsToSelect, qc, ports);
 };
 
@@ -207,8 +273,10 @@ export const runHistoryAction = async (
     qc: QueryClient,
     ports: HistoryFocusPorts = storeFocusPorts,
 ): Promise<PerformHistoryActionResponse> => {
+    const issued = issueHistoryAction();
+    const pageBox = selectedPageBoxNow(ports);
     const response = await startHistoryAction(type, ports);
-    await finishHistoryAction(response, type, qc, ports);
+    await finishHistoryAction(response, type, qc, ports, issued, pageBox);
     return response;
 };
 
@@ -231,6 +299,18 @@ export const runAgentUndo = async (
         await safelyInvalidateQueries(result.response.queriesToInvalidate, qc);
     return result;
 };
+
+/**
+ * An undo or redo, with what the user had when it was asked for if it waited in the history queue
+ * (`queueHistoryAction`); without it, that is read as it starts.
+ */
+export type HistoryRequest =
+    | "undo"
+    | "redo"
+    | { readonly direction: "undo" | "redo"; readonly issued: HistoryIssue };
+
+const requestDirection = (request: HistoryRequest): "undo" | "redo" =>
+    typeof request === "string" ? request : request.direction;
 
 export const usePerformHistoryAction = () => {
     const qc = useQueryClient();
@@ -256,19 +336,43 @@ export const usePerformHistoryAction = () => {
         // The store's, not this render's: another mounted copy of this hook may have applied it
         const focus = useHistoryFocusStore.getState().pendingFocus;
         if (!focus) return;
+        // The user went to a page or chose marchers since: theirs wins
+        if (focus.issued && userActedSince(focus.issued)) {
+            setPendingHistoryFocus(null);
+            return;
+        }
         const page = pages?.find((p) => p.id === focus.pageId);
         if (!page) return;
         setPendingHistoryFocus(null);
         if (selectedPageContext?.selectedPage?.id !== page.id)
             setSelectedPage(page);
+        else if (focus.pageBox?.pageId === page.id)
+            followSelectedPageBox(pages, focus.pageBox);
         if (focus.marcherIds)
             selectHistoryMarchers(focus.marcherIds, qc, ports);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [pendingFocus, pages]);
 
     return useMutation({
-        mutationFn: (type: "undo" | "redo") => startHistoryAction(type, ports),
-        onSuccess: (response, type) =>
-            finishHistoryAction(response, type, qc, ports),
+        // What the user had as the press that asked for it was handled, or as it was queued
+        // (`queueHistoryAction`); and the page's box before the step, while it has its old size
+        onMutate: (request: HistoryRequest) => ({
+            issued:
+                typeof request === "string"
+                    ? issueHistoryAction()
+                    : request.issued,
+            pageBox: selectedPageBoxNow(ports),
+        }),
+        mutationFn: (request: HistoryRequest) =>
+            startHistoryAction(requestDirection(request), ports),
+        onSuccess: (response, request, started) =>
+            finishHistoryAction(
+                response,
+                requestDirection(request),
+                qc,
+                ports,
+                started?.issued,
+                started?.pageBox,
+            ),
     });
 };

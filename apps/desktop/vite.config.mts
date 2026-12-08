@@ -50,8 +50,9 @@ export default defineConfig(({ command }) => {
             }),
             electron([
                 {
-                    // Main-Process entry file of the Electron App.
-                    entry: "electron/main/index.ts",
+                    // Main-Process entry file of the Electron App: `start.ts` checks for the
+                    // agents relay (`--mcp-stdio`) before the app's own startup (`index.ts`) loads
+                    entry: { index: "electron/main/start.ts" },
                     onstart(options) {
                         if (process.env.VSCODE_DEBUG) {
                             console.log(
