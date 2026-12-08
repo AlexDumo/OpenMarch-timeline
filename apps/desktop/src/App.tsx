@@ -52,6 +52,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { queryClient } from "./global/queryClient";
 import { ReactQueryDevtools } from "@tanstack/react-query-devtools";
 import { createAllUndoTriggers, resetTimelineChangeLog } from "./db-functions";
+import { resetHistorySteps } from "./db-functions/historySteps";
 import { db } from "./global/database/db";
 import {
     historyKeys,
@@ -237,6 +238,10 @@ function App() {
                 console.error("Error creating undo triggers:", error);
             });
     }, [databaseIsReady]);
+
+    // Who made each undo step is kept for the open show only: steps from before an open count as
+    // the person's, and an agent's step ids from another show are unknown (ADR 0022 §5)
+    useEffect(() => resetHistorySteps(), [databaseIsReady]);
 
     useEffect(() => {
         // A file was just opened (the window reloads on every open): drop change-log rows left by
