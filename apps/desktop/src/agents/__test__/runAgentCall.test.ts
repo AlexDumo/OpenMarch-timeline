@@ -1,0 +1,602 @@
+// cspell:words Vous
+/* eslint-disable max-lines-per-function */
+import { afterEach, beforeEach, describe, expect, it as plainIt } from "vitest";
+import { z } from "zod";
+import { eq } from "drizzle-orm";
+import { describeDbTests, schema, type DbConnection } from "@/test/base";
+import {
+    getCurrentUndoGroup,
+    performRedo,
+    performUndo,
+    transactionWithHistory,
+} from "@/db-functions/history";
+import {
+    listHistorySteps,
+    resetHistorySteps,
+} from "@/db-functions/historySteps";
+import { isJsonSafe, REFUSAL_CODES } from "@/commands/result";
+import { refuse } from "@/commands/runCommand";
+import { useEditorModeStore } from "@/stores/EditorModeStore";
+import { useIsPlayingStore } from "@/stores/IsPlayingStore";
+import { usePreviewModeStore } from "@/stores/PreviewModeStore";
+import { agentDisplayName, runAgentCall } from "../runAgentCall";
+import { allAgentTools } from "../agentTools";
+import { readResultSchema, type AgentToolSpec } from "../agentTool";
+import { openShow, showClosed, showOpened } from "../openShow";
+import type { AgentCall } from "../protocol";
+
+/**
+ * Agent calls in the editor (ADR 0022 §4.4, §5, §6): the shared checks in order, the show on every
+ * result, results checked before they leave, the tool list, and an agent's undo of its own step.
+ */
+
+afterEach(() => {
+    useEditorModeStore.setState({ mode: "expert" });
+    useIsPlayingStore.setState({ isPlaying: false });
+    usePreviewModeStore.setState({ isPreview: false });
+    showClosed();
+});
+
+const signal = () => new AbortController().signal;
+let calls = 0;
+const call = (
+    tool: string,
+    args: unknown,
+    client: string | null = "Test Agent",
+): AgentCall => ({
+    callId: `c${++calls}`,
+    tool,
+    args,
+    client,
+});
+
+/** A tool whose result is `result`, or that throws `throws` */
+const fakeTool = (
+    name: string,
+    {
+        result,
+        throws,
+        takesShow = true,
+    }: {
+        result?: Record<string, unknown>;
+        throws?: Error;
+        takesShow?: boolean;
+    },
+): AgentToolSpec => {
+    const output = readResultSchema({
+        step: z.string().optional(),
+        extra: z.unknown().optional(),
+    });
+    return {
+        listing: {
+            name,
+            title: name,
+            description: name,
+            inputSchema: { type: "object" },
+            outputSchema: { type: "object" },
+            annotations: {
+                readOnlyHint: !takesShow,
+                destructiveHint: false,
+                idempotentHint: false,
+                openWorldHint: false,
+            },
+        },
+        output,
+        takesShow,
+        run: async () => {
+            if (throws) throw throws;
+            return { result: result as { ok: boolean } };
+        },
+    };
+};
+
+const table = (...tools: AgentToolSpec[]) =>
+    new Map(tools.map((tool) => [tool.listing.name, tool]));
+
+describe("the shared checks", () => {
+    const write = fakeTool("write", {
+        result: { ok: true, summary: "Done.", step: "st_1" },
+    });
+
+    plainIt("refuses with no show open", async () => {
+        const answer = await runAgentCall(
+            call("write", {}),
+            table(write),
+            signal(),
+        );
+        expect(answer.result).toMatchObject({
+            ok: false,
+            code: "no_show_open",
+        });
+    });
+
+    plainIt(
+        "refuses a missing show id with invalid_params, and another show's with show_changed",
+        async () => {
+            const show = showOpened("Fall 2027");
+            const missing = await runAgentCall(
+                call("write", {}),
+                table(write),
+                signal(),
+            );
+            expect(missing.result).toMatchObject({
+                ok: false,
+                code: "invalid_params",
+                param: "show",
+            });
+            const other = await runAgentCall(
+                call("write", { show: "sh_old" }),
+                table(write),
+                signal(),
+            );
+            // The refusal names the open show but never carries its id
+            expect(other.result).toMatchObject({
+                ok: false,
+                code: "show_changed",
+                show: { name: "Fall 2027" },
+            });
+            expect(JSON.stringify(other.result)).not.toContain(show.id);
+            const ok = await runAgentCall(
+                call("write", { show: show.id }),
+                table(write),
+                signal(),
+            );
+            expect(ok.result).toEqual({
+                ok: true,
+                summary: "Done.",
+                step: "st_1",
+                show: { id: show.id, name: "Fall 2027" },
+            });
+        },
+    );
+
+    plainIt(
+        "a new open gives the show a new id, so the old one is refused",
+        async () => {
+            const first = showOpened("A");
+            showOpened("A");
+            const answer = await runAgentCall(
+                call("write", { show: first.id }),
+                table(write),
+                signal(),
+            );
+            expect(answer.result).toMatchObject({
+                ok: false,
+                code: "show_changed",
+            });
+        },
+    );
+
+    plainIt("a read takes no show id", async () => {
+        showOpened("A");
+        const read = fakeTool("read", {
+            result: { ok: true, summary: "Read." },
+            takesShow: false,
+        });
+        const answer = await runAgentCall(
+            call("read", {}),
+            table(read),
+            signal(),
+        );
+        expect(answer.result).toMatchObject({
+            ok: true,
+            show: { id: openShow()!.id },
+        });
+    });
+
+    plainIt(
+        "a thrown error reaches the agent as internal_error without its message",
+        async () => {
+            const show = showOpened("A");
+            const thrower = fakeTool("write", {
+                throws: new Error(
+                    'SQLITE_ERROR near "DROP TABLE marchers" in /home/someone/show.dots',
+                ),
+            });
+            const answer = await runAgentCall(
+                call("write", { show: show.id }),
+                table(thrower),
+                signal(),
+            );
+            expect(answer.result).toMatchObject({
+                ok: false,
+                code: "internal_error",
+            });
+            expect(JSON.stringify(answer)).not.toMatch(/SQLITE|DROP|someone/);
+        },
+    );
+
+    plainIt(
+        "a result that isn't JSON-safe is internal_error before a write, ok with check_failed after one",
+        async () => {
+            const show = showOpened("A");
+            const unsafe = fakeTool("write", {
+                result: { ok: true, summary: "Done.", extra: new Set([1]) },
+            });
+            const before = await runAgentCall(
+                call("write", { show: show.id }),
+                table(unsafe),
+                signal(),
+            );
+            expect(before.result).toMatchObject({
+                ok: false,
+                code: "internal_error",
+            });
+            const committed = fakeTool("write", {
+                result: {
+                    ok: true,
+                    summary: "Done.",
+                    step: "st_9",
+                    extra: new Map(),
+                },
+            });
+            const after = await runAgentCall(
+                call("write", { show: show.id }),
+                table(committed),
+                signal(),
+            );
+            expect(after.result).toMatchObject({
+                ok: true,
+                step: "st_9",
+                warnings: [{ code: "check_failed" }],
+            });
+            expect(isJsonSafe(after.result)).toBe(true);
+        },
+    );
+
+    plainIt(
+        'shows a client named like the person or the app as "An agent"',
+        () => {
+            expect(agentDisplayName("Claude Desktop")).toBe("Claude Desktop");
+            for (const name of [
+                "You",
+                " you ",
+                "YOU",
+                "OpenMarch",
+                "Open March",
+                "Vous",
+                "あなた",
+                "",
+                null,
+            ])
+                expect(agentDisplayName(name)).toBe("An agent");
+            expect(agentDisplayName("Cla‮ude​ Desktop\n")).toBe(
+                "Claude Desktop",
+            );
+            expect(agentDisplayName("x".repeat(60))).toHaveLength(40);
+        },
+    );
+});
+
+describe("the tool list", () => {
+    plainIt(
+        "every tool has a title, both schemas with an object root, and its hints",
+        () => {
+            const tools = allAgentTools();
+            const names = tools.map((t) => t.listing.name);
+            expect(new Set(names).size).toBe(names.length);
+            expect(names).toEqual(
+                expect.arrayContaining([
+                    "get_show_summary",
+                    "list_marchers",
+                    "get_page_positions",
+                    "list_props",
+                    "list_section_appearances",
+                    "get_selection",
+                    "render_page_preview",
+                    "configure_field",
+                    "undo_my_last_change",
+                ]),
+            );
+            for (const { listing, takesShow } of tools) {
+                expect(listing.name).toMatch(/^[a-z][a-z0-9_]*$/);
+                expect(listing.title).toBeTruthy();
+                expect(listing.title).not.toContain(".");
+                expect(listing.description).toBeTruthy();
+                expect(listing.inputSchema.type).toBe("object");
+                expect(listing.outputSchema.type).toBe("object");
+                expect(listing.annotations.openWorldHint).toBe(false);
+                // A tool that changes the show takes its id; a read tool doesn't
+                expect(takesShow).toBe(!listing.annotations.readOnlyHint);
+                if (takesShow)
+                    expect(listing.inputSchema.required).toContain("show");
+            }
+            const readOnly = tools.filter(
+                (t) => t.listing.annotations.readOnlyHint,
+            );
+            expect(readOnly.map((t) => t.listing.name)).toEqual([
+                "get_show_summary",
+                "list_marchers",
+                "get_page_positions",
+                "list_props",
+                "list_section_appearances",
+                "get_selection",
+                "render_page_preview",
+            ]);
+        },
+    );
+});
+
+const tools = () => table(...allAgentTools());
+
+const firstMarcherId = async (db: DbConnection) =>
+    (await db.select({ id: schema.marchers.id }).from(schema.marchers).all())
+        .map((m) => m.id)
+        .sort((a, b) => a - b)[0]!;
+
+/** The person renames a marcher: their own undo step */
+const personRename = (db: DbConnection, id: number, name: string) =>
+    transactionWithHistory(db, "personRename", async (tx) => {
+        await tx
+            .update(schema.marchers)
+            .set({ name })
+            .where(eq(schema.marchers.id, id))
+            .run();
+    });
+
+describeDbTests("agent tools on a show", (it) => {
+    beforeEach(() => resetHistorySteps());
+
+    it("read tools answer with valid results and make no history step", async ({
+        db,
+        marchersAndPages,
+    }) => {
+        void marchersAndPages;
+        const show = showOpened("Show");
+        const group = await getCurrentUndoGroup(db);
+        const summary = await runAgentCall(
+            call("get_show_summary", {}),
+            tools(),
+            signal(),
+        );
+        expect(summary.result).toMatchObject({
+            ok: true,
+            show: { id: show.id },
+        });
+        const pages = (summary.result as { pages: { id: number }[] }).pages;
+        expect(pages.length).toBeGreaterThan(0);
+        const marchers = await runAgentCall(
+            call("list_marchers", {}),
+            tools(),
+            signal(),
+        );
+        expect(
+            (marchers.result as { marchers: unknown[] }).marchers.length,
+        ).toBeGreaterThan(0);
+        const positions = await runAgentCall(
+            call("get_page_positions", { page: pages[0]!.id }),
+            tools(),
+            signal(),
+        );
+        expect(positions.result).toMatchObject({
+            ok: true,
+            page_id: pages[0]!.id,
+        });
+        for (const read of [
+            "list_props",
+            "list_section_appearances",
+            "get_selection",
+        ]) {
+            const answer = await runAgentCall(
+                call(read, {}),
+                tools(),
+                signal(),
+            );
+            expect(answer.result).toMatchObject({ ok: true });
+        }
+        for (const answer of [summary, marchers, positions])
+            expect(isJsonSafe(answer.result)).toBe(true);
+        expect(await getCurrentUndoGroup(db)).toBe(group);
+        expect(listHistorySteps().undo).toEqual([]);
+    });
+
+    it("bad parameters and unknown pages are coded refusals", async ({
+        db,
+    }) => {
+        void db;
+        showOpened("Show");
+        const extra = await runAgentCall(
+            call("get_show_summary", { x: 1 }),
+            tools(),
+            signal(),
+        );
+        expect(extra.result).toMatchObject({
+            ok: false,
+            code: "invalid_params",
+            param: "x",
+        });
+        const wrongType = await runAgentCall(
+            call("get_page_positions", { page: "one" }),
+            tools(),
+            signal(),
+        );
+        expect(wrongType.result).toMatchObject({
+            ok: false,
+            code: "invalid_params",
+            param: "page",
+        });
+        const missing = await runAgentCall(
+            call("render_page_preview", { page: 987654 }),
+            tools(),
+            signal(),
+        );
+        expect(missing.result).toMatchObject({
+            ok: false,
+            code: "not_found",
+            param: "page",
+        });
+        for (const answer of [extra, wrongType, missing]) {
+            expect(REFUSAL_CODES).toContain(
+                (answer.result as { code: string }).code,
+            );
+            expect(
+                (answer.result as { reason: string }).reason.length,
+            ).toBeGreaterThan(0);
+        }
+    });
+
+    it("an agent's write is a named step with its id; it may undo it only while it is the newest", async ({
+        db,
+        marchersAndPages,
+    }) => {
+        void marchersAndPages;
+        const show = showOpened("Show");
+        const write = await runAgentCall(
+            call("configure_field", {
+                show: show.id,
+                template: "COLLEGE_FOOTBALL_FIELD_WITH_END_ZONES",
+                keep: "none",
+            }),
+            tools(),
+            signal(),
+        );
+        expect(write.result).toMatchObject({ ok: true, show: { id: show.id } });
+        const step = (write.result as { step?: string }).step;
+        expect(step).toMatch(/^st_/);
+        // Undo names the step and who made it
+        expect(listHistorySteps().undo[0]).toMatchObject({
+            actor: { kind: "agent", name: "Test Agent" },
+            label: "Configure the field",
+            stepId: step,
+        });
+
+        // The person edits after it: the agent's undo is refused
+        const id = await firstMarcherId(db);
+        await personRename(db, id, "Person's");
+        const refused = await runAgentCall(
+            call("undo_my_last_change", { show: show.id, step }),
+            tools(),
+            signal(),
+        );
+        expect(refused.result).toMatchObject({
+            ok: false,
+            code: "not_newest_step",
+        });
+
+        // The person undoes their edit: the agent's step is the newest again
+        await performUndo(db);
+        const undone = await runAgentCall(
+            call("undo_my_last_change", { show: show.id, step }),
+            tools(),
+            signal(),
+        );
+        expect(undone.result).toMatchObject({
+            ok: true,
+            undone: "Configure the field",
+            show: { id: show.id },
+        });
+        const again = await runAgentCall(
+            call("undo_my_last_change", { show: show.id, step }),
+            tools(),
+            signal(),
+        );
+        expect(again.result).toMatchObject({
+            ok: false,
+            code: "already_undone",
+        });
+        // The person redoes it: the agent may undo it again
+        await performRedo(db);
+        const afterRedo = await runAgentCall(
+            call("undo_my_last_change", { show: show.id, step }),
+            tools(),
+            signal(),
+        );
+        expect(afterRedo.result).toMatchObject({ ok: true });
+        const unknown = await runAgentCall(
+            call("undo_my_last_change", { show: show.id, step: "st_never" }),
+            tools(),
+            signal(),
+        );
+        expect(unknown.result).toMatchObject({
+            ok: false,
+            code: "unknown_step",
+        });
+    });
+
+    it("an Expert-only refusal, playing and Preview are refused before anything runs", async ({
+        db,
+    }) => {
+        const show = showOpened("Show");
+        const group = await getCurrentUndoGroup(db);
+        const args = {
+            show: show.id,
+            template: "COLLEGE_FOOTBALL_FIELD_WITH_END_ZONES",
+        };
+        useIsPlayingStore.setState({ isPlaying: true });
+        expect(
+            (
+                await runAgentCall(
+                    call("configure_field", args),
+                    tools(),
+                    signal(),
+                )
+            ).result,
+        ).toMatchObject({ ok: false, code: "playing" });
+        expect(
+            (
+                await runAgentCall(
+                    call("undo_my_last_change", {
+                        show: show.id,
+                        step: "st_x",
+                    }),
+                    tools(),
+                    signal(),
+                )
+            ).result,
+        ).toMatchObject({ ok: false, code: "playing" });
+        useIsPlayingStore.setState({ isPlaying: false });
+        usePreviewModeStore.setState({ isPreview: true });
+        expect(
+            (
+                await runAgentCall(
+                    call("configure_field", args),
+                    tools(),
+                    signal(),
+                )
+            ).result,
+        ).toMatchObject({ ok: false, code: "read_only_view" });
+        expect(await getCurrentUndoGroup(db)).toBe(group);
+    });
+
+    it("a call cancelled before it runs leaves nothing applied and no step", async ({
+        db,
+    }) => {
+        const show = showOpened("Show");
+        const group = await getCurrentUndoGroup(db);
+        const abort = new AbortController();
+        abort.abort();
+        const answer = await runAgentCall(
+            call("configure_field", {
+                show: show.id,
+                template: "COLLEGE_FOOTBALL_FIELD_WITH_END_ZONES",
+            }),
+            tools(),
+            abort.signal,
+        );
+        expect(answer.result).toMatchObject({ ok: false, code: "cancelled" });
+        expect(await getCurrentUndoGroup(db)).toBe(group);
+        expect(listHistorySteps().undo).toEqual([]);
+    });
+
+    it("a person's command step is theirs, named, with no step id", async ({
+        db,
+    }) => {
+        const { configureFieldCommand } =
+            await import("@/commands/configureField");
+        const { runCommand } = await import("@/commands/runCommand");
+        const outcome = await runCommand(
+            configureFieldCommand,
+            { template: "COLLEGE_FOOTBALL_FIELD_WITH_END_ZONES" },
+            { surface: "person", db },
+        );
+        expect(outcome.result).toMatchObject({ ok: true });
+        expect(outcome.result).not.toHaveProperty("step");
+        expect(listHistorySteps().undo[0]).toMatchObject({
+            actor: { kind: "person" },
+            label: "Configure the field",
+            stepId: null,
+        });
+    });
+});
+
+void refuse;

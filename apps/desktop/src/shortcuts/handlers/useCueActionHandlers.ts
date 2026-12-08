@@ -76,11 +76,17 @@ function useSetFacing(
     const choice: FacingChoice = { kind: pick };
     const checked = commands.facingAlready(choice);
     useActionHandler(FACING_ACTIONS[pick], () => commands.setFacing(choice), {
-        enabled: !isPlaying && commands.canSet("usual") && !checked,
+        enabled: !isPlaying && commands.canSetFacing() && !checked,
         checked,
         disabledReason: checked
             ? undefined
-            : setReason(commands, isPlaying, false, "cues.reason.pausedFacing"),
+            : setReason(
+                  commands,
+                  isPlaying,
+                  false,
+                  "cues.reason.pausedFacing",
+                  commands.facingIds,
+              ),
         label: sideName
             ? () => tolgee.t("actions.cues.setFacing", { item: sideName })
             : undefined,
@@ -120,11 +126,13 @@ function setReason(
     isPlaying: boolean,
     select = false,
     pausedKey = "cues.reason.paused",
+    /** Who it would reach: the selected performers, or for Facing, props too */
+    reached: readonly number[] = commands.selectedIds,
 ): string | undefined {
     if (isPlaying)
         return tolgee.t(select ? "cues.reason.pausedSelect" : pausedKey);
     const needsSelection = !select;
-    if (needsSelection && commands.selectedIds.length === 0)
+    if (needsSelection && reached.length === 0)
         return tolgee.t("actions.shape.noMarchersSelected");
     if (commands.count === null) return tolgee.t("cues.reason.noCount");
     return undefined;
@@ -353,12 +361,13 @@ export function useCueActionHandlers() {
             commands.setFacing({ kind: "angle", degrees });
         },
         {
-            enabled: !isPlaying && commands.canSet("usual"),
+            enabled: !isPlaying && commands.canSetFacing(),
             disabledReason: setReason(
                 commands,
                 isPlaying,
                 false,
                 "cues.reason.pausedFacing",
+                commands.facingIds,
             ),
         },
     );
@@ -377,11 +386,13 @@ export function useCueActionHandlers() {
     );
 
     const editable = !isPlaying && commands.cue !== null;
+    // Who the picked cue's Add/Remove selected reaches: a Facing cue takes props too
+    const reachedIds = facingCue ? commands.facingIds : commands.selectedIds;
     useActionHandler("cueAddSelected", () => commands.editPerformers("add"), {
         enabled: editable && commands.edited("add") !== null,
         disabledReason:
             cueWhy ??
-            (commands.selectedIds.length === 0
+            (reachedIds.length === 0
                 ? tolgee.t("actions.shape.noMarchersSelected")
                 : commands.edited("add") === null
                   ? tolgee.t("cues.reason.allIn")
@@ -394,7 +405,7 @@ export function useCueActionHandlers() {
             enabled: editable && commands.edited("remove") !== null,
             disabledReason:
                 cueWhy ??
-                (commands.selectedIds.length === 0
+                (reachedIds.length === 0
                     ? tolgee.t("actions.shape.noMarchersSelected")
                     : commands.edited("remove") === null
                       ? tolgee.t("cues.reason.noneIn")
@@ -460,7 +471,7 @@ export function useCueActionHandlers() {
                 show,
                 keyTargetIn(show.cues, useFacingKeyStore.getState().refs),
             ),
-            new Set(commands.selectedIds),
+            new Set(commands.facingIds),
         );
         if (onKey.length > 0)
             commands.moveCues(

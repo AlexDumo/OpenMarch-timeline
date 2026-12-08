@@ -22,7 +22,7 @@ import { runActionWhenReady } from "@/test/runActionWhenReady";
 // Mutations invalidate through the app's query client; use the harness's (as in
 // EditorActionHandlersModes.test.tsx)
 const app = vi.hoisted(() => ({ client: (): unknown => null }));
-vi.mock("@/App", () => ({
+vi.mock("@/global/queryClient", () => ({
     get queryClient() {
         return app.client();
     },

@@ -30,7 +30,7 @@ import {
 import FieldPropertiesTemplates from "@/global/classes/FieldProperties.templates";
 import { baseTemplateOf, changesFromTemplate } from "../fieldEditPlans";
 import { fieldSizeSteps } from "../lines";
-import { useApplyFieldEdits } from "../useApplyFieldEdits";
+import { useConfigureField } from "../useConfigureField";
 import { Group, Row } from "./settingsInputs";
 
 const idOfName = (name: string): FieldTemplateId | undefined =>
@@ -46,7 +46,7 @@ const idOfName = (name: string): FieldTemplateId | undefined =>
  */
 export function TemplateSection({ fp }: { fp: FieldProperties }) {
     const { t } = useTranslate();
-    const apply = useApplyFieldEdits();
+    const configureField = useConfigureField();
     const base = baseTemplateOf(fp);
     const changes = useMemo(
         () => (base ? changesFromTemplate(fp, base.template) : 0),
@@ -239,14 +239,9 @@ export function TemplateSection({ fp }: { fp: FieldProperties }) {
                                 data-testid="field-template-apply"
                                 onClick={() => {
                                     if (picked)
-                                        void apply({
-                                            edit: "applyTemplate",
-                                            args: {
-                                                template: picked,
-                                                keep: keepLook
-                                                    ? "look"
-                                                    : "none",
-                                            },
+                                        void configureField({
+                                            template: picked,
+                                            keep: keepLook ? "look" : "none",
                                         });
                                 }}
                             >

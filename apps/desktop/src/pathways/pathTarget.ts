@@ -49,6 +49,12 @@ export interface PathTarget {
     /** The route's last leg's bulge (`toBulge`, R-14″, step 10a); absent for none */
     toBulge?: number;
     /**
+     * An own path walked exactly (ADR 0018: a recorded take, an import): the line the marcher
+     * walks, drawn in place of `points`, which an exact path doesn't keep (its route holds only its
+     * ends). Absent for a drawn path.
+     */
+    exactLine?: XY[];
+    /**
      * A group path (pathways step 15), or null for one marcher's own path. For a group the
      * target's `from` and `to` are the reference line's ends (F and G), `routeId` the group path
      * (null while a new one is drawn) and `points` its reference points; `marcherId` and
@@ -880,6 +886,31 @@ export async function findTrailDrawTarget(
     };
 }
 
+/** An exact route's line as walked, for `PathTarget.exactLine`; nothing for a drawn route */
+const exactLineOf = (
+    resolver: Pick<Resolver, "positionAt">,
+    r: Pick<MoveRoute, "exact" | "marcherId" | "start" | "end">,
+): { exactLine?: XY[] } =>
+    r.exact
+        ? { exactLine: walkedLine(resolver, r.marcherId, r.start, r.end) }
+        : {};
+
+/** Points a sixteenth of a count apart along where `marcherId` walks from `start` to `end` */
+function walkedLine(
+    resolver: Pick<Resolver, "positionAt">,
+    marcherId: number,
+    start: number,
+    end: number,
+): XY[] {
+    const out: XY[] = [];
+    const n = Math.max(1, Math.ceil((end - start) * 16));
+    for (let i = 0; i <= n; i++)
+        out.push(
+            xy(resolver.positionAt(marcherId, start + ((end - start) * i) / n)),
+        );
+    return out;
+}
+
 /**
  * The move of `marcherId` at `beat` that a path is drawn on (`moveAt`): the row that holds the
  * beat, or arrives there when the beat is on its end (a page flag shows where the page arrives),
@@ -916,6 +947,7 @@ export async function findPathTarget(
         routeId: ownRouteId,
         points: route?.geometry.points ?? [],
         ...(route ? toBulgeOf(route.geometry) : {}),
+        ...(route ? exactLineOf(resolver, { ...route, marcherId }) : {}),
         ends: route
             ? { from: xy(route.geometry.from), to: xy(route.geometry.to) }
             : null,
@@ -973,6 +1005,7 @@ export function targetOfRoute(
             points: g.points,
             ends: { from: xy(g.from), to: xy(g.to) },
             ...toBulgeOf(g),
+            ...exactLineOf(resolver, r),
             group: null,
             span,
         };

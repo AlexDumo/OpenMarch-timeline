@@ -49,7 +49,7 @@ describe("itemGeometryAt", () => {
         });
     });
 
-    it("eases in from the click of B - L + 1 to the click of B", () => {
+    it("changes at an even speed from the click of B - L + 1 to the click of B", () => {
         // Ends on 10, takes 5 counts: from the click of 6 to the click of 10
         const changes = [
             change(0, { width: 2, depth: 1, height: 0, rotation: 0 }),
@@ -65,7 +65,7 @@ describe("itemGeometryAt", () => {
             width: 2,
             progress: 0,
         });
-        // Halfway in time is halfway in size on a symmetric ease
+        // Halfway in time is halfway in size
         expect(itemGeometryAt(changes, 8)).toMatchObject({
             width: 4,
             depth: 2,
@@ -73,10 +73,8 @@ describe("itemGeometryAt", () => {
             rotation: 45,
             progress: 0.5,
         });
-        const early = itemGeometryAt(changes, 7)!;
-        // Eased: slower than linear near the start
-        expect(early.width).toBeGreaterThan(2);
-        expect(early.width).toBeLessThan(3);
+        // Even speed, like a move (fork #1094): a quarter of the way in time is a quarter in size
+        expect(itemGeometryAt(changes, 7)!.width).toBe(3);
         expect(itemGeometryAt(changes, 10)).toMatchObject({
             width: 6,
             progress: 1,

@@ -42,6 +42,7 @@ import {
     itemOutlineChanges,
 } from "@/items/itemOutlineTimeline";
 import { propColorsByMarcher } from "@/items/propColor";
+import { usePropTurns } from "@/items/usePropTurns";
 import { useDatabaseReady } from "@/hooks/useDatabaseReady";
 import { useTimingObjects } from "@/hooks";
 import { useFieldImage } from "@/view3d/window/useFieldImage";
@@ -83,6 +84,8 @@ import {
 } from "@/shapes/placed/PlacedBoxesOverlay";
 import { ShapeEditor } from "@/shapes/editor/ShapeEditorBar";
 import { PathEditor } from "@/pathways/PathEditor";
+import { RecordModeFrame, RecordPathCounter } from "@/pathways/RecordPath";
+import { useRecordPathStore } from "@/pathways/recordPathStore";
 import HandleMenu from "@/shapes/editor/HandleMenu";
 import FavoritesRing from "@/shapes/tool/FavoritesRing";
 import DockedCommandBar from "@/shortcuts/palette/DockedCommandBar";
@@ -844,6 +847,8 @@ function ThreeFieldView() {
     const opened = useRef(false);
     usePreviewFit(preview, ready, settled);
     useFieldEditFit(fieldEditing, ready);
+    // Record mode: the path chip's edits wait until Done (the takes own the field)
+    const recordMode = useRecordPathStore((s) => s.phase !== "idle");
 
     return (
         <div
@@ -855,8 +860,12 @@ function ThreeFieldView() {
             )}
             data-testid="threeField"
         >
+            <RecordModeFrame />
+            {/* Record mode's bar, or a take's count and its Stop and Discard, inside the field */}
+            <RecordPathCounter />
             {/* What a drag edits: Preview edits nothing */}
-            {!preview && !fieldEditing && (
+            {/* Record mode's bar says what a take records instead */}
+            {!preview && !fieldEditing && !recordMode && (
                 <>
                     <TimelineIsolationBar />
                     <TimelineFromStartBadge />
@@ -1071,7 +1080,7 @@ function ThreeFieldView() {
                 {fieldProperties && (
                     <ShapeEditor stepPx={fieldProperties.pixelsPerStep} />
                 )}
-                {fieldProperties && !isPlaying && (
+                {fieldProperties && !isPlaying && !recordMode && (
                     <PathEditor fieldProperties={fieldProperties} />
                 )}
                 {/* Edit lines' rulers and lines, over everything that edits the drill */}
@@ -1121,6 +1130,8 @@ function useFieldItems(
 ): ReadonlyMap<number, string> {
     const { data: itemRows } = useQuery(allItemsQueryOptions());
     const { data: geometry } = useQuery(itemGeometryQueryOptions());
+    // A prop's turn is its Facing (ADR 0015, 2026-12-05)
+    const turns = usePropTurns(itemRows);
     const { data: assets } = useQuery(showAssetsQueryOptions());
     const library = useMemo(() => libraryModels(assets), [assets]);
     const { hiddenPropIds, showPropNames, propNameOverrides } =
@@ -1140,6 +1151,7 @@ function useFieldItems(
                 geometry: geometry ?? [],
                 beatIndexes: beatIndexesById(beats),
             }),
+            turns,
             hidden: new Set(
                 rows
                     .filter((item) => hiddenPropIds[item.id])
@@ -1156,7 +1168,7 @@ function useFieldItems(
             ),
             library,
         });
-    }, [items, itemRows, geometry, beats, hiddenPropIds, library]);
+    }, [items, itemRows, geometry, turns, beats, hiddenPropIds, library]);
     return useMemo(
         () =>
             new Map(

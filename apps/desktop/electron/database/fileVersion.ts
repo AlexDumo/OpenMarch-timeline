@@ -64,9 +64,16 @@
  *   when the last mark goes. 18 was this step's lab number, but a lab file at 18 may also hold outlines (17), so it
  *   stays refused. v0.1.7 opens only version 7, so it refuses these files as it does every
  *   timeline file.
+ * - 22: a prop turns by its Facing cues (ADR 0015, 2026-12-05 amendment; fork #1094), and its
+ *   Outline's `rotation` stays 0. A build that doesn't know it ignores Facing cues on props and
+ *   would draw every prop facing front, so a file is written as 22 with its first Facing cue on a
+ *   prop (`createCuesInTransaction`, `updateCuesInTransaction`), or when it opens holding a prop
+ *   turned the old way, whose turns move into Facing cues (`movePropTurnsToFacing`). A file
+ *   without one stays at the version it had, and the number is not lowered when the last one goes.
  */
 import type { DatabaseSync } from "node:sqlite";
 import { recoverParkedFloorInTransaction } from "./parkedFloor";
+import { propTurnsPending } from "./propTurnsToFacing";
 
 /** Version of a page-model file. */
 export const PAGE_MODEL_USER_VERSION = 7;
@@ -95,6 +102,9 @@ export const EXACT_PATH_USER_VERSION = 19;
 /** Version of a file with an order mark: a line's order set or cleared by hand (step 4g, #1099). */
 export const ORDER_MODEL_USER_VERSION = 21;
 
+/** Version of a file where a prop turns by its Facing cues (ADR 0015, 2026-12-05; fork #1094). */
+export const PROP_FACING_USER_VERSION = 22;
+
 /** Oldest version this build opens. Older files must go through 0.0.10 first. */
 export const MIN_SUPPORTED_USER_VERSION = PAGE_MODEL_USER_VERSION;
 /**
@@ -105,7 +115,7 @@ export const MIN_SUPPORTED_USER_VERSION = PAGE_MODEL_USER_VERSION;
  */
 export const UNKNOWN_USER_VERSIONS: readonly number[] = [15, 16, 17, 18, 20];
 /** Newest version this build opens. Anything higher was written by a newer release. */
-export const MAX_SUPPORTED_USER_VERSION = ORDER_MODEL_USER_VERSION;
+export const MAX_SUPPORTED_USER_VERSION = PROP_FACING_USER_VERSION;
 
 /** Whether a newer build wrote `userVersion`: above the newest, or a number this build skips */
 export const isTooNewUserVersion = (userVersion: number): boolean =>
@@ -279,5 +289,5 @@ export function markOrderModelIfOrdered(db: DatabaseSync): void {
  * does before migrating, so the person keeps a copy an older version opens.
  */
 export function versionMarkPending(db: DatabaseSync): boolean {
-    return laneMarkPending(db) || orderMarkPending(db);
+    return laneMarkPending(db) || orderMarkPending(db) || propTurnsPending(db);
 }

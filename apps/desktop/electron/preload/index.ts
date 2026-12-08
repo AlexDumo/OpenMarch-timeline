@@ -38,12 +38,32 @@ import {
     MENU_ACTION_CHANNEL,
     MENU_CHECKED_CHANNEL,
 } from "../../src/global/menuActions";
+import {
+    AGENTS_CALL_CHANNEL,
+    AGENTS_CANCEL_CHANNEL,
+    AGENTS_READY_CHANNEL,
+    AGENTS_RESULT_CHANNEL,
+    type AgentCall,
+    type AgentCallResult,
+    type AgentCancel,
+    type AgentsReady,
+} from "../../src/agents/protocol";
+import {
+    AGENTS_ACTIVITY_CHANNEL,
+    AGENTS_NEW_TOKEN_CHANNEL,
+    AGENTS_STATUS_CHANGED_CHANNEL,
+    AGENTS_STATUS_CHANNEL,
+    type AgentsActivityEvent,
+    type AgentsStatus,
+    type AgentsStatusResponse,
+} from "../../src/agents/settingsProtocol";
 import { THEME_SYNC_CHANNEL } from "../../src/global/themeSync";
 import {
     UPDATE_IPC_CHANNELS,
     type UpdateState,
 } from "../../src/global/updates";
 import { GPU_CRASHED_CHANNEL, GPU_PROCESS_GONE_CHANNEL } from "../main/gpu";
+import { MACOS_12_NOTICE_CHANNEL } from "../main/macOS12Notice";
 import type { HistoryResponse } from "@/db-functions";
 import type { PendingConversion } from "@om-electron/database/convertOnOpenGate";
 import type { CloudSyncService } from "@om-electron/main/cloudSyncFolder";
@@ -316,6 +336,61 @@ const APP_API = {
                 UPDATE_IPC_CHANNELS.moveToApplications,
             ) as Promise<boolean>,
     },
+    /**
+     * Agent calls (ADR 0022 §4.3, Implementation notes > Calls). The editor window registers again
+     * each time it loads, then says it is ready with its tool list.
+     */
+    agents: {
+        /** Calls `callback` with each agent call; returns the unsubscribe */
+        onCall: (callback: (call: AgentCall) => void) => {
+            const listener = (_event: IpcRendererEvent, call: AgentCall) =>
+                callback(call);
+            ipcRenderer.on(AGENTS_CALL_CHANNEL, listener);
+            return () =>
+                ipcRenderer.removeListener(AGENTS_CALL_CHANNEL, listener);
+        },
+        /** Calls `callback` when main cancels a call; returns the unsubscribe */
+        onCancel: (callback: (cancel: AgentCancel) => void) => {
+            const listener = (_event: IpcRendererEvent, cancel: AgentCancel) =>
+                callback(cancel);
+            ipcRenderer.on(AGENTS_CANCEL_CHANNEL, listener);
+            return () =>
+                ipcRenderer.removeListener(AGENTS_CANCEL_CHANNEL, listener);
+        },
+        sendResult: (result: AgentCallResult) =>
+            ipcRenderer.send(AGENTS_RESULT_CHANNEL, result),
+        ready: (ready: AgentsReady) =>
+            ipcRenderer.send(AGENTS_READY_CHANNEL, ready),
+        /** The server's status, the socket's path and the URL token (Settings > Agents) */
+        status: () =>
+            ipcRenderer.invoke(
+                AGENTS_STATUS_CHANNEL,
+            ) as Promise<AgentsStatusResponse>,
+        /** Makes a new URL token; the old one stops working at once */
+        newToken: () =>
+            ipcRenderer.invoke(AGENTS_NEW_TOKEN_CHANNEL) as Promise<
+                string | null
+            >,
+        onStatus: (callback: (status: AgentsStatus) => void) => {
+            const listener = (_event: IpcRendererEvent, status: AgentsStatus) =>
+                callback(status);
+            ipcRenderer.on(AGENTS_STATUS_CHANGED_CHANNEL, listener);
+            return () =>
+                ipcRenderer.removeListener(
+                    AGENTS_STATUS_CHANGED_CHANNEL,
+                    listener,
+                );
+        },
+        onActivity: (callback: (event: AgentsActivityEvent) => void) => {
+            const listener = (
+                _event: IpcRendererEvent,
+                activity: AgentsActivityEvent,
+            ) => callback(activity);
+            ipcRenderer.on(AGENTS_ACTIVITY_CHANNEL, listener);
+            return () =>
+                ipcRenderer.removeListener(AGENTS_ACTIVITY_CHANNEL, listener);
+        },
+    },
     /** Whether the GPU process crashed this session (ADR 0005 D-3) */
     gpuCrashed: () =>
         ipcRenderer.invoke(GPU_CRASHED_CHANNEL) as Promise<boolean>,
@@ -327,6 +402,9 @@ const APP_API = {
             ipcRenderer.removeListener(GPU_PROCESS_GONE_CHANNEL, listener);
     },
     isMacOS: process.platform === "darwin",
+    /** Whether to show the launch page's note that updates for macOS 12 end */
+    showMacOS12Notice: () =>
+        ipcRenderer.invoke(MACOS_12_NOTICE_CHANNEL) as Promise<boolean>,
     /** Page zoom (View → Zoom In/Out), so native-sized UI can undo it. */
     getZoomFactor: () => webFrame.getZoomFactor(),
 

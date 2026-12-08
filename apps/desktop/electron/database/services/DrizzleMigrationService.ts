@@ -1,6 +1,7 @@
 /* eslint-disable no-console */
 // cspell:ignore Millis (drizzle's `folderMillis`)
 import { readMigrationFiles, type MigrationMeta } from "drizzle-orm/migrator";
+import { movePropTurnsToFacing } from "../propTurnsToFacing";
 import * as schema from "../migrations/schema";
 import path from "path";
 import fs from "fs";
@@ -341,6 +342,11 @@ export class DrizzleMigrationService {
                 this.rawDb.exec("PRAGMA foreign_keys = OFF");
                 runMigrationQuery(this.rawDb, query);
             }
+            // A prop's turn is its Facing (ADR 0015, 2026-12-05): turns stored the old way move
+            // into Facing cues, with the history triggers dropped so the move is no undo step. A
+            // page-model file has no props until its conversion.
+            if (userVersion !== PAGE_MODEL_USER_VERSION)
+                movePropTurnsToFacing(this.rawDb);
             inOneTransaction(this.rawDb, () => createAllTriggers(this.rawDb));
             this.rawDb.prepare("PRAGMA foreign_keys = ON").run();
 
