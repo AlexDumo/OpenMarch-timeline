@@ -35,7 +35,7 @@ export default function WebSettingsSheet() {
                     }}
                     className="app-frame bg-bg-1 text-text animate-scale-in fixed inset-0 z-50 flex flex-col font-sans outline-hidden"
                 >
-                    <header className="flex shrink-0 items-center justify-between gap-12 py-8 pr-8 pl-24">
+                    <header className="mx-auto flex w-full max-w-1024 shrink-0 items-center justify-between gap-12 px-8 py-8">
                         <Dialog.Title className="text-h4">
                             {t("settings.title", "Settings")}
                         </Dialog.Title>

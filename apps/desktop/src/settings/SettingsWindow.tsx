@@ -69,7 +69,9 @@ export function SettingsBody() {
     }, []);
 
     return (
-        <div className="flex min-h-0 flex-1 gap-8 px-8 pb-8">
+        // Sidebar and panel stop growing at about the width of their content and sit centred, so
+        // on a wide screen (the web editor's sheet) the frames hug the settings
+        <div className="mx-auto flex min-h-0 w-full max-w-1024 flex-1 gap-8 px-8 pb-8">
             <SettingsSidebar selected={selected} onSelect={select} />
             {/* A framed panel like the editor's and the launch page's. Groups are spaced like the
                 Inspector's; the column is capped so a label stays near its control. */}
