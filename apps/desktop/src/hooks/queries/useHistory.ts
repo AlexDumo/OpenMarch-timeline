@@ -27,14 +27,13 @@ import { useMarcherOrderStore } from "@/pathways/marcherOrderStore";
 import { undoInOrderSweep } from "@/pathways/orderSweepRoom";
 import type Marcher from "@/global/classes/Marcher";
 import { getSelectedPage } from "@/stores/SelectedPageStore";
-import {
-    getSelectedMarchers,
-    setSelectedMarchers as setStoreSelectedMarchers,
-} from "@/stores/SelectedMarchersStore";
+import { setSelectedMarchers as setStoreSelectedMarchers } from "@/stores/SelectedMarchersStore";
 import {
     type HistoryIssue,
+    issueHistoryAction,
     setPendingHistoryFocus,
     useHistoryFocusStore,
+    userActedSince,
 } from "@/stores/HistoryFocusStore";
 
 const KEY_BASE = "history";
@@ -130,67 +129,6 @@ const storeFocusPorts: HistoryFocusPorts = {
     setSelectedMarchers: setStoreSelectedMarchers,
 };
 
-/** Keys that only change what the next key does: pressing one alone isn't acting yet */
-const MODIFIER_KEYS = new Set([
-    "Alt",
-    "AltGraph",
-    "CapsLock",
-    "Control",
-    "Fn",
-    "Meta",
-    "Shift",
-]);
-
-/**
- * Presses and key presses since the first undo or redo. Not a lone modifier, and not a held key's
- * repeats: holding Ctrl+Z repeats the undo it began, it doesn't choose anything else.
- */
-let userInputs = 0;
-let countingUserInputs = false;
-const countUserInputs = () => {
-    if (countingUserInputs || typeof window === "undefined") return;
-    countingUserInputs = true;
-    const count = (event: Event) => {
-        if (
-            event instanceof KeyboardEvent &&
-            (event.repeat || MODIFIER_KEYS.has(event.key))
-        )
-            return;
-        userInputs++;
-    };
-    // In the capture phase, so it is counted before a handler acts on it or stops it
-    window.addEventListener("pointerdown", count, true);
-    window.addEventListener("keydown", count, true);
-};
-
-/** The selection stores' marcher ids, comparable between two moments */
-const selectionKey = () =>
-    getSelectedMarchers()
-        .map((m) => m.id)
-        .sort((a, b) => a - b)
-        .join(",");
-
-/** What the user has as an undo or redo begins (after the press that asked for it). */
-const issueHistoryAction = (): HistoryIssue => {
-    countUserInputs();
-    return {
-        inputs: userInputs,
-        pageId: getSelectedPage()?.id,
-        selection: selectionKey(),
-    };
-};
-
-/**
- * Whether the user chose a page or a selection after the undo or redo began (fork #1547): they
- * pressed or typed since, and the selected page or marchers differ from then. Their choice wins
- * over where the action goes. Changes with no input since (the action's own refresh moving the
- * playhead's page, deleted marchers leaving the selection) don't count.
- */
-const userActedSince = (issued: HistoryIssue): boolean =>
-    userInputs > issued.inputs &&
-    (getSelectedPage()?.id !== issued.pageId ||
-        selectionKey() !== issued.selection);
-
 const selectHistoryMarchers = (
     ids: Set<number>,
     qc: QueryClient,
@@ -282,6 +220,18 @@ export const runHistoryAction = async (
     return response;
 };
 
+/**
+ * An undo or redo, with what the user had when it was asked for if it waited in the history queue
+ * (`queueHistoryAction`); without it, that is read as it starts.
+ */
+export type HistoryRequest =
+    | "undo"
+    | "redo"
+    | { readonly direction: "undo" | "redo"; readonly issued: HistoryIssue };
+
+const requestDirection = (request: HistoryRequest): "undo" | "redo" =>
+    typeof request === "string" ? request : request.direction;
+
 export const usePerformHistoryAction = () => {
     const qc = useQueryClient();
     const { pages } = useTimingObjects();
@@ -322,10 +272,18 @@ export const usePerformHistoryAction = () => {
     }, [pendingFocus, pages]);
 
     return useMutation({
-        // Before the action runs, as the press that asked for it is handled
-        onMutate: () => issueHistoryAction(),
-        mutationFn: (type: "undo" | "redo") => startHistoryAction(type, ports),
-        onSuccess: (response, type, issued) =>
-            finishHistoryAction(response, type, qc, ports, issued),
+        // As the press that asked for it is handled, or as it was queued (`queueHistoryAction`)
+        onMutate: (request: HistoryRequest) =>
+            typeof request === "string" ? issueHistoryAction() : request.issued,
+        mutationFn: (request: HistoryRequest) =>
+            startHistoryAction(requestDirection(request), ports),
+        onSuccess: (response, request, issued) =>
+            finishHistoryAction(
+                response,
+                requestDirection(request),
+                qc,
+                ports,
+                issued,
+            ),
     });
 };

@@ -48,7 +48,8 @@ const { usePerformHistoryAction, runHistoryAction } =
     await import("../useHistory");
 const { getSelectedMarchers, setSelectedMarchers } =
     await import("@/stores/SelectedMarchersStore");
-const { useHistoryFocusStore } = await import("@/stores/HistoryFocusStore");
+const { useHistoryFocusStore, issueHistoryAction } =
+    await import("@/stores/HistoryFocusStore");
 const { putSelectedPage } = await import("@/stores/SelectedPageStore");
 type Page = import("@/global/classes/Page").default;
 type Marcher = import("@/global/classes/Marcher").default;
@@ -256,6 +257,41 @@ describe("usePerformHistoryAction", () => {
             await act(() => hook.result.current.mutateAsync("undo"));
             expect(state.setSelectedMarchers).not.toHaveBeenCalled();
             expect(getSelectedMarchers().map((m) => m.id)).toEqual([2]);
+        });
+
+        it("Escape wins even when nothing was selected", async () => {
+            waitForPage9();
+            const { hook } = setUp([{ id: 1 }, { id: 2 }]);
+            await act(() => hook.result.current.mutateAsync("undo"));
+            press("Escape");
+            listPage9(hook);
+            expect(state.setSelectedPage).not.toHaveBeenCalled();
+            expect(state.setSelectedMarchers).not.toHaveBeenCalled();
+        });
+
+        it("a choice made while a queued press waited wins", async () => {
+            waitForPage9();
+            const { hook } = setUp([{ id: 1 }, { id: 2 }]);
+            // Queued: what the user had then, before the click
+            const issued = issueHistoryAction();
+            window.dispatchEvent(new Event("pointerdown"));
+            setSelectedMarchers([{ id: 2 }] as Marcher[]);
+            await act(() =>
+                hook.result.current.mutateAsync({ direction: "undo", issued }),
+            );
+            listPage9(hook);
+            expect(state.setSelectedPage).not.toHaveBeenCalled();
+            expect(state.setSelectedMarchers).not.toHaveBeenCalled();
+        });
+
+        it("runHistoryAction: a page the user goes to wins", async () => {
+            waitForPage9();
+            const { qc, hook } = setUp([{ id: 1 }, { id: 2 }]);
+            await act(() => runHistoryAction("redo", qc));
+            press("ArrowLeft");
+            putSelectedPage(page(0) as unknown as Page);
+            listPage9(hook);
+            expect(state.setSelectedPage).not.toHaveBeenCalled();
         });
 
         it("a key that changes neither page nor selection leaves the undo to go there", async () => {

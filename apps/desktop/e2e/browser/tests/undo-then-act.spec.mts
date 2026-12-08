@@ -82,8 +82,14 @@ test("a click or Escape right after undo or redo wins over where it goes", async
     expect(await landed(page)).toBe("16");
     expect(await selectedDrillNumbers(page)).toEqual([]);
 
-    // Left alone, undo still goes to the page it changed and selects the marcher
+    // Undo, then Escape at once with nothing selected: still nothing selected, the page stays
     await undo(page);
+    await page.keyboard.press("Escape");
+    expect(await landed(page)).toBe("16");
+    expect(await selectedDrillNumbers(page)).toEqual([]);
+
+    // Left alone, redo still goes to the page it changed and selects the marcher
+    await redo(page);
     expect(await landed(page)).toBe("8");
     expect(await selectedDrillNumbers(page)).toEqual(["T1"]);
 });
