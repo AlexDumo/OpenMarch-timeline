@@ -5,6 +5,9 @@ import { activeFieldEditor } from "@/field/editor/activeFieldEditor";
 import { anchorPoint } from "@/field/editor/selectionPivot";
 import { boundsOf } from "@/field/editor/groupTransform";
 import { nearestLine } from "@/field/editor/linePull";
+import { runCommand } from "@/commands/runCommand";
+import { swapMarchersCommand } from "@/commands/swapMarchers";
+import { toastTimelineError } from "@/timeline/timelineErrorMessages";
 import { useActionHandler } from "../useActionHandler";
 import { useEditorReadiness } from "./useEditorReadiness";
 import { useUpdateCoordinates } from "./useUpdateCoordinates";
@@ -225,17 +228,17 @@ export function useAlignmentActionHandlers() {
         () => {
             // Greyed out otherwise, saying why
             if (selectedEditable.length !== 2) return;
-            // Each marcher takes the other's position where the selection edits
-            const pair = getSelectedEditablePages();
-            if (pair.length !== 2) {
-                // Refused by the selection: say why, as the other tools do
-                updateCoordinates([]);
-                return;
-            }
-            updateCoordinates([
-                { ...pair[0], x: pair[1].x, y: pair[1].y },
-                { ...pair[1], x: pair[0].x, y: pair[0].y },
-            ]);
+            // Each marcher takes the other's position where the selection edits: the command
+            // agents call too (fork #1503), on the two selected
+            void runCommand(
+                swapMarchersCommand,
+                {},
+                { surface: "person" },
+            ).then(({ result, detail }) => {
+                // Refused by the selection or the timeline: say why, as the other tools do
+                if (!result.ok && detail !== undefined)
+                    toastTimelineError(detail, t("marcherPages.errors.move"));
+            });
         },
         {
             enabled: ready && selectedEditable.length === 2,

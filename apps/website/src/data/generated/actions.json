@@ -1813,6 +1813,28 @@
         "category": "path",
         "bindings": []
     },
+    "recordPath": {
+        "label": "Record path",
+        "category": "path",
+        "bindings": [
+            {
+                "mac": {
+                    "keys": [
+                        "⌥",
+                        "⇧",
+                        "R"
+                    ]
+                },
+                "other": {
+                    "keys": [
+                        "Alt",
+                        "Shift",
+                        "R"
+                    ]
+                }
+            }
+        ]
+    },
     "removePath": {
         "label": "Remove path",
         "category": "path",

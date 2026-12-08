@@ -196,6 +196,8 @@ import {
     electronStorageMoveDeps,
     moveRendererStorage,
 } from "./rendererStorageMove";
+import { startAgentsHost, type AgentsHost } from "./agents/agentsHost";
+import { touchesAgentsSettings } from "./agents/agentsSettings";
 import {
     initAuthBeforeReady,
     initAuthAfterReady,
@@ -330,6 +332,9 @@ ipcMain.on("settings:set", (event, settings) => {
         DISCORD_SHOW_NAME_SETTING in settings
     )
         discordPresence.refresh();
+
+    // The Agents switches (ADR 0022): off closes every agent connection at once
+    if (touchesAgentsSettings(settings)) void agents?.applySettings();
 });
 
 ipcMain.handle("settings:get", (_, key) => {
@@ -508,6 +513,9 @@ async function createWindow(title?: string) {
     } else {
         void win.loadURL(APP_INDEX_URL);
     }
+
+    // Agent calls go to this window's editor (ADR 0022 §4.3)
+    agents?.attachWindow(win);
 
     // Test actively push message to the Electron-Renderer
     win.webContents.on("did-finish-load", () => {
@@ -942,6 +950,14 @@ void app.whenReady().then(async () => {
 
     // The menu and native dialogs follow the app language the renderer saves
     setMainLanguage(store.get("language"));
+
+    // Agents (ADR 0022): off until the person turns it on in Settings. Started before a show
+    // opens, so a question at startup doesn't hold up the relay's "turn on Agents" answer
+    agents = startAgentsHost({
+        userData: app.getPath("userData"),
+        version: app.getVersion(),
+        getSetting: (key) => store.get(key),
+    });
     showApplicationMenu();
     onMainLanguageChange(showApplicationMenu);
 
@@ -1003,6 +1019,8 @@ void app.whenReady().then(async () => {
 
 /** Set once the app is ready (fork #404): the updater the title bar and Settings drive */
 let updates: UpdateController | null = null;
+/** Set once the app is ready: the agents server (ADR 0022), off unless its setting is on */
+let agents: AgentsHost | null = null;
 const INSTALL_ATTEMPT_KEY = "updateInstallAttempt";
 
 /** Set once the app starts quitting, for whatever reason */
@@ -1011,7 +1029,10 @@ app.on("before-quit", () => {
     appIsQuitting = true;
 });
 // Not before-quit: a quit can still be cancelled then, and the status would be gone
-app.on("will-quit", () => discordPresence.stop());
+app.on("will-quit", () => {
+    discordPresence.stop();
+    void agents?.close();
+});
 /** Linux: where the update put the new AppImage, if it named it differently */
 let installedAppImage: string | undefined;
 

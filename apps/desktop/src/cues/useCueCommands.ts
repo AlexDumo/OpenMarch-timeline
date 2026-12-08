@@ -12,6 +12,7 @@ import { useUiSettingsStore } from "@/stores/UiSettingsStore";
 import { setLaneShown, type TimelineLaneId } from "@/timeline/timelineLanes";
 import { requestLaneReveal } from "@/timeline/laneReveal";
 import { activeFieldEditor } from "@/field/editor/activeFieldEditor";
+import { endlessBeatOfId, endlessIdOf } from "@/timeline/endlessTimeline";
 import { takesFacing, useShowCues, type EditorCues } from "./useShowCues";
 import { pickedCueIn, useCueSelectionStore } from "./cueSelectionStore";
 import {
@@ -44,16 +45,35 @@ import {
 import { partOf, planFacingEdit, useFacingSplitStore } from "./facingSplit";
 
 /**
- * The beat a cue made at the paused playhead sits on: the beat whose click is the playhead. Spec
- * beat 0 (home) and 1 are both show time 0, so home is the first count; past the last beat there
- * is none.
+ * The beat a cue made at the paused playhead sits on: the beat whose click is the playhead, by its
+ * spec beat `index`. Spec beat 0 (home) and 1 are both show time 0, so home is the first count.
+ * At or past the stored counts (the end of a last page that used them all, fork #1545) it is an
+ * endless beat (`endlessIdOf`), which the cue write stores first (endless counts). Null only
+ * without beats.
  */
-export function playheadCueBeat<B extends { id: number }>(
-    beats: readonly B[],
+export function playheadCueBeat(
+    beats: readonly { readonly id: number }[],
     playheadBeat: number,
-): B | null {
+): { readonly id: number; readonly index: number } | null {
+    if (beats.length === 0) return null;
     const index = Math.max(1, Math.round(playheadBeat));
-    return beats[index] ?? null;
+    return { id: beats[index]?.id ?? endlessIdOf(index), index };
+}
+
+/**
+ * The compile's count for `beat` (`playheadCueBeat`): a stored beat's own, and past the stored
+ * counts the counts after the last one. Cues last past the end, so the compile answers there with
+ * the show's last state. Null for a stored beat the compile leaves out (one with no duration).
+ */
+export function playheadCueCount(
+    beat: { readonly id: number; readonly index: number },
+    storedBeats: number,
+    show: Pick<EditorCues, "countOfBeat" | "beatIds">,
+): number | null {
+    const stored = show.countOfBeat.get(beat.id);
+    if (stored !== undefined) return stored;
+    if (endlessBeatOfId(beat.id) === null) return null;
+    return show.beatIds.length + (beat.index - storedBeats);
 }
 
 /** Shows lane `id` when the user had hidden it (saved with the UI settings). */
@@ -81,7 +101,10 @@ export interface CueCommands {
     readonly facingIds: readonly number[];
     /** Whether a Facing cue can be set now: someone who turns is selected, at a count. */
     readonly canSetFacing: () => boolean;
-    /** The beat a cue made now sits on, or null (no beats, or past the end). */
+    /**
+     * The beat a cue made now sits on, or null without beats. Past the stored counts it is an
+     * endless id, which the write stores first (`playheadCueBeat`).
+     */
     readonly beatId: number | null;
     /** The compile's count at the playhead, or null. */
     readonly count: number | null;
@@ -226,7 +249,9 @@ export function useCueCommands(): CueCommands {
             target?.type === "facing" ? facingIds : selectedIds;
         const beat = beats ? playheadCueBeat(beats, playheadBeat) : null;
         const count =
-            beat && show ? (show.countOfBeat.get(beat.id) ?? null) : null;
+            beat && show && beats
+                ? playheadCueCount(beat, beats.length, show)
+                : null;
         const holders = (values: readonly string[]): readonly number[] =>
             show && count !== null
                 ? [

@@ -149,6 +149,17 @@ export interface UiSettings {
      */
     shapeWalks?: boolean;
     /**
+     * Record mode's count-in (Record path, fork PR #1331): how many counts or measures play before
+     * a take, music included. Read through `pathways/recordCountIn.ts`, which checks it; 1 measure,
+     * or 4 counts in a show without measures, when unset
+     */
+    recordCountIn?: { amount: number; unit: "counts" | "measures" };
+    /**
+     * Record mode's Smooth / Exact switch (owner, 2026-12-03): a take saved smooth (its line
+     * smoothed, walked at one steady speed) or exact (as dragged). Smooth when unset
+     */
+    recordSmooth?: boolean;
+    /**
      * The show's 3D venue under the 2D grid (fork #1207): off (the plain field), or a look. Off by
      * default; `fieldVenueLast` is the look turning it back on picks
      */

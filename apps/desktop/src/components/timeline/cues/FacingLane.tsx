@@ -161,6 +161,7 @@ import {
 } from "./cueLaneParts";
 import { TurnPopover } from "./TurnPopover";
 import { MoveToCountPopover } from "./MoveToCountPopover";
+import { endlessBeatOfId } from "@/timeline/endlessTimeline";
 
 /** A second click this soon after a bar's click is a double-click (the popover's) */
 const DOUBLE_CLICK_MS = 600;
@@ -356,17 +357,22 @@ export function FacingLaneView({
     const landing = useFacingSplitStore((s) => s.follow);
     useEffect(() => {
         if (!landing || !show) return;
+        // A move past the stored counts names an endless beat; once they're stored, it's the
+        // stored beat there (fork #1545)
+        const endless = endlessBeatOfId(landing.beatId);
+        const beatId = endless === null ? landing.beatId : beats[endless]?.id;
+        if (beatId === undefined) return;
         const landed = cueLandedFor(
             show.cues,
             landing.ids,
-            landing.beatId,
+            beatId,
             landing.rest,
         );
         if (!landed) return;
         useFacingSplitStore.getState().followed();
         pickCue(landed);
         if (landing.popover) useTurnPopoverStore.getState().open(landed.id);
-    }, [landing, show, pickCue]);
+    }, [landing, show, beats, pickCue]);
     // A split's rest stays drawn until the selection changes
     const restSelection = useFacingSplitStore((s) => s.rest?.selection);
     const selectionNow = selectionKey(selectedIds);

@@ -48,6 +48,11 @@ export interface SettingsSection {
     descriptionKey: string;
     /** i18n keys of the labels of the settings in this section, matched by the sidebar search. */
     searchKeys: readonly string[];
+    /**
+     * Options of a setting whose keys don't sit under its own key, by the setting's key: the user
+     * guide's settings data lists them as that setting's options (`scripts/docs-reference`).
+     */
+    searchOptions?: Readonly<Record<string, readonly string[]>>;
     /** Extra searchable labels that need translating at runtime, e.g. one per keyboard action. */
     searchLabels?: (t: Translate) => readonly string[];
 }
@@ -94,12 +99,19 @@ export const ALL_SETTINGS_SECTIONS: readonly SettingsSection[] = [
         Component: AppearanceSettings,
         descriptionKey: "settings.appearance.description",
         searchKeys: [
-            "settings.general.appearance",
+            "settings.appearance.theme",
             "settings.general.appearance.light",
             "settings.general.appearance.dark",
             "settings.general.showFullDatabasePath",
             "settings.general.performanceMode",
         ],
+        // Light and Dark keep their older keys (the welcome flow and exports use them too)
+        searchOptions: {
+            "settings.appearance.theme": [
+                "settings.general.appearance.light",
+                "settings.general.appearance.dark",
+            ],
+        },
     },
     {
         id: "input",
@@ -184,7 +196,6 @@ export const ALL_SETTINGS_SECTIONS: readonly SettingsSection[] = [
         descriptionKey: "settings.privacy.description",
         searchKeys: [
             "settings.privacy.analytics",
-            "settings.privacy.analytics.toggle",
             // Not in the web build, which can't reach the Discord app
             ...(isWebBuild
                 ? []
