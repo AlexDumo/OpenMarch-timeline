@@ -2,7 +2,12 @@
 import { describe, expect, it } from "vitest";
 import { FieldProperties } from "@openmarch/core";
 import FieldPropertiesTemplates from "@/global/classes/FieldProperties.templates";
-import { planField2d, textCenterY, turnFieldPlan } from "../fieldPlan";
+import {
+    audienceMarkReach,
+    planField2d,
+    textCenterY,
+    turnFieldPlan,
+} from "../fieldPlan";
 import {
     pointSeenFrom,
     turnedPositionSource,
@@ -168,16 +173,22 @@ describe("the audience mark", () => {
         expect(plan.texts.some((t) => t.role === "audienceMark")).toBe(false);
     });
 
-    it("sits faintly at the center, just inside the front sideline", () => {
+    it("sits off the field at the center, past the front sideline's labels", () => {
         const m = mark("audience")!;
         expect(m.text).toBe("AUDIENCE");
         expect(m.x).toBe(base.centerFrontPoint.xPixels);
         expect(m.anchor).toBe("middle");
-        expect(m.y).toBeLessThan(base.centerFrontPoint.yPixels);
-        expect(m.y).toBeGreaterThan(
-            base.centerFrontPoint.yPixels - 3 * base.pixelsPerStep,
+        // The checkpoint labels' baseline there, and the mark's box wholly beyond them
+        const labels = planField2d(base, lines).texts.filter(
+            (t) =>
+                t.role === "checkpointLabel" &&
+                t.y > base.centerFrontPoint.yPixels,
         );
-        expect(m.color.a).toBeLessThan(base.theme.externalLabel.a);
+        const labelsBottom = Math.max(...labels.map((t) => t.y));
+        expect(textCenterY(m) - m.fontSize / 2).toBeGreaterThan(labelsBottom);
+        expect(textCenterY(m) + m.fontSize / 2).toBeLessThan(
+            base.centerFrontPoint.yPixels + audienceMarkReach(base),
+        );
     });
 
     it("moves to the top from the performers' side and stays upright", () => {
@@ -186,5 +197,6 @@ describe("the audience mark", () => {
         expect(textCenterY(m)).toBeCloseTo(
             base.height - textCenterY(mark("audience")!),
         );
+        expect(textCenterY(m)).toBeLessThan(0);
     });
 });

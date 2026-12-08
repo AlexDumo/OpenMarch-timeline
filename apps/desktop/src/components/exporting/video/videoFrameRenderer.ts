@@ -5,6 +5,7 @@ import type { AppearanceStepsByMarcherId } from "@/services/appearance/appearanc
 import type { FieldView } from "@/field/three/fieldView";
 import type { OffscreenField } from "@/field/three/offscreenField";
 import type { FieldViewFrom } from "@/field/fieldViewFrom";
+import { audienceMarkReach } from "@/field/fieldPlan";
 import {
     drawBranding,
     drawOverlay,
@@ -55,17 +56,23 @@ export function clampFieldFraming(framing: FieldFraming): FieldFraming {
 
 /**
  * The view that fits the field into a frame `frameWidth` × `frameHeight` pixels, with
- * `FIELD_MARGIN_PX` field units around it, then applies the user's framing.
+ * `FIELD_MARGIN_PX` field units around it (more at the top from the performers' side, for the
+ * audience mark there: `audienceMarkReach`), then applies the user's framing.
  */
 export function computeFieldView(
     fieldProperties: FieldProperties,
     frameWidth: number,
     frameHeight: number,
     framing: FieldFraming = DEFAULT_FIELD_FRAMING,
+    viewFrom: FieldViewFrom = "audience",
 ): FieldView {
+    const top =
+        viewFrom === "performer"
+            ? Math.max(FIELD_MARGIN_PX, audienceMarkReach(fieldProperties) + 8)
+            : FIELD_MARGIN_PX;
     const baseScale = Math.min(
         frameWidth / (fieldProperties.width + FIELD_MARGIN_PX * 2),
-        frameHeight / (fieldProperties.height + FIELD_MARGIN_PX * 2),
+        frameHeight / (fieldProperties.height + FIELD_MARGIN_PX + top),
     );
     const zoom = baseScale * framing.scale;
     return {
@@ -77,6 +84,7 @@ export function computeFieldView(
             framing.offsetX * frameWidth,
         panY:
             (frameHeight - fieldProperties.height * zoom) / 2 +
+            ((top - FIELD_MARGIN_PX) / 2) * zoom +
             framing.offsetY * frameHeight,
     };
 }
@@ -100,6 +108,8 @@ export interface VideoRenderContext {
     fieldProperties: FieldProperties;
     /** Positions come from the resolver at each frame's beat */
     frameSampler: ResolverFrameSampler;
+    /** The side the field is seen from */
+    viewFrom: FieldViewFrom;
     dispose: () => void;
 }
 
@@ -145,6 +155,7 @@ export async function createVideoRenderContext(
         field,
         fieldProperties: args.fieldProperties,
         frameSampler: args.frameSampler,
+        viewFrom: args.viewFrom ?? "audience",
         dispose: () => field.dispose(),
     };
 }
@@ -201,6 +212,7 @@ export function renderVideoFrame(
             fieldWidth,
             fieldHeight,
             fieldFraming,
+            context.viewFrom,
         ),
     );
     field.draw(frameBeat(context.frameSampler, timeSeconds, durationSeconds));

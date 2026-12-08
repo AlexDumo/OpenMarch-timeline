@@ -10,6 +10,7 @@ covers:
   - apps/desktop/src/components/launchpage/settings/MouseSettings.tsx
   - apps/desktop/src/components/canvas/RotateViewButton.tsx
   - apps/desktop/src/field/fieldViewTurns.ts
+  - apps/desktop/src/field/three/AudienceChip.tsx
   - action:rotateFieldViewClockwise
   - action:rotateFieldViewCounterclockwise
   - action:toggleFieldViewFrom
@@ -76,7 +77,7 @@ Select <Ui k="fieldDisplay.rotateView" />, the arrow at the right end of the zoo
   caption="One quarter turn shows the field from an end; two show it from the performers' side."
 />
 
-The word <Ui k="field.audienceMark" />, in faint capitals inside the front sideline at the 50, shows which side the audience is on however the field is turned. It's on printed drill charts and exported videos too.
+While the field is turned, an <Ui k="field.audienceMark" /> chip with an arrow sits off the field on the audience's side, so you always know which way the audience is. With the front sideline scrolled out of sight, it waits at the edge of the field pane. Drill charts and videos exported from the performers' side print the word above the field.
 
 <Ui k="menu.view.title" /> › <Ui k="menu.view.fromPerformers" /> switches straight between the audience's view and the performers'. The same menu has <Ui k="actions.ui.rotateFieldViewClockwise" /> and <Ui k="actions.ui.rotateFieldViewCounterclockwise" />, and all three are in the command palette.
 

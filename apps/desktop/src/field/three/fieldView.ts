@@ -185,16 +185,6 @@ export function fieldDirection(
  */
 export const uprightAngle = (view: MaybeTurnedView): number => -viewAngle(view);
 
-/**
- * The angle, like `uprightAngle`, for text that turns with the field but never reads upside down
- * (the audience mark): a half turn at a time, so it lies along its sideline. On a side it reads
- * top to bottom, as the yard numbers there do.
- */
-export function readableAngle(view: MaybeTurnedView): number {
-    const halves = Math.ceil(viewAngle(view) / Math.PI - 0.5 - 1e-9);
-    return halves === 0 ? 0 : -halves * Math.PI;
-}
-
 /** A field point's position in the element, in CSS pixels. */
 export function fieldToElement(
     view: MaybeTurnedView,

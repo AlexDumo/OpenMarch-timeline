@@ -134,9 +134,9 @@ export type FieldPlanOptions = {
     /** Markings the surface under the grid already paints, left out here. */
     painted?: PaintedMarkings;
     /**
-     * The audience mark's words ("AUDIENCE"), faded just inside the front sideline at the
-     * field's center, so a turned field or chart shows which side the audience is on. Left out
-     * when missing.
+     * The audience mark's words ("AUDIENCE"), off the field past the front sideline's labels, so a
+     * chart or video seen from the performers' side shows where the audience is. Left out when
+     * missing; callers pass it only for the performers' view.
      */
     audienceMark?: string;
 };
@@ -541,33 +541,43 @@ function thinLabels<T>(
     return labels.filter((label) => out.includes(label));
 }
 
-/** The audience mark's size, and how faint it is next to the labels round the field */
-const AUDIENCE_MARK_FONT_SIZE = 20;
-const AUDIENCE_MARK_SPACING = 0.3;
-const AUDIENCE_MARK_ALPHA = 0.65;
+/** The audience mark's size and letter spacing (in em), and the gap past the labels before it */
+const AUDIENCE_MARK_FONT_SIZE = 24;
+const AUDIENCE_MARK_SPACING = 0.25;
+const AUDIENCE_MARK_GAP = 10;
+
+/** How far the audience mark's box starts past the front sideline: beyond the checkpoint labels */
+function audienceMarkStart(fp: FieldProperties): number {
+    const labels = fp.bottomLabelsVisible ? 5 + TEXT_BOX * LABEL_FONT_SIZE : 0;
+    return labels + AUDIENCE_MARK_GAP;
+}
 
 /**
- * The audience mark: `text` in faint spaced capitals at the field's center, just inside the front
- * sideline, under everything on the field. In the editor it lies along that sideline however the
- * field turns (`readableAngle`).
+ * How far past the front sideline the audience mark reaches, so a drill chart's margin can hold it
+ * (`drillChartSvg`).
+ */
+export function audienceMarkReach(fp: FieldProperties): number {
+    return audienceMarkStart(fp) + TEXT_BOX * AUDIENCE_MARK_FONT_SIZE;
+}
+
+/**
+ * The audience mark: `text` in spaced capitals off the field at its center, past the checkpoint
+ * labels beyond the front sideline. Turned with the rest of the plan for the performers' view, so
+ * it lands at the top, upright.
  */
 function audienceMarkText(fp: FieldProperties, text: string): FieldPlanText {
-    const { centerFrontPoint, pixelsPerStep, theme } = fp;
+    const { centerFrontPoint, theme } = fp;
     const fontSize = AUDIENCE_MARK_FONT_SIZE;
-    // A step in from the sideline, and the text's descent clear of it
-    const bottom = centerFrontPoint.yPixels - pixelsPerStep;
+    const top = centerFrontPoint.yPixels + audienceMarkStart(fp);
     return {
         role: "audienceMark",
         text: text.toLocaleUpperCase(),
         x: centerFrontPoint.xPixels,
-        y: bottom - (TEXT_BOX - BASELINE_FROM_TOP) * fontSize,
+        y: top + BASELINE_FROM_TOP * fontSize,
         fontSize,
         fontFamily: LABEL_FONT,
         anchor: "middle",
-        color: {
-            ...theme.externalLabel,
-            a: theme.externalLabel.a * AUDIENCE_MARK_ALPHA,
-        },
+        color: theme.primaryStroke,
         letterSpacing: AUDIENCE_MARK_SPACING * fontSize,
         flipped: false,
     };

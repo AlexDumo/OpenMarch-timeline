@@ -20,7 +20,7 @@ import { fieldGeometry, rgba01, type FieldRects } from "../fieldGeometry";
 import type { FieldShapeMesh } from "../fieldShapes";
 import { useFieldDraw } from "../fieldDrawContext";
 import { TextBatch, type GlyphAtlas, type TextLabel } from "../sdfText";
-import { readableAngle, turnOf, uprightAngle } from "../fieldView";
+import { turnOf, uprightAngle } from "../fieldView";
 
 type Side = "top" | "right" | "bottom" | "left";
 /** The sides in clockwise order: a quarter turn moves each to the next */
@@ -266,21 +266,17 @@ export default function FieldLayer({
                 strips,
                 viewFrom,
                 painted,
-                audienceMark: tolgee.t("field.audienceMark"),
+                // The editor shows its own chip when turned (`AudienceChip`); a video from the
+                // performers' side gets the word past the front labels
+                ...(viewFrom === "performer"
+                    ? { audienceMark: tolgee.t("field.audienceMark") }
+                    : {}),
             },
         );
-        const batch = (
-            atlas: GlyphAtlas,
-            font: "number" | "label",
-            alongSideline = false,
-        ) => {
-            const chosen = texts.filter(
-                (text) =>
-                    text.font === font &&
-                    Boolean(text.alongSideline) === alongSideline,
-            );
+        const batch = (atlas: GlyphAtlas, font: "number" | "label") => {
+            const chosen = texts.filter((text) => text.font === font);
             const text = new TextBatch(atlas);
-            const upright = turn !== 0 && font === "label" && !alongSideline;
+            const upright = turn !== 0 && font === "label";
             text.setLabels(
                 chosen.map(
                     (t): TextLabel => ({
@@ -313,7 +309,6 @@ export default function FieldLayer({
             shapes: shapesMesh(shapes, 1),
             numbers: batch(numberAtlas, "number"),
             labels: batch(labelAtlas, "label"),
-            mark: batch(labelAtlas, "label", true),
         };
     }, [
         fieldProperties,
@@ -336,7 +331,6 @@ export default function FieldLayer({
             }
             layer.numbers.dispose();
             layer.labels.dispose();
-            layer.mark.dispose();
         };
     }, [layer, invalidate]);
 
@@ -351,8 +345,6 @@ export default function FieldLayer({
         // The labels round the field read upright at every angle, turning included; the painted
         // yard numbers turn with the grass
         layer.labels.upright = uprightAngle(draw.view.getState());
-        // The audience mark lies along its sideline, the right way up
-        layer.mark.upright = readableAngle(draw.view.getState());
     });
 
     return (
@@ -362,7 +354,6 @@ export default function FieldLayer({
             <primitive object={layer.shapes} />
             <primitive object={layer.numbers.mesh} />
             <primitive object={layer.labels.mesh} />
-            <primitive object={layer.mark.mesh} />
         </>
     );
 }

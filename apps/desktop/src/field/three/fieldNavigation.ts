@@ -6,6 +6,7 @@ import { OUTSIDE_LABEL_ROOM } from "@/field/fieldPlan";
 import {
     baseZoom as fitZoom,
     centerAtBase,
+    TURNED_FIT_MARGIN,
     clampPan,
     clampZoom,
     fieldEditFit,
@@ -103,11 +104,15 @@ function finishTurn() {
     under.land();
 }
 
+/** Room round the fitted field: more while turned, for the audience chip past the front labels */
+const fitMargin = (turn: number) =>
+    turn === 0 ? undefined : TURNED_FIT_MARGIN;
+
 /** Where a turn to `turn` lands from `now`: fitted again if it was at its fit, else round its middle */
 function turnLanding(now: FieldViewState, turn: QuarterTurns) {
     const area = shownArea(now.field, turn);
     const middle = elementToField(now, now.width / 2, now.height / 2);
-    const fit = navigated ? null : fittedView(area);
+    const fit = navigated ? null : fittedView(area, turn);
     const zoom = fit?.zoom ?? now.zoom;
     const landed = { ...now, turn, angle: turn * QUARTER, zoom };
     const endMiddle = fit
@@ -122,7 +127,8 @@ function turnLanding(now: FieldViewState, turn: QuarterTurns) {
         },
         area,
     );
-    const baseZoom = fit?.zoom ?? fitZoom(now.width, now.height, area);
+    const baseZoom =
+        fit?.zoom ?? fitZoom(now.width, now.height, area, fitMargin(turn));
     return { middle, endMiddle, zoom, end, baseZoom };
 }
 
@@ -208,7 +214,10 @@ export function setViewTurn(turn: QuarterTurns, { animate = false } = {}) {
  * a margin. Either is 100% in the zoom controls. Null before the pane has a
  * size.
  */
-function fittedView(field: FieldSize = shown()): FieldView | null {
+function fittedView(
+    field: FieldSize = shown(),
+    turn: number = view().turn,
+): FieldView | null {
     const { width, height } = view();
     if (width <= 0 || height <= 0) return null;
     if (viewLocked()) {
@@ -228,7 +237,7 @@ function fittedView(field: FieldSize = shown()): FieldView | null {
             { width, height },
             field,
         );
-    return centerAtBase(width, height, field);
+    return centerAtBase(width, height, field, fitMargin(turn));
 }
 
 /**
