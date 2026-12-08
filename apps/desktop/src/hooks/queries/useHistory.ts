@@ -31,8 +31,11 @@ import type Marcher from "@/global/classes/Marcher";
 import { getSelectedPage, selectedPageSync } from "@/stores/SelectedPageStore";
 import { setSelectedMarchers as setStoreSelectedMarchers } from "@/stores/SelectedMarchersStore";
 import {
+    type HistoryIssue,
+    issueHistoryAction,
     setPendingHistoryFocus,
     useHistoryFocusStore,
+    userActedSince,
     type SelectedPageBox,
 } from "@/stores/HistoryFocusStore";
 import {
@@ -222,6 +225,7 @@ const finishHistoryAction = async (
     type: "undo" | "redo",
     qc: QueryClient,
     ports: HistoryFocusPorts,
+    issued: HistoryIssue | undefined,
     /** The selected page's box as the action started, when it was the window */
     pageBox?: SelectedPageBox,
 ) => {
@@ -242,14 +246,19 @@ const finishHistoryAction = async (
     // Positions need nothing: the resolver store follows the action's change batch
 
     // Page 0 has id 0, so compare with undefined. The page and its marchers are applied by
-    // `usePerformHistoryAction`'s effect, once the page is in the page list.
+    // `usePerformHistoryAction`'s effect, once the page is in the page list; neither if the user
+    // chose a page or marchers in the meantime.
     if (response.pageIdToGoTo != null)
         setPendingHistoryFocus({
             pageId: response.pageIdToGoTo,
             marcherIds: response.marcherIdsToSelect,
+            issued,
             pageBox,
         });
-    else if (response.marcherIdsToSelect != null)
+    else if (
+        response.marcherIdsToSelect != null &&
+        !(issued && userActedSince(issued))
+    )
         selectHistoryMarchers(response.marcherIdsToSelect, qc, ports);
 };
 
@@ -264,9 +273,10 @@ export const runHistoryAction = async (
     qc: QueryClient,
     ports: HistoryFocusPorts = storeFocusPorts,
 ): Promise<PerformHistoryActionResponse> => {
+    const issued = issueHistoryAction();
     const pageBox = selectedPageBoxNow(ports);
     const response = await startHistoryAction(type, ports);
-    await finishHistoryAction(response, type, qc, ports, pageBox);
+    await finishHistoryAction(response, type, qc, ports, issued, pageBox);
     return response;
 };
 
@@ -289,6 +299,18 @@ export const runAgentUndo = async (
         await safelyInvalidateQueries(result.response.queriesToInvalidate, qc);
     return result;
 };
+
+/**
+ * An undo or redo, with what the user had when it was asked for if it waited in the history queue
+ * (`queueHistoryAction`); without it, that is read as it starts.
+ */
+export type HistoryRequest =
+    | "undo"
+    | "redo"
+    | { readonly direction: "undo" | "redo"; readonly issued: HistoryIssue };
+
+const requestDirection = (request: HistoryRequest): "undo" | "redo" =>
+    typeof request === "string" ? request : request.direction;
 
 export const usePerformHistoryAction = () => {
     const qc = useQueryClient();
@@ -314,6 +336,11 @@ export const usePerformHistoryAction = () => {
         // The store's, not this render's: another mounted copy of this hook may have applied it
         const focus = useHistoryFocusStore.getState().pendingFocus;
         if (!focus) return;
+        // The user went to a page or chose marchers since: theirs wins
+        if (focus.issued && userActedSince(focus.issued)) {
+            setPendingHistoryFocus(null);
+            return;
+        }
         const page = pages?.find((p) => p.id === focus.pageId);
         if (!page) return;
         setPendingHistoryFocus(null);
@@ -327,10 +354,25 @@ export const usePerformHistoryAction = () => {
     }, [pendingFocus, pages]);
 
     return useMutation({
-        // Read before the step, while the page has its old size
-        onMutate: () => ({ pageBox: selectedPageBoxNow(ports) }),
-        mutationFn: (type: "undo" | "redo") => startHistoryAction(type, ports),
-        onSuccess: (response, type, started) =>
-            finishHistoryAction(response, type, qc, ports, started?.pageBox),
+        // What the user had as the press that asked for it was handled, or as it was queued
+        // (`queueHistoryAction`); and the page's box before the step, while it has its old size
+        onMutate: (request: HistoryRequest) => ({
+            issued:
+                typeof request === "string"
+                    ? issueHistoryAction()
+                    : request.issued,
+            pageBox: selectedPageBoxNow(ports),
+        }),
+        mutationFn: (request: HistoryRequest) =>
+            startHistoryAction(requestDirection(request), ports),
+        onSuccess: (response, request, started) =>
+            finishHistoryAction(
+                response,
+                requestDirection(request),
+                qc,
+                ports,
+                started?.issued,
+                started?.pageBox,
+            ),
     });
 };

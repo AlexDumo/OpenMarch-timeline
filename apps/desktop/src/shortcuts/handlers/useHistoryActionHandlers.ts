@@ -4,6 +4,7 @@ import { useTranslate } from "@tolgee/react";
 import { usePerformHistoryAction } from "@/hooks/queries/useHistory";
 import { useDatabaseReady } from "@/hooks/useDatabaseReady";
 import { useActionHandler } from "../useActionHandler";
+import type { HistoryIssue } from "@/stores/HistoryFocusStore";
 import {
     queueHistoryAction,
     setHistoryPerformer,
@@ -36,8 +37,13 @@ export function useHistoryActionHandlers() {
     // right after an edit or another undo would read them stale (#223).
     // A key press with nothing to undo does nothing, as in other editors: the title bar's Undo
     // is greyed out then. A finger tap, with no button to look at, still says so (`press`).
-    const run = async (direction: HistoryDirection): Promise<boolean> => {
-        const response = await performHistoryAction(direction);
+    const run = async (
+        direction: HistoryDirection,
+        issued?: HistoryIssue,
+    ): Promise<boolean> => {
+        const response = await performHistoryAction(
+            issued ? { direction, issued } : direction,
+        );
         return !response.nothingToDo;
     };
     const runRef = useRef(run);
@@ -51,8 +57,8 @@ export function useHistoryActionHandlers() {
     // Undo buttons and title bar buttons still call the action directly.
     useEffect(
         () =>
-            setHistoryPerformer((direction) =>
-                runRef.current(direction).catch((error: unknown) => {
+            setHistoryPerformer((direction, issued) =>
+                runRef.current(direction, issued).catch((error: unknown) => {
                     // The queue swallows a failed press, so it's logged here
                     console.error(`${direction} failed:`, error);
                     throw error;
