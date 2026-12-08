@@ -443,6 +443,13 @@ const STATIC_ACTIONS = {
         scope: "global",
         defaultBindings: ["$mod+Shift+Z", "Control+Shift+Z"],
     },
+    // The open show's recent steps, each marked as the person's or an agent's (ADR 0022 §2)
+    showRecentChanges: {
+        labelKey: "actions.edit.recentChanges",
+        category: "edit",
+        scope: "global",
+        defaultBindings: [],
+    },
 
     // Navigation and playback
     nextPage: {

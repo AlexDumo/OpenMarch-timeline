@@ -2,22 +2,154 @@ import { useEffect, useState } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import clsx from "clsx";
 import { T, useTranslate } from "@tolgee/react";
-import { Button } from "@openmarch/ui";
+import { getButtonClassName } from "@openmarch/ui";
 import { RobotIcon } from "@phosphor-icons/react";
 import { POPOVER_CLASS } from "@/components/ui/popupClasses";
 import { openSettingsAt } from "@/settings/openSettingsAt";
+import { useActionHandler } from "@/shortcuts/useActionHandler";
+import { selectPage } from "@/stores/SelectedPageStore";
+import {
+    MENU_HISTORY_CHANNEL,
+    type MenuHistoryLabels,
+} from "@/global/menuActions";
+import type { HistoryStep } from "@/db-functions/historySteps";
 import { agentDisplayName } from "./runAgentCall";
+import {
+    hasAgentSteps,
+    historyActionLabel,
+    useHistorySteps,
+} from "./historyLabels";
 import type { AgentsActivityEvent } from "./settingsProtocol";
 
 /**
- * The editor's "agent at work" pill in the title bar (ADR 0022 §2 "What the person sees"): while
- * agents are calling, it names which agent is at work, and stays a few seconds after the last call
- * so a quick one is seen. Its popover says so, with a way to turn the server off and a link to
- * Settings > Experimental, where AI agents are. Desktop only.
+ * The editor's agent pill in the title bar (ADR 0022 §2 "What the person sees", "Agent history").
+ * While agents are calling it names which agent is at work, and it stays while the show has any
+ * agent step, so the person can always see what an agent changed. Its popover lists the show's
+ * recent steps, newest first, each marked as the agent's or "You", with a way to turn the server
+ * off and a link to Settings › Experimental. Edit ▸ Recent Changes and the palette open the same
+ * list. It also tells the Edit menu what
+ * Undo and Redo would do, named. Desktop only.
  */
 
-/** How long the pill stays after the last call ends, in ms */
+/** How long the pill stays after the last call ends, when the show has no agent step, in ms */
 const LINGER_MS = 5000;
+/** The most steps the list shows */
+const LIST_MAX = 50;
+
+const pillButton = `${getButtonClassName({ variant: "secondary", size: "compact" })} text-body`;
+
+/** "2 min ago", in the app's language */
+function useAgo(): (madeAt: number) => string {
+    const { t } = useTranslate();
+    const [now, setNow] = useState(() => Date.now());
+    useEffect(() => {
+        const timer = setInterval(() => setNow(Date.now()), 30_000);
+        return () => clearInterval(timer);
+    }, []);
+    return (madeAt) => {
+        const seconds = Math.max(0, Math.round((now - madeAt) / 1000));
+        if (seconds < 45) return t("agents.history.justNow");
+        const minutes = Math.round(seconds / 60);
+        if (minutes < 60)
+            return t("agents.history.minutesAgo", { count: minutes });
+        return t("agents.history.hoursAgo", {
+            count: Math.round(minutes / 60),
+        });
+    };
+}
+
+function StepRow({ step, undone }: { step: HistoryStep; undone: boolean }) {
+    const { t } = useTranslate();
+    const ago = useAgo();
+    const who = step.actor.kind === "agent" ? step.actor.name : t("agents.you");
+    const content = (
+        <>
+            <span className="flex min-w-0 flex-col">
+                <span className="text-body truncate">
+                    {step.label ?? t("agents.history.unnamed")}
+                </span>
+                <span className="text-sub text-text-subtitle truncate">
+                    {undone
+                        ? t("agents.history.undoneRow", {
+                              who,
+                              when: ago(step.madeAt),
+                          })
+                        : t("agents.history.row", {
+                              who,
+                              when: ago(step.madeAt),
+                          })}
+                </span>
+            </span>
+            {step.actor.kind === "agent" && (
+                <RobotIcon
+                    size={16}
+                    className="text-accent shrink-0"
+                    aria-label={t("agents.history.agentMark")}
+                />
+            )}
+        </>
+    );
+    const className = clsx(
+        "rounded-4 flex w-full items-center justify-between gap-8 px-8 py-4 text-left",
+        undone && "opacity-50",
+    );
+    // A step that changed a page goes there when selected
+    if (step.pageId === null)
+        return (
+            <li className={className} data-testid="history-step">
+                {content}
+            </li>
+        );
+    const pageId = step.pageId;
+    return (
+        <li data-testid="history-step">
+            <button
+                type="button"
+                className={clsx(
+                    className,
+                    "hover:bg-fg-2 cursor-pointer duration-150",
+                )}
+                onClick={() => selectPage({ id: pageId })}
+            >
+                {content}
+            </button>
+        </li>
+    );
+}
+
+/** The show's steps since it opened, newest first: undone ones above, dimmed */
+function RecentChanges() {
+    const { undo, redo } = useHistorySteps();
+    const rows = [
+        ...[...redo].reverse().map((step) => ({ step, undone: true })),
+        ...undo.map((step) => ({ step, undone: false })),
+    ].slice(0, LIST_MAX);
+    return (
+        <div className="flex flex-col gap-4">
+            <p className="text-sub text-text-subtitle font-medium">
+                <T keyName="agents.history.title" />
+            </p>
+            {rows.length === 0 ? (
+                <p className="text-body text-text-subtitle">
+                    <T keyName="agents.history.empty" />
+                </p>
+            ) : (
+                <ul
+                    className="-mx-4 flex max-h-320 flex-col overflow-y-auto"
+                    data-testid="history-list"
+                >
+                    {rows.map(({ step, undone }, index) => (
+                        <StepRow
+                            key={`${step.madeAt}-${index}`}
+                            step={step}
+                            undone={undone}
+                        />
+                    ))}
+                </ul>
+            )}
+        </div>
+    );
+}
 
 export default function AgentIndicator() {
     const { t } = useTranslate();
@@ -26,6 +158,8 @@ export default function AgentIndicator() {
     const [recent, setRecent] = useState<readonly (string | null)[]>([]);
     const [lingering, setLingering] = useState(false);
     const [open, setOpen] = useState(false);
+    const steps = useHistorySteps();
+    const agentSteps = hasAgentSteps(steps);
 
     useEffect(() => {
         const api = window.electron?.agents;
@@ -33,13 +167,12 @@ export default function AgentIndicator() {
         let timer: ReturnType<typeof setTimeout> | undefined;
         const stop = api.onActivity((event: AgentsActivityEvent) => {
             setWorking(event.working);
+            if (timer) clearTimeout(timer);
             if (event.working.length > 0) {
                 setRecent(event.working);
                 setLingering(true);
-                if (timer) clearTimeout(timer);
             } else {
                 setRecent([event.client]);
-                if (timer) clearTimeout(timer);
                 timer = setTimeout(() => setLingering(false), LINGER_MS);
             }
         });
@@ -49,12 +182,37 @@ export default function AgentIndicator() {
         };
     }, []);
 
+    // Edit ▸ Undo and Redo name the step they would take back (ADR 0022 §2)
+    useEffect(() => {
+        const labels: MenuHistoryLabels = {
+            undo: historyActionLabel("undo", t) ?? null,
+            redo: historyActionLabel("redo", t) ?? null,
+        };
+        window.electron?.send?.(MENU_HISTORY_CHANNEL, labels);
+    }, [steps, t]);
+
+    useActionHandler("showRecentChanges", () => setOpen(true));
+
     const atWork = working.length > 0;
-    if (!atWork && !lingering && !open) return null;
+    if (!atWork && !lingering && !open && !agentSteps) return null;
+    const lastAgent = [...steps.undo, ...steps.redo].find(
+        (step) => step.actor.kind === "agent",
+    );
     const names = [
-        ...new Set((atWork ? working : recent).map(agentDisplayName)),
+        ...new Set(
+            atWork || lingering
+                ? (atWork ? working : recent).map(agentDisplayName)
+                : lastAgent?.actor.kind === "agent"
+                  ? [lastAgent.actor.name]
+                  : [],
+        ),
     ];
     const label = names.join(", ");
+    const heading = atWork
+        ? t("agents.indicator.working", { names: label })
+        : lingering
+          ? t("agents.indicator.worked", { names: label })
+          : null;
 
     return (
         <Popover.Root open={open} onOpenChange={setOpen}>
@@ -63,21 +221,18 @@ export default function AgentIndicator() {
                     type="button"
                     data-testid="agent-indicator"
                     data-working={atWork || undefined}
-                    aria-label={t(
-                        atWork
-                            ? "agents.indicator.working"
-                            : "agents.indicator.worked",
-                        { names: label },
-                    )}
+                    aria-label={heading ?? t("agents.history.title")}
                     className={clsx(
                         "titlebar-button text-sub touch:size-44 touch:justify-center touch:px-0 text-accent hover:bg-text/10 focus-visible:ring-accent flex cursor-pointer items-center gap-6 rounded-full px-8 py-2 leading-none outline-hidden duration-150 ease-out focus-visible:ring-2",
                         atWork && "bg-accent/10",
                     )}
                 >
                     <RobotIcon size={14} weight={atWork ? "fill" : "regular"} />
-                    <span className="touch:hidden max-w-160 truncate">
-                        {label}
-                    </span>
+                    {label && (
+                        <span className="touch:hidden max-w-160 truncate">
+                            {label}
+                        </span>
+                    )}
                 </button>
             </Popover.Trigger>
             <Popover.Portal>
@@ -87,35 +242,29 @@ export default function AgentIndicator() {
                     sideOffset={8}
                     className={clsx(
                         POPOVER_CLASS,
-                        "z-50 flex w-[20rem] flex-col gap-12",
+                        "z-50 flex w-[22rem] flex-col gap-12",
                     )}
                     data-testid="agent-indicator-popover"
                 >
-                    <p className="text-body">
-                        {t(
-                            atWork
-                                ? "agents.indicator.working"
-                                : "agents.indicator.worked",
-                            { names: label },
-                        )}
-                    </p>
+                    {heading && <p className="text-body">{heading}</p>}
+                    <RecentChanges />
                     <p className="text-sub text-text-subtitle">
                         <T keyName="agents.indicator.undoNote" />
                     </p>
                     <div className="flex flex-wrap justify-end gap-8">
-                        <Button
-                            variant="secondary"
-                            size="compact"
+                        <button
+                            type="button"
+                            className={pillButton}
                             onClick={() => {
                                 setOpen(false);
                                 openSettingsAt("experimental");
                             }}
                         >
                             <T keyName="agents.indicator.settings" />
-                        </Button>
-                        <Button
-                            variant="secondary"
-                            size="compact"
+                        </button>
+                        <button
+                            type="button"
+                            className={pillButton}
                             onClick={() => {
                                 setOpen(false);
                                 setLingering(false);
@@ -125,7 +274,7 @@ export default function AgentIndicator() {
                             }}
                         >
                             <T keyName="agents.indicator.turnOff" />
-                        </Button>
+                        </button>
                     </div>
                 </Popover.Content>
             </Popover.Portal>

@@ -83,6 +83,18 @@
             "label": "Edit",
             "items": [
                 {
+                    "label": "Undo  (⌘Z)"
+                },
+                {
+                    "label": "Redo  (⇧⌘Z)"
+                },
+                {
+                    "label": "Recent Changes"
+                },
+                {
+                    "separator": true
+                },
+                {
                     "label": "Cut",
                     "keys": [
                         "⌘",
@@ -397,6 +409,27 @@
         {
             "label": "Edit",
             "items": [
+                {
+                    "label": "Undo",
+                    "keys": [
+                        "Ctrl",
+                        "Z"
+                    ]
+                },
+                {
+                    "label": "Redo",
+                    "keys": [
+                        "Ctrl",
+                        "Shift",
+                        "Z"
+                    ]
+                },
+                {
+                    "label": "Recent Changes"
+                },
+                {
+                    "separator": true
+                },
                 {
                     "label": "Cut",
                     "keys": [

@@ -68,7 +68,8 @@
             "redo": "Redo",
             "redoFailed": "The redo couldn't be applied, so nothing changed.",
             "undo": "Undo",
-            "undoFailed": "The undo couldn't be applied, so nothing changed."
+            "undoFailed": "The undo couldn't be applied, so nothing changed.",
+            "recentChanges": "Recent changes"
         },
         "field": {
             "addXCheckpoint": "Add X checkpoint on both sides",
@@ -4758,7 +4759,8 @@
             "selectAll": "Select All",
             "speech": "Speech",
             "startSpeaking": "Start Speaking",
-            "stopSpeaking": "Stop Speaking"
+            "stopSpeaking": "Stop Speaking",
+            "recentChanges": "Recent Changes"
         },
         "file": {
             "title": "File",
@@ -6207,6 +6209,22 @@
             "undoNote": "Each change an agent makes is one step you can undo.",
             "settings": "Agents settings",
             "turnOff": "Turn off Agents"
+        },
+        "history": {
+            "byAgent": "{label} · {agent}",
+            "unnamed": "A change",
+            "undoNamed": "Undo {step}",
+            "redoNamed": "Redo {step}",
+            "undone": "Undone: {step}",
+            "redone": "Redone: {step}",
+            "justNow": "just now",
+            "minutesAgo": "{count, plural, one {# minute ago} other {# minutes ago}}",
+            "hoursAgo": "{count, plural, one {# hour ago} other {# hours ago}}",
+            "row": "{who}, {when}",
+            "undoneRow": "Undone · {who}, {when}",
+            "agentMark": "Made by an agent",
+            "title": "Recent changes",
+            "empty": "No changes since the show opened."
         }
     }
 }

@@ -4,6 +4,7 @@ import { useTranslate } from "@tolgee/react";
 import { usePerformHistoryAction } from "@/hooks/queries/useHistory";
 import { useDatabaseReady } from "@/hooks/useDatabaseReady";
 import { useActionHandler } from "../useActionHandler";
+import { historyActionLabel, historyDoneMessage } from "@/agents/historyLabels";
 import type { HistoryIssue } from "@/stores/HistoryFocusStore";
 import {
     queueHistoryAction,
@@ -75,7 +76,13 @@ export function useHistoryActionHandlers() {
         void queueHistoryAction(direction)
             .then((did) => {
                 if (!announce) return;
-                if (did) toast(t(DONE_KEYS[direction]), { duration: 1200 });
+                // Names the step and, for an agent's, who made it (ADR 0022 §2)
+                if (did)
+                    toast(
+                        historyDoneMessage(direction, t) ??
+                            t(DONE_KEYS[direction]),
+                        { duration: 1200 },
+                    );
                 else
                     toast(t(NOTHING_TO_DO_KEYS[direction]), {
                         duration: 1500,
@@ -89,14 +96,16 @@ export function useHistoryActionHandlers() {
         enabled: databaseReady,
         ignoreRepeat: () => pending.count > 0,
     };
+    // Undo and Redo name the step they would take back and who made it, "Undo Configure the
+    // field · Claude Desktop", in the palette and the title bar's tooltips (ADR 0022 §2)
     useActionHandler(
         "performUndo",
         (args) => press("undo", args?.[ANNOUNCE_HISTORY_ARG] === true),
-        options,
+        { ...options, label: () => historyActionLabel("undo", t) },
     );
     useActionHandler(
         "performRedo",
         (args) => press("redo", args?.[ANNOUNCE_HISTORY_ARG] === true),
-        options,
+        { ...options, label: () => historyActionLabel("redo", t) },
     );
 }
