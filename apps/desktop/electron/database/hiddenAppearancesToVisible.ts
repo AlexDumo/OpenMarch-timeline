@@ -29,6 +29,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { planVisibleFromAppearances } from "@/services/appearance/hiddenAppearances";
 import { VISIBLE_USER_VERSION } from "./fileVersion";
+import { emptyHistory, hasHistoryTables } from "./emptyHistory";
 
 const VISIBLE_OFF = "builtin:visible.off";
 const VISIBLE_ON = "builtin:visible.on";
@@ -68,7 +69,6 @@ export function hiddenAppearancesPending(db: DatabaseSync): boolean {
     );
 }
 
-const HISTORY_TABLES = ["history_undo", "history_redo", "history_stats"];
 const APPEARANCE_TABLES = ["section_appearances", "tag_appearances"];
 
 /**
@@ -118,7 +118,7 @@ function stepCouldHide(sql: string): boolean {
 
 /** Whether an undo or redo step would set a section style's or tag appearance's `visible` to 0. */
 function historyCouldHide(db: DatabaseSync): boolean {
-    for (const table of HISTORY_TABLES) if (!hasTable(db, table)) return false;
+    if (!hasHistoryTables(db)) return false;
     const names = APPEARANCE_TABLES.map((t) => `instr(sql, '"${t}"') > 0`).join(
         " OR ",
     );
@@ -157,11 +157,8 @@ export function assertNoDanglingRows(
  * either would hide marchers again (see the file comment).
  */
 function clearHistory(db: DatabaseSync, always: boolean): void {
-    for (const table of HISTORY_TABLES) if (!hasTable(db, table)) return;
     if (!always && !historyCouldHide(db)) return;
-    db.exec("DELETE FROM history_undo");
-    db.exec("DELETE FROM history_redo");
-    db.exec("UPDATE history_stats SET cur_undo_group = 1, cur_redo_group = 1");
+    emptyHistory(db);
 }
 
 /**

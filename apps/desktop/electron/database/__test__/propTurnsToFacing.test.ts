@@ -75,6 +75,26 @@ describe("movePropTurnsToFacing (ADR 0015, 2026-12-05)", () => {
     let db: DatabaseSync;
     afterEach(() => db?.close());
 
+    it("empties the undo history when it writes a cue, whose id an old step could reuse", () => {
+        db = file();
+        db.exec(`
+            PRAGMA foreign_keys = OFF;
+            CREATE TABLE history_undo (sequence INTEGER PRIMARY KEY, history_group INTEGER NOT NULL, sql TEXT NOT NULL);
+            CREATE TABLE history_redo (sequence INTEGER PRIMARY KEY, history_group INTEGER NOT NULL, sql TEXT NOT NULL);
+            CREATE TABLE history_stats (id INTEGER PRIMARY KEY, cur_undo_group INTEGER NOT NULL, cur_redo_group INTEGER NOT NULL, group_limit INTEGER NOT NULL);
+            INSERT INTO history_stats VALUES (1, 2, 1, 500);
+            INSERT INTO history_undo (history_group, sql) VALUES
+                (1, 'INSERT INTO "cues" ("id","type","beat_id","value") VALUES (1,''facing'',3,''builtin:facing.angle'')');
+        `);
+        addItem(db, 1, 50, "prop", [[3, 90]]);
+        movePropTurnsToFacing(db);
+        // Undoing that old delete would put cue 1 back where the move's cue now is
+        expect(db.prepare("SELECT id FROM cues").all()).toEqual([{ id: 1 }]);
+        expect(
+            db.prepare("SELECT count(*) AS n FROM history_undo").get(),
+        ).toEqual({ n: 0 });
+    });
+
     it("moves a prop's turns into Facing cues and its Outline stops turning", () => {
         db = file();
         // Made turned 90° on beat 3, turned to 180° over 4 counts landing on beat 9
