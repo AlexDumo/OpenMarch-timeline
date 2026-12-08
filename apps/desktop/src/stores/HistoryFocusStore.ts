@@ -18,8 +18,6 @@ export interface PendingHistoryFocus {
 
 /** What the user had when an undo or redo was asked for (`issueHistoryAction`) */
 export interface HistoryIssue {
-    /** `userInputs` then */
-    readonly inputs: number;
     /** `userEscapes` then */
     readonly escapes: number;
     readonly pageId: number | undefined;
@@ -56,6 +54,12 @@ const MODIFIER_KEYS = new Set([
  */
 let userInputs = 0;
 let userEscapes = 0;
+/**
+ * `userInputs` when the latest undo or redo was asked for. Input before that led to it (its own
+ * press, or an earlier Ctrl+Z in a quick run of them), so it isn't the user choosing something
+ * else: that newer undo or redo goes to its own page anyway.
+ */
+let inputsAtLatestIssue = 0;
 let countingUserInputs = false;
 const countUserInputs = () => {
     if (countingUserInputs || typeof window === "undefined") return;
@@ -85,8 +89,8 @@ const selectionKey = () =>
  */
 export const issueHistoryAction = (): HistoryIssue => {
     countUserInputs();
+    inputsAtLatestIssue = userInputs;
     return {
-        inputs: userInputs,
         escapes: userEscapes,
         pageId: getSelectedPage()?.id,
         selection: selectionKey(),
@@ -96,12 +100,12 @@ export const issueHistoryAction = (): HistoryIssue => {
 /**
  * Whether the user chose something after the undo or redo was asked for (fork #1547), so their
  * choice wins over the page and marchers the action goes to: they pressed Escape, or they pressed
- * or typed and the selected page or marchers differ from then. Changes with no input since (the
- * action's own refresh moving the playhead's page, deleted marchers leaving the selection) don't
- * count.
+ * or typed since the latest undo or redo was asked for and the selected page or marchers differ
+ * from when this one was. Changes with no input since (the action's own refresh moving the
+ * playhead's page, deleted marchers leaving the selection, an earlier undo's page) don't count.
  */
 export const userActedSince = (issued: HistoryIssue): boolean =>
     userEscapes > issued.escapes ||
-    (userInputs > issued.inputs &&
+    (userInputs > inputsAtLatestIssue &&
         (getSelectedPage()?.id !== issued.pageId ||
             selectionKey() !== issued.selection));

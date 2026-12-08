@@ -284,6 +284,47 @@ describe("usePerformHistoryAction", () => {
             expect(state.setSelectedMarchers).not.toHaveBeenCalled();
         });
 
+        it("quick presses in a row each still go to their page", async () => {
+            const { hook } = setUp([{ id: 1 }, { id: 2 }]);
+            // Three Ctrl+Z presses queued at once, each noting what the user had then
+            const first = issueHistoryAction();
+            press("z");
+            const second = issueHistoryAction();
+            press("z");
+            issueHistoryAction();
+            state.performHistoryAction.mockResolvedValueOnce({
+                pageIdToGoTo: 1,
+                marcherIdsToSelect: new Set([1]),
+                queriesToInvalidate: [],
+            });
+            await act(() =>
+                hook.result.current.mutateAsync({
+                    direction: "undo",
+                    issued: first,
+                }),
+            );
+            await waitFor(() =>
+                expect(state.setSelectedPage).toHaveBeenCalledWith(page(1)),
+            );
+            // The first undo's page, as the page store has it now
+            putSelectedPage(page(1) as unknown as Page);
+            state.performHistoryAction.mockResolvedValueOnce({
+                pageIdToGoTo: 0,
+                marcherIdsToSelect: new Set([2]),
+                queriesToInvalidate: [],
+            });
+            await act(() =>
+                hook.result.current.mutateAsync({
+                    direction: "undo",
+                    issued: second,
+                }),
+            );
+            await waitFor(() =>
+                expect(state.setSelectedPage).toHaveBeenLastCalledWith(page(0)),
+            );
+            expect(selectedMarcherIds()).toEqual([2]);
+        });
+
         it("runHistoryAction: a page the user goes to wins", async () => {
             waitForPage9();
             const { qc, hook } = setUp([{ id: 1 }, { id: 2 }]);

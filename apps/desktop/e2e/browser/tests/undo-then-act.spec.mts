@@ -49,6 +49,8 @@ async function landed(page: Page) {
 test("a click or Escape right after undo or redo wins over where it goes", async ({
     show,
 }) => {
+    // Ten steps, each waiting for the app to settle
+    test.setTimeout(90_000);
     const { page } = show;
     await expectCanvasMatchesShow(show);
     // One edit on the page at count 8
