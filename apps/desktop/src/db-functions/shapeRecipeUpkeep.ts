@@ -28,7 +28,9 @@ import {
  * **1. Re-times** (`followReTimedArrivalsInTransaction`). A shape moves to a new count when the
  * edit re-timed the arrival of **every** member at its count to that one new count (each member has
  * a row that ended at the count and now ends at the new one) and none of them still arrives at the
- * old count: a clip drag, an edge resize, a merge with a refit, a trail or keyframe edit that moves a
+ * old count on that move's layer or higher. A lower move that shows at the old count again once the
+ * re-timed move no longer covers it (a page's own move under a group's) doesn't hold it back: the
+ * shape goes with the move that brought it (owner, 2026-12-08, #1572). A clip drag, an edge resize, a merge with a refit, a trail or keyframe edit that moves a
  * whole shape's arrival. Otherwise it stays at its count, every member still listed (§9.1); a member
  * whose arrival moved is simply off its spot there (late, or there early), which the field shows.
  * Shapes that meet at the new count settle as the page ripple's do (one shape per marcher at a
@@ -59,6 +61,8 @@ interface ArrivalChange {
     readonly marcher: number;
     readonly was: number;
     readonly now: number | null;
+    /** Its layer before the edit */
+    readonly layer: number;
 }
 
 /**
@@ -76,6 +80,7 @@ async function readArrivalChanges(tx: DbTransaction): Promise<ArrivalChange[]> {
             >`json_extract(${log.before}, '$.marcher')`,
             end: sql<number | null>`json_extract(${log.before}, '$.end')`,
             endAfter: sql<number | null>`json_extract(${log.after}, '$.end')`,
+            layer: sql<number | null>`json_extract(${log.before}, '$.layer')`,
             deleted: sql<number>`${log.after} IS NULL`,
         })
         .from(log)
@@ -84,7 +89,12 @@ async function readArrivalChanges(tx: DbTransaction): Promise<ArrivalChange[]> {
         .all();
     const byRow = new Map<
         number,
-        { marcher: number | null; was: number | null; now: number | null }
+        {
+            marcher: number | null;
+            was: number | null;
+            now: number | null;
+            layer: number;
+        }
     >();
     for (const row of rows) {
         const now = row.deleted ? null : row.endAfter;
@@ -96,13 +106,14 @@ async function readArrivalChanges(tx: DbTransaction): Promise<ArrivalChange[]> {
                 marcher: row.hadBefore ? row.marcher : null,
                 was: row.hadBefore ? row.end : null,
                 now,
+                layer: row.layer ?? 0,
             });
     }
     const changes: ArrivalChange[] = [];
-    for (const { marcher, was, now } of byRow.values()) {
+    for (const { marcher, was, now, layer } of byRow.values()) {
         if (marcher === null || was === null) continue;
         if (now !== null && sameBeat(now, was)) continue;
-        changes.push({ marcher, was, now });
+        changes.push({ marcher, was, now, layer });
     }
     return changes;
 }
@@ -135,12 +146,15 @@ async function shapesListedAt(
  * Whether any marcher recipe `id` lists arrives at count `beat` now: it has a row ending there that
  * no row of its own on a higher layer runs across (starts before `beat` and ends after it). A
  * page's own move left ending at the old count under a group's move that was dragged later is
- * buried there, so it doesn't hold the shape back.
+ * buried there, so it doesn't hold the shape back. With `fromLayer`, a member listed in it counts
+ * only rows on its layer there or higher: the layer of the move that brought it to the shape, per
+ * member, since one move can hold its marchers on different layers (a merge keeps each row's).
  */
 async function anyMemberArrivesAt(
     tx: DbTransaction,
     id: number,
     beat: number,
+    fromLayer?: ReadonlyMap<number, number>,
 ): Promise<boolean> {
     const m = schema.timeline_shape_recipe_marchers;
     const a = schema.timeline_assignments;
@@ -152,6 +166,15 @@ async function anyMemberArrivesAt(
             and(
                 eq(m.recipe_id, id),
                 sql`abs(${a.end_beat} - ${beat}) < 1e-9`,
+                fromLayer && fromLayer.size > 0
+                    ? sql`${a.layer} >= CASE ${a.marcher_id} ${sql.join(
+                          [...fromLayer].map(
+                              ([marcher, layer]) =>
+                                  sql`WHEN ${marcher} THEN ${layer}`,
+                          ),
+                          sql` `,
+                      )} ELSE ${a.layer} END`
+                    : undefined,
                 sql`NOT EXISTS (
                     SELECT 1 FROM timeline_assignments b
                      WHERE b.marcher_id = ${a.marcher_id} AND b.layer > ${a.layer}
@@ -209,8 +232,20 @@ async function followReTimedArrivalsInTransaction(
             if (!ids.every((marcher) => nowOf.has(marcher))) continue;
             const now = targets[0]!;
             if (!targets.every((t) => sameBeat(t, now))) continue;
-            // A member still arriving at the count (Split at playhead cut its row there) keeps it
-            if (await anyMemberArrivesAt(tx, id, was)) continue;
+            // A member still arriving at the count on the shape's move's layer or higher (Split at
+            // playhead cut its row there) keeps it. A lower move showing again there doesn't: the
+            // shape goes with the move that brought it (owner, 2026-12-08, #1572)
+            const fromLayer = new Map<number, number>();
+            for (const row of rows)
+                if (ids.includes(row.marcher))
+                    fromLayer.set(
+                        row.marcher,
+                        Math.min(
+                            fromLayer.get(row.marcher) ?? row.layer,
+                            row.layer,
+                        ),
+                    );
+            if (await anyMemberArrivesAt(tx, id, was, fromLayer)) continue;
             moves.push({ id, was, now });
         }
     }
