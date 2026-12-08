@@ -206,14 +206,95 @@ function committedAnyway(step?: string): CommandSuccess {
     });
 }
 
+/** The parameters, checked against the command's schema, or the `invalid_params` refusal */
+function parseParams<P extends Record<string, unknown>>(
+    command: CommandDefinition<P>,
+    params: unknown,
+    surface: CommandSurface,
+): { data: P } | { refusal: CommandRefusal } {
+    const untyped = command as unknown as CommandDefinition<never>;
+    const parsed = command.params.safeParse(
+        paramsToCheck(untyped, params, surface),
+    );
+    if (parsed.success) return { data: parsed.data };
+    const param = paramOf(
+        parsed.error.issues[0] as Parameters<typeof paramOf>[0],
+    );
+    return {
+        refusal: refuse(
+            "invalid_params",
+            param === undefined
+                ? tolgee.t("commands.refusals.invalidParamsAll")
+                : tolgee.t("commands.refusals.invalidParams", { param }),
+            param === undefined ? {} : { param },
+            parsed.error,
+        ),
+    };
+}
+
+/** `result` with the command's validators' warnings (ADR 0022 §4.6); a throw is `check_failed` */
+async function withValidatorWarnings<P extends Record<string, unknown>>(
+    command: CommandDefinition<P>,
+    params: P,
+    result: CommandResult,
+    ctx: CommandContext,
+): Promise<CommandResult> {
+    if (!result.ok || ctx.dryRun || !command.validate) return result;
+    let warnings: CommandWarning[];
+    try {
+        warnings = await command.validate(params, result, ctx);
+    } catch (error) {
+        console.error(`Command ${command.id}'s checks failed`, error);
+        warnings = [checkFailedWarning()];
+    }
+    if (warnings.length === 0) return result;
+    return withDetail(
+        { ...result, warnings: [...(result.warnings ?? []), ...warnings] },
+        details.get(result),
+    );
+}
+
+/**
+ * The result that leaves the renderer: `result` when it is valid and agrees with the commit;
+ * after a commit, `ok: true` with `check_failed` when it doesn't; before one, `internal_error`.
+ */
+function checkedResult(
+    commandId: string,
+    result: CommandResult,
+    committed: boolean,
+): CommandResult {
+    if (!isValidResult(result)) {
+        console.error(
+            `Command ${commandId} returned a result that isn't JSON-safe or doesn't match its schema`,
+            result,
+        );
+        return committed
+            ? committedAnyway()
+            : refuse(
+                  "internal_error",
+                  tolgee.t("commands.refusals.internalError"),
+              );
+    }
+    // A write that committed is a success, whatever the command said
+    if (committed && !result.ok) {
+        console.error(
+            `Command ${commandId} refused after its write committed`,
+            result,
+        );
+        return committedAnyway();
+    }
+    return result;
+}
+
 /**
  * Runs `command` with `params` and returns its result, never throwing. In order (ADR 0022 §4): the
  * mode allows it (`expert_only`); for an agent, the app isn't playing or in Preview; the
  * parameters are valid (`invalid_params`, naming the parameter); then the command's own checks,
- * its one write, and its result. **The commit decides the result**: anything that fails before the
- * write commits is a refusal and nothing was written; once it has committed the result is
- * `ok: true`, and a failure after it (a throw, a result that isn't JSON-safe or doesn't match the
- * schema) is a `check_failed` warning. An unexpected error's message never reaches the result.
+ * its one write, its validators and its result. **The commit decides the result**: anything that
+ * fails before the write commits is a refusal and nothing was written; once it has committed the
+ * result is `ok: true`, and a failure after it (a throw, a result that isn't JSON-safe or doesn't
+ * match the schema) is a `check_failed` warning. An unexpected error's message never reaches the
+ * result.
  */
 export async function runCommand<P extends Record<string, unknown>>(
     command: CommandDefinition<P>,
@@ -230,7 +311,6 @@ export async function runCommand<P extends Record<string, unknown>>(
         db?: DbConnection;
     },
 ): Promise<CommandOutcome> {
-    const untyped = command as unknown as CommandDefinition<never>;
     let committed = false;
     const outcome = (result: CommandResult): CommandOutcome => ({
         result,
@@ -242,27 +322,13 @@ export async function runCommand<P extends Record<string, unknown>>(
         return outcome(
             refuse("cancelled", tolgee.t("commands.refusals.cancelled")),
         );
-    const before = refusalBeforeRun(untyped, surface);
-    if (before) return outcome(before);
-
-    const parsed = command.params.safeParse(
-        paramsToCheck(untyped, params, surface),
+    const before = refusalBeforeRun(
+        command as unknown as CommandDefinition<never>,
+        surface,
     );
-    if (!parsed.success) {
-        const param = paramOf(
-            parsed.error.issues[0] as Parameters<typeof paramOf>[0],
-        );
-        return outcome(
-            refuse(
-                "invalid_params",
-                param === undefined
-                    ? tolgee.t("commands.refusals.invalidParamsAll")
-                    : tolgee.t("commands.refusals.invalidParams", { param }),
-                param === undefined ? {} : { param },
-                parsed.error,
-            ),
-        );
-    }
+    if (before) return outcome(before);
+    const parsed = parseParams(command, params, surface);
+    if ("refusal" in parsed) return outcome(parsed.refusal);
 
     const ctx: CommandContext = {
         db: watchCommits(db, () => {
@@ -273,7 +339,6 @@ export async function runCommand<P extends Record<string, unknown>>(
         signal,
         committed: () => committed,
     };
-
     let result: CommandResult;
     try {
         result = await command.run(parsed.data, ctx);
@@ -290,48 +355,8 @@ export async function runCommand<P extends Record<string, unknown>>(
             ),
         );
     }
-
-    if (result.ok && !dryRun && command.validate) {
-        let warnings: CommandWarning[];
-        try {
-            warnings = await command.validate(parsed.data, result, ctx);
-        } catch (error) {
-            console.error(`Command ${command.id}'s checks failed`, error);
-            warnings = [checkFailedWarning()];
-        }
-        if (warnings.length > 0)
-            result = withDetail(
-                {
-                    ...result,
-                    warnings: [...(result.warnings ?? []), ...warnings],
-                },
-                details.get(result),
-            );
-    }
-
-    if (!isValidResult(result)) {
-        console.error(
-            `Command ${command.id} returned a result that isn't JSON-safe or doesn't match its schema`,
-            result,
-        );
-        return outcome(
-            committed
-                ? committedAnyway()
-                : refuse(
-                      "internal_error",
-                      tolgee.t("commands.refusals.internalError"),
-                  ),
-        );
-    }
-    // A write that committed is a success, whatever the command said
-    if (committed && !result.ok) {
-        console.error(
-            `Command ${command.id} refused after its write committed`,
-            result,
-        );
-        return outcome(committedAnyway());
-    }
-    return outcome(result);
+    result = await withValidatorWarnings(command, parsed.data, result, ctx);
+    return outcome(checkedResult(command.id, result, committed));
 }
 
 /** A warning for a post-commit check that failed, for commands that run their own validators */
