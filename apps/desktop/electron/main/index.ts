@@ -79,7 +79,7 @@ import {
 } from "../../src/discord/discordPresenceSettings";
 import { textContextMenuTemplate } from "./textContextMenu";
 import { openSettingsWindow } from "./settings-window";
-import { registerReports } from "./reports";
+import { registerReports, rememberDrillFile } from "./reports";
 import { TRAFFIC_LIGHT_POSITION } from "./traffic-lights";
 import { handleWindowOpen } from "./window-open-policy";
 import { PDFExportService } from "./services/export-service";
@@ -867,6 +867,8 @@ function initDatabaseIpcHandlers() {
         const filePath = result.filePaths[0];
         if (result.canceled || !filePath) return null;
         rememberDialogFolder(filePath);
+        // A drill import report can send it later, even after the window reloads
+        rememberDrillFile(filePath);
         return {
             path: filePath,
             bytes: new Uint8Array(await fs.promises.readFile(filePath)),
