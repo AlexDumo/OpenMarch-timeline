@@ -6,7 +6,10 @@ import {
     playbackStartInfoRef,
     restartLivePlaybackAt,
 } from "@/components/timeline/audio/AudioPlayer";
-import { useTimelineSelectionStore } from "@/stores/TimelineSelectionStore";
+import {
+    normalizePlayheadBeat,
+    useTimelineSelectionStore,
+} from "@/stores/TimelineSelectionStore";
 import { playbackStep } from "./timelinePlayhead";
 import {
     consumeEndRequest,
@@ -78,15 +81,20 @@ export function useTimelinePlaybackDriver(enabled: boolean): void {
         // Stop goes back (UI-24); so does a preview however it stopped, unless paused (UI-17).
         // Paused before the audio started, nothing played, so there is nowhere else to stop. Nor
         // when Play from the start flag pauses within its first beat: the flag is the page
-        // before's end flag, and stopping on it would move the window back a page
+        // before's end flag, and stopping on it would move the window back a page. Beats 0 and 1
+        // are both show time 0, which the cursor writes as 0, so they compare as one there: page
+        // 1's flag is beat 1, and its first beat must not stop at Home (fork #1548)
         const stopAt = live === null ? null : Math.floor(live);
         if (
             end === "stop" ||
             (run.kind === "preview" && end !== "pause") ||
             stopAt === null ||
             (!store.startHidden &&
-                stopAt === startedAt.current &&
-                stopAt === store.startBeat)
+                startedAt.current !== null &&
+                normalizePlayheadBeat(stopAt) ===
+                    normalizePlayheadBeat(startedAt.current) &&
+                normalizePlayheadBeat(stopAt) ===
+                    normalizePlayheadBeat(store.startBeat))
         ) {
             store.clearCursor();
             return;
