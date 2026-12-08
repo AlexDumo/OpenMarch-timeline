@@ -136,6 +136,13 @@ describe("app menu actions (docs/adr/0003-menu-actions-ipc.md)", () => {
             parseMenuChecked({ toggleMarcherOrder: true }).toggleMarcherOrder,
         ).toBe(true);
     });
+
+    it("ticks Hidden under View › Show on field, like the panel's row (fork #1245)", () => {
+        expect(SHOW_ON_FIELD_MENU_ACTIONS.map((item) => item.action)).toContain(
+            "toggleHiddenOnField",
+        );
+        expect(isMenuAction("toggleHiddenOnField")).toBe(true);
+    });
 });
 
 describe("the shortcuts list (UI-17 follow-up)", () => {

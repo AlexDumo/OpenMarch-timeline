@@ -9,7 +9,7 @@ const settings = () => useUiSettingsStore.getState().uiSettings;
 
 /**
  * Show on field's switches as actions (fork #1332): Drill numbers, Equipment icons, Facing,
- * Figures, Shape outlines and the 3D View's camera. The panel's switches, the View menu's ticks and the palette
+ * Hidden, Figures, Shape outlines and the 3D View's camera. The panel's switches, the View menu's ticks and the palette
  * all run these; each is checked while on (the menu's tick), and the palette names what it will
  * do ("Show drill numbers" or "Hide drill numbers"). A switch with a choice beside it turns back
  * on to the choice it last showed (`fieldShow.ts`).

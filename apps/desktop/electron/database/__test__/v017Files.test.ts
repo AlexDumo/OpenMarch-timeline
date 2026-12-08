@@ -392,7 +392,6 @@ describe.each(["in-thread", "worker"] as const)(
     },
 );
 
-/** A file's version, schema and every row of every table, for comparing files by contents. */
 describe("a v0.1.7 file with a hidden section (the eye, fork #1245)", () => {
     let tempDir: string;
     beforeEach(() => {
@@ -464,6 +463,7 @@ describe("a v0.1.7 file with a hidden section (the eye, fork #1245)", () => {
     });
 });
 
+/** A file's version, schema and every row of every table, for comparing files by contents. */
 function contentsOf(filePath: string) {
     return withDb(filePath, (db) => {
         const schema = db

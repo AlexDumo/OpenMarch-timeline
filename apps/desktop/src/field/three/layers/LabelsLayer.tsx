@@ -341,6 +341,11 @@ export default function LabelsLayer({
             theme !== last.theme
         ) {
             const now = labelsShown(marchers.stacks, theme);
+            // Nobody not drawn has a label or an icon: off the field (a Visible cue, fork
+            // #1245), an item before it's drawn. `hidden` changes bump the appearance version.
+            const hidden = marchers.hidden;
+            if (hidden.length === now.length)
+                for (let i = 0; i < now.length; i++) if (hidden[i]) now[i] = 0;
             if (!sameBytes(now, shown)) shown = now;
         }
         const newLayout =

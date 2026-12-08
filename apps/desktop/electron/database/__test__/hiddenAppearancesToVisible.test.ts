@@ -117,6 +117,64 @@ describe("moveHiddenAppearancesToVisible (fork #1245)", () => {
         ).toEqual([{ visible: 1 }, { visible: 1 }]);
     });
 
+    it("shows an appearance that hid nobody, and keeps the file's version", () => {
+        db = file();
+        // No one is in the Flute section
+        db.exec(
+            "INSERT INTO section_appearances (section, visible) VALUES ('Flute', 0)",
+        );
+        moveHiddenAppearancesToVisible(db);
+        expect(visibleCues(db)).toEqual([]);
+        expect(
+            db.prepare("SELECT visible FROM section_appearances").all(),
+        ).toEqual([{ visible: 1 }]);
+        expect(readUserVersion(db)).toBe(22);
+        expect(hiddenAppearancesPending(db)).toBe(false);
+    });
+
+    it("empties the undo history when a step in it edits an appearance", () => {
+        db = file();
+        db.exec(`
+            CREATE TABLE history_undo (sequence INTEGER PRIMARY KEY, history_group INTEGER NOT NULL, sql TEXT NOT NULL);
+            CREATE TABLE history_redo (sequence INTEGER PRIMARY KEY, history_group INTEGER NOT NULL, sql TEXT NOT NULL);
+            CREATE TABLE history_stats (id INTEGER PRIMARY KEY, cur_undo_group INTEGER NOT NULL, cur_redo_group INTEGER NOT NULL, group_limit INTEGER NOT NULL);
+            INSERT INTO history_stats VALUES (1, 3, 1, 500);
+            INSERT INTO history_undo (history_group, sql) VALUES
+                (1, 'UPDATE "marchers" SET "section"=''Trumpet'' WHERE rowid=1'),
+                (2, 'UPDATE "section_appearances" SET "visible"=0 WHERE rowid=1');
+            INSERT INTO section_appearances (section, visible) VALUES ('Trumpet', 0);
+        `);
+        moveHiddenAppearancesToVisible(db);
+        // Undoing the old step would hide the section again, with no eye to show it
+        expect(
+            db.prepare("SELECT count(*) AS n FROM history_undo").get(),
+        ).toEqual({ n: 0 });
+        expect(
+            db
+                .prepare(
+                    "SELECT cur_undo_group, cur_redo_group FROM history_stats",
+                )
+                .get(),
+        ).toEqual({ cur_undo_group: 1, cur_redo_group: 1 });
+    });
+
+    it("keeps an undo history that never edits an appearance", () => {
+        db = file();
+        db.exec(`
+            CREATE TABLE history_undo (sequence INTEGER PRIMARY KEY, history_group INTEGER NOT NULL, sql TEXT NOT NULL);
+            CREATE TABLE history_redo (sequence INTEGER PRIMARY KEY, history_group INTEGER NOT NULL, sql TEXT NOT NULL);
+            CREATE TABLE history_stats (id INTEGER PRIMARY KEY, cur_undo_group INTEGER NOT NULL, cur_redo_group INTEGER NOT NULL, group_limit INTEGER NOT NULL);
+            INSERT INTO history_stats VALUES (1, 2, 1, 500);
+            INSERT INTO history_undo (history_group, sql) VALUES
+                (1, 'UPDATE "marchers" SET "section"=''Trumpet'' WHERE rowid=1');
+            INSERT INTO section_appearances (section, visible) VALUES ('Trumpet', 0);
+        `);
+        moveHiddenAppearancesToVisible(db);
+        expect(
+            db.prepare("SELECT count(*) AS n FROM history_undo").get(),
+        ).toEqual({ n: 1 });
+    });
+
     it("never lowers a newer version", () => {
         db = file(24);
         db.exec(

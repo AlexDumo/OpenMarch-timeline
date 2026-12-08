@@ -9,11 +9,19 @@
  *   section hidden all show becomes Visible off from the first count.
  * - Every appearance is then shown (`visible` = 1), so nothing hides a marcher twice. Its colors,
  *   shape and drill-number switch stay.
- * - The file is written as {@link VISIBLE_USER_VERSION}: a build that doesn't know Visible cues
- *   would draw those marchers.
+ * - The file is written as {@link VISIBLE_USER_VERSION} when it gained a Visible cue: a build that
+ *   doesn't know them would draw those marchers. An appearance that hid nobody (a section or tag
+ *   with no one in it) is just shown, and the file keeps its version.
+ *
+ * - The undo and redo stacks are emptied when an entry in them edits an appearance: undoing an old
+ *   edit would put a `visible` = 0 back, which nothing in this build can show again. As the
+ *   kept-spots migration did (`legacyForkMigrations.ts`), both stacks go, so no undo step is half
+ *   there.
  *
  * Run with the history triggers dropped, so the move is no undo step. The open backs the file up
- * first (`versionMarkPending`).
+ * first (`versionMarkPending`). Foreign keys may be on or off here (off when a migration ran on this
+ * open), so the move refuses to commit a row it wrote that `PRAGMA foreign_key_check` names, as
+ * `propTurnsToFacing.ts` does.
  */
 import type { DatabaseSync } from "node:sqlite";
 import { planVisibleFromAppearances } from "@/services/appearance/hiddenAppearances";
@@ -55,8 +63,55 @@ export function hiddenAppearancesPending(db: DatabaseSync): boolean {
 }
 
 /**
- * Moves every hidden appearance into Visible cues (see the file comment) and writes the file as
- * {@link VISIBLE_USER_VERSION}. Nothing when no appearance hides. One transaction.
+ * Throws when a row this move wrote in `table` (by rowid, `written`) names a row that doesn't
+ * exist (`PRAGMA foreign_key_check`), so the move never commits one. Rows that were there before
+ * are left to the file's own repair.
+ */
+function assertNoDanglingRows(
+    db: DatabaseSync,
+    table: "cues" | "cue_marchers",
+    written: ReadonlySet<number>,
+): void {
+    const dangling = (
+        db.prepare(`PRAGMA foreign_key_check(${table})`).all() as {
+            rowid: number | bigint | null;
+        }[]
+    ).filter((row) => row.rowid !== null && written.has(Number(row.rowid)));
+    if (dangling.length > 0)
+        throw new Error(
+            `Moving hidden appearances to Visible cues wrote ${dangling.length} ${table} row(s) naming a missing row`,
+        );
+}
+
+/**
+ * Empties the undo and redo stacks when an entry in either edits a section style or tag
+ * appearance (see the file comment).
+ */
+function clearHistoryNamingAppearances(db: DatabaseSync): void {
+    if (
+        !hasTable(db, "history_undo") ||
+        !hasTable(db, "history_redo") ||
+        !hasTable(db, "history_stats")
+    )
+        return;
+    const names = `instr(sql, 'section_appearances') > 0 OR instr(sql, 'tag_appearances') > 0`;
+    const named =
+        db
+            .prepare(
+                `SELECT 1 FROM history_undo WHERE ${names}
+                 UNION ALL SELECT 1 FROM history_redo WHERE ${names} LIMIT 1`,
+            )
+            .get() !== undefined;
+    if (!named) return;
+    db.exec("DELETE FROM history_undo");
+    db.exec("DELETE FROM history_redo");
+    db.exec("UPDATE history_stats SET cur_undo_group = 1, cur_redo_group = 1");
+}
+
+/**
+ * Moves every hidden appearance into Visible cues (see the file comment) and, when it wrote one,
+ * writes the file as {@link VISIBLE_USER_VERSION}. Nothing when no appearance hides. One
+ * transaction.
  */
 export function moveHiddenAppearancesToVisible(db: DatabaseSync): void {
     if (!hiddenAppearancesPending(db)) return;
@@ -134,20 +189,29 @@ export function moveHiddenAppearancesToVisible(db: DatabaseSync): void {
     );
     db.exec("BEGIN IMMEDIATE");
     try {
+        const made = { cues: new Set<number>(), links: new Set<number>() };
         for (const cue of cues) {
             const row: { lastInsertRowid: number | bigint } = insertCue.run(
                 beats[cue.beatIndex]!.id,
                 cue.hidden ? VISIBLE_OFF : VISIBLE_ON,
             );
-            for (const id of cue.marcherIds)
-                insertMarcher.run(Number(row.lastInsertRowid), id);
+            const cueId = Number(row.lastInsertRowid);
+            made.cues.add(cueId);
+            for (const id of cue.marcherIds) {
+                const link: { lastInsertRowid: number | bigint } =
+                    insertMarcher.run(cueId, id);
+                made.links.add(Number(link.lastInsertRowid));
+            }
         }
+        assertNoDanglingRows(db, "cues", made.cues);
+        assertNoDanglingRows(db, "cue_marchers", made.links);
+        clearHistoryNamingAppearances(db);
         db.exec("UPDATE section_appearances SET visible = 1 WHERE visible = 0");
         db.exec("UPDATE tag_appearances SET visible = 1 WHERE visible = 0");
         const version = (
             db.prepare("PRAGMA user_version").get() as { user_version: number }
         ).user_version;
-        if (version < VISIBLE_USER_VERSION)
+        if (cues.length > 0 && version < VISIBLE_USER_VERSION)
             db.exec(`PRAGMA user_version = ${VISIBLE_USER_VERSION}`);
         db.exec("COMMIT");
     } catch (error) {

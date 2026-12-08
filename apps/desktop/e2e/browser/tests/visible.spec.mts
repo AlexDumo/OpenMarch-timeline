@@ -101,6 +101,35 @@ test.describe("with T2 off the field from measure 3", () => {
             .toBeLessThan(1);
     });
 
+    test("draws no drill number for a marcher off the field", async ({
+        show,
+    }) => {
+        const { page } = show;
+        await goTo(page, "m4");
+        await waitForIdle(page);
+        await expect.poll(async () => (await opacities(page)).T2).toBe(0);
+        const marchers = await drawnMarchers(page);
+        // The pixels around each dot, its drill number included
+        const around = (drillNumber: string) => {
+            const { screen } = marchers.find(
+                (m) => m.drillNumber === drillNumber,
+            )!;
+            return page.screenshot({
+                clip: { x: screen.x - 40, y: screen.y - 40, width: 80, height: 60 },
+            });
+        };
+        const before = { t1: await around("T1"), t2: await around("T2") };
+        // Turning the drill numbers off changes T1's pixels, and not T2's: it had none drawn
+        await page.getByTestId("field-display-overlays").click();
+        await page.getByTestId("field-display-labels-on").click();
+        await page.keyboard.press("Escape");
+        await waitForIdle(page);
+        await expect
+            .poll(async () => (await around("T1")).equals(before.t1))
+            .toBe(false);
+        expect((await around("T2")).equals(before.t2)).toBe(true);
+    });
+
     test("the Visible lane shows T2 off the field, and its bar drags to another count", async ({
         show,
     }) => {
