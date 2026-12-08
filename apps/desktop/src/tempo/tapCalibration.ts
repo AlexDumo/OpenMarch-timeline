@@ -9,12 +9,15 @@
  */
 
 /** Clicks per calibration, the first few only to settle into the beat */
-export const CALIBRATION_CLICKS = 20;
+export const CALIBRATION_CLICKS = 16;
 const SETTLE_CLICKS = 4;
-/** Seconds between clicks (♩100) */
-const CLICK_GAP = 0.6;
+/**
+ * Seconds between clicks (♩60): far enough apart that a tap up to `ON_CLICK` late still matches
+ * its own click, not the next one. Bluetooth alone can add 100–200 ms the browser doesn't report
+ */
+export const CLICK_GAP = 1;
 /** Taps further than this from any click (s) aren't on it */
-const ON_CLICK = 0.25;
+const ON_CLICK = 0.45;
 /** Taps needed to trust the result */
 export const CALIBRATION_MIN_TAPS = 8;
 

@@ -9,6 +9,7 @@ questions:
   - Tap the whole piece once, then fix one section by tapping it again. Did both feel like the same gesture? Anything confusing about where a take starts and ends?
   - Which "Follow my taps" setting did you keep (One tempo, Loosely, Closely), and for what kind of music?
   - Pressing Play while armed is "A count" or "A hold". Which did you use, and did the start of the take land where you expected?
+  - Before Keep, did playing the take sound and look like what Keep gave you (holds included)?
   - Did Calibrate's result match how your taps felt? Did takes line up better after it?
   - Did any T press not count? If the panel said why ("too soon after the one before", "the music hadn't started"), what was it?
   - Did H for a hold (a fermata, applause) work the way you expected? Was the "No taps for … s" question in the review clear?
@@ -30,6 +31,8 @@ change works best).
 - Put the playhead where you want to start and press Space. Tap **T** on
   every count after that. Press Space to stop: the review opens and the lanes
   show the take. If a press doesn't count, the panel says why.
+- While the review is open, press Space to hear the take: the music, the
+  metronome and the field all follow it, holds included, before you Keep.
 - Switch **Follow my taps** between One tempo, Loosely and Closely and watch
   the tempo lane redraw. Press **Enter** (or Keep) to keep it, **Esc** (or
   Discard) to drop it and try again. Undo takes back a kept take in one step.
@@ -46,7 +49,5 @@ change works best).
 - The **Find a tempo** tab is tap tempo the old way. The panel opens on the
   tab you left it on.
 
-**Not in this build:** listening to a take with clicks before you Keep it
-(Keep, listen with the metronome, and Undo if it's wrong), the tempo shown in
-video exports, and setting a time signature after tapping without moving the
-counts (#1558).
+**Not in this build:** the tempo shown in video exports, and setting a time
+signature after tapping without moving the counts (#1558).

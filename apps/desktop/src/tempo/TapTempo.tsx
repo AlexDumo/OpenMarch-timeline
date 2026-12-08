@@ -9,7 +9,8 @@
  * The panel opens on the tab it was left on.
  */
 import * as Popover from "@radix-ui/react-popover";
-import clsx from "clsx";
+import { useRef } from "react";
+import { twMerge } from "tailwind-merge";
 import { HandTapIcon, RecordIcon } from "@phosphor-icons/react";
 import { T } from "@tolgee/react";
 import { ShortcutTooltip } from "@/components/timeline/ShortcutTooltip";
@@ -19,7 +20,13 @@ import { tapBpm } from "./tapTempoMath";
 import { toolButton, withTextBody } from "./TempoToolbar";
 import { useTempoUi } from "./tempoUi";
 import { useTapAlong, type TapTab } from "./tapAlongStore";
-import { getButtonClassName, TabItem, Tabs, TabsList } from "@openmarch/ui";
+import {
+    getButtonClassName,
+    TabContent,
+    TabItem,
+    Tabs,
+    TabsList,
+} from "@openmarch/ui";
 import { POPOVER_CLASS } from "@/components/ui/popupClasses";
 
 export function TapTempo(props: {
@@ -35,6 +42,8 @@ export function TapTempo(props: {
     // armed or tapping: red, as Record path shows it (owner, 2026-12-03), so it's plain that Play
     // will start a take
     const live = phase === "armed" || phase === "tapping";
+    /** The tab was changed by a click (not the arrow keys) */
+    const clickedTab = useRef(false);
     const open = useTempoUi((s) => s.tapOpen) || phase !== "idle";
     const taps = useTempoUi((s) => s.tapTimes);
     const setOpen = useTempoUi((s) => s.setTapOpen);
@@ -84,10 +93,7 @@ export function TapTempo(props: {
                                 size={12}
                                 weight="fill"
                                 aria-hidden
-                                className={clsx(
-                                    "text-red",
-                                    phase === "tapping" && "animate-pulse",
-                                )}
+                                className="text-red"
                             />
                         ) : (
                             <HandTapIcon size={12} aria-hidden />
@@ -104,7 +110,11 @@ export function TapTempo(props: {
                     collisionPadding={8}
                     data-testid="tap-tempo"
                     // a long review scrolls inside it, with Keep and Discard below
-                    className={`${live ? POPOVER_CLASS.replace("border-stroke", "border-red") : POPOVER_CLASS} z-[100] flex max-h-[var(--radix-popover-content-available-height)] w-320 flex-col gap-8`}
+                    className={twMerge(
+                        POPOVER_CLASS,
+                        "z-[100] flex max-h-[var(--radix-popover-content-available-height)] w-320 flex-col gap-8",
+                        live && "border-red",
+                    )}
                     onPointerDown={(e) => e.stopPropagation()}
                     // the T key taps; focus stays where it was so Space still plays
                     onOpenAutoFocus={(e) => e.preventDefault()}
@@ -115,7 +125,9 @@ export function TapTempo(props: {
                     // selected and played: the toolbar button or Esc closes it
                     onInteractOutside={(e) => e.preventDefault()}
                 >
-                    {!taking && (
+                    {taking ? (
+                        props.tapAlong
+                    ) : (
                         // the app's tabs (as in the Field edit panel), across the panel's top
                         <Tabs
                             value={tab}
@@ -125,10 +137,13 @@ export function TapTempo(props: {
                                 setOpen(true);
                                 if (value === "along") take.arm();
                                 else take.disarm();
-                                // Space plays, never re-presses the tab
-                                (
-                                    document.activeElement as HTMLElement | null
-                                )?.blur();
+                                // a clicked tab lets go of focus, so Space plays rather than
+                                // pressing it again; arrow keys between tabs keep it
+                                if (clickedTab.current)
+                                    (
+                                        document.activeElement as HTMLElement | null
+                                    )?.blur();
+                                clickedTab.current = false;
                             }}
                             className="gap-0"
                         >
@@ -136,6 +151,9 @@ export function TapTempo(props: {
                                 <TabItem
                                     value="along"
                                     data-testid="tap-tab-along"
+                                    onPointerDown={() => {
+                                        clickedTab.current = true;
+                                    }}
                                 >
                                     {tolgee.t(
                                         "tempoMode.tap.alongTab",
@@ -145,6 +163,9 @@ export function TapTempo(props: {
                                 <TabItem
                                     value="find"
                                     data-testid="tap-tab-find"
+                                    onPointerDown={() => {
+                                        clickedTab.current = true;
+                                    }}
                                 >
                                     {tolgee.t(
                                         "tempoMode.tap.findTab",
@@ -161,155 +182,176 @@ export function TapTempo(props: {
                                     </span>
                                 )}
                             </TabsList>
-                        </Tabs>
-                    )}
-                    {phase !== "idle" ? (
-                        props.tapAlong
-                    ) : (
-                        <>
-                            <div
-                                data-testid="tap-tempo-bpm"
-                                className="text-h3 text-center leading-[32px] font-bold tabular-nums"
+                            <TabContent
+                                value={tab}
+                                className="flex flex-col gap-8 pt-8"
                             >
-                                {/* i18n-ignore: a quarter note and a number (or a dash), the same in every language */}
-                                {rounded === null ? "♩ –" : `♩${rounded}`}
-                            </div>
-                            <div className="text-text-subtitle text-sub -mt-4 text-center">
-                                {bpm === null ? (
-                                    <span className="inline-flex items-center gap-4">
-                                        <T
-                                            keyName="tempoMode.tap.instructions"
-                                            defaultValue="Tap <key></key> or the button on each beat"
-                                            params={{
-                                                key: () => (
-                                                    <Shortcut action="tapTempo" />
-                                                ),
-                                            }}
-                                        />
-                                    </span>
+                                {phase !== "idle" ? (
+                                    props.tapAlong
                                 ) : (
-                                    tolgee.t(
-                                        "tempoMode.tap.average",
-                                        "Average {bpm} · starts over after 2 s",
-                                        { bpm: bpm.toFixed(1) },
-                                    )
-                                )}
-                            </div>
-                            <button
-                                type="button"
-                                aria-label={tolgee.t(
-                                    "tempoMode.tap.tap",
-                                    "Tap",
-                                )}
-                                // No press bounce: it would jump on every beat you tap
-                                className={withTextBody(
-                                    getButtonClassName({
-                                        variant: "secondary",
-                                        className:
-                                            "border-accent text-accent w-full select-none enabled:hover:translate-y-0 enabled:focus-visible:translate-y-0 enabled:active:translate-y-0",
-                                    }),
-                                )}
-                                // on press, not on release: a click lands later than the beat it's for
-                                onPointerDown={(e) => {
-                                    e.preventDefault();
-                                    tap(e.timeStamp);
-                                }}
-                            >
-                                {tolgee.t("tempoMode.tap.tap", "Tap")}
-                            </button>
-                            <div className="flex gap-8">
-                                <button
-                                    type="button"
-                                    className={toolButton()}
-                                    disabled={taps.length === 0}
-                                    onClick={(e) => {
-                                        reset();
-                                        // Space plays, never re-presses this
-                                        e.currentTarget.blur();
-                                    }}
-                                >
-                                    {tolgee.t("tempoMode.tap.reset", "Reset")}
-                                </button>
-                                <ShortcutTooltip
-                                    closeOnPress
-                                    label={
-                                        props.target
-                                            ? tolgee.t(
-                                                  "tempoMode.tap.setTarget",
-                                                  "Set {target} to ♩{bpm}",
-                                                  {
-                                                      target: props.target,
-                                                      bpm: rounded ?? "–",
-                                                  },
-                                              )
-                                            : tolgee.t(
-                                                  "tempoMode.tap.selectFirst",
-                                                  "Select some counts first",
-                                              )
-                                    }
-                                    hint={tolgee.t(
-                                        "tempoMode.tap.useHint",
-                                        "A steady tempo on the selected counts, or else on the tempo stretch under the playhead",
-                                    )}
-                                >
-                                    {/* a disabled button gets no hover, so the box around it takes the
-                                tooltip: "Select some counts first" still shows */}
-                                    <span className="flex flex-1">
+                                    <>
+                                        <div
+                                            data-testid="tap-tempo-bpm"
+                                            className="text-h3 text-center leading-[32px] font-bold tabular-nums"
+                                        >
+                                            {/* i18n-ignore: a quarter note and a number (or a dash), the same in every language */}
+                                            {rounded === null
+                                                ? "♩ –"
+                                                : `♩${rounded}`}
+                                        </div>
+                                        <div className="text-text-subtitle text-sub -mt-4 text-center">
+                                            {bpm === null ? (
+                                                <span className="inline-flex items-center gap-4">
+                                                    <T
+                                                        keyName="tempoMode.tap.instructions"
+                                                        defaultValue="Tap <key></key> or the button on each beat"
+                                                        params={{
+                                                            key: () => (
+                                                                <Shortcut action="tapTempo" />
+                                                            ),
+                                                        }}
+                                                    />
+                                                </span>
+                                            ) : (
+                                                tolgee.t(
+                                                    "tempoMode.tap.average",
+                                                    "Average {bpm} · starts over after 2 s",
+                                                    { bpm: bpm.toFixed(1) },
+                                                )
+                                            )}
+                                        </div>
                                         <button
                                             type="button"
-                                            data-testid="tap-tempo-use"
-                                            className={toolButton(
-                                                true,
-                                                false,
-                                                "flex-1 justify-center disabled:pointer-events-none",
+                                            aria-label={tolgee.t(
+                                                "tempoMode.tap.tap",
+                                                "Tap",
                                             )}
-                                            disabled={
-                                                rounded === null ||
-                                                !props.target
-                                            }
-                                            onClick={(e) => {
-                                                e.currentTarget.blur();
-                                                if (rounded !== null)
-                                                    props.onUse(rounded);
+                                            // No press bounce: it would jump on every beat you tap
+                                            className={withTextBody(
+                                                getButtonClassName({
+                                                    variant: "secondary",
+                                                    className:
+                                                        "border-accent text-accent w-full select-none enabled:hover:translate-y-0 enabled:focus-visible:translate-y-0 enabled:active:translate-y-0",
+                                                }),
+                                            )}
+                                            // on press, not on release: a click lands later than the beat it's for
+                                            onPointerDown={(e) => {
+                                                e.preventDefault();
+                                                tap(e.timeStamp);
                                             }}
                                         >
-                                            {rounded === null &&
-                                            !props.target ? (
-                                                tolgee.t(
-                                                    "tempoMode.tap.use",
-                                                    "Use",
-                                                )
-                                            ) : rounded === null ? (
-                                                <T
-                                                    keyName="tempoMode.tap.useOn"
-                                                    defaultValue="Use <muted>on {target}</muted>"
-                                                    params={{
-                                                        target: props.target,
-                                                        muted,
-                                                    }}
-                                                />
-                                            ) : !props.target ? (
-                                                tolgee.t(
-                                                    "tempoMode.tap.useBpm",
-                                                    "Use ♩{bpm}",
-                                                    { bpm: rounded },
-                                                )
-                                            ) : (
-                                                <T
-                                                    keyName="tempoMode.tap.useBpmOn"
-                                                    defaultValue="Use ♩{bpm} <muted>on {target}</muted>"
-                                                    params={{
-                                                        bpm: rounded,
-                                                        target: props.target,
-                                                        muted,
-                                                    }}
-                                                />
+                                            {tolgee.t(
+                                                "tempoMode.tap.tap",
+                                                "Tap",
                                             )}
                                         </button>
-                                    </span>
-                                </ShortcutTooltip>
-                            </div>
-                        </>
+                                        <div className="flex gap-8">
+                                            <button
+                                                type="button"
+                                                className={toolButton()}
+                                                disabled={taps.length === 0}
+                                                onClick={(e) => {
+                                                    reset();
+                                                    // Space plays, never re-presses this
+                                                    e.currentTarget.blur();
+                                                }}
+                                            >
+                                                {tolgee.t(
+                                                    "tempoMode.tap.reset",
+                                                    "Reset",
+                                                )}
+                                            </button>
+                                            <ShortcutTooltip
+                                                closeOnPress
+                                                label={
+                                                    props.target
+                                                        ? tolgee.t(
+                                                              "tempoMode.tap.setTarget",
+                                                              "Set {target} to ♩{bpm}",
+                                                              {
+                                                                  target: props.target,
+                                                                  bpm:
+                                                                      rounded ??
+                                                                      "–",
+                                                              },
+                                                          )
+                                                        : tolgee.t(
+                                                              "tempoMode.tap.selectFirst",
+                                                              "Select some counts first",
+                                                          )
+                                                }
+                                                hint={tolgee.t(
+                                                    "tempoMode.tap.useHint",
+                                                    "A steady tempo on the selected counts, or else on the tempo stretch under the playhead",
+                                                )}
+                                            >
+                                                {/* a disabled button gets no hover, so the box around it takes the
+                                tooltip: "Select some counts first" still shows */}
+                                                <span className="flex flex-1">
+                                                    <button
+                                                        type="button"
+                                                        data-testid="tap-tempo-use"
+                                                        className={toolButton(
+                                                            true,
+                                                            false,
+                                                            "flex-1 justify-center disabled:pointer-events-none",
+                                                        )}
+                                                        disabled={
+                                                            rounded === null ||
+                                                            !props.target
+                                                        }
+                                                        onClick={(e) => {
+                                                            e.currentTarget.blur();
+                                                            if (
+                                                                rounded !== null
+                                                            )
+                                                                props.onUse(
+                                                                    rounded,
+                                                                );
+                                                        }}
+                                                    >
+                                                        {rounded === null &&
+                                                        !props.target ? (
+                                                            tolgee.t(
+                                                                "tempoMode.tap.use",
+                                                                "Use",
+                                                            )
+                                                        ) : rounded === null ? (
+                                                            <T
+                                                                keyName="tempoMode.tap.useOn"
+                                                                defaultValue="Use <muted>on {target}</muted>"
+                                                                params={{
+                                                                    target: props.target,
+                                                                    muted,
+                                                                }}
+                                                            />
+                                                        ) : !props.target ? (
+                                                            tolgee.t(
+                                                                "tempoMode.tap.useBpm",
+                                                                "Use ♩{bpm}",
+                                                                {
+                                                                    bpm: rounded,
+                                                                },
+                                                            )
+                                                        ) : (
+                                                            <T
+                                                                keyName="tempoMode.tap.useBpmOn"
+                                                                defaultValue="Use ♩{bpm} <muted>on {target}</muted>"
+                                                                params={{
+                                                                    bpm: rounded,
+                                                                    target: props.target,
+                                                                    muted,
+                                                                }}
+                                                            />
+                                                        )}
+                                                    </button>
+                                                </span>
+                                            </ShortcutTooltip>
+                                        </div>
+                                    </>
+                                )}
+                            </TabContent>
+                        </Tabs>
                     )}
                 </Popover.Content>
             </Popover.Portal>

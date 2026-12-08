@@ -259,23 +259,56 @@ function TempoLanes({ geometry }: { geometry: TimelineBandGeometry }) {
         tapAlong.keepAsTapped,
     ]);
     const draft = tapPlan?.ok ? tapPlan.plan : null;
-    // Listen before Keep: while reviewing, playback, the metronome and the field run on the take's
-    // counts, put in the beats query's cache (the file is untouched). Leaving the review reads the
-    // file again: Discard goes back to it, Keep writes the take first
+    // Listen before Keep: while reviewing, playback, the metronome and the field run on the take,
+    // put in the queries' cache (the file is untouched): its count lengths in the beats query, its
+    // music offset (when it moves the music) in tempo settings. Leaving the review reads the file
+    // again: Discard goes back to it, Keep writes the take first
     useEffect(() => {
         if (!reviewing || !draft) return;
-        queryClient.setQueryData<DatabaseBeat[]>(beatKeys.all(), (beats) =>
-            beats?.map((beat, i) =>
-                i >= 1 && i < draft.durations.length
-                    ? { ...beat, duration: draft.durations[i]! }
-                    : beat,
-            ),
-        );
+        const key = beatKeys.all();
+        const apply = () => {
+            const beats = queryClient.getQueryData<DatabaseBeat[]>(key);
+            if (!beats) return;
+            let changed = false;
+            const next = beats.map((beat, i) => {
+                const take = draft.durations[i];
+                if (i < 1 || take === undefined || beat.duration === take)
+                    return beat;
+                changed = true;
+                return { ...beat, duration: take };
+            });
+            if (changed) queryClient.setQueryData(key, next);
+        };
+        // a reload already on its way would land on top of the take...
+        void queryClient.cancelQueries({ queryKey: key }).then(apply);
+        apply();
+        // ...and one during the review gets the take put back on it
+        const hash = JSON.stringify(key);
+        const stop = queryClient.getQueryCache().subscribe((event) => {
+            if (
+                event.type === "updated" &&
+                event.action.type === "success" &&
+                JSON.stringify(event.query.queryKey) === hash
+            )
+                apply();
+        });
+        if (draft.audioOffset !== undefined) {
+            const offset = draft.audioOffset;
+            queryClient.setQueryData<Record<string, unknown> | null>(
+                tempoSettingsKey,
+                (row) => ({
+                    ...(row ?? { id: 0 }),
+                    audio_offset_seconds: offset,
+                }),
+            );
+        }
+        return stop;
     }, [reviewing, draft]);
     useEffect(() => {
         if (!reviewing) return;
         return () => {
             void queryClient.invalidateQueries({ queryKey: beatKeys.all() });
+            void queryClient.invalidateQueries({ queryKey: tempoSettingsKey });
         };
     }, [reviewing]);
     const data = useMemo(() => {
