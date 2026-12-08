@@ -30,6 +30,22 @@ beforeEach(() => {
             closeWindow: vi.fn(),
             databaseIsReady: vi.fn().mockResolvedValue(false),
             databaseGetPath: vi.fn().mockResolvedValue(""),
+            agents: {
+                status: vi.fn().mockResolvedValue({
+                    enabled: false,
+                    socket: { state: "off" },
+                    url: { state: "off", port: 6272 },
+                    socketPath: "/tmp/agents/mcp.sock",
+                    token: null,
+                }),
+                clientSetup: vi.fn().mockResolvedValue({
+                    platform: "darwin",
+                    relay: { command: "/OpenMarch", args: ["--mcp-stdio"] },
+                    url: null,
+                }),
+                onStatus: () => () => {},
+                onActivity: () => () => {},
+            },
         },
     });
 });
@@ -48,7 +64,7 @@ const renderWindow = () =>
     );
 
 describe("SettingsWindow", () => {
-    it("lists the ten sections in order", () => {
+    it("lists the eleven sections in order", () => {
         expect(SETTINGS_SECTIONS.map((section) => section.id)).toEqual([
             "general",
             "appearance",
@@ -58,6 +74,7 @@ describe("SettingsWindow", () => {
             "field",
             "shortcuts",
             "privacy",
+            "agents",
             "developer",
             "database",
         ]);

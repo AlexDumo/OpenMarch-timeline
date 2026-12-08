@@ -219,6 +219,29 @@
         ]
     },
     {
+        "id": "agents",
+        "label": "Agents",
+        "description": "Let AI agents on this computer work on the open show.",
+        "settings": [
+            {
+                "key": "agents.settings.toggle",
+                "label": "Let agents work on the open show"
+            },
+            {
+                "key": "agents.settings.connect",
+                "label": "Connect an agent"
+            },
+            {
+                "key": "agents.settings.url.toggle",
+                "label": "Also allow connections by URL"
+            },
+            {
+                "key": "agents.settings.folders",
+                "label": "Folders agents may read"
+            }
+        ]
+    },
+    {
         "id": "developer",
         "label": "Developer Settings",
         "description": "Tools for translating and debugging OpenMarch.",

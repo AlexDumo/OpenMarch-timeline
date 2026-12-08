@@ -3,6 +3,44 @@ import { settingsWindow } from "./start.mjs";
 
 const shots = [
     {
+        id: "reference-agents-settings",
+        kind: "still",
+        // Settings › Agents turned on: the switch, the status and the one-click installs (#1504)
+        async setup(ctx) {
+            await ctx.wait(2000);
+            const framed = await settingsWindow(ctx, "Agents");
+            const settings = framed.target;
+            await settings.locator("#agents-enabled").click();
+            await settings.getByTestId("agents-status").waitFor();
+            await settings.getByText("Ready.", { exact: false }).waitFor();
+            await settings.evaluate(() => document.activeElement?.blur());
+            await ctx.wait(500);
+            // From the section's title to the VS Code row: the commands below name this
+            // machine's paths
+            const vscode = await settings
+                .getByRole("button", { name: "Add to VS Code" })
+                .boundingBox();
+            const title = await settings
+                .getByRole("heading", { name: "Agents", exact: true })
+                .boundingBox();
+            const pad = 16;
+            const y = Math.max(0, Math.floor(title.y - pad));
+            const x = Math.max(0, Math.floor(title.x - pad));
+            return {
+                target: settings,
+                box: {
+                    x,
+                    y,
+                    width: framed.box.width - x,
+                    height: Math.min(
+                        framed.box.height - y,
+                        Math.ceil(vscode.y + vscode.height + 24 - y),
+                    ),
+                },
+            };
+        },
+    },
+    {
         id: "reference-shortcut-settings",
         kind: "still",
         // Settings › Keyboard shortcuts, where any action's keys can be changed

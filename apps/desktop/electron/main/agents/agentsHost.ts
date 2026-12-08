@@ -17,6 +17,7 @@ import { readAgentsSettings } from "./agentsSettings";
 import { CallQueue } from "./callQueue";
 import { createAgentServerFactory, type MainRefusalCode } from "./mcpServer";
 import { RendererBridge } from "./rendererBridge";
+import { registerClientInstall } from "./clientInstall";
 
 /**
  * Wires the agents server into the app (ADR 0022): the renderer bridge on the editor window, the
@@ -115,6 +116,8 @@ export function startAgentsHost({
         await controller.newToken();
         return controller.currentToken();
     });
+
+    registerClientInstall(controller);
 
     const applySettings = () =>
         controller.apply(readAgentsSettings(getSetting));

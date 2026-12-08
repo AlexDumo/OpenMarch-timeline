@@ -1,0 +1,73 @@
+---
+title: Let an AI agent work on your show
+description: Connect an AI agent such as Claude, Cursor or VS Code to OpenMarch so it can read and change the show that's open, one undoable step at a time.
+type: how-to
+covers:
+  - apps/desktop/src/components/launchpage/settings/AgentsSettings.tsx
+  - apps/desktop/src/agents
+  - apps/desktop/electron/main/agents
+  - i18n:agents
+sidebar:
+  order: 5
+---
+
+import Media from "@/components/docs/Media.astro";
+import Kbd from "@/components/docs/Kbd.astro";
+import Ui from "@/components/docs/Ui.astro";
+import InShort from "@/components/docs/InShort.astro";
+import { Steps, Aside } from "@astrojs/starlight/components";
+
+<InShort>In Settings, open <Ui k="settings.agents" />, turn on <Ui k="agents.settings.toggle" />, then add OpenMarch to your agent app.</InShort>
+
+An AI agent is an app such as Claude Desktop, Claude Code, Cursor or VS Code that can use tools for you. Connected to OpenMarch, it works on the show that's open: it can read the show, look at a page, and make changes you ask for. You watch each change appear, and each one is a single step you can undo. Agents connect to the desktop app on the same computer only; the web editor doesn't take them.
+
+<Media
+  id="reference-agents-settings"
+  alt="Settings, Agents section: the Let agents work on the open show switch turned on, with Ready under it, and Add to Cursor and Add to VS Code buttons below."
+  maxWidth={660}
+/>
+
+## Connect an agent
+
+<Steps>
+
+1. Open Settings (<Kbd action="openSettings" />) and select <Ui k="settings.agents" />.
+2. Turn on <Ui k="agents.settings.toggle" />. The line under it says when agents can connect.
+3. Under <Ui k="agents.settings.connect" />, find your agent app:
+   - Cursor, VS Code or Claude Desktop (on a Mac): select its **Add to** button. The app opens its own install window, which shows what it will add; confirm there.
+   - Claude Code: select <Ui k="agents.settings.copy" /> and run the command in a terminal.
+   - Any other app: copy the settings under <Ui k="agents.settings.connect.other" plain /> into the app's MCP settings.
+4. Open the show you want the agent to work on, and ask the agent for what you want.
+
+</Steps>
+
+You set an app up once. OpenMarch keeps the switch on after it quits; when OpenMarch isn't running or the switch is off, the agent is told to open OpenMarch and turn on Agents.
+
+## What an agent can do
+
+An agent works only on the show that's open, through the same actions you use. Today it can read the show (its field, pages, marchers, props, section colors and what you have selected), get a picture of any page, and set the field up from a template. More actions for setting up a show come in later versions.
+
+- Each change an agent makes is one undo step. <Ui k="menu.edit.undo" plain /> (<Kbd action="performUndo" />) takes back the newest change, whoever made it. An agent can also undo its own last change, but not once you've changed something after it.
+- An agent never acts on your selection by itself: it reads what you selected and names those marchers in its request.
+- Basic and Expert mode apply to agents as they do to you. While the show is playing or in Preview, agents' changes are refused.
+- If you open another show while an agent works, its next change is refused until it reads the new show.
+- An agent can't open, save or close shows, read other files, use the network, or change OpenMarch's settings.
+
+While an agent is working, the title bar shows its name next to the version. Select it to open Agents settings or to <Ui k="agents.indicator.turnOff" />, which disconnects every agent at once.
+
+<Aside type="caution">What an agent reads, including marcher names and notes, goes to the AI service it uses. Text in a show someone shared with you could try to steer an agent; OpenMarch limits what agents can do inside OpenMarch, but not what an agent with other tools (files, a shell, email) does elsewhere.</Aside>
+
+## Connect by URL
+
+Some apps can only connect to a web address. For them, turn on <Ui k="agents.settings.url.toggle" />. Settings then shows the <Ui k="agents.settings.url.address" plain /> (on this computer only, port 6272 unless you change <Ui k="agents.settings.url.port" plain />) and a <Ui k="agents.settings.url.token" plain />, a secret the app sends with every request. Use <Ui k="agents.settings.url.copyToken" plain /> to put it in the app's settings. <Ui k="agents.settings.url.newToken" /> replaces it, and apps using the old one stop connecting until you give them the new one. If an app asks you to log in, its token is wrong.
+
+Use connections by URL only on a computer you don't share: another account on the same computer could pose as OpenMarch to your agent. On Windows, this is the only way agents connect for now.
+
+## Folders agents may read
+
+Under <Ui k="agents.settings.folders" plain />, <Ui k="agents.settings.folders.add" plain /> picks a folder agents may read files from, such as pictures to import. For a file anywhere else, the agent asks you to pick it.
+
+## Related
+
+- [Settings](/guides/reference/settings/#agents): every Agents setting in one place.
+- [Basic and Expert](/guides/start/basic-and-expert/): what each mode lets you, and agents, do.
