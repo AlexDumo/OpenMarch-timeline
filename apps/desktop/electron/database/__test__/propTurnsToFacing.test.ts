@@ -4,20 +4,27 @@ import { DatabaseSync } from "node:sqlite";
 import { movePropTurnsToFacing, propTurnsPending } from "../propTurnsToFacing";
 import { readUserVersion, versionMarkPending } from "../fileVersion";
 
-/** The tables the move reads, cut down to the columns it uses. Beat 1 has no length. */
+/**
+ * The tables the move reads, cut down to the columns it uses, with their foreign keys. Beat 1 has
+ * no length.
+ */
 function file(version = 21): DatabaseSync {
     const db = new DatabaseSync(":memory:");
     db.exec(`
         CREATE TABLE beats (id INTEGER PRIMARY KEY, position INTEGER NOT NULL, duration REAL NOT NULL);
+        CREATE TABLE marchers (id INTEGER PRIMARY KEY);
         CREATE TABLE items (id INTEGER PRIMARY KEY, marcher_id INTEGER NOT NULL, kind TEXT NOT NULL);
         CREATE TABLE item_geometry (
             id INTEGER PRIMARY KEY, item_id INTEGER NOT NULL, beat_id INTEGER NOT NULL,
             rotation REAL NOT NULL DEFAULT 0, transition_length INTEGER NOT NULL DEFAULT 1);
         CREATE TABLE cues (
-            id INTEGER PRIMARY KEY, type TEXT NOT NULL, beat_id INTEGER NOT NULL, value TEXT NOT NULL,
+            id INTEGER PRIMARY KEY, type TEXT NOT NULL,
+            beat_id INTEGER NOT NULL REFERENCES beats(id), value TEXT NOT NULL,
             settings_json TEXT NOT NULL DEFAULT '{}', length INTEGER, transition INTEGER,
             label TEXT, notes TEXT);
-        CREATE TABLE cue_marchers (id INTEGER PRIMARY KEY, cue_id INTEGER NOT NULL, marcher_id INTEGER NOT NULL);
+        CREATE TABLE cue_marchers (
+            id INTEGER PRIMARY KEY, cue_id INTEGER NOT NULL REFERENCES cues(id),
+            marcher_id INTEGER NOT NULL REFERENCES marchers(id));
     `);
     for (let i = 0; i < 12; i++)
         db.prepare(
@@ -34,6 +41,7 @@ const addItem = (
     kind: "prop" | "equipment",
     changes: readonly [beatId: number, rotation: number, transition?: number][],
 ) => {
+    db.prepare("INSERT OR IGNORE INTO marchers (id) VALUES (?)").run(marcherId);
     db.prepare("INSERT INTO items (id, marcher_id, kind) VALUES (?, ?, ?)").run(
         id,
         marcherId,
@@ -147,6 +155,22 @@ describe("movePropTurnsToFacing (ADR 0015, 2026-12-05)", () => {
         expect(cues(db)).toEqual([]);
         expect(rotations(db)).toEqual([180, 0]);
         expect(readUserVersion(db)).toBe(21);
+    });
+
+    it("writes no cue for a prop whose marcher is missing, and still stops it turning", () => {
+        db = file();
+        addItem(db, 1, 50, "prop", [[3, 90]]);
+        addItem(db, 2, 51, "prop", [[4, 45]]);
+        // Foreign keys off (as when a migration ran on this open): a dangling item
+        db.exec(
+            "PRAGMA foreign_keys = OFF; DELETE FROM marchers WHERE id = 51",
+        );
+        movePropTurnsToFacing(db);
+        expect(cues(db).map((c) => c.marcherId)).toEqual([50]);
+        expect(rotations(db)).toEqual([0, 0]);
+        expect(
+            db.prepare("PRAGMA foreign_key_check(cue_marchers)").all(),
+        ).toEqual([]);
     });
 
     it("leaves a file without the tables alone", () => {

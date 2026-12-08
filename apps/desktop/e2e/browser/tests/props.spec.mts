@@ -359,10 +359,12 @@ test.describe("a riser that's the newest marcher", () => {
         );
         await waitForIdle(page);
         await expect.poll(() => drawnItems(page)).toHaveLength(1);
-        expect(await show.query("SELECT marcher_id FROM items")).toEqual([
-            { marcher_id: 3 },
-        ]);
-        expect((await drawnItems(page))[0].rotation).toBe(0);
+        await expect
+            .poll(() => show.query("SELECT marcher_id FROM items"))
+            .toEqual([{ marcher_id: 3 }]);
+        await expect
+            .poll(async () => (await drawnItems(page))[0].rotation)
+            .toBe(0);
     });
 });
 
