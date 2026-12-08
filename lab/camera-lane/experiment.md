@@ -3,7 +3,7 @@
 # Keep `id` stable: feedback is filed under it.
 id: camera-lane
 title: A camera lane that cuts between 3D View cameras
-summary: Preview's timeline has a new Cameras lane: camera work happens in Preview, where the drill is locked. Each cut on it switches the 3D View to one of the venue's cameras at a count, and "Play Cameras lane" in the 3D View plays those cuts as the show plays.
+summary: Preview's timeline has a new Cameras lane, so camera work happens in Preview, where the drill is locked. Each cut on it switches the 3D View to one of the venue's cameras at a count, and "Play Cameras lane" in the 3D View plays those cuts as the show plays.
 status: open
 questions:
   - Was it clear how to add a cut, move it and change its camera?
