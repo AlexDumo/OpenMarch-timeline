@@ -17,6 +17,7 @@ import {
 } from "@/timeline/timelineCoordinateWrites";
 import { moveMarchersAndOfferFollowUp } from "@/timeline/timelineMoveThemToo";
 import { withoutLockedMarchers } from "@/timeline/basicLocks";
+import { basicLockedRefusal } from "@/timeline/timelineEditRefusals";
 import { timelineResolverSettled } from "@/timeline/timelineStore";
 import { refuse, succeed } from "./runCommand";
 import { timelineRefusal } from "./timelineRefusals";
@@ -119,6 +120,9 @@ async function planSwap(
     ]);
     // Basic leaves a marcher it can't edit on this page where it is (V-203), with its toast
     const basicLocked = withoutLockedMarchers(plan.target, moves).locked;
+    // Neither can move here: the write would refuse it, so the dry run does too
+    if (basicLocked.length === moves.length)
+        return { refusal: timelineRefusal(basicLockedRefusal(basicLocked)) };
     return {
         target: plan.target,
         moves,

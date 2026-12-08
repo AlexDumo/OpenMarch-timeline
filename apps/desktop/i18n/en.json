@@ -552,8 +552,8 @@
         },
         "warnings": {
             "checkFailed": "The change was made, but a check after it failed. Read the show to see where it stands.",
-            "keptInMove": "Some of these marchers are in a shape or follow the leader, so they kept their move.",
-            "expertMovesHere": "Some of these marchers use Expert moves here, so Basic mode left them where they are."
+            "expertMovesHere": "Some of these marchers use Expert moves here, so Basic mode left them where they are.",
+            "keptInMove": "Some of these marchers are in a shape or follow the leader, so they kept their move."
         }
     },
     "convertShow": {
