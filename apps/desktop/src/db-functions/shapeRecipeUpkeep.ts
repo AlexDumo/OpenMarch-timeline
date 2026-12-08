@@ -131,7 +131,12 @@ async function shapesListedAt(
     return members;
 }
 
-/** Whether any marcher recipe `id` lists has a row ending at count `beat` now */
+/**
+ * Whether any marcher recipe `id` lists arrives at count `beat` now: it has a row ending there that
+ * no row of its own on a higher layer runs across (starts before `beat` and ends after it). A
+ * page's own move left ending at the old count under a group's move that was dragged later is
+ * buried there, so it doesn't hold the shape back.
+ */
 async function anyMemberArrivesAt(
     tx: DbTransaction,
     id: number,
@@ -144,7 +149,15 @@ async function anyMemberArrivesAt(
         .from(a)
         .innerJoin(m, eq(m.marcher_id, a.marcher_id))
         .where(
-            and(eq(m.recipe_id, id), sql`abs(${a.end_beat} - ${beat}) < 1e-9`),
+            and(
+                eq(m.recipe_id, id),
+                sql`abs(${a.end_beat} - ${beat}) < 1e-9`,
+                sql`NOT EXISTS (
+                    SELECT 1 FROM timeline_assignments b
+                     WHERE b.marcher_id = ${a.marcher_id} AND b.layer > ${a.layer}
+                       AND b.start_beat < ${beat} - 1e-9 AND b.end_beat > ${beat} + 1e-9
+                )`,
+            ),
         )
         .limit(1)
         .get();

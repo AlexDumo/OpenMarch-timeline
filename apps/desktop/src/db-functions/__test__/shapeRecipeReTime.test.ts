@@ -1,5 +1,5 @@
 import { afterEach, expect } from "vitest";
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { DbConnection, describeDbTests, schema } from "@/test/base";
 import { readShowTiming } from "@/timeline/showTiming";
 import {
@@ -39,6 +39,8 @@ import {
 afterEach(() => stopTimelineResolver());
 
 const PAGE2 = { start: 9, end: 17 };
+/** Page 2's last 4 counts */
+const LAST_FOUR = { start: 13, end: 17 };
 /** A move inside page 2, ending mid-page */
 const INSIDE = { start: 10, end: 14 };
 const ARC: ShapeRecipeRecord = {
@@ -62,8 +64,8 @@ const show = async (db: DbConnection) => {
     });
     for (let i = 0; i < 3; i++) await createLastPage({ db, newPageCounts: 8 });
     await startTimelineResolver(db);
-    const [a, b, c] = resolver().marcherIds();
-    return { a: a!, b: b!, c: c! };
+    const [a, b, c, d] = resolver().marcherIds();
+    return { a: a!, b: b!, c: c!, d: d! };
 };
 
 /** Places `ids` over `range` at x = 100, 120, ... with a shape, like the Shape tool's Place */
@@ -119,6 +121,25 @@ const moveOnly = async (
     await timelineResolverSettled();
 };
 
+/** Marcher `id`'s rows, by start and layer */
+const rowsOf = async (db: DbConnection, id: number) => {
+    const a = schema.timeline_assignments;
+    const t = schema.timeline_transitions;
+    return (
+        await db
+            .select({
+                start: a.start_beat,
+                end: a.end_beat,
+                layer: a.layer,
+                timelineId: t.timeline_id,
+            })
+            .from(a)
+            .innerJoin(t, eq(t.id, a.transition_id))
+            .where(eq(a.marcher_id, id))
+            .all()
+    ).sort((x, y) => x.start - y.start || x.layer - y.layer);
+};
+
 /** The move marcher `id` arrives at count `beat` in */
 const moveArriving = async (db: DbConnection, id: number, beat: number) => {
     const a = schema.timeline_assignments;
@@ -128,6 +149,20 @@ const moveArriving = async (db: DbConnection, id: number, beat: number) => {
         .from(a)
         .innerJoin(t, eq(t.id, a.transition_id))
         .where(and(eq(a.marcher_id, id), eq(a.end_beat, beat)))
+        .get();
+    return row!.timelineId;
+};
+
+/** The move on top (highest layer) of those marcher `id` arrives at count `beat` in */
+const topMoveArriving = async (db: DbConnection, id: number, beat: number) => {
+    const a = schema.timeline_assignments;
+    const t = schema.timeline_transitions;
+    const row = await db
+        .select({ timelineId: t.timeline_id })
+        .from(a)
+        .innerJoin(t, eq(t.id, a.transition_id))
+        .where(and(eq(a.marcher_id, id), eq(a.end_beat, beat)))
+        .orderBy(desc(a.layer))
         .get();
     return row!.timelineId;
 };
@@ -397,5 +432,86 @@ describeDbTests("Shapes follow re-timed moves", (it) => {
             members: [a, b].sort(),
         });
         expect((await recipe(db, second))?.beat).toBe(16);
+    });
+
+    it("a group's move dragged 2 counts later takes its shape along over the page's own moves, 17 → 19", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { a, b, c, d } = await show(db);
+        const all = [a, b, c, d];
+        // The page's own moves over page 2, then the group placed in its last 4 counts, on top
+        await moveOnly(db, all, PAGE2);
+        const id = await place(db, all, LAST_FOUR);
+        const group = await topMoveArriving(db, a, PAGE2.end);
+        await expectShapeAt(db, id, all, { from: 17, to: 19 }, () =>
+            resizeTimeline({ db, timelineId: group, start: 13, end: 19 }),
+        );
+        // The page's own moves still end at 17, under the group's, which now arrives at 19
+        expect(await rowsOf(db, a)).toEqual([
+            { start: 1, end: 9, layer: 0, timelineId: expect.any(Number) },
+            { start: 9, end: 17, layer: 0, timelineId: expect.any(Number) },
+            { start: 13, end: 19, layer: 1, timelineId: group },
+        ]);
+    });
+
+    it("one undo puts back both the group's move and its shape over the page's own moves", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { a, b, c, d } = await show(db);
+        const all = [a, b, c, d];
+        await moveOnly(db, all, PAGE2);
+        const id = await place(db, all, LAST_FOUR);
+        const group = await topMoveArriving(db, a, PAGE2.end);
+        const before = await rowsOf(db, a);
+        await resizeTimeline({ db, timelineId: group, start: 13, end: 19 });
+        expect((await recipe(db, id))?.beat).toBe(19);
+        await performUndo(db);
+        expect(await recipe(db, id)).toEqual({
+            beat: 17,
+            members: [...all].sort(),
+        });
+        expect(await rowsOf(db, a)).toEqual(before);
+    });
+
+    it("a whole page's move dragged 2 counts later, with no move under it, takes its shape along, 17 → 19", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { a, b, c, d } = await show(db);
+        const all = [a, b, c, d];
+        const id = await place(db, all, PAGE2);
+        const move = await topMoveArriving(db, a, PAGE2.end);
+        await expectShapeAt(db, id, all, { from: 17, to: 19 }, () =>
+            shiftTimeline({ db, timelineId: move, delta: 2 }),
+        );
+    });
+
+    it("a group's move re-timed for only some members over the page's own moves leaves the shape at its count, everyone listed", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { a, b, c, d } = await show(db);
+        const all = [a, b, c, d];
+        await moveOnly(db, all, PAGE2);
+        const id = await place(db, all, LAST_FOUR);
+        const split = await splitMarchersIntoNewMove({
+            db,
+            timelineId: await topMoveArriving(db, a, PAGE2.end),
+            marcherIds: [c, d],
+        });
+        await timelineResolverSettled();
+        await expectShapeAt(db, id, all, { from: 17, to: 17 }, () =>
+            resizeTimeline({
+                db,
+                timelineId: split.timeline.id,
+                start: 13,
+                end: 19,
+            }),
+        );
+        // c and d now arrive late, at 19; a and b still at 17
+        expect(await topMoveArriving(db, c, 19)).toBe(split.timeline.id);
+        expect(await topMoveArriving(db, a, 17)).not.toBe(split.timeline.id);
     });
 });
