@@ -108,6 +108,9 @@ export function TapTempo(props: {
                     onPointerDown={(e) => e.stopPropagation()}
                     // the T key taps; focus stays where it was so Space still plays
                     onOpenAutoFocus={(e) => e.preventDefault()}
+                    // ...nor goes back to the toolbar button on close: Space would press it (and
+                    // reopen the panel, armed) instead of playing
+                    onCloseAutoFocus={(e) => e.preventDefault()}
                     // it stays open (above the toolbar, clear of the lanes) while counts are
                     // selected and played: the toolbar button or Esc closes it
                     onInteractOutside={(e) => e.preventDefault()}

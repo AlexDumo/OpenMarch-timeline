@@ -52,6 +52,8 @@ import { isMacPlatform } from "@/shortcuts/platform";
 import { keyPressTime } from "@/shortcuts/registry";
 import { useActionHandler } from "@/shortcuts/useActionHandler";
 import { queryClient } from "@/global/queryClient";
+import { beatKeys } from "@/hooks/queries/useBeats";
+import type { DatabaseBeat } from "@/db-functions/beat";
 import { allMarchersQueryOptions } from "@/hooks/queries/useMarchers";
 import { historyKeys } from "@/hooks/queries/useHistory";
 import { subscribeHistoryChanges } from "@/db-functions/history";
@@ -164,6 +166,7 @@ import {
 import {
     NOTE_TOAST,
     TempoMeasure,
+    type TempoData,
     commitEdit,
     saveHolds,
     useTempoData,
@@ -191,9 +194,16 @@ function TempoLanes({ geometry }: { geometry: TimelineBandGeometry }) {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const win = useScrollWindow(rootRef);
     const headerSlot = useHeaderSlot((s) => s.element);
-    const stored = useTempoData(beatCount);
+    const live = useTempoData(beatCount);
     // Tap along (#1555): while a take is reviewed, the lanes show the show as Keep would leave it
     const tapAlong = useTapAlong();
+    // ...and the rest of the app plays it (below), through the beats query. So the take is
+    // planned from the counts as they were when the review opened, not from that preview
+    const reviewing = tapAlong.phase === "review";
+    const [reviewBase, setReviewBase] = useState<TempoData | null>(null);
+    if (reviewing && reviewBase === null) setReviewBase(live);
+    if (!reviewing && reviewBase !== null) setReviewBase(null);
+    const stored = reviewing ? (reviewBase ?? live) : live;
     const tapRange = useTempoUi((s) => s.range);
     const tapPlan = useMemo<TapAlongResult | null>(() => {
         if (tapAlong.phase !== "review") return null;
@@ -249,6 +259,25 @@ function TempoLanes({ geometry }: { geometry: TimelineBandGeometry }) {
         tapAlong.keepAsTapped,
     ]);
     const draft = tapPlan?.ok ? tapPlan.plan : null;
+    // Listen before Keep: while reviewing, playback, the metronome and the field run on the take's
+    // counts, put in the beats query's cache (the file is untouched). Leaving the review reads the
+    // file again: Discard goes back to it, Keep writes the take first
+    useEffect(() => {
+        if (!reviewing || !draft) return;
+        queryClient.setQueryData<DatabaseBeat[]>(beatKeys.all(), (beats) =>
+            beats?.map((beat, i) =>
+                i >= 1 && i < draft.durations.length
+                    ? { ...beat, duration: draft.durations[i]! }
+                    : beat,
+            ),
+        );
+    }, [reviewing, draft]);
+    useEffect(() => {
+        if (!reviewing) return;
+        return () => {
+            void queryClient.invalidateQueries({ queryKey: beatKeys.all() });
+        };
+    }, [reviewing]);
     const data = useMemo(() => {
         if (!draft) return stored;
         const tapped = new Set(
