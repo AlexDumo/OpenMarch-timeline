@@ -46,16 +46,6 @@ export function SelectedMarchersProvider({
     const changeIndex = useTimelineSelectionStore((s) =>
         changeIndexAtBeat(changeBeats, displayedBeat(s)),
     );
-    const hiddenMarcherIds: Set<number> = useMemo(
-        () =>
-            appearanceSteps
-                ? hiddenMarcherIdsAtBeat(
-                      appearanceSteps,
-                      changeIndex > 0 ? changeBeats[changeIndex - 1]! : 0,
-                  )
-                : new Set(),
-        [appearanceSteps, changeBeats, changeIndex],
-    );
 
     // Update the selected marcher if the marchers list changes. This refreshes the information of the selected marcher
     useEffect(() => {
@@ -71,6 +61,16 @@ export function SelectedMarchersProvider({
 
     // Ensure that hidden marchers cannot be selected
     useEffect(() => {
+        if (!appearanceSteps) return;
+        // At the beat the field shows now, not the one this render saw: an undo's page jump
+        // selects the page and its marchers in one update, and the timeline page bridge (a child,
+        // so its effects run before this one) moves the playhead to that page in this same commit.
+        // The render's beat is still the page left, which would drop marchers hidden only there
+        // (fork #1552). `changeIndex` re-runs this when the beat crosses an appearance change.
+        const hiddenMarcherIds = hiddenMarcherIdsAtBeat(
+            appearanceSteps,
+            displayedBeat(useTimelineSelectionStore.getState()),
+        );
         const currentSelectedMarcherIds = new Set(
             selectedMarchers.map((marcher) => marcher.id),
         );
@@ -83,7 +83,7 @@ export function SelectedMarchersProvider({
         if (!setsAreEqual(currentSelectedMarcherIds, newSelectedMarcherIds)) {
             setSelectedMarchers(Array.from(newSelectedMarchers));
         }
-    }, [hiddenMarcherIds, selectedMarchers, setSelectedMarchers]);
+    }, [appearanceSteps, changeIndex, selectedMarchers, setSelectedMarchers]);
 
     return children;
 }
