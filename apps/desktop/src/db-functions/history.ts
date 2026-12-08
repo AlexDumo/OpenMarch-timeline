@@ -5,7 +5,7 @@ import {
 import { assert } from "../utilities/assert";
 import { mainProcessLog } from "../utilities/mainProcessLog";
 import { DbConnection, DbTransaction } from "./types";
-import { asc, isNotNull, lt, max, min } from "drizzle-orm";
+import { asc, isNotNull, lt, max } from "drizzle-orm";
 import { DB, schema } from "../global/database/db";
 import { Constants } from "../global/Constants";
 import { getTableName, gt, sql, eq, desc, count, inArray } from "drizzle-orm";
@@ -68,22 +68,49 @@ export interface TransactionWithHistoryOptions<T> {
     readonly signal?: AbortSignal;
 }
 
+/** True when `stack` has any row in `group`. */
+const groupExists = async (
+    db: DbConnection | DbTransaction,
+    stack: HistoryType,
+    group: number,
+): Promise<boolean> => {
+    const { history_undo: undo, history_redo: redo } = schema;
+    const row =
+        stack === "undo"
+            ? await db
+                  .select({ sequence: undo.sequence })
+                  .from(undo)
+                  .where(eq(undo.history_group, group))
+                  .limit(1)
+                  .get()
+            : await db
+                  .select({ sequence: redo.sequence })
+                  .from(redo)
+                  .where(eq(redo.history_group, group))
+                  .limit(1)
+                  .get();
+    return row != null;
+};
+
 /** Reads, in `tx`, the oldest group left on each stack, so dropped groups lose their steps. */
 async function readHistoryBounds(
     tx: DbConnection | DbTransaction,
 ): Promise<HistoryBounds> {
-    const { history_undo: undo, history_redo: redo } = schema;
-    const undoRow = await tx
-        .select({ min: min(undo.history_group) })
-        .from(undo)
-        .get();
-    const redoRow = await tx
-        .select({ min: min(redo.history_group) })
-        .from(redo)
-        .get();
+    const row = (await tx.get(
+        sql.raw(
+            `SELECT (SELECT MIN(history_group) FROM ${Constants.UndoHistoryTableName}) AS oldest_undo, (SELECT MIN(history_group) FROM ${Constants.RedoHistoryTableName}) AS oldest_redo`,
+        ),
+    )) as unknown;
+    // The proxy returns a row as an array, in SELECT order
+    const [oldestUndo, oldestRedo] = Array.isArray(row)
+        ? row
+        : [
+              (row as Record<string, unknown> | undefined)?.oldest_undo,
+              (row as Record<string, unknown> | undefined)?.oldest_redo,
+          ];
     return {
-        oldestUndoGroup: undoRow?.min ?? null,
-        oldestRedoGroup: redoRow?.min ?? null,
+        oldestUndoGroup: typeof oldestUndo === "number" ? oldestUndo : null,
+        oldestRedoGroup: typeof oldestRedo === "number" ? oldestRedo : null,
     };
 }
 
@@ -171,7 +198,8 @@ export function afterHistoryCommit(callback: () => void): void {
  *   inside the transaction so no other write can be mistaken for it
  * @param options.step - Who made the step and what it is called (historySteps); the person's,
  *   unlabelled, when left out. An agent's step gets a step id.
- * @param options.onStep - Called after the commit with the step it recorded
+ * @param options.onStep - Called right after the commit with the step it recorded, before
+ *   anything else runs
  * @param options.signal - Cancels the edit: checked before `func` runs and as the last thing
  *   before the commit. An abort throws there and rolls the whole edit back (ADR 0022, Calls).
  *   A command made of several steps checks it between them too.
@@ -330,7 +358,22 @@ export const transactionWithHistory = async <T>(
         // Only reached once the transaction has committed
         const step = describeStep(funcName, output, options.step);
         recordNewStep(stepGroup, step, bounds!);
-        for (const callback of committed) callback();
+        // First, so its caller has the step whatever follows
+        options.onStep?.(step);
+        for (const callback of committed) {
+            // The commit decides an agent's result (ADR 0022 §4): a failing callback is logged,
+            // not thrown. The person's edits keep today's behavior
+            if (step.actor.kind === "person") callback();
+            else
+                try {
+                    callback();
+                } catch (callbackError) {
+                    console.error(
+                        "A callback after an agent's step failed",
+                        callbackError,
+                    );
+                }
+        }
         notifyTimelineBatch(drained);
         if (touchedDisplayTables) bumpTimelineDisplayVersion();
         notifyHistoryChange();
@@ -339,7 +382,6 @@ export const transactionWithHistory = async <T>(
         options.onUndoToken?.(
             undoEntry === null ? null : `${historyEpoch}\n${undoEntry}`,
         );
-        options.onStep?.(step);
         return output;
     }
 
@@ -822,6 +864,9 @@ async function executeHistoryActionUnlocked(
         let committedBatch: ChangeBatch | undefined;
         // Where the group went (its number on the other stack) and the groups left, for historySteps
         let movedTo = 0;
+        // A redo whose rows join a group already on the undo stack (a write made outside the
+        // wrapper since the undo) merges with it: the merged step is no one's alone
+        let mergedOnRedo = false;
         let bounds: HistoryBounds | undefined;
         try {
             // Temporarily disable foreign key checks (a no-op inside a transaction, so first)
@@ -855,6 +900,8 @@ async function executeHistoryActionUnlocked(
                     type === "undo"
                         ? await incrementGroup(tx, "redo")
                         : await getCurrentHistoryGroup(tx, "undo");
+                if (type === "redo")
+                    mergedOnRedo = await groupExists(tx, "undo", movedTo);
 
                 // Execute all of the SQL statements in the current history group
                 for (const sqlStatement of sqlStatements)
@@ -899,6 +946,7 @@ async function executeHistoryActionUnlocked(
 
         // The action has committed: its step moves with its group, then deliver its batch
         recordStepMoved(type, currentGroup, movedTo, bounds!);
+        if (mergedOnRedo) recordGroupsGone("undo", { group: movedTo });
         notifyTimelineBatch(committedBatch);
         if (touchesTimelineDisplayTables(tableNames))
             bumpTimelineDisplayVersion();
@@ -1179,8 +1227,10 @@ export async function decrementLastUndoGroup(db: DbConnection | DB) {
         await db.run(sql`
             UPDATE ${Constants.HistoryStatsTableName} SET cur_undo_group = ${previousGroup}
         `);
-        // Merged into the group before it, which keeps its own step
+        // Merged into the group before it: the merged step is no one's alone, so an agent
+        // can't undo the other's edit with it
         recordGroupsGone("undo", { group: maxGroup });
+        recordGroupsGone("undo", { group: previousGroup });
     }
     mainProcessLog(
         "info",
@@ -1204,12 +1254,19 @@ export async function flattenUndoGroupsAbove(
         "info",
         `-------- Flattening undo groups above ${group} --------`,
     );
+    const merges =
+        (await db.get(
+            sql`SELECT 1 FROM ${schema.history_undo} WHERE ${schema.history_undo.history_group} > ${group} LIMIT 1`,
+        )) != null;
     await db
         .update(schema.history_undo)
         .set({ history_group: group })
         .where(gt(schema.history_undo.history_group, group));
-    // Folded into `group`, which keeps its own step
-    recordGroupsGone("undo", { above: group });
+    // Folded into `group`: the merged step is no one's alone
+    if (merges) {
+        recordGroupsGone("undo", { above: group });
+        recordGroupsGone("undo", { group });
+    }
     mainProcessLog(
         "info",
         `-------- Done flattening undo groups above ${group} --------`,
@@ -1348,29 +1405,6 @@ export type AgentUndoRefusalCode =
 export type AgentUndoResult =
     | { readonly ok: true; readonly response: PerformHistoryActionResponse }
     | { readonly ok: false; readonly code: AgentUndoRefusalCode };
-
-const groupExists = async (
-    db: DbConnection,
-    stack: HistoryType,
-    group: number,
-): Promise<boolean> => {
-    const { history_undo: undo, history_redo: redo } = schema;
-    const row =
-        stack === "undo"
-            ? await db
-                  .select({ sequence: undo.sequence })
-                  .from(undo)
-                  .where(eq(undo.history_group, group))
-                  .limit(1)
-                  .get()
-            : await db
-                  .select({ sequence: redo.sequence })
-                  .from(redo)
-                  .where(eq(redo.history_group, group))
-                  .limit(1)
-                  .get();
-    return row != null;
-};
 
 /**
  * Undoes an agent's own step, named by the id `runAgentStep` returned, only while it is the

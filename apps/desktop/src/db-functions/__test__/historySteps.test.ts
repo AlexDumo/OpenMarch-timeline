@@ -3,6 +3,11 @@ import { beforeEach, describe, expect } from "vitest";
 import { eq } from "drizzle-orm";
 import { DbConnection, describeDbTests, schema } from "@/test/base";
 import {
+    afterHistoryCommit,
+    createUndoTriggers,
+    dropUndoTriggers,
+    flattenUndoGroupsAbove,
+    getCurrentUndoGroup,
     getRedoStackLength,
     getUndoStackLength,
     performRedo,
@@ -16,6 +21,7 @@ import {
     newStepId,
     resetHistorySteps,
 } from "../historySteps";
+import { createTriggers } from "../historyTriggers";
 
 /**
  * Who made each undo step, and agent steps as atomic, cancellable undo steps (fork #1502, ADR 0022
@@ -240,6 +246,34 @@ describeDbTests("history steps (#1502)", (it) => {
         });
     });
 
+    describe("after the commit", () => {
+        it("returns the step even when a callback after the commit throws", async ({
+            db,
+            marchers,
+        }) => {
+            expect(marchers.expectedMarchers.length).toBeGreaterThan(0);
+            const id = await firstMarcherId(db);
+            const { step } = await runAgentStep(
+                db,
+                "agentWithCallback",
+                async (tx) => {
+                    afterHistoryCommit(() => {
+                        throw new Error("A listener failed");
+                    });
+                    await tx
+                        .update(schema.marchers)
+                        .set({ name: "Committed" })
+                        .where(eq(schema.marchers.id, id))
+                        .run();
+                },
+                { agent: "Claude Desktop", label: "Rename" },
+            );
+            expect(await nameOf(db, id)).toBe("Committed");
+            expect(listHistorySteps().undo[0]?.stepId).toBe(step);
+            expect((await undoAgentStep(db, step)).ok).toBe(true);
+        });
+    });
+
     describe("cancellation", () => {
         it("rolls back a step aborted before its commit", async ({
             db,
@@ -433,13 +467,114 @@ describeDbTests("history steps (#1502)", (it) => {
             const { step } = await agentRename(db, id, "Agent");
             for (let i = 0; i < 5; i++) await personRename(db, id, `P${i}`);
 
+            // Dropped from the record as the history pruned it, before any undo looks
+            const { undo } = listHistorySteps();
+            expect(undo.some((s) => s.stepId === step)).toBe(false);
+            expect(undo.length).toBeLessThanOrEqual(4);
             expect(await undoAgentStep(db, step)).toEqual({
                 ok: false,
                 code: "unknown_step",
             });
-            expect(listHistorySteps().undo.some((s) => s.stepId === step)).toBe(
-                false,
-            );
+        });
+
+        it("drops a step pruned off the redo stack", async ({
+            db,
+            marchers,
+        }) => {
+            expect(marchers.expectedMarchers.length).toBeGreaterThan(0);
+            const id = await firstMarcherId(db);
+            await db.update(schema.history_stats).set({ group_limit: 2 }).run();
+            const { step } = await agentRename(db, id, "Agent");
+            await personRename(db, id, "P1");
+            await personRename(db, id, "P2");
+            // The agent's step goes to the redo stack first, then two more push it off
+            for (let i = 0; i < 3; i++) await performUndo(db);
+
+            const { redo } = listHistorySteps();
+            expect(redo.some((s) => s.stepId === step)).toBe(false);
+            expect(redo.map((s) => s.operation)).toEqual([
+                "personRename",
+                "personRename",
+            ]);
+            expect(await undoAgentStep(db, step)).toEqual({
+                ok: false,
+                code: "unknown_step",
+            });
+        });
+
+        it("is refused once a write outside the wrapper cleared the undone step", async ({
+            db,
+            marchers,
+        }) => {
+            expect(marchers.expectedMarchers.length).toBeGreaterThan(0);
+            const id = await firstMarcherId(db);
+            const { step } = await agentRename(db, id, "Agent");
+            await performUndo(db);
+            // A tracked write not made through transactionWithHistory clears the redo stack
+            await db
+                .update(schema.marchers)
+                .set({ name: "Outside" })
+                .where(eq(schema.marchers.id, id))
+                .run();
+            expect(await getRedoStackLength(db)).toBe(0);
+
+            expect(await undoAgentStep(db, step)).toEqual({
+                ok: false,
+                code: "unknown_step",
+            });
+        });
+
+        it("isn't the agent's alone once a redo merges it with a write outside the wrapper", async ({
+            db,
+            marchers,
+        }) => {
+            expect(marchers.expectedMarchers.length).toBeGreaterThan(0);
+            const [id, other] = (
+                await db
+                    .select({ id: schema.marchers.id })
+                    .from(schema.marchers)
+                    .all()
+            )
+                .map((m) => m.id)
+                .sort((a, b) => a - b);
+            const { step } = await agentRename(db, id!, "Agent");
+            await performUndo(db);
+            // Writes outside the wrapper while the triggers don't clear the redo stack land in
+            // the undo stack's current group, which the redo then joins
+            await dropUndoTriggers(db, "marchers");
+            await createTriggers(db, "marchers", "undo", false);
+            await db
+                .update(schema.marchers)
+                .set({ name: "Outside" })
+                .where(eq(schema.marchers.id, other!))
+                .run();
+            await dropUndoTriggers(db, "marchers");
+            await createUndoTriggers(db, "marchers");
+            expect(await getRedoStackLength(db)).toBeGreaterThan(0);
+            await performRedo(db);
+
+            expect(await undoAgentStep(db, step)).toEqual({
+                ok: false,
+                code: "unknown_step",
+            });
+            expect(await nameOf(db, other!)).toBe("Outside");
+        });
+
+        it("isn't the agent's alone once its group is merged with the person's", async ({
+            db,
+            marchers,
+        }) => {
+            expect(marchers.expectedMarchers.length).toBeGreaterThan(0);
+            const id = await firstMarcherId(db);
+            const second = await agentRename(db, id, "Agent 2");
+            const top = await getCurrentUndoGroup(db);
+            await personRename(db, id, "Person 2");
+            await flattenUndoGroupsAbove(db, top - 1);
+            expect(await undoAgentStep(db, second.step)).toEqual({
+                ok: false,
+                code: "unknown_step",
+            });
+            expect(await nameOf(db, id)).toBe("Person 2");
         });
 
         it("is refused for a step from a show since closed", async ({
