@@ -7,6 +7,7 @@ import { transactionWithHistory } from "@/db-functions/history";
 import { useIsPlaying } from "@/context/IsPlayingContext";
 import { useTimingObjects } from "@/hooks";
 import { useTimelineSelectionStore } from "@/stores/TimelineSelectionStore";
+import { usePreviewModeStore } from "@/stores/PreviewModeStore";
 import { useTimelinePlaybackDriver } from "../useTimelinePlaybackDriver";
 import type { TimelineSeekGesture } from "@/components/timeline/TimelineViewModel";
 import {
@@ -442,6 +443,48 @@ describeDbTests("useTimelinePlaybackDriver", (it) => {
         shiftSpace(result);
         expect(store().playheadBeat).toBe(2);
         expect(store().startBeat).toBe(1);
+
+        // Basic plays on from the start of the page (Space, Alt+Space): the same
+        act(() => {
+            store().setStartStays(false);
+            store().selectRange(1, 9);
+        });
+        for (const start of [space, altSpace]) {
+            start(result);
+            expect(store().cursorBeat).toBe(0);
+            audio.seconds = 0.2; // beat 1.4
+            frame();
+            shiftSpace(result);
+            expect(store().playheadBeat).toBe(9);
+            expect(store().startBeat).toBe(1);
+            expect(store().cursorBeat).toBeNull();
+        }
+    });
+
+    it("Preview started over from the end and paused at once stays at Home, as a video does (fork #1548)", async ({
+        db,
+        wrapper,
+    }) => {
+        const { result } = await setUp(db, wrapper);
+        act(() => {
+            store().setPageBoxes([
+                { start: 1, end: 9 },
+                { start: 9, end: 17 },
+            ]);
+            store().selectRange(1, 17);
+        });
+        usePreviewModeStore.setState({ isPreview: true });
+        try {
+            // At the end of the show, Preview's Play starts over from Home
+            space(result);
+            expect(store().cursorBeat).toBe(0);
+            audio.seconds = 0.2; // beat 1.4
+            frame();
+            space(result);
+            expect(store().playheadBeat).toBe(0);
+        } finally {
+            usePreviewModeStore.setState({ isPreview: false });
+        }
     });
 
     it("plays on and stops at the end of the show, back where Play was pressed (UI-24)", async ({

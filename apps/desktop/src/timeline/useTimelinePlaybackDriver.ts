@@ -17,6 +17,7 @@ import {
     stopTimelinePlayback,
 } from "./timelineTransport";
 import { usePlaybackStopBeat } from "./usePlaybackStopBeat";
+import { isPreviewMode } from "@/stores/PreviewModeStore";
 
 /**
  * Timeline mode's playback rules while playing (docs/timeline/ui.md UI-9 Play, UI-11; P8.11), once
@@ -83,18 +84,22 @@ export function useTimelinePlaybackDriver(enabled: boolean): void {
         // when Play from the start flag pauses within its first beat: the flag is the page
         // before's end flag, and stopping on it would move the window back a page. Beats 0 and 1
         // are both show time 0, which the cursor writes as 0, so they compare as one there: page
-        // 1's flag is beat 1, and its first beat must not stop at Home (fork #1548)
+        // 1's flag is beat 1, and its first beat must not stop at Home (fork #1548). Not in
+        // Preview, which has no window and pauses where it is, as a video does: started over from
+        // Home and paused at once, it stays at Home
         const stopAt = live === null ? null : Math.floor(live);
+        const sameBeat = isPreviewMode()
+            ? (a: number, b: number) => a === b
+            : (a: number, b: number) =>
+                  normalizePlayheadBeat(a) === normalizePlayheadBeat(b);
         if (
             end === "stop" ||
             (run.kind === "preview" && end !== "pause") ||
             stopAt === null ||
             (!store.startHidden &&
                 startedAt.current !== null &&
-                normalizePlayheadBeat(stopAt) ===
-                    normalizePlayheadBeat(startedAt.current) &&
-                normalizePlayheadBeat(stopAt) ===
-                    normalizePlayheadBeat(store.startBeat))
+                sameBeat(stopAt, startedAt.current) &&
+                sameBeat(stopAt, store.startBeat))
         ) {
             store.clearCursor();
             return;
