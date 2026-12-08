@@ -172,10 +172,10 @@ function ShortcutRow({
 }) {
     return (
         <li
-            className="group/row flex flex-col gap-4 py-12"
+            className="group/row hover:bg-text/10 rounded-4 -mx-8 flex flex-col gap-4 px-8 py-4 duration-150 ease-out"
             data-shortcut-row={row.id}
         >
-            <div className="flex min-h-[24px] items-center justify-between gap-16">
+            <div className="flex min-h-24 items-center justify-between gap-16">
                 <span className="text-body text-text min-w-0">
                     {row.label}
                     {row.note && (
@@ -194,20 +194,20 @@ function ShortcutRow({
                             />
                             <button
                                 type="button"
-                                className="hover:text-red text-text-subtitle touch:flex touch:size-44 touch:items-center touch:justify-center touch:opacity-100 rounded-full p-2 opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100"
+                                className="text-text-subtitle hover:text-text hover:bg-text/10 touch:size-44 touch:opacity-100 flex size-24 items-center justify-center rounded-full opacity-0 duration-150 ease-out group-hover/row:opacity-100 focus-visible:opacity-100"
                                 aria-label={t("settings.shortcuts.remove", {
                                     binding: row.formatted[i],
                                 })}
                                 onClick={() => onRemove(binding)}
                             >
-                                <XIcon size={12} />
+                                <XIcon size={16} />
                             </button>
                         </span>
                     ))}
                     {isRecording ? (
                         <span
                             role="status"
-                            className="border-accent text-accent rounded-6 text-sub border px-6 py-2"
+                            className="border-accent text-accent text-sub rounded-full border px-8 py-2"
                         >
                             <T
                                 keyName="settings.shortcuts.recordingHint"
@@ -224,25 +224,26 @@ function ShortcutRow({
                     ) : (
                         <button
                             type="button"
-                            className={`hover:text-accent text-text-subtitle rounded-6 touch:flex touch:size-44 touch:items-center touch:justify-center p-4 ${row.bindings.length > 0 ? "touch:opacity-100 opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100" : ""}`}
+                            // Shown on the row's hover or focus, like Remove; always on touch
+                            className="text-text-subtitle hover:text-text hover:bg-text/10 touch:size-44 touch:opacity-100 flex size-24 items-center justify-center rounded-full opacity-0 duration-150 ease-out group-hover/row:opacity-100 focus-visible:opacity-100"
                             aria-label={t("settings.shortcuts.add", {
                                 action: row.label,
                             })}
                             onClick={onStartRecording}
                         >
-                            <PlusIcon size={14} />
+                            <PlusIcon size={16} />
                         </button>
                     )}
                     {isOverridden && (
                         <button
                             type="button"
-                            className="hover:text-accent text-text-subtitle rounded-6 touch:flex touch:size-44 touch:items-center touch:justify-center p-4"
+                            className="text-text-subtitle hover:text-text hover:bg-text/10 touch:size-44 flex size-24 items-center justify-center rounded-full duration-150 ease-out"
                             aria-label={t("settings.shortcuts.reset", {
                                 action: row.label,
                             })}
                             onClick={onReset}
                         >
-                            <ArrowCounterClockwiseIcon size={14} />
+                            <ArrowCounterClockwiseIcon size={16} />
                         </button>
                     )}
                 </div>
@@ -419,7 +420,10 @@ export default function ShortcutSettings() {
 
     return (
         <div className="flex flex-col gap-24">
-            <div className="bg-bg-1 sticky top-0 z-10 flex items-center gap-8 pb-8 after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-16 after:bg-gradient-to-b after:from-[var(--color-bg-1)] after:to-transparent after:content-['']">
+            {/* The panel's own look (bg-1 under fg-1), so the bar sits on it unseen. fg-1 is a
+                gradient over the panel's height: stretched like that, the bar's slice matches
+                the panel around it instead of running its whole gradient in 48 px. */}
+            <div className="bg-bg-1 bg-fg-1 sticky top-0 z-10 flex items-center gap-8 bg-[length:100%_640px] pb-8">
                 <div className="relative grow">
                     <MagnifyingGlassIcon
                         size={16}
@@ -442,7 +446,7 @@ export default function ShortcutSettings() {
                             aria-label={t("settings.shortcuts.clearSearch")}
                             onClick={() => setQuery("")}
                         >
-                            <XIcon size={14} />
+                            <XIcon size={18} />
                         </button>
                     )}
                 </div>
@@ -473,13 +477,13 @@ export default function ShortcutSettings() {
                 if (groupRows.length === 0) return null;
                 return (
                     // Same look as SettingsPanel, but a list, so the rows stay <li>s.
-                    <div key={groupId} className="flex flex-col gap-8">
-                        <h2 className="text-sub text-text-subtitle font-medium">
+                    <section key={groupId} className="flex flex-col gap-4">
+                        <h2 className="text-h5 text-text mb-4">
                             <T
                                 keyName={`settings.shortcuts.category.${groupId}`}
                             />
                         </h2>
-                        <ul className="bg-fg-1 rounded-6 divide-stroke flex flex-col divide-y px-16">
+                        <ul className="flex flex-col">
                             {groupRows.map((row) => (
                                 <ShortcutRow
                                     key={row.id}
@@ -520,7 +524,7 @@ export default function ShortcutSettings() {
                                 />
                             ))}
                         </ul>
-                    </div>
+                    </section>
                 );
             })}
         </div>
