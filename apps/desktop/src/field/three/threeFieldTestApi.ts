@@ -134,7 +134,9 @@ export function createThreeFieldTestApi(field: ThreeFieldState): FieldTestApi {
                             }),
                     },
                     dimmed: field.dimmed(id),
-                    // A hidden marcher (off the field, an item not drawn) isn't drawn at all
+                    // A hidden marcher (off the field, an item not drawn) isn't drawn at all: the
+                    // marchers and labels layers both leave out `marchers.hidden`. What they really
+                    // draw is checked by pixels in `visible.spec` and `video-export.spec`
                     opacity: field.marchers.hidden[i] ? 0 : field.opacity(id),
                     labelShown:
                         !field.marchers.hidden[i] && field.labelShown(id),

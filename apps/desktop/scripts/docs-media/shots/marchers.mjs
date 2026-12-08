@@ -1005,7 +1005,9 @@ const shots = [
                         height: b.bottom - b.top + 120,
                     },
                     await around(
-                        page.locator("[data-radix-popper-content-wrapper]").first(),
+                        page
+                            .locator("[data-radix-popper-content-wrapper]")
+                            .first(),
                         12,
                     ),
                 ),

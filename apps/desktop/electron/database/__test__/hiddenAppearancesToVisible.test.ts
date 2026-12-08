@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { DatabaseSync } from "node:sqlite";
 import {
+    assertNoDanglingRows,
     hiddenAppearancesPending,
     moveHiddenAppearancesToVisible,
 } from "../hiddenAppearancesToVisible";
@@ -132,23 +133,43 @@ describe("moveHiddenAppearancesToVisible (fork #1245)", () => {
         expect(hiddenAppearancesPending(db)).toBe(false);
     });
 
-    it("empties the undo history when a step in it edits an appearance", () => {
-        db = file();
+    /** The history tables, with `steps` on the undo stack (one group each). */
+    const withHistory = (steps: string[]) => {
         db.exec(`
             CREATE TABLE history_undo (sequence INTEGER PRIMARY KEY, history_group INTEGER NOT NULL, sql TEXT NOT NULL);
             CREATE TABLE history_redo (sequence INTEGER PRIMARY KEY, history_group INTEGER NOT NULL, sql TEXT NOT NULL);
             CREATE TABLE history_stats (id INTEGER PRIMARY KEY, cur_undo_group INTEGER NOT NULL, cur_redo_group INTEGER NOT NULL, group_limit INTEGER NOT NULL);
-            INSERT INTO history_stats VALUES (1, 3, 1, 500);
-            INSERT INTO history_undo (history_group, sql) VALUES
-                (1, 'UPDATE "marchers" SET "section"=''Trumpet'' WHERE rowid=1'),
-                (2, 'UPDATE "section_appearances" SET "visible"=0 WHERE rowid=1');
-            INSERT INTO section_appearances (section, visible) VALUES ('Trumpet', 0);
         `);
+        db.prepare("INSERT INTO history_stats VALUES (1, ?, 1, 500)").run(
+            steps.length + 1,
+        );
+        steps.forEach((sql, i) =>
+            db
+                .prepare(
+                    "INSERT INTO history_undo (history_group, sql) VALUES (?, ?)",
+                )
+                .run(i + 1, sql),
+        );
+    };
+    const undoSteps = () =>
+        (
+            db.prepare("SELECT count(*) AS n FROM history_undo").get() as {
+                n: number;
+            }
+        ).n;
+
+    it("empties the undo history when a step in it would hide marchers again", () => {
+        db = file();
+        db.exec(
+            "INSERT INTO section_appearances (section, visible) VALUES ('Trumpet', 0)",
+        );
+        withHistory([
+            `UPDATE "marchers" SET "section"='Trumpet' WHERE rowid=1`,
+            `UPDATE "section_appearances" SET "id"=1,"section"='Trumpet',"fill_color"=NULL,"visible"=0,"label_visible"=1 WHERE rowid=1`,
+        ]);
         moveHiddenAppearancesToVisible(db);
         // Undoing the old step would hide the section again, with no eye to show it
-        expect(
-            db.prepare("SELECT count(*) AS n FROM history_undo").get(),
-        ).toEqual({ n: 0 });
+        expect(undoSteps()).toBe(0);
         expect(
             db
                 .prepare(
@@ -158,21 +179,46 @@ describe("moveHiddenAppearancesToVisible (fork #1245)", () => {
         ).toEqual({ cur_undo_group: 1, cur_redo_group: 1 });
     });
 
-    it("keeps an undo history that never edits an appearance", () => {
+    it("keeps an undo history whose appearance steps only change colors", () => {
         db = file();
-        db.exec(`
-            CREATE TABLE history_undo (sequence INTEGER PRIMARY KEY, history_group INTEGER NOT NULL, sql TEXT NOT NULL);
-            CREATE TABLE history_redo (sequence INTEGER PRIMARY KEY, history_group INTEGER NOT NULL, sql TEXT NOT NULL);
-            CREATE TABLE history_stats (id INTEGER PRIMARY KEY, cur_undo_group INTEGER NOT NULL, cur_redo_group INTEGER NOT NULL, group_limit INTEGER NOT NULL);
-            INSERT INTO history_stats VALUES (1, 2, 1, 500);
-            INSERT INTO history_undo (history_group, sql) VALUES
-                (1, 'UPDATE "marchers" SET "section"=''Trumpet'' WHERE rowid=1');
-            INSERT INTO section_appearances (section, visible) VALUES ('Trumpet', 0);
-        `);
+        db.exec(
+            "INSERT INTO section_appearances (section, visible) VALUES ('Trumpet', 0)",
+        );
+        withHistory([
+            `UPDATE "section_appearances" SET "id"=1,"section"='Trumpet',"fill_color"='rgba(1, 2, 3, 1)',"visible"=1,"label_visible"=0 WHERE rowid=1`,
+            `INSERT INTO "tag_appearances" ("id","tag_id","start_page_id","priority","visible") VALUES (5,7,2,10,1)`,
+        ]);
         moveHiddenAppearancesToVisible(db);
-        expect(
-            db.prepare("SELECT count(*) AS n FROM history_undo").get(),
-        ).toEqual({ n: 1 });
+        expect(undoSteps()).toBe(2);
+    });
+
+    it("clears a history that would hide marchers even when none is hidden now", () => {
+        db = file();
+        // The eye turned off, then on again: undoing would turn it off
+        db.exec(
+            "INSERT INTO section_appearances (section, visible) VALUES ('Trumpet', 1)",
+        );
+        withHistory([
+            `UPDATE "section_appearances" SET "id"=1,"section"='Trumpet',"fill_color"=NULL,"visible"=0,"label_visible"=1 WHERE rowid=1`,
+        ]);
+        // Backed up first, like any move
+        expect(hiddenAppearancesPending(db)).toBe(true);
+        expect(versionMarkPending(db)).toBe(true);
+        moveHiddenAppearancesToVisible(db);
+        expect(undoSteps()).toBe(0);
+        expect(visibleCues(db)).toEqual([]);
+        expect(readUserVersion(db)).toBe(22);
+        expect(hiddenAppearancesPending(db)).toBe(false);
+    });
+
+    it("counts a deleted hidden appearance's undo, which would bring it back hidden", () => {
+        db = file();
+        withHistory([
+            `INSERT INTO "section_appearances" ("id","section","fill_color","visible","label_visible") VALUES (3,'Snare','rgba(1, 2, 3, 1)',0,1)`,
+        ]);
+        expect(hiddenAppearancesPending(db)).toBe(true);
+        moveHiddenAppearancesToVisible(db);
+        expect(undoSteps()).toBe(0);
     });
 
     it("never lowers a newer version", () => {
@@ -193,5 +239,31 @@ describe("moveHiddenAppearancesToVisible (fork #1245)", () => {
             "CREATE TABLE section_appearances (id INTEGER PRIMARY KEY, section TEXT, visible INTEGER)",
         );
         expect(hiddenAppearancesPending(db)).toBe(false);
+    });
+});
+
+describe("assertNoDanglingRows", () => {
+    let db: DatabaseSync;
+    afterEach(() => db?.close());
+
+    it("refuses a row the move wrote that names a missing row, and leaves older ones", () => {
+        db = new DatabaseSync(":memory:");
+        // Off, as when a migration ran on the same open
+        db.exec(`
+            PRAGMA foreign_keys = OFF;
+            CREATE TABLE marchers (id INTEGER PRIMARY KEY);
+            CREATE TABLE cue_marchers (
+                id INTEGER PRIMARY KEY,
+                marcher_id INTEGER NOT NULL REFERENCES marchers(id));
+            INSERT INTO marchers (id) VALUES (1);
+            INSERT INTO cue_marchers (id, marcher_id) VALUES (10, 1), (11, 99), (12, 98);
+        `);
+        // 11 was there before the move; 12 is one it wrote
+        expect(() =>
+            assertNoDanglingRows(db, "cue_marchers", new Set([10])),
+        ).not.toThrow();
+        expect(() =>
+            assertNoDanglingRows(db, "cue_marchers", new Set([10, 12])),
+        ).toThrow(/1 cue_marchers row/);
     });
 });

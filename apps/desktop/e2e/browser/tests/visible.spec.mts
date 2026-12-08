@@ -115,7 +115,12 @@ test.describe("with T2 off the field from measure 3", () => {
                 (m) => m.drillNumber === drillNumber,
             )!;
             return page.screenshot({
-                clip: { x: screen.x - 40, y: screen.y - 40, width: 80, height: 60 },
+                clip: {
+                    x: screen.x - 40,
+                    y: screen.y - 40,
+                    width: 80,
+                    height: 60,
+                },
             });
         };
         const before = { t1: await around("T1"), t2: await around("T2") };

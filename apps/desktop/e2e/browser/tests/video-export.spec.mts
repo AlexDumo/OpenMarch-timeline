@@ -217,8 +217,17 @@ test.describe("with T2 off the field from measure 2 (a Visible cue, fork #1245)"
         // T1's dot on the first frame, the color every dot is drawn in
         const marcher = frameAt(file, 0.05)(pixel(400, 300));
         // T2 is drawn until its cue; after it the field shows where it stood
-        expect(close(frameAt(file, 1)(pixel(400, 500)), marcher)).toBe(true);
-        expect(close(frameAt(file, 3)(pixel(400, 500)), marcher)).toBe(false);
+        const shown = frameAt(file, 1);
+        const gone = frameAt(file, 3);
+        expect(close(shown(pixel(400, 500)), marcher)).toBe(true);
+        expect(close(gone(pixel(400, 500)), marcher)).toBe(false);
+        // ...its drill number too: the band above its dot, where "T2" is drawn, changes. T2
+        // doesn't move, so with its number still drawn the band would stay as it was
+        let changed = 0;
+        for (let y = 500 - 16; y <= 500 - 7; y++)
+            for (let x = 394; x <= 406; x++)
+                if (!close(shown(pixel(x, y)), gone(pixel(x, y)))) changed++;
+        expect(changed).toBeGreaterThan(3);
     });
 });
 

@@ -13,10 +13,11 @@
  *   doesn't know them would draw those marchers. An appearance that hid nobody (a section or tag
  *   with no one in it) is just shown, and the file keeps its version.
  *
- * - The undo and redo stacks are emptied when an entry in them edits an appearance: undoing an old
- *   edit would put a `visible` = 0 back, which nothing in this build can show again. As the
+ * - The undo and redo stacks are emptied when a step in them would set an appearance's `visible`
+ *   back to 0 (`historyCouldHide`): nothing in this build can show those marchers again. That's
+ *   checked even when no appearance hides now (the eye turned off, then on again). As the
  *   kept-spots migration did (`legacyForkMigrations.ts`), both stacks go, so no undo step is half
- *   there.
+ *   there. Steps that only change an appearance's colors keep the history.
  *
  * Run with the history triggers dropped, so the move is no undo step. The open backs the file up
  * first (`versionMarkPending`). Foreign keys may be on or off here (off when a migration ran on this
@@ -49,7 +50,10 @@ const TABLES = [
     "cue_marchers",
 ];
 
-/** Whether the file has a section style or tag appearance that hides its marchers. */
+/**
+ * Whether the file has a section style or tag appearance that hides its marchers, or an undo or
+ * redo step that would hide them again (`historyCouldHide`).
+ */
 export function hiddenAppearancesPending(db: DatabaseSync): boolean {
     for (const table of TABLES) if (!hasTable(db, table)) return false;
     return (
@@ -58,8 +62,71 @@ export function hiddenAppearancesPending(db: DatabaseSync): boolean {
                 `SELECT 1 FROM section_appearances WHERE visible = 0
                  UNION ALL SELECT 1 FROM tag_appearances WHERE visible = 0 LIMIT 1`,
             )
-            .get() !== undefined
+            .get() !== undefined || historyCouldHide(db)
     );
+}
+
+const HISTORY_TABLES = ["history_undo", "history_redo", "history_stats"];
+const APPEARANCE_TABLES = ["section_appearances", "tag_appearances"];
+
+/**
+ * The SQL literals of a `VALUES (...)` list as `quote()` writes them (numbers, NULL, '…' text with
+ * '' for a quote, X'…' blobs), split at their top-level commas.
+ */
+function splitLiterals(list: string): string[] {
+    const out: string[] = [];
+    let current = "";
+    let quoted = false;
+    for (let i = 0; i < list.length; i++) {
+        const c = list[i]!;
+        if (c === "'") {
+            // '' inside a quoted literal is a quote
+            if (quoted && list[i + 1] === "'") {
+                current += "''";
+                i++;
+                continue;
+            }
+            quoted = !quoted;
+        }
+        if (c === "," && !quoted) {
+            out.push(current.trim());
+            current = "";
+        } else current += c;
+    }
+    out.push(current.trim());
+    return out;
+}
+
+/**
+ * Whether one history step (`historyTriggers.ts`) would set an appearance's `visible` to 0: an
+ * UPDATE that writes `"visible"=0`, or an INSERT (undoing a delete) whose `visible` value is 0.
+ */
+function stepCouldHide(sql: string): boolean {
+    if (/"visible"=0(?![\d.])/.test(sql)) return true;
+    const insert = /^INSERT INTO "[a-z_]+" \(([^)]*)\) VALUES \((.*)\)$/s.exec(
+        sql.trim(),
+    );
+    if (!insert) return false;
+    const columns = insert[1]!
+        .split(",")
+        .map((c) => c.trim().replace(/"/g, ""));
+    const index = columns.indexOf("visible");
+    return index >= 0 && splitLiterals(insert[2]!)[index] === "0";
+}
+
+/** Whether an undo or redo step would set a section style's or tag appearance's `visible` to 0. */
+function historyCouldHide(db: DatabaseSync): boolean {
+    for (const table of HISTORY_TABLES) if (!hasTable(db, table)) return false;
+    const names = APPEARANCE_TABLES.map((t) => `instr(sql, '"${t}"') > 0`).join(
+        " OR ",
+    );
+    const steps = db
+        .prepare(
+            `SELECT sql FROM history_undo WHERE ${names}
+             UNION ALL SELECT sql FROM history_redo WHERE ${names}`,
+        )
+        .all() as unknown as { sql: string }[];
+    return steps.some((step) => stepCouldHide(step.sql));
 }
 
 /**
@@ -67,7 +134,7 @@ export function hiddenAppearancesPending(db: DatabaseSync): boolean {
  * exist (`PRAGMA foreign_key_check`), so the move never commits one. Rows that were there before
  * are left to the file's own repair.
  */
-function assertNoDanglingRows(
+export function assertNoDanglingRows(
     db: DatabaseSync,
     table: "cues" | "cue_marchers",
     written: ReadonlySet<number>,
@@ -84,25 +151,11 @@ function assertNoDanglingRows(
 }
 
 /**
- * Empties the undo and redo stacks when an entry in either edits a section style or tag
- * appearance (see the file comment).
+ * Empties the undo and redo stacks when a step in either would hide marchers again (see the file
+ * comment).
  */
-function clearHistoryNamingAppearances(db: DatabaseSync): void {
-    if (
-        !hasTable(db, "history_undo") ||
-        !hasTable(db, "history_redo") ||
-        !hasTable(db, "history_stats")
-    )
-        return;
-    const names = `instr(sql, 'section_appearances') > 0 OR instr(sql, 'tag_appearances') > 0`;
-    const named =
-        db
-            .prepare(
-                `SELECT 1 FROM history_undo WHERE ${names}
-                 UNION ALL SELECT 1 FROM history_redo WHERE ${names} LIMIT 1`,
-            )
-            .get() !== undefined;
-    if (!named) return;
+function clearHistoryThatCouldHide(db: DatabaseSync): void {
+    if (!historyCouldHide(db)) return;
     db.exec("DELETE FROM history_undo");
     db.exec("DELETE FROM history_redo");
     db.exec("UPDATE history_stats SET cur_undo_group = 1, cur_redo_group = 1");
@@ -205,7 +258,7 @@ export function moveHiddenAppearancesToVisible(db: DatabaseSync): void {
         }
         assertNoDanglingRows(db, "cues", made.cues);
         assertNoDanglingRows(db, "cue_marchers", made.links);
-        clearHistoryNamingAppearances(db);
+        clearHistoryThatCouldHide(db);
         db.exec("UPDATE section_appearances SET visible = 1 WHERE visible = 0");
         db.exec("UPDATE tag_appearances SET visible = 1 WHERE visible = 0");
         const version = (
