@@ -160,6 +160,9 @@
                     "label": "Facing"
                 },
                 {
+                    "label": "Hidden"
+                },
+                {
                     "label": "Figures"
                 },
                 {
@@ -453,6 +456,9 @@
                 },
                 {
                     "label": "Facing"
+                },
+                {
+                    "label": "Hidden"
                 },
                 {
                     "label": "Figures"

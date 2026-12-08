@@ -5,7 +5,7 @@
  * the file opens like the version marks in `fileVersion.ts`:
  *
  * - The prop's first change with a turn becomes a lasting Angle cue on its count. Before it the
- *   prop faces front (0°), as it did.
+ *   prop faces as it did: front, or, before the count it was made on, as it was made (#1242).
  * - Each later change whose turn differs becomes an Angle cue on its count, taking that change's
  *   transition length (none when it is 1, an instant turn).
  * - Every prop's `rotation` is then 0, so nothing reads a stale turn.
@@ -14,6 +14,9 @@
  * angle is the rotation negated. A change on beat 0, which has no count, gets its cue on the first
  * count, where the show starts. Equipment keeps its rotation: it takes no cues.
  *
+ * - The undo and redo history is emptied when a cue is written (`emptyHistory`): the new cues take
+ *   the next free ids, which an old step putting back a deleted cue would clash with.
+ *
  * Run with the history triggers dropped, so the move is no undo step. Foreign keys may be on or
  * off here (off when a migration ran on this open), so the move checks its own rows: it reads only
  * props whose marcher and beats exist, and refuses to commit a row `PRAGMA foreign_key_check`
@@ -21,6 +24,7 @@
  */
 import type { DatabaseSync } from "node:sqlite";
 import { PROP_FACING_USER_VERSION } from "./fileVersion";
+import { emptyHistory } from "./emptyHistory";
 
 /** Whether `table` exists in the file. */
 const hasTable = (db: DatabaseSync, table: string): boolean =>
@@ -181,6 +185,7 @@ export function movePropTurnsToFacing(db: DatabaseSync): void {
         }
         assertNoDanglingRows(db, "cues", made.cues);
         assertNoDanglingRows(db, "cue_marchers", made.links);
+        if (made.cues.size > 0) emptyHistory(db);
         db.exec(
             `UPDATE item_geometry SET rotation = 0
              WHERE rotation <> 0 AND item_id IN (SELECT id FROM items WHERE kind = 'prop')`,

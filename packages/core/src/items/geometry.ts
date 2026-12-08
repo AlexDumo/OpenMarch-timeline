@@ -67,7 +67,10 @@ function geometryAt(
     position: number,
 ): ItemGeometry | null {
     const first = sorted[0];
-    if (count === 0 || !first || position < first.beat) return null;
+    if (count === 0 || !first) return null;
+    // On the field from the start of the show, like a marcher (fork #1242): before its first
+    // change it stands as that change has it
+    if (position < first.beat) return settled(first);
     // The latest change whose transition has started takes over
     let i = count - 1;
     let current = sorted[i];
@@ -97,8 +100,9 @@ function geometryAt(
 }
 
 /**
- * The item's Outline at `position`, or null before its first change (Off field: a new item is on
- * field from the count it was created on).
+ * The item's Outline at `position`, or null when it has no change at all. An item is on the field
+ * for the whole show, like a marcher (fork #1242): before its first change it stands as that change
+ * has it. Leaving the field is a Visible cue's job (#1245), not the Outline's.
  */
 export function itemGeometryAt(
     changes: readonly GeometryChange[],

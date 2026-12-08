@@ -145,6 +145,12 @@ export interface UiSettings {
      */
     facingArrows?: boolean;
     /**
+     * Whether the field draws marchers and props that are off the field (a Visible cue, fork
+     * #1245) faint and clickable: Show on field's Hidden. Off by default, as the 3D View: a hidden
+     * one isn't drawn, unless it's selected.
+     */
+    showHiddenOnField?: boolean;
+    /**
      * Whether an open shape shows its walks and start rings (#403): the floating editor's
      * Pathways toggle. Off by default.
      */
@@ -291,6 +297,7 @@ export const defaultSettings: UiSettings = {
     equipmentIconPlace: "beside",
     performerFigures: "off",
     facingArrows: false,
+    showHiddenOnField: false,
     shapeWalks: false,
     fieldVenue: "off",
     fieldViewTurns: 0,
@@ -400,6 +407,7 @@ export const parseSettings = (raw: string): UiSettings => {
             "off",
         ),
         facingArrows: parsed.facingArrows === true,
+        showHiddenOnField: parsed.showHiddenOnField === true,
         startFlagPositions: parseStartFlagPositions(parsed.startFlagPositions),
         fieldVenue: oneOf(FIELD_VENUE_LOOKS, parsed.fieldVenue, "off"),
         fieldViewTurns: parseViewTurns(parsed.fieldViewTurns),

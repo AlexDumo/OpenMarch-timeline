@@ -368,6 +368,76 @@ test.describe("a riser that's the newest marcher", () => {
     });
 });
 
+test.describe("a riser made on measure 3, turned to side 2 there (#1242)", () => {
+    // Its first Outline and its Facing cue are both on beat 9, as making a turned prop writes them
+    test.use({
+        seedSql: [
+            ...seedShowSql({
+                beats: 16,
+                pageStarts: [],
+                measureStarts: [1, 5, 9, 13],
+                marchers: PAGE_0.map(([id]) => ({
+                    id,
+                    section: "Trumpet",
+                    prefix: "T",
+                    order: id,
+                })),
+                positions: [PAGE_0],
+            }),
+            ...RISER.map((sql) =>
+                sql.replace(
+                    "VALUES (1, 0, 'rectangle'",
+                    "VALUES (1, 9, 'rectangle'",
+                ),
+            ),
+            `INSERT INTO cues (id, type, beat_id, value, settings_json, length, transition)
+             VALUES (900, 'facing', 9, 'builtin:facing.angle', '{"degrees":90}', NULL, NULL)`,
+            "INSERT INTO cue_marchers (cue_id, marcher_id) VALUES (900, 10)",
+        ],
+    });
+
+    test("stands turned as it was made from the start of the show", async ({
+        show,
+    }) => {
+        const { page } = show;
+        await goTo(page, "m3");
+        await waitForIdle(page);
+        await expect
+            .poll(async () => (await drawnItems(page))[0]?.rotation)
+            .toBe(-90);
+        // Before the count it was made on, it stands as it was made, turn included
+        await goTo(page, "m1");
+        await waitForIdle(page);
+        await expect
+            .poll(async () => (await drawnItems(page))[0]?.rotation)
+            .toBe(-90);
+    });
+
+    test("turns there too, before the count it was made on", async ({
+        show,
+    }) => {
+        const { page } = show;
+        await goTo(page, "m1");
+        await waitForIdle(page);
+        await expect.poll(() => drawnItems(page)).toHaveLength(1);
+        const at = await insideRiser(page, 1);
+        await page.mouse.click(at.x, at.y);
+        await page.mouse.click(at.x, at.y, { button: "right" });
+        await page.getByTestId("field-menu-facing").hover();
+        await page.getByTestId("field-menu-facingSide1").click();
+        await waitForIdle(page);
+        // Side 1 from measure 1 on: the turn shows there, and it still faces side 2 once made
+        await expect
+            .poll(async () => (await drawnItems(page))[0]?.rotation)
+            .toBe(90);
+        await goTo(page, "m3");
+        await waitForIdle(page);
+        await expect
+            .poll(async () => (await drawnItems(page))[0]?.rotation)
+            .toBe(-90);
+    });
+});
+
 test("faces a prop a direction from the field's right-click Facing menu, as a performer", async ({
     show,
 }) => {
@@ -407,7 +477,7 @@ async function pickOutline(page: Page, outline: string) {
         .toBe("prop");
 }
 
-test("draws a new prop with the Props panel's rectangle, on field from the playhead", async ({
+test("draws a new prop with the Props panel's rectangle, its Outline set at the playhead", async ({
     show,
 }) => {
     await expect.poll(() => drawnItems(show.page)).toHaveLength(1);

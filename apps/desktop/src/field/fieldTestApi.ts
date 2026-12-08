@@ -50,8 +50,9 @@ export type FieldTestMarcher = {
      */
     dimmed: boolean;
     /**
-     * How opaque the dot is drawn: 1, dimmed by isolation, a faint dot outside an open shape,
-     * or 0 for the open shape's own marchers once it's drawn (#417).
+     * How opaque the dot is drawn: 1, dimmed by isolation, a faint dot outside an open shape or
+     * off the field but shown anyway (a Visible cue, #1245), or 0 for the open shape's own
+     * marchers once it's drawn (#417) and for one off the field and not shown.
      */
     opacity: number;
     /** Whether its label is drawn (not for an open shape's faint or hidden marchers) */
@@ -76,7 +77,10 @@ export type FieldTestMarcher = {
  * `rgbaToString` writes them.
  */
 export type FieldTestLook = {
-    /** False for a hidden marcher: neither its dot nor its label is drawn. */
+    /**
+     * False for a hidden marcher (off the field by a Visible cue, or an appearance's `visible`):
+     * neither its dot nor its label is drawn.
+     */
     visible: boolean;
     labelVisible: boolean;
     shape: "circle" | "square" | "triangle" | "x";

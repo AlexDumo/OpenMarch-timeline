@@ -70,10 +70,19 @@
  *   prop (`createCuesInTransaction`, `updateCuesInTransaction`), or when it opens holding a prop
  *   turned the old way, whose turns move into Facing cues (`movePropTurnsToFacing`). A file
  *   without one stays at the version it had, and the number is not lowered when the last one goes.
+ * - 23 is taken by shapes at a count (`shape-count/host`, not merged here), whose lab builds write
+ *   it. This build refuses it as unknown (`UNKNOWN_USER_VERSIONS`).
+ * - 24: Visible cues (fork #1245, ADR 0015): a marcher or prop goes off the field and comes back
+ *   on at a count, and Visible replaces the appearance eye. A build that doesn't know Visible cues
+ *   draws everyone on the field all show, so a file is written as 24 with its first Visible cue
+ *   (`createCuesInTransaction`), or when it opens holding a section style or tag appearance that
+ *   hides its marchers, which move into Visible cues (`moveHiddenAppearancesToVisible`). A file
+ *   without one stays at the version it had, and the number is not lowered when the last one goes.
  */
 import type { DatabaseSync } from "node:sqlite";
 import { recoverParkedFloorInTransaction } from "./parkedFloor";
 import { propTurnsPending } from "./propTurnsToFacing";
+import { hiddenAppearancesPending } from "./hiddenAppearancesToVisible";
 
 /** Version of a page-model file. */
 export const PAGE_MODEL_USER_VERSION = 7;
@@ -105,6 +114,9 @@ export const ORDER_MODEL_USER_VERSION = 21;
 /** Version of a file where a prop turns by its Facing cues (ADR 0015, 2026-12-05; fork #1094). */
 export const PROP_FACING_USER_VERSION = 22;
 
+/** Version of a file with a Visible cue, which replaces the appearance eye (fork #1245). */
+export const VISIBLE_USER_VERSION = 24;
+
 /** Oldest version this build opens. Older files must go through 0.0.10 first. */
 export const MIN_SUPPORTED_USER_VERSION = PAGE_MODEL_USER_VERSION;
 /**
@@ -113,9 +125,11 @@ export const MIN_SUPPORTED_USER_VERSION = PAGE_MODEL_USER_VERSION;
  * that merges writes a number above the newest, and may take its lab number out of this list to
  * open its lab files.
  */
-export const UNKNOWN_USER_VERSIONS: readonly number[] = [15, 16, 17, 18, 20];
+export const UNKNOWN_USER_VERSIONS: readonly number[] = [
+    15, 16, 17, 18, 20, 23,
+];
 /** Newest version this build opens. Anything higher was written by a newer release. */
-export const MAX_SUPPORTED_USER_VERSION = PROP_FACING_USER_VERSION;
+export const MAX_SUPPORTED_USER_VERSION = VISIBLE_USER_VERSION;
 
 /** Whether a newer build wrote `userVersion`: above the newest, or a number this build skips */
 export const isTooNewUserVersion = (userVersion: number): boolean =>
@@ -289,5 +303,10 @@ export function markOrderModelIfOrdered(db: DatabaseSync): void {
  * does before migrating, so the person keeps a copy an older version opens.
  */
 export function versionMarkPending(db: DatabaseSync): boolean {
-    return laneMarkPending(db) || orderMarkPending(db) || propTurnsPending(db);
+    return (
+        laneMarkPending(db) ||
+        orderMarkPending(db) ||
+        propTurnsPending(db) ||
+        hiddenAppearancesPending(db)
+    );
 }

@@ -477,6 +477,18 @@
         "height": 350,
         "seconds": 5
     },
+    "marchers-hidden-faint": {
+        "chapter": "marchers",
+        "kind": "still",
+        "width": 1600,
+        "height": 896
+    },
+    "marchers-hide-menu": {
+        "chapter": "marchers",
+        "kind": "still",
+        "width": 744,
+        "height": 292
+    },
     "marchers-inspector": {
         "chapter": "marchers",
         "kind": "still",
@@ -554,6 +566,12 @@
         "kind": "still",
         "width": 644,
         "height": 172
+    },
+    "marchers-visible-lane": {
+        "chapter": "marchers",
+        "kind": "still",
+        "width": 1600,
+        "height": 418
     },
     "music-add": {
         "chapter": "music",

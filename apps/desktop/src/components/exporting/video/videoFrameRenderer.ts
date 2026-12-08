@@ -2,6 +2,7 @@ import { FieldProperties } from "@openmarch/core";
 import Marcher from "@/global/classes/Marcher";
 import type { ResolverFrameSampler } from "@/timeline/timelineExport";
 import type { AppearanceStepsByMarcherId } from "@/services/appearance/appearanceSteps";
+import type { OffFieldAt } from "@/cues/offField";
 import type { FieldView } from "@/field/three/fieldView";
 import type { OffscreenField } from "@/field/three/offscreenField";
 import type { FieldViewFrom } from "@/field/fieldViewFrom";
@@ -127,6 +128,8 @@ export interface CreateVideoRenderContextArgs {
     height: number;
     /** The side the field is seen from; the audience's by default (#1265) */
     viewFrom?: FieldViewFrom;
+    /** Who's off the field (Visible cues, fork #1245): not drawn. Null for nobody. */
+    offFieldAt?: OffFieldAt | null;
 }
 
 /**
@@ -150,6 +153,7 @@ export async function createVideoRenderContext(
         width: args.width,
         height: args.height,
         viewFrom: args.viewFrom,
+        offFieldAt: args.offFieldAt,
     });
     return {
         field,

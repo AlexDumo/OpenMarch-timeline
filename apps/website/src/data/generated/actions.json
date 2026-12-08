@@ -600,6 +600,16 @@
         "category": "batchEdit",
         "bindings": []
     },
+    "hideFromPlayhead": {
+        "label": "Hide from playhead",
+        "category": "batchEdit",
+        "bindings": []
+    },
+    "showFromPlayhead": {
+        "label": "Show from playhead",
+        "category": "batchEdit",
+        "bindings": []
+    },
     "cueDelete": {
         "label": "Delete cue",
         "category": "batchEdit",
@@ -657,6 +667,11 @@
     },
     "toggleFacingLane": {
         "label": "Show or hide the Facing lane",
+        "category": "timeline",
+        "bindings": []
+    },
+    "toggleVisibleLane": {
+        "label": "Show or hide the Visible lane",
         "category": "timeline",
         "bindings": []
     },
@@ -1176,6 +1191,11 @@
     },
     "toggleFacingArrows": {
         "label": "Show or hide which way performers face",
+        "category": "ui",
+        "bindings": []
+    },
+    "toggleHiddenOnField": {
+        "label": "Show or hide marchers and props off the field",
         "category": "ui",
         "bindings": []
     },

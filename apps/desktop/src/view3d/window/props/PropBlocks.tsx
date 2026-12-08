@@ -45,7 +45,7 @@ import {
     itemOutlineChanges,
 } from "@/items/itemOutlineTimeline";
 import { useTimingObjects } from "@/hooks/useTimingObjects";
-import { usePropTurns } from "@/items/usePropTurns";
+import { usePropShown, usePropTurns } from "@/items/usePropTurns";
 import { useShowProps } from "@/hooks/useShowProps";
 import { propColorsByMarcher } from "@/items/propColor";
 import { FIELD_SURFACE_Y } from "@/view3d/core/field";
@@ -106,6 +106,7 @@ export default function PropBlocks({ fieldProperties }: PropBlocksProps) {
     const { data: geometry } = useQuery(itemGeometryQueryOptions());
     const { beats } = useTimingObjects();
     const turns = usePropTurns(items);
+    const shown = usePropShown(items);
     const { positions } = useShowPositions();
     const hiddenItemIds = useView3dSyncStore((s) => s.hiddenItemIds);
     // The props as stood, for the platform each block stands on (C4.5)
@@ -148,9 +149,19 @@ export default function PropBlocks({ fieldProperties }: PropBlocksProps) {
                     return color ? linearRgb(color.r, color.g, color.b) : null;
                 },
                 turns,
+                shown,
             },
         );
-    }, [items, geometry, beats, turns, hiddenItemIds, failures, drawnImported]);
+    }, [
+        items,
+        geometry,
+        beats,
+        turns,
+        shown,
+        hiddenItemIds,
+        failures,
+        drawnImported,
+    ]);
     const shapes = useMemo(() => propShapes(tracks), [tracks]);
     // Keyed by the parsed outline objects, which every refetch replaces, so a
     // fresh cache per tracks keeps the old ones from piling up.

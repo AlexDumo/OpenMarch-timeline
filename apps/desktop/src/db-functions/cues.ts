@@ -14,7 +14,10 @@ import { DbConnection, DbTransaction } from "./types";
 import { afterHistoryCommit, transactionWithHistory } from "./history";
 import { nearestSurvivingBeatByTime } from "./itemBeatRemap";
 import { storedBeatIdInTransaction } from "./endlessCounts";
-import { markPropFacingModelInTransaction } from "./timelineLanes";
+import {
+    markPropFacingModelInTransaction,
+    markVisibleModelInTransaction,
+} from "./timelineLanes";
 
 export interface DatabaseCue {
     id: number;
@@ -245,6 +248,8 @@ export const createCuesInTransaction = async ({
             .returning()
             .get();
         await insertPerformersInTransaction(tx, row.id, args.marcherIds);
+        // Read only by builds that know Visible cues (file version 24)
+        if (args.type === "visible") await markVisibleModelInTransaction(tx);
         created.push(
             realDatabaseCueToDatabaseCue(
                 row,

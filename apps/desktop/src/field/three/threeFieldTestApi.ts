@@ -124,10 +124,22 @@ export function createThreeFieldTestApi(field: ThreeFieldState): FieldTestApi {
                         screen.x < rect.right &&
                         screen.y > rect.top &&
                         screen.y < rect.bottom,
-                    look: lookOf(stacks[i] ?? [], theme),
+                    look: {
+                        ...lookOf(stacks[i] ?? [], theme),
+                        // Off the field by a Visible cue (fork #1245), which replaced the eye
+                        ...(field.marchers.hidden[i] &&
+                            !field.marchers.isItem[i] && {
+                                visible: false,
+                                labelVisible: false,
+                            }),
+                    },
                     dimmed: field.dimmed(id),
-                    opacity: field.opacity(id),
-                    labelShown: field.labelShown(id),
+                    // A hidden marcher (off the field, an item not drawn) isn't drawn at all: the
+                    // marchers and labels layers both leave out `marchers.hidden`. What they really
+                    // draw is checked by pixels in `visible.spec` and `video-export.spec`
+                    opacity: field.marchers.hidden[i] ? 0 : field.opacity(id),
+                    labelShown:
+                        !field.marchers.hidden[i] && field.labelShown(id),
                     notDefined: field.notDefined(id),
                     labelBold: field.labelBold(id),
                 };

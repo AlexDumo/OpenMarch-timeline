@@ -85,8 +85,70 @@ describe("a prop's turn is its Facing (ADR 0015, 2026-12-05)", () => {
         expect(itemGeometryWithTurn([square], 4, undefined)).toMatchObject({
             rotation: 0,
         });
-        // Off field before its first change, whatever it faces
-        expect(itemGeometryWithTurn([square], 0.5, turnAt)).toBeNull();
+        // On the field before its first change too (#1242), turned as its Facing says
+        expect(itemGeometryWithTurn([square], 0.5, turnAt)).toMatchObject({
+            width: 2,
+            rotation: 30,
+        });
+    });
+
+    it("holds the turn a prop was made with back to the start of the show", () => {
+        // Made on count 8 (spec beat 9) and turned to side 2 there, as making a turned prop does
+        const made = { ...square, beat: 9 };
+        const turnAt = propTurns(beats, [cue(1, 109, 90, [PROP])], [PROP]).get(
+            PROP,
+        )!;
+        for (const position of [0, 4, 8.5, 9, 12])
+            expect(
+                itemGeometryWithTurn([made], position, turnAt)?.rotation,
+            ).toBe(-90);
+        // A turn after it was made still turns from count to count
+        const later = propTurns(
+            beats,
+            [cue(1, 109, 90, [PROP]), cue(2, 113, 180, [PROP], 3)],
+            [PROP],
+        ).get(PROP)!;
+        expect(itemGeometryWithTurn([made], 4, later)?.rotation).toBe(-90);
+        expect(itemGeometryWithTurn([made], 16, later)?.rotation).toBe(-180);
+    });
+
+    it("turns a prop at a count before the one it was made on, facing that turn before it", () => {
+        // Made turned to side 2 on count 8; then turned to 45° on count 2 (spec beat 3)
+        const made = { ...square, beat: 9 };
+        const turnAt = propTurns(
+            beats,
+            [cue(1, 109, 90, [PROP]), cue(2, 103, 45, [PROP])],
+            [PROP],
+        ).get(PROP)!;
+        const rotationAt = (p: number) =>
+            itemGeometryWithTurn([made], p, turnAt)?.rotation;
+        // The earliest turn it was given, from the start of the show: no swing back
+        expect(rotationAt(0)).toBe(-45);
+        expect(rotationAt(3)).toBe(-45);
+        expect(rotationAt(8.5)).toBe(-45);
+        expect(rotationAt(9)).toBe(-90);
+    });
+
+    it("faces where an earlier turn over counts lands, until it has landed", () => {
+        // Made on count 8; a turn to side 2 over 3 counts landing on count 4 (spec beat 5)
+        const made = { ...square, beat: 9 };
+        const turnAt = propTurns(
+            beats,
+            [cue(1, 105, 90, [PROP], 3)],
+            [PROP],
+        ).get(PROP)!;
+        expect(turnAt.firstTurn).toEqual({ start: 3, lands: 5 });
+        for (const p of [0, 3, 4, 5, 9, 12])
+            expect(itemGeometryWithTurn([made], p, turnAt)?.rotation).toBe(-90);
+    });
+
+    it("keeps a prop made facing front, front until it's turned", () => {
+        // Made on count 0, turned to side 2 on count 8: front before, as it was made
+        const turnAt = propTurns(beats, [cue(1, 109, 90, [PROP])], [PROP]).get(
+            PROP,
+        )!;
+        expect(itemGeometryWithTurn([square], 4, turnAt)?.rotation).toBe(0);
+        expect(itemGeometryWithTurn([square], 9, turnAt)?.rotation).toBe(-90);
     });
 
     describe("turnTransition", () => {
