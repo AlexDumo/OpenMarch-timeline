@@ -18,7 +18,8 @@ test("Edit music offers the music file and an Import menu", async ({
 });
 
 // Tap tempo is the tapTempo action's key (T, #1493): it taps only while editing music, a held
-// key taps once, and an open menu keeps it
+// key taps once, and an open menu keeps it. The panel opens on Tap along, armed (#1555); on Find
+// a tempo, T taps
 test("T taps the tempo in Edit music, once per press", async ({ show }) => {
     const { page } = show;
     const panel = page.getByTestId("tap-tempo");
@@ -27,6 +28,10 @@ test("T taps the tempo in Edit music, once per press", async ({ show }) => {
     await page.getByTestId("timeline-tempo-mode").click();
     await page.keyboard.press("t");
     await expect(panel).toBeVisible();
+    await expect(page.getByTestId("tap-along-armed")).toBeVisible();
+    await page.getByTestId("tap-tab-find").click();
+    await expect(page.getByTestId("tap-along-armed")).toHaveCount(0);
+    await page.keyboard.press("t");
     await expect(panel).toContainText("1 tap");
     // A held T is one tap
     await page.keyboard.down("t");
