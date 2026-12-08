@@ -24,7 +24,7 @@ const FOLLOW_KEY = "tempoMode.followTaps";
 const LAG_KEY = "tempoMode.tapLagMs";
 /** What pressing Play is, remembered */
 const PLAY_KEY = "tempoMode.tapPlayIs";
-/** The Tap tempo panel's tab, remembered: Find a tempo, or Tap along (armed when it opens) */
+/** The Tap tempo panel's tab, remembered: Tap along (armed when it opens; the first one), or Find a tempo */
 const TAB_KEY = "tempoMode.tapTab";
 export type TapTab = "find" | "along";
 
@@ -53,9 +53,9 @@ const readPlayIs = (): PlayIs => {
 };
 const readTab = (): TapTab => {
     try {
-        return localStorage.getItem(TAB_KEY) === "along" ? "along" : "find";
+        return localStorage.getItem(TAB_KEY) === "find" ? "find" : "along";
     } catch {
-        return "find";
+        return "along";
     }
 };
 const remember = (key: string, value: string) => {

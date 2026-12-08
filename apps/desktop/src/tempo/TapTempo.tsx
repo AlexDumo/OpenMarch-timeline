@@ -9,7 +9,8 @@
  * The panel opens on the tab it was left on.
  */
 import * as Popover from "@radix-ui/react-popover";
-import { HandTapIcon } from "@phosphor-icons/react";
+import clsx from "clsx";
+import { HandTapIcon, RecordIcon } from "@phosphor-icons/react";
 import { T } from "@tolgee/react";
 import { ShortcutTooltip } from "@/components/timeline/ShortcutTooltip";
 import Shortcut from "@/components/ui/Shortcut";
@@ -31,6 +32,9 @@ export function TapTempo(props: {
     const phase = useTapAlong((s) => s.phase);
     const tab = useTapAlong((s) => s.tab);
     const taking = phase === "tapping" || phase === "review";
+    // armed or tapping: red, as Record path shows it (owner, 2026-12-03), so it's plain that Play
+    // will start a take
+    const live = phase === "armed" || phase === "tapping";
     const open = useTempoUi((s) => s.tapOpen) || phase !== "idle";
     const taps = useTempoUi((s) => s.tapTimes);
     const setOpen = useTempoUi((s) => s.setTapOpen);
@@ -68,9 +72,26 @@ export function TapTempo(props: {
                     <button
                         type="button"
                         aria-label={name}
-                        className={toolButton(open)}
+                        data-armed={live || undefined}
+                        className={toolButton(
+                            open && !live,
+                            false,
+                            live ? "border-red text-red" : undefined,
+                        )}
                     >
-                        <HandTapIcon size={12} aria-hidden />
+                        {live ? (
+                            <RecordIcon
+                                size={12}
+                                weight="fill"
+                                aria-hidden
+                                className={clsx(
+                                    "text-red",
+                                    phase === "tapping" && "animate-pulse",
+                                )}
+                            />
+                        ) : (
+                            <HandTapIcon size={12} aria-hidden />
+                        )}
                         <span className="@max-[860px]:hidden">{name}</span>
                     </button>
                 </Popover.Trigger>
@@ -83,7 +104,7 @@ export function TapTempo(props: {
                     collisionPadding={8}
                     data-testid="tap-tempo"
                     // a long review scrolls inside it, with Keep and Discard below
-                    className={`${POPOVER_CLASS} z-[100] flex max-h-[var(--radix-popover-content-available-height)] w-320 flex-col gap-8`}
+                    className={`${live ? POPOVER_CLASS.replace("border-stroke", "border-red") : POPOVER_CLASS} z-[100] flex max-h-[var(--radix-popover-content-available-height)] w-320 flex-col gap-8`}
                     onPointerDown={(e) => e.stopPropagation()}
                     // the T key taps; focus stays where it was so Space still plays
                     onOpenAutoFocus={(e) => e.preventDefault()}
@@ -112,19 +133,19 @@ export function TapTempo(props: {
                                 itemClassName="whitespace-nowrap"
                                 options={[
                                     {
-                                        value: "find",
-                                        testId: "tap-tab-find",
-                                        label: tolgee.t(
-                                            "tempoMode.tap.findTab",
-                                            "Find a tempo",
-                                        ),
-                                    },
-                                    {
                                         value: "along",
                                         testId: "tap-tab-along",
                                         label: tolgee.t(
                                             "tempoMode.tap.alongTab",
                                             "Tap along",
+                                        ),
+                                    },
+                                    {
+                                        value: "find",
+                                        testId: "tap-tab-find",
+                                        label: tolgee.t(
+                                            "tempoMode.tap.findTab",
+                                            "Find a tempo",
                                         ),
                                     },
                                 ]}

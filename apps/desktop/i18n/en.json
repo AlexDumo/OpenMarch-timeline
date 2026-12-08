@@ -5367,7 +5367,8 @@
             "armedCount": "Press <play></play>: where the music starts is a count. Tap <tap></tap> on each count after it; <hold></hold> holds one.",
             "armedHold": "Press <play></play>: the count where the music starts holds until your first tap. Tap <tap></tap> on each count; <hold></hold> holds one.",
             "timingLabel": "Tap timing",
-            "fixesLabel": "Fixed taps: click one to undo it"
+            "fixesLabel": "Fixed taps: click one to undo it",
+            "armed": "Armed: Play starts the take"
         }
     },
     "workspace": {

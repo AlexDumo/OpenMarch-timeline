@@ -125,6 +125,16 @@ export function TapAlongPanel(props: TapAlongPanelProps) {
     return null;
 }
 
+/** Armed or tapping, in red with a dot, as Record path's bar shows it */
+function Live({ label }: { label: string }) {
+    return (
+        <h2 className="text-body text-red flex items-center gap-6 font-medium">
+            <span aria-hidden className="bg-red block size-8 rounded-full" />
+            {label}
+        </h2>
+    );
+}
+
 /** Armed: what pressing Play is, and the keys */
 function Armed() {
     const playIs = useTapAlong((s) => s.playIs);
@@ -135,6 +145,12 @@ function Armed() {
     };
     return (
         <div className="flex flex-col gap-8" data-testid="tap-along-armed">
+            <Live
+                label={tolgee.t(
+                    "tempoMode.tapAlong.armed",
+                    "Armed: Play starts the take",
+                )}
+            />
             <Choice
                 name={tolgee.t(
                     "tempoMode.tapAlong.playIsLabel",
@@ -173,9 +189,12 @@ function Tapping(props: TapAlongPanelProps) {
     return (
         <div className="flex flex-col gap-8" data-testid="tap-along">
             <div className="flex items-baseline gap-8">
-                <h2 className="text-body font-medium">
-                    {tolgee.t("tempoMode.tapAlong.tapping", "Tapping along")}
-                </h2>
+                <Live
+                    label={tolgee.t(
+                        "tempoMode.tapAlong.tapping",
+                        "Tapping along",
+                    )}
+                />
                 <span className="text-sub text-text-subtitle ml-auto tabular-nums">
                     {tolgee.t(
                         "tempoMode.tapAlong.liveCount",
