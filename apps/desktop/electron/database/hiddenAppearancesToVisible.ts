@@ -13,11 +13,13 @@
  *   doesn't know them would draw those marchers. An appearance that hid nobody (a section or tag
  *   with no one in it) is just shown, and the file keeps its version.
  *
- * - The undo and redo stacks are emptied when a step in them would set an appearance's `visible`
- *   back to 0 (`historyCouldHide`): nothing in this build can show those marchers again. That's
- *   checked even when no appearance hides now (the eye turned off, then on again). As the
+ * - The undo and redo stacks are emptied whenever the move writes a Visible cue (the owner is
+ *   fine losing them, 2026-12-08): the new cues take the next free ids, so an old step that puts
+ *   back a deleted cue under its id would fail. With no cue written they're emptied only when a
+ *   step in them would set an appearance's `visible` back to 0 (`historyCouldHide`), which nothing
+ *   in this build can show again, as when the eye was turned off, then on again. As the
  *   kept-spots migration did (`legacyForkMigrations.ts`), both stacks go, so no undo step is half
- *   there. Steps that only change an appearance's colors keep the history.
+ *   there.
  *
  * Run with the history triggers dropped, so the move is no undo step. The open backs the file up
  * first (`versionMarkPending`). Foreign keys may be on or off here (off when a migration ran on this
@@ -151,11 +153,12 @@ export function assertNoDanglingRows(
 }
 
 /**
- * Empties the undo and redo stacks when a step in either would hide marchers again (see the file
- * comment).
+ * Empties the undo and redo stacks: `always` when the move wrote a cue, else only when a step in
+ * either would hide marchers again (see the file comment).
  */
-function clearHistoryThatCouldHide(db: DatabaseSync): void {
-    if (!historyCouldHide(db)) return;
+function clearHistory(db: DatabaseSync, always: boolean): void {
+    for (const table of HISTORY_TABLES) if (!hasTable(db, table)) return;
+    if (!always && !historyCouldHide(db)) return;
     db.exec("DELETE FROM history_undo");
     db.exec("DELETE FROM history_redo");
     db.exec("UPDATE history_stats SET cur_undo_group = 1, cur_redo_group = 1");
@@ -258,7 +261,8 @@ export function moveHiddenAppearancesToVisible(db: DatabaseSync): void {
         }
         assertNoDanglingRows(db, "cues", made.cues);
         assertNoDanglingRows(db, "cue_marchers", made.links);
-        clearHistoryThatCouldHide(db);
+        // New cue ids could clash with a stored undo of a deleted cue (see the file comment)
+        clearHistory(db, cues.length > 0);
         db.exec("UPDATE section_appearances SET visible = 1 WHERE visible = 0");
         db.exec("UPDATE tag_appearances SET visible = 1 WHERE visible = 0");
         const version = (

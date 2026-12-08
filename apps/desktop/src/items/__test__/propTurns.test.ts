@@ -92,6 +92,35 @@ describe("a prop's turn is its Facing (ADR 0015, 2026-12-05)", () => {
         });
     });
 
+    it("holds the turn a prop was made with back to the start of the show", () => {
+        // Made on count 8 (spec beat 9) and turned to side 2 there, as making a turned prop does
+        const made = { ...square, beat: 9 };
+        const turnAt = propTurns(beats, [cue(1, 109, 90, [PROP])], [PROP]).get(
+            PROP,
+        )!;
+        for (const position of [0, 4, 8.5, 9, 12])
+            expect(
+                itemGeometryWithTurn([made], position, turnAt)?.rotation,
+            ).toBe(-90);
+        // A turn after it was made still turns from count to count
+        const later = propTurns(
+            beats,
+            [cue(1, 109, 90, [PROP]), cue(2, 113, 180, [PROP], 3)],
+            [PROP],
+        ).get(PROP)!;
+        expect(itemGeometryWithTurn([made], 4, later)?.rotation).toBe(-90);
+        expect(itemGeometryWithTurn([made], 16, later)?.rotation).toBe(-180);
+    });
+
+    it("keeps a prop made facing front, front until it's turned", () => {
+        // Made on count 0, turned to side 2 on count 8: front before, as it was made
+        const turnAt = propTurns(beats, [cue(1, 109, 90, [PROP])], [PROP]).get(
+            PROP,
+        )!;
+        expect(itemGeometryWithTurn([square], 4, turnAt)?.rotation).toBe(0);
+        expect(itemGeometryWithTurn([square], 9, turnAt)?.rotation).toBe(-90);
+    });
+
     describe("turnTransition", () => {
         it("takes the window from the start flag's count to the playhead's, inclusively", () => {
             expect(turnTransition(4, 11)).toBe(8);

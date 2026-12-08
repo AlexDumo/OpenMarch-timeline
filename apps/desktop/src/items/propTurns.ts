@@ -172,7 +172,10 @@ export function itemGeometryWithTurn(
 ): ItemGeometry | null {
     const geometry = itemGeometryAt(changes, position);
     if (!geometry || !turnAt) return geometry;
-    return { ...geometry, rotation: turnAt(position) };
+    // Before its first Outline change (the count it was made on) a prop stands as it was made
+    // (#1242), its turn there included: a prop made turned doesn't face front before it
+    const made = Math.min(...changes.map((change) => change.beat));
+    return { ...geometry, rotation: turnAt(Math.max(position, made)) };
 }
 
 /**

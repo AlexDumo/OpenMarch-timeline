@@ -366,6 +366,52 @@ test.describe("a riser that's the newest marcher", () => {
     });
 });
 
+test.describe("a riser made on measure 3, turned to side 2 there (#1242)", () => {
+    // Its first Outline and its Facing cue are both on beat 9, as making a turned prop writes them
+    test.use({
+        seedSql: [
+            ...seedShowSql({
+                beats: 16,
+                pageStarts: [],
+                measureStarts: [1, 5, 9, 13],
+                marchers: PAGE_0.map(([id]) => ({
+                    id,
+                    section: "Trumpet",
+                    prefix: "T",
+                    order: id,
+                })),
+                positions: [PAGE_0],
+            }),
+            ...RISER.map((sql) =>
+                sql.replace(
+                    "VALUES (1, 0, 'rectangle'",
+                    "VALUES (1, 9, 'rectangle'",
+                ),
+            ),
+            `INSERT INTO cues (id, type, beat_id, value, settings_json, length, transition)
+             VALUES (900, 'facing', 9, 'builtin:facing.angle', '{"degrees":90}', NULL, NULL)`,
+            "INSERT INTO cue_marchers (cue_id, marcher_id) VALUES (900, 10)",
+        ],
+    });
+
+    test("stands turned as it was made from the start of the show", async ({
+        show,
+    }) => {
+        const { page } = show;
+        await goTo(page, "m3");
+        await waitForIdle(page);
+        await expect
+            .poll(async () => (await drawnItems(page))[0]?.rotation)
+            .toBe(-90);
+        // Before the count it was made on, it stands as it was made, turn included
+        await goTo(page, "m1");
+        await waitForIdle(page);
+        await expect
+            .poll(async () => (await drawnItems(page))[0]?.rotation)
+            .toBe(-90);
+    });
+});
+
 test("faces a prop a direction from the field's right-click Facing menu, as a performer", async ({
     show,
 }) => {

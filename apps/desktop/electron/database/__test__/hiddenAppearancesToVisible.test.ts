@@ -7,6 +7,7 @@ import {
     moveHiddenAppearancesToVisible,
 } from "../hiddenAppearancesToVisible";
 import { readUserVersion, versionMarkPending } from "../fileVersion";
+import { buildHistoryTriggerSql } from "@/db-functions/historyTriggers";
 
 /**
  * The tables the move reads, cut down to the columns it uses. 13 beats; pages start on beats 1
@@ -179,10 +180,27 @@ describe("moveHiddenAppearancesToVisible (fork #1245)", () => {
         ).toEqual({ cur_undo_group: 1, cur_redo_group: 1 });
     });
 
-    it("keeps an undo history whose appearance steps only change colors", () => {
+    it("empties the undo history whenever it writes a cue, whose id an old step could reuse", () => {
         db = file();
         db.exec(
             "INSERT INTO section_appearances (section, visible) VALUES ('Trumpet', 0)",
+        );
+        // Undoing the delete of cue 1, the newest: the move's first cue takes id 1 too
+        withHistory([
+            `INSERT INTO "cues" ("id","type","beat_id","value","settings_json","length","transition","label","notes") VALUES (1,'facing',3,'builtin:facing.angle','{"degrees":90}',NULL,NULL,NULL,NULL)`,
+        ]);
+        moveHiddenAppearancesToVisible(db);
+        expect(
+            db.prepare("SELECT id FROM cues WHERE type = 'visible'").all(),
+        ).toEqual([{ id: 1 }]);
+        expect(undoSteps()).toBe(0);
+    });
+
+    it("keeps an undo history whose appearance steps only change colors, when it writes no cue", () => {
+        db = file();
+        // No one is in the Flute section: nothing to move into a cue
+        db.exec(
+            "INSERT INTO section_appearances (section, visible) VALUES ('Flute', 0)",
         );
         withHistory([
             `UPDATE "section_appearances" SET "id"=1,"section"='Trumpet',"fill_color"='rgba(1, 2, 3, 1)',"visible"=1,"label_visible"=0 WHERE rowid=1`,
@@ -265,5 +283,101 @@ describe("assertNoDanglingRows", () => {
         expect(() =>
             assertNoDanglingRows(db, "cue_marchers", new Set([10, 12])),
         ).toThrow(/1 cue_marchers row/);
+    });
+});
+
+describe("the undo history as the app's own triggers write it", () => {
+    let db: DatabaseSync;
+    afterEach(() => db?.close());
+
+    /** The history tables and the real undo triggers on the appearance and cue tables. */
+    function recordHistory() {
+        db.exec(`
+            CREATE TABLE history_undo (sequence INTEGER PRIMARY KEY, history_group INTEGER NOT NULL, sql TEXT NOT NULL);
+            CREATE TABLE history_redo (sequence INTEGER PRIMARY KEY, history_group INTEGER NOT NULL, sql TEXT NOT NULL);
+            CREATE TABLE history_stats (id INTEGER PRIMARY KEY, cur_undo_group INTEGER NOT NULL, cur_redo_group INTEGER NOT NULL, group_limit INTEGER NOT NULL);
+            INSERT INTO history_stats VALUES (1, 1, 1, 500);
+        `);
+        for (const table of ["section_appearances", "cues"]) {
+            const columns = (
+                db
+                    .prepare(`SELECT name FROM pragma_table_info('${table}')`)
+                    .all() as { name: string }[]
+            ).map((c) => c.name);
+            const sql = buildHistoryTriggerSql(table, columns, "undo");
+            db.exec(sql.insert);
+            db.exec(sql.update);
+            db.exec(sql.delete);
+        }
+    }
+    /** The move runs with the history triggers dropped. */
+    const stopRecording = () => {
+        for (const t of ["section_appearances", "cues"])
+            for (const k of ["it", "ut", "dt"])
+                db.exec(`DROP TRIGGER IF EXISTS "${t}_${k}"`);
+    };
+    const undoSteps = () =>
+        (
+            db.prepare("SELECT count(*) AS n FROM history_undo").get() as {
+                n: number;
+            }
+        ).n;
+
+    it("clears it after the eye was turned off, then on again", () => {
+        db = file();
+        db.exec(
+            "INSERT INTO section_appearances (section, visible) VALUES ('Trumpet', 1)",
+        );
+        recordHistory();
+        db.exec("UPDATE section_appearances SET visible = 0");
+        db.exec("UPDATE section_appearances SET visible = 1");
+        stopRecording();
+        expect(undoSteps()).toBe(2);
+        expect(hiddenAppearancesPending(db)).toBe(true);
+        moveHiddenAppearancesToVisible(db);
+        expect(undoSteps()).toBe(0);
+        expect(readUserVersion(db)).toBe(22);
+    });
+
+    it("keeps it when the steps only change colors and no cue is written", () => {
+        db = file();
+        db.exec(
+            "INSERT INTO section_appearances (section, fill_color, visible) VALUES ('Trumpet', 'red', 1)",
+        );
+        recordHistory();
+        db.exec("UPDATE section_appearances SET fill_color = 'blue'");
+        stopRecording();
+        expect(hiddenAppearancesPending(db)).toBe(false);
+        moveHiddenAppearancesToVisible(db);
+        expect(undoSteps()).toBe(1);
+    });
+
+    it("clears it after a hidden style was deleted, whose undo would bring it back hidden", () => {
+        db = file();
+        db.exec(
+            "INSERT INTO section_appearances (section, fill_color, visible) VALUES ('Flute', 'rgba(1, 2, 3, 1)', 0)",
+        );
+        recordHistory();
+        db.exec("DELETE FROM section_appearances");
+        stopRecording();
+        expect(hiddenAppearancesPending(db)).toBe(true);
+        moveHiddenAppearancesToVisible(db);
+        expect(undoSteps()).toBe(0);
+    });
+
+    it("clears it when it writes a cue, so undoing a deleted cue can't clash with its id", () => {
+        db = file();
+        db.exec(`
+            INSERT INTO section_appearances (section, visible) VALUES ('Trumpet', 0);
+            INSERT INTO cues (id, type, beat_id, value) VALUES (1, 'facing', 3, 'builtin:facing.angle');
+        `);
+        recordHistory();
+        db.exec("DELETE FROM cues WHERE id = 1");
+        stopRecording();
+        moveHiddenAppearancesToVisible(db);
+        expect(
+            db.prepare("SELECT id FROM cues WHERE type = 'visible'").all(),
+        ).toEqual([{ id: 1 }]);
+        expect(undoSteps()).toBe(0);
     });
 });
