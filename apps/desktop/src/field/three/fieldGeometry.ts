@@ -43,6 +43,11 @@ export type FieldText = {
     letterSpacing: number;
     color: RgbaColor;
     font: "number" | "label";
+    /**
+     * Turns with the field but never reads upside down (the audience mark, `readableAngle`),
+     * where the other labels stay upright
+     */
+    alongSideline?: boolean;
 };
 
 export type FieldGeometry = {
@@ -140,6 +145,7 @@ export function fieldGeometry(
             letterSpacing: t.letterSpacing / t.fontSize,
             color: t.color,
             font: t.role === "yardNumber" ? "number" : "label",
+            ...(t.role === "audienceMark" ? { alongSideline: true } : {}),
         }),
     );
 

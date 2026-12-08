@@ -10,6 +10,7 @@ import {
     textCenterY,
     type FieldPlanText,
 } from "@/field/fieldPlan";
+import tolgee from "@/global/singletons/Tolgee";
 import type { FieldViewFrom } from "@/field/fieldViewFrom";
 
 /**
@@ -140,6 +141,7 @@ export function fieldSvg(
         halfLines,
         image,
         viewFrom,
+        audienceMark: tolgee.t("field.audienceMark"),
     });
     const out: string[] = [];
 

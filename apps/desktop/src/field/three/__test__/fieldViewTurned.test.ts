@@ -6,6 +6,7 @@ import {
     fieldDirection,
     fieldSvgTransform,
     fieldToElement,
+    readableAngle,
     shownArea,
     shownPoint,
     useFieldViewStore,
@@ -174,6 +175,25 @@ describe("part of the way round", () => {
                 expect(near.x).toBeCloseTo(whole.x, 3);
                 expect(near.y).toBeCloseTo(whole.y, 3);
             }
+    });
+});
+
+describe("readableAngle", () => {
+    const turned = (angle: number) => ({ ...at(0), angle });
+    // On screen the mark turns by the view's angle plus this
+    const onScreen = (angle: number) => angle + readableAngle(turned(angle));
+
+    it("lies along the sideline and never reads upside down", () => {
+        expect(onScreen(0)).toBe(0);
+        expect(onScreen(Math.PI)).toBeCloseTo(0);
+        // On either side it reads top to bottom, as the yard numbers there do
+        expect(onScreen(Math.PI / 2)).toBeCloseTo(Math.PI / 2);
+        expect(onScreen((3 * Math.PI) / 2)).toBeCloseTo(Math.PI / 2);
+        expect(onScreen(-Math.PI / 2)).toBeCloseTo(Math.PI / 2);
+        for (const angle of [0.3, 1.2, 2.5, -0.7, 4])
+            expect(Math.abs(onScreen(angle))).toBeLessThanOrEqual(
+                Math.PI / 2 + 1e-9,
+            );
     });
 });
 

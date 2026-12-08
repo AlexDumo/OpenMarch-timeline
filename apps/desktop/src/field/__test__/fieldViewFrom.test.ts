@@ -154,3 +154,37 @@ describe("planField2d from the performers' side", () => {
         ]);
     });
 });
+
+describe("the audience mark", () => {
+    const mark = (viewFrom: "audience" | "performer") =>
+        planField2d(base, {
+            ...lines,
+            viewFrom,
+            audienceMark: "Audience",
+        }).texts.find((t) => t.role === "audienceMark");
+
+    it("is left out unless asked for", () => {
+        const plan = planField2d(base, lines);
+        expect(plan.texts.some((t) => t.role === "audienceMark")).toBe(false);
+    });
+
+    it("sits faintly at the center, just inside the front sideline", () => {
+        const m = mark("audience")!;
+        expect(m.text).toBe("AUDIENCE");
+        expect(m.x).toBe(base.centerFrontPoint.xPixels);
+        expect(m.anchor).toBe("middle");
+        expect(m.y).toBeLessThan(base.centerFrontPoint.yPixels);
+        expect(m.y).toBeGreaterThan(
+            base.centerFrontPoint.yPixels - 3 * base.pixelsPerStep,
+        );
+        expect(m.color.a).toBeLessThan(base.theme.externalLabel.a);
+    });
+
+    it("moves to the top from the performers' side and stays upright", () => {
+        const m = mark("performer")!;
+        expect(m.flipped).toBe(false);
+        expect(textCenterY(m)).toBeCloseTo(
+            base.height - textCenterY(mark("audience")!),
+        );
+    });
+});

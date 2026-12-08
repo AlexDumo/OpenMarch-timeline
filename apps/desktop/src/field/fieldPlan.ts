@@ -35,7 +35,7 @@ export type FieldPlanLine = {
 };
 
 export type FieldPlanText = {
-    role: "checkpointLabel" | "yardNumber";
+    role: "checkpointLabel" | "yardNumber" | "audienceMark";
     text: string;
     /** Where `anchor` puts the text horizontally. */
     x: number;
@@ -133,6 +133,12 @@ export type FieldPlanOptions = {
     viewFrom?: FieldViewFrom;
     /** Markings the surface under the grid already paints, left out here. */
     painted?: PaintedMarkings;
+    /**
+     * The audience mark's words ("AUDIENCE"), faded just inside the front sideline at the
+     * field's center, so a turned field or chart shows which side the audience is on. Left out
+     * when missing.
+     */
+    audienceMark?: string;
 };
 
 const GRID_STROKE = FieldProperties.GRID_STROKE_WIDTH;
@@ -355,6 +361,7 @@ export function planField2d(
         image,
         viewFrom = "audience",
         painted = NOTHING_PAINTED,
+        audienceMark,
     }: FieldPlanOptions,
 ): FieldPlan2d {
     const fp = fieldProperties;
@@ -467,7 +474,11 @@ export function planField2d(
         background: theme.background,
         image: planFieldImage(fp, image),
         lines,
-        texts: [...checkpointLabels(fp), ...numbers.texts],
+        texts: [
+            ...checkpointLabels(fp),
+            ...numbers.texts,
+            ...(audienceMark ? [audienceMarkText(fp, audienceMark)] : []),
+        ],
         shapes: numbers.shapes,
         border: painted.kinds.has("border")
             ? null
@@ -528,6 +539,38 @@ function thinLabels<T>(
         out.push(label);
     }
     return labels.filter((label) => out.includes(label));
+}
+
+/** The audience mark's size, and how faint it is next to the labels round the field */
+const AUDIENCE_MARK_FONT_SIZE = 20;
+const AUDIENCE_MARK_SPACING = 0.3;
+const AUDIENCE_MARK_ALPHA = 0.65;
+
+/**
+ * The audience mark: `text` in faint spaced capitals at the field's center, just inside the front
+ * sideline, under everything on the field. In the editor it lies along that sideline however the
+ * field turns (`readableAngle`).
+ */
+function audienceMarkText(fp: FieldProperties, text: string): FieldPlanText {
+    const { centerFrontPoint, pixelsPerStep, theme } = fp;
+    const fontSize = AUDIENCE_MARK_FONT_SIZE;
+    // A step in from the sideline, and the text's descent clear of it
+    const bottom = centerFrontPoint.yPixels - pixelsPerStep;
+    return {
+        role: "audienceMark",
+        text: text.toLocaleUpperCase(),
+        x: centerFrontPoint.xPixels,
+        y: bottom - (TEXT_BOX - BASELINE_FROM_TOP) * fontSize,
+        fontSize,
+        fontFamily: LABEL_FONT,
+        anchor: "middle",
+        color: {
+            ...theme.externalLabel,
+            a: theme.externalLabel.a * AUDIENCE_MARK_ALPHA,
+        },
+        letterSpacing: AUDIENCE_MARK_SPACING * fontSize,
+        flipped: false,
+    };
 }
 
 /** The checkpoint labels outside the field, thinned so none overlap (`thinLabels`) */
