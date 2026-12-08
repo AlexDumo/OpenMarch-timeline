@@ -2,6 +2,8 @@
 import { describe, expect, it } from "vitest";
 import {
     cameraLaneBars,
+    cameraOnAir,
+    liveCutBeat,
     cutsLosingCamera,
     cutsPerCamera,
     timedCuts,
@@ -89,5 +91,40 @@ describe("the Cameras panel's guard", () => {
     it("counts only cuts on cameras a change takes away, not ones already missing", () => {
         expect(cutsLosingCamera(cuts, cameras, [cameras[0]!])).toBe(1);
         expect(cutsLosingCamera(cuts, cameras, cameras)).toBe(0);
+    });
+});
+
+describe("cameraOnAir", () => {
+    const timed = [
+        { cutId: 1, startMs: 2000, cameraId: "pressBox" },
+        { cutId: 2, startMs: 6000, cameraId: "frontRow" },
+    ];
+    it("is the last cut at or before the time", () => {
+        expect(cameraOnAir(timed, 2000)).toBe("pressBox");
+        expect(cameraOnAir(timed, 5999)).toBe("pressBox");
+        expect(cameraOnAir(timed, 6000)).toBe("frontRow");
+        expect(cameraOnAir(timed, 99_000)).toBe("frontRow");
+    });
+    it("is the first cut's camera before it, and null with no cuts", () => {
+        expect(cameraOnAir(timed, 0)).toBe("pressBox");
+        expect(cameraOnAir([], 1000)).toBeNull();
+    });
+});
+
+describe("liveCutBeat", () => {
+    // Half-second counts: ids 100, 101, … starting at 0 s
+    const beats = Array.from({ length: 9 }, (_, i) => ({
+        id: 100 + i,
+        timestamp: i * 0.5,
+        duration: 0.5,
+    }));
+    it("lands on the nearest count", () => {
+        expect(liveCutBeat(beats, 1.2)?.id).toBe(102);
+        expect(liveCutBeat(beats, 1.3)?.id).toBe(103);
+    });
+    it("never lands on the show's start, and stops at the last count", () => {
+        expect(liveCutBeat(beats, 0)?.id).toBe(101);
+        expect(liveCutBeat(beats, 60)?.id).toBe(108);
+        expect(liveCutBeat(beats.slice(0, 1), 0)).toBeNull();
     });
 });

@@ -147,6 +147,7 @@ import BackgroundImageLayer from "./layers/BackgroundImageLayer";
 import VenueUnderlayLayer from "./venueUnderlay/VenueUnderlayLayer";
 import CameraMarkerLayer from "./venueUnderlay/CameraMarkerLayer";
 import CameraHandle from "./venueUnderlay/CameraHandle";
+import CameraSwitcher from "./venueUnderlay/CameraSwitcher";
 import {
     styleBaseColor,
     venueAround,
@@ -1056,6 +1057,10 @@ function ThreeFieldView() {
                 )}
                 {fieldProperties && (
                     <CameraHandle fieldProperties={fieldProperties} />
+                )}
+                {/* Preview's cameras: click one to cut to it (fork #1519) */}
+                {fieldProperties && (
+                    <CameraSwitcher fieldProperties={fieldProperties} />
                 )}
                 {/* A line's order, and Set order's sweep (pathways step 4g) */}
                 {fieldProperties && (

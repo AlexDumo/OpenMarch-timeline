@@ -1,5 +1,6 @@
 /**
- * The current venue's 3D View cameras, by id and name, for the editor's camera lane (fork #1519).
+ * The current venue's 3D View cameras, by id, name and spot, for the editor's camera lane (fork #1519)
+ * and the cameras Preview draws on the field.
  *
  * The 3D View window knows its cameras from the venue it built. The editor builds the venue once,
  * at low quality, only to read its default cameras, then disposes it; the show's own list for the
@@ -18,10 +19,16 @@ import { shownKit } from "@/view3d/core/venueSettings";
 import type { FieldProperties } from "@openmarch/core";
 import type { CameraSeat, VenueKitId, VenueParams } from "@/view3d/core/types";
 
-/** A camera the lane can cut to. */
+/** A camera the lane can cut to, and where it stands (world meters, as the 3D View's list has it). */
 export interface LaneCamera {
     readonly id: string;
     readonly name: string;
+    readonly position: readonly [number, number, number];
+    readonly target: readonly [number, number, number];
+    /** Vertical field of view; the window's when unset */
+    readonly fovDeg?: number;
+    /** Follows a performer: `position` is only where it was saved */
+    readonly follows: boolean;
 }
 
 /** The venue's cameras, or null while they load. */
@@ -105,6 +112,12 @@ export function useVenueCameraNames(enabled: boolean): VenueCameraNames {
             cameras: resolveCameras(kitCameras, list).map((camera) => ({
                 id: camera.id,
                 name: camera.name ?? t(camera.labelKey),
+                position: camera.position,
+                target: camera.target,
+                ...(camera.fovDeg !== undefined
+                    ? { fovDeg: camera.fovDeg }
+                    : {}),
+                follows: camera.follow !== undefined,
             })),
         };
     }, [kitId, kitCameras, showCameras, t]);

@@ -6068,6 +6068,10 @@
             "loading": "The venue's cameras are loading",
             "noCameras": "This venue has no cameras. Add one in the 3D View's Cameras panel.",
             "noCount": "Move the playhead onto a count"
+        },
+        "field": {
+            "cutTo": "Cut to {camera}",
+            "onAir": "Showing {camera}"
         }
     },
     "changeShortcut": {

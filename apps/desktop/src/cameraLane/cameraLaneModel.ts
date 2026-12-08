@@ -4,6 +4,7 @@
  */
 import type { CameraCut } from "@/db-functions/cameraCuts";
 import type { LaneCamera } from "./useVenueCameraNames";
+import { beatAtTime, type BeatTiming } from "@/timeline/timeMap";
 
 /** One cut's bar: from its beat until the next cut, or the show's end. */
 export interface CameraLaneBar {
@@ -32,7 +33,7 @@ export function cameraLaneBars({
     cuts: readonly CameraCut[];
     specOf: ReadonlyMap<number, number>;
     beatCount: number;
-    cameras: readonly LaneCamera[] | null;
+    cameras: readonly Pick<LaneCamera, "id" | "name">[] | null;
 }): CameraLaneBar[] {
     const placed = cuts
         .map((cut) => ({ cut, at: specOf.get(cut.beatId) }))
@@ -118,4 +119,33 @@ export function cutsLosingCamera(
         (c) =>
             c.cameraId !== null && had.has(c.cameraId) && !kept.has(c.cameraId),
     ).length;
+}
+
+/**
+ * The camera on air at show time `ms`: the last cut at or before it. Before the first cut, the
+ * first cut's camera, as the 3D View shows it there. Null with no cuts.
+ */
+export function cameraOnAir(
+    cuts: readonly TimedCut[],
+    ms: number,
+): string | null {
+    let onAir = cuts[0]?.cameraId ?? null;
+    for (const cut of cuts) {
+        if (cut.startMs > ms) break;
+        onAir = cut.cameraId;
+    }
+    return onAir;
+}
+
+/**
+ * The count a cut made while the show plays lands on: the nearest count to show time `seconds`,
+ * never the show's start (index 0, where no cue goes either). Null with no counts.
+ */
+export function liveCutBeat<B extends BeatTiming & { readonly id: number }>(
+    beats: readonly B[],
+    seconds: number,
+): B | null {
+    if (beats.length < 2) return null;
+    const index = Math.round(beatAtTime(beats, seconds));
+    return beats[Math.min(beats.length - 1, Math.max(1, index))] ?? null;
 }

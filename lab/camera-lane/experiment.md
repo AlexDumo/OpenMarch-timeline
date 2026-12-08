@@ -10,6 +10,7 @@ questions:
   - When you played the show with Play Cameras lane on, did the 3D View switch cameras on the counts you expected?
   - After you changed a tempo or deleted counts, were the cuts still where you wanted them?
   - Was it clear what happened when you removed a camera a cut uses?
+  - Was clicking cameras on the field, paused or playing, easier than the Cut to camera menu?
 ---
 
 Open a show with a few pages, then open the **3D View**. Keep the editor and
@@ -22,6 +23,12 @@ the 3D View side by side.
   Editor.
 - Move the playhead to a count. In the Cameras lane, click **Cut to camera**
   and choose a camera. Add two more cuts at other counts, to other cameras.
+- Preview also draws every camera on the field, where it stands, with a wedge
+  over what it sees. Click one to cut to it at the playhead. The camera showing
+  at that moment is lit.
+- With **Play Cameras lane** on in the 3D View (below), press Play and click
+  cameras on the field as the show runs: each click cuts to that camera on the
+  count playing, like a live TV switcher. Play it again to watch your cuts.
 - Drag a cut sideways to another count. It snaps to page lines and measures.
   Hold Alt to drag it freely.
 - Right-click a cut (or press and hold it on a tablet). Try **Change camera**
