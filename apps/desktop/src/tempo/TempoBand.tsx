@@ -105,7 +105,7 @@ import {
     readMeters,
     type MeasureMeter,
 } from "./meters";
-import { planMeter, writeMeter } from "./meterWrites";
+import { meterScope, planMeter, writeMeter } from "./meterWrites";
 import { createLabelPlacer, textWidth, type LabelBox } from "./bandLayout";
 import { useTempoModeStore } from "./tempoModeStore";
 import { dialogHasKeys } from "./tempoShortcuts";
@@ -2801,21 +2801,17 @@ function TempoLanes({ geometry }: { geometry: TimelineBandGeometry }) {
         const was = measureAt(start);
         // just this measure: the measures after keep their time signatures and move to follow
         // it (a 2/4 bar in 4/4 brings the downbeats after it 2 counts earlier, as in the score)
-        // past the stored counts, the plan takes in the endless measures too, and they're stored
-        const past = was?.id === null;
-        // ...up to the last one the timeline ends inside, unless that's the one set
-        const cut = data.measures.at(-1);
-        const upTo =
-            cut && cut.id === null && cut.start > start
-                ? cut.start
-                : data.durations.length;
+        const scope = meterScope({
+            measures: data.measures,
+            storedCount: data.storedCount,
+            timelineCount: data.durations.length,
+            start,
+        });
         const plan = planMeter({
             durations: data.durations,
             holds: data.holds,
-            measures: past
-                ? data.measures.filter((m) => m.start < upTo)
-                : data.measures.filter((m) => m.id !== null),
-            beatCount: past ? upTo : data.storedCount,
+            measures: scope.measures,
+            beatCount: scope.beatCount,
             start,
             meter,
             only,
@@ -2848,7 +2844,7 @@ function TempoLanes({ geometry }: { geometry: TimelineBandGeometry }) {
             await writeMeter({
                 plan,
                 before: data.durations,
-                storeThrough: past ? upTo : undefined,
+                storeThrough: scope.storeThrough,
             });
             await refetch();
             toast.success(notes.join(". "), { id: NOTE_TOAST });
