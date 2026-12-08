@@ -60,7 +60,7 @@ describe("ShortcutsDialog: changing a shortcut (#1496)", () => {
         const openSettings = renderOpen();
         fireEvent.click(
             within(rowFor("Next page")).getByRole("button", {
-                name: "Change the shortcut for Next page",
+                name: "Change shortcut for Next page",
             }),
         );
         expect(openSettings).toHaveBeenCalledTimes(1);

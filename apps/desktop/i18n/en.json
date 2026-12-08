@@ -261,7 +261,9 @@
             "zoomKeywords": "zoom magnify timeline wider narrower closer farther scale plus minus",
             "fit": "Fit the show in the timeline",
             "toggleTempoMode": "Edit music on / off",
-            "toggleTempoModeKeywords": "edit music tempo time signature rehearsal marks audio align counts"
+            "toggleTempoModeKeywords": "edit music tempo time signature rehearsal marks audio align counts",
+            "tapTempo": "Tap tempo",
+            "tapTempoKeywords": "tap tempo beat bpm speed music edit"
         },
         "ui": {
             "openFieldMenu": "Open the field menu",
@@ -389,6 +391,7 @@
             "moveKeywords": "cue turn facing keyframe diamond count move nudge earlier later"
         },
         "path": {
+            "record": "Record path",
             "pen": "Path pen",
             "remove": "Remove path",
             "edit": "Edit path",
@@ -1224,6 +1227,12 @@
                 "description": "Watch video guides to learn how to use OpenMarch.",
                 "title": "Video Guides"
             }
+        },
+        "macOS12": {
+            "title": "Updates for macOS 12 end in January",
+            "description": "This version keeps working. For newer versions, update your Mac to macOS 13 or use OpenMarch in your browser.",
+            "openInBrowser": "Open in browser",
+            "learnMore": "Learn more"
         },
         "merch": "Get OpenMarch Merch!",
         "newShow": {
@@ -2184,6 +2193,8 @@
         "shortcuts.reset": "Reset {action} to default",
         "shortcuts.resetAll": "Reset all",
         "shortcuts.search": "Search shortcuts",
+        "shortcuts.where.cueLane": "in a cue lane",
+        "shortcuts.where.tempo": "while editing music",
         "timeline": "Timeline",
         "timeline.description": "How the timeline looks.",
         "timeline.waveformStyle": "Waveform",
@@ -4642,7 +4653,6 @@
         "timeline": {
             "dragWithoutSnapping": "Drag without snapping",
             "drawRange": "Draw a range (drag)",
-            "fitShow": "Fit the show, or back",
             "leaveIsolatedMove": "Leave an isolated move",
             "zoom": "Zoom the timeline"
         },
@@ -5629,6 +5639,44 @@
         }
     },
     "pathways": {
+        "record": {
+            "selectFirst": "Select the marchers to record first",
+            "saveFailed": "Couldn't save the recorded path",
+            "skipped": "Not recorded: {reason}",
+            "countIn": "Count-in",
+            "recording": "Recording",
+            "countOf": "count {count} of {counts}",
+            "hint": "Press anywhere on the field and drag",
+            "button": "Record path",
+            "stop": "Stop and keep",
+            "stopLabel": "Stop",
+            "stopTip": "Stop and keep the take",
+            "discardLabel": "Discard",
+            "discardTip": "Discard the take: nothing changes",
+            "readyLine": "{move} · {counts, plural, one {# count} other {# counts}} · {count, plural, one {# marcher} other {# marchers}}",
+            "readyLineNoPage": "{counts, plural, one {# count} other {# counts}} · {count, plural, one {# marcher} other {# marchers}}",
+            "readyHint": "Pick the marchers to record on the field",
+            "mode": "Record mode",
+            "recordedHint": "{marchers} recorded. Pick other marchers to record them over the same counts, or record these again.",
+            "take": "Record take",
+            "play": "Play",
+            "stopPlayback": "Stop",
+            "playTip": "Play the recorded counts with the music",
+            "smooth": "Smooth",
+            "exact": "Exact",
+            "smoothLabel": "How takes are saved",
+            "smoothTip": "Smooth: the wobble taken out, walked at one step size from start to end",
+            "exactTip": "Exact: just as you dragged, your speed included",
+            "armedRing": "Armed to record",
+            "doneLabel": "Done",
+            "doneTip": "Leave Record mode",
+            "countInLabel": "Count-in",
+            "countInAmount": "Count-in length",
+            "countInUnit": "Count-in in counts or measures",
+            "countInMeasures": "{count, plural, one {measure} other {measures}}",
+            "countInCounts": "{count, plural, one {count} other {counts}}",
+            "noWindow": "Nothing to record yet: put the playhead after the start flag. A take records from the start flag to the playhead."
+        },
         "editor": {
             "finish": "Finish",
             "cancel": "Cancel",
@@ -5734,6 +5782,7 @@
         },
         "toolbar": {
             "path": "Path",
+            "record": "Record",
             "followTip": "Follow: drag a trail out of an end of the selected line, and where the line stops becomes its next spots",
             "order": "Order",
             "setOrderTip": "Set order: drag through the selected marchers from the leader to the tail, or click the leader and move over the rest",
@@ -5996,6 +6045,6 @@
     },
     "changeShortcut": {
         "label": "Change shortcut…",
-        "ariaLabel": "Change the shortcut for {action}"
+        "ariaLabel": "Change shortcut for {action}"
     }
 }

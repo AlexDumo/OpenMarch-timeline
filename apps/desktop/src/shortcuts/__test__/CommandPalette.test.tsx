@@ -97,11 +97,11 @@ describe("CommandPalette", () => {
         const input = renderPalette();
         fireEvent.change(input, { target: { value: "video" } });
         const option = screen.getByRole("option", { name: /Export video/ });
-        fireEvent.click(
-            within(option).getByRole("button", {
-                name: "Change the shortcut for Export video…",
-            }),
-        );
+        const gear = within(option).getByTestId("change-shortcut-button");
+        // A mouse aid only: the row's name stays the command's (e2e finds rows by exact name)
+        expect(gear).toHaveAttribute("aria-hidden", "true");
+        expect(gear).not.toHaveAttribute("aria-label");
+        fireEvent.click(gear);
         await vi.waitFor(() => expect(openSettings).toHaveBeenCalledTimes(1));
         expect(run).not.toHaveBeenCalled();
         expect(screen.queryByRole("combobox")).toBeNull();

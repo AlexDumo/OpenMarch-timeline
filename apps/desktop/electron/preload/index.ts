@@ -44,6 +44,7 @@ import {
     type UpdateState,
 } from "../../src/global/updates";
 import { GPU_CRASHED_CHANNEL, GPU_PROCESS_GONE_CHANNEL } from "../main/gpu";
+import { MACOS_12_NOTICE_CHANNEL } from "../main/macOS12Notice";
 import type { HistoryResponse } from "@/db-functions";
 import type { PendingConversion } from "@om-electron/database/convertOnOpenGate";
 import type { CloudSyncService } from "@om-electron/main/cloudSyncFolder";
@@ -327,6 +328,9 @@ const APP_API = {
             ipcRenderer.removeListener(GPU_PROCESS_GONE_CHANNEL, listener);
     },
     isMacOS: process.platform === "darwin",
+    /** Whether to show the launch page's note that updates for macOS 12 end */
+    showMacOS12Notice: () =>
+        ipcRenderer.invoke(MACOS_12_NOTICE_CHANNEL) as Promise<boolean>,
     /** Page zoom (View → Zoom In/Out), so native-sized UI can undo it. */
     getZoomFactor: () => webFrame.getZoomFactor(),
 

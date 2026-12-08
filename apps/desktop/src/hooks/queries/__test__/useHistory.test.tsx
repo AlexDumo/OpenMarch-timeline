@@ -44,7 +44,11 @@ vi.mock("@/context/SelectedMarchersContext", () => ({
     }),
 }));
 
-const { usePerformHistoryAction } = await import("../useHistory");
+const { usePerformHistoryAction, runHistoryAction } =
+    await import("../useHistory");
+const { getSelectedMarchers, setSelectedMarchers } =
+    await import("@/stores/SelectedMarchersStore");
+const { useHistoryFocusStore } = await import("@/stores/HistoryFocusStore");
 const { marcherKeys } = await import("../useMarchers");
 
 const page = (id: number): TestPage => ({ id, name: String(id) });
@@ -75,6 +79,9 @@ describe("usePerformHistoryAction", () => {
         state.setSelectedPage.mockReset();
         state.setSelectedMarchers.mockReset();
         state.performHistoryAction.mockReset();
+        // A failed case mustn't leave a page waiting for the next one
+        setSelectedMarchers([]);
+        useHistoryFocusStore.setState({ pendingFocus: null });
     });
 
     it("goes to page 0 and selects its marchers", async () => {
@@ -151,5 +158,69 @@ describe("usePerformHistoryAction", () => {
         await act(() => hook.result.current.mutateAsync("undo"));
         expect(selectedMarcherIds()).toEqual([1]);
         expect(state.setSelectedPage).not.toHaveBeenCalled();
+    });
+
+    // Undo and redo outside React (fork #376): the selection stores and the focus store
+    describe("runHistoryAction", () => {
+        it("selects the marchers in the selection store", async () => {
+            state.performHistoryAction.mockResolvedValue({
+                pageIdToGoTo: undefined,
+                marcherIdsToSelect: new Set([2]),
+                queriesToInvalidate: [],
+            });
+            const { qc } = setUp([{ id: 1 }, { id: 2 }]);
+            await runHistoryAction("undo", qc);
+            expect(getSelectedMarchers().map((m) => m.id)).toEqual([2]);
+            // No show selection in the store: the action keeps no page
+            expect(state.performHistoryAction).toHaveBeenCalledWith(
+                "undo",
+                expect.anything(),
+                { currentPageId: undefined },
+            );
+        });
+
+        it("leaves the page to go to for a mounted editor, which goes there once", async () => {
+            state.performHistoryAction.mockResolvedValue({
+                pageIdToGoTo: 1,
+                marcherIdsToSelect: new Set([1]),
+                queriesToInvalidate: [],
+            });
+            const { qc, hook } = setUp([{ id: 1 }, { id: 2 }]);
+            await act(() => runHistoryAction("redo", qc));
+            await waitFor(() =>
+                expect(state.setSelectedPage).toHaveBeenCalledWith(page(1)),
+            );
+            expect(selectedMarcherIds()).toEqual([1]);
+            expect(useHistoryFocusStore.getState().pendingFocus).toBeNull();
+            hook.rerender();
+            expect(state.setSelectedPage).toHaveBeenCalledTimes(1);
+        });
+    });
+
+    it("with several copies mounted, a restored page is gone to once", async () => {
+        state.performHistoryAction.mockResolvedValue({
+            pageIdToGoTo: 9,
+            marcherIdsToSelect: new Set([1]),
+            queriesToInvalidate: [],
+        });
+        const { qc, hook } = setUp([{ id: 1 }, { id: 2 }]);
+        const wrapper = ({ children }: { children: ReactNode }) => (
+            <QueryClientProvider client={qc}>{children}</QueryClientProvider>
+        );
+        const others = [1, 2].map(() =>
+            renderHook(() => usePerformHistoryAction(), { wrapper }),
+        );
+        await act(() => hook.result.current.mutateAsync("redo"));
+        expect(state.setSelectedPage).not.toHaveBeenCalled();
+
+        state.pages = [...state.pages, page(9)];
+        hook.rerender();
+        others.forEach((other) => other.rerender());
+        await waitFor(() =>
+            expect(state.setSelectedPage).toHaveBeenCalledWith(page(9)),
+        );
+        others.forEach((other) => other.rerender());
+        expect(state.setSelectedPage).toHaveBeenCalledTimes(1);
+        expect(state.setSelectedMarchers).toHaveBeenCalledTimes(1);
     });
 });

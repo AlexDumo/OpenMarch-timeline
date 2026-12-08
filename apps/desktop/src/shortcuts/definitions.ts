@@ -3,8 +3,27 @@ import { isWebBuild } from "@/utilities/webBuild";
  * Where an action's key works. `canvas` keys beat `global` ones on the same key; `fieldEdit` keys
  * work only in the Edit field mode (#824), whose handlers exist only while it's on, and beat both
  * there. A `fieldEdit` key may reuse a `canvas` key (Delete, H, R, the arrows) but not a global one.
+ * `tempo` keys work only while editing music (tempo mode), and may reuse a `canvas` key too, as
+ * tempo mode turns the canvas's keys off. `cueLane` keys work only on a focused cue in a cue lane
+ * (`CUE_LANE_KEY_ATTRIBUTE`) and beat every other key there, so they may reuse any key: the field's
+ * Alt+arrows nudge marchers everywhere else (#1493). Settings and the Shortcuts dialog say where
+ * (`SCOPE_NOTE_KEYS`).
  */
-export type ActionScope = "global" | "canvas" | "fieldEdit";
+export type ActionScope =
+    | "global"
+    | "canvas"
+    | "fieldEdit"
+    | "tempo"
+    | "cueLane";
+
+/** The note Settings and the Shortcuts dialog show by the keys of a scope that works in one place */
+export const SCOPE_NOTE_KEYS: Partial<Record<ActionScope, string>> = {
+    tempo: "settings.shortcuts.where.tempo",
+    cueLane: "settings.shortcuts.where.cueLane",
+};
+
+/** Marks a cue lane's focusable cue, whose keys are the `cueLane` scope's (#1493) */
+export const CUE_LANE_KEY_ATTRIBUTE = "data-cue-lane-key";
 export type ActionCategory =
     | "file"
     | "edit"
@@ -865,9 +884,7 @@ const STATIC_ACTIONS = {
     },
     // A Facing keyframe (the diamond last focused, clicked or opened in the lane), else the picked
     // Facing cue, to another count without a drag (fork #1381). Move to count… asks the count in
-    // the lane (Enter on a selected diamond, F2); a count earlier or later is the focused
-    // diamond's Alt+Left and Alt+Right, which the lane runs (the window's Alt+arrows nudge
-    // marchers). Unbound
+    // the lane (Enter on a selected diamond, F2). Unbound
     cueMoveToCount: {
         labelKey: "actions.cues.moveToCount",
         keywordsKey: "actions.cues.moveKeywords",
@@ -875,19 +892,22 @@ const STATIC_ACTIONS = {
         scope: "canvas",
         defaultBindings: [],
     },
+    // A count earlier or later: Alt+Left and Alt+Right on a focused diamond, as a DAW nudges a
+    // clip and After Effects a keyframe. Only there (the `cueLane` scope, #1493): everywhere else
+    // Alt+arrows nudge the selected marchers, and changing one doesn't change the other
     cueMoveEarlier: {
         labelKey: "actions.cues.moveEarlier",
         keywordsKey: "actions.cues.moveKeywords",
         category: "batchEdit",
-        scope: "canvas",
-        defaultBindings: [],
+        scope: "cueLane",
+        defaultBindings: ["Alt+ArrowLeft"],
     },
     cueMoveLater: {
         labelKey: "actions.cues.moveLater",
         keywordsKey: "actions.cues.moveKeywords",
         category: "batchEdit",
-        scope: "canvas",
-        defaultBindings: [],
+        scope: "cueLane",
+        defaultBindings: ["Alt+ArrowRight"],
     },
     setAllMarchersToNextPage: {
         labelKey: "actions.batchEdit.moveAllToNextSpots",
@@ -1569,6 +1589,18 @@ const STATIC_ACTIONS = {
         defaultBindings: [],
         ignoreRepeat: true,
     },
+    // Record path: arms Record mode on the edit window (start flag to playhead) for the selected
+    // marchers; pressed again it records a take (a count-in, then the window plays while you drag
+    // them; what you drag becomes their exact paths), and pressed while recording it stops and
+    // keeps the take. Alt+Shift+R: R and Shift+R are the shape ring's
+    recordPath: {
+        labelKey: "actions.path.record",
+        keywordsKey: "actions.path.keywords",
+        category: "path",
+        scope: "canvas",
+        defaultBindings: ["Alt+Shift+R"],
+        ignoreRepeat: true,
+    },
     // Remove path (AP-R2), the path open or not: the move goes straight again. No key, so it
     // can't happen by accident (owner, 2026-11-04): the path's menu, its bar and the palette
     removePath: {
@@ -2024,22 +2056,35 @@ const STATIC_ACTIONS = {
         defaultBindings: [],
     },
     // Tablet 3.5 (#888): Fit the show in view, or back to the zoom from before, for the touch
-    // transport's "…" and the palette. Shift+Z stays the timeline's own key (`useTimelineZoom`)
+    // transport's "…", the palette and Shift+Z (#1493). The timeline that owns its zoom runs it
+    // (`useTimelineZoom`); its key does nothing while a popover, menu or dialog is open
     timelineFit: {
         labelKey: "actions.timeline.fit",
         keywordsKey: "actions.timeline.zoomKeywords",
         category: "timeline",
         scope: "global",
-        defaultBindings: [],
+        defaultBindings: ["Shift+Z"],
+        ignoreRepeat: true,
     },
-    // Tablet 3.5 (#888): tempo mode ("Edit music") on or off, for the touch transport's "…" and
-    // the palette. Shift+T stays tempo mode's own key (`TempoModeButton`)
+    // Tablet 3.5 (#888): tempo mode ("Edit music") on or off, for the touch transport's "…", the
+    // palette and Shift+T (#1493). Its key does nothing while a dialog or menu has the keys
     toggleTempoMode: {
         labelKey: "actions.timeline.toggleTempoMode",
         keywordsKey: "actions.timeline.toggleTempoModeKeywords",
         category: "timeline",
         scope: "global",
-        defaultBindings: [],
+        defaultBindings: ["Shift+T"],
+        ignoreRepeat: true,
+    },
+    // Tap tempo while editing music (#1061, #1493): each press is a tap, timed from when the key
+    // went down. The tempo band runs it, so it works only in tempo mode
+    tapTempo: {
+        labelKey: "actions.timeline.tapTempo",
+        keywordsKey: "actions.timeline.tapTempoKeywords",
+        category: "timeline",
+        scope: "tempo",
+        defaultBindings: ["T"],
+        ignoreRepeat: true,
     },
     // Field edits (#823, src/field/edits): the field's checkpoints, each one undo step. The ones
     // that need no checkpoint picked are here; remove, move, update, settings and templates are
@@ -2276,6 +2321,11 @@ export const NUDGE_ACTION_IDS = ACTION_IDS.filter((id) =>
     id.startsWith("moveSelectedMarchers"),
 );
 
+/** The keys of a focused cue in a cue lane (#1493) */
+export const CUE_LANE_ACTION_IDS = ACTION_IDS.filter(
+    (id) => ACTIONS[id].scope === "cueLane",
+);
+
 /** The Edit field mode's arrows (#824) */
 export const FIELD_LINE_NUDGE_ACTION_IDS = ACTION_IDS.filter((id) =>
     id.startsWith("fieldEditNudge"),
@@ -2311,6 +2361,7 @@ const NON_EDIT_ACTIONS: ReadonlySet<string> = new Set([
     "toggleSnap",
     "toggleEditorMode",
     "toggleTempoMode",
+    "tapTempo",
     "copyFormation",
     "followPreview",
     "toggleMarcherOrder",

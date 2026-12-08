@@ -49,6 +49,8 @@ import { useTranslate } from "@tolgee/react";
 import { formatBinding } from "@/shortcuts/bindings";
 import Shortcut from "@/components/ui/Shortcut";
 import { isMacPlatform } from "@/shortcuts/platform";
+import { keyPressTime } from "@/shortcuts/registry";
+import { useActionHandler } from "@/shortcuts/useActionHandler";
 import { queryClient } from "@/global/queryClient";
 import { allMarchersQueryOptions } from "@/hooks/queries/useMarchers";
 import { historyKeys } from "@/hooks/queries/useHistory";
@@ -103,7 +105,7 @@ import {
     readMeters,
     type MeasureMeter,
 } from "./meters";
-import { planMeter, writeMeter } from "./meterWrites";
+import { meterScope, planMeter, writeMeter } from "./meterWrites";
 import { createLabelPlacer, textWidth, type LabelBox } from "./bandLayout";
 import { useTempoModeStore } from "./tempoModeStore";
 import { dialogHasKeys } from "./tempoShortcuts";
@@ -1878,25 +1880,26 @@ function TempoLanes({ geometry }: { geometry: TimelineBandGeometry }) {
                 )
             )
                 return;
-            const key = e.key.toLowerCase();
             if (e.key === "Escape" && cancelDrag()) {
                 e.preventDefault();
                 e.stopPropagation();
-                return;
-            }
-            // T is a letter a dialog may want (or that would act behind it)
-            if (key === "t" && dialogHasKeys(target)) return;
-            if (key === "t") {
-                e.preventDefault();
-                e.stopPropagation();
-                if (e.repeat) return;
-                // when the key went down (same clock as performance.now), not when this runs
-                useTempoUi.getState().tap(e.timeStamp);
             }
         };
         window.addEventListener("keydown", onKey, true);
         return () => window.removeEventListener("keydown", onKey, true);
     });
+    // Tap tempo (T, #1493): a tap when the key went down (the same clock as performance.now),
+    // not when this runs. The key is a letter a dialog may want (or that would act behind it)
+    useActionHandler(
+        "tapTempo",
+        () => useTempoUi.getState().tap(performance.now()),
+        {
+            onPress: () => {
+                if (dialogHasKeys(document.activeElement)) return;
+                useTempoUi.getState().tap(keyPressTime() ?? performance.now());
+            },
+        },
+    );
     // Esc leaves tempo mode once nothing else takes it: a drag, a popover of the
     // band's, a dialog or menu, a text field, or selected counts (cleared first)
     const popoverOpen = !!(editor || menu || ask || ui.tapOpen);
@@ -2798,21 +2801,17 @@ function TempoLanes({ geometry }: { geometry: TimelineBandGeometry }) {
         const was = measureAt(start);
         // just this measure: the measures after keep their time signatures and move to follow
         // it (a 2/4 bar in 4/4 brings the downbeats after it 2 counts earlier, as in the score)
-        // past the stored counts, the plan takes in the endless measures too, and they're stored
-        const past = was?.id === null;
-        // ...up to the last one the timeline ends inside, unless that's the one set
-        const cut = data.measures.at(-1);
-        const upTo =
-            cut && cut.id === null && cut.start > start
-                ? cut.start
-                : data.durations.length;
+        const scope = meterScope({
+            measures: data.measures,
+            storedCount: data.storedCount,
+            timelineCount: data.durations.length,
+            start,
+        });
         const plan = planMeter({
             durations: data.durations,
             holds: data.holds,
-            measures: past
-                ? data.measures.filter((m) => m.start < upTo)
-                : data.measures.filter((m) => m.id !== null),
-            beatCount: past ? upTo : data.storedCount,
+            measures: scope.measures,
+            beatCount: scope.beatCount,
             start,
             meter,
             only,
@@ -2845,7 +2844,7 @@ function TempoLanes({ geometry }: { geometry: TimelineBandGeometry }) {
             await writeMeter({
                 plan,
                 before: data.durations,
-                storeThrough: past ? upTo : undefined,
+                storeThrough: scope.storeThrough,
             });
             await refetch();
             toast.success(notes.join(". "), { id: NOTE_TOAST });

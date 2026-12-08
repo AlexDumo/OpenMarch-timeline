@@ -159,6 +159,24 @@ describe("ShortcutSettings", () => {
         expect(screen.queryByText(/Nudge down/)).toBeNull();
     });
 
+    it("says where a cue lane's keys work, and records them apart from the marchers' nudge (#1493)", () => {
+        render(<ShortcutSettings />, { wrapper: Providers });
+        search("count earlier");
+        const row = rowFor(/^Move a count earlier/);
+        expect(within(row).getByText("in a cue lane")).toBeInTheDocument();
+        expect(within(row).getByLabelText(/Alt|⌥/)).toBeInTheDocument();
+        // Alt+Left is also the free nudge's key: no conflict, they work in different places
+        fireEvent.click(within(row).getByLabelText(/Add shortcut/));
+        press({ key: "ArrowLeft", code: "ArrowLeft", shiftKey: true });
+        expect(within(row).queryByRole("alert")).toBeNull();
+        expect(useShortcutOverridesStore.getState().overrides).toEqual({
+            cueMoveEarlier: ["Alt+ArrowLeft", "Shift+ArrowLeft"],
+        });
+        // The note is searchable, and Edit music's keys say theirs
+        search("editing music");
+        expect(rowFor(/^Tap tempo/)).toBeInTheDocument();
+    });
+
     it("cancels recording with Escape", () => {
         render(<ShortcutSettings />, { wrapper: Providers });
         search("next page");

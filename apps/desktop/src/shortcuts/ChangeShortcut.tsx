@@ -23,26 +23,31 @@ export function ChangeShortcutButton({
     className,
     tabbable = true,
 }: {
-    /** The action's name, for screen readers ("Change the shortcut for Metronome") */
+    /** The action's name, for screen readers ("Change shortcut for Metronome") */
     actionLabel: string;
     onChange: () => void;
     className?: string;
     /**
-     * False where the keyboard stays in a search box (the palette): its highlighted row's menu
-     * opens from there with Shift+F10 or the Menu key instead
+     * False inside a listbox row (the palette), where the keyboard stays in the search box and
+     * the highlighted row's menu opens with Shift+F10 or the Menu key. The gear is then a mouse
+     * aid only: out of the Tab order and hidden from screen readers, so the row's name stays
+     * the command's alone (an option's content makes up its name)
      */
     tabbable?: boolean;
 }) {
     const { t } = useTranslate();
     return (
-        <Tip label={t("changeShortcut.label")}>
+        <Tip label={t("changeShortcut.label")} aboveDialogs>
             <button
                 type="button"
                 data-testid="change-shortcut-button"
                 tabIndex={tabbable ? undefined : -1}
-                aria-label={t("changeShortcut.ariaLabel", {
-                    action: actionLabel,
-                })}
+                aria-hidden={tabbable ? undefined : true}
+                aria-label={
+                    tabbable
+                        ? t("changeShortcut.ariaLabel", { action: actionLabel })
+                        : undefined
+                }
                 className={twMerge(
                     "text-text-subtitle hover:text-text focus-visible:ring-accent flex size-24 shrink-0 items-center justify-center rounded-full outline-hidden focus-visible:ring-2",
                     className,
