@@ -132,6 +132,7 @@ export const generateDrillChartExportSVGs = async (args: {
             dots,
             focus,
             margin: svgMargin,
+            viewFrom,
         });
 
     // Everything drawn is seen from `viewFrom`; the coordinates printed stay the field's own

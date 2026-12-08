@@ -19,6 +19,7 @@ import {
 } from "../fieldNotDefined";
 import type { FieldDimming } from "../fieldDimming";
 import { useFieldDraw } from "../fieldDrawContext";
+import { uprightAngle } from "../fieldView";
 import { MARCHER_SHAPE, writeMarcherLooks } from "../marcherLooks";
 import { dotSizes, SELECTION_RGBA01 } from "../selectionRing";
 import type { LabelIcons } from "@/cues/useEquipmentIcons";
@@ -49,6 +50,8 @@ attribute float aOpacity;
 attribute float aNotDefined;
 attribute float aSelected;
 uniform float uScale;
+uniform vec2 uUpright; // cos and sin of the turn that keeps the marker shape upright (uprightAngle)
+vec2 upright(vec2 v) { return vec2(v.x * uUpright.x - v.y * uUpright.y, v.x * uUpright.y + v.y * uUpright.x); }
 uniform float uMargin;
 uniform float uRingOuter;
 varying vec2 vLocal;
@@ -72,7 +75,7 @@ void main() {
     }
     // The largest shape (the X's line ends) and its ring, plus a margin for the antialiased edge
     vLocal = position.xy * (7.0 + aSelected * uRingOuter + uMargin);
-    gl_Position = projectionMatrix * viewMatrix * vec4(aPos + vLocal * uScale, 0.0, 1.0);
+    gl_Position = projectionMatrix * viewMatrix * vec4(aPos + upright(vLocal * uScale), 0.0, 1.0);
 }`;
 
 const L = NOT_DEFINED_LOOK;
@@ -300,6 +303,7 @@ export default function MarchersLayer({
                 fragmentShader: FRAGMENT,
                 uniforms: {
                     uScale: { value: 1 },
+                    uUpright: { value: [1, 0] },
                     uMargin: { value: 1 },
                     uRing: { value: SELECTION_RGBA01 },
                     uRingInner: { value: 1 },
@@ -334,12 +338,18 @@ export default function MarchersLayer({
     );
 
     useFrame(() => {
-        const { zoom } = draw.view.getState();
+        const view = draw.view.getState();
+        const { zoom } = view;
         const sizes = dotSizes(zoom);
         const { ringGap, ringWidth } = sizes;
         const scale = figuresUnder ? sizes.scale * DOT_ON_FIGURE : sizes.scale;
         const { uniforms } = mesh.material;
         uniforms.uScale.value = scale;
+        const angle = uprightAngle(view);
+        uniforms.uUpright.value = [
+            Math.round(Math.cos(angle) * 1e9) / 1e9,
+            Math.round(Math.sin(angle) * 1e9) / 1e9,
+        ];
         // In the shape's own units, as the edge distance `d`
         uniforms.uRingInner.value = ringGap / scale;
         uniforms.uRingOuter.value = (ringGap + ringWidth) / scale;

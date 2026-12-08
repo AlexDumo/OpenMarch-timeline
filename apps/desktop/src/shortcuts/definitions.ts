@@ -1075,6 +1075,33 @@ const STATIC_ACTIONS = {
         scope: "canvas",
         defaultBindings: [],
     },
+    // The field seen from the performers' side, turned half a turn (`fieldViewTurns.ts`), or back
+    // to the audience's. Unbound: from the View menu or the palette
+    toggleFieldViewFrom: {
+        labelKey: "actions.ui.toggleFieldViewFrom",
+        keywordsKey: "actions.ui.toggleFieldViewFromKeywords",
+        toggleOnKey: "actions.ui.viewFromPerformers",
+        toggleOffKey: "actions.ui.viewFromAudience",
+        category: "ui",
+        scope: "canvas",
+        defaultBindings: [],
+    },
+    // The field turned a quarter turn on screen (`fieldViewTurns.ts`): the zoom box's rotate
+    // button, the View menu and the palette. Unbound
+    rotateFieldViewClockwise: {
+        labelKey: "actions.ui.rotateFieldViewClockwise",
+        keywordsKey: "actions.ui.toggleFieldViewFromKeywords",
+        category: "ui",
+        scope: "canvas",
+        defaultBindings: [],
+    },
+    rotateFieldViewCounterclockwise: {
+        labelKey: "actions.ui.rotateFieldViewCounterclockwise",
+        keywordsKey: "actions.ui.toggleFieldViewFromKeywords",
+        category: "ui",
+        scope: "canvas",
+        defaultBindings: [],
+    },
     toggleView3dCameraOnField: {
         labelKey: "actions.ui.toggleView3dCameraOnField",
         toggleOnKey: "actions.ui.showView3dCameraOnField",

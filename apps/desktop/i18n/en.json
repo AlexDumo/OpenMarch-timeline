@@ -319,7 +319,13 @@
             "showShapeOutlines": "Show shape outlines",
             "hideShapeOutlines": "Hide shape outlines",
             "addFlag": "Add a flag to the show",
-            "addFlagKeywords": "flag silk guard equipment import artwork asset custom design"
+            "addFlagKeywords": "flag silk guard equipment import artwork asset custom design",
+            "toggleFieldViewFrom": "View field from audience or performers",
+            "toggleFieldViewFromKeywords": "turn rotate flip around upside down behind back sideline perspective side",
+            "viewFromPerformers": "View field from performers",
+            "viewFromAudience": "View field from audience",
+            "rotateFieldViewClockwise": "Rotate field view clockwise",
+            "rotateFieldViewCounterclockwise": "Rotate field view counterclockwise"
         },
         "items": {
             "edit": "Edit selected prop or equipment",
@@ -877,7 +883,8 @@
         "lockedItem": {
             "tag": "Locked",
             "open": "Locked: click to unlock or edit it"
-        }
+        },
+        "audienceMark": "Audience"
     },
     "fieldDisplay": {
         "label": "Field display",
@@ -909,7 +916,15 @@
         "lineOrder": "Line order",
         "while3d": "While the 3D View is open",
         "footer": "Sizes, icon place and venue look:",
-        "footerLink": "Settings › Field"
+        "footerLink": "Settings › Field",
+        "rotateView": "Rotate field view",
+        "rotateViewHint": "Click turns it a quarter turn clockwise; Shift-click turns it back",
+        "seenFrom": {
+            "audience": "Seen from the audience",
+            "performers": "Seen from the performers: the front sideline is at the top",
+            "side1": "Seen from the side 1 end",
+            "side2": "Seen from the side 2 end"
+        }
     },
     "fieldSelectTool": {
         "label": "Select tool",
@@ -4770,7 +4785,8 @@
             "toggleFullScreen": "Toggle Full Screen",
             "movesLane": "Show or Hide Moves Lane",
             "equipmentLane": "Show or Hide Equipment Lane",
-            "showOnField": "Show on field"
+            "showOnField": "Show on field",
+            "fromPerformers": "View from performers"
         },
         "playback": {
             "title": "Playback",

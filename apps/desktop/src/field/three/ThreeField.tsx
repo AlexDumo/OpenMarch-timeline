@@ -1,3 +1,4 @@
+import { AudienceMark } from "./AudienceMark";
 import type { CountClock } from "@/timeline/countGrid";
 import {
     useCallback,
@@ -123,7 +124,7 @@ import { attachFieldGestures } from "./fieldGestures";
 import { fingerRole, holdDragArea, penDrag } from "./fieldDragModes";
 import { useFieldAreaTool } from "@/field/fieldSelectTool";
 import { runFieldHistory } from "./fieldHistory";
-import { cameraBounds, useFieldViewStore } from "./fieldView";
+import { aimFieldCamera, useFieldViewStore } from "./fieldView";
 import {
     attachFieldNavigation,
     enterFieldEditView,
@@ -132,6 +133,7 @@ import {
     glideToFitAfterResize,
     resetView,
     settleView,
+    setViewTurn,
 } from "./fieldNavigation";
 import { GlyphAtlas } from "./sdfText";
 import { selectionBoxPadding } from "./selectionRing";
@@ -154,6 +156,10 @@ import {
     washedColor,
     withLightLines,
 } from "./venueUnderlay/fieldVenue";
+import {
+    useFieldViewTurnActions,
+    useFieldViewTurns,
+} from "@/field/fieldViewTurns";
 import { useFieldVenueAction } from "./venueUnderlay/useFieldVenueAction";
 import { useVenueSettings } from "@/hooks/queries/useVenueSettings";
 import { KIT_FIELD_STYLE, kitFieldStyle } from "@/view3d/core/kits/fieldStyle";
@@ -302,6 +308,7 @@ function ThreeFieldView() {
         : KIT_FIELD_STYLE[venueKit];
     const venue3d = venueLook(fieldVenue, venueStyle);
     useFieldVenueAction(venueStyle);
+    useFieldViewTurnActions();
     // What the venue paints in Full color (its yard lines, hashes and numbers on turf): the grid
     // leaves those out, so the field's own markings show once
     const [venuePainted, setVenuePainted] =
@@ -1057,6 +1064,10 @@ function ThreeFieldView() {
                 {fieldProperties && (
                     <CameraHandle fieldProperties={fieldProperties} />
                 )}
+                {/* Where the audience is, while the field is turned */}
+                {fieldProperties && (
+                    <AudienceMark fieldProperties={fieldProperties} />
+                )}
                 {/* A line's order, and Set order's sweep (pathways step 4g) */}
                 {fieldProperties && (
                     <MarcherOrderOverlay
@@ -1327,12 +1338,27 @@ function FieldCamera({
         }
     }, [width, height, fieldProperties, strips, ready, opened, settled]);
 
+    // The field turned on screen (`fieldViewTurns.ts`). The Edit field mode's rulers read the
+    // field as the audience sees it, so it turns back while it's on
+    const turns = useFieldViewTurns();
+    const fieldEditing = useIsFieldEditMode();
+    // Only a turn picked while the field shows turns smoothly: opening a show turned, or the Edit
+    // field mode turning it back and forth, lands at once
+    const shownTurns = useRef<number | null>(null);
+    useLayoutEffect(() => {
+        const animate =
+            !fieldEditing &&
+            shownTurns.current !== null &&
+            shownTurns.current !== turns;
+        shownTurns.current = fieldEditing ? null : turns;
+        setViewTurn(fieldEditing ? 0 : turns, { animate });
+    }, [turns, fieldEditing]);
+
     useLayoutEffect(() => {
         const apply = () => {
             const view = useFieldViewStore.getState();
             if (view.width <= 0 || view.height <= 0) return;
-            Object.assign(camera, cameraBounds(view));
-            camera.updateProjectionMatrix();
+            aimFieldCamera(camera, view);
             invalidate();
         };
         apply();
