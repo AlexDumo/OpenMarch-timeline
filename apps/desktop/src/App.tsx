@@ -6,7 +6,11 @@ import {
     reportExtras,
     takeDrillImportReportOnLoad,
 } from "@/drillImport/importReport";
-import { drillReportAction } from "@/drillImport/DrillImportPreview";
+import {
+    checkDrillImport,
+    DrillImportCheckCard,
+    DrillImportFailedDialog,
+} from "@/drillImport/DrillImportNotices";
 import Toolbar, { PreviewToolbar } from "@/components/toolbar/Toolbar";
 import Inspector from "@/components/inspector/Inspector";
 import SidebarModal from "@/components/sidebar/SidebarModal";
@@ -208,10 +212,7 @@ function App() {
         const extras = reportExtras(report, (key, params) =>
             tolgee.t(key, params as Record<string, string | number>),
         );
-        toast.info([lead, ...extras].join(" "), {
-            duration: 20_000,
-            action: drillReportAction(),
-        });
+        checkDrillImport({ lines: [lead, ...extras], source: "new show" });
     }, [showOpenAtLoad]);
 
     // A forgotten Snap toggle doesn't carry into the file just opened or made
@@ -325,6 +326,8 @@ function App() {
                     <ShortcutsDialog />
                     <HelpDialog />
                     {databaseIsReady && <AddDrillDialog />}
+                    <DrillImportFailedDialog />
+                    {databaseIsReady && <DrillImportCheckCard />}
                     <MusicXmlChecksDialog />
                     <LongPressGuard />
                     <WindowTooSmallNotice size={windowSize} />

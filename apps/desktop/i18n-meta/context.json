@@ -4789,6 +4789,14 @@
     "feedback.sending.drill_file": "Send button text in the report drawer while the drill file uploads.",
     "feedback.sending.coordinate_sheets": "Send button text in the report drawer while the coordinate sheets file uploads.",
     "feedback.sending.drill_charts": "Send button text in the report drawer while the drill charts file uploads.",
-    "drillImport.reportAction": "Button on the messages shown after importing a drill from another app (or when it fails); opens the bug report drawer with the drill file attached.",
-    "drillImport.previewHelpReport": "Sentence added to a drill import error message, next to a \"Report this drill\" button."
+    "drillImport.failed.title": "Title of the dialog shown when a drill from another drill-design app (.drl or .3dz file) can't be imported. {fileName} is the file's name.",
+    "drillImport.failed.titleNoFile": "Same dialog title when the file's name isn't known.",
+    "drillImport.failed.body": "Body of the dialog shown when a drill can't be imported. The error details show under it.",
+    "drillImport.failed.send": "Main button of the failed drill import dialog; opens the bug report drawer with the drill file attached.",
+    "drillImport.failed.notNow": "Button that closes the failed drill import dialog without sending anything.",
+    "drillImport.check.title": "Title of a card shown in the corner after a drill from another app was imported. It stays until answered.",
+    "drillImport.check.body": "Text on the card after a drill import. Pages = sets of the drill; charts = printouts from the other drill-design app.",
+    "drillImport.check.looksRight": "Button on the card after a drill import: the person says the drill came in right.",
+    "drillImport.check.somethingWrong": "Button on the card after a drill import; opens the bug report drawer with the drill file attached.",
+    "drillImport.check.close": "Tooltip and accessible name of the X button on the card after a drill import."
 }

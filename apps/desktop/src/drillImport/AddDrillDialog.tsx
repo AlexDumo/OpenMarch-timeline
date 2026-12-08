@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { create } from "zustand";
-import { toast } from "sonner";
 import { T, useTranslate } from "@tolgee/react";
 import {
     AlertDialog,
@@ -23,9 +22,8 @@ import { reportExtras, reportOf } from "./importReport";
 import {
     DrillImportPreviewBadge,
     DrillImportPreviewNote,
-    drillReportAction,
-    withDrillImportHelp,
 } from "./DrillImportPreview";
+import { checkDrillImport, drillImportFailed } from "./DrillImportNotices";
 
 const DEFAULT_LEAD_IN_COUNTS = 8;
 
@@ -77,16 +75,14 @@ export async function chooseDrillToAdd(): Promise<void> {
             refusals,
         });
     } catch (error) {
-        toast.error(
-            withDrillImportHelp(
-                tolgee.t("addDrill.readFailed", {
-                    fileName,
-                    error:
-                        error instanceof Error ? error.message : String(error),
-                }),
-            ),
-            { action: drillReportAction() },
-        );
+        drillImportFailed({
+            message: tolgee.t("addDrill.readFailed", {
+                fileName,
+                error: error instanceof Error ? error.message : String(error),
+            }),
+            fileName,
+            source: "add drill",
+        });
     }
 }
 
@@ -139,28 +135,22 @@ export default function AddDrillDialog() {
                           pages: listed(report.pages),
                       })
                     : t("addDrill.done", { page: pending.page });
-            toast.success([lead, ...extras].join(" "), {
-                duration:
-                    report.notices > 0 || extras.length > 0
-                        ? 20_000
-                        : undefined,
-                action: drillReportAction(),
-            });
+            // Asks whether it looks right; without reports, a plain toast says what happened
+            checkDrillImport({ lines: [lead, ...extras], source: "add drill" });
             setAdding(false);
             setPending(null);
         } catch (error) {
             setAdding(false);
-            toast.error(
-                withDrillImportHelp(
-                    t("addDrill.failed", {
-                        error:
-                            error instanceof Error
-                                ? error.message
-                                : String(error),
-                    }),
-                ),
-                { action: drillReportAction() },
-            );
+            drillImportFailed({
+                message: t("addDrill.failed", {
+                    error:
+                        error instanceof Error ? error.message : String(error),
+                }),
+                fileName: pending.fileName,
+                source: "add drill",
+                // The drawer can't be used under this dialog
+                beforeReport: () => setPending(null),
+            });
         }
     };
     const refused = pending.refusals.length > 0;

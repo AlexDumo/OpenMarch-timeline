@@ -6076,8 +6076,16 @@
         "previewHelp": "Drill import is in preview; tell us on Discord or at {email}.",
         "skippedAnimations": "{count, plural, one {One animation has} other {# animations have}} no cue in OpenMarch yet, so {count, plural, one {it wasn't} other {they weren't}} brought in: {names}.",
         "skippedEquipment": "The other app's equipment {ids} isn't known yet, so switches to it weren't brought in.",
-        "reportAction": "Report this drill",
-        "previewHelpReport": "Drill import is in preview; Report this drill sends it to us."
+        "failed.title": "{fileName} couldn't be imported",
+        "failed.titleNoFile": "The drill couldn't be imported",
+        "failed.body": "Drill import is in preview. Send us the file and we'll fix the importer for drills like yours.",
+        "failed.send": "Send us this drill",
+        "failed.notNow": "Not now",
+        "check.title": "Does your drill look right?",
+        "check.body": "Drill import is in preview. Check a few pages against your charts from the other app.",
+        "check.looksRight": "Looks right",
+        "check.somethingWrong": "Something's wrong",
+        "check.close": "Close"
     },
     "changeShortcut": {
         "label": "Change shortcut…",
