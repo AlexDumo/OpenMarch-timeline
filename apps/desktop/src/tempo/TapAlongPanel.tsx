@@ -17,6 +17,11 @@ import type { TapAlongPlan, TapAlongResult } from "./tapAlongPlan";
 import { useTapAlong, type PlayIs } from "./tapAlongStore";
 import { CALIBRATION_CLICKS } from "./tapCalibration";
 import { toolButton, withTextBody } from "./TempoToolbar";
+import { useTempoUi } from "./tempoUi";
+import {
+    displayedBeat,
+    useTimelineSelectionStore,
+} from "@/stores/TimelineSelectionStore";
 
 export interface TapAlongPanelProps {
     /** The take's plan, while reviewing */
@@ -139,6 +144,12 @@ function Live({ label }: { label: string }) {
 /** Armed: what pressing Play is, and the keys */
 function Armed() {
     const playIs = useTapAlong((s) => s.playIs);
+    // Play starts the take at the show start: from count 1, with no counts selected
+    const fromCountOne = useTimelineSelectionStore(
+        (s) => displayedBeat(s) <= 1.001,
+    );
+    const noSelection = useTempoUi((s) => s.range === null);
+    const atShowStart = fromCountOne && noSelection;
     const calibrating = useTapAlong((s) => s.calibration !== null);
     if (calibrating) return <Calibrating />;
     const keys = {
@@ -177,10 +188,17 @@ function Armed() {
                         ],
                         [
                             "hold",
-                            tolgee.t(
-                                "tempoMode.tapAlong.playIs.holdMeaning",
-                                "a fermata. The count the music starts on lasts until your first tap: an intro, applause.",
-                            ),
+                            // at the show start the wait goes before the show (council,
+                            // 2026-12-08); anywhere else it's a fermata on that count
+                            atShowStart
+                                ? tolgee.t(
+                                      "tempoMode.tapAlong.playIs.holdAtStart",
+                                      "an intro or applause before the first count. Your first tap is count 1, and the music moves to meet it.",
+                                  )
+                                : tolgee.t(
+                                      "tempoMode.tapAlong.playIs.holdMeaning",
+                                      "a fermata. The count the music starts on lasts until your first tap.",
+                                  ),
                         ],
                     ] as const
                 ).map(([value, meaning]) => (
@@ -564,11 +582,17 @@ type PlanProps = TapAlongPanelProps & { plan: TapAlongPlan };
 function Joins({ plan, countLabel, measuresLabel }: PlanProps) {
     const start =
         plan.start.kind === "count1" && Math.abs(plan.start.moved) >= 0.005
-            ? tolgee.t(
-                  "tempoMode.tapAlong.startCount1",
-                  "Your first tap is count 1: the music moves {seconds} s to meet it.",
-                  { seconds: Math.abs(plan.start.moved).toFixed(2) },
-              )
+            ? plan.start.moved < 0
+                ? tolgee.t(
+                      "tempoMode.tapAlong.startCount1Intro",
+                      "Your first tap is count 1: the music moves {seconds} s earlier to meet it, and what's before it won't play.",
+                      { seconds: (-plan.start.moved).toFixed(2) },
+                  )
+                : tolgee.t(
+                      "tempoMode.tapAlong.startCount1",
+                      "Your first tap is count 1: the music moves {seconds} s to meet it.",
+                      { seconds: plan.start.moved.toFixed(2) },
+                  )
             : plan.start.kind !== "leadIn"
               ? tolgee.t(
                     "tempoMode.tapAlong.startPinned",

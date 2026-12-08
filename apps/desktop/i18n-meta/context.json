@@ -4800,7 +4800,7 @@
     "tempoMode.tapAlong.fixesLabel": "Heading over the list of taps the take filled in or dropped; each one is a button that undoes that fix.",
     "tempoMode.tapAlong.armed": "Status line in red while tap along is armed: pressing Play will start a take (like a recorder armed to record).",
     "tempoMode.tapAlong.playIs.countMeaning": "Bullet explaining the \"A count\" option; shown after the option's name and a colon (\"A count: the music starts on a count…\").",
-    "tempoMode.tapAlong.playIs.holdMeaning": "Bullet explaining the \"A hold\" option; shown after the option's name and a colon (\"A hold: a fermata…\"). A hold is a count held for as long as needed, like a fermata or applause.",
+    "tempoMode.tapAlong.playIs.holdMeaning": "Bullet explaining the \"A hold\" option when the take starts mid-show; shown after the option's name and a colon (\"A hold: a fermata…\"). A hold is a count held as long as needed.",
     "tempoMode.tapAlong.armedKeys": "Instructions while armed. <play>, <tap> and <hold> are keyboard keys drawn as key caps (Space, T, H).",
     "tempoMode.tapAlong.timingNone": "Quiet line at the bottom of the Tap along tab. <link> is a link that starts calibration: steady clicks to tap along to, measuring how late the person's taps land (headphone delay included) so every tap can be corrected.",
     "tempoMode.tapAlong.timingLate": "Bottom of the Tap along tab after calibrating: the person's taps land {ms} milliseconds after the beat they hear, and every tap is moved that much earlier. <link> starts calibration again.",
@@ -4809,5 +4809,7 @@
     "tempoMode.tapAlong.calibrating": "Heading while calibration clicks play.",
     "tempoMode.tapAlong.calibrateTaps": "How many taps the running calibration has heard.",
     "tempoMode.tapAlong.calibrateHow": "Instructions while calibrating. <tap> is the T key drawn as a key cap; \"Tap\" is the button below.",
-    "tempoMode.tapAlong.calibrateCancel": "Button: stops the calibration without changing anything."
+    "tempoMode.tapAlong.calibrateCancel": "Button: stops the calibration without changing anything.",
+    "tempoMode.tapAlong.playIs.holdAtStart": "Bullet explaining the \"A hold\" option when the take starts at the very beginning of the show; shown after the option's name and a colon. The time before the first tap (applause, an intro) is placed before the show by moving where the music starts.",
+    "tempoMode.tapAlong.startCount1Intro": "In the take's review: the music file will start {seconds} seconds earlier so the first tap lands on count 1; the audio before that point (applause, an intro) is cut from playback."
 }

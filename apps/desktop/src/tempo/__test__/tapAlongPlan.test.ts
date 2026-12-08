@@ -148,6 +148,38 @@ describe("planTapAlong", () => {
             expect(result.plan.durations[b]).toBeCloseTo(0.5, 6);
     });
 
+    it("puts the wait before a show-start hold before the show: the first tap is count 1", () => {
+        // Play at the show start as a hold; 3 s of applause; then taps at ♩120
+        const taps = [0, ...Array.from({ length: 8 }, (_, i) => 3 + i * 0.5)];
+        const result = planTapAlong(
+            show(),
+            { ...take(taps, true, new Set([0])), firstExact: true },
+            { follow: "loose" },
+        );
+        if (!result.ok) throw new Error(result.reason);
+        const p = result.plan;
+        expect(p.from).toBe(1);
+        expect(p.audioOffset).toBeCloseTo(-3, 6);
+        expect(p.holds.has(1)).toBe(false);
+        for (let b = 1; b < 8; b++) expect(p.durations[b]).toBeCloseTo(0.5, 2);
+    });
+
+    it("doesn't move the music for a first tap just after a show-start Play (no ratchet)", () => {
+        // the start is already on the downbeat; the first tap comes 0.15 s late
+        const taps = [
+            0,
+            ...Array.from({ length: 8 }, (_, i) => 0.15 + i * 0.5),
+        ];
+        const result = planTapAlong(
+            show(),
+            { ...take(taps, true, new Set([0])), firstExact: true },
+            { follow: "loose" },
+        );
+        if (!result.ok) throw new Error(result.reason);
+        expect(result.plan.audioOffset ?? 0).toBeCloseTo(0, 6);
+        expect(result.plan.holds.has(1)).toBe(false);
+    });
+
     it("refuses fewer than three taps", () => {
         const result = planTapAlong(show(), take([1, 1.5]), {
             follow: "loose",
