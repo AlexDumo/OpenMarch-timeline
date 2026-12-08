@@ -10,6 +10,16 @@ import { create } from "zustand";
 export interface PendingHistoryFocus {
     readonly pageId: number;
     readonly marcherIds: Set<number> | undefined;
+    /** What the user had as the action began; a page or selection they choose since wins (#1547) */
+    readonly issued?: HistoryIssue;
+}
+
+/** The user's input count, selected page and selected marchers when an undo or redo began */
+export interface HistoryIssue {
+    readonly inputs: number;
+    readonly pageId: number | undefined;
+    /** The selected marchers' ids, sorted and joined */
+    readonly selection: string;
 }
 
 export const useHistoryFocusStore = create<{

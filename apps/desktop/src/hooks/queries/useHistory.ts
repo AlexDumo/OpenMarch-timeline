@@ -27,8 +27,12 @@ import { useMarcherOrderStore } from "@/pathways/marcherOrderStore";
 import { undoInOrderSweep } from "@/pathways/orderSweepRoom";
 import type Marcher from "@/global/classes/Marcher";
 import { getSelectedPage } from "@/stores/SelectedPageStore";
-import { setSelectedMarchers as setStoreSelectedMarchers } from "@/stores/SelectedMarchersStore";
 import {
+    getSelectedMarchers,
+    setSelectedMarchers as setStoreSelectedMarchers,
+} from "@/stores/SelectedMarchersStore";
+import {
+    type HistoryIssue,
     setPendingHistoryFocus,
     useHistoryFocusStore,
 } from "@/stores/HistoryFocusStore";
@@ -126,6 +130,67 @@ const storeFocusPorts: HistoryFocusPorts = {
     setSelectedMarchers: setStoreSelectedMarchers,
 };
 
+/** Keys that only change what the next key does: pressing one alone isn't acting yet */
+const MODIFIER_KEYS = new Set([
+    "Alt",
+    "AltGraph",
+    "CapsLock",
+    "Control",
+    "Fn",
+    "Meta",
+    "Shift",
+]);
+
+/**
+ * Presses and key presses since the first undo or redo. Not a lone modifier, and not a held key's
+ * repeats: holding Ctrl+Z repeats the undo it began, it doesn't choose anything else.
+ */
+let userInputs = 0;
+let countingUserInputs = false;
+const countUserInputs = () => {
+    if (countingUserInputs || typeof window === "undefined") return;
+    countingUserInputs = true;
+    const count = (event: Event) => {
+        if (
+            event instanceof KeyboardEvent &&
+            (event.repeat || MODIFIER_KEYS.has(event.key))
+        )
+            return;
+        userInputs++;
+    };
+    // In the capture phase, so it is counted before a handler acts on it or stops it
+    window.addEventListener("pointerdown", count, true);
+    window.addEventListener("keydown", count, true);
+};
+
+/** The selection stores' marcher ids, comparable between two moments */
+const selectionKey = () =>
+    getSelectedMarchers()
+        .map((m) => m.id)
+        .sort((a, b) => a - b)
+        .join(",");
+
+/** What the user has as an undo or redo begins (after the press that asked for it). */
+const issueHistoryAction = (): HistoryIssue => {
+    countUserInputs();
+    return {
+        inputs: userInputs,
+        pageId: getSelectedPage()?.id,
+        selection: selectionKey(),
+    };
+};
+
+/**
+ * Whether the user chose a page or a selection after the undo or redo began (fork #1547): they
+ * pressed or typed since, and the selected page or marchers differ from then. Their choice wins
+ * over where the action goes. Changes with no input since (the action's own refresh moving the
+ * playhead's page, deleted marchers leaving the selection) don't count.
+ */
+const userActedSince = (issued: HistoryIssue): boolean =>
+    userInputs > issued.inputs &&
+    (getSelectedPage()?.id !== issued.pageId ||
+        selectionKey() !== issued.selection);
+
 const selectHistoryMarchers = (
     ids: Set<number>,
     qc: QueryClient,
@@ -166,6 +231,7 @@ const finishHistoryAction = async (
     type: "undo" | "redo",
     qc: QueryClient,
     ports: HistoryFocusPorts,
+    issued: HistoryIssue | undefined,
 ) => {
     // Invalidate history query
     void qc.invalidateQueries({
@@ -184,13 +250,18 @@ const finishHistoryAction = async (
     // Positions need nothing: the resolver store follows the action's change batch
 
     // Page 0 has id 0, so compare with undefined. The page and its marchers are applied by
-    // `usePerformHistoryAction`'s effect, once the page is in the page list.
+    // `usePerformHistoryAction`'s effect, once the page is in the page list; neither if the user
+    // chose a page or marchers in the meantime.
     if (response.pageIdToGoTo != null)
         setPendingHistoryFocus({
             pageId: response.pageIdToGoTo,
             marcherIds: response.marcherIdsToSelect,
+            issued,
         });
-    else if (response.marcherIdsToSelect != null)
+    else if (
+        response.marcherIdsToSelect != null &&
+        !(issued && userActedSince(issued))
+    )
         selectHistoryMarchers(response.marcherIdsToSelect, qc, ports);
 };
 
@@ -205,8 +276,9 @@ export const runHistoryAction = async (
     qc: QueryClient,
     ports: HistoryFocusPorts = storeFocusPorts,
 ): Promise<PerformHistoryActionResponse> => {
+    const issued = issueHistoryAction();
     const response = await startHistoryAction(type, ports);
-    await finishHistoryAction(response, type, qc, ports);
+    await finishHistoryAction(response, type, qc, ports, issued);
     return response;
 };
 
@@ -234,6 +306,11 @@ export const usePerformHistoryAction = () => {
         // The store's, not this render's: another mounted copy of this hook may have applied it
         const focus = useHistoryFocusStore.getState().pendingFocus;
         if (!focus) return;
+        // The user went to a page or chose marchers since: theirs wins
+        if (focus.issued && userActedSince(focus.issued)) {
+            setPendingHistoryFocus(null);
+            return;
+        }
         const page = pages?.find((p) => p.id === focus.pageId);
         if (!page) return;
         setPendingHistoryFocus(null);
@@ -245,8 +322,10 @@ export const usePerformHistoryAction = () => {
     }, [pendingFocus, pages]);
 
     return useMutation({
+        // Before the action runs, as the press that asked for it is handled
+        onMutate: () => issueHistoryAction(),
         mutationFn: (type: "undo" | "redo") => startHistoryAction(type, ports),
-        onSuccess: (response, type) =>
-            finishHistoryAction(response, type, qc, ports),
+        onSuccess: (response, type, issued) =>
+            finishHistoryAction(response, type, qc, ports, issued),
     });
 };

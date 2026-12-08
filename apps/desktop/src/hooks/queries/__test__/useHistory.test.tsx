@@ -49,6 +49,9 @@ const { usePerformHistoryAction, runHistoryAction } =
 const { getSelectedMarchers, setSelectedMarchers } =
     await import("@/stores/SelectedMarchersStore");
 const { useHistoryFocusStore } = await import("@/stores/HistoryFocusStore");
+const { putSelectedPage } = await import("@/stores/SelectedPageStore");
+type Page = import("@/global/classes/Page").default;
+type Marcher = import("@/global/classes/Marcher").default;
 const { marcherKeys } = await import("../useMarchers");
 
 const page = (id: number): TestPage => ({ id, name: String(id) });
@@ -194,6 +197,90 @@ describe("usePerformHistoryAction", () => {
             expect(useHistoryFocusStore.getState().pendingFocus).toBeNull();
             hook.rerender();
             expect(state.setSelectedPage).toHaveBeenCalledTimes(1);
+        });
+    });
+
+    // Fork #1547: what the user does after pressing undo wins over where the undo goes
+    describe("the user acts before the undo's page and marchers arrive", () => {
+        const press = (key: string) =>
+            window.dispatchEvent(new KeyboardEvent("keydown", { key }));
+        const waitForPage9 = () =>
+            state.performHistoryAction.mockResolvedValue({
+                pageIdToGoTo: 9,
+                marcherIdsToSelect: new Set([1]),
+                queriesToInvalidate: [],
+            });
+        const listPage9 = (hook: { rerender: () => void }) => {
+            state.pages = [...state.pages, page(9)];
+            hook.rerender();
+        };
+
+        beforeEach(() => putSelectedPage(null));
+
+        it("a page the user goes to wins", async () => {
+            waitForPage9();
+            const { hook } = setUp([{ id: 1 }, { id: 2 }]);
+            await act(() => hook.result.current.mutateAsync("undo"));
+            press("ArrowRight");
+            putSelectedPage(page(1) as unknown as Page);
+            listPage9(hook);
+            expect(state.setSelectedPage).not.toHaveBeenCalled();
+            expect(state.setSelectedMarchers).not.toHaveBeenCalled();
+            expect(useHistoryFocusStore.getState().pendingFocus).toBeNull();
+        });
+
+        it("a selection the user makes or clears wins", async () => {
+            setSelectedMarchers([{ id: 2 }] as Marcher[]);
+            waitForPage9();
+            const { hook } = setUp([{ id: 1 }, { id: 2 }]);
+            await act(() => hook.result.current.mutateAsync("undo"));
+            press("Escape");
+            setSelectedMarchers([]);
+            listPage9(hook);
+            expect(state.setSelectedPage).not.toHaveBeenCalled();
+            expect(state.setSelectedMarchers).not.toHaveBeenCalled();
+        });
+
+        it("marchers the user selects win over an undo's marchers on this page", async () => {
+            const { hook } = setUp([{ id: 1 }, { id: 2 }]);
+            state.performHistoryAction.mockImplementation(async () => {
+                // The click lands while the undo is still running
+                window.dispatchEvent(new Event("pointerdown"));
+                setSelectedMarchers([{ id: 2 }] as Marcher[]);
+                return {
+                    pageIdToGoTo: undefined,
+                    marcherIdsToSelect: new Set([1]),
+                    queriesToInvalidate: [],
+                };
+            });
+            await act(() => hook.result.current.mutateAsync("undo"));
+            expect(state.setSelectedMarchers).not.toHaveBeenCalled();
+            expect(getSelectedMarchers().map((m) => m.id)).toEqual([2]);
+        });
+
+        it("a key that changes neither page nor selection leaves the undo to go there", async () => {
+            waitForPage9();
+            const { hook } = setUp([{ id: 1 }, { id: 2 }]);
+            await act(() => hook.result.current.mutateAsync("undo"));
+            press("k");
+            listPage9(hook);
+            await waitFor(() =>
+                expect(state.setSelectedPage).toHaveBeenCalledWith(page(9)),
+            );
+            expect(selectedMarcherIds()).toEqual([1]);
+        });
+
+        it("a page the app changes on its own (no key or press) leaves the undo to go there", async () => {
+            waitForPage9();
+            const { hook } = setUp([{ id: 1 }, { id: 2 }]);
+            await act(() => hook.result.current.mutateAsync("undo"));
+            // The undo's own refresh moving the page, as the playhead's page can
+            putSelectedPage(page(1) as unknown as Page);
+            press("Control");
+            listPage9(hook);
+            await waitFor(() =>
+                expect(state.setSelectedPage).toHaveBeenCalledWith(page(9)),
+            );
         });
     });
 
