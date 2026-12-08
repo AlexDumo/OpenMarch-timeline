@@ -343,6 +343,9 @@ function App() {
                                             <EditorActionHandlers />
                                             <ModelFileDrop />
                                             <ExportCoordinatesModal />
+                                            {/* Below SelectedMarchersProvider: its page bridge moves the
+                                                playhead to a page in the same commit before the provider
+                                                drops hidden marchers (fork #1552) */}
                                             <TimelineResolverHost />
                                             <View3dPublisher />
                                             <SvgPreviewHandler />

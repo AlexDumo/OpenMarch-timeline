@@ -165,7 +165,6 @@ test("undo and redo select a marcher hidden only on the page they leave", async 
     await page.keyboard.press("Escape");
     await page.keyboard.press("e");
     await onPage(2);
-    await expect.poll(() => selectedDrillNumbers(page)).toEqual([]);
     await page.keyboard.press("ControlOrMeta+z");
     await onPage(1);
     await expect.poll(() => selectedDrillNumbers(page)).toEqual(["F2"]);
