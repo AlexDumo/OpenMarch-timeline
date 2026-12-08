@@ -520,6 +520,43 @@
         "notUnderstood": "Not understood — try again",
         "stepOf": "{step} of {count}"
     },
+    "commands": {
+        "agents": {
+            "expertOnlyNote": "Only in Expert mode: in Basic mode the call is refused."
+        },
+        "configureField": {
+            "description": "Sets the field up from a template (a football field, a grid) as one undo step. Running it again with the same template changes nothing.",
+            "summary": "The field now uses the {template} template.",
+            "summaryDryRun": "The field would use the {template} template.",
+            "title": "Configure the field"
+        },
+        "refusals": {
+            "cancelled": "The call was cancelled before anything changed.",
+            "editRefused": "The timeline won't take this edit where it is selected now. Ask the person to select the move or page to edit.",
+            "expertOnly": "{command} is only in Expert mode. Ask the person to switch to Expert in Settings.",
+            "internalError": "Something went wrong, so nothing was changed. Try again, and tell the person if it keeps happening.",
+            "invalidParams": "The “{param}” parameter isn't valid. Check the tool's input schema and try again.",
+            "invalidParamsAll": "The parameters aren't valid. Check the tool's input schema and try again.",
+            "locked": "A locked item can't be moved. Ask the person to unlock it, or choose another.",
+            "notFound": "Some ids in “{param}” aren't in the open show. Read the show again for the current ids.",
+            "playing": "The show is playing. Try again once playback stops.",
+            "readOnlyView": "The show is in Preview, which changes nothing. Ask the person to leave Preview."
+        },
+        "results": {
+            "applied": "The change was made.",
+            "unchanged": "Nothing changed: it was already that way."
+        },
+        "swapMarchers": {
+            "description": "Swaps the positions of two marchers or props where the person's timeline selection edits: the selected move's end, or the starting positions. Give both ids.",
+            "summary": "Swapped the two marchers' positions.",
+            "summaryDryRun": "Would swap the two marchers' positions.",
+            "title": "Swap marchers"
+        },
+        "warnings": {
+            "checkFailed": "The change was made, but a check after it failed. Read the show to see where it stands.",
+            "keptInMove": "Some of these marchers are in a shape or follow the leader, so they kept their move."
+        }
+    },
     "convertShow": {
         "backupFolder": "In {folder}",
         "backupIntro": "Before converting, OpenMarch saves an untouched copy of it next to your show:",

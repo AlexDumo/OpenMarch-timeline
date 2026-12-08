@@ -1,0 +1,343 @@
+import { db as appDb } from "@/global/database/db";
+import tolgee from "@/global/singletons/Tolgee";
+import { afterHistoryCommit } from "@/db-functions/history";
+import type { DbConnection } from "@/db-functions/types";
+import { getActionDefinition } from "@/shortcuts/definitions";
+import { isBasicMode } from "@/stores/EditorModeStore";
+import { getIsPlaying } from "@/stores/IsPlayingStore";
+import { isPreviewMode } from "@/stores/PreviewModeStore";
+import {
+    CHECK_FAILED,
+    isValidResult,
+    type CommandRefusal,
+    type CommandResult,
+    type CommandSuccess,
+    type CommandWarning,
+    type RefusalCode,
+} from "./result";
+import type {
+    CommandContext,
+    CommandDefinition,
+    CommandSurface,
+} from "./types";
+
+/** What `runCommand` gives back */
+export interface CommandOutcome {
+    /** The command's result: all an agent ever sees, JSON-safe and checked */
+    readonly result: CommandResult;
+    /**
+     * In-process only, never sent anywhere: the error behind a refusal, or a command's own detail
+     * (a field edit's diff), so the person's surface can say it as it always has (a toast)
+     */
+    readonly detail?: unknown;
+    /** Whether the command's write committed (one undo step) */
+    readonly committed: boolean;
+}
+
+/** In-process details of results (`withDetail`), kept off the results themselves */
+const details = new WeakMap<object, unknown>();
+
+/** Attaches `detail` to `result` for the person's surface; it never leaves the renderer */
+export function withDetail<T extends CommandResult>(
+    result: T,
+    detail: unknown,
+): T {
+    if (detail !== undefined) details.set(result, detail);
+    return result;
+}
+
+/**
+ * A refusal: nothing was written. `reason` is one sentence in the app's language saying what
+ * would make the call work, with no text the person wrote in it (names go in `ids`). `detail` is
+ * the error behind it, for the person's surface (`withDetail`).
+ */
+export function refuse(
+    code: RefusalCode,
+    reason: string,
+    extra: { param?: string; ids?: number[] } = {},
+    detail?: unknown,
+): CommandRefusal {
+    return withDetail(
+        {
+            ok: false,
+            code,
+            reason,
+            ...(extra.param === undefined ? {} : { param: extra.param }),
+            ...(extra.ids === undefined ? {} : { ids: extra.ids }),
+        },
+        detail,
+    );
+}
+
+/** A success. `summary` is one sentence in the app's language, never text the person wrote */
+export function succeed(
+    summary: string,
+    extra: Omit<CommandSuccess, "ok" | "summary"> = {},
+    detail?: unknown,
+): CommandSuccess {
+    const result: CommandSuccess = { ok: true, summary };
+    for (const [key, value] of Object.entries(extra))
+        if (value !== undefined)
+            (result as Record<string, unknown>)[key] = value;
+    return withDetail(result, detail);
+}
+
+/** A parameter's name for a refusal: the first path segment of a zod issue */
+function paramOf(issue: {
+    path: readonly PropertyKey[];
+    code?: string;
+    keys?: readonly string[];
+}): string | undefined {
+    if (issue.code === "unrecognized_keys" && issue.keys?.[0])
+        return issue.keys[0];
+    const first = issue.path[0];
+    return first === undefined ? undefined : String(first);
+}
+
+/**
+ * `db` with its transactions watched: once a `transactionWithHistory` on it commits, `onCommit`
+ * runs (`afterHistoryCommit`, joined from inside the transaction, so a rolled-back one never calls
+ * it). A command writes only through this, in one `transactionWithHistory`, so the runner knows
+ * whether anything was written without asking the command. #1502 can take the step's actor,
+ * label and id at this same point.
+ */
+function watchCommits(db: DbConnection, onCommit: () => void): DbConnection {
+    let transactions = 0;
+    return new Proxy(db, {
+        get(target, prop) {
+            if (prop === "transaction")
+                return (
+                    run: (tx: unknown) => Promise<unknown>,
+                    config?: unknown,
+                ) => {
+                    transactions++;
+                    // One step per command (ADR 0022 §4.5): a second one is a bug in the command
+                    if (transactions > 1)
+                        console.error(
+                            "A command opened more than one transaction; each is its own undo step",
+                        );
+                    return (
+                        target.transaction as (
+                            run: (tx: unknown) => Promise<unknown>,
+                            config?: unknown,
+                        ) => Promise<unknown>
+                    )(async (tx) => {
+                        afterHistoryCommit(onCommit);
+                        return await run(tx);
+                    }, config);
+                };
+            const value = Reflect.get(target, prop, target) as unknown;
+            return typeof value === "function"
+                ? (value as (...args: unknown[]) => unknown).bind(target)
+                : value;
+        },
+    });
+}
+
+/** The command's name in the app's language, for refusals that name it */
+function commandTitle(command: CommandDefinition<never>): string {
+    if (command.forAgents) return tolgee.t(command.forAgents.titleKey);
+    if (command.actionId)
+        return tolgee.t(getActionDefinition(command.actionId).labelKey);
+    return command.id;
+}
+
+function isExpertOnly(command: CommandDefinition<never>): boolean {
+    return (
+        command.expertOnly === true ||
+        (command.actionId !== undefined &&
+            getActionDefinition(command.actionId).expertOnly === true)
+    );
+}
+
+/** The ADR's checks before anything runs (§4.4), in its order; undefined when the call may run */
+function refusalBeforeRun(
+    command: CommandDefinition<never>,
+    surface: CommandSurface,
+): CommandRefusal | undefined {
+    // (#1504 adds `no_show_open` and `show_changed` before these, with the show's id)
+    if (isExpertOnly(command) && isBasicMode())
+        return refuse(
+            "expert_only",
+            tolgee.t("commands.refusals.expertOnly", {
+                command: commandTitle(command),
+            }),
+        );
+    // The person's own controls are switched off while playing and in Preview; an agent is told
+    if (surface === "agent" && command.writes) {
+        if (isPreviewMode())
+            return refuse(
+                "read_only_view",
+                tolgee.t("commands.refusals.readOnlyView"),
+            );
+        if (getIsPlaying())
+            return refuse("playing", tolgee.t("commands.refusals.playing"));
+    }
+    return undefined;
+}
+
+/** The parameters to check: the caller's, with the selection's for the person (`fromSelection`) */
+function paramsToCheck(
+    command: CommandDefinition<never>,
+    params: unknown,
+    surface: CommandSurface,
+): unknown {
+    if (surface !== "person" || !command.fromSelection) return params;
+    if (params !== undefined && (typeof params !== "object" || params === null))
+        return params;
+    const given = (params ?? {}) as Record<string, unknown>;
+    const fromSelection = command.fromSelection() as Record<string, unknown>;
+    const filled: Record<string, unknown> = { ...given };
+    for (const [key, value] of Object.entries(fromSelection))
+        if (filled[key] === undefined) filled[key] = value;
+    return filled;
+}
+
+/** The result after a commit when something past it failed: what was done, and that a check failed */
+function committedAnyway(step?: string): CommandSuccess {
+    return succeed(tolgee.t("commands.results.applied"), {
+        ...(step === undefined ? {} : { step }),
+        warnings: [
+            {
+                code: CHECK_FAILED,
+                message: tolgee.t("commands.warnings.checkFailed"),
+            },
+        ],
+    });
+}
+
+/**
+ * Runs `command` with `params` and returns its result, never throwing. In order (ADR 0022 §4): the
+ * mode allows it (`expert_only`); for an agent, the app isn't playing or in Preview; the
+ * parameters are valid (`invalid_params`, naming the parameter); then the command's own checks,
+ * its one write, and its result. **The commit decides the result**: anything that fails before the
+ * write commits is a refusal and nothing was written; once it has committed the result is
+ * `ok: true`, and a failure after it (a throw, a result that isn't JSON-safe or doesn't match the
+ * schema) is a `check_failed` warning. An unexpected error's message never reaches the result.
+ */
+export async function runCommand<P extends Record<string, unknown>>(
+    command: CommandDefinition<P>,
+    params: unknown,
+    {
+        surface,
+        dryRun = false,
+        signal,
+        db = appDb,
+    }: {
+        surface: CommandSurface;
+        dryRun?: boolean;
+        signal?: AbortSignal;
+        db?: DbConnection;
+    },
+): Promise<CommandOutcome> {
+    const untyped = command as unknown as CommandDefinition<never>;
+    let committed = false;
+    const outcome = (result: CommandResult): CommandOutcome => ({
+        result,
+        detail: details.get(result),
+        committed,
+    });
+
+    if (signal?.aborted)
+        return outcome(
+            refuse("cancelled", tolgee.t("commands.refusals.cancelled")),
+        );
+    const before = refusalBeforeRun(untyped, surface);
+    if (before) return outcome(before);
+
+    const parsed = command.params.safeParse(
+        paramsToCheck(untyped, params, surface),
+    );
+    if (!parsed.success) {
+        const param = paramOf(
+            parsed.error.issues[0] as Parameters<typeof paramOf>[0],
+        );
+        return outcome(
+            refuse(
+                "invalid_params",
+                param === undefined
+                    ? tolgee.t("commands.refusals.invalidParamsAll")
+                    : tolgee.t("commands.refusals.invalidParams", { param }),
+                param === undefined ? {} : { param },
+                parsed.error,
+            ),
+        );
+    }
+
+    const ctx: CommandContext = {
+        db: watchCommits(db, () => {
+            committed = true;
+        }),
+        surface,
+        dryRun,
+        signal,
+        committed: () => committed,
+    };
+
+    let result: CommandResult;
+    try {
+        result = await command.run(parsed.data, ctx);
+    } catch (error) {
+        // Logged for the developer, never sent: it can hold SQL, file paths or show data
+        console.error(`Command ${command.id} failed`, error);
+        if (committed) return { ...outcome(committedAnyway()), detail: error };
+        return outcome(
+            refuse(
+                "internal_error",
+                tolgee.t("commands.refusals.internalError"),
+                {},
+                error,
+            ),
+        );
+    }
+
+    if (result.ok && !dryRun && command.validate) {
+        let warnings: CommandWarning[];
+        try {
+            warnings = await command.validate(parsed.data, result, ctx);
+        } catch (error) {
+            console.error(`Command ${command.id}'s checks failed`, error);
+            warnings = [checkFailedWarning()];
+        }
+        if (warnings.length > 0)
+            result = withDetail(
+                {
+                    ...result,
+                    warnings: [...(result.warnings ?? []), ...warnings],
+                },
+                details.get(result),
+            );
+    }
+
+    if (!isValidResult(result)) {
+        console.error(
+            `Command ${command.id} returned a result that isn't JSON-safe or doesn't match its schema`,
+            result,
+        );
+        return outcome(
+            committed
+                ? committedAnyway()
+                : refuse(
+                      "internal_error",
+                      tolgee.t("commands.refusals.internalError"),
+                  ),
+        );
+    }
+    // A write that committed is a success, whatever the command said
+    if (committed && !result.ok) {
+        console.error(
+            `Command ${command.id} refused after its write committed`,
+            result,
+        );
+        return outcome(committedAnyway());
+    }
+    return outcome(result);
+}
+
+/** A warning for a post-commit check that failed, for commands that run their own validators */
+export function checkFailedWarning(): CommandWarning {
+    return {
+        code: CHECK_FAILED,
+        message: tolgee.t("commands.warnings.checkFailed"),
+    };
+}
