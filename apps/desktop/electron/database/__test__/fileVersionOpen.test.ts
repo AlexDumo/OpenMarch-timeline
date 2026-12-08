@@ -25,6 +25,7 @@ import {
     applyFileVersionDecision,
     FILE_TOO_NEW_STATUS,
     readUserVersion,
+    versionMarkPending,
 } from "../fileVersion";
 
 const migrationsFolder = path.resolve(__dirname, "../migrations");
@@ -222,6 +223,76 @@ describe("opening files by format version", () => {
             // And opens again at 24 without moving anything twice
             expect(await openLikeSetActiveDb(filePath)).toBe(200);
             expect(userVersionOf(filePath)).toBe(24);
+        });
+    });
+
+    describe("a file with a prop turned the old way, saved before props took Facing cues", () => {
+        /** A show file at 21 holding a prop turned 90° (its Outline's rotation) from a timed beat. */
+        async function showWithTurnedProp() {
+            const filePath = path.join(tempDir, "turned-prop.dots");
+            await createShowFile(filePath, 21);
+            const db = new DatabaseSync(filePath);
+            try {
+                db.exec(`
+                    INSERT INTO beats (id, position, duration) VALUES (50, 1, 0.5);
+                    INSERT INTO marchers (id, section, drill_prefix, drill_order, home_x, home_y, type)
+                        VALUES (70, 'Prop', 'PROP', 1, 0, 0, 'item');
+                    INSERT INTO items (id, marcher_id, kind, surface_type) VALUES (1, 70, 'prop', 'floor');
+                    INSERT INTO item_geometry (item_id, beat_id, outline_type, width, depth, rotation)
+                        VALUES (1, 50, 'rectangle', 4, 2, 90);
+                `);
+                // Seeding isn't an undo step of the user's
+                db.exec("DELETE FROM history_undo; DELETE FROM history_redo;");
+            } finally {
+                db.close();
+            }
+            return filePath;
+        }
+
+        it("moves the turn into a Facing cue as it opens, written as 22, with no undo step", async () => {
+            const filePath = await showWithTurnedProp();
+            // What makes the open back the file up first (`beforeMigrations`)
+            const before = new DatabaseSync(filePath, { readOnly: true });
+            try {
+                expect(versionMarkPending(before)).toBe(true);
+            } finally {
+                before.close();
+            }
+
+            expect(await openLikeSetActiveDb(filePath)).toBe(200);
+
+            expect(userVersionOf(filePath)).toBe(22);
+            const db = new DatabaseSync(filePath, { readOnly: true });
+            try {
+                expect(
+                    db
+                        .prepare(
+                            `SELECT c.type, c.beat_id, c.settings_json, m.marcher_id
+                             FROM cues c JOIN cue_marchers m ON m.cue_id = c.id`,
+                        )
+                        .all()
+                        .map((row) => ({ ...row })),
+                ).toEqual([
+                    {
+                        type: "facing",
+                        beat_id: 50,
+                        settings_json: JSON.stringify({ degrees: -90 }),
+                        marcher_id: 70,
+                    },
+                ]);
+                expect(
+                    db.prepare("SELECT rotation FROM item_geometry").all(),
+                ).toEqual([{ rotation: 0 }]);
+                expect(
+                    db.prepare("SELECT COUNT(*) AS n FROM history_undo").get(),
+                ).toEqual({ n: 0 });
+                expect(versionMarkPending(db)).toBe(false);
+            } finally {
+                db.close();
+            }
+            // And opens again at 22, unchanged
+            expect(await openLikeSetActiveDb(filePath)).toBe(200);
+            expect(userVersionOf(filePath)).toBe(22);
         });
     });
 

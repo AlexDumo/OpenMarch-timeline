@@ -14,7 +14,10 @@
  * angle is the rotation negated. A change on beat 0, which has no count, gets its cue on the first
  * count, where the show starts. Equipment keeps its rotation: it takes no cues.
  *
- * Run with the history triggers dropped, so the move is no undo step.
+ * Run with the history triggers dropped, so the move is no undo step. Foreign keys may be on or
+ * off here (off when a migration ran on this open), so the move checks its own rows: it reads only
+ * props whose marcher and beats exist, and refuses to commit a row `PRAGMA foreign_key_check`
+ * names.
  */
 import type { DatabaseSync } from "node:sqlite";
 import { PROP_FACING_USER_VERSION } from "./fileVersion";
@@ -29,7 +32,14 @@ const hasTable = (db: DatabaseSync, table: string): boolean =>
 
 /** Whether the file has a prop whose stored Outline still turns. */
 export function propTurnsPending(db: DatabaseSync): boolean {
-    for (const table of ["items", "item_geometry", "cues", "cue_marchers"])
+    for (const table of [
+        "beats",
+        "marchers",
+        "items",
+        "item_geometry",
+        "cues",
+        "cue_marchers",
+    ])
         if (!hasTable(db, table)) return false;
     return (
         db
@@ -104,6 +114,27 @@ function facingCuesOf(
 }
 
 /**
+ * Throws when a row this move wrote in `table` (by rowid, `written`) names a row that doesn't
+ * exist (`PRAGMA foreign_key_check`), so the move never commits one. Rows that were there before
+ * are left to the file's own repair.
+ */
+function assertNoDanglingRows(
+    db: DatabaseSync,
+    table: "cues" | "cue_marchers",
+    written: ReadonlySet<number>,
+): void {
+    const dangling = (
+        db.prepare(`PRAGMA foreign_key_check(${table})`).all() as {
+            rowid: number | bigint | null;
+        }[]
+    ).filter((row) => row.rowid !== null && written.has(Number(row.rowid)));
+    if (dangling.length > 0)
+        throw new Error(
+            `Moving props' turns to Facing cues wrote ${dangling.length} ${table} row(s) naming a missing row`,
+        );
+}
+
+/**
  * Moves every prop's stored turns into Facing cues (see the file comment) and writes the file as
  * {@link PROP_FACING_USER_VERSION}. Nothing when no prop turns. One transaction.
  */
@@ -119,6 +150,7 @@ export function movePropTurnsToFacing(db: DatabaseSync): void {
             `SELECT i.marcher_id, g.beat_id, b.duration, g.rotation, g.transition_length
              FROM item_geometry g
              JOIN items i ON i.id = g.item_id
+             JOIN marchers m ON m.id = i.marcher_id
              JOIN beats b ON b.id = g.beat_id
              WHERE i.kind = 'prop'
                AND i.id IN (SELECT item_id FROM item_geometry WHERE rotation <> 0)
@@ -134,14 +166,21 @@ export function movePropTurnsToFacing(db: DatabaseSync): void {
     );
     db.exec("BEGIN IMMEDIATE");
     try {
+        const made = { cues: new Set<number>(), links: new Set<number>() };
         for (const cue of facingCuesOf(rows, firstCount?.id)) {
             const row: { lastInsertRowid: number | bigint } = insertCue.run(
                 cue.beatId,
                 JSON.stringify({ degrees: cue.degrees }),
                 cue.transition,
             );
-            insertMarcher.run(Number(row.lastInsertRowid), cue.marcherId);
+            const cueId = Number(row.lastInsertRowid);
+            made.cues.add(cueId);
+            const link: { lastInsertRowid: number | bigint } =
+                insertMarcher.run(cueId, cue.marcherId);
+            made.links.add(Number(link.lastInsertRowid));
         }
+        assertNoDanglingRows(db, "cues", made.cues);
+        assertNoDanglingRows(db, "cue_marchers", made.links);
         db.exec(
             `UPDATE item_geometry SET rotation = 0
              WHERE rotation <> 0 AND item_id IN (SELECT id FROM items WHERE kind = 'prop')`,

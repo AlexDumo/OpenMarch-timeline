@@ -38,6 +38,30 @@ import {
     MENU_ACTION_CHANNEL,
     MENU_CHECKED_CHANNEL,
 } from "../../src/global/menuActions";
+import {
+    AGENTS_CALL_CHANNEL,
+    AGENTS_CANCEL_CHANNEL,
+    AGENTS_READY_CHANNEL,
+    AGENTS_RESULT_CHANNEL,
+    type AgentCall,
+    type AgentCallResult,
+    type AgentCancel,
+    type AgentsReady,
+} from "../../src/agents/protocol";
+import {
+    AGENTS_ACTIVITY_CHANNEL,
+    AGENTS_CHOOSE_FOLDER_CHANNEL,
+    AGENTS_CLIENT_SETUP_CHANNEL,
+    AGENTS_INSTALL_CHANNEL,
+    AGENTS_NEW_TOKEN_CHANNEL,
+    AGENTS_STATUS_CHANGED_CHANNEL,
+    AGENTS_STATUS_CHANNEL,
+    type AgentsActivityEvent,
+    type AgentsClientSetup,
+    type AgentsInstallRequest,
+    type AgentsStatus,
+    type AgentsStatusResponse,
+} from "../../src/agents/settingsProtocol";
 import { THEME_SYNC_CHANNEL } from "../../src/global/themeSync";
 import {
     UPDATE_IPC_CHANNELS,
@@ -316,6 +340,77 @@ const APP_API = {
             ipcRenderer.invoke(
                 UPDATE_IPC_CHANNELS.moveToApplications,
             ) as Promise<boolean>,
+    },
+    /**
+     * Agent calls (ADR 0022 §4.3, Implementation notes > Calls). The editor window registers again
+     * each time it loads, then says it is ready with its tool list.
+     */
+    agents: {
+        /** Calls `callback` with each agent call; returns the unsubscribe */
+        onCall: (callback: (call: AgentCall) => void) => {
+            const listener = (_event: IpcRendererEvent, call: AgentCall) =>
+                callback(call);
+            ipcRenderer.on(AGENTS_CALL_CHANNEL, listener);
+            return () =>
+                ipcRenderer.removeListener(AGENTS_CALL_CHANNEL, listener);
+        },
+        /** Calls `callback` when main cancels a call; returns the unsubscribe */
+        onCancel: (callback: (cancel: AgentCancel) => void) => {
+            const listener = (_event: IpcRendererEvent, cancel: AgentCancel) =>
+                callback(cancel);
+            ipcRenderer.on(AGENTS_CANCEL_CHANNEL, listener);
+            return () =>
+                ipcRenderer.removeListener(AGENTS_CANCEL_CHANNEL, listener);
+        },
+        sendResult: (result: AgentCallResult) =>
+            ipcRenderer.send(AGENTS_RESULT_CHANNEL, result),
+        ready: (ready: AgentsReady) =>
+            ipcRenderer.send(AGENTS_READY_CHANNEL, ready),
+        /** The server's status, the socket's path and the URL token (Settings > Experimental) */
+        status: () =>
+            ipcRenderer.invoke(
+                AGENTS_STATUS_CHANNEL,
+            ) as Promise<AgentsStatusResponse>,
+        /** How clients connect on this install: the relay command and the URL route */
+        clientSetup: () =>
+            ipcRenderer.invoke(
+                AGENTS_CLIENT_SETUP_CHANNEL,
+            ) as Promise<AgentsClientSetup>,
+        /** Opens a client's own install dialog (Cursor, VS Code, Claude Desktop) */
+        install: (request: AgentsInstallRequest) =>
+            ipcRenderer.invoke(
+                AGENTS_INSTALL_CHANNEL,
+                request,
+            ) as Promise<boolean>,
+        /** Asks the person for a folder agents may read; null when they cancel */
+        chooseFolder: () =>
+            ipcRenderer.invoke(AGENTS_CHOOSE_FOLDER_CHANNEL) as Promise<
+                string | null
+            >,
+        /** Makes a new URL token; the old one stops working at once */
+        newToken: () =>
+            ipcRenderer.invoke(AGENTS_NEW_TOKEN_CHANNEL) as Promise<
+                string | null
+            >,
+        onStatus: (callback: (status: AgentsStatus) => void) => {
+            const listener = (_event: IpcRendererEvent, status: AgentsStatus) =>
+                callback(status);
+            ipcRenderer.on(AGENTS_STATUS_CHANGED_CHANNEL, listener);
+            return () =>
+                ipcRenderer.removeListener(
+                    AGENTS_STATUS_CHANGED_CHANNEL,
+                    listener,
+                );
+        },
+        onActivity: (callback: (event: AgentsActivityEvent) => void) => {
+            const listener = (
+                _event: IpcRendererEvent,
+                activity: AgentsActivityEvent,
+            ) => callback(activity);
+            ipcRenderer.on(AGENTS_ACTIVITY_CHANNEL, listener);
+            return () =>
+                ipcRenderer.removeListener(AGENTS_ACTIVITY_CHANNEL, listener);
+        },
     },
     /** Whether the GPU process crashed this session (ADR 0005 D-3) */
     gpuCrashed: () =>
