@@ -118,6 +118,11 @@ describe("client setup", () => {
             'claude mcp add --scope user --transport http openmarch http://127.0.0.1:6272/mcp --header "Authorization: Bearer tok_123"',
         );
         expect(shellQuote("it's", "linux")).toBe(`'it'\\''s'`);
+        expect(shellQuote("C:\\Program Files\\OpenMarch", "win32")).toBe(
+            '"C:\\Program Files\\OpenMarch"',
+        );
+        expect(shellQuote("C:\\My Apps\\", "win32")).toBe('"C:\\My Apps\\\\"');
+        expect(() => shellQuote('a "b"', "win32")).toThrow();
     });
 
     it("other apps get mcpServers JSON", () => {

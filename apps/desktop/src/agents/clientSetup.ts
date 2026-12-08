@@ -78,12 +78,20 @@ function serverEntry(connection: AgentConnection): Record<string, unknown> {
           };
 }
 
-/** Quotes `arg` for a POSIX shell, or for PowerShell and cmd on Windows */
+/**
+ * Quotes `arg` for a POSIX shell, or for PowerShell and cmd on Windows. The Windows arguments are a
+ * program path, a URL and the token header, none of which can hold a double quote, so one there is
+ * refused rather than escaped; a trailing backslash is doubled so it doesn't swallow the closing
+ * quote.
+ */
 export function shellQuote(arg: string, platform: NodeJS.Platform): string {
     if (/^[A-Za-z0-9_./:=@%+-]+$/.test(arg)) return arg;
-    return platform === "win32"
-        ? `"${arg.replace(/"/g, '\\"')}"`
-        : `'${arg.replace(/'/g, `'\\''`)}'`;
+    if (platform === "win32") {
+        if (arg.includes('"'))
+            throw new Error("A Windows argument can't hold a double quote");
+        return `"${arg.replace(/(\\+)$/, "$1$1")}"`;
+    }
+    return `'${arg.replace(/'/g, `'\\''`)}'`;
 }
 
 /** Cursor's install link: `cursor://…/mcp/install?name=…&config=<base64 JSON>` */
