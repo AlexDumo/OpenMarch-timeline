@@ -146,14 +146,15 @@ async function shapesListedAt(
  * Whether any marcher recipe `id` lists arrives at count `beat` now: it has a row ending there that
  * no row of its own on a higher layer runs across (starts before `beat` and ends after it). A
  * page's own move left ending at the old count under a group's move that was dragged later is
- * buried there, so it doesn't hold the shape back. With `fromLayer`, only rows on that layer or
- * higher count: the layers of the move that brought the shape there.
+ * buried there, so it doesn't hold the shape back. With `fromLayer`, a member listed in it counts
+ * only rows on its layer there or higher: the layer of the move that brought it to the shape, per
+ * member, since one move can hold its marchers on different layers (a merge keeps each row's).
  */
 async function anyMemberArrivesAt(
     tx: DbTransaction,
     id: number,
     beat: number,
-    fromLayer = 0,
+    fromLayer?: ReadonlyMap<number, number>,
 ): Promise<boolean> {
     const m = schema.timeline_shape_recipe_marchers;
     const a = schema.timeline_assignments;
@@ -165,7 +166,15 @@ async function anyMemberArrivesAt(
             and(
                 eq(m.recipe_id, id),
                 sql`abs(${a.end_beat} - ${beat}) < 1e-9`,
-                sql`${a.layer} >= ${fromLayer}`,
+                fromLayer && fromLayer.size > 0
+                    ? sql`${a.layer} >= CASE ${a.marcher_id} ${sql.join(
+                          [...fromLayer].map(
+                              ([marcher, layer]) =>
+                                  sql`WHEN ${marcher} THEN ${layer}`,
+                          ),
+                          sql` `,
+                      )} ELSE ${a.layer} END`
+                    : undefined,
                 sql`NOT EXISTS (
                     SELECT 1 FROM timeline_assignments b
                      WHERE b.marcher_id = ${a.marcher_id} AND b.layer > ${a.layer}
@@ -226,11 +235,16 @@ async function followReTimedArrivalsInTransaction(
             // A member still arriving at the count on the shape's move's layer or higher (Split at
             // playhead cut its row there) keeps it. A lower move showing again there doesn't: the
             // shape goes with the move that brought it (owner, 2026-12-08, #1572)
-            const fromLayer = Math.min(
-                ...rows
-                    .filter((r) => ids.includes(r.marcher))
-                    .map((r) => r.layer),
-            );
+            const fromLayer = new Map<number, number>();
+            for (const row of rows)
+                if (ids.includes(row.marcher))
+                    fromLayer.set(
+                        row.marcher,
+                        Math.min(
+                            fromLayer.get(row.marcher) ?? row.layer,
+                            row.layer,
+                        ),
+                    );
             if (await anyMemberArrivesAt(tx, id, was, fromLayer)) continue;
             moves.push({ id, was, now });
         }

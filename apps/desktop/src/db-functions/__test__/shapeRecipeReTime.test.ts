@@ -483,6 +483,49 @@ describeDbTests("Shapes follow re-timed moves", (it) => {
         );
     });
 
+    it("a group's move holding its marchers on two layers still takes the shape past the page's own moves, 17 → 21 (#1572)", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { a, b, c, d } = await show(db);
+        const all = [a, b, c, d];
+        // a and b: the page's own move, with the group's on top (layer 1); c and d: a move on
+        // layer 0 merged into the group's, which keeps its rows' layer
+        await moveOnly(db, [a, b], PAGE2);
+        await moveOnly(db, [a, b], LAST_FOUR, 50);
+        const group = await topMoveArriving(db, a, PAGE2.end);
+        await moveOnly(db, [c, d], { start: 15, end: 17 }, 50);
+        await mergeMoves({
+            db,
+            sourceId: await topMoveArriving(db, c, PAGE2.end),
+            targetId: group,
+        });
+        await timelineResolverSettled();
+        expect(await topMoveArriving(db, c, PAGE2.end)).toBe(group);
+        const layers = async (id: number) =>
+            (await rowsOf(db, id))
+                .filter((r) => r.timelineId === group)
+                .map((r) => r.layer);
+        expect(await layers(a)).toEqual([1]);
+        expect(await layers(c)).toEqual([0]);
+        const id = await transactionWithHistory(db, "place", (tx) =>
+            saveShapeRecipeInTransaction({
+                tx,
+                beat: 17,
+                recipe: ARC,
+                members: all.map((marcherId, i) => ({
+                    marcherId,
+                    slot: i,
+                    x: 40 + 10 * i,
+                    y: 50,
+                })),
+            }),
+        );
+        await expectShapeAt(db, id, all, { from: 17, to: 21 }, () =>
+            shiftTimeline({ db, timelineId: group, delta: 4 }),
+        );
+    });
+
     it("one undo puts back both the group's move and its shape over the page's own moves", async ({
         db,
         marchersAndPages: _,
