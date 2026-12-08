@@ -63,6 +63,15 @@ const SCENARIOS = {
         holds: new Set(),
         points: 2,
     },
+    rampThenJump: {
+        durations: [
+            ...steady(16, 100),
+            ...ramp(16, 100, 120),
+            ...steady(24, 150),
+        ],
+        holds: new Set(),
+        points: 3,
+    },
 } satisfies Record<string, Truth>;
 
 const START = 2;
@@ -346,7 +355,7 @@ describe("One tempo", () => {
 });
 
 describe("Closely", () => {
-    it("leans on the taps: points only at the start and after holds", () => {
+    it("leans on the taps: points only at the start, after holds and at jumps", () => {
         for (const [name, truth] of Object.entries(SCENARIOS) as [
             string,
             Truth,
@@ -355,13 +364,53 @@ describe("Closely", () => {
                 holdKey: name === "ritFermata",
             });
             const fit = fitTaps(take, { follow: "close" });
-            const expected = new Set([
-                0,
-                ...[...truth.holds].map((h) => h + 1),
-            ]);
-            expect(fit.changes).toEqual(expected);
+            const jump =
+                name === "jump" ? [32] : name === "rampThenJump" ? [32] : [];
+            for (const c of fit.changes)
+                expect(
+                    c === 0 ||
+                        truth.holds.has(c - 1) ||
+                        jump.some((j) => Math.abs(c - j) <= 1),
+                ).toBe(true);
             expect(meanError(fit, truth)).toBeLessThan(0.035);
         }
+    });
+
+    it("keeps a sudden jump sudden instead of smoothing it into a ramp", () => {
+        for (const name of ["jump", "rampThenJump"] as const)
+            for (const [tapper, seed] of SEEDS.flatMap((s) => [
+                [CAREFUL, s] as const,
+                [CASUAL, s] as const,
+            ])) {
+                const truth = SCENARIOS[name];
+                const fit = fitTaps(tap(truth, tapper, seed), {
+                    follow: "close",
+                });
+                const before = 120;
+                const after = name === "jump" ? 160 : 150;
+                // two counts either side of the jump already have their own tempo (a smoothed
+                // jump would be near the middle, 10–15% off; a casual tapper's counts wobble more)
+                const tol = tapper === CASUAL ? 0.08 : 0.05;
+                expect(Math.abs(60 / fit.durations[29]! - before)).toBeLessThan(
+                    before * tol,
+                );
+                expect(Math.abs(60 / fit.durations[34]! - after)).toBeLessThan(
+                    after * tol,
+                );
+            }
+    });
+
+    it("tells a gradual change from the jump after it (Loosely)", () => {
+        const fit = fitTaps(tap(SCENARIOS.rampThenJump, CAREFUL, 2), {
+            follow: "loose",
+        });
+        // the rit... accel. from 100 to 120 is gradual: counts in the middle sit between
+        const mid = 60 / fit.durations[24]!;
+        expect(mid).toBeGreaterThan(104);
+        expect(mid).toBeLessThan(116);
+        // then a jump to 150 within a count
+        expect(Math.abs(60 / fit.durations[31]! - 120)).toBeLessThan(6);
+        expect(Math.abs(60 / fit.durations[33]! - 150)).toBeLessThan(6);
     });
 });
 

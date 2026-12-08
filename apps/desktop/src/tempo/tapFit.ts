@@ -828,11 +828,97 @@ function fitOne(take: CleanTake): Timing {
 // ---- Closely: Kalman smoother ------------------------------------------------------------
 
 /**
+ * How far apart (relative) the tempo just before and just after a point must be, read from the
+ * taps on each side, for it to be a jump rather than part of a gradual change
+ */
+const JUMP_RATIO = 0.08;
+/** Counts read on each side of a point to judge a jump */
+const JUMP_WINDOW = 4;
+
+/**
+ * Least-squares line through (x, y), read at `at`: its value, and how much of the points' own
+ * noise (as a multiple of it) is in that value
+ */
+function lineAt(xs: readonly number[], ys: readonly number[], at: number) {
+    const n = xs.length;
+    const mx = xs.reduce((a, b) => a + b, 0) / n;
+    const my = ys.reduce((a, b) => a + b, 0) / n;
+    let sxx = 0;
+    let sxy = 0;
+    for (let i = 0; i < n; i++) {
+        sxx += (xs[i]! - mx) ** 2;
+        sxy += (xs[i]! - mx) * (ys[i]! - my);
+    }
+    if (n < 2 || sxx === 0) return { value: my, spread: 1 / Math.sqrt(n) };
+    return {
+        value: my + (sxy / sxx) * (at - mx),
+        spread: Math.sqrt(1 / n + (at - mx) ** 2 / sxx),
+    };
+}
+
+/**
+ * Where the tempo jumps (the count the new tempo starts on, and its count length). Candidates are
+ * Loosely's points; each is judged on the taps themselves: a line through the tempos of the few
+ * counts before it and one through the few after, both read at the point. A gradual change has
+ * them meet; a jump leaves a gap. Closely keeps these sharp, so a sudden change isn't smoothed
+ * into a gradual one.
+ */
+function jumpsOf(take: CleanTake, sigma: number): Map<number, number> {
+    const loose = fitLoose(take, sigma);
+    const { times, filled, holds } = take;
+    /** Count k's tempo from its own taps, or null (a hold, a filled-in tap, past the end) */
+    const tempoOf = (k: number) =>
+        k < 0 ||
+        k + 1 >= times.length ||
+        holds.has(k) ||
+        filled[k] ||
+        filled[k + 1]
+            ? null
+            : 60 / (times[k + 1]! - times[k]!);
+    const side = (from: number, step: number) => {
+        const xs: number[] = [];
+        const ys: number[] = [];
+        for (let k = from, i = 0; i < JUMP_WINDOW; k += step, i++) {
+            if (holds.has(k)) break;
+            const t = tempoOf(k);
+            if (t !== null) {
+                xs.push(k);
+                ys.push(t);
+            }
+        }
+        return { xs, ys };
+    };
+    const jumps = new Map<number, number>();
+    for (const c of loose.changes) {
+        if (c === 0 || holds.has(c - 1) || holds.has(c)) continue;
+        const before = side(c - 1, -1);
+        const after = side(c, 1);
+        if (before.xs.length < 2 || after.xs.length < 2) continue;
+        const a = lineAt(before.xs, before.ys, c - 0.5);
+        const b = lineAt(after.xs, after.ys, c - 0.5);
+        // a count's tempo from two taps wobbles by about √2 σ over its length
+        const noise = (t: number) => (t * Math.SQRT2 * sigma) / (60 / t);
+        const wobble = Math.hypot(
+            noise(a.value) * a.spread,
+            noise(b.value) * b.spread,
+        );
+        const gap = Math.abs(b.value - a.value);
+        if (gap / a.value > JUMP_RATIO && gap > 3 * wobble) {
+            const bpm = loose.bpms[c] ?? loose.lastBpm;
+            jumps.set(c, 60 / (Number.isFinite(bpm) ? bpm : b.value));
+        }
+    }
+    return jumps;
+}
+
+/**
  * Every count leans toward its tap: a Kalman (RTS) smoother on where counts start, its state the
  * onset and the count length, the length free to wander a little each count. It smooths positions,
- * not intervals, so it doesn't drift. Holds restart it at the next tap.
+ * not intervals, so it doesn't drift. Holds restart it at the next tap, and a jump in tempo
+ * (`jumpsOf`) restarts the count length there, so a sudden change stays sudden.
  */
 function fitClose(take: CleanTake, sigma: number): Timing {
+    const jumps = jumpsOf(take, sigma);
     const { times, filled, holds } = take;
     const n = times.length;
     const R = sigma * sigma;
@@ -847,6 +933,7 @@ function fitClose(take: CleanTake, sigma: number): Timing {
     let s: State = { x: [times[0]!, p0], P: [R, 0, 0, (0.1 * p0) ** 2] };
     for (let k = 0; k < n; k++) {
         const afterHold = k > 0 && holds.has(k - 1);
+        const jumpTo = jumps.get(k);
         if (k > 0) {
             const Q = (CLOSE_WANDER * s.x[1]) ** 2;
             const [a, b, c, d] = s.P;
@@ -856,6 +943,12 @@ function fitClose(take: CleanTake, sigma: number): Timing {
                       x: [s.x[0] + s.x[1], s.x[1]],
                       P: [a + b + c + d, b + d, c + d, d + Q],
                   };
+            // a jump: the new count length starts from Loosely's, free to settle
+            if (jumpTo !== undefined && !afterHold)
+                s = {
+                    x: [s.x[0], jumpTo],
+                    P: [s.P[0], 0, 0, (0.1 * jumpTo) ** 2],
+                };
         }
         pred.push(s);
         if (!filled[k] && !afterHold) {
@@ -874,7 +967,8 @@ function fitClose(take: CleanTake, sigma: number): Timing {
     // backward (RTS), not across holds
     const sm = fwd.map((f) => [...f.x] as [number, number]);
     for (let k = n - 2; k >= 0; k--) {
-        if (holds.has(k)) continue;
+        // not across a hold, and not across a jump: each side keeps its own tempo
+        if (holds.has(k) || jumps.has(k + 1)) continue;
         const f = fwd[k]!;
         const p = pred[k + 1]!;
         const [a, b, c, d] = f.P;
@@ -902,7 +996,7 @@ function fitClose(take: CleanTake, sigma: number): Timing {
         if (holds.has(k)) holdSeconds.set(k, length);
         else bpms[k] = 60 / length;
     }
-    const changes = new Set([0]);
+    const changes = new Set([0, ...jumps.keys()]);
     for (const h of holds) if (h + 1 < n) changes.add(h + 1);
     return {
         bpms,

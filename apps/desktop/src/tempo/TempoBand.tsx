@@ -152,6 +152,8 @@ import { tempoSettingsKey } from "./audioOffset";
 import { planTapAlong, type TapAlongResult } from "./tapAlongPlan";
 import { TapAlongPanel } from "./TapAlongPanel";
 import {
+    LIVE_LEAD,
+    audioContextRef,
     getLivePlaybackPosition,
     getLivePlaybackRate,
 } from "@/components/timeline/audio/AudioPlayer";
@@ -2043,9 +2045,23 @@ function TempoLanes({ geometry }: { geometry: TimelineBandGeometry }) {
     // Tap along (#1555; owner 2026-12-07: no arming step): while the music plays, T is a count at
     // that spot in the music, on the playback clock, so tapping at a slower speed works too.
     // Stopped, it finds a tempo as before.
-    const showTimeAt = (pressedAt: number) =>
-        getLivePlaybackPosition() -
-        ((performance.now() - pressedAt) / 1000) * getLivePlaybackRate();
+    //
+    // A tap answers what you heard, which is behind the playback clock: the clock runs LIVE_LEAD
+    // ahead of what the player is rendering (it leads the picture), and the sound then takes the
+    // audio output's own latency to reach your ears. Both come off, so a tap on the beat lands on
+    // the beat; what's left (Bluetooth that doesn't report its delay, how a person taps) is Tap
+    // timing in the review.
+    const showTimeAt = (pressedAt: number) => {
+        const rate = getLivePlaybackRate();
+        const context = audioContextRef;
+        const output = context
+            ? (context.baseLatency || 0) + (context.outputLatency || 0)
+            : 0;
+        return (
+            getLivePlaybackPosition() -
+            ((performance.now() - pressedAt) / 1000 + LIVE_LEAD + output) * rate
+        );
+    };
     const tapKey = (pressedAt: number) => {
         if (useTimelineSelectionStore.getState().playback === null) {
             useTempoUi.getState().tap(pressedAt);
