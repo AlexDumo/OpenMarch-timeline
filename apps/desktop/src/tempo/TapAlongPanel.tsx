@@ -212,48 +212,48 @@ function Armed() {
 function TapTiming() {
     const lagMs = useTapAlong((s) => s.lagMs);
     const calibrated = useTapAlong((s) => s.calibrated);
+    // a link in the sentence, as the field display panel's footer has: a fix, not a step
+    const link = (chunk: React.ReactNode) => (
+        <button
+            type="button"
+            data-testid="tap-calibrate"
+            className="text-accent focus-visible:ring-accent touch:min-h-44 rounded-4 outline-hidden hover:underline focus-visible:ring-2"
+            onClick={() => {
+                useTapAlong.getState().calibrate();
+                letGo();
+            }}
+        >
+            {chunk}
+        </button>
+    );
     return (
-        <div className="border-stroke flex flex-col gap-4 border-t pt-8">
-            <div className="flex items-center gap-8">
-                <span className="text-sub text-text-subtitle mr-auto">
-                    {lagMs === 0
-                        ? tolgee.t(
-                              "tempoMode.tapAlong.timingNone",
-                              "Tap timing: not calibrated",
-                          )
-                        : lagMs > 0
-                          ? tolgee.t(
-                                "tempoMode.tapAlong.timingLate",
-                                "Tap timing: {ms} ms late, corrected",
-                                { ms: lagMs },
-                            )
-                          : tolgee.t(
-                                "tempoMode.tapAlong.timingEarly",
-                                "Tap timing: {ms} ms early, corrected",
-                                { ms: -lagMs },
-                            )}
-                </span>
-                <button
-                    type="button"
-                    data-testid="tap-calibrate"
-                    className={toolButton()}
-                    onClick={() => {
-                        useTapAlong.getState().calibrate();
-                        letGo();
-                    }}
-                >
-                    {tolgee.t("tempoMode.tapAlong.calibrate", "Calibrate")}
-                </button>
-            </div>
-            {calibrated === "tooFew" && (
-                <p className="text-sub text-yellow">
-                    {tolgee.t(
-                        "tempoMode.tapAlong.calibrateTooFew",
-                        "Too few taps landed on the clicks. Calibrate again and tap on each one.",
-                    )}
-                </p>
+        <p className="text-sub text-text-subtitle">
+            {calibrated === "tooFew" ? (
+                <T
+                    keyName="tempoMode.tapAlong.calibrateTooFew"
+                    defaultValue="Too few taps landed on the clicks. <link>Calibrate again</link>"
+                    params={{ link }}
+                />
+            ) : lagMs === 0 ? (
+                <T
+                    keyName="tempoMode.tapAlong.timingNone"
+                    defaultValue="Taps not landing on the beat? <link>Calibrate</link>"
+                    params={{ link }}
+                />
+            ) : lagMs > 0 ? (
+                <T
+                    keyName="tempoMode.tapAlong.timingLate"
+                    defaultValue="Your taps run {ms} ms late; that's corrected. <link>Calibrate again</link>"
+                    params={{ link, ms: lagMs }}
+                />
+            ) : (
+                <T
+                    keyName="tempoMode.tapAlong.timingEarly"
+                    defaultValue="Your taps run {ms} ms early; that's corrected. <link>Calibrate again</link>"
+                    params={{ link, ms: -lagMs }}
+                />
             )}
-        </div>
+        </p>
     );
 }
 
