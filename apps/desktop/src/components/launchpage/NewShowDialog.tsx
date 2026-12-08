@@ -43,7 +43,11 @@ import {
 import { invalidateDatabaseReadyQueries } from "@/hooks/useDatabaseReady";
 import { completeNewShow, NewShowError } from "./newShowCompletion";
 import { conToastError } from "@/utilities/utils";
-import { withDrillImportHelp } from "@/drillImport/DrillImportPreview";
+import { toast } from "sonner";
+import {
+    drillReportAction,
+    withDrillImportHelp,
+} from "@/drillImport/DrillImportPreview";
 import FieldPropertiesTemplates from "@/global/classes/FieldProperties.templates";
 import { DEFAULT_ACTIVITY } from "@/global/classes/Activities";
 import { FieldProperties } from "@openmarch/core";
@@ -383,12 +387,14 @@ export default function NewShowDialog({
                 return next;
             });
         } catch (error) {
-            conToastError(
-                withDrillImportHelp(
-                    t("launchpage.newShow.errors.drillImportFailed"),
-                ),
-                error,
+            const message = withDrillImportHelp(
+                t("launchpage.newShow.errors.drillImportFailed"),
             );
+            console.error(message, error);
+            toast.error(message, {
+                id: `error:${message}`,
+                action: drillReportAction(),
+            });
         } finally {
             setIsCreatingDraft(false);
         }

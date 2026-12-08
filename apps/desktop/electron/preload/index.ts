@@ -198,6 +198,12 @@ const APP_API = {
             ipcRenderer.invoke("report:show-info") as Promise<{
                 fileName: string;
             } | null>,
+        /** The drill file last picked for importing; null when none, or it's gone */
+        lastDrillFile: () =>
+            ipcRenderer.invoke("report:last-drill-file") as Promise<{
+                name: string;
+                bytes: Uint8Array;
+            } | null>,
         /** Sends the report: main scrubs the show and uploads it with the rest */
         submit: (request: {
             report: Record<string, unknown>;
@@ -213,6 +219,12 @@ const APP_API = {
             };
             /** The editor's recent actions and errors */
             diagnostics: readonly unknown[];
+            /** Drill import reports: the drill, and charts to compare it with */
+            drillFiles?: readonly {
+                slot: "drill_file" | "coordinate_sheets" | "drill_charts";
+                name: string;
+                bytes: ArrayBuffer;
+            }[];
         }) =>
             ipcRenderer.invoke("report:submit", request) as Promise<
                 | { ok: true; id: number; showFileTooLarge: boolean }
@@ -224,7 +236,13 @@ const APP_API = {
                 step:
                     | {
                           kind: "uploading";
-                          slot: "recording" | "show_file" | "diagnostics";
+                          slot:
+                              | "recording"
+                              | "show_file"
+                              | "diagnostics"
+                              | "drill_file"
+                              | "coordinate_sheets"
+                              | "drill_charts";
                       }
                     | { kind: "creating" },
             ) => void,

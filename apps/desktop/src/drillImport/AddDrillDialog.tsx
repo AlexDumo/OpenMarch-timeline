@@ -23,6 +23,7 @@ import { reportExtras, reportOf } from "./importReport";
 import {
     DrillImportPreviewBadge,
     DrillImportPreviewNote,
+    drillReportAction,
     withDrillImportHelp,
 } from "./DrillImportPreview";
 
@@ -84,6 +85,7 @@ export async function chooseDrillToAdd(): Promise<void> {
                         error instanceof Error ? error.message : String(error),
                 }),
             ),
+            { action: drillReportAction() },
         );
     }
 }
@@ -142,6 +144,7 @@ export default function AddDrillDialog() {
                     report.notices > 0 || extras.length > 0
                         ? 20_000
                         : undefined,
+                action: drillReportAction(),
             });
             setAdding(false);
             setPending(null);
@@ -156,6 +159,7 @@ export default function AddDrillDialog() {
                                 : String(error),
                     }),
                 ),
+                { action: drillReportAction() },
             );
         }
     };

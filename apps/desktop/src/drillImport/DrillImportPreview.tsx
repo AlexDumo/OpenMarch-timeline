@@ -3,6 +3,7 @@ import { InfoIcon } from "@phosphor-icons/react";
 import { Badge } from "@openmarch/ui";
 import tolgee from "@/global/singletons/Tolgee";
 import { DISCORD_URL } from "@/feedback/reportDraft";
+import { canSendReports, openDrillImportReport } from "@/feedback/openReport";
 
 /** Where drill import problems go while the feature is in preview */
 export const DRILL_IMPORT_SUPPORT_EMAIL = "support@openmarch.com";
@@ -47,11 +48,27 @@ export function DrillImportPreviewNote() {
     );
 }
 
+/**
+ * "Report this drill" on a drill import toast: opens the report drawer on a drill import report
+ * with the drill just picked attached. None where this build can't send reports.
+ */
+export const drillReportAction = ():
+    | { label: string; onClick: () => void }
+    | undefined =>
+    canSendReports
+        ? {
+              label: tolgee.t("drillImport.reportAction"),
+              onClick: openDrillImportReport,
+          }
+        : undefined;
+
 /** An error toast's text with the preview's "tell us" sentence after it */
 export const withDrillImportHelp = (message: string): string => {
-    const help = tolgee.t("drillImport.previewHelp", {
-        email: DRILL_IMPORT_SUPPORT_EMAIL,
-    });
+    const help = canSendReports
+        ? tolgee.t("drillImport.previewHelpReport")
+        : tolgee.t("drillImport.previewHelp", {
+              email: DRILL_IMPORT_SUPPORT_EMAIL,
+          });
     const ended = /[.!?。！？]$/.test(message.trim()) ? "" : ".";
     return `${message.trim()}${ended} ${help}`;
 };
