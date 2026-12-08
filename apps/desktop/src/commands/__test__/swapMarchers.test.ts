@@ -45,10 +45,12 @@ describeDbTests("swapMarchers command", (it) => {
         const group = await getCurrentUndoGroup(db);
 
         const outcome = await swap(db, { marchers: [8, 9] });
+        // An agent's write carries its step's id, which only it gets (ADR 0022 §5)
         expect(outcome.result).toEqual({
             ok: true,
             summary: "Swapped the two marchers' positions.",
             changed: { marchers: [8, 9] },
+            step: expect.stringMatching(/^st_/),
         });
         expect(isValidResult(outcome.result)).toBe(true);
         expect(outcome.committed).toBe(true);

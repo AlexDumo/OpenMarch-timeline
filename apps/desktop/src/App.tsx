@@ -53,6 +53,13 @@ import { queryClient } from "./global/queryClient";
 import { ReactQueryDevtools } from "@tanstack/react-query-devtools";
 import { createAllUndoTriggers, resetTimelineChangeLog } from "./db-functions";
 import { resetHistorySteps } from "./db-functions/historySteps";
+import { startAgentBridge } from "./agents/agentBridge";
+import {
+    nameOpenShow,
+    showClosed,
+    showNameFromPath,
+    showOpened,
+} from "./agents/openShow";
 import { db } from "./global/database/db";
 import {
     historyKeys,
@@ -242,6 +249,24 @@ function App() {
     // Who made each undo step is kept for the open show only: steps from before an open count as
     // the person's, and an agent's step ids from another show are unknown (ADR 0022 §5)
     useEffect(() => resetHistorySteps(), [databaseIsReady]);
+
+    // Each open gives the show a new id for agents (ADR 0022 §4 "Which show")
+    useEffect(() => {
+        if (!databaseIsReady) {
+            showClosed();
+            return;
+        }
+        const { id } = showOpened();
+        void window.electron
+            ?.databaseGetPath?.()
+            .then((path: string | null | undefined) =>
+                nameOpenShow(id, showNameFromPath(path)),
+            )
+            .catch(() => undefined);
+    }, [databaseIsReady]);
+
+    // Agents' calls (ADR 0022): the server is in main and off unless turned on in Settings
+    useEffect(() => (isWebBuild ? undefined : startAgentBridge()), []);
 
     useEffect(() => {
         // A file was just opened (the window reloads on every open): drop change-log rows left by

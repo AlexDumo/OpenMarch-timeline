@@ -66,8 +66,13 @@ export const commandSuccessSchema = z
         warnings: z.array(commandWarningSchema).optional(),
         /** True when nothing was written: the result is what the command would do (`dryRun`) */
         dryRun: z.literal(true).optional(),
-        /** The undo step's id (#1502 issues it) */
+        /** The undo step's id (#1502 issues it); only an agent's write gets one */
         step: z.string().optional(),
+        /** The open show (ADR 0022 §4 "Which show"); agents' results carry it */
+        show: z
+            .object({ id: z.string(), name: z.string() })
+            .strict()
+            .optional(),
     })
     .strict();
 
@@ -81,6 +86,8 @@ export const commandRefusalSchema = z
         param: z.string().optional(),
         /** The ids at fault (`not_found`, `locked`) or the ones a refusal names */
         ids: z.array(z.number().int()).optional(),
+        /** The open show, by name only: a refusal never carries its id (ADR 0022 §6) */
+        show: z.object({ name: z.string() }).strict().optional(),
     })
     .strict();
 

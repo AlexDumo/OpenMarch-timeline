@@ -68,6 +68,49 @@ export interface TransactionWithHistoryOptions<T> {
     readonly signal?: AbortSignal;
 }
 
+/**
+ * Step descriptions, cancel signals and step callbacks for every `transactionWithHistory` on a
+ * connection (`setStepDefaults`). The command runner gives its watched connection one, so a
+ * command's single write is named and attributed without the command passing them itself.
+ */
+const stepDefaults = new WeakMap<
+    object,
+    TransactionWithHistoryOptions<unknown>
+>();
+
+/**
+ * Every `transactionWithHistory` on `db` from now on takes `defaults` where its own options leave
+ * them out: who made the step and what it is called, its cancel signal, and a callback with the
+ * recorded step (called before the edit's own `onStep`). Meant for a connection made for one run
+ * (`runCommand`'s watched connection), never the app's shared one.
+ */
+export function setStepDefaults(
+    db: DbConnection,
+    defaults: TransactionWithHistoryOptions<unknown>,
+): void {
+    stepDefaults.set(db, defaults);
+}
+
+function withStepDefaults<T>(
+    db: DbConnection,
+    options: TransactionWithHistoryOptions<T>,
+): TransactionWithHistoryOptions<T> {
+    const defaults = stepDefaults.get(db) as
+        | TransactionWithHistoryOptions<T>
+        | undefined;
+    if (!defaults) return options;
+    return {
+        ...defaults,
+        ...options,
+        step: options.step ?? defaults.step,
+        signal: options.signal ?? defaults.signal,
+        onStep: (step) => {
+            defaults.onStep?.(step);
+            options.onStep?.(step);
+        },
+    };
+}
+
 /** True when `stack` has any row in `group`. */
 const groupExists = async (
     db: DbConnection | DbTransaction,
@@ -210,8 +253,9 @@ export const transactionWithHistory = async <T>(
     db: DbConnection,
     funcName: string,
     func: (tx: DbTransaction) => Promise<T>,
-    options: TransactionWithHistoryOptions<T> = {},
+    givenOptions: TransactionWithHistoryOptions<T> = {},
 ): Promise<T> => {
+    const options = withStepDefaults(db, givenOptions);
     // eslint-disable-next-line max-lines-per-function
     async function runLockedTransactionWithHistory(): Promise<T> {
         let drained: ChangeBatch | undefined;

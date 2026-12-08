@@ -84,7 +84,10 @@ describe("the command registry", () => {
                 expect(JSON.parse(JSON.stringify(tool))).toEqual(tool);
             }
             const field = agentToolOf(configureFieldCommand)!;
-            expect(field.inputSchema).toMatchObject({ required: ["template"] });
+            // A write takes the open show's id first (ADR 0022 §4 "Which show")
+            expect(field.inputSchema).toMatchObject({
+                required: ["show", "template"],
+            });
             expect(field.annotations).toMatchObject({
                 destructiveHint: true,
                 idempotentHint: true,
