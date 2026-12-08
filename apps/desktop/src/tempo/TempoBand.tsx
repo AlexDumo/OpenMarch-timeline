@@ -58,7 +58,10 @@ import { subscribeHistoryChanges } from "@/db-functions/history";
 import { useTimingObjects } from "@/hooks/useTimingObjects";
 import { workspaceSettingsKeys } from "@/hooks/queries/useWorkspaceSettings";
 import { useAudioEnvelopeStore } from "@/timeline/timelineWaveform";
-import { useTimelineSelectionStore } from "@/stores/TimelineSelectionStore";
+import {
+    displayedBeat,
+    useTimelineSelectionStore,
+} from "@/stores/TimelineSelectionStore";
 import type {
     TimelineBand,
     TimelineBandGeometry,
@@ -156,6 +159,7 @@ import {
     audioContextRef,
     getLivePlaybackPosition,
     getLivePlaybackRate,
+    playbackStartInfoRef,
 } from "@/components/timeline/audio/AudioPlayer";
 import {
     NOTE_TOAST,
@@ -346,7 +350,7 @@ function TempoLanes({ geometry }: { geometry: TimelineBandGeometry }) {
             state.setRange(null);
             state.setTapOpen(false);
             state.resetTaps();
-            useTapAlong.getState().discard();
+            useTapAlong.getState().disarm();
             toast.dismiss(NOTE_TOAST);
         },
         [],
@@ -1949,7 +1953,8 @@ function TempoLanes({ geometry }: { geometry: TimelineBandGeometry }) {
         });
         const plan = draft;
         const before = stored.durations;
-        useTapAlong.getState().discard();
+        useTapAlong.getState().disarm();
+        useTempoUi.getState().setTapOpen(false);
         void run(label, async () => {
             await writeDurations({
                 before,
@@ -2042,9 +2047,10 @@ function TempoLanes({ geometry }: { geometry: TimelineBandGeometry }) {
     // Tap tempo (T, #1493): a tap when the key went down (the same clock as performance.now),
     // not when this runs. The key is a letter a dialog may want (or that would act behind it)
     //
-    // Tap along (#1555; owner 2026-12-07: no arming step): while the music plays, T is a count at
-    // that spot in the music, on the playback clock, so tapping at a slower speed works too.
-    // Stopped, it finds a tempo as before.
+    // Tap along (#1555): armed (the Tap tempo panel's Tap along tab; owner, 2026-12-08), pressing
+    // Play starts the take and each T is the next count, on the playback clock, so tapping at a
+    // slower speed works too. Otherwise T is Find a tempo, or opens the panel on Tap along when
+    // that's the tab it was left on (and, with the music playing, is the take's first tap).
     //
     // A tap answers what you heard, which is behind the playback clock: the clock runs LIVE_LEAD
     // ahead of what the player is rendering (it leads the picture), and the sound then takes the
@@ -2063,17 +2069,28 @@ function TempoLanes({ geometry }: { geometry: TimelineBandGeometry }) {
         );
     };
     const tapKey = (pressedAt: number) => {
-        if (useTimelineSelectionStore.getState().playback === null) {
-            useTempoUi.getState().tap(pressedAt);
+        const take = useTapAlong.getState();
+        const playing = useTimelineSelectionStore.getState().playback !== null;
+        if (take.phase === "idle") {
+            if (take.tab === "find") {
+                useTempoUi.getState().tap(pressedAt);
+                return;
+            }
+            take.arm();
+        }
+        // under review, T does nothing: Discard (or Keep) first
+        const now = useTapAlong.getState();
+        if (!playing || (now.phase !== "armed" && now.phase !== "tapping"))
+            return;
+        // the music hasn't started (it's still loading, or there is none): no clock to tap on
+        if (!playbackStartInfoRef.current) {
+            if (now.phase === "tapping") now.ignore("noMusic");
             return;
         }
-        const take = useTapAlong.getState();
         const time = showTimeAt(pressedAt);
-        if (take.phase === "tapping") take.tap(time);
-        else {
-            useTempoUi.getState().setTapOpen(false);
-            take.begin(time, playedFromStart.current);
-        }
+        if (now.phase === "tapping") now.tap(time);
+        // armed while the music was already playing: this is the first tap
+        else now.begin(time, false);
     };
     useActionHandler("tapTempo", () => tapKey(performance.now()), {
         onPress: () => {
@@ -2098,14 +2115,32 @@ function TempoLanes({ geometry }: { geometry: TimelineBandGeometry }) {
             },
         },
     );
-    // The music stopping ends the take: its review opens. Played from count 1 (or before it), a
-    // take's first tap may be count 1
-    const playedFromStart = useRef(false);
+    // Armed, pressing Play starts the take: that moment is the count at the playhead (or a hold
+    // on it until the first tap). It's where the playhead was, exactly, not a key's time. The
+    // music stopping ends the take and its review opens. Played from count 1 (or before it), the
+    // take starts the show
+    const storedStarts = useRef<number[]>([]);
+    storedStarts.current = useMemo(
+        () => startsOf(stored.durations),
+        [stored.durations],
+    );
     useEffect(
         () =>
             useTimelineSelectionStore.subscribe((now, before) => {
                 if (!before.playback && now.playback)
-                    playedFromStart.current = before.playheadBeat <= 1.001;
+                    // once Play's own writes are done (it may move the playhead as it starts)
+                    queueMicrotask(() => {
+                        const take = useTapAlong.getState();
+                        const state = useTimelineSelectionStore.getState();
+                        if (take.phase !== "armed" || !state.playback) return;
+                        // where the music starts, as the player reads it
+                        const beat = Math.max(1, displayedBeat(state));
+                        const s = storedStarts.current;
+                        const b = Math.min(Math.floor(beat), s.length - 2);
+                        const at =
+                            s[b]! + (beat - b) * ((s[b + 1] ?? s[b]!) - s[b]!);
+                        take.begin(at, beat <= 1.001, take.playIs === "hold");
+                    });
                 if (before.playback && !now.playback)
                     useTapAlong.getState().stop();
             }),

@@ -1,7 +1,12 @@
 /**
- * Tempo mode: the Tap tempo button in tempo mode's header and
- * its panel. Tap along to music you know to see roughly what tempo it is (owner, 2026-11-01), then
- * put that tempo on the selected counts or the stretch under the playhead.
+ * Tempo mode: the Tap tempo button in tempo mode's header and its panel, in two tabs.
+ *
+ * - Find a tempo: tap along to music you know to see roughly what tempo it is (owner, 2026-11-01),
+ *   then put that tempo on the selected counts or the stretch under the playhead.
+ * - Tap along (#1555): arms a take; pressing Play starts it (`tapAlongStore.ts`). The panel shows
+ *   the take and its review, and stays open until it's kept or discarded.
+ *
+ * The panel opens on the tab it was left on.
  */
 import * as Popover from "@radix-ui/react-popover";
 import { HandTapIcon } from "@phosphor-icons/react";
@@ -23,8 +28,10 @@ export function TapTempo(props: {
     /** Tap along's take or review (TapAlongPanel), shown instead while there is one */
     tapAlong?: React.ReactNode;
 }) {
-    const taking = useTapAlong((s) => s.phase !== "idle");
-    const open = useTempoUi((s) => s.tapOpen) || taking;
+    const phase = useTapAlong((s) => s.phase);
+    const tab = useTapAlong((s) => s.tab);
+    const taking = phase === "tapping" || phase === "review";
+    const open = useTempoUi((s) => s.tapOpen) || phase !== "idle";
     const taps = useTempoUi((s) => s.tapTimes);
     const setOpen = useTempoUi((s) => s.setTapOpen);
     const tap = useTempoUi((s) => s.tap);
@@ -41,7 +48,11 @@ export function TapTempo(props: {
             open={open}
             // a take or its review stays open until it's kept or discarded
             onOpenChange={(next) => {
-                if (!taking) setOpen(next);
+                if (taking) return;
+                setOpen(next);
+                const take = useTapAlong.getState();
+                if (!next) take.disarm();
+                else if (take.tab === "along") take.arm();
             }}
         >
             <ShortcutTooltip
@@ -71,7 +82,8 @@ export function TapTempo(props: {
                     sideOffset={6}
                     collisionPadding={8}
                     data-testid="tap-tempo"
-                    className={`${POPOVER_CLASS} z-[100] flex w-320 flex-col gap-8`}
+                    // tall reviews scroll; Keep and Discard stay in view
+                    className={`${POPOVER_CLASS} z-[100] flex max-h-[var(--radix-popover-content-available-height)] w-320 flex-col gap-8 overflow-y-auto overscroll-contain`}
                     onPointerDown={(e) => e.stopPropagation()}
                     // the T key taps; focus stays where it was so Space still plays
                     onOpenAutoFocus={(e) => e.preventDefault()}
@@ -79,24 +91,61 @@ export function TapTempo(props: {
                     // selected and played: the toolbar button or Esc closes it
                     onInteractOutside={(e) => e.preventDefault()}
                 >
-                    {taking ? (
+                    {!taking && (
+                        <div className="flex items-center gap-4" role="tablist">
+                            {(
+                                [
+                                    [
+                                        "find",
+                                        tolgee.t(
+                                            "tempoMode.tap.findTab",
+                                            "Find a tempo",
+                                        ),
+                                    ],
+                                    [
+                                        "along",
+                                        tolgee.t(
+                                            "tempoMode.tap.alongTab",
+                                            "Tap along",
+                                        ),
+                                    ],
+                                ] as const
+                            ).map(([value, label]) => (
+                                <button
+                                    key={value}
+                                    type="button"
+                                    role="tab"
+                                    data-testid={`tap-tab-${value}`}
+                                    aria-selected={tab === value}
+                                    className={toolButton(tab === value)}
+                                    onClick={(e) => {
+                                        const take = useTapAlong.getState();
+                                        take.setTab(value);
+                                        setOpen(true);
+                                        if (value === "along") take.arm();
+                                        else take.disarm();
+                                        // Space plays, never re-presses this
+                                        e.currentTarget.blur();
+                                    }}
+                                >
+                                    {label}
+                                </button>
+                            ))}
+                            {tab === "find" && taps.length > 0 && (
+                                <span className="text-text-subtitle text-sub ml-auto">
+                                    {tolgee.t(
+                                        "tempoMode.tap.count",
+                                        "{count, plural, one {# tap} other {# taps}}",
+                                        { count: taps.length },
+                                    )}
+                                </span>
+                            )}
+                        </div>
+                    )}
+                    {phase !== "idle" ? (
                         props.tapAlong
                     ) : (
                         <>
-                            <div className="flex items-baseline justify-between">
-                                <span className="text-body font-bold">
-                                    {name}
-                                </span>
-                                <span className="text-text-subtitle text-sub">
-                                    {taps.length === 0
-                                        ? ""
-                                        : tolgee.t(
-                                              "tempoMode.tap.count",
-                                              "{count, plural, one {# tap} other {# taps}}",
-                                              { count: taps.length },
-                                          )}
-                                </span>
-                            </div>
                             <div
                                 data-testid="tap-tempo-bpm"
                                 className="text-h3 text-center leading-[32px] font-bold tabular-nums"

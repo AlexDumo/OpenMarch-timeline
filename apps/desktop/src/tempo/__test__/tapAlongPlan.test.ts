@@ -13,9 +13,13 @@ const show = (overrides: Partial<TapAlongShow> = {}): TapAlongShow => ({
     ...overrides,
 });
 
-const take = (taps: number[], fromShowStart = false) => ({
+const take = (
+    taps: number[],
+    fromShowStart = false,
+    holdTaps = new Set<number>(),
+) => ({
     taps,
-    holdTaps: new Set<number>(),
+    holdTaps,
     fromShowStart,
     lag: 0,
 });
@@ -102,6 +106,27 @@ describe("planTapAlong", () => {
         const p = plan(s, taps);
         expect(p.durations.length).toBe(s.durations.length);
         expect(p.to - p.from).toBe(8);
+    });
+
+    it("holds the count Play started on until the first tap", () => {
+        const s = show();
+        const starts = startsOf(s.durations);
+        // Play at count 17 is a hold; the taps come 3 s later, at ♩120
+        const taps = [
+            starts[17]!,
+            ...Array.from({ length: 8 }, (_, i) => starts[17]! + 3 + i * 0.5),
+        ];
+        const result = planTapAlong(s, take(taps, false, new Set([0])), {
+            follow: "loose",
+        });
+        if (!result.ok) throw new Error(result.reason);
+        const p = result.plan;
+        expect(p.from).toBe(17);
+        expect(p.start.kind).toBe("pinned");
+        expect(p.holds.has(17)).toBe(true);
+        expect(p.durations[17]).toBeCloseTo(3, 2);
+        for (let b = 18; b < 25; b++)
+            expect(p.durations[b]).toBeCloseTo(0.5, 2);
     });
 
     it("refuses fewer than three taps", () => {

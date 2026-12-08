@@ -1,9 +1,10 @@
 /**
- * Tap along (fork #1555): what the Tap tempo panel shows while you tap along to the music, and the
- * review once the music stops: what the take found, how it joins the counts around it, Follow my
- * taps, tap timing, and Keep or Discard.
+ * Tap along (fork #1555): what the Tap tempo panel's Tap along tab shows. Armed: how to start and
+ * what pressing Play is. Tapping: the take so far, and presses that didn't count. Once the music
+ * stops, the review: what the take found, how it joins the counts around it, the fit's guesses,
+ * Follow my taps, tap timing, and Keep or Discard.
  */
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import clsx from "clsx";
 import { getButtonClassName } from "@openmarch/ui";
 import { T } from "@tolgee/react";
@@ -11,7 +12,7 @@ import Shortcut from "@/components/ui/Shortcut";
 import tolgee from "@/global/singletons/Tolgee";
 import type { FollowTaps } from "./tapFit";
 import type { TapAlongResult } from "./tapAlongPlan";
-import { LAG_STEP_MS, useTapAlong } from "./tapAlongStore";
+import { LAG_STEP_MS, useTapAlong, type PlayIs } from "./tapAlongStore";
 import { toolButton, withTextBody } from "./TempoToolbar";
 
 export interface TapAlongPanelProps {
@@ -59,6 +60,30 @@ const FOLLOW: { value: FollowTaps; label: () => string; hint: () => string }[] =
         },
     ];
 
+const PLAY_IS: { value: PlayIs; label: () => string; hint: () => string }[] = [
+    {
+        value: "count",
+        label: () => tolgee.t("tempoMode.tapAlong.playIs.count", "A count"),
+        hint: () =>
+            tolgee.t(
+                "tempoMode.tapAlong.playIs.countHint",
+                "Where the music starts is a count: tap the one after it",
+            ),
+    },
+    {
+        value: "hold",
+        label: () => tolgee.t("tempoMode.tapAlong.playIs.hold", "A hold"),
+        hint: () =>
+            tolgee.t(
+                "tempoMode.tapAlong.playIs.holdHint",
+                "The count where the music starts is held until your first tap: an intro, applause",
+            ),
+    },
+];
+
+/** More of the fit's guesses than this fold away behind "Show" */
+const FOLD_GUESSES = 4;
+
 export function TapAlongPanel(props: TapAlongPanelProps) {
     const phase = useTapAlong((s) => s.phase);
     const taps = useTapAlong((s) => s.taps);
@@ -66,6 +91,10 @@ export function TapAlongPanel(props: TapAlongPanelProps) {
     const follow = useTapAlong((s) => s.follow);
     const lagMs = useTapAlong((s) => s.lagMs);
     const keepAsTapped = useTapAlong((s) => s.keepAsTapped);
+    const playIs = useTapAlong((s) => s.playIs);
+    const ignored = useTapAlong((s) => s.ignored);
+    const ignoredWhy = useTapAlong((s) => s.ignoredWhy);
+    const [showGuesses, setShowGuesses] = useState(false);
     const store = useTapAlong.getState;
     const plan = props.result?.ok ? props.result.plan : null;
 
@@ -94,6 +123,69 @@ export function TapAlongPanel(props: TapAlongPanelProps) {
         window.addEventListener("keydown", onKey, true);
         return () => window.removeEventListener("keydown", onKey, true);
     }, [phase, plan, props, store]);
+
+    if (phase === "armed")
+        return (
+            <div className="flex flex-col gap-8" data-testid="tap-along-armed">
+                <div className="flex items-center gap-6">
+                    <span
+                        className="border-red size-8 shrink-0 rounded-full border-2"
+                        aria-hidden
+                    />
+                    <span className="text-body font-bold">
+                        {tolgee.t(
+                            "tempoMode.tapAlong.armed",
+                            "Ready to tap along",
+                        )}
+                    </span>
+                </div>
+                <div className="text-text-subtitle text-sub">
+                    <T
+                        keyName="tempoMode.tapAlong.armedInstructions"
+                        defaultValue="Press <play></play> to start the music, then tap <tap></tap> on every count. <hold></hold> holds a count. Stop the music to review."
+                        params={{
+                            play: () => <Shortcut action="playPause" />,
+                            tap: () => <Shortcut action="tapTempo" />,
+                            hold: () => <Shortcut action="tapHold" />,
+                        }}
+                    />
+                </div>
+                <div className="flex flex-col gap-4">
+                    <span className="text-text-subtitle text-sub">
+                        {tolgee.t(
+                            "tempoMode.tapAlong.playIsLabel",
+                            "Pressing Play is",
+                        )}
+                    </span>
+                    <div className="flex gap-4" role="radiogroup">
+                        {PLAY_IS.map((p) => (
+                            <button
+                                key={p.value}
+                                type="button"
+                                role="radio"
+                                data-testid={`tap-play-is-${p.value}`}
+                                aria-checked={playIs === p.value}
+                                title={p.hint()}
+                                className={toolButton(
+                                    playIs === p.value,
+                                    false,
+                                    "flex-1 justify-center",
+                                )}
+                                onClick={(e) => {
+                                    store().setPlayIs(p.value);
+                                    e.currentTarget.blur();
+                                }}
+                            >
+                                {p.label()}
+                            </button>
+                        ))}
+                    </div>
+                    <span className="text-text-subtitle text-sub">
+                        {PLAY_IS.find((p) => p.value === playIs)!.hint()}
+                    </span>
+                </div>
+            </div>
+        );
 
     if (phase === "tapping")
         return (
@@ -128,6 +220,24 @@ export function TapAlongPanel(props: TapAlongPanelProps) {
                             ` · ${tolgee.t("tempoMode.tapAlong.holds", "{count, plural, one {# hold} other {# holds}}", { count: holdTaps.size })}`}
                     </div>
                 )}
+                {ignored > 0 && (
+                    <div
+                        className="text-yellow text-sub"
+                        data-testid="tap-along-ignored"
+                    >
+                        {ignoredWhy === "noMusic"
+                            ? tolgee.t(
+                                  "tempoMode.tapAlong.ignoredNoMusic",
+                                  "{count, plural, one {# press didn't count} other {# presses didn't count}}: the music hadn't started.",
+                                  { count: ignored },
+                              )
+                            : tolgee.t(
+                                  "tempoMode.tapAlong.ignoredTooClose",
+                                  "{count, plural, one {# press didn't count} other {# presses didn't count}}: too soon after the one before.",
+                                  { count: ignored },
+                              )}
+                    </div>
+                )}
                 <div className="text-text-subtitle text-sub">
                     <T
                         keyName="tempoMode.tapAlong.instructions"
@@ -147,6 +257,9 @@ export function TapAlongPanel(props: TapAlongPanelProps) {
     const fit = plan?.fit;
     const filled = fit?.fixes.filter((f) => f.kind === "filled") ?? [];
     const dropped = fit?.fixes.filter((f) => f.kind === "dropped") ?? [];
+    const guesses =
+        (fit?.fixes.length ?? 0) + keepAsTapped.size + (fit?.gaps.length ?? 0);
+    const folded = guesses > FOLD_GUESSES && !showGuesses;
     const lagLabel =
         lagMs === 0
             ? tolgee.t("tempoMode.tapAlong.lagNone", "as tapped")
@@ -218,7 +331,8 @@ export function TapAlongPanel(props: TapAlongPanelProps) {
                     {/* how the take joins the counts around it */}
                     <ul className="text-text-subtitle text-sub flex list-none flex-col gap-2 p-0">
                         <li>
-                            {plan.start.kind === "count1"
+                            {plan.start.kind === "count1" &&
+                            Math.abs(plan.start.moved) >= 0.005
                                 ? tolgee.t(
                                       "tempoMode.tapAlong.startCount1",
                                       "Your first tap is count 1: the music moves {seconds} s to meet it.",
@@ -228,7 +342,7 @@ export function TapAlongPanel(props: TapAlongPanelProps) {
                                           ).toFixed(2),
                                       },
                                   )
-                                : plan.start.kind === "pinned"
+                                : plan.start.kind !== "leadIn"
                                   ? tolgee.t(
                                         "tempoMode.tapAlong.startPinned",
                                         "Starts on {where}, where it was.",
@@ -283,121 +397,183 @@ export function TapAlongPanel(props: TapAlongPanelProps) {
                         </li>
                     </ul>
 
-                    {/* the fit's guesses, each one undoable */}
-                    {(filled.length > 0 ||
-                        dropped.length > 0 ||
-                        keepAsTapped.size > 0) && (
-                        <div
-                            className="flex flex-col gap-4"
-                            data-testid="tap-along-fixes"
-                        >
-                            <span className="text-yellow text-sub">
+                    {/* many guesses fold away: Keep and Discard stay in reach */}
+                    {guesses > FOLD_GUESSES && (
+                        <div className="flex items-center gap-8">
+                            <span className="text-yellow text-sub mr-auto">
                                 {tolgee.t(
-                                    "tempoMode.tapAlong.fixes",
-                                    "{filled, plural, =0 {} one {# missed tap filled in. } other {# missed taps filled in. }}{dropped, plural, =0 {} one {# extra tap dropped.} other {# extra taps dropped.}} Click one to undo it.",
+                                    "tempoMode.tapAlong.guesses",
+                                    "{fixes, plural, =0 {} one {# tap fixed. } other {# taps fixed. }}{gaps, plural, =0 {} one {# silence.} other {# silences.}}",
                                     {
-                                        filled: filled.length,
-                                        dropped: dropped.length,
+                                        fixes:
+                                            fit.fixes.length +
+                                            keepAsTapped.size,
+                                        gaps: fit.gaps.length,
                                     },
                                 )}
                             </span>
-                            <div className="flex flex-wrap gap-4">
-                                {fit.fixes.map((f) => (
-                                    <button
-                                        key={`${f.kind}-${f.tap}`}
-                                        type="button"
-                                        className={toolButton(false)}
-                                        onClick={() => store().toggleFix(f.tap)}
-                                    >
-                                        {f.kind === "filled"
-                                            ? tolgee.t(
-                                                  "tempoMode.tapAlong.filledAt",
-                                                  "Filled in at {where}",
-                                                  {
-                                                      where: props.countLabel(
-                                                          plan.from + f.count,
-                                                      ),
-                                                  },
-                                              )
-                                            : tolgee.t(
-                                                  "tempoMode.tapAlong.droppedAt",
-                                                  "Dropped at {where}",
-                                                  {
-                                                      where: props.countLabel(
-                                                          plan.from + f.count,
-                                                      ),
-                                                  },
-                                              )}
-                                    </button>
-                                ))}
-                                {[...keepAsTapped].map((tap) => (
-                                    <button
-                                        key={`kept-${tap}`}
-                                        type="button"
-                                        className={toolButton(true)}
-                                        onClick={() => store().toggleFix(tap)}
-                                    >
-                                        {tolgee.t(
-                                            "tempoMode.tapAlong.keptTap",
-                                            "Tap {n} as tapped",
-                                            { n: tap + 1 },
-                                        )}
-                                    </button>
-                                ))}
-                            </div>
+                            <button
+                                type="button"
+                                data-testid="tap-along-show-guesses"
+                                className={toolButton(showGuesses)}
+                                onClick={(e) => {
+                                    setShowGuesses(!showGuesses);
+                                    e.currentTarget.blur();
+                                }}
+                            >
+                                {showGuesses
+                                    ? tolgee.t(
+                                          "tempoMode.tapAlong.hideGuesses",
+                                          "Hide",
+                                      )
+                                    : tolgee.t(
+                                          "tempoMode.tapAlong.showGuesses",
+                                          "Show",
+                                      )}
+                            </button>
                         </div>
                     )}
 
-                    {/* silences in the take: a hold, or counts you didn't tap */}
-                    {fit.gaps.map((g) => (
-                        <div
-                            key={g.tap}
-                            className="flex flex-col gap-4"
-                            data-testid="tap-along-gap"
-                        >
-                            <span className="text-sub">
-                                {tolgee.t(
-                                    "tempoMode.tapAlong.gap",
-                                    "No taps for {seconds} s at {where}:",
-                                    {
-                                        seconds: g.seconds.toFixed(1),
-                                        where: props.countLabel(
-                                            plan.from + g.count,
-                                        ),
-                                    },
-                                )}
-                            </span>
-                            <div className="flex gap-4">
-                                <button
-                                    type="button"
-                                    className={toolButton(g.reading === "hold")}
-                                    onClick={() =>
-                                        store().setGapReading(g.tap, "hold")
-                                    }
-                                >
+                    {/* the fit's guesses, each one undoable */}
+                    {!folded &&
+                        (filled.length > 0 ||
+                            dropped.length > 0 ||
+                            keepAsTapped.size > 0) && (
+                            <div
+                                className="flex flex-col gap-4"
+                                data-testid="tap-along-fixes"
+                            >
+                                <span className="text-yellow text-sub">
                                     {tolgee.t(
-                                        "tempoMode.tapAlong.gapHold",
-                                        "A hold",
+                                        "tempoMode.tapAlong.fixes",
+                                        "{filled, plural, =0 {} one {# missed tap filled in. } other {# missed taps filled in. }}{dropped, plural, =0 {} one {# extra tap dropped.} other {# extra taps dropped.}} Click one to undo it.",
+                                        {
+                                            filled: filled.length,
+                                            dropped: dropped.length,
+                                        },
                                     )}
-                                </button>
-                                <button
-                                    type="button"
-                                    className={toolButton(
-                                        g.reading === "missed",
-                                    )}
-                                    onClick={() =>
-                                        store().setGapReading(g.tap, "missed")
-                                    }
-                                >
-                                    {tolgee.t(
-                                        "tempoMode.tapAlong.gapMissed",
-                                        "{count, plural, one {# count I didn't tap} other {# counts I didn't tap}}",
-                                        { count: Math.max(1, g.missedCounts) },
-                                    )}
-                                </button>
+                                </span>
+                                <div className="flex flex-wrap gap-4">
+                                    {fit.fixes.map((f) => (
+                                        <button
+                                            key={`${f.kind}-${f.tap}`}
+                                            type="button"
+                                            className={toolButton(false)}
+                                            onClick={(e) => {
+                                                store().toggleFix(f.tap);
+                                                e.currentTarget.blur();
+                                            }}
+                                        >
+                                            {f.kind === "filled"
+                                                ? tolgee.t(
+                                                      "tempoMode.tapAlong.filledAt",
+                                                      "Filled in at {where}",
+                                                      {
+                                                          where: props.countLabel(
+                                                              plan.from +
+                                                                  f.count,
+                                                          ),
+                                                      },
+                                                  )
+                                                : tolgee.t(
+                                                      "tempoMode.tapAlong.droppedAt",
+                                                      "Dropped at {where}",
+                                                      {
+                                                          where: props.countLabel(
+                                                              plan.from +
+                                                                  f.count,
+                                                          ),
+                                                      },
+                                                  )}
+                                        </button>
+                                    ))}
+                                    {[...keepAsTapped].map((tap) => (
+                                        <button
+                                            key={`kept-${tap}`}
+                                            type="button"
+                                            className={toolButton(true)}
+                                            onClick={(e) => {
+                                                store().toggleFix(tap);
+                                                e.currentTarget.blur();
+                                            }}
+                                        >
+                                            {tolgee.t(
+                                                "tempoMode.tapAlong.keptTap",
+                                                "Tap {n} as tapped",
+                                                { n: tap + 1 },
+                                            )}
+                                        </button>
+                                    ))}
+                                </div>
                             </div>
-                        </div>
-                    ))}
+                        )}
+
+                    {/* silences in the take: a hold, or counts you didn't tap */}
+                    {!folded &&
+                        fit.gaps.map((g) => (
+                            <div
+                                key={g.tap}
+                                className="flex flex-col gap-4"
+                                data-testid="tap-along-gap"
+                            >
+                                <span className="text-sub">
+                                    {tolgee.t(
+                                        "tempoMode.tapAlong.gap",
+                                        "No taps for {seconds} s at {where}:",
+                                        {
+                                            seconds: g.seconds.toFixed(1),
+                                            where: props.countLabel(
+                                                plan.from + g.count,
+                                            ),
+                                        },
+                                    )}
+                                </span>
+                                <div className="flex gap-4">
+                                    <button
+                                        type="button"
+                                        className={toolButton(
+                                            g.reading === "hold",
+                                        )}
+                                        onClick={(e) => {
+                                            store().setGapReading(
+                                                g.tap,
+                                                "hold",
+                                            );
+                                            e.currentTarget.blur();
+                                        }}
+                                    >
+                                        {tolgee.t(
+                                            "tempoMode.tapAlong.gapHold",
+                                            "A hold",
+                                        )}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className={toolButton(
+                                            g.reading === "missed",
+                                        )}
+                                        onClick={(e) => {
+                                            store().setGapReading(
+                                                g.tap,
+                                                "missed",
+                                            );
+                                            e.currentTarget.blur();
+                                        }}
+                                    >
+                                        {tolgee.t(
+                                            "tempoMode.tapAlong.gapMissed",
+                                            "{count, plural, one {# count I didn't tap} other {# counts I didn't tap}}",
+                                            {
+                                                count: Math.max(
+                                                    1,
+                                                    g.missedCounts,
+                                                ),
+                                            },
+                                        )}
+                                    </button>
+                                </div>
+                            </div>
+                        ))}
                 </>
             )}
 
@@ -465,14 +641,14 @@ export function TapAlongPanel(props: TapAlongPanelProps) {
             </div>
 
             <div className="text-text-subtitle text-sub">
-                <T
-                    keyName="tempoMode.tapAlong.reviewHint"
-                    defaultValue="The lanes show the take. Tap <tap></tap> while the music plays to tap it again."
-                    params={{ tap: () => <Shortcut action="tapTempo" /> }}
-                />
+                {tolgee.t(
+                    "tempoMode.tapAlong.reviewHint",
+                    "The lanes show the take. Discard to tap it again.",
+                )}
             </div>
 
-            <div className="flex gap-8">
+            {/* in view however long the review is: the panel scrolls behind it */}
+            <div className="bg-modal backdrop-blur-32 sticky -bottom-12 -mx-12 -mb-12 flex gap-8 px-12 pt-4 pb-12">
                 <button
                     type="button"
                     className={toolButton(
@@ -480,7 +656,10 @@ export function TapAlongPanel(props: TapAlongPanelProps) {
                         false,
                         "flex-1 justify-center",
                     )}
-                    onClick={() => store().discard()}
+                    onClick={(e) => {
+                        store().discard();
+                        e.currentTarget.blur();
+                    }}
                 >
                     {tolgee.t("tempoMode.tapAlong.discard", "Discard")}
                 </button>

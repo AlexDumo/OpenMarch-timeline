@@ -5276,7 +5276,9 @@
             "useBpm": "Use ♩{bpm}",
             "useBpmOn": "Use ♩{bpm} <muted>on {target}</muted>",
             "useHint": "A steady tempo on the selected counts, or else on the tempo stretch under the playhead",
-            "useOn": "Use <muted>on {target}</muted>"
+            "useOn": "Use <muted>on {target}</muted>",
+            "findTab": "Find a tempo",
+            "alongTab": "Tap along"
         },
         "timeline": {
             "playFromPlayhead": "Play from the playhead",
@@ -5354,10 +5356,24 @@
             "discard": "Discard",
             "keep": "Keep",
             "instructions": "Tap <tap></tap> on every count. <hold></hold> holds a count (a fermata, applause). Stop the music to review.",
-            "reviewHint": "The lanes show the take. Tap <tap></tap> while the music plays to tap it again.",
+            "reviewHint": "The lanes show the take. Discard to tap it again.",
             "kept": "Tapped {where}",
             "endMovesLater": "The counts from {where} on move {seconds} s later.",
-            "endMovesEarlier": "The counts from {where} on move {seconds} s earlier."
+            "endMovesEarlier": "The counts from {where} on move {seconds} s earlier.",
+            "armed": "Ready to tap along",
+            "armedInstructions": "Press <play></play> to start the music, then tap <tap></tap> on every count. <hold></hold> holds a count. Stop the music to review.",
+            "playIsLabel": "Pressing Play is",
+            "playIs": {
+                "count": "A count",
+                "countHint": "Where the music starts is a count: tap the one after it",
+                "hold": "A hold",
+                "holdHint": "The count where the music starts is held until your first tap: an intro, applause"
+            },
+            "ignoredNoMusic": "{count, plural, one {# press didn't count} other {# presses didn't count}}: the music hadn't started.",
+            "ignoredTooClose": "{count, plural, one {# press didn't count} other {# presses didn't count}}: too soon after the one before.",
+            "guesses": "{fixes, plural, =0 {} one {# tap fixed. } other {# taps fixed. }}{gaps, plural, =0 {} one {# silence.} other {# silences.}}",
+            "showGuesses": "Show",
+            "hideGuesses": "Hide"
         }
     },
     "workspace": {
