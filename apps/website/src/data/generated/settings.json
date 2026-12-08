@@ -40,7 +40,7 @@
         "description": "How OpenMarch looks.",
         "settings": [
             {
-                "key": "settings.general.appearance",
+                "key": "settings.appearance.theme",
                 "label": "Theme",
                 "options": [
                     {
