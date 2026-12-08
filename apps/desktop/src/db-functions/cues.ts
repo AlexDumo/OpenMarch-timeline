@@ -13,6 +13,7 @@ import { schema } from "@/global/database/db";
 import { DbConnection, DbTransaction } from "./types";
 import { afterHistoryCommit, transactionWithHistory } from "./history";
 import { nearestSurvivingBeatByTime } from "./itemBeatRemap";
+import { storedBeatIdInTransaction } from "./endlessCounts";
 import { markPropFacingModelInTransaction } from "./timelineLanes";
 
 export interface DatabaseCue {
@@ -219,7 +220,11 @@ const insertPerformersInTransaction = async (
     if (onItem) await markPropFacingModelInTransaction(tx);
 };
 
-/** Creates cues with their performers. Throws if a cue names no marcher. */
+/**
+ * Creates cues with their performers. Throws if a cue names no marcher. A cue on an endless beat
+ * (`endlessIdOf`, set at the playhead past the stored counts, fork #1545) has the counts up to it
+ * stored first, in the same edit.
+ */
 export const createCuesInTransaction = async ({
     tx,
     newCues,
@@ -230,9 +235,13 @@ export const createCuesInTransaction = async ({
     const created: DatabaseCue[] = [];
     for (const args of newCues) {
         assertHasPerformers(args.marcherIds);
+        const beatId = await storedBeatIdInTransaction({
+            tx,
+            beatId: args.beatId,
+        });
         const row = await tx
             .insert(schema.cues)
-            .values(newCueArgsToRealNewCue(args))
+            .values(newCueArgsToRealNewCue({ ...args, beatId }))
             .returning()
             .get();
         await insertPerformersInTransaction(tx, row.id, args.marcherIds);
@@ -249,6 +258,7 @@ export const createCuesInTransaction = async ({
 /**
  * Updates cues. New `marcherIds` replace the performers: the ones removed are deleted and the
  * new ones inserted, so performers that stay keep their rows. Throws if that leaves a cue none.
+ * A move onto an endless beat stores the counts up to it first (`createCuesInTransaction`).
  */
 export const updateCuesInTransaction = async ({
     tx,
@@ -261,7 +271,11 @@ export const updateCuesInTransaction = async ({
     for (const { id, marcherIds, ...args } of modifiedCues) {
         const set: Partial<RealNewCue> = {};
         if (args.type !== undefined) set.type = args.type;
-        if (args.beatId !== undefined) set.beat_id = args.beatId;
+        if (args.beatId !== undefined)
+            set.beat_id = await storedBeatIdInTransaction({
+                tx,
+                beatId: args.beatId,
+            });
         if (args.value !== undefined) set.value = args.value;
         if (args.settings !== undefined)
             set.settings_json = serializeSettings(args.settings);

@@ -83,6 +83,44 @@ const shots = [
             };
         },
     },
+    {
+        id: "reference-change-shortcut",
+        kind: "still",
+        // The command palette with metronome typed, the pointer on the highlighted row's gear
+        // and its tooltip, Change shortcut… (#1496)
+        async setup({ page, wait, around, union }) {
+            // The demo is a 0.1.7 show: confirm its conversion if the app asks
+            for (let i = 0; i < 120; i++) {
+                const ready = await page.evaluate(
+                    () => (window.fieldTest?.marchers().length ?? 0) > 0,
+                );
+                if (ready) break;
+                const confirm = page.getByRole("button", { name: "Confirm" });
+                if (await confirm.isVisible().catch(() => false))
+                    await confirm.click().catch(() => {});
+                await wait(500);
+            }
+            await wait(1500);
+            await page.keyboard.press("Control+KeyK");
+            await wait(800);
+            await page.keyboard.type("metronome", { delay: 60 });
+            await wait(1000);
+            await page
+                .getByRole("option", { name: /Toggle metronome/ })
+                .getByTestId("change-shortcut-button")
+                .hover();
+            await page.getByRole("tooltip").first().waitFor({ timeout: 5000 });
+            await wait(500);
+            // The tooltip as drawn: Radix's role="tooltip" node is a hidden copy for screen readers
+            const tip = page
+                .locator("[data-radix-popper-content-wrapper]")
+                .last();
+            const dialog = page.getByRole("dialog").last();
+            return {
+                box: union(await around(dialog, 10), await around(tip, 10)),
+            };
+        },
+    },
 ];
 
 export default shots;

@@ -4680,7 +4680,9 @@
             "ui": "View",
             "field": "Field",
             "path": "Paths"
-        }
+        },
+        "settingsHint": "Change and add shortcuts:",
+        "settingsLink": "Settings › Keyboard shortcuts"
     },
     "shortcut": {
         "gesture": {
@@ -6067,5 +6069,9 @@
             "noCameras": "This venue has no cameras. Add one in the 3D View's Cameras panel.",
             "noCount": "Move the playhead onto a count"
         }
+    },
+    "changeShortcut": {
+        "label": "Change shortcut…",
+        "ariaLabel": "Change shortcut for {action}"
     }
 }
