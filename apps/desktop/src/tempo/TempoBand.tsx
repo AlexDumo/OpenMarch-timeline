@@ -3711,12 +3711,7 @@ function TempoLanes({ geometry }: { geometry: TimelineBandGeometry }) {
                         <div
                             key={i}
                             data-testid="tap-along-tick"
-                            className={clsx(
-                                "pointer-events-none absolute w-2 rounded-full",
-                                tapAlong.holdTaps.has(i)
-                                    ? "bg-yellow"
-                                    : "bg-accent",
-                            )}
+                            className="bg-accent pointer-events-none absolute w-2"
                             style={{
                                 left: x - 1,
                                 top: MUSIC.top + 6,

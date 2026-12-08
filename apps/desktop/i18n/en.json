@@ -5316,11 +5316,8 @@
         "tapAlong": {
             "follow": {
                 "one": "One tempo",
-                "oneHint": "One steady tempo from your first tap to your last",
                 "loose": "Loosely",
-                "looseHint": "Steady stretches, gradual changes and sudden jumps, with the counts even inside each",
-                "close": "Closely",
-                "closeHint": "Each count leans toward your tap: for rubato and ballads"
+                "close": "Closely"
             },
             "tapping": "Tapping along",
             "liveCount": "{count, plural, one {# count} other {# counts}}",
@@ -5342,7 +5339,6 @@
             "startLeadIn": "Starts on {where}. {before} are re-spaced to meet your first tap.",
             "endStays": "The counts after it stay on the music.",
             "endEnd": "It runs to the end of the counts.",
-            "fixes": "{filled, plural, =0 {} one {# missed tap filled in. } other {# missed taps filled in. }}{dropped, plural, =0 {} one {# extra tap dropped.} other {# extra taps dropped.}} Click one to undo it.",
             "filledAt": "Filled in at {where}",
             "droppedAt": "Dropped at {where}",
             "keptTap": "Tap {n} as tapped",
@@ -5350,30 +5346,28 @@
             "gapHold": "A hold",
             "gapMissed": "{count, plural, one {# count I didn't tap} other {# counts I didn't tap}}",
             "followLabel": "Follow my taps",
-            "timing": "Tap timing: {lag}",
             "earlierButton": "Earlier",
             "laterButton": "Later",
             "discard": "Discard",
             "keep": "Keep",
             "instructions": "Tap <tap></tap> on every count. <hold></hold> holds a count (a fermata, applause). Stop the music to review.",
-            "reviewHint": "The lanes show the take. Discard to tap it again.",
             "kept": "Tapped {where}",
             "endMovesLater": "The counts from {where} on move {seconds} s later.",
             "endMovesEarlier": "The counts from {where} on move {seconds} s earlier.",
-            "armed": "Ready to tap along",
-            "armedInstructions": "Press <play></play> to start the music, then tap <tap></tap> on every count. <hold></hold> holds a count. Stop the music to review.",
             "playIsLabel": "Pressing Play is",
             "playIs": {
                 "count": "A count",
-                "countHint": "Where the music starts is a count: tap the one after it",
-                "hold": "A hold",
-                "holdHint": "The count where the music starts is held until your first tap: an intro, applause"
+                "hold": "A hold"
             },
             "ignoredNoMusic": "{count, plural, one {# press didn't count} other {# presses didn't count}}: the music hadn't started.",
             "ignoredTooClose": "{count, plural, one {# press didn't count} other {# presses didn't count}}: too soon after the one before.",
             "guesses": "{fixes, plural, =0 {} one {# tap fixed. } other {# taps fixed. }}{gaps, plural, =0 {} one {# silence.} other {# silences.}}",
             "showGuesses": "Show",
-            "hideGuesses": "Hide"
+            "hideGuesses": "Hide",
+            "armedCount": "Press <play></play>: where the music starts is a count. Tap <tap></tap> on each count after it; <hold></hold> holds one.",
+            "armedHold": "Press <play></play>: the count where the music starts holds until your first tap. Tap <tap></tap> on each count; <hold></hold> holds one.",
+            "timingLabel": "Tap timing",
+            "fixesLabel": "Fixed taps: click one to undo it"
         }
     },
     "workspace": {

@@ -17,8 +17,8 @@ import tolgee from "@/global/singletons/Tolgee";
 import { tapBpm } from "./tapTempoMath";
 import { toolButton, withTextBody } from "./TempoToolbar";
 import { useTempoUi } from "./tempoUi";
-import { useTapAlong } from "./tapAlongStore";
-import { getButtonClassName } from "@openmarch/ui";
+import { useTapAlong, type TapTab } from "./tapAlongStore";
+import { getButtonClassName, SegmentedTextSwitch } from "@openmarch/ui";
 import { POPOVER_CLASS } from "@/components/ui/popupClasses";
 
 export function TapTempo(props: {
@@ -82,8 +82,8 @@ export function TapTempo(props: {
                     sideOffset={6}
                     collisionPadding={8}
                     data-testid="tap-tempo"
-                    // tall reviews scroll; Keep and Discard stay in view
-                    className={`${POPOVER_CLASS} z-[100] flex max-h-[var(--radix-popover-content-available-height)] w-320 flex-col gap-8 overflow-y-auto overscroll-contain`}
+                    // a long review scrolls inside it, with Keep and Discard below
+                    className={`${POPOVER_CLASS} z-[100] flex max-h-[var(--radix-popover-content-available-height)] w-320 flex-col gap-8`}
                     onPointerDown={(e) => e.stopPropagation()}
                     // the T key taps; focus stays where it was so Space still plays
                     onOpenAutoFocus={(e) => e.preventDefault()}
@@ -92,45 +92,43 @@ export function TapTempo(props: {
                     onInteractOutside={(e) => e.preventDefault()}
                 >
                     {!taking && (
-                        <div className="flex items-center gap-4" role="tablist">
-                            {(
-                                [
-                                    [
-                                        "find",
-                                        tolgee.t(
+                        <div className="flex items-center gap-8">
+                            <SegmentedTextSwitch
+                                ariaLabel={name}
+                                testId="tap-tabs"
+                                selected={tab}
+                                setSelected={(value) => {
+                                    const take = useTapAlong.getState();
+                                    take.setTab(value as TapTab);
+                                    setOpen(true);
+                                    if (value === "along") take.arm();
+                                    else take.disarm();
+                                    // Space plays, never re-presses the switch
+                                    (
+                                        document.activeElement as HTMLElement | null
+                                    )?.blur();
+                                }}
+                                className="shrink-0 flex-nowrap"
+                                itemClassName="whitespace-nowrap"
+                                options={[
+                                    {
+                                        value: "find",
+                                        testId: "tap-tab-find",
+                                        label: tolgee.t(
                                             "tempoMode.tap.findTab",
                                             "Find a tempo",
                                         ),
-                                    ],
-                                    [
-                                        "along",
-                                        tolgee.t(
+                                    },
+                                    {
+                                        value: "along",
+                                        testId: "tap-tab-along",
+                                        label: tolgee.t(
                                             "tempoMode.tap.alongTab",
                                             "Tap along",
                                         ),
-                                    ],
-                                ] as const
-                            ).map(([value, label]) => (
-                                <button
-                                    key={value}
-                                    type="button"
-                                    role="tab"
-                                    data-testid={`tap-tab-${value}`}
-                                    aria-selected={tab === value}
-                                    className={toolButton(tab === value)}
-                                    onClick={(e) => {
-                                        const take = useTapAlong.getState();
-                                        take.setTab(value);
-                                        setOpen(true);
-                                        if (value === "along") take.arm();
-                                        else take.disarm();
-                                        // Space plays, never re-presses this
-                                        e.currentTarget.blur();
-                                    }}
-                                >
-                                    {label}
-                                </button>
-                            ))}
+                                    },
+                                ]}
+                            />
                             {tab === "find" && taps.length > 0 && (
                                 <span className="text-text-subtitle text-sub ml-auto">
                                     {tolgee.t(
