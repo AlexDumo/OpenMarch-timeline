@@ -73,8 +73,8 @@ describe("runCommand's checks before anything runs", () => {
                     expertOnly: true,
                     forAgents: {
                         name: "test_command",
-                        titleKey: "commands.swapMarchers.title",
-                        descriptionKey: "commands.swapMarchers.description",
+                        titleKey: "commands.configureField.title",
+                        descriptionKey: "commands.configureField.description",
                         destructive: false,
                         idempotent: false,
                     },
@@ -83,7 +83,9 @@ describe("runCommand's checks before anything runs", () => {
                 { surface: "agent" },
             );
             expect(result).toMatchObject({ ok: false, code: "expert_only" });
-            expect(!result.ok && result.reason).toContain("Swap marchers");
+            expect(!result.ok && result.reason).toContain(
+                "Configure the field",
+            );
             expect(isValidResult(result)).toBe(true);
             // In Expert it runs
             useEditorModeStore.setState({ mode: "expert" });
@@ -463,4 +465,62 @@ describeDbTests("runCommand's commit boundary", (it) => {
             expect(outcome.committed).toBe(true);
         }
     });
+
+    it("a dry run can't write: the attempt is refused and nothing changes", async ({
+        db,
+    }) => {
+        const before = await fieldName(db);
+        const group = await getCurrentUndoGroup(db);
+        const outcome = await runCommand(
+            commandOf(async (p, ctx) => {
+                await renameField(ctx, p.name);
+                return succeed("Renamed.", { dryRun: true });
+            }),
+            { name: "Not on a dry run", count: 1 },
+            { surface: "agent", db, dryRun: true },
+        );
+        expect(outcome.result).toMatchObject({
+            ok: false,
+            code: "internal_error",
+        });
+        expect(outcome.committed).toBe(false);
+        expect(await fieldName(db)).toBe(before);
+        expect(await getCurrentUndoGroup(db)).toBe(group);
+    });
+
+    it("a write through the command's connection after it returned isn't the command's", async ({
+        db,
+    }) => {
+        let kept: CommandContext | undefined;
+        const outcome = await runCommand(
+            commandOf(async (_p, ctx) => {
+                kept = ctx;
+                return succeed("Read only.");
+            }),
+            good,
+            { surface: "agent", db },
+        );
+        expect(outcome.committed).toBe(false);
+        // A toast's follow-up (Only Page N) writing later, as the person's own edit
+        await renameField(kept!, "Later");
+        expect(await fieldName(db)).toBe("Later");
+        expect(kept!.committed()).toBe(false);
+    });
+});
+
+describe("runCommand's refusal reasons", () => {
+    plainIt(
+        "cap an unknown parameter's name, the caller's own text",
+        async () => {
+            const long = "x".repeat(500);
+            const { result } = await runCommand(
+                ok,
+                { ...good, [long]: 1 },
+                { surface: "agent" },
+            );
+            expect(result).toMatchObject({ ok: false, code: "invalid_params" });
+            expect(!result.ok && result.param!.length).toBeLessThanOrEqual(41);
+            expect(!result.ok && result.reason.length).toBeLessThan(200);
+        },
+    );
 });

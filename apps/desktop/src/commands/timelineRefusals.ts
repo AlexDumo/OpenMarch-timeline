@@ -36,7 +36,8 @@ export function timelineRefusal(error: unknown): CommandRefusal {
         );
     }
     const code = timelineErrorCode(error);
-    if (code !== null)
+    // A database failure isn't the edit being refused (ADR 0022 §6)
+    if (code !== null && code !== "E-DB")
         return refuse(
             "edit_refused",
             // A held conflict and a refused argument can name marchers

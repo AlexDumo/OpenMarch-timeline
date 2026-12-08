@@ -29,14 +29,15 @@ export function useConfigureField(): (
     const { t } = useTranslate();
     return useCallback(
         async (params) => {
-            const { detail } = await trackFieldEdit(
+            const { detail, committed } = await trackFieldEdit(
                 runCommand(configureFieldCommand, params, {
                     surface: "person",
                 }),
             );
             if (!isFieldEditResult(detail)) {
                 console.error("Field edit failed", detail);
-                toast.error(t("fieldEdits.issues.invalid"));
+                // Written, then something after it failed: the edit stands, so say nothing
+                if (!committed) toast.error(t("fieldEdits.issues.invalid"));
                 return null;
             }
             const issue = detail.diff.errors[0];

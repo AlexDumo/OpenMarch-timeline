@@ -3,6 +3,7 @@ import { describeDbTests, schema, type DbConnection } from "@/test/base";
 import { createItems } from "@/db-functions/items";
 import { getCurrentUndoGroup, performUndo } from "@/db-functions/history";
 import { useEditorModeStore } from "@/stores/EditorModeStore";
+import { setSelectedMarchers } from "@/stores/SelectedMarchersStore";
 import { useTimelineSelectionStore } from "@/stores/TimelineSelectionStore";
 import {
     startTimelineResolver,
@@ -23,6 +24,7 @@ afterEach(() => {
     stopTimelineResolver();
     useTimelineSelectionStore.getState().reset();
     useEditorModeStore.setState({ mode: "expert" });
+    setSelectedMarchers([]);
 });
 
 const positionAt = (marcherId: number, beat: number) =>
@@ -74,6 +76,43 @@ describeDbTests("swapMarchers command", (it) => {
         await timelineResolverSettled();
         expect(positionAt(2, 0)).toEqual(b);
         expect(positionAt(4, 0)).toEqual(a);
+    });
+
+    it("on the person's surfaces the two selected are the default; the result says it at once", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        await startTimelineResolver(db);
+        useTimelineSelectionStore.getState().selectRange(9, 17);
+        const a = positionAt(8, 17);
+        const b = positionAt(9, 17);
+        setSelectedMarchers([{ id: 8 }, { id: 9 }] as never);
+        const outcome = await runCommand(
+            swapMarchersCommand,
+            {},
+            { surface: "person", db },
+        );
+        expect(outcome.result).toMatchObject({
+            ok: true,
+            changed: { marchers: [8, 9] },
+        });
+        // No wait needed: the command awaited the resolver (ADR 0022 §4.6)
+        expect(positionAt(8, 17)).toEqual(b);
+        expect(positionAt(9, 17)).toEqual(a);
+        // An agent gets no default from the selection
+        expect(
+            (
+                await runCommand(
+                    swapMarchersCommand,
+                    {},
+                    { surface: "agent", db },
+                )
+            ).result,
+        ).toMatchObject({
+            ok: false,
+            code: "invalid_params",
+            param: "marchers",
+        });
     });
 
     it("a dry run says what it would do and writes nothing", async ({

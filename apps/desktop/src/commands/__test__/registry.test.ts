@@ -1,65 +1,160 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it as plainIt } from "vitest";
+import { z } from "zod";
+import { describeDbTests } from "@/test/base";
 import { ACTIONS } from "@/shortcuts/definitions";
-import { agentCommands, agentToolOf, agentTools, COMMANDS } from "../registry";
+import { configureFieldCommand } from "../configureField";
+import { REFUSAL_CODES } from "../result";
+import {
+    agentCommands,
+    agentToolOf,
+    agentTools,
+    commandOutputSchema,
+    COMMANDS,
+} from "../registry";
+import { runCommand } from "../runCommand";
+import { swapMarchersCommand } from "../swapMarchers";
+
+/** The result schema as an agent is told it, read back, to check results against */
+const advertisedResult = z.fromJSONSchema(commandOutputSchema());
+
+/**
+ * Parameters for every agent tool: valid ones (run as a dry run, so nothing is written) and
+ * invalid ones. A new flagged command must add its own here.
+ */
+const EXAMPLES: Record<string, { valid: unknown[]; invalid: unknown[] }> = {
+    configure_field: {
+        valid: [
+            { template: "COLLEGE_FOOTBALL_FIELD_WITH_END_ZONES" },
+            { template: "PRO_FOOTBALL_FIELD_NO_END_ZONES", keep: "lines" },
+        ],
+        invalid: [
+            {},
+            { template: 3 },
+            { template: "MOON" },
+            { template: "PRO_FOOTBALL_FIELD_NO_END_ZONES", keep: "all" },
+            { template: "PRO_FOOTBALL_FIELD_NO_END_ZONES", extra: true },
+            null,
+            [],
+        ],
+    },
+};
 
 describe("the command registry", () => {
-    it("has unique ids and tool names, and names only real actions", () => {
-        expect(new Set(COMMANDS.map((c) => c.id)).size).toBe(COMMANDS.length);
-        const names = agentCommands().map((c) => c.forAgents!.name);
-        expect(new Set(names).size).toBe(names.length);
-        for (const name of names) expect(name).toMatch(/^[a-z][a-z0-9_]*$/);
-        for (const command of COMMANDS)
-            if (command.actionId)
-                expect(ACTIONS).toHaveProperty(command.actionId);
-    });
+    plainIt(
+        "has unique ids and tool names, and names only real actions",
+        () => {
+            expect(new Set(COMMANDS.map((c) => c.id)).size).toBe(
+                COMMANDS.length,
+            );
+            const names = agentCommands().map((c) => c.forAgents!.name);
+            expect(new Set(names).size).toBe(names.length);
+            for (const name of names) expect(name).toMatch(/^[a-z][a-z0-9_]*$/);
+            for (const command of COMMANDS)
+                if (command.actionId)
+                    expect(ACTIONS).toHaveProperty(command.actionId);
+        },
+    );
 
-    it("lists the two reference commands for agents", () => {
-        expect(agentTools().map((t) => t.name)).toEqual([
-            "swap_marchers",
-            "configure_field",
-        ]);
-    });
+    plainIt(
+        "lists only flagged commands: Swap, which writes where the person's timeline is, isn't one yet",
+        () => {
+            expect(agentTools().map((t) => t.name)).toEqual([
+                "configure_field",
+            ]);
+            expect(agentToolOf(swapMarchersCommand)).toBeUndefined();
+        },
+    );
 
-    it("gives every tool a title, a description, both schemas and its hints", () => {
-        for (const tool of agentTools()) {
-            expect(tool.title).not.toBe("");
-            expect(tool.title).not.toMatch(/^commands\./);
-            expect(tool.description).not.toMatch(/^commands\./);
-            expect(tool.inputSchema).toMatchObject({
-                $schema: "https://json-schema.org/draft/2020-12/schema",
-                type: "object",
-                additionalProperties: false,
+    plainIt(
+        "gives every tool a title, a description, both schemas and its hints",
+        () => {
+            for (const tool of agentTools()) {
+                expect(tool.title).not.toBe("");
+                expect(tool.title).not.toMatch(/^commands\./);
+                expect(tool.description).not.toMatch(/^commands\./);
+                expect(tool.inputSchema).toMatchObject({
+                    $schema: "https://json-schema.org/draft/2020-12/schema",
+                    type: "object",
+                    additionalProperties: false,
+                });
+                expect(tool.outputSchema).toMatchObject({ type: "object" });
+                // Write tools aren't read-only; no tool reaches the outside world
+                expect(tool.annotations.readOnlyHint).toBe(false);
+                expect(tool.annotations.openWorldHint).toBe(false);
+                expect(JSON.parse(JSON.stringify(tool))).toEqual(tool);
+            }
+            const field = agentToolOf(configureFieldCommand)!;
+            expect(field.inputSchema).toMatchObject({ required: ["template"] });
+            expect(field.annotations).toMatchObject({
+                destructiveHint: true,
+                idempotentHint: true,
             });
-            expect(tool.outputSchema).toMatchObject({ type: "object" });
-            // Write tools aren't read-only; no tool reaches the outside world
-            expect(tool.annotations.readOnlyHint).toBe(false);
-            expect(tool.annotations.openWorldHint).toBe(false);
-            expect(JSON.parse(JSON.stringify(tool))).toEqual(tool);
-        }
-    });
+        },
+    );
 
-    it("makes ids required for agents: no parameter comes from the selection", () => {
-        const swap = agentTools().find((t) => t.name === "swap_marchers")!;
-        expect(swap.inputSchema).toMatchObject({
-            required: ["marchers"],
-            properties: {
-                marchers: { type: "array", minItems: 2, maxItems: 2 },
-            },
-        });
-        expect(swap.annotations).toMatchObject({
-            destructiveHint: true,
-            idempotentHint: false,
-        });
-        const field = agentTools().find((t) => t.name === "configure_field")!;
-        expect(field.inputSchema).toMatchObject({ required: ["template"] });
-        expect(field.annotations.idempotentHint).toBe(true);
-    });
+    plainIt(
+        "an id list parameter is required in its schema, with its length",
+        () => {
+            expect(
+                z.toJSONSchema(swapMarchersCommand.params, {
+                    target: "draft-2020-12",
+                    io: "input",
+                }),
+            ).toMatchObject({
+                required: ["marchers"],
+                properties: {
+                    marchers: { type: "array", minItems: 2, maxItems: 2 },
+                },
+            });
+        },
+    );
 
-    it("says in the description when a tool is Expert-only", () => {
+    plainIt("says in the description when a tool is Expert-only", () => {
         const tool = agentToolOf({
-            ...COMMANDS[0]!,
+            ...configureFieldCommand,
             expertOnly: true,
         })!;
         expect(tool.description).toMatch(/Expert mode/);
+    });
+
+    plainIt("has examples for every agent tool", () => {
+        expect(Object.keys(EXAMPLES).sort()).toEqual(
+            agentTools()
+                .map((t) => t.name)
+                .sort(),
+        );
+    });
+});
+
+describeDbTests("every agent tool's results", (it) => {
+    it("are JSON-safe and match the advertised output schema, valid or not", async ({
+        db,
+    }) => {
+        for (const command of agentCommands()) {
+            const { valid, invalid } = EXAMPLES[command.forAgents!.name]!;
+            const run = (params: unknown) =>
+                runCommand(command, params, {
+                    surface: "agent",
+                    db,
+                    dryRun: true,
+                });
+            for (const params of valid) {
+                const { result, committed } = await run(params);
+                expect(result.ok, JSON.stringify(result)).toBe(true);
+                expect(committed).toBe(false);
+                expect(advertisedResult.safeParse(result).success).toBe(true);
+                expect(JSON.parse(JSON.stringify(result))).toEqual(result);
+            }
+            for (const params of invalid) {
+                const { result } = await run(params);
+                expect(result).toMatchObject({
+                    ok: false,
+                    code: "invalid_params",
+                });
+                expect(REFUSAL_CODES).toContain(!result.ok && result.code);
+                expect(!result.ok && result.reason).not.toBe("");
+                expect(advertisedResult.safeParse(result).success).toBe(true);
+            }
+        }
     });
 });

@@ -547,14 +547,13 @@
             "unchanged": "Nothing changed: it was already that way."
         },
         "swapMarchers": {
-            "description": "Swaps the positions of two marchers or props where the person's timeline selection edits: the selected move's end, or the starting positions. Give both ids.",
             "summary": "Swapped the two marchers' positions.",
-            "summaryDryRun": "Would swap the two marchers' positions.",
-            "title": "Swap marchers"
+            "summaryDryRun": "Would swap the two marchers' positions."
         },
         "warnings": {
             "checkFailed": "The change was made, but a check after it failed. Read the show to see where it stands.",
-            "keptInMove": "Some of these marchers are in a shape or follow the leader, so they kept their move."
+            "keptInMove": "Some of these marchers are in a shape or follow the leader, so they kept their move.",
+            "expertMovesHere": "Some of these marchers use Expert moves here, so Basic mode left them where they are."
         }
     },
     "convertShow": {

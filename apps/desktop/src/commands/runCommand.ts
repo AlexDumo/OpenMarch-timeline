@@ -88,28 +88,53 @@ function paramOf(issue: {
     code?: string;
     keys?: readonly string[];
 }): string | undefined {
-    if (issue.code === "unrecognized_keys" && issue.keys?.[0])
-        return issue.keys[0];
-    const first = issue.path[0];
-    return first === undefined ? undefined : String(first);
+    const name =
+        issue.code === "unrecognized_keys" && issue.keys?.[0]
+            ? issue.keys[0]
+            : issue.path[0] === undefined
+              ? undefined
+              : String(issue.path[0]);
+    // An unknown key is the caller's own text: keep the reason a sentence
+    return name === undefined || name.length <= 40
+        ? name
+        : `${name.slice(0, 40)}…`;
+}
+
+/** A write attempted on a dry run's connection */
+class DryRunWriteError extends Error {
+    constructor() {
+        super("A dry run tried to write");
+        this.name = "DryRunWriteError";
+    }
 }
 
 /**
- * `db` with its transactions watched: once a `transactionWithHistory` on it commits, `onCommit`
- * runs (`afterHistoryCommit`, joined from inside the transaction, so a rolled-back one never calls
- * it). A command writes only through this, in one `transactionWithHistory`, so the runner knows
- * whether anything was written without asking the command. #1502 can take the step's actor,
- * label and id at this same point.
+ * `db` with its transactions watched while the command runs: once a `transactionWithHistory` on
+ * it commits, `onCommit` runs (`afterHistoryCommit`, joined from inside the transaction, so a
+ * rolled-back one never calls it). A command writes only through this, in one
+ * `transactionWithHistory`, so the runner knows whether anything was written without asking the
+ * command. On a dry run it refuses to open a transaction at all. Once `close` is called (the
+ * command has returned) it is the plain connection again: a toast the write left behind (Only
+ * Page N) that writes later through it is the person's own edit, not the command's. #1502 can
+ * take the step's actor, label and id at this same point.
+ *
+ * Commands must not open a plain `db.transaction` on it: `afterHistoryCommit` would join whichever
+ * `transactionWithHistory` is running, possibly someone else's.
  */
-function watchCommits(db: DbConnection, onCommit: () => void): DbConnection {
+function watchCommits(
+    db: DbConnection,
+    { onCommit, dryRun }: { onCommit: () => void; dryRun: boolean },
+): { db: DbConnection; close: () => void } {
     let transactions = 0;
-    return new Proxy(db, {
+    let open = true;
+    const watched = new Proxy(db, {
         get(target, prop) {
-            if (prop === "transaction")
+            if (prop === "transaction" && open)
                 return (
                     run: (tx: unknown) => Promise<unknown>,
                     config?: unknown,
                 ) => {
+                    if (dryRun) return Promise.reject(new DryRunWriteError());
                     transactions++;
                     // One step per command (ADR 0022 §4.5): a second one is a bug in the command
                     if (transactions > 1)
@@ -132,6 +157,12 @@ function watchCommits(db: DbConnection, onCommit: () => void): DbConnection {
                 : value;
         },
     });
+    return {
+        db: watched,
+        close: () => {
+            open = false;
+        },
+    };
 }
 
 /** The command's name in the app's language, for refusals that name it */
@@ -269,7 +300,7 @@ function checkedResult(
             result,
         );
         return committed
-            ? committedAnyway()
+            ? withDetail(committedAnyway(), details.get(result))
             : refuse(
                   "internal_error",
                   tolgee.t("commands.refusals.internalError"),
@@ -281,7 +312,7 @@ function checkedResult(
             `Command ${commandId} refused after its write committed`,
             result,
         );
-        return committedAnyway();
+        return withDetail(committedAnyway(), details.get(result));
     }
     return result;
 }
@@ -330,33 +361,43 @@ export async function runCommand<P extends Record<string, unknown>>(
     const parsed = parseParams(command, params, surface);
     if ("refusal" in parsed) return outcome(parsed.refusal);
 
-    const ctx: CommandContext = {
-        db: watchCommits(db, () => {
+    const watched = watchCommits(db, {
+        onCommit: () => {
             committed = true;
-        }),
+        },
+        dryRun,
+    });
+    const ctx: CommandContext = {
+        db: watched.db,
         surface,
         dryRun,
         signal,
         committed: () => committed,
     };
-    let result: CommandResult;
     try {
-        result = await command.run(parsed.data, ctx);
-    } catch (error) {
-        // Logged for the developer, never sent: it can hold SQL, file paths or show data
-        console.error(`Command ${command.id} failed`, error);
-        if (committed) return { ...outcome(committedAnyway()), detail: error };
-        return outcome(
-            refuse(
-                "internal_error",
-                tolgee.t("commands.refusals.internalError"),
-                {},
-                error,
-            ),
-        );
+        let result: CommandResult;
+        try {
+            result = await command.run(parsed.data, ctx);
+        } catch (error) {
+            // Logged for the developer, never sent: it can hold SQL, file paths or show data
+            console.error(`Command ${command.id} failed`, error);
+            if (committed)
+                return { ...outcome(committedAnyway()), detail: error };
+            return outcome(
+                refuse(
+                    "internal_error",
+                    tolgee.t("commands.refusals.internalError"),
+                    {},
+                    error,
+                ),
+            );
+        }
+        result = await withValidatorWarnings(command, parsed.data, result, ctx);
+        return outcome(checkedResult(command.id, result, committed));
+    } finally {
+        // Later writes through it (a toast's follow-up) are the person's own
+        watched.close();
     }
-    result = await withValidatorWarnings(command, parsed.data, result, ctx);
-    return outcome(checkedResult(command.id, result, committed));
 }
 
 /** A warning for a post-commit check that failed, for commands that run their own validators */
