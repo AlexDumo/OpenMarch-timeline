@@ -36,7 +36,9 @@ import {
  *   (`liftClear`),
  * - a `mover` keeps clear of controls and covers (`MOVER_AVOIDS`, `clearSpot`),
  * - layers at the field's top sit below a cover (`coverInset`, the `--field-top-inset` variable
- *   on the field).
+ *   on the field),
+ * - the Audience chip on a turned field (`AudienceChip`, an `info` layer) gives way to every other
+ *   layer, sliding along the edge it waits at (`slideClear`).
  *
  * Desktop has no pill, panel or touch rules, so nothing there changes.
  */
@@ -292,6 +294,40 @@ export function clearSpot(
     return best
         ? { left: best.left, top: best.top, clear: true }
         : { left: rect.left, top: rect.top, clear: false };
+}
+
+/** The step `slideClear` tries spots at, in CSS px */
+const SLIDE_STEP = 4;
+
+/**
+ * Where `rect` goes to keep clear of `obstacles` (with `gap` between) sliding only along `along`
+ * (a unit direction, either way), staying inside `bounds`: the nearest clear spot, or null when
+ * there is none.
+ */
+export function slideClear(
+    rect: Rect,
+    along: { x: number; y: number },
+    obstacles: readonly Rect[],
+    bounds: Rect,
+    gap = LAYER_GAP,
+): Rect | null {
+    const fits = (r: Rect) =>
+        r.left >= bounds.left - 0.5 &&
+        r.top >= bounds.top - 0.5 &&
+        r.left + r.width <= bounds.left + bounds.width + 0.5 &&
+        r.top + r.height <= bounds.top + bounds.height + 0.5;
+    const clear = (r: Rect) => !obstacles.some((o) => overlaps(r, o, gap));
+    const reach = bounds.width + bounds.height;
+    for (let d = 0; d <= reach; d += SLIDE_STEP)
+        for (const sign of d === 0 ? [1] : [1, -1]) {
+            const at = {
+                ...rect,
+                left: rect.left + along.x * d * sign,
+                top: rect.top + along.y * d * sign,
+            };
+            if (fits(at) && clear(at)) return at;
+        }
+    return null;
 }
 
 /**

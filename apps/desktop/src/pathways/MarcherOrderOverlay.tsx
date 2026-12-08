@@ -35,6 +35,7 @@ import {
     useState,
     useSyncExternalStore,
 } from "react";
+import { useFieldLayerRef } from "@/components/canvas/fieldLayers";
 import { useShallow } from "zustand/react/shallow";
 import { BackspaceIcon, XIcon } from "@phosphor-icons/react";
 import { T } from "@tolgee/react";
@@ -1569,10 +1570,13 @@ function OrderSweepBar({
     /** Nothing picked yet, and the order it starts from is on the field */
     shown: boolean;
 }) {
+    const layerRef = useFieldLayerRef<HTMLDivElement>();
     return (
         <div
             className={`${EDITOR_BAR} text-body text-text pointer-events-auto absolute top-12 left-1/2 z-10 -translate-x-1/2 gap-6 whitespace-nowrap`}
+            ref={layerRef}
             data-testid="order-sweep-bar"
+            data-field-layer="task"
         >
             <span className="px-4">
                 {following ? (
