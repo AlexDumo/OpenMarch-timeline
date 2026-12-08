@@ -2,7 +2,10 @@
 import {
     MENU_ACTION_CHANNEL,
     MENU_CHECKED_CHANNEL,
+    MENU_HISTORY_CHANNEL,
     parseMenuChecked,
+    parseMenuHistory,
+    type MenuHistoryLabels,
 } from "../../src/global/menuActions";
 import {
     app,
@@ -1325,15 +1328,28 @@ function broadcastSettingsChanged(
 let applicationMenu: Menu | null = null;
 /** Which of the menu's ticked items are on, as the editor last said (`MENU_CHECKED_CHANNEL`) */
 let menuChecked: Record<string, boolean> = {};
+/** What Undo and Redo would do, as the editor last said (`MENU_HISTORY_CHANNEL`) */
+let menuHistory: MenuHistoryLabels = { undo: null, redo: null };
 
 function showApplicationMenu() {
     applicationMenu = buildApplicationMenu({
         basic: store.get("editorMode") === "basic",
         saveNow: workingCopySavesEnabled(store.get(WORKING_COPY_SETTING)),
         checked: menuChecked,
+        history: menuHistory,
     });
     Menu.setApplicationMenu(applicationMenu);
 }
+
+// The editor names the step Undo and Redo would take back (ADR 0022 §2); the menu is built again
+ipcMain.on(MENU_HISTORY_CHANNEL, (event, payload: unknown) => {
+    if (win && event.sender !== win.webContents) return;
+    const next = parseMenuHistory(payload);
+    if (next.undo === menuHistory.undo && next.redo === menuHistory.redo)
+        return;
+    menuHistory = next;
+    showApplicationMenu();
+});
 
 // The editor says which View ▸ Show on field items are on; the menu is built again when one changes
 ipcMain.on(MENU_CHECKED_CHANNEL, (_event, payload: unknown) => {

@@ -7,6 +7,8 @@ covers:
   - apps/desktop/src/agents
   - apps/desktop/electron/main/agents
   - i18n:agents
+  - apps/desktop/src/db-functions/historySteps.ts
+  - action:showRecentChanges
 sidebar:
   order: 5
 ---
@@ -53,7 +55,13 @@ An agent works only on the show that's open, through the same actions you use. T
 - If you open another show while an agent works, its next change is refused until it reads the new show.
 - An agent can't open, save or close shows, read other files, use the network, or change OpenMarch's settings.
 
-While an agent is working, the title bar shows its name next to the version. Select it to open Agents settings or to <Ui k="agents.indicator.turnOff" />, which disconnects every agent at once.
+## See what an agent changed
+
+While an agent is working, the title bar shows its name next to the version, and it stays there while the show has any change an agent made. Select it to see <Ui k="agents.history.title" plain />: the show's changes since it opened, newest first, each with who made it (the agent's name, or <Ui k="agents.you" plain />) and when. Changes you've undone stay in the list, dimmed. Select a change to go to the page it changed. <Ui k="menu.edit.title" plain /> › <Ui k="menu.edit.recentChanges" plain /> opens the same list.
+
+Undo and Redo name the change they would take back and, for an agent's change, who made it: "Undo Configure the field · Claude Desktop" in the <Ui k="menu.edit.title" plain /> menu, the command palette and the title bar's Undo button. Your own changes show their name alone.
+
+From the same list, <Ui k="agents.indicator.turnOff" /> disconnects every agent at once.
 
 <Aside type="caution">What an agent reads, including marcher names and notes, goes to the AI service it uses. Text in a show someone shared with you could try to steer an agent; OpenMarch limits what agents can do inside OpenMarch, but not what an agent with other tools (files, a shell, email) does elsewhere.</Aside>
 

@@ -136,6 +136,11 @@
             }
         ]
     },
+    "showRecentChanges": {
+        "label": "Recent changes",
+        "category": "edit",
+        "bindings": []
+    },
     "nextPage": {
         "label": "Next page",
         "category": "navigation",

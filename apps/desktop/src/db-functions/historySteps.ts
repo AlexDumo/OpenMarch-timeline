@@ -48,6 +48,32 @@ const slots: Record<StepStack, Map<number, Slot>> = {
 };
 const slotsByStepId = new Map<string, Slot>();
 
+/** Who hears of every change to the record (`subscribeHistorySteps`), and how many there were */
+const listeners = new Set<() => void>();
+let version = 0;
+let snapshot: { version: number; steps: ReturnType<typeof listSteps> } | null =
+    null;
+
+function changed(): void {
+    version++;
+    for (const listener of [...listeners]) {
+        try {
+            listener();
+        } catch (error) {
+            console.error("A history steps listener failed", error);
+        }
+    }
+}
+
+/**
+ * Calls `listener` after every change to the record: a new step, an undo or redo, a step dropped,
+ * the record reset. Returns the unsubscribe. For the history list and the named Undo and Redo.
+ */
+export function subscribeHistorySteps(listener: () => void): () => void {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+}
+
 const retire = (slot: Slot | undefined): void => {
     if (!slot) return;
     if (slot.stack !== "gone" && slots[slot.stack].get(slot.group) === slot)
@@ -105,6 +131,7 @@ export function recordNewStep(
     const slot: Slot = { step, stack: "undo", group };
     place(slot, "undo", group);
     if (step.stepId) slotsByStepId.set(step.stepId, slot);
+    changed();
 }
 
 /**
@@ -124,11 +151,13 @@ export function recordStepMoved(
     if (slot) place(slot, to, toGroup);
     else retire(slots[to].get(toGroup));
     applyBounds(bounds);
+    changed();
 }
 
 /** Groups left after a write that made no new step (an amend, a flatten). */
 export function recordBounds(bounds: HistoryBounds): void {
     applyBounds(bounds);
+    changed();
 }
 
 /** Groups on `stack` merged into others or deleted (`group` alone, or every one above `above`). */
@@ -140,6 +169,7 @@ export function recordGroupsGone(
     else
         for (const [group, slot] of [...slots[stack]])
             if (group > which.above) retire(slot);
+    changed();
 }
 
 /** Forgets every step. Call it when a show opens or closes (ADR 0022 §5). */
@@ -147,6 +177,7 @@ export function resetHistorySteps(): void {
     slots.undo.clear();
     slots.redo.clear();
     slotsByStepId.clear();
+    changed();
 }
 
 /** Where an agent's step is now, by its id. */
@@ -163,6 +194,7 @@ export function locateStep(stepId: string): StepLocation {
 /** Drops an agent step whose group turned out to be gone. */
 export function forgetStep(stepId: string): void {
     retire(slotsByStepId.get(stepId));
+    changed();
 }
 
 /**
@@ -174,6 +206,20 @@ export function listHistorySteps(): {
     undo: HistoryStep[];
     redo: HistoryStep[];
 } {
+    return listSteps();
+}
+
+/**
+ * `listHistorySteps()`, the same object until the record changes: for `useSyncExternalStore`.
+ * Don't change what it returns.
+ */
+export function historyStepsSnapshot(): ReturnType<typeof listSteps> {
+    if (snapshot?.version !== version)
+        snapshot = { version, steps: listSteps() };
+    return snapshot.steps;
+}
+
+function listSteps(): { undo: HistoryStep[]; redo: HistoryStep[] } {
     const newestFirst = (stack: StepStack) =>
         [...slots[stack].values()]
             .sort((a, b) => b.group - a.group)

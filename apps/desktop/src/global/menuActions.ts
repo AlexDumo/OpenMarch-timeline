@@ -138,6 +138,46 @@ export function parseMenuChecked(payload: unknown): Record<string, boolean> {
     );
 }
 
+/**
+ * The Edit menu's own items: Undo and Redo, named by the step they would take back (ADR 0022 §2
+ * "Agent history", `MENU_HISTORY_CHANNEL`), and the list of recent changes. The renderer owns
+ * their keys, so text fields keep their own undo.
+ */
+export const EDIT_MENU_ACTIONS: readonly MenuAction[] = [
+    {
+        action: "performUndo",
+        labelKey: "menu.edit.undo",
+        accelerator: "CmdOrCtrl+Z",
+    },
+    {
+        action: "performRedo",
+        labelKey: "menu.edit.redo",
+        accelerator: "CmdOrCtrl+Shift+Z",
+    },
+    { action: "showRecentChanges", labelKey: "menu.edit.recentChanges" },
+];
+
+/**
+ * Renderer to main: what Undo and Redo would do now, as full labels ("Undo Configure the field ·
+ * Claude Desktop"), or null for the plain ones. The menu is built again when they change.
+ */
+export const MENU_HISTORY_CHANNEL = "menu:history";
+
+export interface MenuHistoryLabels {
+    readonly undo: string | null;
+    readonly redo: string | null;
+}
+
+/** The labels main keeps from a `MENU_HISTORY_CHANNEL` message: strings, capped */
+export function parseMenuHistory(payload: unknown): MenuHistoryLabels {
+    const value = (
+        payload !== null && typeof payload === "object" ? payload : {}
+    ) as Record<string, unknown>;
+    const text = (raw: unknown) =>
+        typeof raw === "string" && raw.length > 0 ? raw.slice(0, 120) : null;
+    return { undo: text(value.undo), redo: text(value.redo) };
+}
+
 export const HELP_MENU_ACTIONS: readonly MenuAction[] = [
     { action: "openHelp", labelKey: "menu.help.openHelp", accelerator: "F1" },
     {
@@ -158,5 +198,6 @@ export const isMenuAction = (action: unknown): action is string =>
         ...VIEW_MENU_ACTIONS,
         ...CHECKED_MENU_ACTIONS,
         ...ROTATE_VIEW_MENU_ACTIONS,
+        ...EDIT_MENU_ACTIONS,
         ...HELP_MENU_ACTIONS,
     ].some((item) => item.action === action);
