@@ -161,20 +161,44 @@ function Armed() {
                 options={playIsOptions()}
                 onChange={(v) => useTapAlong.getState().setPlayIs(v as PlayIs)}
             />
+            {/* what each choice means: both, so the difference is plain */}
+            <ul className="text-sub text-text-subtitle flex list-disc flex-col gap-2 pl-16">
+                {(
+                    [
+                        [
+                            "count",
+                            tolgee.t(
+                                "tempoMode.tapAlong.playIs.countMeaning",
+                                "the music starts on a count. Your first tap is the next count.",
+                            ),
+                        ],
+                        [
+                            "hold",
+                            tolgee.t(
+                                "tempoMode.tapAlong.playIs.holdMeaning",
+                                "a fermata. The count the music starts on lasts until your first tap: an intro, applause.",
+                            ),
+                        ],
+                    ] as const
+                ).map(([value, meaning]) => (
+                    <li key={value}>
+                        <span className="text-text font-medium">
+                            {
+                                playIsOptions().find((o) => o.value === value)!
+                                    .label
+                            }
+                        </span>
+                        {": "}
+                        {meaning}
+                    </li>
+                ))}
+            </ul>
             <p className="text-sub text-text-subtitle">
-                {playIs === "count" ? (
-                    <T
-                        keyName="tempoMode.tapAlong.armedCount"
-                        defaultValue="Press <play></play>: where the music starts is a count. Tap <tap></tap> on each count after it; <hold></hold> holds one."
-                        params={keys}
-                    />
-                ) : (
-                    <T
-                        keyName="tempoMode.tapAlong.armedHold"
-                        defaultValue="Press <play></play>: the count where the music starts holds until your first tap. Tap <tap></tap> on each count; <hold></hold> holds one."
-                        params={keys}
-                    />
-                )}
+                <T
+                    keyName="tempoMode.tapAlong.armedKeys"
+                    defaultValue="Press <play></play>, then tap <tap></tap> on each count. <hold></hold> holds a count (a fermata)."
+                    params={keys}
+                />
             </p>
         </div>
     );

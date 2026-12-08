@@ -5357,18 +5357,19 @@
             "playIsLabel": "Pressing Play is",
             "playIs": {
                 "count": "A count",
-                "hold": "A hold"
+                "hold": "A hold",
+                "countMeaning": "the music starts on a count. Your first tap is the next count.",
+                "holdMeaning": "a fermata. The count the music starts on lasts until your first tap: an intro, applause."
             },
             "ignoredNoMusic": "{count, plural, one {# press didn't count} other {# presses didn't count}}: the music hadn't started.",
             "ignoredTooClose": "{count, plural, one {# press didn't count} other {# presses didn't count}}: too soon after the one before.",
             "guesses": "{fixes, plural, =0 {} one {# tap fixed. } other {# taps fixed. }}{gaps, plural, =0 {} one {# silence.} other {# silences.}}",
             "showGuesses": "Show",
             "hideGuesses": "Hide",
-            "armedCount": "Press <play></play>: where the music starts is a count. Tap <tap></tap> on each count after it; <hold></hold> holds one.",
-            "armedHold": "Press <play></play>: the count where the music starts holds until your first tap. Tap <tap></tap> on each count; <hold></hold> holds one.",
             "timingLabel": "Tap timing",
             "fixesLabel": "Fixed taps: click one to undo it",
-            "armed": "Armed: Play starts the take"
+            "armed": "Armed: Play starts the take",
+            "armedKeys": "Press <play></play>, then tap <tap></tap> on each count. <hold></hold> holds a count (a fermata)."
         }
     },
     "workspace": {

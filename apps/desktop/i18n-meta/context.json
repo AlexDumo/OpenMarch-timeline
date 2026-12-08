@@ -4802,9 +4802,10 @@
     "tempoMode.tapAlong.guesses": "Summary of the take's guesses when there are many and they are folded away: taps filled in or dropped, and silences with no taps (each read as a hold or as missed counts).",
     "tempoMode.tapAlong.showGuesses": "Button: shows the folded list of the take's guesses (fixed taps and silences).",
     "tempoMode.tapAlong.hideGuesses": "Button: folds the list of the take's guesses away again.",
-    "tempoMode.tapAlong.armedCount": "Armed, with \"Pressing Play is: A count\". <play>, <tap> and <hold> are keyboard keys drawn as key caps (Space, T, H).",
-    "tempoMode.tapAlong.armedHold": "Armed, with \"Pressing Play is: A hold\". <play>, <tap> and <hold> are keyboard keys drawn as key caps (Space, T, H).",
     "tempoMode.tapAlong.timingLabel": "Heading over the tap timing readout and its Earlier / Later buttons, which shift every tap to make up for late taps (such as Bluetooth headphone delay).",
     "tempoMode.tapAlong.fixesLabel": "Heading over the list of taps the take filled in or dropped; each one is a button that undoes that fix.",
-    "tempoMode.tapAlong.armed": "Status line in red while tap along is armed: pressing Play will start a take (like a recorder armed to record)."
+    "tempoMode.tapAlong.armed": "Status line in red while tap along is armed: pressing Play will start a take (like a recorder armed to record).",
+    "tempoMode.tapAlong.playIs.countMeaning": "Bullet explaining the \"A count\" option; shown after the option's name and a colon (\"A count: the music starts on a count…\").",
+    "tempoMode.tapAlong.playIs.holdMeaning": "Bullet explaining the \"A hold\" option; shown after the option's name and a colon (\"A hold: a fermata…\"). A hold is a count held for as long as needed, like a fermata or applause.",
+    "tempoMode.tapAlong.armedKeys": "Instructions while armed. <play>, <tap> and <hold> are keyboard keys drawn as key caps (Space, T, H)."
 }
