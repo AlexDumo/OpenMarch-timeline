@@ -5,10 +5,11 @@ const shots = [
     {
         id: "reference-agents-settings",
         kind: "still",
-        // Settings › Agents turned on: the switch, the status and the one-click installs (#1504)
+        // Settings › Experimental with AI agents turned on: the switch, the status and the
+        // one-click installs (#1504)
         async setup(ctx) {
             await ctx.wait(2000);
-            const framed = await settingsWindow(ctx, "Agents");
+            const framed = await settingsWindow(ctx, "Experimental");
             const settings = framed.target;
             await settings.locator("#agents-enabled").click();
             await settings.getByTestId("agents-status").waitFor();
@@ -21,7 +22,7 @@ const shots = [
                 .getByRole("button", { name: "Add to VS Code" })
                 .boundingBox();
             const title = await settings
-                .getByRole("heading", { name: "Agents", exact: true })
+                .getByRole("heading", { name: "Experimental", exact: true })
                 .boundingBox();
             const pad = 16;
             const y = Math.max(0, Math.floor(title.y - pad));

@@ -366,7 +366,7 @@ const APP_API = {
             ipcRenderer.send(AGENTS_RESULT_CHANNEL, result),
         ready: (ready: AgentsReady) =>
             ipcRenderer.send(AGENTS_READY_CHANNEL, ready),
-        /** The server's status, the socket's path and the URL token (Settings > Agents) */
+        /** The server's status, the socket's path and the URL token (Settings > Experimental) */
         status: () =>
             ipcRenderer.invoke(
                 AGENTS_STATUS_CHANNEL,

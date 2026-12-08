@@ -74,7 +74,7 @@ describe("SettingsWindow", () => {
             "field",
             "shortcuts",
             "privacy",
-            "agents",
+            "experimental",
             "developer",
             "database",
         ]);

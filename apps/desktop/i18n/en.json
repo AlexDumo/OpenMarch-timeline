@@ -2307,8 +2307,9 @@
         "field.venueAround.field": "None",
         "field.venueAround.edge": "Turf edge",
         "field.venueAround.stands": "Stands",
-        "agents": "Agents",
-        "agents.description": "Let AI agents on this computer work on the open show."
+        "experimental": "Experimental",
+        "experimental.description": "Features still being built. They may change or go away.",
+        "experimental.agents": "AI agents"
     },
     "discord": {
         "presence.designing": "Designing a show",
@@ -6099,8 +6100,8 @@
         },
         "relay": {
             "notOwned": "OpenMarch's agent connection belongs to another account on this computer, so nothing was sent.",
-            "notRunning": "Open OpenMarch and turn on Agents in Settings.",
-            "unsupported": "On Windows, connect by URL: turn on Agents and Also allow connections by URL in OpenMarch's Settings."
+            "notRunning": "Open OpenMarch and turn on AI agents in Settings > Experimental.",
+            "unsupported": "On Windows, connect by URL: in OpenMarch's Settings > Experimental, turn on AI agents and Also allow connections by URL."
         },
         "tools": {
             "listMarchers": {

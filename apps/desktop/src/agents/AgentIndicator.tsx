@@ -13,7 +13,7 @@ import type { AgentsActivityEvent } from "./settingsProtocol";
  * The editor's "agent at work" pill in the title bar (ADR 0022 §2 "What the person sees"): while
  * agents are calling, it names which agent is at work, and stays a few seconds after the last call
  * so a quick one is seen. Its popover says so, with a way to turn the server off and a link to
- * Settings > Agents. Desktop only.
+ * Settings > Experimental, where AI agents are. Desktop only.
  */
 
 /** How long the pill stays after the last call ends, in ms */
@@ -108,7 +108,7 @@ export default function AgentIndicator() {
                             size="compact"
                             onClick={() => {
                                 setOpen(false);
-                                openSettingsAt("agents");
+                                openSettingsAt("experimental");
                             }}
                         >
                             <T keyName="agents.indicator.settings" />

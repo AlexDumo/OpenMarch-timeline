@@ -17,13 +17,13 @@ import Ui from "@/components/docs/Ui.astro";
 import InShort from "@/components/docs/InShort.astro";
 import { Steps, Aside } from "@astrojs/starlight/components";
 
-<InShort>In Settings, open <Ui k="settings.agents" />, turn on <Ui k="agents.settings.toggle" />, then add OpenMarch to your agent app.</InShort>
+<InShort>In Settings, open <Ui k="settings.experimental" />, turn on <Ui k="agents.settings.toggle" /> under <Ui k="settings.experimental.agents" plain />, then add OpenMarch to your agent app.</InShort>
 
 An AI agent is an app such as Claude Desktop, Claude Code, Cursor or VS Code that can use tools for you. Connected to OpenMarch, it works on the show that's open: it can read the show, look at a page, and make changes you ask for. You watch each change appear, and each one is a single step you can undo. Agents connect to the desktop app on the same computer only; the web editor doesn't take them.
 
 <Media
   id="reference-agents-settings"
-  alt="Settings, Agents section: the Let agents work on the open show switch turned on, with Ready under it, and Add to Cursor and Add to VS Code buttons below."
+  alt="Settings, Experimental section, AI agents group: the Let agents work on the open show switch turned on, with Ready under it, and Add to Cursor and Add to VS Code buttons below."
   maxWidth={660}
 />
 
@@ -31,8 +31,8 @@ An AI agent is an app such as Claude Desktop, Claude Code, Cursor or VS Code tha
 
 <Steps>
 
-1. Open Settings (<Kbd action="openSettings" />) and select <Ui k="settings.agents" />.
-2. Turn on <Ui k="agents.settings.toggle" />. The line under it says when agents can connect.
+1. Open Settings (<Kbd action="openSettings" />) and select <Ui k="settings.experimental" />. Agents are an experimental feature: they're still being built, and how they work may change.
+2. Under <Ui k="settings.experimental.agents" plain />, turn on <Ui k="agents.settings.toggle" />. The line under it says when agents can connect.
 3. Under <Ui k="agents.settings.connect" />, find your agent app:
    - Cursor, VS Code or Claude Desktop (on a Mac): select its **Add to** button. The app opens its own install window, which shows what it will add; confirm there.
    - Claude Code: select <Ui k="agents.settings.copy" /> and run the command in a terminal.
@@ -41,7 +41,7 @@ An AI agent is an app such as Claude Desktop, Claude Code, Cursor or VS Code tha
 
 </Steps>
 
-You set an app up once. OpenMarch keeps the switch on after it quits; when OpenMarch isn't running or the switch is off, the agent is told to open OpenMarch and turn on Agents.
+You set an app up once. OpenMarch keeps the switch on after it quits; when OpenMarch isn't running or the switch is off, the agent is told to open OpenMarch and turn on AI agents in Settings.
 
 ## What an agent can do
 
@@ -69,5 +69,5 @@ Under <Ui k="agents.settings.folders" plain />, <Ui k="agents.settings.folders.a
 
 ## Related
 
-- [Settings](/guides/reference/settings/#agents): every Agents setting in one place.
+- [Settings](/guides/reference/settings/#experimental): every AI agents setting in one place.
 - [Basic and Expert](/guides/start/basic-and-expert/): what each mode lets you, and agents, do.

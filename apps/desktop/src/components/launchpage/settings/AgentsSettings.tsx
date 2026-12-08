@@ -25,7 +25,7 @@ import type {
 import { agentDisplayName } from "@/agents/runAgentCall";
 
 /**
- * Settings > Agents (ADR 0022 §1, §2, §7): the switch that lets agents work on the open show (off by
+ * Settings > Experimental > AI agents (ADR 0022 §1, §2, §7): the switch that lets agents work on the open show (off by
  * default), how each common agent app connects (a one-click install where the app has one, else a
  * command or config to copy), whether the server is ready, the opt-in URL route with its token, and
  * the folders agents may read. Desktop only. Agents can change none of this.

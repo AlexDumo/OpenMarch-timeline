@@ -7,7 +7,7 @@ import {
     HandPointingIcon,
     KeyboardIcon,
     PaletteIcon,
-    RobotIcon,
+    FlaskIcon,
     ShieldCheckIcon,
     WaveformIcon,
     WrenchIcon,
@@ -25,7 +25,7 @@ import ShortcutSettings from "@/components/launchpage/settings/ShortcutSettings"
 import PrivacySettings from "@/components/launchpage/settings/PrivacySettings";
 import DeveloperSettings from "@/components/launchpage/settings/DeveloperSettings";
 import DatabaseRepairSettings from "@/components/launchpage/settings/DatabaseRepairSettings";
-import AgentsSettings from "@/components/launchpage/settings/AgentsSettings";
+import ExperimentalSettings from "@/components/launchpage/settings/ExperimentalSettings";
 import { isWebBuild } from "@/utilities/webBuild";
 import { SETTINGS_SECTION_STORAGE_KEY } from "./openSettingsAt";
 
@@ -38,7 +38,7 @@ export type SettingsSectionId =
     | "field"
     | "shortcuts"
     | "privacy"
-    | "agents"
+    | "experimental"
     | "developer"
     | "database";
 
@@ -199,12 +199,14 @@ export const ALL_SETTINGS_SECTIONS: readonly SettingsSection[] = [
         ],
     },
     {
-        id: "agents",
-        labelKey: "settings.agents",
-        Icon: RobotIcon,
-        Component: AgentsSettings,
-        descriptionKey: "settings.agents.description",
+        // Features still being built; AI agents (ADR 0022) is its first group
+        id: "experimental",
+        labelKey: "settings.experimental",
+        Icon: FlaskIcon,
+        Component: ExperimentalSettings,
+        descriptionKey: "settings.experimental.description",
         searchKeys: [
+            "settings.experimental.agents",
             "agents.settings.toggle",
             "agents.settings.connect",
             "agents.settings.url.toggle",
@@ -232,8 +234,8 @@ export const ALL_SETTINGS_SECTIONS: readonly SettingsSection[] = [
 /** Sections for things the web build doesn't have: analytics, agents, Tolgee tools, file repair. */
 const WEB_HIDDEN_SECTIONS: ReadonlySet<string> = new Set([
     "privacy",
-    // Agents connect to the desktop app only (ADR 0022 §1)
-    "agents",
+    // Its only group, AI agents, connects to the desktop app only (ADR 0022 §1)
+    "experimental",
     "developer",
     "database",
 ]);

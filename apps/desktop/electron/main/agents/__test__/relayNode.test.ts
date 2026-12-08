@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 /**
  * The relay as a separate process, as a client runs it (Claude Desktop's `.mcpb` runs this script
  * with its own Node): stdout carries only MCP messages, and with no app listening it answers
- * "turn on Agents" and exits when stdin closes (ADR 0022 Verification, Socket route).
+ * "turn on AI agents" and exits when stdin closes (ADR 0022 Verification, Socket route).
  */
 describe.skipIf(process.platform === "win32")("the Node relay", () => {
     it("writes only MCP messages to stdout and answers when the app isn't listening", async () => {
@@ -23,7 +23,7 @@ describe.skipIf(process.platform === "win32")("the Node relay", () => {
                 "--socket",
                 join(folder, "mcp.sock"),
                 "--not-running",
-                "Open OpenMarch and turn on Agents in Settings.",
+                "Open OpenMarch and turn on AI agents in Settings > Experimental.",
             ],
             { stdio: ["pipe", "pipe", "pipe"] },
         );
@@ -57,7 +57,8 @@ describe.skipIf(process.platform === "win32")("the Node relay", () => {
             id: 1,
             error: {
                 code: -32000,
-                message: "Open OpenMarch and turn on Agents in Settings.",
+                message:
+                    "Open OpenMarch and turn on AI agents in Settings > Experimental.",
             },
         });
     }, 30_000);

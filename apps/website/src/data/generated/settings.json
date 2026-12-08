@@ -219,10 +219,14 @@
         ]
     },
     {
-        "id": "agents",
-        "label": "Agents",
-        "description": "Let AI agents on this computer work on the open show.",
+        "id": "experimental",
+        "label": "Experimental",
+        "description": "Features still being built. They may change or go away.",
         "settings": [
+            {
+                "key": "settings.experimental.agents",
+                "label": "AI agents"
+            },
             {
                 "key": "agents.settings.toggle",
                 "label": "Let agents work on the open show"

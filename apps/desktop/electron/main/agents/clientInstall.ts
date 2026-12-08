@@ -24,7 +24,7 @@ import { MCP_PATH } from "./httpRoute";
 import type { AgentsController } from "./agentsController";
 
 /**
- * Client setup for Settings > Agents (ADR 0022 §2 "Client setup"): the relay command for this
+ * Client setup for Settings > Experimental > AI agents (ADR 0022 §2 "Client setup"): the relay command for this
  * install, the URL route with its token, one-click installs through each client's own install
  * dialog (Cursor's and VS Code's links, Claude Desktop's `.mcpb`), and the folder picker for the
  * folders agents may read. The app never edits another app's config files. Only the Settings

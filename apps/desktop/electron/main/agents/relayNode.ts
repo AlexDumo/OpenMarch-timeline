@@ -39,7 +39,7 @@ void runRelay({
     messages: {
         notRunning:
             argument("--not-running") ??
-            "Open OpenMarch and turn on Agents in Settings.", // i18n-ignore: fallback when the bundle passes none
+            "Open OpenMarch and turn on AI agents in Settings > Experimental.", // i18n-ignore: fallback when the bundle passes none
         connectionLost:
             argument("--connection-lost") ??
             "The connection to OpenMarch dropped. Read the show before trying again.", // i18n-ignore: fallback
