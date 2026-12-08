@@ -93,6 +93,35 @@ function useSetFacing(
     });
 }
 
+/**
+ * Hide from playhead or Show from playhead (fork #1245): on with performers or props selected at
+ * a count, greyed out with why when they're all off (or on) there already.
+ */
+function useSetVisible(
+    action: "hideFromPlayhead" | "showFromPlayhead",
+    on: boolean,
+    commands: CueCommands,
+    isPlaying: boolean,
+) {
+    const already = commands.visibleAlready(on);
+    useActionHandler(action, () => commands.setVisible(on), {
+        enabled: !isPlaying && commands.canSetFacing() && !already,
+        disabledReason:
+            setReason(
+                commands,
+                isPlaying,
+                false,
+                "cues.reason.pausedVisible",
+                commands.facingIds,
+            ) ??
+            (already
+                ? tolgee.t(
+                      on ? "cues.reason.alreadyOn" : "cues.reason.alreadyOff",
+                  )
+                : undefined),
+    });
+}
+
 /** Every Equipment action, by what it sets: each catalog item, their own instrument, nothing. */
 const SET_CHOICES = ["usual", ...EQUIPMENT_ITEM_KEYS, "none"] as const;
 
@@ -371,6 +400,8 @@ export function useCueActionHandlers() {
             ),
         },
     );
+    useSetVisible("hideFromPlayhead", false, commands, isPlaying);
+    useSetVisible("showFromPlayhead", true, commands, isPlaying);
     const facingCue = commands.cue?.type === "facing";
     useActionHandler(
         "cueEditTurn",
@@ -386,8 +417,10 @@ export function useCueActionHandlers() {
     );
 
     const editable = !isPlaying && commands.cue !== null;
-    // Who the picked cue's Add/Remove selected reaches: a Facing cue takes props too
-    const reachedIds = facingCue ? commands.facingIds : commands.selectedIds;
+    const visibleCue = commands.cue?.type === "visible";
+    // Who the picked cue's Add/Remove selected reaches: Facing and Visible cues take props too
+    const reachedIds =
+        facingCue || visibleCue ? commands.facingIds : commands.selectedIds;
     useActionHandler("cueAddSelected", () => commands.editPerformers("add"), {
         enabled: editable && commands.edited("add") !== null,
         disabledReason:
@@ -413,10 +446,12 @@ export function useCueActionHandlers() {
         },
     );
     const lasting = commands.cue?.length === null;
-    // Facing cues are lasting only (#993)
+    // Facing cues are lasting only (#993), and Visible cues (#1245)
     const lastingOnly = facingCue
         ? tolgee.t("cues.reason.facingLasting")
-        : undefined;
+        : visibleCue
+          ? tolgee.t("cues.reason.visibleLasting")
+          : undefined;
     useActionHandler("cueMakeLasting", () => commands.setLength(null), {
         enabled: editable && !lasting,
         checked: editable && lasting,
@@ -430,7 +465,7 @@ export function useCueActionHandlers() {
                 commands.setLength(length);
         },
         {
-            enabled: editable && !facingCue,
+            enabled: editable && !facingCue && !visibleCue,
             disabledReason: cueWhy ?? lastingOnly,
         },
     );
@@ -537,7 +572,9 @@ export function useCueActionHandlers() {
             cueWhy ??
             (endRefused === null
                 ? undefined
-                : tolgee.t(END_REASONS[endRefused])),
+                : endRefused === "lastingOnly" && visibleCue
+                  ? tolgee.t("cues.reason.visibleLasting")
+                  : tolgee.t(END_REASONS[endRefused])),
     });
     useActionHandler("cueDelete", () => commands.deleteCue(), {
         enabled: editable,

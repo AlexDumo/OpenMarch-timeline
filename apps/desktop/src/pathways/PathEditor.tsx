@@ -1,4 +1,8 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+    noteFieldLayersChanged,
+    useFieldLayerRef,
+} from "@/components/canvas/fieldLayers";
 import clsx from "clsx";
 import { toast } from "sonner";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
@@ -209,6 +213,11 @@ export function PathEditor({
  */
 function OwnPathsBar({ lines }: { lines: readonly OwnLine[] }) {
     const ref = useRef<HTMLDivElement>(null);
+    // A layer over the field (`fieldLayers.ts`): what keeps clear of it is placed again
+    useEffect(() => {
+        noteFieldLayersChanged();
+        return noteFieldLayersChanged;
+    }, []);
     const size = useBarSize(ref);
     const view = useFieldViewStore();
     const shapeBar = useShapeEditorRect((s) => s.rect);
@@ -239,6 +248,7 @@ function OwnPathsBar({ lines }: { lines: readonly OwnLine[] }) {
             )}
             style={{ left: place.left, top: place.top }}
             data-testid="path-own-paths"
+            data-field-layer="mover"
             onPointerDown={(e) => e.stopPropagation()}
         >
             <span className="text-text-subtitle px-4">
@@ -419,6 +429,7 @@ function selectWholeGroup(session: PathSession): void {
 
 /** While drawing: who it's for and the Line's ways to go on, the keys as keycaps */
 function PathPenBanner({ session }: { session: PathSession }) {
+    const layerRef = useFieldLayerRef<HTMLDivElement>();
     const overrides = useShortcutOverridesStore((s) => s.overrides);
     const keys = getActionShortcutKeys("shapeRemoveLastPoint", { overrides });
     const esc = () => <Shortcut action="cancelAlignmentUpdates" />;
@@ -426,7 +437,9 @@ function PathPenBanner({ session }: { session: PathSession }) {
     return (
         <div
             className="rounded-6 border-stroke bg-bg-1 bg-modal text-body text-text shadow-modal pointer-events-none absolute top-12 left-1/2 z-10 -translate-x-1/2 border px-12 py-6"
+            ref={layerRef}
             data-testid="path-pen-banner"
+            data-field-layer="task"
         >
             {/* With the key unbound, only the right-click is said */}
             {session.follow && session.follow.grabbed === null ? (
@@ -502,6 +515,11 @@ function PathEditorBar({
     fieldProperties: FieldProperties;
 }) {
     const ref = useRef<HTMLDivElement>(null);
+    // A layer over the field (`fieldLayers.ts`): what keeps clear of it is placed again
+    useEffect(() => {
+        noteFieldLayersChanged();
+        return noteFieldLayersChanged;
+    }, []);
     const size = useBarSize(ref, session.phase);
     // Beside the lines drawn: under them, above when there's no room, as the shape editor sits. A
     // quiet group path draws only its selected marchers' lines, so the bar goes by those; the
@@ -601,6 +619,7 @@ function PathEditorBar({
             )}
             style={{ left, top }}
             data-testid="path-editor"
+            data-field-layer="mover"
             data-faded={faded ? "true" : undefined}
             data-phase={session.phase}
             onPointerDown={(e) => e.stopPropagation()}

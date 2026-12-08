@@ -24,7 +24,7 @@ import { useFrame } from "@react-three/fiber";
 import { useQuery } from "@tanstack/react-query";
 import { type FieldProperties } from "@openmarch/core";
 import { itemGeometryWithTurn } from "@/items/propTurns";
-import { usePropTurns } from "@/items/usePropTurns";
+import { usePropShown, usePropTurns } from "@/items/usePropTurns";
 import {
     DynamicDrawUsage,
     InstancedBufferAttribute,
@@ -111,6 +111,7 @@ export default function PitModels({ fieldProperties }: PitModelsProps) {
     const { data: geometry } = useQuery(itemGeometryQueryOptions());
     const { beats } = useTimingObjects();
     const turns = usePropTurns(items);
+    const shown = usePropShown(items);
     const { positions } = useShowPositions();
     const hiddenItemIds = useView3dSyncStore((s) => s.hiddenItemIds);
     const { props: showProps } = useShowProps(hiddenItemIds);
@@ -160,7 +161,7 @@ export default function PitModels({ fieldProperties }: PitModelsProps) {
                 geometry: geometry ?? [],
                 beatIndexes: beatIndexesById(beats),
             }),
-            { hidden, turns },
+            { hidden, turns, shown },
         );
         const out = new Map<string, PropTrack[]>();
         for (const track of tracks) {
@@ -175,6 +176,7 @@ export default function PitModels({ fieldProperties }: PitModelsProps) {
         geometry,
         beats,
         turns,
+        shown,
         hiddenItemIds,
         failures,
         library,
@@ -366,6 +368,8 @@ export default function PitModels({ fieldProperties }: PitModelsProps) {
             const counts = g.tiers.map(() => 0);
             if (positions)
                 for (const track of g.tracks) {
+                    // Off the field (a Visible cue, fork #1245): no model
+                    if (track.shownAt && !track.shownAt(beat)) continue;
                     const at = itemGeometryWithTurn(
                         track.changes,
                         beat,

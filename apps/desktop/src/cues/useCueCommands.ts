@@ -35,6 +35,7 @@ import {
     type EquipmentChoice,
 } from "./equipment";
 import { itemKeyOf } from "./equipmentItems";
+import { planVisibleSet, visibleAlready } from "./visible";
 import { endAtCount, type EndRefusal } from "./cueEdges";
 import {
     facingAlready,
@@ -169,6 +170,16 @@ export interface CueCommands {
     /** Turns the selection from the paused playhead (one instant, lasting cue), as one undo step. */
     readonly setFacing: (choice: FacingChoice) => void;
     /**
+     * Whether every selected performer and prop is already on the field (`on`), or off it, at the
+     * playhead (fork #1245).
+     */
+    readonly visibleAlready: (on: boolean) => boolean;
+    /**
+     * Puts the selected performers and props on the field (`on`) or off it from the paused
+     * playhead (one instant, lasting Visible cue), as one undo step (fork #1245).
+     */
+    readonly setVisible: (on: boolean) => void;
+    /**
      * Changes the picked Facing cue's turn, as one undo step: where it turns to (`choice`) and how
      * many counts it takes (`transition`, null for instant). Fields left out are kept. With only
      * some of its performers selected, only they change (`planFacingEdit`).
@@ -244,9 +255,11 @@ export function useCueCommands(): CueCommands {
         const selectedIds = idsKey === "" ? [] : idsKey.split(",").map(Number);
         const facingIds =
             facingKey === "" ? [] : facingKey.split(",").map(Number);
-        /** Who an edit to `target` reaches: Facing reaches props too */
+        /** Who an edit to `target` reaches: Facing and Visible reach props too */
         const idsFor = (target: DatabaseCue | null) =>
-            target?.type === "facing" ? facingIds : selectedIds;
+            target?.type === "facing" || target?.type === "visible"
+                ? facingIds
+                : selectedIds;
         const beat = beats ? playheadCueBeat(beats, playheadBeat) : null;
         const count =
             beat && show && beats
@@ -300,8 +313,9 @@ export function useCueCommands(): CueCommands {
         const endToPlayhead = () => {
             if (!cue || !show) return null;
             if (count === null) return { refused: "noCount" as const };
-            // A Facing cue lasts until the next one; its turn leads into it (#993)
-            if (cue.type === "facing")
+            // A Facing cue lasts until the next one; its turn leads into it (#993). So does a
+            // Visible cue (#1245)
+            if (cue.type === "facing" || cue.type === "visible")
                 return { refused: "lastingOnly" as const };
             return endAtCount({
                 cues: show.cues,
@@ -508,6 +522,36 @@ export function useCueCommands(): CueCommands {
                 if (!show.cues.some((c) => c.type === "facing"))
                     revealLane("facing");
                 edit(plan, { onSuccess: () => requestLaneReveal("facing") });
+            },
+            visibleAlready: (on) =>
+                show !== null &&
+                count !== null &&
+                visibleAlready({
+                    compiled: show.compiled,
+                    on,
+                    marcherIds: facingIds,
+                    count,
+                }),
+            setVisible: (on) => {
+                if (!beat || !show) return;
+                const plan = planVisibleSet({
+                    cues: show.cues,
+                    on,
+                    marcherIds: facingIds,
+                    beatId: beat.id,
+                    labelFor: (ids) =>
+                        describePerformers({
+                            ids,
+                            marchers: show.marchers,
+                            words,
+                        }),
+                    relabelFor: relabelIn(show, words),
+                });
+                if (equipmentSetIsEmpty(plan)) return;
+                // A first Visible cue makes its lane appear, even one hidden before
+                if (!show.cues.some((c) => c.type === "visible"))
+                    revealLane("visible");
+                edit(plan, { onSuccess: () => requestLaneReveal("visible") });
             },
             editTurn: ({ choice, transition }) => {
                 if (!cue || !show || cue.type !== "facing") return;

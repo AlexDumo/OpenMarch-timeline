@@ -59,9 +59,9 @@ export type DrawnItemOutline = {
  * {@link outlines}, and the editor hits items anywhere inside their Outline
  * ({@link itemAt}).
  *
- * It tells the marchers which rows are items, and hides an item that is Off
- * field (before the count it was made on) or hidden by the user
- * (`UiSettingsStore.hiddenPropIds`): neither drawn nor hit.
+ * It tells the marchers which rows are items, and hides an item that has no
+ * Outline to draw or is hidden by the user (`UiSettingsStore.hiddenPropIds`):
+ * neither drawn nor hit. Leaving the field is a Visible cue's job (#1245).
  */
 export class FieldItems implements FieldItemSource {
     ids: ReadonlySet<number> = new Set();

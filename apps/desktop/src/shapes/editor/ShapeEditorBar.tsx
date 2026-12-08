@@ -2817,6 +2817,9 @@ function usePlacement(kind: AnyToolKind, params: unknown, spots: number) {
             zoom: now.zoom,
             panX: now.panX,
             panY: now.panY,
+            turn: now.turn,
+            angle: now.angle,
+            field: now.field,
         };
         const to = keepInView({
             view: from,
