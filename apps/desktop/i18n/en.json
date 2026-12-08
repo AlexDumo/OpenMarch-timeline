@@ -263,7 +263,9 @@
             "toggleTempoMode": "Edit music on / off",
             "toggleTempoModeKeywords": "edit music tempo time signature rehearsal marks audio align counts",
             "tapTempo": "Tap tempo",
-            "tapTempoKeywords": "tap tempo beat bpm speed music edit"
+            "tapTempoKeywords": "tap tempo beat bpm speed music edit",
+            "tapHold": "Hold while tapping along",
+            "tapHoldKeywords": "hold fermata applause pause tap along tempo"
         },
         "ui": {
             "openFieldMenu": "Open the field menu",
@@ -5174,7 +5176,8 @@
                 "renumberedTitle": "Measure {measure}: renumbered by hand; the measures after count on from it. Right-click or double-click to change it.",
                 "shortMeasureTitle": "Measure {measure}: a short measure, {count, plural, one {# count} other {# counts}}",
                 "tempoLabelTitle": "{range}: click to type a tempo",
-                "timeSignatureTitle": "Time signature {meter}: click to change it from here to the next time signature"
+                "timeSignatureTitle": "Time signature {meter}: click to change it from here to the next time signature",
+                "tappedLabelTitle": "{range}: tapped, about {tempo}. Click to type an exact tempo"
             },
             "menu": {
                 "addChange": "Add a tempo change here",
@@ -5313,7 +5316,9 @@
             "useBpm": "Use ♩{bpm}",
             "useBpmOn": "Use ♩{bpm} <muted>on {target}</muted>",
             "useHint": "A steady tempo on the selected counts, or else on the tempo stretch under the playhead",
-            "useOn": "Use <muted>on {target}</muted>"
+            "useOn": "Use <muted>on {target}</muted>",
+            "findTab": "Find a tempo",
+            "alongTab": "Tap along"
         },
         "timeline": {
             "playFromPlayhead": "Play from the playhead",
@@ -5347,6 +5352,66 @@
             "offsetHelp": "Seconds after count 1 that the music starts. Negative skips into the music.",
             "offsetSet": "Set",
             "seconds": "seconds"
+        },
+        "tapAlong": {
+            "follow": {
+                "one": "One tempo",
+                "loose": "Loosely",
+                "close": "Closely"
+            },
+            "tapping": "Tapping along",
+            "liveCount": "{count, plural, one {# count} other {# counts}}",
+            "about": "about ♩{bpm}",
+            "from": "From {where}",
+            "holds": "{count, plural, one {# hold} other {# holds}}",
+            "yourTaps": "Your taps",
+            "tapCount": "{count, plural, one {# tap} other {# taps}}",
+            "tooFew": "Tap at least 3 counts.",
+            "noRoom": "Select at least 2 counts to tap, or clear the selection.",
+            "tooFar": "Your first tap is far from any count. Start the music a little earlier and tap again, or select the counts first.",
+            "counts": "{count, plural, one {# count} other {# counts}}",
+            "changes": "{count, plural, =0 {no tempo changes} one {# tempo change} other {# tempo changes}}",
+            "startCount1": "Your first tap is count 1: the music moves {seconds} s to meet it.",
+            "startPinned": "Starts on {where}, where it was.",
+            "startLeadIn": "Starts on {where}. {before} are re-spaced to meet your first tap.",
+            "endStays": "The counts after it stay on the music.",
+            "endEnd": "It runs to the end of the counts.",
+            "filledAt": "Filled in at {where}",
+            "droppedAt": "Dropped at {where}",
+            "keptTap": "Tap {n} as tapped",
+            "gap": "No taps for {seconds} s at {where}:",
+            "gapHold": "A hold",
+            "gapMissed": "{count, plural, one {# count I didn't tap} other {# counts I didn't tap}}",
+            "followLabel": "Follow my taps",
+            "discard": "Discard",
+            "keep": "Keep",
+            "instructions": "Tap <tap></tap> on every count. <hold></hold> holds a count (a fermata, applause). Stop the music to review.",
+            "kept": "Tapped {where}",
+            "endMovesLater": "The counts from {where} on move {seconds} s later.",
+            "endMovesEarlier": "The counts from {where} on move {seconds} s earlier.",
+            "playIsLabel": "Pressing Play is",
+            "playIs": {
+                "count": "A count",
+                "hold": "A hold",
+                "countMeaning": "the music starts on a count. Your first tap is the next count.",
+                "holdMeaning": "a fermata. The count the music starts on lasts until your first tap: an intro, applause."
+            },
+            "ignoredNoMusic": "{count, plural, one {# press didn't count} other {# presses didn't count}}: the music hadn't started.",
+            "ignoredTooClose": "{count, plural, one {# press didn't count} other {# presses didn't count}}: too soon after the one before.",
+            "guesses": "{fixes, plural, =0 {} one {# tap fixed. } other {# taps fixed. }}{gaps, plural, =0 {} one {# silence.} other {# silences.}}",
+            "showGuesses": "Show",
+            "hideGuesses": "Hide",
+            "fixesLabel": "Fixed taps: click one to undo it",
+            "armed": "Armed: Play starts the take",
+            "armedKeys": "Press <play></play>, then tap <tap></tap> on each count. <hold></hold> holds a count (a fermata).",
+            "timingNone": "Taps not landing on the beat? <link>Calibrate</link>",
+            "timingLate": "Your taps run {ms} ms late; that's corrected. <link>Calibrate again</link>",
+            "timingEarly": "Your taps run {ms} ms early; that's corrected. <link>Calibrate again</link>",
+            "calibrateTooFew": "Too few taps landed on the clicks. <link>Calibrate again</link>",
+            "calibrating": "Calibrating",
+            "calibrateTaps": "{count, plural, one {# tap} other {# taps}}",
+            "calibrateHow": "Listen to the first few clicks, then tap <tap></tap> or Tap on each one, as you would on a count. {clicks} clicks in all.",
+            "calibrateCancel": "Cancel"
         }
     },
     "workspace": {

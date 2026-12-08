@@ -141,14 +141,22 @@ const loadSqlIntoDatabase = async (
 type beats = {
     expectedBeats: Omit<
         typeof schema.beats.$inferSelect,
-        "created_at" | "updated_at" | "tempo_hold" | "tempo_change"
+        | "created_at"
+        | "updated_at"
+        | "tempo_hold"
+        | "tempo_change"
+        | "tempo_tapped"
     >[];
 };
 
 type pages = {
     expectedBeats: Omit<
         typeof schema.beats.$inferSelect,
-        "created_at" | "updated_at" | "tempo_hold" | "tempo_change"
+        | "created_at"
+        | "updated_at"
+        | "tempo_hold"
+        | "tempo_change"
+        | "tempo_tapped"
     >[];
     expectedPages: Omit<
         typeof schema.pages.$inferSelect,
@@ -159,7 +167,11 @@ type pages = {
 type marchersAndPages = {
     expectedBeats: Omit<
         typeof schema.beats.$inferSelect,
-        "created_at" | "updated_at" | "tempo_hold" | "tempo_change"
+        | "created_at"
+        | "updated_at"
+        | "tempo_hold"
+        | "tempo_change"
+        | "tempo_tapped"
     >[];
     expectedMarchers: Omit<
         typeof schema.marchers.$inferSelect,

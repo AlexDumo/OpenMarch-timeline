@@ -52,13 +52,18 @@ import { isMacPlatform } from "@/shortcuts/platform";
 import { keyPressTime } from "@/shortcuts/registry";
 import { useActionHandler } from "@/shortcuts/useActionHandler";
 import { queryClient } from "@/global/queryClient";
+import { beatKeys } from "@/hooks/queries/useBeats";
+import type { DatabaseBeat } from "@/db-functions/beat";
 import { allMarchersQueryOptions } from "@/hooks/queries/useMarchers";
 import { historyKeys } from "@/hooks/queries/useHistory";
 import { subscribeHistoryChanges } from "@/db-functions/history";
 import { useTimingObjects } from "@/hooks/useTimingObjects";
 import { workspaceSettingsKeys } from "@/hooks/queries/useWorkspaceSettings";
 import { useAudioEnvelopeStore } from "@/timeline/timelineWaveform";
-import { useTimelineSelectionStore } from "@/stores/TimelineSelectionStore";
+import {
+    displayedBeat,
+    useTimelineSelectionStore,
+} from "@/stores/TimelineSelectionStore";
 import type {
     TimelineBand,
     TimelineBandGeometry,
@@ -96,6 +101,7 @@ import {
     setMeasureNumber as writeMeasureNumber,
     setRehearsalMark,
     type CountEditResult,
+    writeDurations,
 } from "./tempoWrites";
 import {
     METER_CHOICES,
@@ -146,9 +152,21 @@ import {
     xOf,
 } from "./tempoLanesLayout";
 import { CountChoice, useHeaderSlot, useTempoUi } from "./tempoUi";
+import { useTapAlong } from "./tapAlongStore";
+import { tempoSettingsKey } from "./audioOffset";
+import { planTapAlong, type TapAlongResult } from "./tapAlongPlan";
+import { TapAlongPanel } from "./TapAlongPanel";
+import {
+    LIVE_LEAD,
+    audioContextRef,
+    getLivePlaybackPosition,
+    getLivePlaybackRate,
+    playbackStartInfoRef,
+} from "@/components/timeline/audio/AudioPlayer";
 import {
     NOTE_TOAST,
     TempoMeasure,
+    type TempoData,
     commitEdit,
     saveHolds,
     useTempoData,
@@ -176,7 +194,138 @@ function TempoLanes({ geometry }: { geometry: TimelineBandGeometry }) {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const win = useScrollWindow(rootRef);
     const headerSlot = useHeaderSlot((s) => s.element);
-    const data = useTempoData(beatCount);
+    const live = useTempoData(beatCount);
+    // Tap along (#1555): while a take is reviewed, the lanes show the show as Keep would leave it
+    const tapAlong = useTapAlong();
+    // ...and the rest of the app plays it (below), through the beats query. So the take is
+    // planned from the counts as they were when the review opened, not from that preview
+    const reviewing = tapAlong.phase === "review";
+    const [reviewBase, setReviewBase] = useState<TempoData | null>(null);
+    if (reviewing && reviewBase === null) setReviewBase(live);
+    if (!reviewing && reviewBase !== null) setReviewBase(null);
+    const stored = reviewing ? (reviewBase ?? live) : live;
+    const tapRange = useTempoUi((s) => s.range);
+    const tapPlan = useMemo<TapAlongResult | null>(() => {
+        if (tapAlong.phase !== "review") return null;
+        const meters = readMeters(stored.measures);
+        const units: number[] = [];
+        stored.measures.forEach((m, i) =>
+            meters[i]!.units.forEach((u, j) => (units[m.start + j] = u)),
+        );
+        // the lane's points as it shows them: stored, or read from the counts
+        const lanePoints = stored.changes.size
+            ? stored.changes
+            : changesFrom(
+                  laneTempos(
+                      stored.durations,
+                      units,
+                      stored.holds,
+                      stored.durations.length,
+                  ),
+              );
+        return planTapAlong(
+            {
+                durations: stored.durations,
+                storedCount: stored.storedCount,
+                holds: stored.holds,
+                changes: lanePoints,
+                audioOffset: stored.audioOffset,
+                range: tapRange,
+            },
+            {
+                taps: tapAlong.taps,
+                holdTaps: tapAlong.holdTaps,
+                fromShowStart: tapAlong.fromShowStart,
+                lag: tapAlong.lagMs / 1000,
+                firstExact: tapAlong.firstExact,
+            },
+            {
+                follow: tapAlong.follow,
+                gapReadings: tapAlong.gapReadings,
+                keepAsTapped: tapAlong.keepAsTapped,
+            },
+        );
+    }, [
+        stored,
+        tapRange,
+        tapAlong.phase,
+        tapAlong.taps,
+        tapAlong.holdTaps,
+        tapAlong.fromShowStart,
+        tapAlong.firstExact,
+        tapAlong.lagMs,
+        tapAlong.follow,
+        tapAlong.gapReadings,
+        tapAlong.keepAsTapped,
+    ]);
+    const draft = tapPlan?.ok ? tapPlan.plan : null;
+    // Listen before Keep: while reviewing, playback, the metronome and the field run on the take,
+    // put in the queries' cache (the file is untouched): its count lengths in the beats query, its
+    // music offset (when it moves the music) in tempo settings. Leaving the review reads the file
+    // again: Discard goes back to it, Keep writes the take first
+    useEffect(() => {
+        if (!reviewing || !draft) return;
+        const key = beatKeys.all();
+        const apply = () => {
+            const beats = queryClient.getQueryData<DatabaseBeat[]>(key);
+            if (!beats) return;
+            let changed = false;
+            const next = beats.map((beat, i) => {
+                const take = draft.durations[i];
+                if (i < 1 || take === undefined || beat.duration === take)
+                    return beat;
+                changed = true;
+                return { ...beat, duration: take };
+            });
+            if (changed) queryClient.setQueryData(key, next);
+        };
+        // a reload already on its way would land on top of the take...
+        void queryClient.cancelQueries({ queryKey: key }).then(apply);
+        apply();
+        // ...and one during the review gets the take put back on it
+        const hash = JSON.stringify(key);
+        const stop = queryClient.getQueryCache().subscribe((event) => {
+            if (
+                event.type === "updated" &&
+                event.action.type === "success" &&
+                JSON.stringify(event.query.queryKey) === hash
+            )
+                apply();
+        });
+        if (draft.audioOffset !== undefined) {
+            const offset = draft.audioOffset;
+            queryClient.setQueryData<Record<string, unknown> | null>(
+                tempoSettingsKey,
+                (row) => ({
+                    ...(row ?? { id: 0 }),
+                    audio_offset_seconds: offset,
+                }),
+            );
+        }
+        return stop;
+    }, [reviewing, draft]);
+    useEffect(() => {
+        if (!reviewing) return;
+        return () => {
+            void queryClient.invalidateQueries({ queryKey: beatKeys.all() });
+            void queryClient.invalidateQueries({ queryKey: tempoSettingsKey });
+        };
+    }, [reviewing]);
+    const data = useMemo(() => {
+        if (!draft) return stored;
+        const tapped = new Set(
+            [...stored.tapped].filter((b) => b < draft.from || b >= draft.to),
+        );
+        for (let b = draft.from; b < draft.to; b++) tapped.add(b);
+        return {
+            ...stored,
+            durations: draft.durations,
+            holds: draft.holds,
+            changes: draft.changes,
+            tapped,
+            audioOffset: draft.audioOffset ?? stored.audioOffset,
+        };
+    }, [stored, draft]);
     const { fetchTimingObjects, pages } = useTimingObjects();
     const refetch = useCallback(async () => {
         await fetchTimingObjects();
@@ -185,6 +334,8 @@ function TempoLanes({ geometry }: { geometry: TimelineBandGeometry }) {
         });
     }, [fetchTimingObjects]);
     const envelope = useAudioEnvelopeStore((s) => s.envelope);
+    /** How far a take under review moves the music (seconds; 0 otherwise) */
+    const musicShift = data.audioOffset - stored.audioOffset;
     const ui = useTempoUi();
     const playheadBeat = useTimelineSelectionStore((s) => s.playheadBeat);
     const [preview, setPreview] = useState<
@@ -263,6 +414,7 @@ function TempoLanes({ geometry }: { geometry: TimelineBandGeometry }) {
             state.setRange(null);
             state.setTapOpen(false);
             state.resetTaps();
+            useTapAlong.getState().disarm();
             toast.dismiss(NOTE_TOAST);
         },
         [],
@@ -487,7 +639,9 @@ function TempoLanes({ geometry }: { geometry: TimelineBandGeometry }) {
             if (
                 data.holds.has(b) ||
                 data.holds.has(b - 1) ||
-                data.holds.has(b + 1)
+                data.holds.has(b + 1) ||
+                // a tapped count wobbles by nature: no red dots over tapped music (#1557)
+                data.tapped.has(b)
             )
                 continue;
             const a = qBpm(b - 1);
@@ -503,7 +657,7 @@ function TempoLanes({ geometry }: { geometry: TimelineBandGeometry }) {
                 out.push({ beat: b, bpm: m, before: a, after: c });
         }
         return out;
-    }, [data.holds, data.storedCount, firstBeat, lastBeat, qBpm]);
+    }, [data.holds, data.tapped, data.storedCount, firstBeat, lastBeat, qBpm]);
 
     /** Edits waiting for, or being, written: one at a time, in order */
     const queue = useRef<Promise<void>>(Promise.resolve());
@@ -686,6 +840,9 @@ function TempoLanes({ geometry }: { geometry: TimelineBandGeometry }) {
             const mid = MUSIC.top + MUSIC.height / 2;
             const half = MUSIC.height / 2 - 8;
             const { peaks, rate } = envelope;
+            // the envelope comes with the stored music offset in it; a take under review that
+            // moves the music draws it where Keep would put it
+            const shift = musicShift;
             // scale to the loudest bit of the show, so quiet recordings still read
             let loud = 0;
             for (let i = 0; i < peaks.length; i += 7)
@@ -706,8 +863,11 @@ function TempoLanes({ geometry }: { geometry: TimelineBandGeometry }) {
                     const ta = t0 + ((t1 - t0) * c) / cols;
                     const tb = t0 + ((t1 - t0) * (c + 1)) / cols;
                     let peak = 0;
-                    const ia = Math.max(0, Math.floor(ta * rate));
-                    const ib = Math.min(peaks.length, Math.ceil(tb * rate));
+                    const ia = Math.max(0, Math.floor((ta - shift) * rate));
+                    const ib = Math.min(
+                        peaks.length,
+                        Math.ceil((tb - shift) * rate),
+                    );
                     for (let i = ia; i < ib; i++)
                         if (peaks[i]! > peak) peak = peaks[i]!;
                     const h = Math.max(0.5, Math.min(1, peak * gain) * half);
@@ -921,6 +1081,7 @@ function TempoLanes({ geometry }: { geometry: TimelineBandGeometry }) {
         width,
         ppb,
         envelope,
+        musicShift,
         durations,
         starts,
         data.measures,
@@ -1848,6 +2009,65 @@ function TempoLanes({ geometry }: { geometry: TimelineBandGeometry }) {
         setTempo(from, to, quarter, quarter);
     };
 
+    // Tap along's Keep: the take, as the lanes show it, in one undo step
+    const keepTake = () => {
+        if (!draft) return;
+        const label = t("tempoMode.tapAlong.kept", {
+            where: measuresLabel(draft.from, draft.to),
+        });
+        const plan = draft;
+        const before = stored.durations;
+        useTapAlong.getState().disarm();
+        useTempoUi.getState().setTapOpen(false);
+        void run(label, async () => {
+            await writeDurations({
+                before,
+                after: plan.durations,
+                holds: plan.holds,
+                changes: plan.changes,
+                audioOffset: plan.audioOffset,
+                tapped: { from: plan.from, to: plan.to },
+            });
+            await refetch();
+            // the music offset is in its own query (it undoes with the counts)
+            await queryClient.invalidateQueries({ queryKey: tempoSettingsKey });
+            toast.success(label, { id: NOTE_TOAST });
+        });
+    };
+    /** Where a live take started, and about how fast the last few taps were */
+    const liveTake = (() => {
+        if (tapAlong.phase !== "tapping" || tapAlong.taps.length === 0)
+            return { from: null, bpm: null };
+        const first = tapAlong.taps[0]!;
+        let b = 1;
+        while (b + 1 < starts.length && starts[b + 1]! <= first) b++;
+        if (
+            b + 1 < starts.length &&
+            starts[b + 1]! - first < first - starts[b]!
+        )
+            b++;
+        const recent = tapAlong.taps.slice(-5);
+        const bpm =
+            recent.length >= 2
+                ? (60 * (recent.length - 1)) /
+                  (recent[recent.length - 1]! - recent[0]!)
+                : null;
+        return {
+            from: tapAlong.fromShowStart ? null : measureLabel(b),
+            bpm,
+        };
+    })();
+    const tapAlongPanel = (
+        <TapAlongPanel
+            result={tapPlan}
+            countLabel={measureLabel}
+            measuresLabel={measuresLabel}
+            liveFrom={liveTake.from}
+            liveBpm={liveTake.bpm}
+            onKeep={keepTake}
+        />
+    );
+
     // ---- keys: T taps tempo, M drops a rehearsal mark while playing ----------------------
     const gestureRef = useRef<Gesture | null>(null);
     gestureRef.current = gesture;
@@ -1890,19 +2110,130 @@ function TempoLanes({ geometry }: { geometry: TimelineBandGeometry }) {
     });
     // Tap tempo (T, #1493): a tap when the key went down (the same clock as performance.now),
     // not when this runs. The key is a letter a dialog may want (or that would act behind it)
+    //
+    // Tap along (#1555): armed (the Tap tempo panel's Tap along tab; owner, 2026-12-08), pressing
+    // Play starts the take and each T is the next count, on the playback clock, so tapping at a
+    // slower speed works too. Otherwise T is Find a tempo, or opens the panel on Tap along when
+    // that's the tab it was left on (and, with the music playing, is the take's first tap).
+    //
+    // A tap answers what you heard, which is behind the playback clock: the clock runs LIVE_LEAD
+    // ahead of what the player is rendering (it leads the picture), and the sound then takes the
+    // audio output's own latency to reach your ears. Both come off, so a tap on the beat lands on
+    // the beat; what's left (Bluetooth that doesn't report its delay, how a person taps) is Tap
+    // timing in the review.
+    const showTimeAt = (pressedAt: number) => {
+        const rate = getLivePlaybackRate();
+        const context = audioContextRef;
+        const output = context
+            ? (context.baseLatency || 0) + (context.outputLatency || 0)
+            : 0;
+        return (
+            getLivePlaybackPosition() -
+            ((performance.now() - pressedAt) / 1000 + LIVE_LEAD + output) * rate
+        );
+    };
+    const tapKey = (pressedAt: number) => {
+        const take = useTapAlong.getState();
+        // calibrating: a tap on the clicks
+        if (take.calibration) {
+            take.calibration.tap(pressedAt);
+            return;
+        }
+        const playing = useTimelineSelectionStore.getState().playback !== null;
+        if (take.phase === "idle") {
+            if (take.tab === "find") {
+                useTempoUi.getState().tap(pressedAt);
+                return;
+            }
+            take.arm();
+        }
+        // under review, T does nothing: Discard (or Keep) first
+        const now = useTapAlong.getState();
+        if (!playing || (now.phase !== "armed" && now.phase !== "tapping"))
+            return;
+        // the music hasn't started (it's still loading, or there is none): no clock to tap on
+        if (!playbackStartInfoRef.current) {
+            if (now.phase === "tapping") now.ignore("noMusic");
+            return;
+        }
+        const time = showTimeAt(pressedAt);
+        if (now.phase === "tapping") now.tap(time);
+        // armed while the music was already playing: this is the first tap
+        else now.begin(time, false);
+    };
+    useActionHandler("tapTempo", () => tapKey(performance.now()), {
+        onPress: () => {
+            if (dialogHasKeys(document.activeElement)) return;
+            tapKey(keyPressTime() ?? performance.now());
+        },
+    });
+    // Hold while tapping along (#1556)
     useActionHandler(
-        "tapTempo",
-        () => useTempoUi.getState().tap(performance.now()),
+        "tapHold",
+        () => {
+            if (useTapAlong.getState().phase === "tapping")
+                useTapAlong.getState().hold(showTimeAt(performance.now()));
+        },
         {
             onPress: () => {
                 if (dialogHasKeys(document.activeElement)) return;
-                useTempoUi.getState().tap(keyPressTime() ?? performance.now());
+                if (useTapAlong.getState().phase !== "tapping") return;
+                useTapAlong
+                    .getState()
+                    .hold(showTimeAt(keyPressTime() ?? performance.now()));
             },
         },
     );
+    // Armed, pressing Play starts the take: that moment is the count at the playhead (or a hold
+    // on it until the first tap). It's where the playhead was, exactly, not a key's time. The
+    // music stopping ends the take and its review opens. Played from count 1 (or before it), the
+    // take starts the show
+    const storedStarts = useRef<number[]>([]);
+    storedStarts.current = useMemo(
+        () => startsOf(stored.durations),
+        [stored.durations],
+    );
+    useEffect(
+        () =>
+            useTimelineSelectionStore.subscribe((now, before) => {
+                if (!before.playback && now.playback)
+                    // once Play's own writes are done (it may move the playhead as it starts)
+                    queueMicrotask(() => {
+                        const take = useTapAlong.getState();
+                        const state = useTimelineSelectionStore.getState();
+                        if (
+                            take.phase !== "armed" ||
+                            take.calibration ||
+                            !state.playback
+                        )
+                            return;
+                        // where the music starts, as the player reads it
+                        const beat = Math.max(1, displayedBeat(state));
+                        const s = storedStarts.current;
+                        const b = Math.min(Math.floor(beat), s.length - 2);
+                        const at =
+                            s[b]! + (beat - b) * ((s[b + 1] ?? s[b]!) - s[b]!);
+                        take.begin(
+                            at,
+                            beat <= 1.001,
+                            take.playIs === "hold",
+                            true,
+                        );
+                    });
+                if (before.playback && !now.playback)
+                    useTapAlong.getState().stop();
+            }),
+        [],
+    );
     // Esc leaves tempo mode once nothing else takes it: a drag, a popover of the
     // band's, a dialog or menu, a text field, or selected counts (cleared first)
-    const popoverOpen = !!(editor || menu || ask || ui.tapOpen);
+    const popoverOpen = !!(
+        editor ||
+        menu ||
+        ask ||
+        ui.tapOpen ||
+        tapAlong.phase !== "idle"
+    );
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
             if (e.key !== "Escape" || e.defaultPrevented || e.repeat) return;
@@ -2066,7 +2397,9 @@ function TempoLanes({ geometry }: { geometry: TimelineBandGeometry }) {
         // the band owns its lanes: the timeline's own scrub mustn't take the press
         e.stopPropagation();
         cancelGesture.current = false;
-        if (e.button !== 0 || busy) return;
+        // a take or its review: the lanes show it, and aren't edited under it
+        if (e.button !== 0 || busy || useTapAlong.getState().phase !== "idle")
+            return;
         // nothing left over from a drag that ended without a release
         setPreview(null);
         setMenu(null);
@@ -3118,13 +3451,33 @@ function TempoLanes({ geometry }: { geometry: TimelineBandGeometry }) {
                 hi = Math.max(hi, bpm);
             }
         const uneven = s.uneven && Number.isFinite(hi);
-        const texts = uneven
-            ? Math.round(lo) === Math.round(hi)
-                ? [`♩${Math.round(hi)}`]
-                : [`♩${Math.round(lo)}–${Math.round(hi)}`, `♩${Math.round(hi)}`]
-            : s.ramp
-              ? [`♩${from}→${Math.round(s.bpmTo)}`, `♩${from}`]
-              : [`♩${Math.round(s.bpmFrom * 10) / 10}`, `♩${from}`];
+        // Tap along (#1557): a tapped stretch is approximate, so it reads "≈ 112", one rounded
+        // number (or range) for the stretch; the exact tempo is in the label's tooltip
+        let tapped = true;
+        for (let b = start; b < s.to && tapped; b++)
+            if (!data.holds.has(b) && !data.tapped.has(b)) tapped = false;
+        const approx = (bpm: number) => `≈ ${Math.round(bpm)}`;
+        const texts = tapped
+            ? uneven
+                ? Math.round(hi) - Math.round(lo) <= 2
+                    ? [approx((lo + hi) / 2)]
+                    : [`≈ ${Math.round(lo)}–${Math.round(hi)}`, approx(hi)]
+                : s.ramp
+                  ? [
+                        `${approx(s.bpmFrom)}→${Math.round(s.bpmTo)}`,
+                        approx(s.bpmFrom),
+                    ]
+                  : [approx(s.bpmFrom)]
+            : uneven
+              ? Math.round(lo) === Math.round(hi)
+                  ? [`♩${Math.round(hi)}`]
+                  : [
+                        `♩${Math.round(lo)}–${Math.round(hi)}`,
+                        `♩${Math.round(hi)}`,
+                    ]
+              : s.ramp
+                ? [`♩${from}→${Math.round(s.bpmTo)}`, `♩${from}`]
+                : [`♩${Math.round(s.bpmFrom * 10) / 10}`, `♩${from}`];
         const y = yOfBpm(uneven ? hi : s.bpmFrom);
         const below = y < TEMPO.top + 16;
         const top = below ? y + 3 : y - 14;
@@ -3154,9 +3507,20 @@ function TempoLanes({ geometry }: { geometry: TimelineBandGeometry }) {
                         below ? "pb-4" : "pt-4",
                     )}
                     style={{ left: box.x, top: below ? box.y : box.y - 4 }}
-                    title={t("tempoMode.band.lane.tempoLabelTitle", {
-                        range: rangeLabel(s.from, s.to),
-                    })}
+                    title={
+                        tapped
+                            ? t("tempoMode.band.lane.tappedLabelTitle", {
+                                  range: rangeLabel(s.from, s.to),
+                                  tempo: uneven
+                                      ? `♩${Math.round(lo * 10) / 10}–${Math.round(hi * 10) / 10}`
+                                      : s.ramp
+                                        ? `♩${Math.round(s.bpmFrom * 10) / 10}→${Math.round(s.bpmTo * 10) / 10}`
+                                        : `♩${Math.round(s.bpmFrom * 10) / 10}`,
+                              })
+                            : t("tempoMode.band.lane.tempoLabelTitle", {
+                                  range: rangeLabel(s.from, s.to),
+                              })
+                    }
                     onPointerDown={(e) => e.stopPropagation()}
                     onPointerMove={(e) => e.stopPropagation()}
                     onDoubleClick={(e) => e.stopPropagation()}
@@ -3407,6 +3771,30 @@ function TempoLanes({ geometry }: { geometry: TimelineBandGeometry }) {
                 style={{ left: win.left }}
             />
             {labels}
+            {/* Tap along: a tick in the music lane at each tap of a live take */}
+            {tapAlong.phase === "tapping" &&
+                tapAlong.taps.map((time, i) => {
+                    let b = 1;
+                    while (b + 1 < starts.length && starts[b + 1]! <= time) b++;
+                    const length = durations[b] ?? 0;
+                    const beat =
+                        b + (length > 0 ? (time - starts[b]!) / length : 0);
+                    const x = xOf(beat, ppb);
+                    if (x < win.left - 4 || x > win.left + win.width + 4)
+                        return null;
+                    return (
+                        <div
+                            key={i}
+                            data-testid="tap-along-tick"
+                            className="bg-accent pointer-events-none absolute w-2"
+                            style={{
+                                left: x - 1,
+                                top: MUSIC.top + 6,
+                                height: MUSIC.height - 12,
+                            }}
+                        />
+                    );
+                })}
             {/* The lane names, fixed to the view's left edge while it scrolls */}
             <div
                 className="border-stroke bg-bg-1 bg-fg-1 absolute top-0 border-r"
@@ -3439,6 +3827,7 @@ function TempoLanes({ geometry }: { geometry: TimelineBandGeometry }) {
                     <TempoToolbar
                         tapTarget={tapTarget}
                         onUseTap={applyTapTempo}
+                        tapAlong={tapAlongPanel}
                     />,
                     headerSlot,
                 )}

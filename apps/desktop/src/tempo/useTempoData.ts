@@ -36,6 +36,8 @@ export interface TempoData {
     holds: Set<number>;
     /** Where tempo changes start, as stored; empty for a show that has none yet (see `changesOf`) */
     changes: Set<number>;
+    /** Counts whose lengths were tapped along (Tap along): the lane shows them as approximate */
+    tapped: Set<number>;
     /** Beat id by spec beat, for the stored counts */
     ids: number[];
     measures: TempoMeasure[];
@@ -55,12 +57,14 @@ export const tempoMarksQuery = () => ({
                 id: schema.beats.id,
                 hold: schema.beats.tempo_hold,
                 change: schema.beats.tempo_change,
+                tapped: schema.beats.tempo_tapped,
             })
             .from(schema.beats)
             .where(
                 or(
                     eq(schema.beats.tempo_hold, 1),
                     eq(schema.beats.tempo_change, 1),
+                    eq(schema.beats.tempo_tapped, 1),
                 ),
             );
     },
@@ -90,6 +94,9 @@ export function useTempoData(beatCount: number): TempoData {
         );
         const changes = toOrdinals(
             (marks ?? []).filter((m) => m.change === 1).map((m) => m.id),
+        );
+        const tapped = toOrdinals(
+            (marks ?? []).filter((m) => m.tapped === 1).map((m) => m.id),
         );
         const ms: TempoMeasure[] = measures.map((m) => ({
             start: m.startBeat.index,
@@ -148,6 +155,7 @@ export function useTempoData(beatCount: number): TempoData {
             durations,
             holds,
             changes,
+            tapped,
             ids,
             measures: ms,
             storedCount: beats.length,

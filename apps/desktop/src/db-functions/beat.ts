@@ -29,6 +29,8 @@ export interface DatabaseBeat {
     tempo_hold?: number;
     /** Tempo mode: 1 when a tempo change starts here */
     tempo_change?: number;
+    /** Tap along: 1 when this count's length was tapped (shown as approximate) */
+    tempo_tapped?: number;
     /** Timestamp when the beat was created */
     created_at: string;
     /** Timestamp when the beat was last updated */

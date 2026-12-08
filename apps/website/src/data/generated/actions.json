@@ -2413,6 +2413,24 @@
             }
         ]
     },
+    "tapHold": {
+        "label": "Hold while tapping along",
+        "category": "timeline",
+        "bindings": [
+            {
+                "mac": {
+                    "keys": [
+                        "H"
+                    ]
+                },
+                "other": {
+                    "keys": [
+                        "H"
+                    ]
+                }
+            }
+        ]
+    },
     "fieldAddXCheckpoint": {
         "label": "Add X checkpoint on both sides",
         "category": "field",
