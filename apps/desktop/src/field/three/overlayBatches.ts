@@ -130,6 +130,7 @@ void main() {
 
 const STROKE_FRAGMENT = /* glsl */ `
 uniform float uPixel;
+uniform float uOpacity;
 varying vec4 vColor;
 varying vec2 vLocal;
 varying float vLength;
@@ -152,7 +153,7 @@ void main() {
         float along = mod(vDash.z + s, vDash.x + vDash.y);
         if (along > vDash.x) discard;
     }
-    a *= vColor.a;
+    a *= vColor.a * uOpacity;
     if (a < 0.004) discard;
     gl_FragColor = vec4(vColor.rgb, a);
 }`;
@@ -188,6 +189,7 @@ void main() {
 
 const DOT_FRAGMENT = /* glsl */ `
 uniform float uPixel;
+uniform float uOpacity;
 varying vec2 vLocal;
 varying float vRadius;
 varying float vHalfStroke;
@@ -227,14 +229,18 @@ void main() {
     float a = strokeA + fillA * (1.0 - strokeA);
     if (a < 0.004) discard;
     vec3 rgb = vStroke.rgb * strokeA + vFill.rgb * fillA * (1.0 - strokeA);
-    gl_FragColor = vec4(rgb / a, a);
+    gl_FragColor = vec4(rgb / a, a * uOpacity);
 }`;
 
 function material(vertexShader: string, fragmentShader: string) {
     return new ShaderMaterial({
         vertexShader,
         fragmentShader,
-        uniforms: { uUnit: { value: 1 }, uPixel: { value: 1 } },
+        uniforms: {
+            uUnit: { value: 1 },
+            uPixel: { value: 1 },
+            uOpacity: { value: 1 },
+        },
         transparent: true,
         depthTest: false,
         depthWrite: false,
@@ -247,6 +253,11 @@ function setScale(mesh: Mesh, unit: number, pixel: number) {
     const { uniforms } = mesh.material as ShaderMaterial;
     uniforms.uUnit.value = unit;
     uniforms.uPixel.value = pixel;
+}
+
+/** Sets how opaque the whole batch is drawn, over each stroke's or dot's own alpha. */
+function setOpacity(mesh: Mesh, opacity: number) {
+    (mesh.material as ShaderMaterial).uniforms.uOpacity.value = opacity;
 }
 
 /** Polylines, one instance per segment. */
@@ -312,6 +323,11 @@ export class StrokeBatch {
         setScale(this.mesh, unit, pixel);
     }
 
+    /** The whole batch's opacity: 1 unless its layer steps back (`fieldSpotlight.ts`) */
+    setOpacity(opacity: number) {
+        setOpacity(this.mesh, opacity);
+    }
+
     dispose() {
         this.mesh.geometry.dispose();
         this.mesh.material.dispose();
@@ -351,6 +367,11 @@ export class DotBatch {
 
     setScale(unit: number, pixel: number) {
         setScale(this.mesh, unit, pixel);
+    }
+
+    /** The whole batch's opacity: 1 unless its layer steps back (`fieldSpotlight.ts`) */
+    setOpacity(opacity: number) {
+        setOpacity(this.mesh, opacity);
     }
 
     dispose() {

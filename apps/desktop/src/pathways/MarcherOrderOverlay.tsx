@@ -118,6 +118,8 @@ import { useFieldQuality } from "@/field/three/useFieldQuality";
 import { cometOnDarkFloor } from "./orderComet";
 import type { FloorSampler } from "./floorSampler";
 import { resolveMarcherLook } from "@/entity-components/appearance";
+import { spotlightOpacity } from "@/field/fieldSpotlight";
+import { useFieldSpotlight } from "@/field/useFieldSpotlight";
 
 /** The lane's dark ink: the tip, the leader's badge, the darts */
 const LANE_INK = "#1c1f26";
@@ -975,6 +977,9 @@ export default function MarcherOrderOverlay({
     }, [drawn]);
 
     const prefix = useId().replace(/:/g, "");
+    // The order lines step back while who goes where is picked by hand (`fieldSpotlight.ts`): they
+    // run through where the marchers end, over the spots being picked
+    const stepBack = spotlightOpacity(useFieldSpotlight());
     if (!showing) return null;
     return (
         <>
@@ -985,6 +990,7 @@ export default function MarcherOrderOverlay({
             */}
             <svg
                 className="pointer-events-none absolute inset-0 z-[5] h-full w-full"
+                style={{ opacity: stepBack }}
                 data-testid="marcherOrderGround"
             >
                 <g transform={`translate(${view.panX} ${view.panY})`}>
@@ -1001,7 +1007,7 @@ export default function MarcherOrderOverlay({
             </svg>
             <svg
                 className="pointer-events-none absolute inset-0 z-[5] h-full w-full"
-                style={{ mixBlendMode: "multiply" }}
+                style={{ mixBlendMode: "multiply", opacity: stepBack }}
                 data-testid="marcherOrderInk"
             >
                 <g transform={`translate(${view.panX} ${view.panY})`}>
@@ -1022,7 +1028,7 @@ export default function MarcherOrderOverlay({
             {!sweep && cometRuns && !leaderless && (
                 <svg
                     className="pointer-events-none absolute inset-0 z-[5] h-full w-full"
-                    style={{ willChange: "transform" }}
+                    style={{ willChange: "transform", opacity: stepBack }}
                     data-testid="marcherOrderComets"
                 >
                     <g transform={`translate(${view.panX} ${view.panY})`}>
@@ -1046,6 +1052,7 @@ export default function MarcherOrderOverlay({
             )}
             <svg
                 className="pointer-events-none absolute inset-0 z-[5] h-full w-full"
+                style={{ opacity: stepBack }}
                 data-testid="marcherOrderOverlay"
                 data-lines={drawn.length}
                 data-guessed={drawn.some((l) => l.guessed) || undefined}

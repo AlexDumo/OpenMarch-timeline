@@ -22,6 +22,7 @@ import { updateTool, useShapeToolStore } from "./shapeToolStore";
 import { cancelShapeGesture, removeLastShapePoint } from "./shapeToolMode";
 import { toggleMovePreview } from "./movePreview";
 import {
+    redoPick,
     stopPicking,
     togglePicking,
     undoPick,
@@ -122,7 +123,7 @@ export function ShapeToolKeys(): null {
 /**
  * The keys while picking who goes where by hand is on (09-who-goes-where.md), instead of
  * the open shape's: Escape and Enter are Done (the pairs made stay), Backspace or Delete and undo take back the last pick (or, with none waiting, the last
- * pair), redo puts a pair back, W ends picking,
+ * pair), redo puts back what undo took back while picking, W ends picking,
  * and Space plays or pauses the move's preview instead of the show.
  */
 export function ShapePickKeys(): null {
@@ -130,7 +131,7 @@ export function ShapePickKeys(): null {
     useActionHandler("applyShape", stopPicking);
     useActionHandler("shapeRemoveLastPoint", undoPick);
     useActionHandler("performUndo", undoPickOrShape);
-    useActionHandler("performRedo", () => updateTool(redo));
+    useActionHandler("performRedo", redoPick);
     // Space plays the move's preview, or pauses it, instead of the show
     useActionHandler("playPause", toggleMovePreview);
     useActionHandler("shapePickByHand", togglePicking);
