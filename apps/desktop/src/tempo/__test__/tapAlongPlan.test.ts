@@ -129,6 +129,25 @@ describe("planTapAlong", () => {
             expect(p.durations[b]).toBeCloseTo(0.5, 2);
     });
 
+    it("moves taps by the tap timing, but not Play's own moment", () => {
+        const s = show();
+        const starts = startsOf(s.durations);
+        // Play at count 17; the taps land 50 ms late
+        const taps = [
+            starts[17]!,
+            ...Array.from({ length: 7 }, (_, i) => starts[18 + i]! + 0.05),
+        ];
+        const result = planTapAlong(
+            s,
+            { ...take(taps), lag: 0.05, firstExact: true },
+            { follow: "loose" },
+        );
+        if (!result.ok) throw new Error(result.reason);
+        expect(result.plan.start.kind).toBe("pinned");
+        for (let b = 17; b < 24; b++)
+            expect(result.plan.durations[b]).toBeCloseTo(0.5, 6);
+    });
+
     it("refuses fewer than three taps", () => {
         const result = planTapAlong(show(), take([1, 1.5]), {
             follow: "loose",

@@ -227,6 +227,7 @@ function TempoLanes({ geometry }: { geometry: TimelineBandGeometry }) {
                 holdTaps: tapAlong.holdTaps,
                 fromShowStart: tapAlong.fromShowStart,
                 lag: tapAlong.lagMs / 1000,
+                firstExact: tapAlong.firstExact,
             },
             {
                 follow: tapAlong.follow,
@@ -241,6 +242,7 @@ function TempoLanes({ geometry }: { geometry: TimelineBandGeometry }) {
         tapAlong.taps,
         tapAlong.holdTaps,
         tapAlong.fromShowStart,
+        tapAlong.firstExact,
         tapAlong.lagMs,
         tapAlong.follow,
         tapAlong.gapReadings,
@@ -2070,6 +2072,11 @@ function TempoLanes({ geometry }: { geometry: TimelineBandGeometry }) {
     };
     const tapKey = (pressedAt: number) => {
         const take = useTapAlong.getState();
+        // calibrating: a tap on the clicks
+        if (take.calibration) {
+            take.calibration.tap(pressedAt);
+            return;
+        }
         const playing = useTimelineSelectionStore.getState().playback !== null;
         if (take.phase === "idle") {
             if (take.tab === "find") {
@@ -2132,14 +2139,24 @@ function TempoLanes({ geometry }: { geometry: TimelineBandGeometry }) {
                     queueMicrotask(() => {
                         const take = useTapAlong.getState();
                         const state = useTimelineSelectionStore.getState();
-                        if (take.phase !== "armed" || !state.playback) return;
+                        if (
+                            take.phase !== "armed" ||
+                            take.calibration ||
+                            !state.playback
+                        )
+                            return;
                         // where the music starts, as the player reads it
                         const beat = Math.max(1, displayedBeat(state));
                         const s = storedStarts.current;
                         const b = Math.min(Math.floor(beat), s.length - 2);
                         const at =
                             s[b]! + (beat - b) * ((s[b + 1] ?? s[b]!) - s[b]!);
-                        take.begin(at, beat <= 1.001, take.playIs === "hold");
+                        take.begin(
+                            at,
+                            beat <= 1.001,
+                            take.playIs === "hold",
+                            true,
+                        );
                     });
                 if (before.playback && !now.playback)
                     useTapAlong.getState().stop();

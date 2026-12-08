@@ -14,7 +14,8 @@ import Shortcut from "@/components/ui/Shortcut";
 import tolgee from "@/global/singletons/Tolgee";
 import type { FollowTaps } from "./tapFit";
 import type { TapAlongPlan, TapAlongResult } from "./tapAlongPlan";
-import { LAG_STEP_MS, useTapAlong, type PlayIs } from "./tapAlongStore";
+import { useTapAlong, type PlayIs } from "./tapAlongStore";
+import { CALIBRATION_CLICKS } from "./tapCalibration";
 import { toolButton, withTextBody } from "./TempoToolbar";
 
 export interface TapAlongPanelProps {
@@ -138,6 +139,8 @@ function Live({ label }: { label: string }) {
 /** Armed: what pressing Play is, and the keys */
 function Armed() {
     const playIs = useTapAlong((s) => s.playIs);
+    const calibrating = useTapAlong((s) => s.calibration !== null);
+    if (calibrating) return <Calibrating />;
     const keys = {
         play: () => <Shortcut action="playPause" />,
         tap: () => <Shortcut action="tapTempo" />,
@@ -200,6 +203,114 @@ function Armed() {
                     params={keys}
                 />
             </p>
+            <TapTiming />
+        </div>
+    );
+}
+
+/** Tap timing: what Calibrate measured, and Calibrate */
+function TapTiming() {
+    const lagMs = useTapAlong((s) => s.lagMs);
+    const calibrated = useTapAlong((s) => s.calibrated);
+    return (
+        <div className="border-stroke flex flex-col gap-4 border-t pt-8">
+            <div className="flex items-center gap-8">
+                <span className="text-sub text-text-subtitle mr-auto">
+                    {lagMs === 0
+                        ? tolgee.t(
+                              "tempoMode.tapAlong.timingNone",
+                              "Tap timing: not calibrated",
+                          )
+                        : lagMs > 0
+                          ? tolgee.t(
+                                "tempoMode.tapAlong.timingLate",
+                                "Tap timing: {ms} ms late, corrected",
+                                { ms: lagMs },
+                            )
+                          : tolgee.t(
+                                "tempoMode.tapAlong.timingEarly",
+                                "Tap timing: {ms} ms early, corrected",
+                                { ms: -lagMs },
+                            )}
+                </span>
+                <button
+                    type="button"
+                    data-testid="tap-calibrate"
+                    className={toolButton()}
+                    onClick={() => {
+                        useTapAlong.getState().calibrate();
+                        letGo();
+                    }}
+                >
+                    {tolgee.t("tempoMode.tapAlong.calibrate", "Calibrate")}
+                </button>
+            </div>
+            {calibrated === "tooFew" && (
+                <p className="text-sub text-yellow">
+                    {tolgee.t(
+                        "tempoMode.tapAlong.calibrateTooFew",
+                        "Too few taps landed on the clicks. Calibrate again and tap on each one.",
+                    )}
+                </p>
+            )}
+        </div>
+    );
+}
+
+/** Calibrating: clicks play; tap on each one */
+function Calibrating() {
+    const taps = useTapAlong((s) => s.calibrationTaps);
+    return (
+        <div className="flex flex-col gap-8" data-testid="tap-calibrating">
+            <div className="flex items-baseline gap-8">
+                <h2 className="text-body font-medium">
+                    {tolgee.t("tempoMode.tapAlong.calibrating", "Calibrating")}
+                </h2>
+                <span className="text-sub text-text-subtitle ml-auto tabular-nums">
+                    {tolgee.t(
+                        "tempoMode.tapAlong.calibrateTaps",
+                        "{count, plural, one {# tap} other {# taps}}",
+                        { count: taps },
+                    )}
+                </span>
+            </div>
+            <p className="text-sub text-text-subtitle">
+                <T
+                    keyName="tempoMode.tapAlong.calibrateHow"
+                    defaultValue="Listen to the first few clicks, then tap <tap></tap> or Tap on each one, as you would on a count. {clicks} clicks in all."
+                    params={{
+                        tap: () => <Shortcut action="tapTempo" />,
+                        clicks: CALIBRATION_CLICKS,
+                    }}
+                />
+            </p>
+            <button
+                type="button"
+                className={withTextBody(
+                    getButtonClassName({
+                        variant: "secondary",
+                        className:
+                            "border-accent text-accent w-full select-none enabled:hover:translate-y-0 enabled:focus-visible:translate-y-0 enabled:active:translate-y-0",
+                    }),
+                )}
+                // on press, not on release: a click lands later than the beat it's for
+                onPointerDown={(e) => {
+                    e.preventDefault();
+                    useTapAlong.getState().calibration?.tap(e.timeStamp);
+                }}
+            >
+                {tolgee.t("tempoMode.tap.tap", "Tap")}
+            </button>
+            <button
+                type="button"
+                className={toolButton(false, false, "self-start")}
+                onClick={() => {
+                    useTapAlong.getState().cancelCalibration();
+                    letGo();
+                }}
+            >
+                {tolgee.t("tempoMode.tapAlong.calibrateCancel", "Cancel")}
+            </button>
         </div>
     );
 }
@@ -274,7 +385,6 @@ function Tapping(props: TapAlongPanelProps) {
 function Review(props: TapAlongPanelProps) {
     const taps = useTapAlong((s) => s.taps);
     const follow = useTapAlong((s) => s.follow);
-    const lagMs = useTapAlong((s) => s.lagMs);
     const keepAsTapped = useTapAlong((s) => s.keepAsTapped);
     const [showGuesses, setShowGuesses] = useState(false);
     const store = useTapAlong.getState;
@@ -283,17 +393,6 @@ function Review(props: TapAlongPanelProps) {
     const fit = plan?.fit;
     const guesses =
         (fit?.fixes.length ?? 0) + keepAsTapped.size + (fit?.gaps.length ?? 0);
-    const lagLabel =
-        lagMs === 0
-            ? tolgee.t("tempoMode.tapAlong.lagNone", "as tapped")
-            : lagMs > 0
-              ? tolgee.t("tempoMode.tapAlong.lagEarlier", "{ms} ms earlier", {
-                    ms: lagMs,
-                })
-              : tolgee.t("tempoMode.tapAlong.lagLater", "{ms} ms later", {
-                    ms: -lagMs,
-                });
-
     return (
         <div
             className="flex min-h-0 flex-col gap-8"
@@ -422,45 +521,6 @@ function Review(props: TapAlongPanelProps) {
                     options={followOptions()}
                     onChange={(v) => store().setFollow(v as FollowTaps)}
                 />
-
-                {/* tap timing: for Bluetooth lag and people who tap behind the beat */}
-                <div className="flex flex-col gap-4">
-                    <span className="text-sub text-text-subtitle">
-                        {tolgee.t(
-                            "tempoMode.tapAlong.timingLabel",
-                            "Tap timing",
-                        )}
-                    </span>
-                    <div className="flex items-center gap-8">
-                        <span className="text-body mr-auto">{lagLabel}</span>
-                        <button
-                            type="button"
-                            className={toolButton()}
-                            onClick={() => {
-                                store().nudgeLag(LAG_STEP_MS);
-                                letGo();
-                            }}
-                        >
-                            {tolgee.t(
-                                "tempoMode.tapAlong.earlierButton",
-                                "Earlier",
-                            )}
-                        </button>
-                        <button
-                            type="button"
-                            className={toolButton()}
-                            onClick={() => {
-                                store().nudgeLag(-LAG_STEP_MS);
-                                letGo();
-                            }}
-                        >
-                            {tolgee.t(
-                                "tempoMode.tapAlong.laterButton",
-                                "Later",
-                            )}
-                        </button>
-                    </div>
-                </div>
             </div>
 
             <div className="border-stroke flex gap-8 border-t pt-8">

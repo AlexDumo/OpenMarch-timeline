@@ -42,6 +42,8 @@ export interface TapAlongTake {
     fromShowStart: boolean;
     /** How late this person taps, seconds: taken off every tap */
     lag: number;
+    /** The first tap is where Play started the take, exactly: the lag doesn't apply to it */
+    firstExact?: boolean;
 }
 
 export interface TapAlongOptions {
@@ -91,7 +93,9 @@ export function planTapAlong(
     take: TapAlongTake,
     options: TapAlongOptions,
 ): TapAlongResult {
-    const taps = take.taps.map((t) => t - take.lag);
+    const taps = take.taps.map((t, i) =>
+        i === 0 && take.firstExact ? t : t - take.lag,
+    );
     if (taps.length < 3) return { ok: false, reason: "tooFew" };
     const fit = fitTaps(
         { taps, holdTaps: take.holdTaps },

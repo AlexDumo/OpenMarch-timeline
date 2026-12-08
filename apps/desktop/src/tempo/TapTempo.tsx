@@ -19,7 +19,7 @@ import { tapBpm } from "./tapTempoMath";
 import { toolButton, withTextBody } from "./TempoToolbar";
 import { useTempoUi } from "./tempoUi";
 import { useTapAlong, type TapTab } from "./tapAlongStore";
-import { getButtonClassName, SegmentedTextSwitch } from "@openmarch/ui";
+import { getButtonClassName, TabItem, Tabs, TabsList } from "@openmarch/ui";
 import { POPOVER_CLASS } from "@/components/ui/popupClasses";
 
 export function TapTempo(props: {
@@ -113,53 +113,52 @@ export function TapTempo(props: {
                     onInteractOutside={(e) => e.preventDefault()}
                 >
                     {!taking && (
-                        <div className="flex items-center gap-8">
-                            <SegmentedTextSwitch
-                                ariaLabel={name}
-                                testId="tap-tabs"
-                                selected={tab}
-                                setSelected={(value) => {
-                                    const take = useTapAlong.getState();
-                                    take.setTab(value as TapTab);
-                                    setOpen(true);
-                                    if (value === "along") take.arm();
-                                    else take.disarm();
-                                    // Space plays, never re-presses the switch
-                                    (
-                                        document.activeElement as HTMLElement | null
-                                    )?.blur();
-                                }}
-                                className="shrink-0 flex-nowrap"
-                                itemClassName="whitespace-nowrap"
-                                options={[
-                                    {
-                                        value: "along",
-                                        testId: "tap-tab-along",
-                                        label: tolgee.t(
-                                            "tempoMode.tap.alongTab",
-                                            "Tap along",
-                                        ),
-                                    },
-                                    {
-                                        value: "find",
-                                        testId: "tap-tab-find",
-                                        label: tolgee.t(
-                                            "tempoMode.tap.findTab",
-                                            "Find a tempo",
-                                        ),
-                                    },
-                                ]}
-                            />
-                            {tab === "find" && taps.length > 0 && (
-                                <span className="text-text-subtitle text-sub ml-auto">
+                        // the app's tabs (as in the Field edit panel), across the panel's top
+                        <Tabs
+                            value={tab}
+                            onValueChange={(value) => {
+                                const take = useTapAlong.getState();
+                                take.setTab(value as TapTab);
+                                setOpen(true);
+                                if (value === "along") take.arm();
+                                else take.disarm();
+                                // Space plays, never re-presses the tab
+                                (
+                                    document.activeElement as HTMLElement | null
+                                )?.blur();
+                            }}
+                            className="gap-0"
+                        >
+                            <TabsList className="-mx-12 -mt-8 px-2">
+                                <TabItem
+                                    value="along"
+                                    data-testid="tap-tab-along"
+                                >
                                     {tolgee.t(
-                                        "tempoMode.tap.count",
-                                        "{count, plural, one {# tap} other {# taps}}",
-                                        { count: taps.length },
+                                        "tempoMode.tap.alongTab",
+                                        "Tap along",
                                     )}
-                                </span>
-                            )}
-                        </div>
+                                </TabItem>
+                                <TabItem
+                                    value="find"
+                                    data-testid="tap-tab-find"
+                                >
+                                    {tolgee.t(
+                                        "tempoMode.tap.findTab",
+                                        "Find a tempo",
+                                    )}
+                                </TabItem>
+                                {tab === "find" && taps.length > 0 && (
+                                    <span className="text-text-subtitle text-sub ml-auto self-center pr-10">
+                                        {tolgee.t(
+                                            "tempoMode.tap.count",
+                                            "{count, plural, one {# tap} other {# taps}}",
+                                            { count: taps.length },
+                                        )}
+                                    </span>
+                                )}
+                            </TabsList>
+                        </Tabs>
                     )}
                     {phase !== "idle" ? (
                         props.tapAlong

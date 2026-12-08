@@ -11,6 +11,7 @@
  */
 import { create } from "zustand";
 import type { FollowTaps } from "./tapFit";
+import { startCalibration, type Calibration } from "./tapCalibration";
 
 export type TapAlongPhase = "idle" | "armed" | "tapping" | "review";
 /** What pressing Play is, armed: the count at the playhead, or a hold on it until your first tap */
@@ -20,7 +21,7 @@ export type IgnoredPress = "tooClose" | "noMusic";
 
 /** Follow my taps, remembered (owner, 2026-12-07: Loosely to start) */
 const FOLLOW_KEY = "tempoMode.followTaps";
-/** How late this person taps on this computer, ms (Clicks earlier / later) */
+/** How late this person taps on this computer, ms (measured by Calibrate) */
 const LAG_KEY = "tempoMode.tapLagMs";
 /** What pressing Play is, remembered */
 const PLAY_KEY = "tempoMode.tapPlayIs";
@@ -66,8 +67,6 @@ const remember = (key: string, value: string) => {
     }
 };
 
-/** Steps of Clicks earlier / later, ms: Bluetooth lag is large, so the steps aren't fine */
-export const LAG_STEP_MS = 20;
 /** Presses closer than this to the last tap are a key bounce, not a count (s) */
 const BOUNCE = 0.08;
 /** A tap this far before the last one is the playhead going back (a loop, a seek): a new take (s) */
@@ -81,6 +80,8 @@ export interface TapAlongState {
     holdTaps: Set<number>;
     /** Playback started at or before count 1 */
     fromShowStart: boolean;
+    /** The first tap is where Play started the take, exactly: tap timing doesn't move it */
+    firstExact: boolean;
     follow: FollowTaps;
     playIs: PlayIs;
     /** The Tap tempo panel's tab */
@@ -88,8 +89,14 @@ export interface TapAlongState {
     /** Presses this take that didn't count, and why the last one didn't */
     ignored: number;
     ignoredWhy: IgnoredPress | null;
-    /** How late this person taps, ms; taken off every tap */
+    /** How late this person taps, ms; taken off every tap. Set by Calibrate */
     lagMs: number;
+    /** A calibration running: taps go to it */
+    calibration: Calibration | null;
+    /** Taps so far in the running calibration */
+    calibrationTaps: number;
+    /** How the last calibration ended, this session: measured, or too few taps on the clicks */
+    calibrated: "measured" | "tooFew" | null;
     /** Review choices: a gap read as a hold or as missed counts, by the tap before it */
     gapReadings: Map<number, "hold" | "missed">;
     /** Review choices: fixes (filled-in or dropped taps) undone, by tap index */
@@ -98,8 +105,16 @@ export interface TapAlongState {
     arm: () => void;
     /** Back to no take at all */
     disarm: () => void;
-    /** Start a take with its first tap; `held`: that first count is a hold until the next tap */
-    begin: (time: number, fromShowStart: boolean, held?: boolean) => void;
+    /**
+     * Start a take with its first tap. `held`: that first count is a hold until the next tap.
+     * `exact`: the first tap is Play's own moment, not a key press
+     */
+    begin: (
+        time: number,
+        fromShowStart: boolean,
+        held?: boolean,
+        exact?: boolean,
+    ) => void;
     /** One more tap; a tap before the last (a loop went round) starts the take over */
     tap: (time: number) => void;
     /** Hold: the count you're on (or the one just tapped) lasts until the next tap */
@@ -113,7 +128,9 @@ export interface TapAlongState {
     setPlayIs: (playIs: PlayIs) => void;
     setTab: (tab: TapTab) => void;
     setFollow: (follow: FollowTaps) => void;
-    nudgeLag: (ms: number) => void;
+    /** Play clicks and measure how late the taps on them land */
+    calibrate: () => void;
+    cancelCalibration: () => void;
     setGapReading: (tap: number, reading: "hold" | "missed") => void;
     toggleFix: (tap: number) => void;
 }
@@ -143,23 +160,86 @@ function holdAt(
     return { taps: [...taps, time], holdTaps: next.add(taps.length) };
 }
 
+type SetTake = (partial: Partial<TapAlongState>) => void;
+
+/** Calibrate and its cancel: clicks play, the taps on them set the tap timing */
+function calibrationActions(
+    set: SetTake,
+    get: () => TapAlongState,
+): Pick<TapAlongState, "calibrate" | "cancelCalibration"> {
+    return {
+        calibrate: () => {
+            get().calibration?.cancel();
+            const calibration = startCalibration({
+                onTap: (calibrationTaps) => set({ calibrationTaps }),
+                onDone: (lagMs) => {
+                    if (lagMs === null) {
+                        set({ calibration: null, calibrated: "tooFew" });
+                        return;
+                    }
+                    remember(LAG_KEY, String(lagMs));
+                    set({ calibration: null, calibrated: "measured", lagMs });
+                },
+            });
+            set({ calibration, calibrationTaps: 0, calibrated: null });
+        },
+        cancelCalibration: () => {
+            get().calibration?.cancel();
+            set({ calibration: null, calibrationTaps: 0 });
+        },
+    };
+}
+
+/** The remembered choices: Pressing Play is, the panel's tab, Follow my taps */
+function preferenceActions(
+    set: SetTake,
+): Pick<TapAlongState, "setPlayIs" | "setTab" | "setFollow"> {
+    return {
+        setPlayIs: (playIs) => {
+            remember(PLAY_KEY, playIs);
+            set({ playIs });
+        },
+        setTab: (tab) => {
+            remember(TAB_KEY, tab);
+            set({ tab });
+        },
+        setFollow: (follow) => {
+            remember(FOLLOW_KEY, follow);
+            set({ follow });
+        },
+    };
+}
+
 export const useTapAlong = create<TapAlongState>((set, get) => ({
     phase: "idle",
     ...fresh,
     fromShowStart: false,
+    firstExact: false,
     follow: readFollow(),
     playIs: readPlayIs(),
     tab: readTab(),
     lagMs: readLag(),
+    calibration: null,
+    calibrationTaps: 0,
+    calibrated: null,
     arm: () => set({ phase: "armed", ...fresh, holdTaps: new Set() }),
-    disarm: () => set({ phase: "idle", ...fresh, holdTaps: new Set() }),
-    begin: (time, fromShowStart, held = false) =>
+    disarm: () => {
+        get().calibration?.cancel();
+        set({
+            phase: "idle",
+            ...fresh,
+            holdTaps: new Set(),
+            calibration: null,
+        });
+    },
+    begin: (time, fromShowStart, held = false, exact = false) =>
         set({
             phase: "tapping",
             ...fresh,
             holdTaps: held ? new Set([0]) : new Set(),
             taps: [time],
             fromShowStart,
+            firstExact: exact,
         }),
     tap: (time) => {
         const { taps, phase } = get();
@@ -167,7 +247,12 @@ export const useTapAlong = create<TapAlongState>((set, get) => ({
         const last = taps[taps.length - 1];
         // a loop went round, or the playhead jumped back: a new take from here
         if (last !== undefined && time < last - WENT_BACK) {
-            set({ ...fresh, holdTaps: new Set(), taps: [time] });
+            set({
+                ...fresh,
+                holdTaps: new Set(),
+                taps: [time],
+                firstExact: false,
+            });
             return;
         }
         // a key bounce (or a press on top of Play), not a count
@@ -193,23 +278,8 @@ export const useTapAlong = create<TapAlongState>((set, get) => ({
     },
     discard: () => set({ phase: "armed", ...fresh, holdTaps: new Set() }),
     ignore: (why) => set((s) => ({ ignored: s.ignored + 1, ignoredWhy: why })),
-    setPlayIs: (playIs) => {
-        remember(PLAY_KEY, playIs);
-        set({ playIs });
-    },
-    setTab: (tab) => {
-        remember(TAB_KEY, tab);
-        set({ tab });
-    },
-    setFollow: (follow) => {
-        remember(FOLLOW_KEY, follow);
-        set({ follow });
-    },
-    nudgeLag: (ms) => {
-        const lagMs = get().lagMs + ms;
-        remember(LAG_KEY, String(lagMs));
-        set({ lagMs });
-    },
+    ...calibrationActions(set, get),
+    ...preferenceActions(set),
     setGapReading: (tap, reading) => {
         const gapReadings = new Map(get().gapReadings);
         gapReadings.set(tap, reading);
