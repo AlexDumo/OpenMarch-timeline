@@ -455,6 +455,34 @@ describeDbTests("Shapes follow re-timed moves", (it) => {
         ]);
     });
 
+    it("a group's move dragged past its shape's count goes on taking the shape, though the page's own moves show there again, 17 → 21 (#1572)", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { a, b, c, d } = await show(db);
+        const all = [a, b, c, d];
+        await moveOnly(db, all, PAGE2);
+        const id = await place(db, all, LAST_FOUR);
+        const group = await topMoveArriving(db, a, PAGE2.end);
+        await expectShapeAt(db, id, all, { from: 17, to: 21 }, () =>
+            shiftTimeline({ db, timelineId: group, delta: 4 }),
+        );
+    });
+
+    it("a group's move made to end before its shape's count takes the shape there, over the page's own moves, 17 → 15 (#1572)", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { a, b, c, d } = await show(db);
+        const all = [a, b, c, d];
+        await moveOnly(db, all, PAGE2);
+        const id = await place(db, all, LAST_FOUR);
+        const group = await topMoveArriving(db, a, PAGE2.end);
+        await expectShapeAt(db, id, all, { from: 17, to: 15 }, () =>
+            resizeTimeline({ db, timelineId: group, start: 13, end: 15 }),
+        );
+    });
+
     it("one undo puts back both the group's move and its shape over the page's own moves", async ({
         db,
         marchersAndPages: _,
