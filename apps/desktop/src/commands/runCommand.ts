@@ -1,6 +1,8 @@
+import type { z } from "zod";
 import { db as appDb } from "@/global/database/db";
 import tolgee from "@/global/singletons/Tolgee";
-import { afterHistoryCommit } from "@/db-functions/history";
+import { afterHistoryCommit, setStepDefaults } from "@/db-functions/history";
+import { PERSON } from "@/db-functions/historySteps";
 import type { DbConnection } from "@/db-functions/types";
 import { getActionDefinition } from "@/shortcuts/definitions";
 import { isBasicMode } from "@/stores/EditorModeStore";
@@ -32,6 +34,8 @@ export interface CommandOutcome {
     readonly detail?: unknown;
     /** Whether the command's write committed (one undo step) */
     readonly committed: boolean;
+    /** The agent step's id, when an agent's write committed (ADR 0022 §5) */
+    readonly step?: string;
 }
 
 /** In-process details of results (`withDetail`), kept off the results themselves */
@@ -115,8 +119,8 @@ class DryRunWriteError extends Error {
  * `transactionWithHistory`, so the runner knows whether anything was written without asking the
  * command. On a dry run it refuses to open a transaction at all. Once `close` is called (the
  * command has returned) it is the plain connection again: a toast the write left behind (Only
- * Page N) that writes later through it is the person's own edit, not the command's. #1502 can
- * take the step's actor, label and id at this same point.
+ * Page N) that writes later through it is the person's own edit, not the command's. The runner
+ * names the step and says who made it on this connection (`setStepDefaults`).
  *
  * Commands must not open a plain `db.transaction` on it: `afterHistoryCommit` would join whichever
  * `transactionWithHistory` is running, possibly someone else's.
@@ -244,9 +248,18 @@ function parseParams<P extends Record<string, unknown>>(
     surface: CommandSurface,
 ): { data: P } | { refusal: CommandRefusal } {
     const untyped = command as unknown as CommandDefinition<never>;
-    const parsed = command.params.safeParse(
-        paramsToCheck(untyped, params, surface),
-    );
+    return checkParams(command.params, paramsToCheck(untyped, params, surface));
+}
+
+/**
+ * `params` checked against `schema`, or the `invalid_params` refusal naming the first parameter at
+ * fault (never the SDK's or zod's own text). For agent tools outside the registry too.
+ */
+export function checkParams<P>(
+    schema: z.ZodType<P>,
+    params: unknown,
+): { data: P } | { refusal: CommandRefusal } {
+    const parsed = schema.safeParse(params);
     if (parsed.success) return { data: parsed.data };
     const param = paramOf(
         parsed.error.issues[0] as Parameters<typeof paramOf>[0],
@@ -293,6 +306,7 @@ function checkedResult(
     commandId: string,
     result: CommandResult,
     committed: boolean,
+    step?: string,
 ): CommandResult {
     if (!isValidResult(result)) {
         console.error(
@@ -300,7 +314,7 @@ function checkedResult(
             result,
         );
         return committed
-            ? withDetail(committedAnyway(), details.get(result))
+            ? withDetail(committedAnyway(step), details.get(result))
             : refuse(
                   "internal_error",
                   tolgee.t("commands.refusals.internalError"),
@@ -312,9 +326,34 @@ function checkedResult(
             `Command ${commandId} refused after its write committed`,
             result,
         );
-        return withDetail(committedAnyway(), details.get(result));
+        return withDetail(committedAnyway(step), details.get(result));
     }
     return result;
+}
+
+/** What the command's undo step is called */
+function stepLabelOf<P extends Record<string, unknown>>(
+    command: CommandDefinition<P>,
+    params: P,
+): string {
+    try {
+        if (command.stepLabel) return command.stepLabel(params);
+    } catch (error) {
+        console.error(`Command ${command.id}'s step label failed`, error);
+    }
+    return commandTitle(command as unknown as CommandDefinition<never>);
+}
+
+function stepPageOf<P extends Record<string, unknown>>(
+    command: CommandDefinition<P>,
+    params: P,
+): number | null {
+    try {
+        return command.stepPage?.(params) ?? null;
+    } catch (error) {
+        console.error(`Command ${command.id}'s step page failed`, error);
+        return null;
+    }
 }
 
 /**
@@ -334,19 +373,24 @@ export async function runCommand<P extends Record<string, unknown>>(
         surface,
         dryRun = false,
         signal,
+        agent,
         db = appDb,
     }: {
         surface: CommandSurface;
         dryRun?: boolean;
         signal?: AbortSignal;
+        /** The agent's name as the app shows it (agent surface); its step is marked with it */
+        agent?: string;
         db?: DbConnection;
     },
 ): Promise<CommandOutcome> {
     let committed = false;
+    let step: string | undefined;
     const outcome = (result: CommandResult): CommandOutcome => ({
         result,
         detail: details.get(result),
         committed,
+        ...(step === undefined ? {} : { step }),
     });
 
     if (signal?.aborted)
@@ -367,11 +411,27 @@ export async function runCommand<P extends Record<string, unknown>>(
         },
         dryRun,
     });
+    // Its one write is one named undo step, the agent's when an agent called (ADR 0022 §5)
+    setStepDefaults(watched.db, {
+        step: {
+            actor:
+                surface === "agent"
+                    ? { kind: "agent", name: agent ?? commandAgentFallback() }
+                    : PERSON,
+            label: stepLabelOf(command, parsed.data),
+            pageId: stepPageOf(command, parsed.data),
+        },
+        signal,
+        onStep: (recorded) => {
+            if (recorded.stepId) step = recorded.stepId;
+        },
+    });
     const ctx: CommandContext = {
         db: watched.db,
         surface,
         dryRun,
         signal,
+        agent,
         committed: () => committed,
     };
     try {
@@ -382,7 +442,7 @@ export async function runCommand<P extends Record<string, unknown>>(
             // Logged for the developer, never sent: it can hold SQL, file paths or show data
             console.error(`Command ${command.id} failed`, error);
             if (committed)
-                return { ...outcome(committedAnyway()), detail: error };
+                return { ...outcome(committedAnyway(step)), detail: error };
             return outcome(
                 refuse(
                     "internal_error",
@@ -393,11 +453,19 @@ export async function runCommand<P extends Record<string, unknown>>(
             );
         }
         result = await withValidatorWarnings(command, parsed.data, result, ctx);
-        return outcome(checkedResult(command.id, result, committed));
+        // The step's id goes only to the agent that made it
+        if (committed && step !== undefined && result.ok)
+            result = withDetail({ ...result, step }, details.get(result));
+        return outcome(checkedResult(command.id, result, committed, step));
     } finally {
         // Later writes through it (a toast's follow-up) are the person's own
         watched.close();
     }
+}
+
+/** An agent's name when its call came without one ("An agent") */
+export function commandAgentFallback(): string {
+    return tolgee.t("agents.anAgent");
 }
 
 /** A warning for a post-commit check that failed, for commands that run their own validators */

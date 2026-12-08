@@ -42,6 +42,30 @@ export interface AgentTool {
 const SCHEMA_TARGET = { target: "draft-2020-12" } as const;
 
 /**
+ * The `show` parameter every write tool takes (ADR 0022 §4 "Which show"): the id of the show the
+ * agent last read. The renderer checks it before anything else runs.
+ */
+export const SHOW_PARAM = "show";
+export const SHOW_PARAM_SCHEMA = {
+    type: "string",
+    description:
+        "The open show's id, from `show.id` in any earlier result (read the show summary first). If another show is open now, the call is refused with `show_changed`.",
+} as const;
+
+/** `schema` (an object's JSON Schema) with the required `show` parameter added */
+export function withShowParam(schema: JsonSchema): JsonSchema {
+    const properties = (schema.properties ?? {}) as Record<string, unknown>;
+    const required = Array.isArray(schema.required)
+        ? (schema.required as string[])
+        : [];
+    return {
+        ...schema,
+        properties: { [SHOW_PARAM]: SHOW_PARAM_SCHEMA, ...properties },
+        required: [SHOW_PARAM, ...required.filter((r) => r !== SHOW_PARAM)],
+    };
+}
+
+/**
  * The output schema every command shares: one object, `ok` telling success from refusal (ADR
  * 0022 §6). MCP wants `type: "object"` at the root, which a union doesn't say by itself.
  */
@@ -72,10 +96,7 @@ export function agentToolOf(command: AnyCommand): AgentTool | undefined {
         description: expertOnly
             ? `${description} ${tolgee.t("commands.agents.expertOnlyNote")}`
             : description,
-        inputSchema: z.toJSONSchema(command.params, {
-            ...SCHEMA_TARGET,
-            io: "input",
-        }) as JsonSchema,
+        inputSchema: inputSchemaOf(command),
         outputSchema: commandOutputSchema(),
         annotations: {
             readOnlyHint: !command.writes,
@@ -84,6 +105,15 @@ export function agentToolOf(command: AnyCommand): AgentTool | undefined {
             openWorldHint: false,
         },
     };
+}
+
+/** A command's parameters as an agent tool takes them: a write also takes `show` */
+function inputSchemaOf(command: AnyCommand): JsonSchema {
+    const schema = z.toJSONSchema(command.params, {
+        ...SCHEMA_TARGET,
+        io: "input",
+    }) as JsonSchema;
+    return command.writes ? withShowParam(schema) : schema;
 }
 
 /** Every agent tool, in registry order */

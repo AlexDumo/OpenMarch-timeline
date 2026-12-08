@@ -27,6 +27,8 @@ export interface CommandContext {
     readonly dryRun: boolean;
     /** Set when the caller gives up (an agent's client hangs up); checked between steps */
     readonly signal?: AbortSignal;
+    /** The agent's name as the app shows it, on the agent surface */
+    readonly agent?: string;
     /** Whether this run's write has committed */
     committed(): boolean;
 }
@@ -68,6 +70,13 @@ export interface CommandDefinition<P extends Record<string, unknown>> {
     readonly forAgents?: ForAgents;
     /** Whether it writes. Read-only commands skip the playing and Preview checks */
     readonly writes: boolean;
+    /**
+     * What its undo step is called ("Color brass red"), shown in Undo and the history list. The
+     * command's title when left out.
+     */
+    readonly stepLabel?: (params: P) => string;
+    /** The page its step changed, for the history list; none when left out */
+    readonly stepPage?: (params: P) => number | null;
     /**
      * Parameters taken from what the person has selected, for the person's surfaces only: a
      * missing parameter is filled from here before the parameters are checked. Never for agents,
