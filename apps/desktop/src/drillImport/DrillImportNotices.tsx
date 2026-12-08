@@ -20,6 +20,7 @@ import {
 import { XIcon } from "@phosphor-icons/react";
 import { canSendReports, openDrillImportReport } from "@/feedback/openReport";
 import { reportMilestone } from "@/analytics/usageEvents";
+import { noteDrillImport } from "@/feedback/editorDiagnostics";
 import {
     DrillImportPreviewBadge,
     withDrillImportHelp,
@@ -52,6 +53,10 @@ const extensionOf = (fileName: string | null) =>
 
 /** A drill import failed: ask for the drill, or (no reports in this build) say where to send it. */
 export function drillImportFailed(failed: FailedImport): void {
+    // Sent with the report's diagnostics, so we see the error the person saw
+    noteDrillImport(
+        `failed (${failed.source}, ${extensionOf(failed.fileName)}): ${failed.message}`,
+    );
     reportMilestone("drill import failed", {
         source: failed.source,
         format: extensionOf(failed.fileName),
@@ -66,6 +71,8 @@ export function drillImportFailed(failed: FailedImport): void {
 
 /** A drill import worked: ask whether it looks right, or (no reports in this build) say so in a toast. */
 export function checkDrillImport(check: ImportToCheck): void {
+    // Sent with the report's diagnostics: which pages were approximate, what was skipped
+    noteDrillImport(`imported (${check.source}): ${check.lines.join(" ")}`);
     if (!canSendReports) {
         if (check.lines.length > 0)
             toast.info(check.lines.join(" "), { duration: 20_000 });

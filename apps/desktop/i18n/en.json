@@ -5477,7 +5477,7 @@
         "drill.problem.labels_wrong": "Names or labels wrong",
         "drill.problem.would_not_open": "Wouldn't open at all",
         "drill.charts.label": "Charts to compare against",
-        "drill.charts.hint": "Coordinate sheets or drill charts from the other app show us what the drill should look like.",
+        "drill.charts.hint": "Coordinate sheets or drill charts from the other app show us what the drill should look like. One file each: a PDF with all its pages, or a picture of one page.",
         "drill.charts.coordinate_sheets": "Coordinate sheets",
         "drill.charts.drill_charts": "Drill charts",
         "drill.charts.choose": "Choose PDF or picture…",

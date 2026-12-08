@@ -5,6 +5,7 @@ import { TolgeeProvider } from "@tolgee/react";
 import tolgee from "@/global/singletons/Tolgee";
 
 vi.mock("@/analytics/usageEvents", () => ({ reportMilestone: vi.fn() }));
+vi.mock("@/feedback/editorDiagnostics", () => ({ noteDrillImport: vi.fn() }));
 vi.mock("@/feedback/openReport", () => ({
     canSendReports: true,
     openDrillImportReport: vi.fn(),
@@ -12,6 +13,7 @@ vi.mock("@/feedback/openReport", () => ({
 
 const { reportMilestone } = await import("@/analytics/usageEvents");
 const { openDrillImportReport } = await import("@/feedback/openReport");
+const { noteDrillImport } = await import("@/feedback/editorDiagnostics");
 const {
     checkDrillImport,
     drillImportFailed,
@@ -48,6 +50,9 @@ describe("failed drill import", () => {
             screen.getByText("bad.drl couldn't be imported"),
         ).toBeInTheDocument();
         expect(screen.getByText(/Expected an integer/)).toBeInTheDocument();
+        expect(noteDrillImport).toHaveBeenCalledWith(
+            "failed (add drill, drl): Couldn't read bad.drl: Expected an integer",
+        );
         expect(reportMilestone).toHaveBeenCalledWith("drill import failed", {
             source: "add drill",
             format: "drl",
@@ -83,6 +88,9 @@ describe("drill import that worked", () => {
         expect(
             screen.getByText("Drill imported. Check pages 4, 9."),
         ).toBeInTheDocument();
+        expect(noteDrillImport).toHaveBeenCalledWith(
+            "imported (new show): Drill imported. Check pages 4, 9.",
+        );
 
         await userEvent.click(
             screen.getByRole("button", { name: "Looks right" }),
