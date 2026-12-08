@@ -126,7 +126,7 @@ export function AudienceChip({
     return (
         <div
             ref={ref}
-            className="border-stroke bg-modal shadow-modal text-body text-text backdrop-blur-32 pointer-events-none absolute z-10 flex items-center gap-6 rounded-full border px-10 py-4 whitespace-nowrap"
+            className="border-stroke bg-modal text-body text-text backdrop-blur-32 pointer-events-none absolute z-10 flex items-center gap-6 rounded-full border px-10 py-4 whitespace-nowrap shadow-md"
             style={{
                 left: spot?.left ?? x - size.width / 2,
                 top: spot?.top ?? y - size.height / 2,
