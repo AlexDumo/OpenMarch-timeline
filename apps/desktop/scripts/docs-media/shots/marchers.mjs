@@ -980,7 +980,10 @@ const shots = [
         async setup({ page, wait }) {
             await toPage1(page, wait);
             await hideSabres(page, wait);
-            return { box: await fieldToTimeline(page, SABRES) };
+            // The left of the timeline, so the lane's row reads at the guide's width: its name,
+            // the Visible bar and the start of the Hidden one
+            const box = await fieldToTimeline(page, SABRES);
+            return { box: { ...box, width: Math.min(box.width, 820) } };
         },
     },
     {
