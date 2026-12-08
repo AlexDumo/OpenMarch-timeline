@@ -1,3 +1,4 @@
+// cspell:words mcpb MCPB anysphere deeplink
 /**
  * What the Settings window and the editor read about the agents server from main: its status, the
  * URL route's token, and which agents are at work. Agents themselves can't reach any of this.
@@ -51,4 +52,27 @@ export interface AgentsActivityEvent {
     readonly phase: "start" | "end";
     /** Every agent with a call running now, after this event */
     readonly working: readonly (string | null)[];
+}
+
+/** Renderer to main (invoke): how clients connect on this install (`AgentsClientSetup`) */
+export const AGENTS_CLIENT_SETUP_CHANNEL = "agents:clientSetup";
+/** Renderer to main (invoke): opens a client's own install dialog; answers whether it could */
+export const AGENTS_INSTALL_CHANNEL = "agents:install";
+/** Renderer to main (invoke): picks a folder agents may read; answers its path, or null */
+export const AGENTS_CHOOSE_FOLDER_CHANNEL = "agents:chooseFolder";
+
+export interface AgentsClientSetup {
+    readonly platform: string;
+    /** The relay command clients run; null where there is no socket route (Windows) */
+    readonly relay: {
+        readonly command: string;
+        readonly args: readonly string[];
+    } | null;
+    /** The URL route, while it is on */
+    readonly url: { readonly url: string; readonly token: string } | null;
+}
+
+export interface AgentsInstallRequest {
+    readonly client: "cursor" | "vscode" | "claude-desktop";
+    readonly route: "relay" | "url";
 }

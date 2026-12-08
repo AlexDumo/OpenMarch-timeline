@@ -2305,7 +2305,10 @@
         "field.venueLook.full": "Full color",
         "field.venueAround.field": "None",
         "field.venueAround.edge": "Turf edge",
-        "field.venueAround.stands": "Stands"
+        "field.venueAround.stands": "Stands",
+        "experimental": "Experimental",
+        "experimental.description": "Features still being built. They may change or go away.",
+        "experimental.agents": "AI agents"
     },
     "discord": {
         "presence.designing": "Designing a show",
@@ -6096,8 +6099,8 @@
         },
         "relay": {
             "notOwned": "OpenMarch's agent connection belongs to another account on this computer, so nothing was sent.",
-            "notRunning": "Open OpenMarch and turn on Agents in Settings.",
-            "unsupported": "On Windows, connect by URL: turn on Agents and Also allow connections by URL in OpenMarch's Settings."
+            "notRunning": "Open OpenMarch and turn on AI agents in Settings > Experimental.",
+            "unsupported": "On Windows, connect by URL: in OpenMarch's Settings > Experimental, turn on AI agents and Also allow connections by URL."
         },
         "tools": {
             "listMarchers": {
@@ -6141,6 +6144,53 @@
                 "title": "Undo my last change"
             }
         },
-        "you": "You"
+        "you": "You",
+        "settings": {
+            "toggle": "Let agents work on the open show",
+            "toggleDescription": "Agents on this computer, such as Claude or Cursor, can read and change the show that's open. Each change is one step you can undo. What they read goes to the AI model they use.",
+            "limits": "OpenMarch only lets agents touch the open show. An agent that can also use files, a shell or email could be steered by text in a show someone shared with you.",
+            "copy": "Copy",
+            "copied": "Copied",
+            "status.ready": "Ready. Agents you've set up can connect.",
+            "status.starting": "Starting…",
+            "status.working": "{names} is working on the open show.",
+            "status.windowsNeedsUrl": "On Windows, agents connect by URL for now. Turn on Also allow connections by URL below.",
+            "status.portInUse": "Port {port} is in use by another app. Choose another port.",
+            "status.pathTooLong": "Agents can't connect: OpenMarch's settings folder path is too long. Use connections by URL instead.",
+            "status.folder": "Agents can't connect: OpenMarch's agents folder can be opened by other accounts on this computer.",
+            "status.inUse": "Agents can't connect: another copy of OpenMarch already takes their connections.",
+            "status.connectionFile": "Connections by URL couldn't start: OpenMarch couldn't save their token privately.",
+            "status.error": "Agents can't connect: something went wrong. Turn Agents off and on again.",
+            "connect": "Connect an agent",
+            "connect.installDialog": "Opens the app's own install window, which shows what will be added.",
+            "connect.add": "Add to {app}",
+            "connect.claudeCode": "Run this in a terminal.",
+            "connect.other": "Other apps",
+            "connect.otherDescription": "Most apps take this in their MCP settings.",
+            "connect.notOpened": "That app didn't open. Check it is installed, or copy the setup below instead.",
+            "url": "Connections by URL",
+            "url.toggle": "Also allow connections by URL",
+            "url.description": "For apps that can only connect by URL. Only on a computer you don't share: another account on it could pose as OpenMarch.",
+            "url.port": "Port",
+            "url.address": "URL",
+            "url.token": "Token",
+            "url.tokenDescription": "Apps send it with every request. If an app asks you to log in, its token is wrong.",
+            "url.copyToken": "Copy token",
+            "url.newToken": "New token",
+            "folders": "Folders agents may read",
+            "folders.description": "Agents can import files from these folders without asking. For any other file, they ask you to pick it.",
+            "folders.none": "No folders.",
+            "folders.add": "Add folder…",
+            "folders.remove": "Remove folder",
+            "folders.choose": "Choose a folder agents may read",
+            "bundleDescription": "Lets Claude work on the show that's open in OpenMarch."
+        },
+        "indicator": {
+            "working": "{names} is working on your show",
+            "worked": "{names} just worked on your show",
+            "undoNote": "Each change an agent makes is one step you can undo.",
+            "settings": "Agents settings",
+            "turnOff": "Turn off Agents"
+        }
     }
 }

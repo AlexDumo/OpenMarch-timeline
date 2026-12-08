@@ -101,6 +101,8 @@ export class AgentsController {
         const token = makeToken();
         this.writeConnection(token, this.settings?.port ?? 0);
         this.token = token;
+        // The Settings window shows the token; it reads it again on this
+        this.emit();
         return token;
     }
 

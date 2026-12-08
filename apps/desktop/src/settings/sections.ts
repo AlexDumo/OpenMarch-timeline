@@ -7,6 +7,7 @@ import {
     HandPointingIcon,
     KeyboardIcon,
     PaletteIcon,
+    FlaskIcon,
     ShieldCheckIcon,
     WaveformIcon,
     WrenchIcon,
@@ -24,6 +25,7 @@ import ShortcutSettings from "@/components/launchpage/settings/ShortcutSettings"
 import PrivacySettings from "@/components/launchpage/settings/PrivacySettings";
 import DeveloperSettings from "@/components/launchpage/settings/DeveloperSettings";
 import DatabaseRepairSettings from "@/components/launchpage/settings/DatabaseRepairSettings";
+import ExperimentalSettings from "@/components/launchpage/settings/ExperimentalSettings";
 import { isWebBuild } from "@/utilities/webBuild";
 import { SETTINGS_SECTION_STORAGE_KEY } from "./openSettingsAt";
 
@@ -36,6 +38,7 @@ export type SettingsSectionId =
     | "field"
     | "shortcuts"
     | "privacy"
+    | "experimental"
     | "developer"
     | "database";
 
@@ -207,6 +210,21 @@ export const ALL_SETTINGS_SECTIONS: readonly SettingsSection[] = [
         ],
     },
     {
+        // Features still being built; AI agents (ADR 0022) is its first group
+        id: "experimental",
+        labelKey: "settings.experimental",
+        Icon: FlaskIcon,
+        Component: ExperimentalSettings,
+        descriptionKey: "settings.experimental.description",
+        searchKeys: [
+            "settings.experimental.agents",
+            "agents.settings.toggle",
+            "agents.settings.connect",
+            "agents.settings.url.toggle",
+            "agents.settings.folders",
+        ],
+    },
+    {
         id: "developer",
         labelKey: "settings.developer",
         Icon: WrenchIcon,
@@ -224,9 +242,11 @@ export const ALL_SETTINGS_SECTIONS: readonly SettingsSection[] = [
     },
 ];
 
-/** Sections for things the web build doesn't have: analytics, Tolgee tools, file repair. */
+/** Sections for things the web build doesn't have: analytics, agents, Tolgee tools, file repair. */
 const WEB_HIDDEN_SECTIONS: ReadonlySet<string> = new Set([
     "privacy",
+    // Its only group, AI agents, connects to the desktop app only (ADR 0022 §1)
+    "experimental",
     "developer",
     "database",
 ]);

@@ -19,6 +19,7 @@ import {
     Button,
 } from "@openmarch/ui";
 import UpdatePill from "@/updates/UpdatePill";
+import AgentIndicator from "@/agents/AgentIndicator";
 import FileControls from "./FileControls";
 import { T, useTranslate } from "@tolgee/react";
 import ActionButton from "@/shortcuts/ActionButton";
@@ -246,6 +247,7 @@ function EditorTitleBar({
                                     </button>
                                 )}
                                 {!isWebBuild && <UpdatePill />}
+                                {!isWebBuild && <AgentIndicator />}
                                 {showControls && <FileControls />}
                             </>
                         )}

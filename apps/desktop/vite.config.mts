@@ -1,4 +1,4 @@
-// cspell:words ndarray
+// cspell:words ndarray mcpb
 import { rmSync } from "node:fs";
 import path from "node:path";
 import { defineConfig } from "vite";
@@ -93,6 +93,9 @@ export default defineConfig(({ command }) => {
                     entry: [
                         "electron/database/convertOnOpenWorker.ts",
                         "electron/database/reportCopyWorker.ts",
+                        // The agents relay as a plain Node script, for Claude Desktop's
+                        // `.mcpb` bundle (ADR 0022)
+                        "electron/main/agents/relayNode.ts",
                     ],
                     onstart() {
                         // Each conversion starts a fresh worker, so a rebuild needs no restart.

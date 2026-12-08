@@ -50,10 +50,15 @@ import {
 } from "../../src/agents/protocol";
 import {
     AGENTS_ACTIVITY_CHANNEL,
+    AGENTS_CHOOSE_FOLDER_CHANNEL,
+    AGENTS_CLIENT_SETUP_CHANNEL,
+    AGENTS_INSTALL_CHANNEL,
     AGENTS_NEW_TOKEN_CHANNEL,
     AGENTS_STATUS_CHANGED_CHANNEL,
     AGENTS_STATUS_CHANNEL,
     type AgentsActivityEvent,
+    type AgentsClientSetup,
+    type AgentsInstallRequest,
     type AgentsStatus,
     type AgentsStatusResponse,
 } from "../../src/agents/settingsProtocol";
@@ -361,11 +366,27 @@ const APP_API = {
             ipcRenderer.send(AGENTS_RESULT_CHANNEL, result),
         ready: (ready: AgentsReady) =>
             ipcRenderer.send(AGENTS_READY_CHANNEL, ready),
-        /** The server's status, the socket's path and the URL token (Settings > Agents) */
+        /** The server's status, the socket's path and the URL token (Settings > Experimental) */
         status: () =>
             ipcRenderer.invoke(
                 AGENTS_STATUS_CHANNEL,
             ) as Promise<AgentsStatusResponse>,
+        /** How clients connect on this install: the relay command and the URL route */
+        clientSetup: () =>
+            ipcRenderer.invoke(
+                AGENTS_CLIENT_SETUP_CHANNEL,
+            ) as Promise<AgentsClientSetup>,
+        /** Opens a client's own install dialog (Cursor, VS Code, Claude Desktop) */
+        install: (request: AgentsInstallRequest) =>
+            ipcRenderer.invoke(
+                AGENTS_INSTALL_CHANNEL,
+                request,
+            ) as Promise<boolean>,
+        /** Asks the person for a folder agents may read; null when they cancel */
+        chooseFolder: () =>
+            ipcRenderer.invoke(AGENTS_CHOOSE_FOLDER_CHANNEL) as Promise<
+                string | null
+            >,
         /** Makes a new URL token; the old one stops working at once */
         newToken: () =>
             ipcRenderer.invoke(AGENTS_NEW_TOKEN_CHANNEL) as Promise<

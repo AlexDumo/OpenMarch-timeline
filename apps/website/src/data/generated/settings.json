@@ -213,6 +213,33 @@
         ]
     },
     {
+        "id": "experimental",
+        "label": "Experimental",
+        "description": "Features still being built. They may change or go away.",
+        "settings": [
+            {
+                "key": "settings.experimental.agents",
+                "label": "AI agents"
+            },
+            {
+                "key": "agents.settings.toggle",
+                "label": "Let agents work on the open show"
+            },
+            {
+                "key": "agents.settings.connect",
+                "label": "Connect an agent"
+            },
+            {
+                "key": "agents.settings.url.toggle",
+                "label": "Also allow connections by URL"
+            },
+            {
+                "key": "agents.settings.folders",
+                "label": "Folders agents may read"
+            }
+        ]
+    },
+    {
         "id": "developer",
         "label": "Developer Settings",
         "description": "Tools for translating and debugging OpenMarch.",
