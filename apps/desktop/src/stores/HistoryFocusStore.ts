@@ -12,8 +12,21 @@ import { getSelectedMarchers } from "./SelectedMarchersStore";
 export interface PendingHistoryFocus {
     readonly pageId: number;
     readonly marcherIds: Set<number> | undefined;
+    /**
+     * The selected page's box when it was the timeline's window as the action started (#1553):
+     * if the action goes to that same page and changes its size, its box at the new size is
+     * selected.
+     */
+    readonly pageBox?: SelectedPageBox;
     /** What the user had as the action began; a page or selection they choose since wins (#1547) */
     readonly issued?: HistoryIssue;
+}
+
+/** A page's box on the timeline, `[start, end)` in spec beats */
+export interface SelectedPageBox {
+    readonly pageId: number;
+    readonly start: number;
+    readonly end: number;
 }
 
 /** What the user had when an undo or redo was asked for (`issueHistoryAction`) */
