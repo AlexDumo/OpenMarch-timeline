@@ -2,6 +2,8 @@ import {
     getRedoStackLength,
     getUndoStackLength,
     performHistoryAction,
+    undoAgentStep,
+    type AgentUndoResult,
 } from "@/db-functions";
 import { db } from "@/global/database/db";
 import { useEffect } from "react";
@@ -218,6 +220,26 @@ export const runHistoryAction = async (
     const response = await startHistoryAction(type, ports);
     await finishHistoryAction(response, type, qc, ports, issued);
     return response;
+};
+
+/**
+ * An agent's undo of its own step (ADR 0022 §5) outside React: `undoAgentStep`'s check and undo,
+ * then the queries the undo changed. Unlike the person's undo it leaves the selected page and
+ * marchers alone, and shows no toast: the caller reports a refusal or `response.failure` to the
+ * agent.
+ */
+export const runAgentUndo = async (
+    stepId: string,
+    qc: QueryClient,
+): Promise<AgentUndoResult> => {
+    const result = await undoAgentStep(db, stepId, {
+        currentPageId: getSelectedPage()?.id,
+    });
+    if (!result.ok) return result;
+    void qc.invalidateQueries({ queryKey: [KEY_BASE] });
+    if (!result.response.failure && result.response.queriesToInvalidate)
+        await safelyInvalidateQueries(result.response.queriesToInvalidate, qc);
+    return result;
 };
 
 /**
