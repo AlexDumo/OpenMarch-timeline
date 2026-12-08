@@ -980,10 +980,18 @@ const shots = [
         async setup({ page, wait }) {
             await toPage1(page, wait);
             await hideSabres(page, wait);
-            // The left of the timeline, so the lane's row reads at the guide's width: its name,
-            // the Visible bar and the start of the Hidden one
-            const box = await fieldToTimeline(page, SABRES);
-            return { box: { ...box, width: Math.min(box.width, 820) } };
+            // The left of the timeline alone, so the lane's row reads at the guide's width (its
+            // name, the Visible bar and the start of the Hidden one) and no drill number above is
+            // cut in half
+            const pane = await page.getByTestId("timeline-pane").boundingBox();
+            return {
+                box: {
+                    x: pane.x,
+                    y: pane.y,
+                    width: Math.min(pane.width, 820),
+                    height: pane.height,
+                },
+            };
         },
     },
     {
