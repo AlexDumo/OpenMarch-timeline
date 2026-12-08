@@ -104,7 +104,7 @@ function finishTurn() {
     under.land();
 }
 
-/** Room round the fitted field: more while turned, for the audience chip past the front labels */
+/** Room round the fitted field: more while turned, for the audience mark past the front labels */
 const fitMargin = (turn: number) =>
     turn === 0 ? undefined : TURNED_FIT_MARGIN;
 

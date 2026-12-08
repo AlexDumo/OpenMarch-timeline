@@ -95,7 +95,7 @@ export function clampPan(view: FieldView, field: FieldSize): FieldView {
 
 /** The room kept around the fitted field on each side, in CSS pixels. */
 const FIT_MARGIN = 16;
-/** The same, with the field turned: room for the audience chip past the labels (`AudienceChip`) */
+/** The same, with the field turned: room for the audience mark past the labels (`AudienceMark`) */
 export const TURNED_FIT_MARGIN = 56;
 
 /**

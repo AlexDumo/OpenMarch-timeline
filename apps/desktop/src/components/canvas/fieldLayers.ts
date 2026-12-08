@@ -37,8 +37,8 @@ import {
  * - a `mover` keeps clear of controls and covers (`MOVER_AVOIDS`, `clearSpot`),
  * - layers at the field's top sit below a cover (`coverInset`, the `--field-top-inset` variable
  *   on the field),
- * - the Audience chip on a turned field (`AudienceChip`, an `info` layer) gives way to every other
- *   layer, sliding along the edge it waits at (`slideClear`).
+ * - the audience mark's word on a turned field (`AudienceMark`, an `info` layer) gives way to every
+ *   other layer, sliding along its line (`slideClear`).
  *
  * Desktop has no pill, panel or touch rules, so nothing there changes.
  */

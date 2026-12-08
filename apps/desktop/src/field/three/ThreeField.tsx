@@ -1,4 +1,4 @@
-import { AudienceChip } from "./AudienceChip";
+import { AudienceMark } from "./AudienceMark";
 import type { CountClock } from "@/timeline/countGrid";
 import {
     useCallback,
@@ -1057,7 +1057,7 @@ function ThreeFieldView() {
                 )}
                 {/* Where the audience is, while the field is turned */}
                 {fieldProperties && (
-                    <AudienceChip fieldProperties={fieldProperties} />
+                    <AudienceMark fieldProperties={fieldProperties} />
                 )}
                 {/* A line's order, and Set order's sweep (pathways step 4g) */}
                 {fieldProperties && (

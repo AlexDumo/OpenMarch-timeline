@@ -266,7 +266,7 @@ export default function FieldLayer({
                 strips,
                 viewFrom,
                 painted,
-                // The editor shows its own chip when turned (`AudienceChip`); a video from the
+                // The editor shows its own mark when turned (`AudienceMark`); a video from the
                 // performers' side gets the word past the front labels
                 ...(viewFrom === "performer"
                     ? { audienceMark: tolgee.t("field.audienceMark") }
