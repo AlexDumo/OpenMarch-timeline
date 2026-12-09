@@ -1,5 +1,5 @@
 import { hasContent, readPalette } from "./appearance";
-import { BinaryReader } from "./binaryReader";
+import { BinaryReader, BinaryReaderError } from "./binaryReader";
 import {
     buildContinuity,
     readContinuity,
@@ -196,7 +196,7 @@ async function parseDrill(
                 setListPayload = payload;
                 break;
             case "GRD1":
-                grid = readGrid(payload) ?? grid;
+                grid = readGrid(payload, reader.position - length) ?? grid;
                 break;
             case "SYNC":
                 audioSync = readAudioSync(payload) ?? audioSync;
@@ -1125,7 +1125,7 @@ const NUM = String.raw`(-?\d+(?:\.\d+)?)`;
  * - `CTITL path` — the grid template file the drill was designed on.
  * - `SRFC path` — the field-surface image.
  */
-function readGrid(payload: Uint8Array): DrillGrid | undefined {
+function readGrid(payload: Uint8Array, offset: number): DrillGrid | undefined {
     const text = new BinaryReader(payload).ascii(payload.length);
 
     const border = matchBorder(text);
@@ -1136,6 +1136,12 @@ function readGrid(payload: Uint8Array): DrillGrid | undefined {
     );
     const stepsPerUnitX = grid ? ratio(grid[1]!, grid[2]!) : 1;
     const stepsPerUnitY = grid ? ratio(grid[3]!, grid[4]!) : 1;
+    // Everything after reading works in steps, so a scale far from any real field (the sample is
+    // 1.6) would blow distances up or down by orders of magnitude: the file is damaged.
+    for (const scale of [stepsPerUnitX, stepsPerUnitY]) {
+        if (!isPlausibleScale(scale))
+            throw new BinaryReaderError(`Bad grid scale ${scale}`, offset);
+    }
 
     const unit = text.match(new RegExp(`UNIT\\s+${NUM}`));
     const measurementSystem =
@@ -1165,6 +1171,18 @@ function matchBorder(text: string): DrillFieldBorder | undefined {
         maxX: parseFloat(match[3]!),
         maxY: parseFloat(match[4]!),
     };
+}
+
+/** Steps per source unit a real grid can have: real files sit near 1.6 (8 to 5 per yard). */
+const MIN_STEPS_PER_UNIT = 0.01;
+const MAX_STEPS_PER_UNIT = 100;
+
+function isPlausibleScale(scale: number): boolean {
+    return (
+        Number.isFinite(scale) &&
+        scale >= MIN_STEPS_PER_UNIT &&
+        scale <= MAX_STEPS_PER_UNIT
+    );
 }
 
 /** Ratio of two numeric strings, guarding against a zero/invalid denominator. */
