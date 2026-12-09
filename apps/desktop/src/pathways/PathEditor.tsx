@@ -1,4 +1,5 @@
 import {
+    useEffect,
     useLayoutEffect,
     useMemo,
     useRef,
@@ -40,9 +41,10 @@ import { getActionShortcutKeys } from "@/shortcuts/labels";
 import { fieldToElement, useFieldViewStore } from "@/field/three/fieldView";
 import {
     fieldLayersIn,
+    noteFieldLayersChanged,
     subscribeFieldLayers,
+    PATH_BAR_AVOIDS,
     useFieldLayerRef,
-    type FieldLayerKind,
     type Rect,
 } from "@/components/canvas/fieldLayers";
 import { pathBarPlacement } from "./pathBarPlacement";
@@ -235,6 +237,11 @@ function OwnPathsBar({
     marchers: readonly XY[];
 }) {
     const ref = useRef<HTMLDivElement>(null);
+    // A layer over the field (`fieldLayers.ts`): what keeps clear of it is placed again
+    useEffect(() => {
+        noteFieldLayersChanged();
+        return noteFieldLayersChanged;
+    }, []);
     const size = useBarSize(ref);
     const view = useFieldViewStore();
     const shapeBar = useShapeEditorRect((s) => s.rect);
@@ -268,6 +275,7 @@ function OwnPathsBar({
             )}
             style={{ left: place.left, top: place.top }}
             data-testid="path-own-paths"
+            data-field-layer="mover"
             onPointerDown={(e) => e.stopPropagation()}
         >
             <span className="text-text-subtitle px-4">
@@ -325,9 +333,6 @@ function useMarchersAt(marchers: FieldMarchers | undefined): readonly XY[] {
     }, [marchers, version]);
 }
 
-/** The layers the path bar keeps off while drawing: the pen's banner, the field's controls (#1374) */
-const BAR_AVOIDS: readonly FieldLayerKind[] = ["info", "control", "cover"];
-
 function useBarSize(
     ref: React.RefObject<HTMLDivElement | null>,
     phase?: string,
@@ -351,7 +356,7 @@ function useBarSize(
                 fw: field.clientWidth,
                 fh: field.clientHeight,
                 measuredWhile: phase,
-                layers: fieldLayersIn(field, BAR_AVOIDS, el),
+                layers: fieldLayersIn(field, PATH_BAR_AVOIDS, el),
             });
         measure();
         const observer = new ResizeObserver(measure);
@@ -486,7 +491,7 @@ function selectWholeGroup(session: PathSession): void {
 
 /** While drawing: who it's for and the Line's ways to go on, the keys as keycaps */
 function PathPenBanner({ session }: { session: PathSession }) {
-    // An `info` layer: the drawing bar keeps off it (#1374)
+    // A `task` layer: the drawing bar keeps off it (#1374)
     const layerRef = useFieldLayerRef<HTMLDivElement>();
     const overrides = useShortcutOverridesStore((s) => s.overrides);
     const keys = getActionShortcutKeys("shapeRemoveLastPoint", { overrides });
@@ -495,9 +500,9 @@ function PathPenBanner({ session }: { session: PathSession }) {
     return (
         <div
             className="rounded-6 border-stroke bg-bg-1 bg-modal text-body text-text shadow-modal pointer-events-none absolute top-12 left-1/2 z-10 -translate-x-1/2 border px-12 py-6"
-            data-testid="path-pen-banner"
-            data-field-layer="info"
             ref={layerRef}
+            data-testid="path-pen-banner"
+            data-field-layer="task"
         >
             {/* With the key unbound, only the right-click is said */}
             {session.follow && session.follow.grabbed === null ? (
@@ -575,6 +580,11 @@ function PathEditorBar({
     marchers: readonly XY[];
 }) {
     const ref = useRef<HTMLDivElement>(null);
+    // A layer over the field (`fieldLayers.ts`): what keeps clear of it is placed again
+    useEffect(() => {
+        noteFieldLayersChanged();
+        return noteFieldLayersChanged;
+    }, []);
     const size = useBarSize(ref, session.phase);
     // Beside the lines drawn: under them, above when there's no room, as the shape editor sits. A
     // quiet group path draws only its selected marchers' lines, so the bar goes by those; the
@@ -678,6 +688,7 @@ function PathEditorBar({
             )}
             style={{ left, top }}
             data-testid="path-editor"
+            data-field-layer="mover"
             data-faded={faded ? "true" : undefined}
             data-phase={session.phase}
             onPointerDown={(e) => e.stopPropagation()}

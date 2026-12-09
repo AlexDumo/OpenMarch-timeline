@@ -63,11 +63,11 @@ describe("FieldItems", () => {
         expect((box.minY + box.maxY) / 2).toBeCloseTo(50);
     });
 
-    it("draws nothing for an item Off field, before the count it was made on", () => {
+    it("draws an item before the count it was made on, as made (#1242)", () => {
         const { marchers, items } = setup();
         marchers.fill(1);
-        expect(items.outlines()).toEqual([]);
-        expect(marchers.hidden[1]).toBe(1);
+        expect(items.outlines()).toHaveLength(1);
+        expect(marchers.hidden[1]).toBe(0);
     });
 
     it("draws nothing for an item the user hid, and the field can't hit it", () => {
