@@ -21,8 +21,9 @@ the 3D View side by side.
 
 - Switch the editor to **Preview** (the Editor / Preview switch, or Alt+P), then
   turn on **Director Mode** at the top right. Preview now shows a **Cameras**
-  list at the top left, every camera drawn on the field with a wedge over what
-  it sees, and the **Cameras** lane under the pages. The 3D View follows the
+  list at the top left, every camera as a small icon on the field, and the
+  **Cameras** lane under the pages. Point at a camera, in the list or on the
+  field, to see on the field what it sees. The 3D View follows the
   lane's cuts, and a banner at its top says which camera it is showing.
 - While paused, click a camera in the list or on the field: the 3D View looks
   through it, and nothing is added. Click it again, or move the playhead, to go

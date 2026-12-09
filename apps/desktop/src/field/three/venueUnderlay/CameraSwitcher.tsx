@@ -22,8 +22,10 @@ const ASPECT = 16 / 9;
 
 /**
  * Director Mode's cameras on the field (fork #1519): every 3D View camera of the venue where it
- * stands, with a wedge over the ground it sees. The camera on air is lit red, as a TV switcher's
- * tally; the one looked through has a ring. A click looks through the camera while paused, or cuts
+ * stands. Pointing at one, here or in the camera list, shows a wedge over the ground it sees, and
+ * so does looking through it; the rest stay small icons, named only when on air, looked through
+ * or pointed at. The camera on air is lit red, as a TV switcher's tally; the one looked through
+ * has a ring. A click looks through the camera while paused, or cuts
  * to it on the count playing (`useDirectorCameras`). A camera standing off the view (a press box
  * in the stands) is drawn at the view's edge, toward where it stands.
  */
@@ -49,6 +51,8 @@ interface ShownCamera {
 function Switcher({ fieldProperties }: { fieldProperties: FieldProperties }) {
     const { t } = useTranslate();
     const { cameras, onAir, look, pick, isPlaying } = useDirectorCameras();
+    const hover = useDirectorModeStore((s) => s.hover);
+    const setHover = useDirectorModeStore((s) => s.setHover);
     const view = useFieldViewStore(
         useShallow((s) => ({
             panX: s.panX,
@@ -108,30 +112,19 @@ function Switcher({ fieldProperties }: { fieldProperties: FieldProperties }) {
             className="pointer-events-none absolute inset-0 z-20 overflow-hidden"
             data-testid="fieldCameraSwitcher"
         >
+            {/* Only the camera pointed at or looked through shows what it sees */}
             <svg className="absolute inset-0 h-full w-full">
                 {shown.map(
                     ({ camera, wedge }) =>
-                        wedge && (
+                        wedge &&
+                        (camera.id === hover || camera.id === look) && (
                             <polygon
                                 key={camera.id}
                                 points={wedge}
-                                className={
-                                    camera.id === onAir
-                                        ? "fill-red stroke-red"
-                                        : "fill-accent stroke-accent"
-                                }
-                                fillOpacity={
-                                    camera.id === onAir
-                                        ? 0.12
-                                        : camera.id === look
-                                          ? 0.14
-                                          : 0.03
-                                }
-                                strokeOpacity={
-                                    camera.id === onAir || camera.id === look
-                                        ? 0.7
-                                        : 0.2
-                                }
+                                data-testid={`fieldCameraView-${camera.id}`}
+                                className="fill-accent stroke-accent"
+                                fillOpacity={0.14}
+                                strokeOpacity={0.7}
                                 strokeWidth={1}
                             />
                         ),
@@ -140,6 +133,7 @@ function Switcher({ fieldProperties }: { fieldProperties: FieldProperties }) {
             {shown.map(({ camera, chip }) => {
                 const on = camera.id === onAir;
                 const looking = camera.id === look;
+                const named = on || looking || camera.id === hover;
                 const label = isPlaying
                     ? on
                         ? t("cameraLane.field.onAir", { camera: camera.name })
@@ -171,8 +165,12 @@ function Switcher({ fieldProperties }: { fieldProperties: FieldProperties }) {
                                 e.stopPropagation();
                             }}
                             onClick={() => pick(camera.id)}
+                            onPointerEnter={() => setHover(camera.id)}
+                            onPointerLeave={() => setHover(null)}
+                            onFocus={() => setHover(camera.id)}
+                            onBlur={() => setHover(null)}
                             className={clsx(
-                                "shadow-modal pointer-events-auto flex size-28 items-center justify-center rounded-full border-2",
+                                "shadow-modal pointer-events-auto flex size-24 items-center justify-center rounded-full border-2",
                                 on
                                     ? "bg-red border-bg-1 text-white"
                                     : "bg-bg-1 text-accent border-accent hover:bg-accent/15",
@@ -181,19 +179,21 @@ function Switcher({ fieldProperties }: { fieldProperties: FieldProperties }) {
                             )}
                         >
                             <VideoCameraIcon
-                                size={16}
+                                size={14}
                                 weight={on ? "fill" : "regular"}
                             />
                         </button>
-                        <span
-                            className={clsx(
-                                CHIP_CLASS,
-                                on && "text-text font-medium",
-                            )}
-                            style={{ fontSize: CHIP_PX }}
-                        >
-                            {camera.name}
-                        </span>
+                        {named && (
+                            <span
+                                className={clsx(
+                                    CHIP_CLASS,
+                                    on && "text-text font-medium",
+                                )}
+                                style={{ fontSize: CHIP_PX }}
+                            >
+                                {camera.name}
+                            </span>
+                        )}
                     </div>
                 );
             })}

@@ -15,7 +15,7 @@ import { useDirectorCameras, useLookEndsOnMove } from "./useDirectorCameras";
  * Director Mode's camera list (fork #1519), at the field's top left in Preview: the venue's 3D View
  * cameras in order, the one on air lit red, each with how many cuts show it. Clicking a camera
  * looks through it in the 3D View while paused, and cuts to it while the show plays; **Cut here**
- * adds the cut at the playhead. The eyes in its heading show or hide the cameras on the field and
+ * adds the cut at the playhead. Pointing at a camera shows what it sees on the field. The eyes in its heading show or hide the cameras on the field and
  * the Cameras lane.
  */
 export default function DirectorPanel() {
@@ -38,6 +38,7 @@ function Panel() {
     } = useDirectorCameras();
     const shown = useDirectorModeStore((s) => s.shown);
     const setShown = useDirectorModeStore((s) => s.setShown);
+    const setHover = useDirectorModeStore((s) => s.setHover);
     const windowOpen = useView3dWindowStore((s) => s.open);
 
     const eye = (
@@ -134,6 +135,10 @@ function Panel() {
                         return (
                             <li
                                 key={camera.id}
+                                onPointerEnter={() => setHover(camera.id)}
+                                onPointerLeave={() => setHover(null)}
+                                onFocus={() => setHover(camera.id)}
+                                onBlur={() => setHover(null)}
                                 data-testid={`director-camera-${camera.id}`}
                                 data-state={on ? "on" : "off"}
                                 data-looking={looking ? "true" : "false"}

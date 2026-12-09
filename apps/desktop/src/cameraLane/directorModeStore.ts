@@ -45,20 +45,25 @@ interface DirectorModeState {
     readonly on: boolean;
     /** The camera looked through while paused, or null */
     readonly look: string | null;
+    /** The camera the pointer is over, in the list or on the field: its view shows on the field */
+    readonly hover: string | null;
     readonly shown: Shown;
     readonly setOn: (on: boolean) => void;
     readonly toggle: () => void;
     readonly setLook: (cameraId: string | null) => void;
+    readonly setHover: (cameraId: string | null) => void;
     readonly setShown: (part: keyof Shown, shown: boolean) => void;
 }
 
 export const useDirectorModeStore = create<DirectorModeState>((set) => ({
     on: false,
     look: null,
+    hover: null,
     shown: readShown(),
-    setOn: (on) => set({ on, look: null }),
-    toggle: () => set((s) => ({ on: !s.on, look: null })),
+    setOn: (on) => set({ on, look: null, hover: null }),
+    toggle: () => set((s) => ({ on: !s.on, look: null, hover: null })),
     setLook: (look) => set({ look }),
+    setHover: (hover) => set({ hover }),
     setShown: (part, value) =>
         set((s) => {
             const shown = { ...s.shown, [part]: value };
