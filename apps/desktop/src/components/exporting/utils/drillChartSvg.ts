@@ -6,10 +6,12 @@ import {
 import {
     BASELINE_BELOW_CENTER,
     fieldImagePlacement,
+    audienceMarkReach,
     planField2d,
     textCenterY,
     type FieldPlanText,
 } from "@/field/fieldPlan";
+import tolgee from "@/global/singletons/Tolgee";
 import type { FieldViewFrom } from "@/field/fieldViewFrom";
 
 /**
@@ -51,6 +53,8 @@ export interface DrillChartDot {
     y: number;
     /** Highest priority first (`resolveAppearanceFromStack`); empty for the theme's default */
     appearances: AppearanceComponentOptional[];
+    /** Off the field on this page (a Visible cue, fork #1245): neither the dot nor its label is drawn */
+    offField?: boolean;
 }
 
 export interface DrillChartPath {
@@ -140,6 +144,10 @@ export function fieldSvg(
         halfLines,
         image,
         viewFrom,
+        // From the performers' side, where the audience is, past the front labels at the top
+        ...(viewFrom === "performer"
+            ? { audienceMark: tolgee.t("field.audienceMark") }
+            : {}),
     });
     const out: string[] = [];
 
@@ -191,6 +199,7 @@ function fieldTextSvg(t: FieldPlanText): string {
 
 /** One dot's shape, centered on its coordinate */
 export function dotSvg(dot: DrillChartDot, theme: FieldTheme): string {
+    if (dot.offField) return "";
     const look = resolveMarcherLook(dot.appearances, theme);
     if (!look.visible) return "";
     const r = DOT_RADIUS;
@@ -227,6 +236,7 @@ export function dotSvg(dot: DrillChartDot, theme: FieldTheme): string {
 
 /** A dot's drill number above it, or nothing when its label is hidden */
 export function dotLabelSvg(dot: DrillChartDot, theme: FieldTheme): string {
+    if (dot.offField) return "";
     const look = resolveMarcherLook(dot.appearances, theme);
     if (!look.labelVisible) return "";
     return text({
@@ -301,7 +311,8 @@ export function pathSvg(path: DrillChartPath, theme: FieldTheme): string {
 
 /**
  * A whole chart: the field, every label, every dot, then the focused marcher's path and its dot
- * on top. The viewBox has `margin` around the field for the checkpoint labels.
+ * on top. The viewBox has `margin` around the field for the checkpoint labels, and more at the top
+ * from the performers' side for the audience mark there (`audienceMarkReach`).
  */
 export function drillChartSvg({
     fieldProperties,
@@ -309,6 +320,7 @@ export function drillChartSvg({
     dots,
     focus,
     margin = 40,
+    viewFrom = "audience",
 }: {
     fieldProperties: FieldProperties;
     /** `fieldSvg` output, shared by every chart of an export */
@@ -316,13 +328,19 @@ export function drillChartSvg({
     dots: DrillChartDot[];
     focus?: { dot: DrillChartDot; path: DrillChartPath };
     margin?: number;
+    /** As `fieldSvg` drew `field` */
+    viewFrom?: FieldViewFrom;
 }): string {
     const { theme } = fieldProperties;
+    const top =
+        viewFrom === "performer"
+            ? Math.max(margin, audienceMarkReach(fieldProperties) + 8)
+            : margin;
     const width = fieldProperties.width + margin * 2;
-    const height = fieldProperties.height + margin * 2;
+    const height = fieldProperties.height + margin + top;
     const parts = [
         `<?xml version="1.0" encoding="UTF-8" standalone="no" ?>`,
-        `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" width="${num(width)}" height="${num(height)}" viewBox="${num(-margin)} ${num(-margin)} ${num(width)} ${num(height)}">`,
+        `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" width="${num(width)}" height="${num(height)}" viewBox="${num(-margin)} ${num(-top)} ${num(width)} ${num(height)}">`,
         field,
         ...dots.map((dot) => dotLabelSvg(dot, theme)),
         ...dots.map((dot) => dotSvg(dot, theme)),

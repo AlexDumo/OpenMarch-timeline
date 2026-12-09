@@ -1,3 +1,4 @@
+import type { QuarterTurns } from "@/field/three/fieldView";
 import { create } from "zustand";
 import type { EquipmentIconPlace, EquipmentIcons } from "@/cues/equipmentIcons";
 import { parseTimelineHeight } from "@/components/timeline/timelineSplit";
@@ -144,6 +145,12 @@ export interface UiSettings {
      */
     facingArrows?: boolean;
     /**
+     * Whether the field draws marchers and props that are off the field (a Visible cue, fork
+     * #1245) faint and clickable: Show on field's Hidden. Off by default, as the 3D View: a hidden
+     * one isn't drawn, unless it's selected.
+     */
+    showHiddenOnField?: boolean;
+    /**
      * Whether an open shape shows its walks and start rings (#403): the floating editor's
      * Pathways toggle. Off by default.
      */
@@ -164,6 +171,12 @@ export interface UiSettings {
      * default; `fieldVenueLast` is the look turning it back on picks
      */
     fieldVenue?: FieldVenueLook;
+    /**
+     * How the editor's field is turned on screen, in quarter turns clockwise (`fieldViewTurns.ts`):
+     * 0 seen from the audience (the default), 2 from the performers, 1 and 3 from an end. Exports
+     * pick their own side
+     */
+    fieldViewTurns?: QuarterTurns;
     /** The look last picked, for Show venue on field */
     fieldVenueLast?: Exclude<FieldVenueLook, "off">;
     /** What of the venue shows around the field: none, a turf edge, or its stands from above */
@@ -227,6 +240,10 @@ const oneOf = <T extends string>(
 ): T =>
     (values as readonly unknown[]).includes(value) ? (value as T) : fallback;
 
+/** The field view's quarter turns; none unless a whole number 1 to 3 was saved */
+const parseViewTurns = (value: unknown): QuarterTurns =>
+    value === 1 || value === 2 || value === 3 ? value : 0;
+
 /** How much each label size scales the labels' normal size (Auto shrinks from normal) */
 export const LABEL_SIZE_SCALE: Record<MarcherLabelSize, number> = {
     auto: 1,
@@ -280,8 +297,10 @@ export const defaultSettings: UiSettings = {
     equipmentIconPlace: "beside",
     performerFigures: "off",
     facingArrows: false,
+    showHiddenOnField: false,
     shapeWalks: false,
     fieldVenue: "off",
+    fieldViewTurns: 0,
     fieldVenueLast: "faint",
     fieldVenueAround: "edge",
     view3dCameraOnField: false,
@@ -388,8 +407,10 @@ export const parseSettings = (raw: string): UiSettings => {
             "off",
         ),
         facingArrows: parsed.facingArrows === true,
+        showHiddenOnField: parsed.showHiddenOnField === true,
         startFlagPositions: parseStartFlagPositions(parsed.startFlagPositions),
         fieldVenue: oneOf(FIELD_VENUE_LOOKS, parsed.fieldVenue, "off"),
+        fieldViewTurns: parseViewTurns(parsed.fieldViewTurns),
         fieldVenueLast: oneOf(
             FIELD_VENUE_LOOKS.filter((l) => l !== "off"),
             parsed.fieldVenueLast,

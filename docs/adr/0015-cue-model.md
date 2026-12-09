@@ -455,10 +455,52 @@ selected prop: the editor's compile counts props (marchers rows of items whose
 kind is `prop`) as `CueMarcherType` `"prop"`, and the Facing commands reach
 selected props while the Equipment commands still reach performers alone.
 
+### Visible (fork #1245, owner 2026-12-06)
+
+**Visible** is a lasting cue type for performers and props: `builtin:visible.on`
+or `builtin:visible.off` from a count, instant, with no fade or roll-out style.
+Everyone is on before their first Visible cue. Items are on the field from the
+start of the show (#1242), standing as their first Outline change has them, so
+"on field from its creation count" is gone. Equipment takes no Visible cue.
+
+- Off the field, a performer or prop isn't drawn in the 3D View, and the 2D
+  field neither draws nor hits it. Show on field › Hidden (off by default)
+  draws hidden ones faint and clickable; a selected one is drawn faint anyway.
+- Visible replaces the appearance eye: section styles and tag appearances keep
+  colors, shape and drill numbers only. Opening an older file turns its hidden
+  appearances into Visible cues (backed up first, file version raised); a
+  section style's eye becomes Visible off from the start for that section.
+
+Built in steps: (1) the cue, field and 3D drawing, the Hidden switch and Hide /
+Show from playhead; (2) a Visible lane; (3) converting and removing the
+appearance eye; (4) exports.
+
+The Visible lane is the Equipment lane's view drawn from Visible cues
+(`visibleLane` in `cues/equipmentLane.ts`): a row per group with one on-and-off
+history, a striped "Hidden" bar while hidden, and drags and menus as on
+Equipment bars, without an end edge or momentary lengths (lasting only).
+
+The eye is gone (step 3). Opening a file whose section style or tag appearance
+hides its marchers (`visible` = 0) moves them into Visible cues
+(`moveHiddenAppearancesToVisible`, planned by `planVisibleFromAppearances`):
+who was hidden at each page's flag is read as the field read it, and the changes
+become Visible cues on the beat at the flag (the first count for home; the last
+page ends its last page counts after its start, or on the last beat). Every appearance is then shown, keeping its colors,
+shape and drill-number switch. The file is written as version 24 (23 is shapes
+at a count's lab number), as is a file's first Visible cue; the open backs it up
+first. Props and equipment had no eye and get no cue. Per-marcher-page
+appearance from page-era files is still dropped by the page conversion, as
+before.
+
+Exports follow Visible (step 4): `offFieldAt` (`cues/offField.ts`) answers who's
+off at a resolver beat, for the 2D field and the exports alike. Drill charts
+check each page's end beat, where their positions are sampled, and draw no dot
+or drill number for who's off (an individual chart keeps all its pages and
+coordinates); the video's off-screen field takes the same presence, never drawn
+faint. Coordinate sheets list every page.
+
 ### Still to build (fork #1094)
 
-- **Visible**: an on/off cue type for performers and props, instant, with no
-  fade or roll-out style. It replaces "on field from its creation count".
 - **Size**, then **Tilt** and **Lift**, as prop cue types. Tarps (props whose
   surface is `floor`) can crop or stretch on a Size change and don't tilt or
   lift. Dragging an edge writes Size and the move over the same window, so the

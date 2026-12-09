@@ -443,6 +443,13 @@ const STATIC_ACTIONS = {
         scope: "global",
         defaultBindings: ["$mod+Shift+Z", "Control+Shift+Z"],
     },
+    // The open show's recent steps, each marked as the person's or an agent's (ADR 0022 §2)
+    showRecentChanges: {
+        labelKey: "actions.edit.recentChanges",
+        category: "edit",
+        scope: "global",
+        defaultBindings: [],
+    },
 
     // Navigation and playback
     nextPage: {
@@ -709,6 +716,21 @@ const STATIC_ACTIONS = {
         scope: "canvas",
         defaultBindings: [],
     },
+    // Visible (fork #1245): the selection off the field, or back on, from the playhead. Unbound
+    hideFromPlayhead: {
+        labelKey: "actions.cues.hideFromPlayhead",
+        keywordsKey: "actions.cues.visibleKeywords",
+        category: "batchEdit",
+        scope: "canvas",
+        defaultBindings: [],
+    },
+    showFromPlayhead: {
+        labelKey: "actions.cues.showFromPlayhead",
+        keywordsKey: "actions.cues.visibleKeywords",
+        category: "batchEdit",
+        scope: "canvas",
+        defaultBindings: [],
+    },
     cueDelete: {
         labelKey: "actions.cues.delete",
         keywordsKey: "actions.cues.cueKeywords",
@@ -803,6 +825,13 @@ const STATIC_ACTIONS = {
     },
     toggleFacingLane: {
         labelKey: "actions.cues.toggleFacingLane",
+        keywordsKey: "actions.cues.laneKeywords",
+        category: "timeline",
+        scope: "global",
+        defaultBindings: [],
+    },
+    toggleVisibleLane: {
+        labelKey: "actions.cues.toggleVisibleLane",
         keywordsKey: "actions.cues.laneKeywords",
         category: "timeline",
         scope: "global",
@@ -1064,6 +1093,17 @@ const STATIC_ACTIONS = {
         scope: "canvas",
         defaultBindings: [],
     },
+    // Marchers and props off the field (Visible cues, fork #1245), drawn faint: Show on field's
+    // Hidden. Unbound
+    toggleHiddenOnField: {
+        labelKey: "actions.ui.toggleHiddenOnField",
+        keywordsKey: "actions.ui.toggleHiddenOnFieldKeywords",
+        toggleOnKey: "actions.ui.showHiddenOnField",
+        toggleOffKey: "actions.ui.hideHiddenOnField",
+        category: "ui",
+        scope: "canvas",
+        defaultBindings: [],
+    },
     // The show's 3D venue under the 2D grid (#1207), back in the look last picked. Unbound: a
     // view picked now and then, from the display bar's Venue button or the palette
     toggleFieldVenue: {
@@ -1071,6 +1111,33 @@ const STATIC_ACTIONS = {
         keywordsKey: "actions.ui.toggleFieldVenueKeywords",
         toggleOnKey: "actions.ui.showFieldVenue",
         toggleOffKey: "actions.ui.hideFieldVenue",
+        category: "ui",
+        scope: "canvas",
+        defaultBindings: [],
+    },
+    // The field seen from the performers' side, turned half a turn (`fieldViewTurns.ts`), or back
+    // to the audience's. Unbound: from the View menu or the palette
+    toggleFieldViewFrom: {
+        labelKey: "actions.ui.toggleFieldViewFrom",
+        keywordsKey: "actions.ui.toggleFieldViewFromKeywords",
+        toggleOnKey: "actions.ui.viewFromPerformers",
+        toggleOffKey: "actions.ui.viewFromAudience",
+        category: "ui",
+        scope: "canvas",
+        defaultBindings: [],
+    },
+    // The field turned a quarter turn on screen (`fieldViewTurns.ts`): the zoom box's rotate
+    // button, the View menu and the palette. Unbound
+    rotateFieldViewClockwise: {
+        labelKey: "actions.ui.rotateFieldViewClockwise",
+        keywordsKey: "actions.ui.toggleFieldViewFromKeywords",
+        category: "ui",
+        scope: "canvas",
+        defaultBindings: [],
+    },
+    rotateFieldViewCounterclockwise: {
+        labelKey: "actions.ui.rotateFieldViewCounterclockwise",
+        keywordsKey: "actions.ui.toggleFieldViewFromKeywords",
         category: "ui",
         scope: "canvas",
         defaultBindings: [],
@@ -2311,6 +2378,11 @@ export const ACTIONS = {
 export type ActionId = keyof typeof ACTIONS;
 
 export const ACTION_IDS = Object.keys(ACTIONS) as ActionId[];
+
+/** Whether a string from outside the code (storage, a link) names an action */
+export function isActionId(id: string): id is ActionId {
+    return Object.hasOwn(ACTIONS, id);
+}
 
 export const NUDGE_ACTION_IDS = ACTION_IDS.filter((id) =>
     id.startsWith("moveSelectedMarchers"),

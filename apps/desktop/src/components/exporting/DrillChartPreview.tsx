@@ -16,6 +16,7 @@ import {
     getFieldImageForExport,
 } from "./utils/svg-generator";
 import type { DrillChartFieldImage } from "./utils/drillChartSvg";
+import type { OffFieldAt } from "@/cues/offField";
 
 /** A drawn preview and the view it was drawn in. */
 type Drawn = { url: string; viewFrom: FieldViewFrom };
@@ -39,6 +40,7 @@ export default function DrillChartPreview({
     halfLines,
     individualCharts,
     viewFrom,
+    offFieldAt,
 }: {
     fieldProperties: FieldProperties;
     pages: Page[];
@@ -49,6 +51,8 @@ export default function DrillChartPreview({
     halfLines: boolean;
     individualCharts: boolean;
     viewFrom: FieldViewFrom;
+    /** Who's off the field (Visible cues), left out as the export leaves them out */
+    offFieldAt?: OffFieldAt | null;
 }) {
     const [source, setSource] = useState<{
         positions: ExportPositions;
@@ -105,6 +109,7 @@ export default function DrillChartPreview({
             halfLines,
             individualCharts,
             viewFrom,
+            offFieldAt,
             onlyMarcherIds: new Set([marchers[0]!.id]),
         }).then(
             ({ SVGs }) => {
@@ -142,6 +147,7 @@ export default function DrillChartPreview({
         halfLines,
         individualCharts,
         viewFrom,
+        offFieldAt,
     ]);
 
     if (!drawn || failed)
