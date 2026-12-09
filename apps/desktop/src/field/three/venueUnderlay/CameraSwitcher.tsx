@@ -1,31 +1,15 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo } from "react";
 import { VideoCameraIcon } from "@phosphor-icons/react";
 import { useTranslate } from "@tolgee/react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
 import { useShallow } from "zustand/react/shallow";
 import { worldToPixels, type FieldProperties } from "@openmarch/core";
-import { useIsPlaying } from "@/context/IsPlayingContext";
-import { useTimingObjects } from "@/hooks/useTimingObjects";
-import { useDatabaseReady } from "@/hooks/useDatabaseReady";
 import {
-    cameraCutsQueryOptions,
-    editCameraCutsMutationOptions,
-} from "@/hooks/queries/useCameraCuts";
-import { useTimelineSelectionStore } from "@/stores/TimelineSelectionStore";
-import { useIsPreviewMode } from "@/stores/PreviewModeStore";
-import { cameraLaneAvailable } from "@/cameraLane/available";
-import { playheadCueBeat } from "@/cues/useCueCommands";
-import {
-    useVenueCameraNames,
-    type LaneCamera,
-} from "@/cameraLane/useVenueCameraNames";
-import {
-    cameraOnAir,
-    liveCutBeat,
-    timedCuts,
-} from "@/cameraLane/cameraLaneModel";
-import { getLivePlaybackPosition } from "@/components/timeline/audio/AudioPlayer";
+    useDirectorMode,
+    useDirectorModeStore,
+} from "@/cameraLane/directorModeStore";
+import { useDirectorCameras } from "@/cameraLane/useDirectorCameras";
+import type { LaneCamera } from "@/cameraLane/useVenueCameraNames";
 import { SEAT_FOV_DEG } from "@/view3d/window/camera/rigMath";
 import { CHIP_CLASS, CHIP_PX } from "../HeldRolesChip";
 import { fieldToElement, useFieldViewStore } from "../fieldView";
@@ -37,10 +21,10 @@ const INSET = 22;
 const ASPECT = 16 / 9;
 
 /**
- * Preview's camera switcher (fork #1519, step 1): every 3D View camera of the venue on the field,
- * where it stands, with a wedge over the ground it sees. Clicking one cuts to it on the Cameras
- * lane: at the playhead, or, while the show plays, on the count playing now, like a live TV
- * switcher. The camera on air at that moment is lit. A camera standing off the view (a press box
+ * Director Mode's cameras on the field (fork #1519): every 3D View camera of the venue where it
+ * stands, with a wedge over the ground it sees. The camera on air is lit red, as a TV switcher's
+ * tally; the one looked through has a ring. A click looks through the camera while paused, or cuts
+ * to it on the count playing (`useDirectorCameras`). A camera standing off the view (a press box
  * in the stands) is drawn at the view's edge, toward where it stands.
  */
 export default function CameraSwitcher({
@@ -48,8 +32,9 @@ export default function CameraSwitcher({
 }: {
     fieldProperties: FieldProperties;
 }) {
-    const preview = useIsPreviewMode();
-    return preview && cameraLaneAvailable() ? (
+    const director = useDirectorMode();
+    const shown = useDirectorModeStore((s) => s.shown.fieldCameras);
+    return director && shown ? (
         <Switcher fieldProperties={fieldProperties} />
     ) : null;
 }
@@ -63,19 +48,7 @@ interface ShownCamera {
 
 function Switcher({ fieldProperties }: { fieldProperties: FieldProperties }) {
     const { t } = useTranslate();
-    const queryClient = useQueryClient();
-    const { mutate: edit } = useMutation(
-        editCameraCutsMutationOptions(queryClient),
-    );
-    const venue = useVenueCameraNames(true);
-    const ready = useDatabaseReady();
-    const { data: cuts } = useQuery({
-        ...cameraCutsQueryOptions(),
-        enabled: ready,
-    });
-    const beats = useTimingObjects()?.beats;
-    const isPlaying = useIsPlaying()?.isPlaying ?? false;
-    const playheadBeat = useTimelineSelectionStore((s) => s.playheadBeat);
+    const { cameras, onAir, look, pick, isPlaying } = useDirectorCameras();
     const view = useFieldViewStore(
         useShallow((s) => ({
             panX: s.panX,
@@ -86,37 +59,10 @@ function Switcher({ fieldProperties }: { fieldProperties: FieldProperties }) {
         })),
     );
 
-    const timed = useMemo(
-        () => timedCuts(cuts ?? [], beats ?? []),
-        [cuts, beats],
-    );
-    const timedRef = useRef(timed);
-    timedRef.current = timed;
-    // While the show plays, the camera on air follows it; a frame's check sets state only on a change
-    const [liveOnAir, setLiveOnAir] = useState<string | null>(null);
-    useEffect(() => {
-        if (!isPlaying) return;
-        let frame = 0;
-        const tick = () => {
-            setLiveOnAir(
-                cameraOnAir(timedRef.current, getLivePlaybackPosition() * 1000),
-            );
-            frame = requestAnimationFrame(tick);
-        };
-        tick();
-        return () => cancelAnimationFrame(frame);
-    }, [isPlaying]);
-    const restingMs = beats?.length
-        ? (beats[
-              Math.min(beats.length - 1, Math.max(0, Math.round(playheadBeat)))
-          ]?.timestamp ?? 0) * 1000
-        : 0;
-    const onAir = isPlaying ? liveOnAir : cameraOnAir(timed, restingMs);
-
     const shown = useMemo<ShownCamera[]>(() => {
         const inside = (v: number, size: number) =>
             Math.min(Math.max(v, INSET), Math.max(INSET, size - INSET));
-        return (venue.cameras ?? []).map((camera) => {
+        return (cameras ?? []).map((camera) => {
             const [px, py, pz] = camera.position;
             const [tx, ty, tz] = camera.target;
             const length = Math.hypot(tx - px, ty - py, tz - pz) || 1;
@@ -153,23 +99,9 @@ function Switcher({ fieldProperties }: { fieldProperties: FieldProperties }) {
                 },
             };
         });
-    }, [venue.cameras, fieldProperties, view]);
+    }, [cameras, fieldProperties, view]);
 
-    if (!beats || shown.length === 0) return null;
-
-    const cutTo = (cameraId: string) => {
-        const beat = isPlaying
-            ? liveCutBeat(beats, getLivePlaybackPosition())
-            : playheadCueBeat(
-                  beats,
-                  useTimelineSelectionStore.getState().playheadBeat,
-              );
-        if (!beat) return;
-        const there = cuts?.find((cut) => cut.beatId === beat.id);
-        // Already showing it: nothing to cut
-        if (there ? there.cameraId === cameraId : onAir === cameraId) return;
-        edit({ kind: "add", beatId: beat.id, cameraId });
-    };
+    if (shown.length === 0) return null;
 
     return (
         <div
@@ -183,9 +115,23 @@ function Switcher({ fieldProperties }: { fieldProperties: FieldProperties }) {
                             <polygon
                                 key={camera.id}
                                 points={wedge}
-                                className="fill-accent stroke-accent"
-                                fillOpacity={camera.id === onAir ? 0.16 : 0.03}
-                                strokeOpacity={camera.id === onAir ? 0.7 : 0.2}
+                                className={
+                                    camera.id === onAir
+                                        ? "fill-red stroke-red"
+                                        : "fill-accent stroke-accent"
+                                }
+                                fillOpacity={
+                                    camera.id === onAir
+                                        ? 0.12
+                                        : camera.id === look
+                                          ? 0.14
+                                          : 0.03
+                                }
+                                strokeOpacity={
+                                    camera.id === onAir || camera.id === look
+                                        ? 0.7
+                                        : 0.2
+                                }
                                 strokeWidth={1}
                             />
                         ),
@@ -193,9 +139,18 @@ function Switcher({ fieldProperties }: { fieldProperties: FieldProperties }) {
             </svg>
             {shown.map(({ camera, chip }) => {
                 const on = camera.id === onAir;
-                const label = on
-                    ? t("cameraLane.field.onAir", { camera: camera.name })
-                    : t("cameraLane.field.cutTo", { camera: camera.name });
+                const looking = camera.id === look;
+                const label = isPlaying
+                    ? on
+                        ? t("cameraLane.field.onAir", { camera: camera.name })
+                        : t("cameraLane.field.cutTo", { camera: camera.name })
+                    : looking
+                      ? t("cameraLane.director.stopLooking", {
+                            camera: camera.name,
+                        })
+                      : t("cameraLane.director.lookThrough", {
+                            camera: camera.name,
+                        });
                 return (
                     <div
                         key={camera.id}
@@ -206,20 +161,23 @@ function Switcher({ fieldProperties }: { fieldProperties: FieldProperties }) {
                             type="button"
                             aria-label={label}
                             title={label}
-                            aria-pressed={on}
+                            aria-pressed={looking}
                             data-testid={`fieldCameraSwitcher-${camera.id}`}
                             data-state={on ? "on" : "off"}
+                            data-looking={looking ? "true" : "false"}
                             // Keeps the field's keys where they were
                             onPointerDown={(e) => {
                                 e.preventDefault();
                                 e.stopPropagation();
                             }}
-                            onClick={() => cutTo(camera.id)}
+                            onClick={() => pick(camera.id)}
                             className={clsx(
                                 "shadow-modal pointer-events-auto flex size-28 items-center justify-center rounded-full border-2",
                                 on
-                                    ? "bg-accent text-text-invert border-bg-1"
+                                    ? "bg-red border-bg-1 text-white"
                                     : "bg-bg-1 text-accent border-accent hover:bg-accent/15",
+                                looking &&
+                                    "ring-accent ring-offset-bg-1 ring-2 ring-offset-2",
                             )}
                         >
                             <VideoCameraIcon

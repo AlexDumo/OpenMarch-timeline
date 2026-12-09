@@ -66,6 +66,11 @@ import { useTimelineDisplayStore } from "@/db-functions/timelineDisplay";
 import { useView3dWindowStore } from "@/stores/View3dWindowStore";
 import { useUiSettingsStore } from "@/stores/UiSettingsStore";
 import { isWebBuild } from "@/utilities/webBuild";
+import {
+    directorModeActive,
+    useDirectorMode,
+    useDirectorModeStore,
+} from "@/cameraLane/directorModeStore";
 import { view3dAutoOpenOnShow } from "./view3dAutoOpen";
 import { installEditorPlaybackProbe } from "./editorPlaybackProbe";
 import {
@@ -73,6 +78,7 @@ import {
     VIEW3D_CLOCK_CHANNEL,
     VIEW3D_HIDDEN_PROPS_CHANNEL,
     VIEW3D_CAMERA_WANTED_CHANNEL,
+    VIEW3D_DIRECTOR_CHANNEL,
     VIEW3D_HOLD_STYLES_QUERY_KEY,
     VIEW3D_INVALIDATE_CHANNEL,
     VIEW3D_SELECTION_CHANNEL,
@@ -268,6 +274,31 @@ export function useView3dPublisher() {
         });
     }, []);
 
+    // Preview's Director Mode: the window follows the Cameras lane (fork #1519)
+    const sendDirector = useCallback(() => {
+        window.electron.publishToView3d(VIEW3D_DIRECTOR_CHANNEL, {
+            on: directorModeActive(),
+            look: directorModeActive()
+                ? useDirectorModeStore.getState().look
+                : null,
+        });
+    }, []);
+
+    // A hello gets everything the window follows
+    const sendHelloState = useCallback(() => {
+        sendClock();
+        sendSelection();
+        sendHiddenProps();
+        sendCameraWanted();
+        sendDirector();
+    }, [
+        sendClock,
+        sendSelection,
+        sendHiddenProps,
+        sendCameraWanted,
+        sendDirector,
+    ]);
+
     // Window state, hello and venue requests. Main pushes the state when the
     // window opens or closes; a hello also means it's open. An editor that
     // (re)loads with a window already open asks, after subscribing.
@@ -291,10 +322,7 @@ export function useView3dPublisher() {
             electron.onView3dWindowState(setWindowOpen),
             electron.onView3dHello(() => {
                 setWindowOpen(true);
-                sendClock();
-                sendSelection();
-                sendHiddenProps();
-                sendCameraWanted();
+                sendHelloState();
             }),
             electron.onView3dVenueChangeRequest((request) => {
                 if (request?.uniformPack !== undefined) {
@@ -353,10 +381,7 @@ export function useView3dPublisher() {
             cleanups.forEach((cleanup) => cleanup());
         };
     }, [
-        sendClock,
-        sendSelection,
-        sendHiddenProps,
-        sendCameraWanted,
+        sendHelloState,
         updateVenue,
         updateCameras,
         setSilkArtwork,
@@ -425,6 +450,12 @@ export function useView3dPublisher() {
     useEffect(() => {
         if (windowOpen) sendHiddenProps();
     }, [windowOpen, hiddenPropIds, sendHiddenProps]);
+
+    const directorOn = useDirectorMode();
+    const directorLook = useDirectorModeStore((s) => s.look);
+    useEffect(() => {
+        if (windowOpen) sendDirector();
+    }, [windowOpen, directorOn, directorLook, sendDirector]);
 
     const cameraWanted = useUiSettingsStore(
         (s) => s.uiSettings.view3dCameraOnField === true,

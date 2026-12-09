@@ -1,14 +1,18 @@
 /**
- * "Play Cameras lane" (fork #1519): while it is on, the 3D View cuts between its own cameras as the
- * timeline's camera lane says, locked to show time. The camera at show time t is the camera of the
- * last cut at or before t (`cutAt`), so playing and scrubbing agree. `CameraRig.tsx` reads
+ * Director Mode in the 3D View (fork #1519). Preview's Director Mode button turns it on (the editor
+ * sends it, `view3d:director`); while it is on, the 3D View cuts between its own cameras as the
+ * timeline's Cameras lane says, locked to show time. The camera at show time t is the camera of
+ * the last cut at or before t (`cutAt`), so playing and scrubbing agree. `CameraRig.tsx` reads
  * {@link laneCutAt} every drawn frame and puts the view on that camera at once, following a
  * performer as the camera does when chosen. A cut whose camera the venue no longer has plays
  * {@link wideShotPose}.
  *
- * The viewer always wins: choosing a camera, saving the view, or any drag, scroll or pick turns it
- * off, and the camera stays where it was. The lane's own camera changes don't count
- * ({@link whileLaneCuts}).
+ * - **Looking through**: a camera clicked in Preview while paused (`look`) shows that camera until
+ *   the playhead moves or the show plays. Nothing is written.
+ * - **Free view**: the viewer still wins. Choosing a camera, saving the view, or any drag, scroll
+ *   or pick lets go of the cameras (`free`), and the view stays where it was. The 3D View then
+ *   offers Back to cameras ({@link backToCameras}, also the D key) and Update to this view. The
+ *   lane's own camera changes don't count ({@link whileLaneCuts}).
  */
 import { create } from "zustand";
 import {
@@ -22,40 +26,88 @@ import {
 import { cameraLaneAvailable } from "@/cameraLane/available";
 import type { TimedCut } from "@/cameraLane/cameraLaneModel";
 import { useCameraStore } from "../camera/cameraStore";
+import { useView3dSyncStore } from "@/view3d/sync/view3dSyncStore";
 
 export interface DirectorState {
-    /** Whether the camera lane has the camera. */
+    /** Whether the cameras have the view: Director Mode is on, not free, with a camera to show. */
     directing: boolean;
+    /** Director Mode, as Preview sets it. */
+    mode: boolean;
+    /** Director Mode is on and the viewer took the view (Free view). */
+    free: boolean;
+    /** The camera Preview looks through while paused, or null. */
+    look: string | null;
     /** The lane's cuts in show time, in order. */
     cuts: readonly TimedCut[];
-    /** Turning it on leaves no camera selected and ends pick-a-seat. Off while there are no cuts. */
+    /**
+     * Off: the viewer took the view (Free view while Director Mode is on). On: back to the
+     * cameras. Turning it on leaves no camera selected and ends pick-a-seat.
+     */
     setDirecting(on: boolean): void;
     setCuts(cuts: readonly TimedCut[]): void;
+    /** Preview's Director Mode, and the camera it looks through. */
+    setMode(on: boolean, look?: string | null): void;
+}
+
+/** Whether the cameras have the view, for this state. */
+const following = (s: {
+    mode: boolean;
+    free: boolean;
+    look: string | null;
+    cuts: readonly TimedCut[];
+}) => s.mode && !s.free && (s.look !== null || s.cuts.length > 0);
+
+/** Leaves the view's own camera choices, as the cameras take it. */
+function handOverView() {
+    const camera = useCameraStore.getState();
+    if (camera.activeCameraId !== null) camera._setActive(null);
+    if (camera.pickMode) camera.setPickMode(false);
 }
 
 export const useDirectorStore = create<DirectorState>()((set, get) => ({
     directing: false,
+    mode: false,
+    free: false,
+    look: null,
     cuts: [],
     setDirecting: (on) => {
-        if (on && get().cuts.length === 0) return;
-        if (get().directing === on) return;
-        if (on) {
-            const camera = useCameraStore.getState();
-            if (camera.activeCameraId !== null) camera._setActive(null);
-            if (camera.pickMode) camera.setPickMode(false);
+        const state = get();
+        if (!on) {
+            if (state.mode && !state.free)
+                set({ free: true, look: null, directing: false });
+            else if (state.directing) set({ directing: false });
+            return;
         }
-        set({ directing: on });
+        if (!state.mode) return;
+        const next = { ...state, free: false };
+        if (!following(next)) return;
+        if (!state.directing) handOverView();
+        set({ free: false, directing: true });
     },
-    // The last cut deleted turns it off
-    setCuts: (cuts) =>
-        set(cuts.length === 0 ? { cuts, directing: false } : { cuts }),
+    setCuts: (cuts) => {
+        const state = get();
+        const directing = following({ ...state, cuts });
+        if (directing && !state.directing) handOverView();
+        set({ cuts, directing });
+    },
+    setMode: (on, look = null) => {
+        const state = get();
+        const lookChanged = look !== state.look;
+        if (on === state.mode && !lookChanged) return;
+        // Turning the mode on, or a new camera to look through, takes the view back from Free view
+        const next = { mode: on, look: on ? look : null, free: false };
+        const directing = following({ ...state, ...next });
+        if (directing && !state.directing) handOverView();
+        set({ ...next, directing });
+    },
 }));
 
 let laneCutting = 0;
 
 /**
  * Runs `cut`, the lane putting the view on a camera: the camera store and the follow see it as the
- * viewer's choice would be, but it doesn't turn the lane off, and a follow starts at once.
+ * viewer's choice would be, but it doesn't take the view from the cameras, and a follow starts at
+ * once.
  */
 export function whileLaneCuts(cut: () => void): void {
     laneCutting++;
@@ -70,7 +122,7 @@ export function whileLaneCuts(cut: () => void): void {
 export const isLaneCutting = (): boolean => laneCutting > 0;
 
 // Choosing a camera (the menu, keys 1–9) or saving the view as one takes the
-// camera back from the lane.
+// view from the cameras.
 useCameraStore.subscribe((state, prev) => {
     if (!useDirectorStore.getState().directing || isLaneCutting()) return;
     const chose = state._request !== null && state._request !== prev._request;
@@ -80,21 +132,41 @@ useCameraStore.subscribe((state, prev) => {
     if (chose || marked) useDirectorStore.getState().setDirecting(false);
 });
 
-/** Whether "Play Cameras lane" is offered: where the camera lane is (dev and lab builds). */
+// Preview's Director Mode, as the editor sends it
+useView3dSyncStore.subscribe((state, prev) => {
+    if (state.director !== prev.director)
+        useDirectorStore
+            .getState()
+            .setMode(
+                state.director.on && directorAvailable(),
+                state.director.look,
+            );
+});
+
+/** Whether Director Mode is offered: where the camera lane is (dev and lab builds). */
 export const directorAvailable = cameraLaneAvailable;
 
-/** Turns "Play Cameras lane" on or off, where it is offered and the lane has cuts. */
-export function toggleDirector(): void {
+/** Back to cameras from Free view (the D key, and the 3D View's banner). */
+export function backToCameras(): void {
     if (!directorAvailable()) return;
-    const { directing, setDirecting } = useDirectorStore.getState();
-    setDirecting(!directing);
+    useDirectorStore.getState().setDirecting(true);
 }
 
-/** The cut the lane plays at show time `ms`, or null while it is off. */
+/** A looked-through camera's stand-in cut. */
+const LOOK_CUT_ID = -1;
+
+/** The cut the cameras show at show time `ms`, or null while they don't have the view. */
 export function laneCutAt(ms: number): TimedCut | null {
-    const { directing, cuts } = useDirectorStore.getState();
+    const { directing, cuts, look } = useDirectorStore.getState();
     if (!directing) return null;
+    if (look !== null)
+        return { cutId: LOOK_CUT_ID, startMs: ms, cameraId: look };
     return cutAt(ms, cuts);
+}
+
+/** The camera the lane has on air at show time `ms` (whatever the view shows), or null. */
+export function laneCameraAt(ms: number): string | null {
+    return cutAt(ms, useDirectorStore.getState().cuts)?.cameraId ?? null;
 }
 
 const WIDE_SHOT: CinemaShot = {

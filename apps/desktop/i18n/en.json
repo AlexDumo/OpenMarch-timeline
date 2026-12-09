@@ -3929,9 +3929,7 @@
             "pointOfView": "Point of view",
             "pointOfViewTooltip": "Point of view: see through the performer's eyes",
             "stopFollowing": "Stop following",
-            "playCameraLane": "Play Cameras lane",
-            "cameraLane": "Cameras lane",
-            "playCameraLaneNoCuts": "Add a cut in Preview's Cameras lane first"
+            "cameraLane": "Cameras lane"
         },
         "readout": {
             "count": "Count {count} of {total}",
@@ -4360,6 +4358,14 @@
             "showUsesUnavailable": "This show's band wears a custom uniform. Making custom uniforms isn't in this version of OpenMarch yet.",
             "missingUnavailable": "The band's custom uniform isn't in this show anymore, so the band wears its preset.",
             "unreadableUnavailable": "The band's custom uniform is in this show, but its file can't be read, so the band wears its preset. Pick another uniform."
+        },
+        "director": {
+            "following": "Following cameras: {camera}",
+            "looking": "Looking through {camera}",
+            "free": "Free view",
+            "back": "Back to cameras",
+            "update": "Update {camera} to this view",
+            "noCuts": "No cuts yet. In Preview's camera list, click a camera, then Cut here."
         }
     },
     "web": {
@@ -6190,6 +6196,23 @@
         "field": {
             "cutTo": "Cut to {camera}",
             "onAir": "Showing {camera}"
+        },
+        "director": {
+            "mode": "Director Mode",
+            "modeHint": "Camera work: a list of the 3D View's cameras, the cameras on the field and the Cameras lane. The 3D View follows the cuts.",
+            "panel": "Cameras",
+            "fieldCameras": "On field",
+            "showFieldCameras": "Show the cameras on the field",
+            "hideFieldCameras": "Hide the cameras on the field",
+            "showLane": "Show the Cameras lane",
+            "hideLane": "Hide the Cameras lane",
+            "open3d": "Open the 3D View to watch the cameras.",
+            "lookThrough": "Look through {camera} in the 3D View",
+            "stopLooking": "Stop looking through {camera}",
+            "cutHere": "Cut here",
+            "cutCount": "{count, plural, one {# cut} other {# cuts}}",
+            "hintPaused": "Click a camera to look through it. Cut here adds a cut at the playhead.",
+            "hintPlaying": "Click a camera to cut to it now."
         }
     },
     "changeShortcut": {

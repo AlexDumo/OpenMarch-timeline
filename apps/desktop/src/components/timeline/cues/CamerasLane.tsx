@@ -67,6 +67,10 @@ import { useTimelineSelectionStore } from "@/stores/TimelineSelectionStore";
 import { beatWhere } from "@/timeline/timelineRangeWords";
 import { translateTimelineText } from "@/timeline/translateTimelineText";
 import { cameraLaneAvailable } from "@/cameraLane/available";
+import {
+    useDirectorMode,
+    useDirectorModeStore,
+} from "@/cameraLane/directorModeStore";
 import { playheadCueBeat } from "@/cues/useCueCommands";
 import {
     useVenueCameraNames,
@@ -96,7 +100,10 @@ export function camerasLaneHeight(cutCount: number): number {
  * is locked), or undefined where the lane isn't offered.
  */
 export function useCamerasLaneBand(): TimelineBand | undefined {
-    const shown = cameraLaneAvailable();
+    // Director Mode shows it, unless hidden from its camera list
+    const director = useDirectorMode();
+    const laneShown = useDirectorModeStore((s) => s.shown.lane);
+    const shown = cameraLaneAvailable() && director && laneShown;
     const ready = useDatabaseReady();
     const { data: cuts } = useQuery({
         ...cameraCutsQueryOptions(),

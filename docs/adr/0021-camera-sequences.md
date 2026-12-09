@@ -45,6 +45,11 @@ anything is stored.
    timeline shows the Cameras lane, and its cuts are the one thing Preview changes; the drill stays
    locked. The Editor has no Cameras lane. Preview will show the 3D picture inside the editor
    window later (#1520). This replaces the earlier "Director is a third workspace" decision.
+   Amended 2026-12-09: camera work sits behind **Director Mode**, a switch in Preview, not a third
+   workspace. It shows a camera list, the cameras on the field and the Cameras lane, each of which
+   can be hidden, and the 3D View follows the cuts. While paused, clicking a camera looks through
+   it without writing anything, and **Cut here** adds the cut. While playing, a click cuts live.
+   Moving the 3D View by hand is a Free view with Back to cameras, not a lock.
 2. The name is **camera sequence**, not program.
 3. Shots use the 3D View's own cameras, which belong to a venue (owner, 2026-12-07). Copying
    between venues is covered by camera export and import.
@@ -276,7 +281,7 @@ takes the nearer pose's lens and focus.
   loses shots through the cascade.
 - Shots use cameras that undo doesn't cover. Removing a camera can leave shots on the wide
   fallback; the Cameras panel asks first, and the lane says "Missing camera".
-- The demo track is gone: the 3D View's "Play Cameras lane" plays the stored shots (#1519).
+- The demo track is gone: in Director Mode the 3D View plays the stored shots (#1519).
 - Nothing here needs a secure context. Export does (owner decision 7), and it is not part of this
   record.
 

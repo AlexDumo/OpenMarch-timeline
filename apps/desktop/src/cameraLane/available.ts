@@ -1,6 +1,6 @@
 /**
- * Whether the camera lane is offered (fork #1519): the timeline's Cameras lane in the editor and
- * "Play Cameras lane" in the 3D View's camera menu. Both windows ask the same question.
+ * Whether the camera lane is offered (fork #1519): Preview's Director Mode in the editor, and the
+ * 3D View following it. Both windows ask the same question.
  */
 import { webChannel } from "@/utilities/webBuild";
 

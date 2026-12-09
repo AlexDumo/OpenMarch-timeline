@@ -23,6 +23,7 @@ const PUBLISH_CHANNELS: readonly View3dPublishChannel[] = [
     "view3d:hidden-props",
     "view3d:camera-wanted",
     "view3d:camera-move",
+    "view3d:director",
     "view3d:uniform-pack-result",
 ];
 

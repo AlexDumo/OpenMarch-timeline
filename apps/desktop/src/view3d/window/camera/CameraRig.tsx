@@ -106,7 +106,7 @@ import { timedCuts } from "@/cameraLane/cameraLaneModel";
 import {
     isLaneCutting,
     laneCutAt,
-    toggleDirector,
+    backToCameras,
     useDirectorStore,
     whileLaneCuts,
     wideShotPose,
@@ -1178,10 +1178,12 @@ export default function CameraRig() {
                 followStore.toggleMode();
                 return;
             }
+            // Director Mode's Free view: back to the cameras
             if (e.key === "d" || e.key === "D") {
                 if (e.repeat || e.shiftKey) return;
+                if (!useDirectorStore.getState().free) return;
                 e.preventDefault();
-                toggleDirector();
+                backToCameras();
                 return;
             }
             const index = cameraIndexForKey(e.key);

@@ -60,6 +60,13 @@ export const VIEW3D_CAMERA_WANTED_CHANNEL = "view3d:camera-wanted";
 export const VIEW3D_CAMERA_MOVE_CHANNEL = "view3d:camera-move";
 
 /**
+ * Editor → window: Preview's Director Mode (`View3dDirector`, fork #1519). While it is on, the
+ * window's view follows the Cameras lane, or looks through the camera Preview picked while paused.
+ * Sent when it changes and after every hello.
+ */
+export const VIEW3D_DIRECTOR_CHANNEL = "view3d:director";
+
+/**
  * The app setting (`settings:get` and `settings:set`) that opens the 3D View
  * whenever the editor opens a show. A boolean; missing means off.
  */
@@ -114,6 +121,7 @@ export const VIEW3D_PUBLISH_CHANNELS = [
     VIEW3D_HIDDEN_PROPS_CHANNEL,
     VIEW3D_CAMERA_WANTED_CHANNEL,
     VIEW3D_CAMERA_MOVE_CHANNEL,
+    VIEW3D_DIRECTOR_CHANNEL,
     VIEW3D_UNIFORM_PACK_RESULT_CHANNEL,
 ] as const;
 export type View3dPublishChannel = (typeof VIEW3D_PUBLISH_CHANNELS)[number];
@@ -262,6 +270,7 @@ export interface View3dPayloads {
     [VIEW3D_HIDDEN_PROPS_CHANNEL]: View3dHiddenProps;
     [VIEW3D_CAMERA_WANTED_CHANNEL]: View3dCameraWanted;
     [VIEW3D_CAMERA_MOVE_CHANNEL]: View3dCameraMove;
+    [VIEW3D_DIRECTOR_CHANNEL]: View3dDirector;
     [VIEW3D_UNIFORM_PACK_RESULT_CHANNEL]: View3dUniformPackResult;
 }
 
@@ -398,6 +407,20 @@ export function isView3dCameraWanted(
         typeof value === "object" &&
         value !== null &&
         typeof (value as { wanted?: unknown }).wanted === "boolean"
+    );
+}
+
+/** Preview's Director Mode, and the camera it looks through while paused (or null). */
+export interface View3dDirector {
+    on: boolean;
+    look: string | null;
+}
+
+export function isView3dDirector(value: unknown): value is View3dDirector {
+    if (typeof value !== "object" || value === null) return false;
+    const { on, look } = value as { on?: unknown; look?: unknown };
+    return (
+        typeof on === "boolean" && (look === null || typeof look === "string")
     );
 }
 

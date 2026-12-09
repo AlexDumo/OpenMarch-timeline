@@ -150,6 +150,7 @@ import VenueUnderlayLayer from "./venueUnderlay/VenueUnderlayLayer";
 import CameraMarkerLayer from "./venueUnderlay/CameraMarkerLayer";
 import CameraHandle from "./venueUnderlay/CameraHandle";
 import CameraSwitcher from "./venueUnderlay/CameraSwitcher";
+import DirectorPanel from "@/cameraLane/DirectorPanel";
 import {
     styleBaseColor,
     venueAround,
@@ -1072,10 +1073,11 @@ function ThreeFieldView() {
                 {fieldProperties && (
                     <AudienceMark fieldProperties={fieldProperties} />
                 )}
-                {/* Preview's cameras: click one to cut to it (fork #1519) */}
+                {/* Director Mode's cameras on the field and its camera list (fork #1519) */}
                 {fieldProperties && (
                     <CameraSwitcher fieldProperties={fieldProperties} />
                 )}
+                <DirectorPanel />
                 {/* A line's order, and Set order's sweep (pathways step 4g) */}
                 {fieldProperties && (
                     <MarcherOrderOverlay
