@@ -315,7 +315,11 @@ export function planCueChange({
         ...(length !== cue.length && { length }),
         ...(transition !== cue.transition && { transition }),
     };
-    if (cue.type !== "equipment" && cue.type !== "facing") {
+    if (
+        cue.type !== "equipment" &&
+        cue.type !== "facing" &&
+        cue.type !== "visible"
+    ) {
         plan.modifiedCues.push(fields);
         return plan;
     }
@@ -520,7 +524,7 @@ function whoLeaves(
             : Math.min(Infinity, ...theirs.filter((count) => count > at));
     const inSlot = (other: DatabaseCue): boolean => {
         if (other.id === cue.id || other.type !== cue.type) return false;
-        if (cue.type === "equipment")
+        if (cue.type === "equipment" || cue.type === "visible")
             return other.beatId === cue.beatId && other.length === cue.length;
         if (cue.type !== "facing") return false;
         const there = countOf(other.beatId);

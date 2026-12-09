@@ -19,7 +19,7 @@ import {
     isSignInEnabled,
 } from "../../src/global/auth/constants";
 import { handOffShow } from "./handoff";
-import { registerReportHandlers } from "./report";
+import { registerReportHandlers, rememberWebDrillFile } from "./report";
 import { webChannel, webExampleShows } from "../../src/utilities/webBuild";
 import { isStandalone } from "../../src/utilities/homeScreen";
 import { GPU_CRASHED_CHANNEL } from "../../electron/main/gpu";
@@ -569,10 +569,10 @@ export function registerPageHandlers({ isSettingsTab = false } = {}) {
     handleInPage("newShow:chooseDrillFile", async () => {
         const file = await pickFile(".drl,.3dz");
         if (!file) return null;
-        return {
-            path: file.name,
-            bytes: new Uint8Array(await file.arrayBuffer()),
-        };
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        // A drill import report can send it later
+        rememberWebDrillFile({ name: file.name, bytes });
+        return { path: file.name, bytes };
     });
     // The wizard needs a location to be valid; the worker names the show
     // from its title, so any will do, and the wizard doesn't show it.

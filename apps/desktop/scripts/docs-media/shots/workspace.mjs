@@ -204,10 +204,41 @@ const shots = [
         // The zoom controls at the field's corner
         async setup({ page, wait, around }) {
             await toPage1(page, wait);
-            const controls = page
-                .getByTestId("canvas-zoom-slider")
-                .locator("xpath=../..");
+            const controls = page.locator("[data-zoom-controls]");
             return { box: await around(controls, 10) };
+        },
+    },
+    {
+        id: "workspace-rotate-view",
+        kind: "clip",
+        // Rotate field view: one click turns the field a quarter turn, a second shows it from the
+        // performers' side
+        async setup({ page, wait }) {
+            await toPage1(page, wait);
+            return { box: await page.locator("canvas").first().boundingBox() };
+        },
+        async perform({ page, film, overlay, box }) {
+            await overlay.enable();
+            const from = {
+                x: box.x + box.width / 2,
+                y: box.y + box.height / 2,
+            };
+            await page.mouse.move(from.x, from.y);
+            await film.hold(0.4);
+            const button = await page
+                .getByTestId("field-rotate-view")
+                .boundingBox();
+            const to = {
+                x: button.x + button.width / 2,
+                y: button.y + button.height / 2,
+            };
+            await film.moveTo(page, from, to, 0.7);
+            for (let i = 0; i < 2; i++) {
+                await page.mouse.down();
+                await film.hold(0.1);
+                await page.mouse.up();
+                await film.hold(1.6);
+            }
         },
     },
     {

@@ -5,7 +5,11 @@ import { app, dialog, Menu, shell } from "electron";
 import type { MenuItemConstructorOptions } from "electron";
 import {
     CHECK_FOR_UPDATES_MENU_ACTION,
+    FIELD_VIEW_MENU_ACTIONS,
+    EDIT_MENU_ACTIONS,
+    type MenuHistoryLabels,
     FILE_MENU_ACTIONS,
+    ROTATE_VIEW_MENU_ACTIONS,
     HELP_MENU_ACTIONS,
     PLAYBACK_MENU_ACTIONS,
     SHOW_ON_FIELD_MENU_ACTIONS,
@@ -26,26 +30,32 @@ const rendererActionItem =
         action,
         labelKey,
         accelerator,
-    }: MenuAction): MenuItemConstructorOptions =>
-        !accelerator
+        label: named,
+    }: MenuAction & {
+        /** The item's text when it names state (Undo's step); its label key's otherwise */
+        label?: string;
+    }): MenuItemConstructorOptions => {
+        const label = named ?? t(labelKey);
+        if (!accelerator)
+            return { label, click: () => mainProcess.sendMenuAction(action) };
+        return isMacOS
             ? {
-                  label: t(labelKey),
+                  label: t("menu.withShortcut", {
+                      label,
+                      shortcut: accelerator
+                          .replace("Shift+/", "?")
+                          .replace("CmdOrCtrl+Shift+", "⇧⌘")
+                          .replace("CmdOrCtrl+", "⌘"),
+                  }),
                   click: () => mainProcess.sendMenuAction(action),
               }
-            : isMacOS
-              ? {
-                    label: t("menu.withShortcut", {
-                        label: t(labelKey),
-                        shortcut: accelerator.replace("Shift+/", "?"),
-                    }),
-                    click: () => mainProcess.sendMenuAction(action),
-                }
-              : {
-                    label: t(labelKey),
-                    accelerator,
-                    registerAccelerator: false,
-                    click: () => mainProcess.sendMenuAction(action),
-                };
+            : {
+                  label,
+                  accelerator,
+                  registerAccelerator: false,
+                  click: () => mainProcess.sendMenuAction(action),
+              };
+    };
 
 /** "Check for Updates…": the renderer runs the check and says what it found */
 const checkForUpdatesItem = (): MenuItemConstructorOptions => ({
@@ -72,16 +82,19 @@ export function buildApplicationMenu({
     basic = false,
     saveNow = false,
     checked = {},
+    history = { undo: null, redo: null },
 }: {
     basic?: boolean;
     saveNow?: boolean;
     checked?: Readonly<Record<string, boolean>>;
+    history?: MenuHistoryLabels;
 } = {}): Menu {
     return Menu.buildFromTemplate(
         applicationMenuTemplate({
             basic,
             saveNow,
             checked,
+            history,
             isMacOS: process.platform === "darwin",
         }),
     );
@@ -110,9 +123,12 @@ export function applicationMenuTemplate({
     basic,
     saveNow = false,
     checked = {},
+    history = { undo: null, redo: null },
     isMacOS,
 }: {
     basic: boolean;
+    /** What Undo and Redo would do now, named (`MENU_HISTORY_CHANNEL`) */
+    history?: MenuHistoryLabels;
     /** Show File ▸ Save Now (the open show saves through a working copy). */
     saveNow?: boolean;
     /** Which ticked items are on, by action (`MENU_CHECKED_CHANNEL`) */
@@ -196,6 +212,17 @@ export function applicationMenuTemplate({
         {
             label: t("menu.edit.title"),
             submenu: [
+                ...EDIT_MENU_ACTIONS.map((item) =>
+                    rendererActionItem(isMacOS)({
+                        ...item,
+                        label:
+                            (item.action === "performUndo"
+                                ? history.undo
+                                : item.action === "performRedo"
+                                  ? history.redo
+                                  : null) ?? undefined,
+                    }),
+                ),
                 { type: "separator" },
                 { role: "cut", label: t("menu.edit.cut") },
                 { role: "copy", label: t("menu.edit.copy") },
@@ -249,6 +276,10 @@ export function applicationMenuTemplate({
                 // What the field draws (fork #1332), as Show on field's switches set it
                 { label: t("menu.view.showOnField"), enabled: false },
                 ...SHOW_ON_FIELD_MENU_ACTIONS.map(checkedActionItem(checked)),
+                { type: "separator" },
+                // Which side the field is seen from: the audience's, or turned for the performers'
+                ...FIELD_VIEW_MENU_ACTIONS.map(checkedActionItem(checked)),
+                ...ROTATE_VIEW_MENU_ACTIONS.map(rendererActionItem(isMacOS)),
                 { type: "separator" },
                 // The timeline's lanes (fork #992), as the Lanes menu shows and hides them
                 ...VIEW_MENU_ACTIONS.filter(
