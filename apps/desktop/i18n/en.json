@@ -5373,7 +5373,9 @@
             "calibrateTaps": "{count, plural, one {# tap} other {# taps}}",
             "calibrateHow": "Listen to the first few clicks, then tap <tap></tap> or Tap on each one, as you would on a count. {clicks} clicks in all.",
             "calibrateCancel": "Cancel",
-            "startCount1Intro": "Your first tap is count 1: the music moves {seconds} s earlier to meet it, and what's before it won't play."
+            "startCount1Intro": "Your first tap is count 1: the music moves {seconds} s earlier to meet it, and what's before it won't play.",
+            "firstTapEarlier": "First tap {ms} ms earlier, on the beat",
+            "firstTapLater": "First tap {ms} ms later, on the beat"
         }
     },
     "workspace": {

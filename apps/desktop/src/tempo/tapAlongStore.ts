@@ -12,6 +12,8 @@
 import { create } from "zustand";
 import type { FollowTaps } from "./tapFit";
 import { startCalibration, type Calibration } from "./tapCalibration";
+import { hasIntro } from "./tapAlongPlan";
+import { useTempoUi } from "./tempoUi";
 
 export type TapAlongPhase = "idle" | "armed" | "tapping" | "review";
 /** What pressing Play is, armed: the count at the playhead, or a hold on it until your first tap */
@@ -292,11 +294,13 @@ export const useTapAlong = create<TapAlongState>((set, get) => ({
         set(holdAt(taps, holdTaps, time));
     },
     stop: () => {
-        const { phase, taps, playHeld } = get();
+        const take = get();
+        const { phase, taps } = take;
         if (phase !== "tapping") return;
-        // a take Play started as a hold needs 3 taps of its own (Play's moment may not be a count)
+        // a take with an intro needs 3 taps of its own: Play's moment isn't a count
+        const intro = hasIntro(take, useTempoUi.getState().range !== null);
         set(
-            taps.length >= (playHeld ? 4 : 3)
+            taps.length >= (intro ? 4 : 3)
                 ? { phase: "review" }
                 : { phase: "armed", ...fresh, holdTaps: new Set() },
         );

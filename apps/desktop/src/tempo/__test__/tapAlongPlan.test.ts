@@ -210,9 +210,11 @@ describe("planTapAlong", () => {
             if (!result.ok) throw new Error(result.reason);
             return result.plan;
         };
-        for (const bpm of [120, 144, 160, 180])
-            for (const late of [0.1, 0.2, 0.3]) {
+        for (const bpm of [100, 120, 144, 160, 180, 200])
+            for (const late of [0.1, 0.2, 0.3, 0.36, 0.4, 0.45]) {
                 const gap = 60 / bpm;
+                // a first tap on (or past) beat 2 isn't a late count 1
+                if (late >= 0.9 * gap) continue;
                 it(`♩${bpm}, ${late} s late: a lined-up start stays put`, () => {
                     const p = intro(gap, 0, late);
                     expect(p.audioOffset ?? 0).toBeCloseTo(0, 2);
@@ -226,6 +228,81 @@ describe("planTapAlong", () => {
                     expect(p.fit.fixes).toEqual([]);
                 });
             }
+    });
+
+    const introTake = (taps: number[], holds: number[] = [0]) => ({
+        ...take(taps, true, new Set(holds)),
+        firstExact: true,
+        playHeld: true,
+    });
+
+    it("says how far the first tap was moved, and undoes it", () => {
+        const taps = [
+            0,
+            3.2,
+            ...Array.from({ length: 8 }, (_, i) => 3.5 + i * 0.5),
+        ];
+        const moved = planTapAlong(show(), introTake(taps), {
+            follow: "loose",
+        });
+        if (!moved.ok) throw new Error(moved.reason);
+        expect(moved.plan.firstTapMoved).toBeCloseTo(0.2, 2);
+        expect(moved.plan.audioOffset).toBeCloseTo(-3, 2);
+        const undone = planTapAlong(show(), introTake(taps), {
+            follow: "loose",
+            keepAsTapped: new Set([0]),
+        });
+        if (!undone.ok) throw new Error(undone.reason);
+        expect(undone.plan.firstTapMoved).toBeNull();
+        expect(undone.plan.audioOffset).toBeCloseTo(-3.2, 2);
+    });
+
+    it("a lined-up start taken again 0.4 s late stays put", () => {
+        const taps = [
+            0,
+            0.4,
+            ...Array.from({ length: 8 }, (_, i) => 0.5 + i * 0.5),
+        ];
+        const result = planTapAlong(show(), introTake(taps), {
+            follow: "loose",
+        });
+        if (!result.ok) throw new Error(result.reason);
+        expect(result.plan.audioOffset ?? 0).toBeCloseTo(0, 2);
+        expect(result.plan.durations[1]).toBeCloseTo(0.5, 2);
+        expect(result.plan.fit.fixes).toEqual([]);
+    });
+
+    it("reads count 1 from the smallest take (Play and three taps)", () => {
+        const result = planTapAlong(show(), introTake([0, 3.2, 3.5, 4]), {
+            follow: "loose",
+        });
+        if (!result.ok) throw new Error(result.reason);
+        expect(result.plan.audioOffset).toBeCloseTo(-3, 2);
+        expect(result.plan.holds.size).toBe(0);
+        expect(result.plan.durations[1]).toBeCloseTo(0.5, 2);
+    });
+
+    it("reads count 1 past a hold on count 2", () => {
+        // the first tap 0.2 s late, count 2 held from 3.5 s to 5.5 s, then ♩120
+        const taps = [0, 3.2, 3.5, 5.5, 6, 6.5, 7, 7.5];
+        const result = planTapAlong(show(), introTake(taps, [0, 2]), {
+            follow: "loose",
+        });
+        if (!result.ok) throw new Error(result.reason);
+        expect(result.plan.audioOffset).toBeCloseTo(-3, 2);
+        expect(result.plan.holds.has(2)).toBe(true);
+        expect(result.plan.durations[1]).toBeCloseTo(0.5, 2);
+        expect(result.plan.durations[2]).toBeCloseTo(2, 2);
+    });
+
+    it("leaves the first tap as tapped when count 2 was double-tapped", () => {
+        const taps = [0, 3.2, 3.5, 3.56, 4, 4.5, 5, 5.5, 6];
+        const result = planTapAlong(show(), introTake(taps), {
+            follow: "loose",
+        });
+        if (!result.ok) throw new Error(result.reason);
+        expect(result.plan.firstTapMoved).toBeNull();
+        expect(result.plan.audioOffset).toBeCloseTo(-3.2, 2);
     });
 
     it("holds count 1 when H comes on the first tap after a show-start hold", () => {

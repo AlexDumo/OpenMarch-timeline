@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { DatabaseBeat } from "@/db-functions/beat";
 import { beatKeys } from "@/hooks/queries/useBeats";
 import { tempoSettingsKey } from "../audioOffset";
-import { previewTake } from "../takePreview";
+import { endTakePreview, previewTake } from "../takePreview";
 
 const beat = (id: number, duration: number) =>
     ({
@@ -57,6 +57,20 @@ describe("the review plays the take", () => {
         expect(lengths(client)).toEqual([0, 2, 0.4, 0.4]);
         expect(offset(client)).toBe(-3);
         stop();
+    });
+
+    it("reads the file again when the review ends", () => {
+        const client = setup();
+        const stop = previewTake(client, {
+            durations: [0, 2, 0.4, 0.4],
+            audioOffset: -3,
+        });
+        stop();
+        endTakePreview(client);
+        expect(client.getQueryState(beatKeys.all())?.isInvalidated).toBe(true);
+        expect(client.getQueryState(tempoSettingsKey)?.isInvalidated).toBe(
+            true,
+        );
     });
 
     it("lets the file's values back once the review is over", () => {

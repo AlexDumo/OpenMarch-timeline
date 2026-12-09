@@ -4811,5 +4811,7 @@
     "tempoMode.tapAlong.calibrateHow": "Instructions while calibrating. <tap> is the T key drawn as a key cap; \"Tap\" is the button below.",
     "tempoMode.tapAlong.calibrateCancel": "Button: stops the calibration without changing anything.",
     "tempoMode.tapAlong.playIs.holdAtStart": "Bullet explaining the \"A hold\" option when the take starts at the very beginning of the show; shown after the option's name and a colon. The time before the first tap (applause, an intro) is placed before the show by moving where the music starts.",
-    "tempoMode.tapAlong.startCount1Intro": "In the take's review: the music file will start {seconds} seconds earlier so the first tap lands on count 1; the audio before that point (applause, an intro) is cut from playback."
+    "tempoMode.tapAlong.startCount1Intro": "In the take's review: the music file will start {seconds} seconds earlier so the first tap lands on count 1; the audio before that point (applause, an intro) is cut from playback.",
+    "tempoMode.tapAlong.firstTapEarlier": "A fix button in the take's review: after an intro, the first tap was late (you can't hear the first beat coming), so it was moved {ms} milliseconds earlier, onto the beat the taps after it set. Clicking it undoes the fix.",
+    "tempoMode.tapAlong.firstTapLater": "A fix button in the take's review: after an intro, the first tap was a little early, so it was moved {ms} milliseconds later, onto the beat the taps after it set. Clicking it undoes the fix."
 }

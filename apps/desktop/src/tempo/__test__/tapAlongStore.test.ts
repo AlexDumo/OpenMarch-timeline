@@ -49,6 +49,15 @@ describe("tap along's take", () => {
         expect(take().phase).toBe("armed");
     });
 
+    it("takes Play's hold mid-show as a count: Play and two taps make a take", () => {
+        take().arm();
+        take().begin(8, false, true, true);
+        take().tap(10);
+        take().tap(10.5);
+        take().stop();
+        expect(take().phase).toBe("review");
+    });
+
     it("stays armed after a take too short to review, and after Discard", () => {
         take().arm();
         take().begin(4, false);
