@@ -1075,7 +1075,10 @@ function ThreeFieldView() {
                 )}
                 {/* Director Mode's cameras on the field and its camera list (fork #1519) */}
                 {fieldProperties && (
-                    <CameraSwitcher fieldProperties={fieldProperties} />
+                    <CameraSwitcher
+                        fieldProperties={fieldProperties}
+                        showCues={showCues}
+                    />
                 )}
                 <DirectorPanel />
                 {/* A line's order, and Set order's sweep (pathways step 4g) */}

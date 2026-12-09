@@ -27,8 +27,8 @@ export interface LaneCamera {
     readonly target: readonly [number, number, number];
     /** Vertical field of view; the window's when unset */
     readonly fovDeg?: number;
-    /** Follows a performer: `position` is only where it was saved */
-    readonly follows: boolean;
+    /** Follows a performer: then `position` and `target` are only where it was saved */
+    readonly follow?: CameraSeat["follow"];
 }
 
 /** The venue's cameras, or null while they load. */
@@ -117,7 +117,7 @@ export function useVenueCameraNames(enabled: boolean): VenueCameraNames {
                 ...(camera.fovDeg !== undefined
                     ? { fovDeg: camera.fovDeg }
                     : {}),
-                follows: camera.follow !== undefined,
+                ...(camera.follow ? { follow: camera.follow } : {}),
             })),
         };
     }, [kitId, kitCameras, showCameras, t]);

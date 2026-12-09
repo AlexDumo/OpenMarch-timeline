@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { VideoCameraIcon } from "@phosphor-icons/react";
 import { useTranslate } from "@tolgee/react";
 import clsx from "clsx";
@@ -11,6 +11,18 @@ import {
 import { useDirectorCameras } from "@/cameraLane/useDirectorCameras";
 import type { LaneCamera } from "@/cameraLane/useVenueCameraNames";
 import { SEAT_FOV_DEG } from "@/view3d/window/camera/rigMath";
+import { followAim, type FollowAim } from "@/cameraLane/followAim";
+import { useFieldFacing } from "@/cues/useFieldFacing";
+import type { EditorCues } from "@/cues/useShowCues";
+import { useTimingObjects } from "@/hooks/useTimingObjects";
+import { useIsPlaying } from "@/context/IsPlayingContext";
+import {
+    fieldBeat,
+    useTimelineSelectionStore,
+} from "@/stores/TimelineSelectionStore";
+import { useTimelineResolverStore } from "@/timeline/timelineStore";
+import { playbackBeat } from "@/timeline/positionBuffer";
+import { getLivePlaybackPosition } from "@/components/timeline/audio/AudioPlayer";
 import { CHIP_CLASS, CHIP_PX } from "../HeldRolesChip";
 import { fieldToElement, useFieldViewStore } from "../fieldView";
 import { cameraWedge } from "./cameraWedge";
@@ -27,18 +39,89 @@ const ASPECT = 16 / 9;
  * or pointed at. The camera on air is lit red, as a TV switcher's tally; the one looked through
  * has a ring. A click looks through the camera while paused, or cuts
  * to it on the count playing (`useDirectorCameras`). A camera standing off the view (a press box
- * in the stands) is drawn at the view's edge, toward where it stands.
+ * in the stands) is drawn at the view's edge, toward where it stands. A camera that follows a
+ * performer goes with them, as the 3D View has it, paused and playing (`useFollowAims`).
  */
 export default function CameraSwitcher({
     fieldProperties,
+    showCues,
 }: {
     fieldProperties: FieldProperties;
+    /** The field's one cue compile, for which way followed performers face */
+    showCues: EditorCues | null;
 }) {
     const director = useDirectorMode();
     const shown = useDirectorModeStore((s) => s.shown.fieldCameras);
     return director && shown ? (
-        <Switcher fieldProperties={fieldProperties} />
+        <Switcher fieldProperties={fieldProperties} showCues={showCues} />
     ) : null;
+}
+
+/**
+ * Where each camera that follows a performer stands and looks now, by camera id: at the playhead,
+ * and every frame while the show plays.
+ */
+function useFollowAims(
+    cameras: readonly LaneCamera[] | null,
+    showCues: EditorCues | null,
+    fieldProperties: FieldProperties,
+): ReadonlyMap<string, FollowAim> {
+    const followers = useMemo(
+        () => (cameras ?? []).filter((camera) => camera.follow),
+        [cameras],
+    );
+    const facing = useFieldFacing(showCues, followers.length > 0);
+    const countGrid = useTimingObjects()?.countGrid;
+    const isPlaying = useIsPlaying()?.isPlaying ?? false;
+    const version = useTimelineResolverStore((s) => s.version);
+    const [aims, setAims] = useState<ReadonlyMap<string, FollowAim>>(
+        () => new Map(),
+    );
+    useEffect(() => {
+        if (followers.length === 0) {
+            setAims(new Map());
+            return;
+        }
+        const aimAt = (beat: number) => {
+            const resolver = useTimelineResolverStore.getState().resolver;
+            if (!resolver) return;
+            const next = new Map<string, FollowAim>();
+            for (const camera of followers) {
+                const follow = camera.follow!;
+                const at = resolver.positionAt(follow.marcherId, beat);
+                next.set(
+                    camera.id,
+                    followAim(
+                        follow,
+                        at,
+                        facing?.degreesAt(follow.marcherId, beat) ?? null,
+                        fieldProperties,
+                    ),
+                );
+            }
+            setAims(next);
+        };
+        if (isPlaying && countGrid) {
+            let frame = 0;
+            const tick = () => {
+                aimAt(
+                    playbackBeat(countGrid, getLivePlaybackPosition() * 1000),
+                );
+                frame = requestAnimationFrame(tick);
+            };
+            tick();
+            return () => cancelAnimationFrame(frame);
+        }
+        let drawn = fieldBeat(useTimelineSelectionStore.getState());
+        aimAt(drawn);
+        return useTimelineSelectionStore.subscribe((state) => {
+            const at = fieldBeat(state);
+            if (at === drawn) return;
+            drawn = at;
+            aimAt(at);
+        });
+    }, [followers, facing, countGrid, isPlaying, version, fieldProperties]);
+    return aims;
 }
 
 /** A camera as the field draws it. */
@@ -48,9 +131,16 @@ interface ShownCamera {
     readonly chip: { x: number; y: number };
 }
 
-function Switcher({ fieldProperties }: { fieldProperties: FieldProperties }) {
+function Switcher({
+    fieldProperties,
+    showCues,
+}: {
+    fieldProperties: FieldProperties;
+    showCues: EditorCues | null;
+}) {
     const { t } = useTranslate();
     const { cameras, onAir, look, pick, isPlaying } = useDirectorCameras();
+    const aims = useFollowAims(cameras, showCues, fieldProperties);
     const hover = useDirectorModeStore((s) => s.hover);
     const setHover = useDirectorModeStore((s) => s.setHover);
     const view = useFieldViewStore(
@@ -67,8 +157,10 @@ function Switcher({ fieldProperties }: { fieldProperties: FieldProperties }) {
         const inside = (v: number, size: number) =>
             Math.min(Math.max(v, INSET), Math.max(INSET, size - INSET));
         return (cameras ?? []).map((camera) => {
-            const [px, py, pz] = camera.position;
-            const [tx, ty, tz] = camera.target;
+            // A follow camera stands where its performer is now; until they're placed, where saved
+            const aim = aims.get(camera.id);
+            const [px, py, pz] = aim?.position ?? camera.position;
+            const [tx, ty, tz] = aim?.target ?? camera.target;
             const length = Math.hypot(tx - px, ty - py, tz - pz) || 1;
             const w = cameraWedge(
                 {
@@ -103,7 +195,7 @@ function Switcher({ fieldProperties }: { fieldProperties: FieldProperties }) {
                 },
             };
         });
-    }, [cameras, fieldProperties, view]);
+    }, [cameras, aims, fieldProperties, view]);
 
     if (shown.length === 0) return null;
 
