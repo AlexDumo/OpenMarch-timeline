@@ -20,7 +20,9 @@ import Scene from "@/view3d/window/Scene";
 import { useView3dSceneStore } from "@/view3d/window/sceneStore";
 import { useCameraStore } from "@/view3d/window/camera/cameraStore";
 import { useKitShowCredits } from "@/view3d/window/useKitShowCredits";
+import { requestDraw } from "@/view3d/window/drawWake";
 import { host } from "../host";
+import { watchContextLoss } from "./contextLoss";
 import EmbedControls from "./EmbedControls";
 import { EmbedError, type EmbedParams } from "./params";
 import { useOpeningView } from "./useOpeningView";
@@ -99,6 +101,20 @@ function EmbedWindow({
         params.camera,
     );
     useRedrawOnReveal(scene);
+    useEffect(() => {
+        if (!scene) return;
+        return watchContextLoss({
+            scene,
+            // As DrawWhenNeeded's wake for a resize or focus change
+            onRestored: () => requestDraw(600),
+            onGiveUp: () =>
+                onError(
+                    new EmbedError(
+                        "The 3D view stopped because the browser reset its graphics.",
+                    ),
+                ),
+        });
+    }, [scene, onError]);
     const ready = useFirstFrame(glKind !== "none" && placed, marchers);
     useThumbnailControls();
 

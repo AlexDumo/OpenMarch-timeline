@@ -80,6 +80,7 @@ async function start() {
     const bytes = await prepareShow(file.bytes);
     const { fileName } = file;
     const { marchers } = await openShow(host, bytes, fileName);
+    host.forgetPerformerDetails();
 
     // Phones and tablets get the UI kit's finger-sized controls.
     if (window.matchMedia?.("(pointer: coarse)").matches)
@@ -114,4 +115,7 @@ window.addEventListener("message", (event) => {
     });
 });
 
+// First, so the framing page knows the frame loaded and this is the viewer
+// (a page that frames a host that is down gets an error page, and no message).
+postToParent({ type: "om-viewer:loading" });
 start().catch(showError);

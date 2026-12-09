@@ -26,6 +26,7 @@ import {
 } from "@/view3d/sync/protocol";
 import { parseVenueSettings } from "@/view3d/core/venueSettings";
 import { showCamerasSchema } from "@/view3d/core/cameraList";
+import { forgetPerformerDetails } from "./embed/privacy";
 
 const migrationSql = import.meta.glob<string>(
     "../electron/database/migrations/*.sql",
@@ -141,6 +142,14 @@ class WebHost {
         void this.loadAudio();
         this.emit(VIEW3D_INVALIDATE_CHANNEL, { queryKeys: [[]] });
         this.notify();
+    }
+
+    /** The embed's: blanks the open show's performer names, years and notes (`embed/privacy.ts`). */
+    forgetPerformerDetails() {
+        const db = this.db;
+        if (!db) return;
+        forgetPerformerDetails((sql) => db.run(sql));
+        this.emit(VIEW3D_INVALIDATE_CHANNEL, { queryKeys: [[]] });
     }
 
     get isOpen() {

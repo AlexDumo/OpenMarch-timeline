@@ -105,12 +105,19 @@ Frame it with `allow="fullscreen"`, or the fullscreen button hides itself:
 The viewer posts to `window.parent` (target origin `"*"`; they carry
 nothing private):
 
+- `{ type: "om-viewer:loading" }` first, as soon as its script runs. A
+  framing page that hears nothing after the frame's `load` event has
+  something else in the frame (an error page, a 404, a script that didn't
+  load);
 - `{ type: "om-viewer:ready" }` once the first frame with the venue and the
   performers is drawn;
 - `{ type: "om-viewer:error", message }` when it can't show the show. The
   frame shows the same plain message: no `src`, a bad URL, a download or
   CORS failure, a 404, a file that isn't a show, a show from a newer
-  OpenMarch, or no WebGL;
+  OpenMarch, no WebGL, or a WebGL context the browser took back (iOS does
+  it to pages in the background) and didn't restore within 5 seconds of the
+  page being visible. A context that comes back is drawn again
+  (`embed/contextLoss.ts`);
 - `{ type: "om-viewer:awaiting-file" }` with `src=parent`, when it is ready
   for the file.
 
@@ -210,6 +217,11 @@ file that needs more than plain migrations goes through the app's own open
 steps in a worker (`embed/prepare.worker.ts`, on the web editor's SQLite
 stand-ins in `web/worker/`); nothing is uploaded or saved.
 
+It never shows a performer's name, year or notes: they're blanked in the
+open copy before anything draws (`embed/privacy.ts`), since a framing page
+can send a file that still has them (Community's thumbnail picker sends the
+publisher's own file). Drill numbers stay.
+
 ### Opening view and controls
 
 Unless the show saved its own cameras (then it opens on its first, as the 3D
@@ -235,7 +247,8 @@ areas.
 # once per checkout, from the repository root
 pnpm exec turbo run build --filter="./packages/*"
 # from apps/desktop
-pnpm run view3d-web:build-embed          # -> view3d-web/dist-embed
+VIEW3D_EMBED_ALLOWED_ORIGINS=http://localhost:4174 \
+  pnpm run view3d-web:build-embed        # -> view3d-web/dist-embed
 npx serve -l 4173 view3d-web/dist-embed  # or: python3 -m http.server 4173 -d view3d-web/dist-embed
 ```
 
@@ -248,9 +261,43 @@ npx serve -l 4174 --cors path/to/folder/with/shows
 # http://localhost:4173/embed.html?src=http%3A%2F%2Flocalhost%3A4174%2Fmy-show.dots
 ```
 
-`pnpm run view3d-web:dev` serves it with hot reload at `/embed.html` too. The
-output is static files with relative paths: any static host serves it from
-any folder. It needs no special headers.
+`pnpm run view3d-web:dev` serves it with hot reload at `/embed.html` too
+(without the policy below). The output is static files with relative paths:
+any static host serves it from any folder.
+
+### Hosting the embed
+
+The build locks the viewer to its own files and the sites that use it
+(`embed/release.ts`). `VIEW3D_EMBED_ALLOWED_ORIGINS` names those sites:
+origins separated by commas or spaces, such as
+`https://community.openmarch.com`. They're the only places it fetches a
+show from (`connect-src`) and, where the host sends headers, the only pages
+that may frame it (`frame-ancestors`). A 3D model in a show can name an
+outside URL for a texture or buffer; the browser refuses that fetch, so
+the model can't tell another server who watched the show or change after
+it was checked. Unset, the viewer fetches from no other site (`src=parent`
+still works) and the build warns.
+
+The build writes:
+
+- the Content Security Policy as a `<meta>` in `embed.html`, for any host;
+- `_headers` at the top of `dist-embed`, Cloudflare Pages' format: the same
+  policy plus `frame-ancestors` (a `<meta>` can't set it) on every path,
+  workers included;
+- `version.json` next to `embed.html`: `maxUserVersion` and
+  `minUserVersion` (the `.dots` file versions it opens,
+  `electron/database/fileVersion.ts`), `unsupported` (lab versions in
+  between that it refuses), `builtAt` and `commit`. A framing site uses it
+  to skip the viewer for files it can't open.
+
+`VIEW3D_EMBED_VERSIONED=1` builds into `dist-embed/v/<commit>/` instead
+(from a clean checkout only), leaving the versions already there, so one
+site can serve several builds at fixed paths and a framing site pins one.
+`VIEW3D_EMBED_COMMIT` overrides the commit name.
+
+Under the policy, Chromium reports one blocked `eval` per script that
+bundles zod: zod checks whether it may compile code (`Function("")`) and
+falls back when it can't. Nothing else is blocked.
 
 ### Size
 

@@ -87,6 +87,8 @@ export function showNameOf(fileName: string): string {
 
 /** Messages the viewer sends to the framing page. */
 export type EmbedMessage =
+    /** The viewer's script is running: the frame loaded. Sent first, once. */
+    | { type: "om-viewer:loading" }
     | { type: "om-viewer:ready" }
     | { type: "om-viewer:error"; message: string }
     /** `src=parent`: send the file with `om-viewer:load`. */
