@@ -5,7 +5,7 @@ import { loadTimelineFixture } from "../fixtures/loadTimelineFixture";
 import { buildTimelineFixture } from "../fixtures/timelineFixtures";
 import {
     acquireExportResolver,
-    exportTimelineKeyframesJson,
+    exportTimelineSamplesJson,
     readExportBeats,
 } from "../timelineExport";
 import { beatAtTime, showEndTime } from "../timeMap";
@@ -19,7 +19,7 @@ import {
 /**
  * The export helpers on a real database (P7.8, P7.9): a resolver cold-built for the export when
  * the store has none, the store's own when it is ready, the beats with timestamps, and the
- * keyframe JSON built from them.
+ * sample JSON built from them.
  */
 
 afterEach(() => stopTimelineResolver());
@@ -63,7 +63,7 @@ describeDbTests("timeline export helpers", (it) => {
         ).toEqual(before);
     });
 
-    it("reads the beats with cumulative timestamps and exports keyframes from them", async ({
+    it("reads the beats with cumulative timestamps and exports samples from them", async ({
         db,
     }) => {
         await createBeats({
@@ -83,18 +83,18 @@ describeDbTests("timeline export helpers", (it) => {
         expect(beats[1]!.timestamp).toBe(0);
         expect(beatAtTime(beats, 0)).toBe(1);
 
-        const json = JSON.parse(await exportTimelineKeyframesJson(db)) as {
+        const json = JSON.parse(await exportTimelineSamplesJson(db)) as {
             tolerance: number;
-            marchers: { marcherId: number; keyframes: number[][] }[];
+            marchers: { marcherId: number; samples: number[][] }[];
         };
         expect(json.tolerance).toBe(0.01);
         expect(json.marchers.map((m) => m.marcherId)).toEqual([
             loaded.marchers.get(1),
         ]);
-        const keyframes = json.marchers[0]!.keyframes;
-        expect(keyframes[0]![0]).toBe(0);
-        expect(keyframes.at(-1)![0]).toBeCloseTo(showEndTime(beats), 9);
+        const samples = json.marchers[0]!.samples;
+        expect(samples[0]![0]).toBe(0);
+        expect(samples.at(-1)![0]).toBeCloseTo(showEndTime(beats), 9);
         // An arc needs more than its two ends
-        expect(keyframes.length).toBeGreaterThan(4);
+        expect(samples.length).toBeGreaterThan(4);
     });
 });

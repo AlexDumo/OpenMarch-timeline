@@ -5,7 +5,8 @@
 - Status: accepted by the owner on 2026-11-15, decision by decision, in a
   design pass (the record is under "Decisions with the owner"). Amended on
   2026-11-25 for Facing: a cue is its result, and its transition leads into
-  it (see the amendment at the end).
+  it (see the amendment at the end). Amended on 2026-12-05: props get cues,
+  starting with Facing for their turn.
 - Date: 2026-11-15
 - Supersedes in part: [ADR 0004](0004-performer-cues.md) D-1 to D-3 and its
   channels, including those of its 2026-10-11 amendment, and the Feet default
@@ -83,8 +84,9 @@ file on fork main holds cues.
 
 ### D-1 What is a cue, and what isn't
 
-- **Entity:** a performer (a `marchers` row of type `marcher`). Props may get
-  cues later.
+- **Entity:** a performer (a `marchers` row of type `marcher`). Amended
+  2026-12-05: props get the cue types that fit them, starting with Facing
+  (see the amendment).
 - **Cue type:** controls exactly one parameter of a performer.
 - **Cue:** a type, a value, a moment (a beat id, at the count's click) and the
   performers it applies to.
@@ -413,3 +415,101 @@ showing who holds which.
 - Still to come: each flag's own Artwork on its silks in the 3D View (today
   they show the guard's one Artwork, or a plain silk), and editing a flag
   after it's added.
+
+## Amendment 2026-12-05: props get cues, and a prop's turn is its Facing
+
+Owner, 2026-12-05, after in-app report 14 (0.2.0-beta.7): a prop turned between
+two pages slid to its new spot at its old angle, then snapped to the new angle
+on the page's count. Its turn was an `item_geometry` row with a 1-count
+transition, apart from the move. Fork #1094 had planned a prop-only Turn cue
+type; the owner chose to reuse Facing instead.
+
+### Decision
+
+- **Props are cue entities** for the types that fit them. A cue may name a
+  prop (a `marchers` row of type `item` whose item is a prop) in
+  `cue_marchers` exactly as it names a performer. Equipment items still get
+  no cues.
+- **A prop's turn is its Facing.** It is the same parameter (where its front
+  points) with the same values, speed and rules as a performer's (the
+  2026-11-25 amendment): Front, Back and the sides turn the nearest way,
+  Angle goes to exactly its degrees, and angles aren't wrapped. Compile
+  resolves Facing for props; every other type still skips them.
+- **A prop's default Facing** is front (0°). A prop placed at another angle
+  gets a lasting Facing Angle cue on the count it appears on.
+- **Where it shows.** On the 2D field a prop's Facing turns its whole outline,
+  and no facing caret is drawn for it. In the 3D View it turns the model or
+  block, as `item_geometry.rotation` did.
+- **Turning a prop on the field** (its turn handle, or the Props panel's
+  Rotation) writes a Facing Angle cue at the playhead, with its transition
+  taken from the start flag → playhead window, so the prop turns while it
+  moves.
+- **Storage.** `item_geometry.rotation` is no longer read. A data migration
+  turns each prop's rotations into Facing cues: its first row's angle becomes
+  a lasting Angle cue on that row's count (none when it is 0°), and each later
+  row whose angle changed becomes an Angle cue on its count with that row's
+  transition length (none when it is 1).
+
+Props are in the Facing lane, and the field menu's Facing submenu turns a
+selected prop: the editor's compile counts props (marchers rows of items whose
+kind is `prop`) as `CueMarcherType` `"prop"`, and the Facing commands reach
+selected props while the Equipment commands still reach performers alone.
+
+### Visible (fork #1245, owner 2026-12-06)
+
+**Visible** is a lasting cue type for performers and props: `builtin:visible.on`
+or `builtin:visible.off` from a count, instant, with no fade or roll-out style.
+Everyone is on before their first Visible cue. Items are on the field from the
+start of the show (#1242), standing as their first Outline change has them, so
+"on field from its creation count" is gone. Equipment takes no Visible cue.
+
+- Off the field, a performer or prop isn't drawn in the 3D View, and the 2D
+  field neither draws nor hits it. Show on field › Hidden (off by default)
+  draws hidden ones faint and clickable; a selected one is drawn faint anyway.
+- Visible replaces the appearance eye: section styles and tag appearances keep
+  colors, shape and drill numbers only. Opening an older file turns its hidden
+  appearances into Visible cues (backed up first, file version raised); a
+  section style's eye becomes Visible off from the start for that section.
+
+Built in steps: (1) the cue, field and 3D drawing, the Hidden switch and Hide /
+Show from playhead; (2) a Visible lane; (3) converting and removing the
+appearance eye; (4) exports.
+
+The Visible lane is the Equipment lane's view drawn from Visible cues
+(`visibleLane` in `cues/equipmentLane.ts`): a row per group with one on-and-off
+history, a striped "Hidden" bar while hidden, and drags and menus as on
+Equipment bars, without an end edge or momentary lengths (lasting only).
+
+The eye is gone (step 3). Opening a file whose section style or tag appearance
+hides its marchers (`visible` = 0) moves them into Visible cues
+(`moveHiddenAppearancesToVisible`, planned by `planVisibleFromAppearances`):
+who was hidden at each page's flag is read as the field read it, and the changes
+become Visible cues on the beat at the flag (the first count for home; the last
+page ends its last page counts after its start, or on the last beat). Every appearance is then shown, keeping its colors,
+shape and drill-number switch. The file is written as version 24 (23 is shapes
+at a count's lab number), as is a file's first Visible cue; the open backs it up
+first. Props and equipment had no eye and get no cue. Per-marcher-page
+appearance from page-era files is still dropped by the page conversion, as
+before.
+
+Exports follow Visible (step 4): `offFieldAt` (`cues/offField.ts`) answers who's
+off at a resolver beat, for the 2D field and the exports alike. Drill charts
+check each page's end beat, where their positions are sampled, and draw no dot
+or drill number for who's off (an individual chart keeps all its pages and
+coordinates); the video's off-screen field takes the same presence, never drawn
+faint. Coordinate sheets list every page.
+
+### Still to build (fork #1094)
+
+- **Size**, then **Tilt** and **Lift**, as prop cue types. Tarps (props whose
+  surface is `floor`) can crop or stretch on a Size change and don't tilt or
+  lift. Dragging an edge writes Size and the move over the same window, so the
+  opposite edge stays put. `rolls_out` and `leading_edge` go away.
+
+### Consequences
+
+- Shows written by a build without this step keep their turns: the migration
+  moves them into cues when the file opens.
+- A build from before this step ignores Facing cues on props and reads
+  `item_geometry.rotation`, so it would show stale turns. The file version
+  rises with this step, so those builds don't edit such a file.

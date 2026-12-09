@@ -4,7 +4,7 @@ import { isSnapOn, useUiSettingsStore } from "@/stores/UiSettingsStore";
 import * as CoordinateActions from "@/utilities/CoordinateActions";
 import { useUpdateSelectedMarchersOnSelectedPage } from "@/hooks/queries";
 import { NUDGE_ACTION_IDS, type NudgeArgs } from "../definitions";
-import { nudgeToNextLine, resolveNudgeDistance } from "../nudge";
+import { nudgeOnScreen, nudgeToNextLine, resolveNudgeDistance } from "../nudge";
 import { useActionHandlerGroup } from "../useActionHandler";
 import { useEditorReadiness } from "./useEditorReadiness";
 
@@ -28,7 +28,7 @@ export function useNudgeActionHandlers() {
         NUDGE_ACTION_IDS,
         (_id, args) => {
             if (isUpdating.current || !fieldProperties) return;
-            const nudge = args as unknown as NudgeArgs;
+            const nudge = nudgeOnScreen(args as unknown as NudgeArgs);
             // The Snap toggle off: no nudge snaps (modifier roles, version A)
             const snap = nudge.snap && isSnapOn();
             const marcherPages = getSelectedMarcherPages();
