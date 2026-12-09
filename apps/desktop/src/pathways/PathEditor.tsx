@@ -1,4 +1,5 @@
 import {
+    useCallback,
     useEffect,
     useLayoutEffect,
     useMemo,
@@ -49,6 +50,7 @@ import {
 } from "@/components/canvas/fieldLayers";
 import { pathBarPlacement } from "./pathBarPlacement";
 import type { FieldMarchers } from "@/field/three/fieldMarchers";
+import type { FieldItems } from "@/field/three/fieldItems";
 import { useShapeEditorRect } from "@/shapes/editor/shapeEditorRect";
 import {
     KEEP_MENU_EVENTS,
@@ -148,12 +150,16 @@ function reverseLabel(along: boolean | undefined): string {
 export function PathEditor({
     fieldProperties,
     marchers,
+    items,
 }: {
     fieldProperties: FieldProperties;
     /** Where the field draws every marcher: the bar keeps off them (#1375) */
     marchers?: FieldMarchers;
+    /** The props on the field: the bar keeps off them too, as off a marcher */
+    items?: FieldItems;
 }) {
     const everyone = useMarchersAt(marchers);
+    const propsAt = usePropFootprints(items, marchers);
     const session = usePathPenStore((s) => s.session);
     const hidden = usePathPenStore((s) => s.hidden);
     const ownable = usePathPenStore((s) => s.ownable);
@@ -166,7 +172,11 @@ export function PathEditor({
         const lines = ownLinesDrawn(ownLines, null, hidden, shapeToolOpen);
         return lines.length > 1 ? (
             <RichTips>
-                <OwnPathsBar lines={lines} marchers={everyone} />
+                <OwnPathsBar
+                    lines={lines}
+                    marchers={everyone}
+                    propsAt={propsAt}
+                />
             </RichTips>
         ) : null;
     }
@@ -200,6 +210,7 @@ export function PathEditor({
                         session={session}
                         fieldProperties={fieldProperties}
                         marchers={everyone}
+                        propsAt={propsAt}
                     />
                 )}
             </RichTips>
@@ -219,6 +230,7 @@ export function PathEditor({
                     session={session}
                     fieldProperties={fieldProperties}
                     marchers={everyone}
+                    propsAt={propsAt}
                 />
             </RichTips>
         </>
@@ -232,9 +244,11 @@ export function PathEditor({
 function OwnPathsBar({
     lines,
     marchers,
+    propsAt,
 }: {
     lines: readonly OwnLine[];
     marchers: readonly XY[];
+    propsAt: readonly (readonly XY[])[];
 }) {
     const ref = useRef<HTMLDivElement>(null);
     // A layer over the field (`fieldLayers.ts`): what keeps clear of it is placed again
@@ -262,6 +276,9 @@ function OwnPathsBar({
             fieldHeight: size.fh,
             layers: size.layers,
             marchers: marchers.map((p) => fieldToElement(view, p.x, p.y)),
+            props: propsAt.map((footprint) =>
+                footprint.map((p) => fieldToElement(view, p.x, p.y)),
+            ),
         },
         shapeBar,
         false,
@@ -300,16 +317,12 @@ function OwnPathsBar({
     );
 }
 
-/**
- * The bar's size and the field's, measured as they change; `measuredWhile` is the `phase` it was
- * last measured in, as the bar's contents change with it
- */
 const NO_MARCHERS: readonly XY[] = [];
 const noSubscribe = () => () => {};
 
 /**
  * Where the field draws every marcher (not an item, not hidden), in field units, as the same array
- * until one of them moves
+ * until one of them moves. Props are kept off by their footprint (`usePropFootprints`)
  */
 function useMarchersAt(marchers: FieldMarchers | undefined): readonly XY[] {
     const version = useSyncExternalStore(
@@ -333,6 +346,50 @@ function useMarchersAt(marchers: FieldMarchers | undefined): readonly XY[] {
     }, [marchers, version]);
 }
 
+const NO_FOOTPRINTS: readonly (readonly XY[])[] = [];
+
+/**
+ * Where the field draws each prop's footprint (its Outline's points, in field units), as the same
+ * array until one of them moves or changes: the bar keeps off props as off marchers
+ */
+function usePropFootprints(
+    items: FieldItems | undefined,
+    marchers: FieldMarchers | undefined,
+): readonly (readonly XY[])[] {
+    const subscribe = useCallback(
+        (listener: () => void) => {
+            const offItems = items?.subscribe(listener);
+            const offMarchers = marchers?.subscribe(listener);
+            return () => {
+                offItems?.();
+                offMarchers?.();
+            };
+        },
+        [items, marchers],
+    );
+    // `outlines()` is the same array until the items or where they're drawn change
+    const outlines = useSyncExternalStore(subscribe, () => items?.outlines());
+    const last = useRef<readonly (readonly XY[])[]>(NO_FOOTPRINTS);
+    return useMemo(() => {
+        const at = (outlines ?? []).map((o) => o.points);
+        const before = last.current;
+        const same =
+            before.length === at.length &&
+            before.every(
+                (points, i) =>
+                    points.length === at[i]!.length &&
+                    points.every(
+                        (p, j) => p.x === at[i]![j]!.x && p.y === at[i]![j]!.y,
+                    ),
+            );
+        return same ? before : (last.current = at);
+    }, [outlines]);
+}
+
+/**
+ * The bar's size and the field's, measured as they change; `measuredWhile` is the `phase` it was
+ * last measured in, as the bar's contents change with it
+ */
 function useBarSize(
     ref: React.RefObject<HTMLDivElement | null>,
     phase?: string,
@@ -574,10 +631,12 @@ function PathEditorBar({
     session,
     fieldProperties,
     marchers,
+    propsAt,
 }: {
     session: PathSession;
     fieldProperties: FieldProperties;
     marchers: readonly XY[];
+    propsAt: readonly (readonly XY[])[];
 }) {
     const ref = useRef<HTMLDivElement>(null);
     // A layer over the field (`fieldLayers.ts`): what keeps clear of it is placed again
@@ -627,6 +686,9 @@ function PathEditorBar({
             fieldHeight: size.fh,
             layers: size.layers,
             marchers: marchers.map((p) => fieldToElement(view, p.x, p.y)),
+            props: propsAt.map((footprint) =>
+                footprint.map((p) => fieldToElement(view, p.x, p.y)),
+            ),
         },
         shapeBar,
         drawing,

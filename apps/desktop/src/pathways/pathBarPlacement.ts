@@ -8,6 +8,7 @@ import {
 import {
     boxAround,
     clearSpot,
+    overlaps,
     type Rect,
 } from "@/components/canvas/fieldLayers";
 import type { XY } from "@/shapes/types";
@@ -29,6 +30,11 @@ export interface PathBarInput extends PlacementInput {
     readonly layers?: readonly Rect[];
     /** Where every marcher is drawn, in the field element's px: the bar keeps off them (#1375) */
     readonly marchers?: readonly XY[];
+    /**
+     * Each prop's footprint (its Outline's points), in the field element's px: the bar keeps off
+     * props as off marchers
+     */
+    readonly props?: readonly (readonly XY[])[];
 }
 
 /**
@@ -82,6 +88,25 @@ export function marcherBoxes(
     return boxes;
 }
 
+/**
+ * The props inside the field as boxes: each one's footprint `reach` px out, as a marcher's dot is
+ * kept clear
+ */
+export function propBoxes(
+    props: readonly (readonly XY[])[],
+    fieldWidth: number,
+    fieldHeight: number,
+    reach = MARCHER_REACH_PX,
+): Rect[] {
+    const field = { left: 0, top: 0, width: fieldWidth, height: fieldHeight };
+    const boxes: Rect[] = [];
+    for (const footprint of props) {
+        const box = boxAround(footprint, reach);
+        if (box && overlaps(box, field)) boxes.push(box);
+    }
+    return boxes;
+}
+
 /** The line's extent (its outline and its handles inside the field) as one box, CLEAR_PX out */
 function lineBox(input: PathBarInput): Rect | null {
     const { fieldWidth, fieldHeight } = input;
@@ -109,16 +134,16 @@ function lineBox(input: PathBarInput): Rect | null {
  * Where the path pen's floating bar goes, in the field element's px.
  *
  * Once a path is drawn (open or closed) it sits beside the line, as the shape editor sits beside a
- * shape, stacked clear of a placed shape's bar (`stackedPlacement`), and moved the least way off
- * the marchers around it and the field's layers, so a click (or Shift-click) on a marcher next
- * to it reaches the marcher (#1375).
+ * shape, stacked clear of a placed shape's bar (`stackedPlacement`). It moves the least way off
+ * the marchers and props around it and the field's layers, so a click (or Shift-click) on a
+ * marcher next to it reaches the marcher (#1375).
  *
  * While the pen draws, the next corner goes anywhere around the marchers, so a bar beside them sat
- * where a person clicks (#1374). It keeps to the field's edge instead, centered: the bottom edge, or
- * the top edge under the pen's banner when the line is in the field's lower half, off the line,
- * the shape's bar and the field's layers (slid along the edge to clear them, and off the marchers), the other edge when
- * that one has no room. `PathEditorBar` pins it there while the
- * line grows, so Finish never moves under the pointer.
+ * where a person clicks (#1374). It keeps to the field's edge instead, centered: the bottom edge,
+ * or the top edge under the pen's banner when the line is in the field's lower half. There it
+ * keeps off the line, the shape's bar, the field's layers and the marchers and props, slid along
+ * the edge to clear them, and goes to the other edge when that one has no room. `PathEditorBar`
+ * pins it there while the line grows, so Finish never moves under the pointer.
  */
 export function pathBarPlacement(
     input: PathBarInput,
@@ -135,6 +160,7 @@ export function pathBarPlacement(
             : []),
         ...(input.layers ?? []),
         ...marcherBoxes(input.marchers ?? [], fieldWidth, fieldHeight),
+        ...propBoxes(input.props ?? [], fieldWidth, fieldHeight),
     ];
     const clearAt = (at: Placement): Placement | null => {
         const spot = clearSpot({ ...at, width, height }, keepOff, bounds);

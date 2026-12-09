@@ -1087,6 +1087,7 @@ function ThreeFieldView() {
                     <PathEditor
                         fieldProperties={fieldProperties}
                         marchers={marchers}
+                        items={items}
                     />
                 )}
                 {/* Edit lines' rulers and lines, over everything that edits the drill */}

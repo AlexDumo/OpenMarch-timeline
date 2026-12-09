@@ -118,6 +118,58 @@ describe("pathBarPlacement keeps off the marchers (#1375)", () => {
         expect(Math.abs(place.top - before.top)).toBeLessThan(60);
     });
 
+    it("the closed bar moves off a prop next to the line, as off a marcher", () => {
+        // A prop's footprint (a riser's Outline) just under the line, where the bar would sit
+        const riser = [
+            { x: 440, y: 318 },
+            { x: 540, y: 318 },
+            { x: 540, y: 348 },
+            { x: 440, y: 348 },
+        ];
+        const footprint: Rect = {
+            left: 440 - MARCHER_REACH_PX,
+            top: 318 - MARCHER_REACH_PX,
+            width: 100 + 2 * MARCHER_REACH_PX,
+            height: 30 + 2 * MARCHER_REACH_PX,
+        };
+        const before = pathBarPlacement(
+            { outline, ...BAR, ...FIELD },
+            null,
+            false,
+        );
+        expect(overlaps(rectOf(before), footprint)).toBe(true);
+        const place = pathBarPlacement(
+            { outline, ...BAR, ...FIELD, props: [riser] },
+            null,
+            false,
+        );
+        expect(overlaps(rectOf(place), footprint)).toBe(false);
+        // Off the line too, and still near it
+        expect(place.top).toBeGreaterThan(306);
+        expect(Math.abs(place.top - before.top)).toBeLessThan(80);
+    });
+
+    it("the drawing bar keeps off a prop along the field's edge", () => {
+        const prop = [
+            { x: 420, y: 560 },
+            { x: 580, y: 560 },
+            { x: 580, y: 590 },
+            { x: 420, y: 590 },
+        ];
+        const footprint: Rect = {
+            left: 420 - MARCHER_REACH_PX,
+            top: 560 - MARCHER_REACH_PX,
+            width: 160 + 2 * MARCHER_REACH_PX,
+            height: 30 + 2 * MARCHER_REACH_PX,
+        };
+        const place = pathBarPlacement(
+            { outline, ...BAR, ...FIELD, props: [prop] },
+            null,
+            true,
+        );
+        expect(overlaps(rectOf(place), footprint)).toBe(false);
+    });
+
     it("marchers off the field don't move it", () => {
         const before = pathBarPlacement(
             { outline, ...BAR, ...FIELD },
