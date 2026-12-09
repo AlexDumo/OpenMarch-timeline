@@ -41,6 +41,7 @@ import {
 import {
     WORKING_COPY_SETTING,
     createWorkingCopyHost,
+    showsSaveNow,
     workingCopySavesEnabled,
     type RecoverChoice,
     type WorkingCopyOpen,
@@ -312,11 +313,9 @@ ipcMain.on("settings:set", (event, settings) => {
         setMainLanguage(settings.language);
     }
 
-    // Basic leaves Play On and Loop out of the Playback menu; Save Now follows working-copy saves
-    if (
-        Object.prototype.hasOwnProperty.call(settings, "editorMode") ||
-        Object.prototype.hasOwnProperty.call(settings, WORKING_COPY_SETTING)
-    )
+    // Basic leaves Play On and Loop out of the Playback menu. Save Now follows the open show's
+    // working copy, not this setting (see onSessionChange).
+    if (Object.prototype.hasOwnProperty.call(settings, "editorMode"))
         showApplicationMenu();
 
     // Turning working-copy saves off publishes the open show now. It keeps its working copy
@@ -1334,7 +1333,7 @@ let menuHistory: MenuHistoryLabels = { undo: null, redo: null };
 function showApplicationMenu() {
     applicationMenu = buildApplicationMenu({
         basic: store.get("editorMode") === "basic",
-        saveNow: workingCopySavesEnabled(store.get(WORKING_COPY_SETTING)),
+        saveNow: showsSaveNow(workingCopies),
         checked: menuChecked,
         history: menuHistory,
     });
@@ -2274,8 +2273,6 @@ async function askRecoverOnOpen(
         cancelId: 2,
         noLink: true,
     };
-    // Chosen on the launch page already
-    if (approvedRecoveryId === entry.id) return "recover";
     // A Playwright run can't answer a native dialog: recover, as the safe choice.
     if (process.env.PLAYWRIGHT_SESSION) return "recover";
     const { response } = await askWorkingCopyQuestion(options);
@@ -2297,12 +2294,16 @@ const workingCopies = createWorkingCopyHost({
         return choice;
     },
     askUnpublished: askAboutUnpublishedChanges,
+    // Chosen on the launch page already
+    approvedRecoveryId: () => approvedRecoveryId,
     onSessionChange: (session) => {
         if (session)
             workingCopyTelemetry.sessionStarted(
                 syncServiceOf(session.showPath),
             );
         else workingCopyTelemetry.sessionEnded();
+        // File ▸ Save Now is there while the open show saves through a working copy
+        showApplicationMenu();
     },
 });
 
