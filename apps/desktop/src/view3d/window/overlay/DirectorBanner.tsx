@@ -1,8 +1,7 @@
 import { useEffect, useState } from "react";
 import { FilmSlateIcon, HandIcon } from "@phosphor-icons/react";
 import { useTranslate } from "@tolgee/react";
-import Shortcut from "@/components/ui/Shortcut";
-import { useShowShortcutHints } from "@/stores/KeyboardSeenStore";
+import { Tip } from "@/components/ui/Tip";
 import { useView3dSyncStore } from "@/view3d/sync/view3dSyncStore";
 import {
     backToCameras,
@@ -56,7 +55,6 @@ export default function DirectorBanner() {
     );
     const onAir = useCameraOnAir(mode);
     const list = useCameraList();
-    const showHints = useShowShortcutHints();
     if (!mode) return null;
 
     const nameOf = (id: string | null) => {
@@ -91,15 +89,20 @@ export default function DirectorBanner() {
                     <span data-testid="view3d-director-state" data-state="free">
                         {t("view3d.director.free")}
                     </span>
-                    <button
-                        type="button"
-                        data-testid="view3d-director-back"
-                        onClick={backToCameras}
-                        className="bg-accent text-text-invert flex items-center gap-6 rounded-full px-10 py-2"
+                    <Tip
+                        label={t("view3d.director.backTooltip")}
+                        shortcut="D"
+                        side="bottom"
                     >
-                        {t("view3d.director.back")}
-                        {showHints && <Shortcut keys={["D"]} />}
-                    </button>
+                        <button
+                            type="button"
+                            data-testid="view3d-director-back"
+                            onClick={backToCameras}
+                            className="bg-accent text-text-invert flex items-center gap-6 rounded-full px-10 py-2"
+                        >
+                            {t("view3d.director.back")}
+                        </button>
+                    </Tip>
                     {onAirCamera && (
                         <button
                             type="button"

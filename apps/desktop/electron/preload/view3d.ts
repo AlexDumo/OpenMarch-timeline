@@ -109,6 +109,14 @@ const VIEW3D_API = {
         } satisfies View3dVenueChangeRequest),
 
     /**
+     * Asks the editor to turn Director Mode on (switching to Preview) or off (fork #1519).
+     */
+    requestDirectorMode: (on: boolean) =>
+        ipcRenderer.send("view3d:venue-change-request", {
+            director: on,
+        } satisfies View3dVenueChangeRequest),
+
+    /**
      * Asks the editor to make an imported PNG the show's silk Artwork, or
      * to remove it with null (fork #973). The editor validates it, stores it
      * with history, then invalidates the Artwork and venue queries.

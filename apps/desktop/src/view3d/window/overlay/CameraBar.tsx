@@ -33,7 +33,7 @@ import { useShowShortcutHints } from "@/stores/KeyboardSeenStore";
 import { useCameraStore } from "../camera/cameraStore";
 import { FOLLOW_KEY, POV_KEY, useFollowStore } from "../camera/followStore";
 import { allMarchersQueryOptions } from "@/hooks/queries/useMarchers";
-import { useDirectorStore } from "../cinema/directorStore";
+import { directorAvailable, useDirectorStore } from "../cinema/directorStore";
 import { useView3dSceneStore } from "../sceneStore";
 import { Panel, PanelSeparator, ToggleButton } from "./Panel";
 import { useCameraList } from "./useCameraList";
@@ -57,6 +57,7 @@ export function CameraBar({
     const pickMode = useCameraStore((s) => s.pickMode);
     const setPickMode = useCameraStore((s) => s.setPickMode);
     const directing = useDirectorStore((s) => s.directing);
+    const directorMode = useDirectorStore((s) => s.mode);
     const pickingPerformer = useFollowStore((s) => s.picking);
     const setPickingPerformer = useFollowStore((s) => s.setPicking);
     const follow = useFollowStore((s) => s.follow);
@@ -139,6 +140,39 @@ export function CameraBar({
                         data-testid="view3d-camera-picker"
                         className="border-stroke bg-modal backdrop-blur-32 rounded-6 shadow-modal text-text z-50 flex min-w-[13rem] flex-col border p-4"
                     >
+                        {directorAvailable() && (
+                            <>
+                                {/* Preview's Director Mode, from here too: the editor turns it on */}
+                                <DropdownMenu.CheckboxItem
+                                    data-testid="view3d-camera-director-mode"
+                                    checked={directorMode}
+                                    onCheckedChange={(on) =>
+                                        window.view3d.requestDirectorMode(on)
+                                    }
+                                    className={clsx(
+                                        ITEM_CLASS,
+                                        directorMode && "text-accent",
+                                    )}
+                                >
+                                    <CheckIcon
+                                        size={14}
+                                        className={clsx(
+                                            "shrink-0",
+                                            !directorMode && "invisible",
+                                        )}
+                                    />
+                                    <span className="flex-1 truncate">
+                                        {t("view3d.director.mode")}
+                                    </span>
+                                </DropdownMenu.CheckboxItem>
+                                <p className="text-sub text-text/60 max-w-[13rem] px-8 pb-4 pl-30">
+                                    {t("view3d.director.modeHint")}
+                                </p>
+                                <DropdownMenu.Separator
+                                    className={MENU_SEPARATOR_CLASS}
+                                />
+                            </>
+                        )}
                         {cameras.length === 0 && (
                             <p className="text-body text-text/60 px-8 py-4">
                                 {t("view3d.cameras.none")}

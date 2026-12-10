@@ -192,6 +192,11 @@ export interface View3dVenueChangeRequest {
     /** Unchecked: the editor validates it against `showCamerasSchema`. */
     cameras?: unknown;
     /**
+     * Director Mode on or off, from the 3D View's camera menu (fork #1519; a boolean,
+     * unchecked). On also switches the editor to Preview, where Director Mode lives.
+     */
+    director?: unknown;
+    /**
      * A silk Artwork import (unchecked: the editor validates it against
      * `silkArtworkImportSchema`), or null to remove the show's Artwork
      * (fork #973). The editor stores it with history.
