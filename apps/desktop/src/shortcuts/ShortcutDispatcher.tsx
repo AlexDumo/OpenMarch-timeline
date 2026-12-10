@@ -12,8 +12,14 @@ import {
     resolveKeyEvent,
     type ShortcutOverrides,
 } from "./keymap";
-import { ACTIONS, NUDGE_ACTION_IDS, type ActionId } from "./definitions";
+import {
+    ACTIONS,
+    CUE_LANE_KEY_ATTRIBUTE,
+    NUDGE_ACTION_IDS,
+    type ActionId,
+} from "./definitions";
 import { fieldEditMode } from "@/field/editMode/fieldEditModeStore";
+import { useTempoModeStore } from "@/tempo/tempoModeStore";
 import {
     actionDisabledReason,
     actionIgnoresRepeat,
@@ -79,18 +85,37 @@ export default function ShortcutDispatcher({
                 event.isComposing
             )
                 return;
+            const focused = document.activeElement;
+            const context = readShortcutContext();
+            // A focused cue in a cue lane (#1493): a key of the `cueLane` scope is the cue's,
+            // run or refused, and never falls through to the field's action on the same key
+            // (Alt+arrows nudge marchers everywhere else)
+            const laneOwnsKey =
+                focused?.closest(`[${CUE_LANE_KEY_ATTRIBUTE}]`) != null &&
+                resolveKeyEvent(
+                    event,
+                    compiled,
+                    context,
+                    (id) => ACTIONS[id].scope === "cueLane",
+                ) !== undefined;
             // UI-14 round-2 review: Enter and the arrows on the timeline's move controls are
             // theirs; Space still plays
-            const focused = document.activeElement;
-            if (isTimelineOwnKey(event, focused)) return;
+            if (!laneOwnsKey && isTimelineOwnKey(event, focused)) return;
+            const tempoMode = useTempoModeStore.getState().on;
             // No nudge on a timeline move control (code review). While the Field panel is
             // open (#824) the drill's canvas keys are off: a line key that can't run now
             // (H with nothing picked, X on another tab) must not fall through to the
-            // drill command on the same key
-            const available = (id: ActionId) =>
-                !(NUDGE_IDS.has(id) && skipsAppNudge(focused)) &&
-                !(ACTIONS[id].scope === "canvas" && fieldEditMode.isActive());
-            const context = readShortcutContext();
+            // drill command on the same key. Edit music's own keys work only in it
+            const available = (id: ActionId) => {
+                const { scope } = ACTIONS[id];
+                if (laneOwnsKey || scope === "cueLane")
+                    return laneOwnsKey && scope === "cueLane";
+                if (scope === "tempo" && !tempoMode) return false;
+                return (
+                    !(NUDGE_IDS.has(id) && skipsAppNudge(focused)) &&
+                    !(scope === "canvas" && fieldEditMode.isActive())
+                );
+            };
             const entry = resolveKeyEvent(
                 event,
                 compiled,
@@ -113,10 +138,11 @@ export default function ShortcutDispatcher({
                 if (refused && reason !== undefined && !event.repeat)
                     reportRefusedAction(refused.id, "key", reason);
                 if (
-                    refused &&
-                    reason !== undefined &&
-                    // A held key keeps it lit
-                    notifyRefusedPress(refused.id)
+                    (refused &&
+                        reason !== undefined &&
+                        // A held key keeps it lit
+                        notifyRefusedPress(refused.id)) ||
+                    laneOwnsKey
                 )
                     event.preventDefault();
                 return;
@@ -130,7 +156,7 @@ export default function ShortcutDispatcher({
             // A second press of a held key (no keyup seen) lets go of the first
             held.get(event.code)?.("lost");
             held.delete(event.code);
-            const release = pressAction(entry.id);
+            const release = pressAction(entry.id, "key", event.timeStamp);
             if (release) held.set(event.code, release);
         };
         window.addEventListener("keydown", onKeyDownCapture, true);

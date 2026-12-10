@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
     DIMMED_OPACITY,
     FieldDimming,
+    OFF_FIELD_OPACITY,
     SHAPE_FADED_OPACITY,
 } from "../fieldDimming";
 
@@ -104,5 +105,20 @@ describe("FieldDimming", () => {
             SHAPE_FADED_OPACITY,
         ]);
         expect(listener).toHaveBeenCalledTimes(2);
+    });
+});
+
+describe("FieldDimming faint (Visible cues, fork #1245)", () => {
+    it("draws a marcher off the field but shown anyway faint", () => {
+        const dimming = new FieldDimming();
+        dimming.setFaint(new Set([2]));
+        expect(dimming.opacityOf(1)).toBe(1);
+        expect(dimming.opacityOf(2)).toBe(OFF_FIELD_OPACITY);
+        expect(dimming.isDimmed(2)).toBe(true);
+        const version = dimming.version;
+        dimming.setFaint(new Set([2]));
+        expect(dimming.version).toBe(version);
+        dimming.setFaint(null);
+        expect(dimming.opacityOf(2)).toBe(1);
     });
 });

@@ -99,6 +99,13 @@ export type FieldPoint = { x: number; y: number };
 export type FieldPointer = {
     /** Field units. */
     field: FieldPoint;
+    /**
+     * A held pointer's move: every position the browser merged into it since the last move
+     * (`PointerEvent.getCoalescedEvents`), in field units, oldest first, `field` last. What a
+     * stroke drawn by hand takes as its samples; the rest of the editor reads `field` alone.
+     * Absent when there's only `field`.
+     */
+    samples?: readonly FieldPoint[];
     /** CSS pixels from the field element's top-left. Distances on screen (the click slop) use these. */
     screen: FieldPoint;
     /** The button that changed (`PointerEvent.button`): 0 is the primary button. */
@@ -476,13 +483,14 @@ export type FieldModeDrawing = {
     /**
      * Rings round marchers' starts (pathways step 15): `group` on each member of the group path
      * shown ("Follows the group path"), `own` on a selected marcher in the move that isn't on it
-     * ("Own path" when it walks one); `label` is the ring's tooltip
+     * ("Own path" when it walks one), `record` in red on each marcher armed to record (Record
+     * mode); `label` is the ring's tooltip
      */
     memberRings?: readonly {
         at: FieldPoint;
         /** The marcher it rings, whose shape it takes */
         marcherId: number;
-        kind: "group" | "own";
+        kind: "group" | "own" | "record";
         label: string;
         /** Pulses, asking to be pressed: the Follow tool's ends (pathways step 4b) */
         pulse?: boolean;
