@@ -6235,9 +6235,9 @@
             "smooth": "Smooth move",
             "crossfade": "Crossfade",
             "dip": "Dip to black",
-            "length": "Length",
             "counts": "{count, plural, one {# count} other {# counts}}",
-            "firstCut": "The first cut has no camera before it, so it is always a cut"
+            "firstCut": "The first cut has no camera before it, so it is always a cut",
+            "dragLength": "Drag to change how many counts the transition takes"
         }
     },
     "changeShortcut": {

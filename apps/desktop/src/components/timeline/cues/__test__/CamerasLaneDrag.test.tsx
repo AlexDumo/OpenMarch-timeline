@@ -207,4 +207,54 @@ describe("the Cameras lane (#1519)", () => {
             { kind: "add", beatId: beats[spec(8)]!.id, cameraId: "view-1" },
         ]);
     });
+
+    it("drags a transition's far edge to change its length, in whole counts", async () => {
+        const { container } = renderLane([
+            cut(1, 4, "pressBox"),
+            {
+                ...cut(2, 12, "view-1"),
+                transition: "crossfade",
+                transitionCounts: 2,
+            },
+            {
+                ...cut(3, 20, "pressBox"),
+                transition: "smooth",
+                transitionCounts: 2,
+            },
+        ]);
+        const edges = container.querySelectorAll(
+            '[data-testid="cameras-lane-transition-edge"]',
+        );
+        expect(edges).toHaveLength(2);
+        // A fade grows to the left: two more counts
+        await dragBy(edges[0]!, -2 * PPB);
+        expect(written.at(-1)).toEqual({
+            kind: "setTransition",
+            cutId: 2,
+            transition: "crossfade",
+            counts: 4,
+        });
+        // A move grows to the right, but never past the show's end; a tiny drag changes nothing
+        const before = written.length;
+        await dragBy(edges[1]!, 3);
+        expect(written).toHaveLength(before);
+        await dragBy(edges[1]!, 3 * PPB);
+        expect(written.at(-1)).toMatchObject({ cutId: 3, counts: 5 });
+    });
+
+    it("never makes a fade reach back past the cut before it", async () => {
+        const { container } = renderLane([
+            cut(1, 10, "pressBox"),
+            {
+                ...cut(2, 12, "view-1"),
+                transition: "dip",
+                transitionCounts: 1,
+            },
+        ]);
+        const edge = container.querySelector(
+            '[data-testid="cameras-lane-transition-edge"]',
+        )!;
+        await dragBy(edge, -10 * PPB);
+        expect(written.at(-1)).toMatchObject({ cutId: 2, counts: 2 });
+    });
 });
