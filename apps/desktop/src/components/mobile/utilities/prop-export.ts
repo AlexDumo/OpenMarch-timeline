@@ -19,6 +19,7 @@
 import {
     itemGeometryAt,
     visibleAt,
+    type RgbaColor,
     type CompiledCues,
     type GeometryChange,
     type ItemGeometry,
@@ -35,7 +36,11 @@ import { parsePropColor } from "@/items/propColor";
 import { cueClockAtBeat } from "@/cues/fieldFacing";
 import { pitPlanOf, type PitPlan } from "@/view3d/core/pit/pitPlan";
 import { modelScale, type LibraryModel } from "@/showAssets/libraryModels";
-import { COLORED_ITEM_FILL_ALPHA } from "@/field/three/itemsPlan";
+import {
+    COLORED_ITEM_FILL_ALPHA,
+    EQUIPMENT_FILL_ALPHA,
+    ITEM_FILL_ALPHA,
+} from "@/field/three/itemsPlan";
 import { linearKeys, stepKeys } from "./track-keys";
 import type { StepAxes } from "./exact-paths-export";
 
@@ -48,9 +53,9 @@ export interface PropExportItem {
     kind: DatabaseItem["kind"];
     color: string | null;
     model: string | null;
-    /** The drill number, such as "P1" */
+    /** What the phone shows on it: the item's name, else its drill number, such as "P1" */
     label: string;
-    /** The item's name, for telling the user about it */
+    /** The item's name, when it has one */
     name: string | null;
 }
 
@@ -72,6 +77,11 @@ export interface PropExportSource {
     library: ReadonlyMap<string, LibraryModel>;
     /** The last beat position a value can change on */
     lastBeat: number;
+    /**
+     * The field theme's line color (`theme.primaryStroke`): a prop with no color of its own is
+     * filled with it, faintly, as the field fills it. Left out, such a prop has no `fillRgba`.
+     */
+    lineColor?: RgbaColor;
 }
 
 /** A model's silhouette in its own box: points as shares of the box, y up */
@@ -138,12 +148,26 @@ function outlineRings(geometry: ItemGeometry): PropRing[] {
     return [{ points, closed: shape.closed && points.length >= 3 }];
 }
 
-/** `rgba(r, g, b, a)` as the field fills a prop of this color, or undefined for none. */
-function fillOf(color: string | null): string | undefined {
+const rgbaText = (color: RgbaColor, alpha: number) => {
+    const channel = (v: number) => Math.min(255, Math.max(0, Math.round(v)));
+    const a = Math.round(Math.min(1, Math.max(0, alpha)) * 1000) / 1000;
+    return `rgba(${channel(color.r)}, ${channel(color.g)}, ${channel(color.b)}, ${a})`;
+};
+
+/**
+ * `rgba(r, g, b, a)` as the field fills a prop (`planItems`): in its own color, else faintly in
+ * the theme's line color (fainter for a model's silhouette), or undefined with neither.
+ */
+function fillOf(
+    color: string | null,
+    isModel: boolean,
+    lineColor: RgbaColor | undefined,
+): string | undefined {
     const parsed = parsePropColor(color);
-    if (!parsed) return undefined;
-    const alpha = Math.round(parsed.a * COLORED_ITEM_FILL_ALPHA * 1000) / 1000;
-    return `rgba(${parsed.r}, ${parsed.g}, ${parsed.b}, ${alpha})`;
+    if (parsed) return rgbaText(parsed, parsed.a * COLORED_ITEM_FILL_ALPHA);
+    if (!lineColor) return undefined;
+    const share = isModel ? EQUIPMENT_FILL_ALPHA : ITEM_FILL_ALPHA;
+    return rgbaText(lineColor, lineColor.a * share);
 }
 
 /** Whether every change draws the same Outline (type and points), which the file needs */
@@ -231,7 +255,7 @@ export function buildPropItems(
                   visible: k.value,
               }))
             : [];
-        const fillRgba = fillOf(item.color);
+        const fillRgba = fillOf(item.color, model !== null, source.lineColor);
         items.push({
             id: String(item.marcherId),
             label: item.label,

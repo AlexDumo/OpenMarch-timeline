@@ -317,9 +317,10 @@ async function fetchDotsData(db: DB): Promise<DotsData> {
         }),
     );
     const positionRows = await sampleTimelinePagePositions(snapshot);
-    const axes = rows.fieldPropsRow
-        ? stepAxesOf(fieldPropertiesOf(rows.fieldPropsRow))
+    const fieldProps = rows.fieldPropsRow
+        ? fieldPropertiesOf(rows.fieldPropsRow)
         : undefined;
+    const axes = fieldProps ? stepAxesOf(fieldProps) : undefined;
     // Performers only, as the coordinates; a stand-in snapshot without walks has none
     const exactPaths =
         snapshot.walks && axes
@@ -346,6 +347,7 @@ async function fetchDotsData(db: DB): Promise<DotsData> {
             r.page_id == null ? [] : [String(r.page_id)],
         ),
         walks: snapshot.walks,
+        lineColor: fieldProps?.theme.primaryStroke,
         axes: axes ?? {
             centerXPixels: 0,
             fieldHeightSteps: 0,

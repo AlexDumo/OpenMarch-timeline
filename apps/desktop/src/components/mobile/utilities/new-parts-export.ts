@@ -21,6 +21,7 @@ import { compileShowCues } from "@/cues/showCues";
 import { libraryModels } from "@/showAssets/libraryModels";
 import { loadPitPlans } from "@/view3d/core/pit/pitPlan";
 import { PIT_MODEL_PREFIX } from "@/view3d/core/pit/pitModels";
+import type { RgbaColor } from "@openmarch/core";
 import type { TimelinePagePosition } from "@/timeline/timelinePagePositions";
 import {
     exportExactPaths,
@@ -80,6 +81,8 @@ export interface NewPartInput {
     /** What the walks are read from, when there is one */
     walks: ExactPathSource | undefined;
     axes: StepAxes;
+    /** The field theme's line color, which fills a prop that has no color of its own */
+    lineColor?: RgbaColor;
 }
 
 export interface NewParts {
@@ -95,14 +98,22 @@ export interface NewParts {
     simplified: SimplifiedPart[];
 }
 
-const nameOfItem = (item: NewPartRows["items"][number]): PropExportItem => ({
-    marcherId: item.marcher_id,
-    kind: item.kind,
-    color: item.color,
-    model: item.model,
-    label: `${item.marcher.drill_prefix}${item.marcher.drill_order}`,
-    name: item.marcher.name?.trim() || null,
-});
+/**
+ * An item as the export reads it. Its label is the name the director gave it, else its drill
+ * number, as the field and the Items list show it (`ThreeField`, `ItemRows`; owner call D5).
+ */
+const nameOfItem = (item: NewPartRows["items"][number]): PropExportItem => {
+    const name = item.marcher.name?.trim() || null;
+    return {
+        marcherId: item.marcher_id,
+        kind: item.kind,
+        color: item.color,
+        model: item.model,
+        label:
+            name ?? `${item.marcher.drill_prefix}${item.marcher.drill_order}`,
+        name,
+    };
+};
 
 /** Who a cue type names, by marcher id. */
 const namedBy = (cues: readonly DatabaseCue[], type: string) =>
@@ -116,9 +127,7 @@ export async function buildNewParts(input: NewPartInput): Promise<NewParts> {
     const { rows, beats } = input;
     const items = rows.items.map(nameOfItem);
     const names = {
-        props: new Map(
-            items.map((i) => [String(i.marcherId), i.name ?? i.label]),
-        ),
+        props: new Map(items.map((i) => [String(i.marcherId), i.label])),
         performers: new Map(
             input.performers.map((p) => [String(p.id), p.label]),
         ),
@@ -180,7 +189,7 @@ export async function buildNewParts(input: NewPartInput): Promise<NewParts> {
             simplified.push({
                 kind: "prop",
                 id: String(item.marcherId),
-                name: item.name ?? item.label,
+                name: item.label,
             });
     }
     return out;
@@ -212,6 +221,7 @@ async function buildProps(
             countOfBeat: compiledShow.countOfBeat,
             library: libraryModels(rows.assets),
             lastBeat: beats.length,
+            lineColor: input.lineColor,
         },
         axes,
     );

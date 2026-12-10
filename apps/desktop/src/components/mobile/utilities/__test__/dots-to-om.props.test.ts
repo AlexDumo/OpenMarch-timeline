@@ -160,8 +160,20 @@ describeDbTests("dots-to-om props, Facing and Visible", (it) => {
                 ],
             },
         ]);
-        const tarp = show.props!.items.find((p) => p.label.startsWith("PROP"))!;
+        // Each prop is labelled with the name it was given (D5)
+        expect(show.props!.items.map((p) => p.label)).toEqual([
+            "Tarp",
+            "Platform",
+            "Backdrop",
+            "Marimba",
+        ]);
+        const tarp = show.props!.items[0]!;
         expect(tarp.fillRgba).toBe("rgba(40, 90, 160, 0.6)");
+        // Without a color of its own, a prop is filled faintly in the theme's line color, a
+        // model's silhouette fainter still, as the field fills them (D4)
+        expect(show.props!.items[1]!.fillRgba).toBe("rgba(200, 120, 30, 0.48)");
+        expect(show.props!.items[2]!.fillRgba).toBe("rgba(0, 0, 0, 0.25)");
+        expect(show.props!.items[3]!.fillRgba).toBe("rgba(0, 0, 0, 0.12)");
         expect(tarp.rings).toEqual([
             {
                 points: [
