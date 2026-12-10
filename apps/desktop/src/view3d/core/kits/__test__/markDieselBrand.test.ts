@@ -37,6 +37,8 @@ import { paintStadiumSign } from "../markDiesel/stadiumSign";
 import {
     DIESEL_VENUE_PARAMS,
     dieselFieldArt,
+    MARCHER_HEAD,
+    OM,
     paintAppIcon,
     paintBoardCard,
     paintBoardHeader,
@@ -137,6 +139,8 @@ const MARKS: Record<string, string> = {
  */
 function textRecorder() {
     const drawn: string[] = [];
+    /** Every fill, in order: its color and, for a mark, its path. */
+    const fills: { style: unknown; path?: string }[] = [];
     const gradient = { addColorStop: () => {} };
     const target: Record<string, unknown> = {
         font: "10px sans-serif",
@@ -149,6 +153,10 @@ function textRecorder() {
         createLinearGradient: () => gradient,
         fillText: (text: string) => drawn.push(text),
         fill: (path?: unknown) => {
+            fills.push({
+                style: target.fillStyle,
+                path: path instanceof FakePath ? path.d : undefined,
+            });
             if (path instanceof FakePath && MARKS[path.d])
                 drawn.push(MARKS[path.d]);
         },
@@ -177,7 +185,7 @@ function textRecorder() {
         if (run) out.push(run);
         return out;
     };
-    return { g, drawn, words };
+    return { g, drawn, fills, words };
 }
 
 /** Everything a painter writes, as one string. */
@@ -360,8 +368,20 @@ describe("Mark Diesel midfield art", () => {
         // The turf drawings' midfield logo: 27 ft across.
         expect(item.width).toBeCloseTo(27 * 0.3048);
         expect(item.height).toBeCloseTo(item.width / 0.9753);
-        expect(written((g) => dieselFieldArt.paint(g, 256, 256))).toBe(
-            "[marcher]",
+        // A violet helmet with white line work and face mask, and the
+        // marcher's head alone in white on the shell.
+        const { g, fills, words } = textRecorder();
+        dieselFieldArt.paint(g, 256, 256);
+        expect(words()).toEqual([]);
+        expect(fills.map((f) => f.style)).toEqual([
+            OM.violet,
+            OM.violet,
+            OM.white,
+            OM.white,
+            ...MARCHER_HEAD.paths.map(() => OM.white),
+        ]);
+        expect(fills.flatMap((f) => f.path ?? [])).toEqual(
+            MARCHER_MARK.paths.slice(0, 3),
         );
         // The end zones say OPENMARCH.
         const zones = plan.items.filter((i) => i.role === "endZoneText");

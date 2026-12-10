@@ -1,18 +1,18 @@
 /**
  * The midfield helmet of Mark Diesel Stadium, traced from the stadium turf
  * drawings' color rendering (sheet 8, the title block's midfield logo) by
- * color: the shell, its blue line work (outline, stripe edge, ear hole,
- * snaps, the neck bumper) and the gray face mask, each a set of rings in
- * units of the helmet's height from its top-left corner, facing right.
- * The horseshoe on the shell is left out; `logoBox` is where it was, for
- * the OpenMarch marcher. Generated; edit the tracing, not the numbers.
+ * color: the shell, its neck bumper, its line work (outline, the edges
+ * where the face mask meets the shell) and the face mask, each a set of
+ * rings in units of the helmet's height from its top-left corner, facing
+ * right. The drawings' horseshoe, ear hole and snaps are left out; `logo`
+ * is where the OpenMarch marcher's head goes on the shell.
  */
-type Ring = readonly (readonly [number, number])[];
+export type Ring = readonly (readonly [number, number])[];
 
 export const HELMET = {
     /** Width over height. */
     aspect: 0.9753,
-    /** The shell, painted white. */
+    /** The shell. */
     shell: [
         [
             [0.4877, 0.8455],
@@ -125,7 +125,29 @@ export const HELMET = {
             [0.5247, 0.84],
         ],
     ] as readonly Ring[],
-    /** The line work, painted in the venue's color (even-odd fill). */
+    /** The neck bumper, the notch at the back of the shell. */
+    bumper: [
+        [0.0139, 0.5767],
+        [0.0152, 0.5877],
+        [0.0129, 0.6151],
+        [0.0078, 0.6329],
+        [0.0107, 0.6411],
+        [0.0148, 0.6452],
+        [0.0356, 0.6526],
+        [0.0822, 0.6568],
+        [0.1151, 0.6526],
+        [0.1197, 0.6479],
+        [0.1181, 0.6411],
+        [0.1033, 0.6192],
+        [0.0945, 0.6113],
+        [0.0904, 0.6024],
+        [0.0607, 0.5712],
+        [0.0534, 0.5679],
+        [0.0342, 0.5677],
+        [0.026, 0.5651],
+        [0.0123, 0.568],
+    ] as Ring,
+    /** The line work (even-odd fill). */
     lines: [
         [
             [0.4877, 0.8455],
@@ -370,28 +392,6 @@ export const HELMET = {
             [0.6857, 0.5493],
         ],
         [
-            [0.4274, 0.6372],
-            [0.4205, 0.6372],
-            [0.4068, 0.6325],
-            [0.3973, 0.6277],
-            [0.3857, 0.6178],
-            [0.3792, 0.6014],
-            [0.3774, 0.5836],
-            [0.3806, 0.5685],
-            [0.3877, 0.5556],
-            [0.4123, 0.5395],
-            [0.4301, 0.5364],
-            [0.4493, 0.5408],
-            [0.463, 0.5504],
-            [0.4741, 0.5644],
-            [0.4751, 0.5753],
-            [0.4795, 0.5863],
-            [0.4765, 0.5932],
-            [0.4741, 0.6082],
-            [0.4606, 0.626],
-            [0.4411, 0.6359],
-        ],
-        [
             [0.6425, 0.7237],
             [0.6315, 0.7234],
             [0.6288, 0.7192],
@@ -410,37 +410,6 @@ export const HELMET = {
             [0.6515, 0.6438],
             [0.6485, 0.7027],
             [0.6458, 0.7192],
-        ],
-        [
-            [0.3274, 0.7208],
-            [0.3148, 0.7192],
-            [0.3049, 0.7096],
-            [0.3022, 0.7041],
-            [0.3026, 0.7],
-            [0.3104, 0.6863],
-            [0.3205, 0.6816],
-            [0.3301, 0.6819],
-            [0.3384, 0.686],
-            [0.3427, 0.6904],
-            [0.3467, 0.6986],
-            [0.3417, 0.711],
-            [0.3342, 0.7181],
-        ],
-        [
-            [0.5247, 0.7592],
-            [0.5178, 0.7595],
-            [0.511, 0.7568],
-            [0.5052, 0.7507],
-            [0.5008, 0.7411],
-            [0.5012, 0.7342],
-            [0.5055, 0.7271],
-            [0.5178, 0.7214],
-            [0.5315, 0.7227],
-            [0.54, 0.7315],
-            [0.543, 0.7397],
-            [0.5427, 0.7452],
-            [0.5397, 0.751],
-            [0.5329, 0.7564],
         ],
     ] as readonly Ring[],
     /** The face mask (even-odd fill). */
@@ -860,6 +829,9 @@ export const HELMET = {
             [0.8712, 0.9496],
         ],
     ] as readonly Ring[],
-    /** Where the shell's logo goes: [left, top, right, bottom]. */
-    logoBox: [0.2548, 0.1014, 0.6068, 0.4712] as const,
+    /**
+     * The logo on the shell: its center, its height, and how far it leans
+     * forward (clockwise, in degrees), like a decal following the shell.
+     */
+    logo: { x: 0.37, y: 0.37, height: 0.43, tilt: 13 },
 };
