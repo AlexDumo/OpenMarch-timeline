@@ -38,7 +38,7 @@ import {
     END_KEYS,
     ellipseOf,
     MIDDLE_KEY,
-    stretchArc,
+    dragArcHandle,
     arcFootprint,
     arcStretch,
     isRound,
@@ -425,9 +425,10 @@ const MENU: ToolHandleMenu<LineParams> = {
 
 /**
  * The Arc (#634, owner 2026-11-02): dragged from one end to the other, bowing a quarter turn to
- * the left of the drag. Its handles stretch it as a box's do: its ends side to side, its middle
- * front to back, so stretched one way it runs on an ellipse; the degrees it turns are set in the
- * editor, growing it round its circle or ellipse. It is a Line of two points with a
+ * the left of the drag. Its ends move anywhere, as when drawn, the arc keeping its degrees and
+ * turning with them; its middle stretches it front to back, onto an ellipse, and through its ends'
+ * line to bow the other way (owner, 2026-12-10). The degrees it turns are set in the editor,
+ * growing it round its circle or ellipse. It is a Line of two points with a
  * circular bend, so its spacing, interval groups, lock and who goes where are the Line's, and
  * both ends always hold a marcher. It never turns more than 359°; closed, by its chord or round to
  * a whole circle, it fills as a closed Line does.
@@ -441,24 +442,29 @@ export const arcTool: ToolKind<LineParams> = withRows({
     readable: isArcParams,
     // Its width and depth can be kept in proportion with the editor's lock (owner on #634)
     ratioLock: true,
-    // Every handle stretches the arc: constrain flips the ratio lock for the drag, as on a box's
-    // side, and fromCenter stretches it about its circle's center (owner on #634)
+    // An end keeps the ends' direction with constrain, as a Line's does, and fromCenter moves
+    // both; the middle stretches the arc, constrain flipping the ratio lock for the drag, as on a
+    // box's side, and fromCenter stretching it about its circle's center (owner on #634)
     honors: {
-        handle: (_key, sizesLocked) => ({
-            constrain: sizesLocked ? "freeRatio" : "keepRatio",
-            fromCenter: "fromCenter",
-        }),
+        handle: (key, sizesLocked) =>
+            key === MIDDLE_KEY
+                ? {
+                      constrain: sizesLocked ? "freeRatio" : "keepRatio",
+                      fromCenter: "fromCenter",
+                  }
+                : { constrain: "keepDirection", fromCenter: "fromCenter" },
     },
     draw: (from, to, _n, env) => pivoted(drawArc(from, to, env)),
     clickPoints: undefined,
     handles(params) {
         const frame = lineFrame(params);
+        // The ends move anywhere (owner, 2026-12-10)
         const ends = params.points.map((at: LinePoint, i) => ({
             key: END_KEYS[i]!,
             at: { x: at.x, y: at.y },
-            cursor: resizeCursor(frame, { x: i === 1 ? 1 : -1, y: 0 }),
+            cursor: "move",
         }));
-        // The middle stretches it front to back, as the ends do side to side (owner on #634)
+        // The middle stretches it front to back, and through to the other side
         return [
             ...ends,
             {
@@ -469,7 +475,7 @@ export const arcTool: ToolKind<LineParams> = withRows({
         ];
     },
     dragHandle: (base, n, key, to, env) =>
-        keptInterval(stretchArc(base, key, to, env), n, env),
+        keptInterval(dragArcHandle(base, key, to, env), n, env),
     clickHandle: undefined,
     doubleClickHandle: undefined,
     menu: MENU,

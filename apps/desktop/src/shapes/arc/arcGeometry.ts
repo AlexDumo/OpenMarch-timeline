@@ -6,6 +6,7 @@ import {
     drawLine,
     isClosed,
     isLineParams,
+    landPoint,
     lineInFrame,
     lineSegments,
     segmentMidpoint,
@@ -15,6 +16,7 @@ import {
 } from "../line/lineGeometry";
 import { ellipsePoint } from "../geometry/path";
 import { linePull } from "../frame/edgeGuides";
+import { add, dist, dot, mid as midpoint, sub, unit } from "../geometry/vec";
 
 /**
  * The Arc (#634): a Line of two points whose segment bends as a circular arc, stored as the
@@ -432,7 +434,7 @@ export function withFootprint(
 /**
  * One of the arc's handles dragged to `to` (owner on #634), stretching the arc as a box's handles
  * do, its sweep kept: an end stretches it side to side along its width, the middle front to back
- * along its depth. The opposite side of the arc stays put, or with `fromCenter` the circle's
+ * along its depth (the editor drags its ends with {@link dragArcHandle} instead). The opposite side of the arc stays put, or with `fromCenter` the circle's
  * center; `constrain` keeps its proportions. Sizes land on half steps across with the ladder on,
  * and stick to a circle within {@link ROUND_STICK}. Stretched one way only, a circle becomes an
  * ellipse.
@@ -538,6 +540,128 @@ function pullAlong(
     if (Math.abs(way.x) > SQUARE && pull.x !== null) return at + pull.x / way.x;
     if (Math.abs(way.y) > SQUARE && pull.y !== null) return at + pull.y / way.y;
     return null;
+}
+
+/** An angle in degrees, from -180 up to 180 */
+const wrapDegrees = (d: number): number =>
+    ((((d + 180) % 360) + 360) % 360) - 180;
+
+/** The way from `a` to `b` on the field, in degrees */
+const degreesFrom = (a: XY, b: XY): number =>
+    (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
+
+/**
+ * The arc with its ends at `a` and `b`, its degrees and stretch kept: its ellipse turns with its
+ * ends' line, so the arc looks the same, turned and sized to its new ends
+ */
+function withEndsAt(p: LineParams, a: XY, b: XY): LineParams {
+    const [p0, p1] = p.points as [LinePoint, LinePoint];
+    const turn = degreesFrom(a, b) - degreesFrom(p0, p1);
+    const { ellipse, ...first } = p0;
+    const turned = ellipse
+        ? { ellipse: { ...ellipse, axis: wrapDegrees(ellipse.axis + turn) } }
+        : {};
+    const points: LinePoint[] = [
+        { ...first, x: a.x, y: a.y, ...turned },
+        { ...p1, x: b.x, y: b.y },
+    ];
+    return {
+        ...p,
+        points: withPoints({ ...p, points }, bendOf(p), arcEnds(p)),
+    };
+}
+
+/** The arc mirrored across its ends' line: the same ends, bowing the other way */
+export function flippedArc(p: LineParams): LineParams {
+    const [a, b] = p.points as [LinePoint, LinePoint];
+    const { ellipse, ...first } = a;
+    const chord = degreesFrom(a, b);
+    const point: LinePoint = ellipse
+        ? {
+              ...first,
+              ellipse: {
+                  ...ellipse,
+                  axis: wrapDegrees(2 * chord - ellipse.axis),
+              },
+          }
+        : first;
+    return {
+        ...p,
+        points: withPoints(
+            { ...p, points: [point, b] },
+            -bendOf(p),
+            arcEnds(p),
+        ),
+    };
+}
+
+/**
+ * The middle handle dragged to `to`: stretched front to back ({@link stretchArc}), and once the
+ * pointer crosses the ends' line, flipped to bow the other way and stretched from there, so the
+ * arc can be pulled through itself (owner, 2026-12-10)
+ */
+function draggedMiddle(base: LineParams, to: XY, env: ToolEnv): LineParams {
+    const [a, b] = base.points as [LinePoint, LinePoint];
+    const chordMiddle = midpoint(a, b);
+    const out = sub(bendHandlePoint(base), chordMiddle);
+    const across = dot(sub(to, chordMiddle), out) < 0;
+    return stretchArc(across ? flippedArc(base) : base, MIDDLE_KEY, to, env);
+}
+
+/**
+ * An end dragged to `to`, anywhere on the field as when the arc is drawn (owner, 2026-12-10): it
+ * lands as a Line's end does, the other end stays, and the arc keeps its degrees and stretch,
+ * turning and growing with its ends. `constrain` keeps the ends' direction, sliding the end along
+ * their line on half steps; `fromCenter` moves the other end the opposite way.
+ */
+function draggedEnd(
+    base: LineParams,
+    end: 0 | 1,
+    to: XY,
+    env: ToolEnv,
+): LineParams {
+    const [a, b] = base.points as [LinePoint, LinePoint];
+    const moving = end === 0 ? a : b;
+    const fixed = end === 0 ? b : a;
+    const center = env.fromCenter === true;
+    const pivot = center ? midpoint(a, b) : fixed;
+    const half = env.stepPx / 2;
+    let at: XY;
+    if (env.constrain) {
+        const u = unit(sub(moving, fixed));
+        // How far the end goes along the ends' line, the whole arc's width on half steps
+        const k = center ? 2 : 1;
+        let reach = dot(sub(to, pivot), u);
+        if (env.snap) reach = (Math.round((reach * k) / half) * half) / k;
+        at = add(pivot, { x: u.x * reach, y: u.y * reach });
+    } else {
+        at = landPoint(to, env);
+    }
+    const other = center
+        ? { x: 2 * pivot.x - at.x, y: 2 * pivot.y - at.y }
+        : fixed;
+    if (dist(at, other) < half - 1e-9) return base;
+    if (dist(at, moving) < 1e-12 && dist(other, fixed) < 1e-12) return base;
+    return end === 0
+        ? withEndsAt(base, at, other)
+        : withEndsAt(base, other, at);
+}
+
+/**
+ * One of the arc's handles dragged to `to` (owner, 2026-12-10): an end moves anywhere, as when
+ * drawn ({@link draggedEnd}); the middle stretches it front to back, through its ends' line to
+ * bow the other way ({@link draggedMiddle})
+ */
+export function dragArcHandle(
+    base: LineParams,
+    key: string,
+    to: XY,
+    env: ToolEnv,
+): LineParams {
+    if (!arcGuide(base)) return base;
+    if (key === MIDDLE_KEY) return draggedMiddle(base, to, env);
+    const end = (END_KEYS as readonly string[]).indexOf(key);
+    return end === 0 || end === 1 ? draggedEnd(base, end, to, env) : base;
 }
 
 /** How near 1 a stretch reads as a circle */
