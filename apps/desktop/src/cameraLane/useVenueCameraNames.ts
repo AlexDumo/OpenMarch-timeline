@@ -37,8 +37,11 @@ export interface VenueCameraNames {
     readonly cameras: readonly LaneCamera[] | null;
 }
 
-/** Each venue's default cameras, built once per venue, field and settings. */
-const kitCamerasCache = new Map<string, CameraSeat[]>();
+/**
+ * Each venue's default cameras, built once per venue, field and settings. The build itself is
+ * kept, so the list, the field and the lane asking at once share one.
+ */
+const kitCamerasCache = new Map<string, Promise<CameraSeat[]>>();
 
 async function buildKitCameras(
     kitId: VenueKitId,
@@ -83,15 +86,16 @@ export function useVenueCameraNames(enabled: boolean): VenueCameraNames {
     useEffect(() => {
         if (!enabled || !cacheKey || !kitId || !fieldProperties || !venue)
             return;
-        const cached = kitCamerasCache.get(cacheKey);
-        if (cached) {
-            setBuilt({ key: cacheKey, cameras: cached });
-            return;
-        }
         let live = true;
-        buildKitCameras(kitId, fieldProperties, venue.params)
+        let building = kitCamerasCache.get(cacheKey);
+        if (!building) {
+            building = buildKitCameras(kitId, fieldProperties, venue.params);
+            kitCamerasCache.set(cacheKey, building);
+            // A failed build is tried again next time
+            building.catch(() => kitCamerasCache.delete(cacheKey));
+        }
+        building
             .then((cameras) => {
-                kitCamerasCache.set(cacheKey, cameras);
                 if (live) setBuilt({ key: cacheKey, cameras });
             })
             .catch((error: unknown) =>

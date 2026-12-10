@@ -88,8 +88,8 @@ export function useDirectorMode(): boolean {
     return on && preview && cameraLaneAvailable();
 }
 
-// Leaving Preview ends a look-through
+// Leaving Preview ends a look-through and forgets the pointed-at camera
 usePreviewModeStore.subscribe((state, prev) => {
     if (prev.isPreview && !state.isPreview)
-        useDirectorModeStore.getState().setLook(null);
+        useDirectorModeStore.setState({ look: null, hover: null });
 });

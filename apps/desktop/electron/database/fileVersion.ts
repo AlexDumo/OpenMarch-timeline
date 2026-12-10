@@ -129,8 +129,8 @@ export const CAMERA_SHOT_USER_VERSION = 25;
 export const MIN_SUPPORTED_USER_VERSION = PAGE_MODEL_USER_VERSION;
 /**
  * Versions below the newest that this build doesn't know (pathways steps 5, 26, 10 and 4g's lab
- * number, shapes at a count's lab number and its 23, and the Visible cue's 24, none merged here):
- * refused as too new, never played wrong. A step
+ * number, and shapes at a count's lab number and its 23, none merged here): refused as too new,
+ * never played wrong. The Visible cue's 24 is merged and opens. A step
  * that merges writes a number above the newest, and may take its lab number out of this list to
  * open its lab files.
  */

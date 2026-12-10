@@ -77,8 +77,10 @@ export const useDirectorStore = create<DirectorState>()((set, get) => ({
     setDirecting: (on) => {
         const state = get();
         if (!on) {
-            if (state.mode && !state.free)
-                set({ free: true, look: null, directing: false });
+            // The viewer took the view from the cameras: Free view keeps what it looked through,
+            // which Back to cameras returns to and the editor still shows
+            if (state.mode && state.directing)
+                set({ free: true, directing: false });
             else if (state.directing) set({ directing: false });
             return;
         }

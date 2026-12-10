@@ -385,7 +385,12 @@ export default function CameraRig() {
         shownKitIdRef.current = kitId;
         store.setPickMode(false);
         useFollowStore.getState().setPicking(false);
-        endFollowRef.current();
+        whileLaneCuts(() => endFollowRef.current());
+        // In Director Mode the cameras have the view: the frame puts the lane's camera on
+        if (useDirectorStore.getState().directing) {
+            laneShownRef.current = null;
+            return;
+        }
         const opening = openingCamera(cameras, camerasCustomized, kit.cameras);
         if (!opening) {
             store._setActive(null);

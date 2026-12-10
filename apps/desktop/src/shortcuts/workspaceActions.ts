@@ -2,7 +2,7 @@ import tolgee from "@/global/singletons/Tolgee";
 import { isPreviewMode } from "@/stores/PreviewModeStore";
 import type { ActionId } from "./definitions";
 import { isTempoModeOn, TEMPO_MODE_ACTIONS } from "@/tempo/tempoShortcuts";
-import { cameraLaneAvailable } from "@/cameraLane/available";
+import { directorModeActive } from "@/cameraLane/directorModeStore";
 import { previewCanStep } from "@/cameraLane/previewUndo";
 
 /**
@@ -55,7 +55,7 @@ export function isActionOffInWorkspace(id: ActionId): boolean {
     if (isPreviewMode()) {
         // Preview changes only the Cameras lane: its Undo and Redo take back camera cuts only
         const step = historyStep(id);
-        if (step && cameraLaneAvailable()) return !previewCanStep(step);
+        if (step && directorModeActive()) return !previewCanStep(step);
         return !PREVIEW_ACTIONS.has(id);
     }
     // Tempo mode leaves only navigation on (`TEMPO_MODE_ACTIONS`)
@@ -68,7 +68,7 @@ export function isActionOffInWorkspace(id: ActionId): boolean {
  */
 export function workspaceOffReason(id: ActionId): string | undefined {
     if (!isActionOffInWorkspace(id)) return undefined;
-    if (isPreviewMode() && historyStep(id) && cameraLaneAvailable())
+    if (isPreviewMode() && historyStep(id) && directorModeActive())
         return tolgee.t("commandPalette.previewUndoCutsOnly");
     return isPreviewMode()
         ? tolgee.t("commandPalette.offInPreview")
