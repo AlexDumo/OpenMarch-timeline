@@ -58,9 +58,12 @@ export interface NewItemArgs {
     geometry: ItemGeometryArgs;
 }
 
+/** The drill prefix a new prop is numbered with: PROP1, PROP2, ... */
+export const PROP_DRILL_PREFIX = "PROP";
+
 /** Each kind has its own section and drill prefix, apart from every performer's */
 const KIND_NUMBERING: Record<ItemKind, { section: string; prefix: string }> = {
-    prop: { section: "Prop", prefix: "PROP" },
+    prop: { section: "Prop", prefix: PROP_DRILL_PREFIX },
     equipment: { section: "Equipment", prefix: "EQUIP" },
 };
 
