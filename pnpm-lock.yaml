@@ -215,8 +215,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/musicxml-parser
       '@openmarch/schema':
-        specifier: file:vendor/openmarch-schema-0.6.0-next.0.tgz
-        version: file:apps/desktop/vendor/openmarch-schema-0.6.0-next.0.tgz(typescript@6.0.3)
+        specifier: file:vendor/openmarch-schema-0.6.0-next.1.tgz
+        version: file:apps/desktop/vendor/openmarch-schema-0.6.0-next.1.tgz(typescript@6.0.3)
       '@openmarch/ui':
         specifier: workspace:*
         version: link:../../packages/ui
@@ -4148,9 +4148,9 @@ packages:
     resolution: {integrity: sha512-nn5ozdjYQpUCZlWGuxcJY/KpxkWQs4DcbMCmKojjyrYDEAGy4Ce19NN4v5MduafTwJlbKc99UA8YhSVqq9yPZA==}
     engines: {node: '>=12.4.0'}
 
-  '@openmarch/schema@file:apps/desktop/vendor/openmarch-schema-0.6.0-next.0.tgz':
-    resolution: {integrity: sha512-3fb++GqxkJ/56GB5gST3dSkseH07WUowG4V4yZsT5dxSN8lcATFO41pyfoNdolRi6JcRRbH/iB3XwxuTdxvViQ==, tarball: file:apps/desktop/vendor/openmarch-schema-0.6.0-next.0.tgz}
-    version: 0.6.0-next.0
+  '@openmarch/schema@file:apps/desktop/vendor/openmarch-schema-0.6.0-next.1.tgz':
+    resolution: {integrity: sha512-+ZkBQIooX1ZHY5JCG2AJXgINBRVLs9hftbtViQImU4TDr9pGU7b7IQ11/Ttfbq9lkKEXuJjO7HItU9FYneW3pA==, tarball: file:apps/desktop/vendor/openmarch-schema-0.6.0-next.1.tgz}
+    version: 0.6.0-next.1
     peerDependencies:
       typescript: ^5
 
@@ -17276,7 +17276,7 @@ snapshots:
 
   '@nolyfill/is-core-module@1.0.39': {}
 
-  '@openmarch/schema@file:apps/desktop/vendor/openmarch-schema-0.6.0-next.0.tgz(typescript@6.0.3)':
+  '@openmarch/schema@file:apps/desktop/vendor/openmarch-schema-0.6.0-next.1.tgz(typescript@6.0.3)':
     dependencies:
       typescript: 6.0.3
       zod: 4.6.7
