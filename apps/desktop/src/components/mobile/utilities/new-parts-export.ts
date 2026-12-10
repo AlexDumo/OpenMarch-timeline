@@ -139,6 +139,7 @@ export async function buildNewParts(input: NewPartInput): Promise<NewParts> {
     // The editor's compile, props included (`useShowCues`)
     const compile = () =>
         compileShowCues(input.performers, beats, rows.cues, [], propIds);
+    const performerIds = new Set(input.performers.map((p) => p.id));
     // A value can change up to the last beat; one past it to be sure the last change lands
     const lastBeat = beats.length;
     const out: NewParts = { names, simplified };
@@ -154,7 +155,12 @@ export async function buildNewParts(input: NewPartInput): Promise<NewParts> {
                 facing: namedBy(rows.cues, "facing"),
                 visible: namedBy(rows.cues, "visible"),
             },
-            anyFacingCue: rows.cues.some((c) => c.type === "facing"),
+            // A prop's Facing cue doesn't count (owner call D3)
+            performerFacingCue: rows.cues.some(
+                (c) =>
+                    c.type === "facing" &&
+                    c.marcherIds.some((id) => performerIds.has(id)),
+            ),
             lastBeat,
         });
         if (tracks.facing.length > 0) out.facing = tracks.facing;
