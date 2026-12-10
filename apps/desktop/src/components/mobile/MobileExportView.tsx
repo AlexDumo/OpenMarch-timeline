@@ -154,6 +154,9 @@ const formatRevisionDate = (dateString: string): string => {
     return tolgee.t("mobileExport.date.dateTime", { date: day, time });
 };
 
+/** The notice that something was left out of the phone's copy: one at a time, replaced by the next */
+const LEFT_OUT_TOAST_ID = "mobile-export-left-out";
+
 export const SubmitRevisionForm = ({
     isFirstRevision,
     productionId,
@@ -179,6 +182,8 @@ export const SubmitRevisionForm = ({
     }, [flashExpiredBanner]);
     const [uploadStatus, setUploadStatus] = useState<UploadStatus>("idle");
     const [uploadError, setUploadError] = useState<string>("");
+    /** What the last upload left out of the phone's copy, kept in the panel until the next one */
+    const [leftOutNote, setLeftOutNote] = useState<string | null>(null);
     const [revisionTitle, setRevisionTitle] = useState<string>(
         isFirstRevision ? t("mobileExport.revision.initialTitle") : "",
     );
@@ -376,12 +381,25 @@ export const SubmitRevisionForm = ({
                 setUploadStatus("idle");
                 setRevisionTitle("");
                 reportMilestone("export finished", { kind: "mobile" });
-                // Parts left out of the phone's copy (they broke a rule): say whose, once
+                // Parts left out of the phone's copy (they broke a rule): say whose, in a
+                // notice that stays until it's dismissed, and in the panel until the next upload
                 const simplified = simplifiedOnPhonesMessage(
                     result.success ? result : undefined,
                 );
-                if (simplified) toast.warning(simplified);
-                else toast.success(t("mobileExport.revision.uploadSuccess"));
+                setLeftOutNote(simplified);
+                if (simplified)
+                    toast.warning(simplified, {
+                        id: LEFT_OUT_TOAST_ID,
+                        duration: Infinity,
+                        action: {
+                            label: t("mobileExport.revision.leftOutDismiss"),
+                            onClick: () => {},
+                        },
+                    });
+                else {
+                    toast.dismiss(LEFT_OUT_TOAST_ID);
+                    toast.success(t("mobileExport.revision.uploadSuccess"));
+                }
                 await Promise.all([
                     syncActiveAudioAfterUpload(),
                     syncBackgroundImageAfterUpload(),
@@ -417,6 +435,7 @@ export const SubmitRevisionForm = ({
         setTitleError("");
         setUploadStatus("loading");
         setUploadError("");
+        setLeftOutNote(null);
 
         const title = isFirstRevision
             ? t("mobileExport.revision.initialTitle")
@@ -569,6 +588,22 @@ export const SubmitRevisionForm = ({
                     <MobileExportSettingsDialog />
                 </div>
             </form>
+
+            {/* What the last upload left out of the phone's copy */}
+            {leftOutNote && !hasError && (
+                <p
+                    role="status"
+                    className="text-sub text-text-subtitle flex items-start gap-8"
+                    data-testid="left-out-note"
+                >
+                    <WarningCircleIcon
+                        size={16}
+                        className="text-yellow mt-2 shrink-0"
+                        aria-hidden
+                    />
+                    <span>{leftOutNote}</span>
+                </p>
+            )}
 
             {/* Error Display; the expired banner already says why a push failed */}
             {hasError && uploadError && !isExpired && (
