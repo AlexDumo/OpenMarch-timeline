@@ -57,6 +57,29 @@ export default function CameraSwitcher({
     ) : null;
 }
 
+/** How far a follow camera moves, in meters, before the field draws it again. */
+const AIM_STEP_M = 0.1;
+
+/** Whether any camera in `next` stands or looks a step away from where `drawn` has it. */
+function movedFrom(
+    drawn: ReadonlyMap<string, FollowAim>,
+    next: ReadonlyMap<string, FollowAim>,
+): boolean {
+    if (drawn.size !== next.size) return true;
+    const far = (a: readonly number[], b: readonly number[]) =>
+        Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!, a[2]! - b[2]!) >= AIM_STEP_M;
+    for (const [id, aim] of next) {
+        const was = drawn.get(id);
+        if (
+            !was ||
+            far(was.position, aim.position) ||
+            far(was.target, aim.target)
+        )
+            return true;
+    }
+    return false;
+}
+
 /**
  * Where each camera that follows a performer stands and looks now, by camera id: at the playhead,
  * and every frame while the show plays.
@@ -82,6 +105,7 @@ function useFollowAims(
             setAims(new Map());
             return;
         }
+        let drawnAims: ReadonlyMap<string, FollowAim> = new Map();
         const aimAt = (beat: number) => {
             const resolver = useTimelineResolverStore.getState().resolver;
             if (!resolver) return;
@@ -99,6 +123,9 @@ function useFollowAims(
                     ),
                 );
             }
+            // While the show plays this runs every frame: draw again only once a camera moved
+            if (!movedFrom(drawnAims, next)) return;
+            drawnAims = next;
             setAims(next);
         };
         if (isPlaying && countGrid) {
