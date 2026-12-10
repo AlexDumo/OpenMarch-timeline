@@ -1159,8 +1159,8 @@ function VideoExport() {
     const appearanceSteps = useMarcherAppearanceSteps(true);
     // Who's off the field at each frame (Visible cues), left out of the video
     const offFieldAt = useOffFieldAt();
-    // The props, drawn at their size and turn as on the field (#1265), every one the show has
-    const showItems = useShowFieldItems(beats, { hideHidden: false });
+    // The props, drawn at their size and turn as on the field (#1265); hidden ones left out
+    const showItems = useShowFieldItems(beats);
     const videoItems = useMemo(
         () =>
             !showItems.isLoading && !showItems.hasError

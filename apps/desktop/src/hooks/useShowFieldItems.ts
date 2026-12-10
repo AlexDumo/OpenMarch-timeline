@@ -85,12 +85,11 @@ export interface ShowFieldItems {
 /**
  * The show's items (C2.1) as a field draws them, for the editor's field and the video export's
  * (#1265): which marchers rows are items, their Outline changes by beat, their turns (Facing),
- * colors, models and labels. `hideHidden` leaves out the props the user hid on the field
- * (`hiddenPropIds`); an export draws every prop, as the show has it.
+ * colors, models and labels. A prop the user hid (the Props panel's eye, `hiddenPropIds`) is left
+ * out of both, as it is from the 3D View (owner, 2026-12-10).
  */
 export function useShowFieldItems(
     beats: readonly { id: number; index: number }[] | undefined,
-    { hideHidden }: { hideHidden: boolean },
 ): ShowFieldItems {
     const reads = useQueries({
         queries: [
@@ -113,7 +112,6 @@ export function useShowFieldItems(
                 propNameOverrides: s.uiSettings.propNameOverrides,
             })),
         );
-    const hidden = hideHidden ? hiddenPropIds : NONE_HIDDEN;
     const data = useMemo(
         (): FieldItemsData => ({
             itemIds: new Set(itemRows.map((item) => item.marcher_id)),
@@ -125,7 +123,7 @@ export function useShowFieldItems(
             turns,
             hidden: new Set(
                 itemRows
-                    .filter((item) => hidden[item.id])
+                    .filter((item) => hiddenPropIds[item.id])
                     .map((item) => item.marcher_id),
             ),
             colors: propColorsByMarcher(itemRows),
@@ -139,7 +137,7 @@ export function useShowFieldItems(
             ),
             library,
         }),
-        [itemRows, geometry, turns, beats, hidden, library],
+        [itemRows, geometry, turns, beats, hiddenPropIds, library],
     );
     const labels = useMemo(
         () =>
@@ -161,5 +159,3 @@ export function useShowFieldItems(
         hasError: reads.hasError,
     };
 }
-
-const NONE_HIDDEN: Record<string, boolean> = {};

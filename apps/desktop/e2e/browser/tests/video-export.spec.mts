@@ -364,7 +364,11 @@ const PROPS_SEED = [
 test.describe("with props at their size (#1265)", () => {
     test.use({
         seedSql: PROPS_SEED,
-        uiSettings: { propNameOverrides: { "12": true } },
+        // 12's name shown, and 13 hidden in the Props panel
+        uiSettings: {
+            propNameOverrides: { "12": true },
+            hiddenPropIds: { "13": true },
+        },
     });
 
     test("draws each prop's outline at its size and turn, not a dot", async ({
@@ -410,9 +414,8 @@ test.describe("with props at their size (#1265)", () => {
         const late = redIn(frameAt(file, 3.5));
         expect(late(700, 500), "10 is off the field after its cue").toBe(false);
         expect(late(1000, 300), "11 is still on the field").toBe(true);
-        // The triangle points to the back sideline: wide near its base, a point at its tip
-        expect(red(300 - 30, 180), "13 is wide at its base").toBe(true);
-        expect(red(300 - 30, 120), "13 narrows to its tip").toBe(false);
+        // A prop hidden in the Props panel is left out, as on the field
+        expect(red(300, 170), "13 is hidden: not drawn").toBe(false);
     });
 });
 

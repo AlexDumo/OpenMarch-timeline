@@ -1120,7 +1120,7 @@ function useFieldItems(
     items: FieldItems,
     beats: readonly { id: number; index: number }[],
 ): ReadonlyMap<number, string> {
-    const { data, labels } = useShowFieldItems(beats, { hideHidden: true });
+    const { data, labels } = useShowFieldItems(beats);
     useEffect(() => items.set(data), [items, data]);
     return labels;
 }
