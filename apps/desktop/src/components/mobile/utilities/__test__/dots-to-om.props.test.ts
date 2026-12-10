@@ -1,7 +1,7 @@
 import fs from "fs";
 import path from "path";
 import { afterEach, expect } from "vitest";
-import { sql } from "drizzle-orm";
+import { asc, eq, sql } from "drizzle-orm";
 import { FieldProperties } from "@openmarch/core";
 import {
     readOpenMarchShow,
@@ -10,7 +10,8 @@ import {
     toOpenMarchJson,
     type OpenMarchShowData,
 } from "@openmarch/schema";
-import { describeDbTests, type DbConnection } from "@/test/base";
+import { describeDbTests, schema, type DbConnection } from "@/test/base";
+import { createCues } from "@/db-functions/cues";
 import type { DB } from "@/global/database/db";
 import { FieldPropertiesSchema } from "@/components/field/fieldPropertiesSchema";
 import { stopTimelineResolver } from "@/timeline/timelineStore";
@@ -209,5 +210,47 @@ describeDbTests("dots-to-om props, Facing and Visible", (it) => {
         expect(show.props).toBeUndefined();
         expect(show.facing).toBeUndefined();
         expect(show.visible).toBeUndefined();
+    });
+
+    it("a bass drum faces side 2 on phones only once the show has a Facing cue", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        await db
+            .update(schema.marchers)
+            .set({ section: "Bass Drum" })
+            .where(eq(schema.marchers.id, 6))
+            .run();
+        // No cue at all: no facing, so the show reads as it did before Facing cues (D3)
+        const before = await exportOpenMarchShow(db as unknown as DB);
+        expect(before.show.facing).toBeUndefined();
+        stopTimelineResolver();
+
+        // One Facing cue for someone else: the bass drum's side 2 is written too
+        const beats = await db
+            .select({ id: schema.beats.id })
+            .from(schema.beats)
+            .orderBy(asc(schema.beats.position))
+            .all();
+        await createCues({
+            db,
+            newCues: [
+                {
+                    type: "facing",
+                    beatId: beats[3]!.id,
+                    value: "builtin:facing.back",
+                    marcherIds: [2],
+                    transition: null,
+                },
+            ],
+        });
+        const after = await exportOpenMarchShow(db as unknown as DB);
+        expect(after.show.facing!.map((f) => f.marcherId).sort()).toEqual([
+            "2",
+            "6",
+        ]);
+        expect(
+            after.show.facing!.find((f) => f.marcherId === "6")!.keys,
+        ).toEqual([{ tick: 0, easeTicks: 0, degrees: 90 }]);
     });
 });

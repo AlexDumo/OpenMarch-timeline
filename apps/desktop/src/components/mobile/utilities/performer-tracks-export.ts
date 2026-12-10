@@ -6,7 +6,9 @@
  *
  * A performer whose value is the default the whole show (front, shown) gets no entry, so a
  * show without cues exports as before. A section that starts facing a side (bass drums) gets a
- * key on tick 0, as the README asks.
+ * key on tick 0, as the README asks, but only in a show with at least one Facing cue: a show
+ * without any keeps no `facing` at all, so phones draw it as they did before Facing cues
+ * (owner call D3, 2026-12-10).
  */
 import { facingAt, visibleAt, type CompiledCues } from "@openmarch/core";
 import type { OpenMarchShowData } from "@openmarch/schema";
@@ -23,6 +25,8 @@ export interface PerformerTrackSource {
     countOfBeat: ReadonlyMap<number, number>;
     /** Who any Facing or Visible cue names: everyone else keeps one value all show */
     namedBy: { facing: ReadonlySet<number>; visible: ReadonlySet<number> };
+    /** Whether the show has any Facing cue (for anyone, props too): section defaults need one */
+    anyFacingCue: boolean;
     /** The last beat position a value can change on */
     lastBeat: number;
 }
@@ -50,9 +54,13 @@ export async function buildPerformerTracks(
             const degrees = facingAt(compiled, id, clock(beat));
             return [degrees === 0 ? 0 : degrees];
         };
-        // No cue names them: the angle they start with is theirs all show (a section default)
-        const lastBeat = source.namedBy.facing.has(id) ? source.lastBeat : 0;
-        const keys = linearKeys(angleAt, lastBeat, [0]);
+        // No cue names them: the angle they start with is theirs all show (a section default),
+        // written only once the show uses Facing cues at all
+        const named = source.namedBy.facing.has(id);
+        const keys =
+            named || source.anyFacingCue
+                ? linearKeys(angleAt, named ? source.lastBeat : 0, [0])
+                : [];
         if (keys.length > 0)
             facing.push({
                 marcherId: String(id),

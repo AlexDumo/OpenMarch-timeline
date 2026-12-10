@@ -145,6 +145,7 @@ export async function buildNewParts(input: NewPartInput): Promise<NewParts> {
                 facing: namedBy(rows.cues, "facing"),
                 visible: namedBy(rows.cues, "visible"),
             },
+            anyFacingCue: rows.cues.some((c) => c.type === "facing"),
             lastBeat,
         });
         if (tracks.facing.length > 0) out.facing = tracks.facing;
