@@ -5006,6 +5006,6 @@
     "view3d.director.update": "Button on the 3D View's Free view banner: save the view as it is now as this camera's position, so its cuts show the new view. {camera} is the camera's name.",
     "view3d.director.noCuts": "Banner at the top of the 3D View window in Director Mode while the Cameras lane has no cuts. 'Cut here' must match cameraLane.director.cutHere; 'Preview' is the watch-only workspace.",
     "view3d.director.mode": "Checkable item at the top of the 3D View window's Camera menu: turns Preview's Director Mode on or off (the editor switches to Preview). Must match cameraLane.director.mode. A proper name.",
-    "view3d.director.modeHint": "Help text under the Director Mode item in the 3D View's Camera menu. 'Cameras lane' must match cameraLane.name; 'Preview' is the editor's watch-only workspace.",
+    "view3d.director.modeHint": "Tooltip of the Director Mode toggle (a clapperboard icon) in the 3D View's camera bar; turning it on also opens the editor's Preview with Director Mode on. 'Cameras lane' must match cameraLane.name; 'Preview' is the editor's watch-only workspace.",
     "view3d.director.backTooltip": "Tooltip of the Back to cameras button on the 3D View's Free view banner; the D key shortcut shows after it. 'Cameras lane' must match cameraLane.name."
 }

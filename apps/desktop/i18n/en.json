@@ -4370,7 +4370,7 @@
             "update": "Update {camera} to this view",
             "noCuts": "No cuts yet. In Preview's camera list, click a camera, then Cut here.",
             "mode": "Director Mode",
-            "modeHint": "Follow the Cameras lane's cuts. Turns on Director Mode in the editor's Preview.",
+            "modeHint": "Director Mode: follow the Cameras lane's cuts",
             "backTooltip": "Follow the Cameras lane's cuts again"
         }
     },
