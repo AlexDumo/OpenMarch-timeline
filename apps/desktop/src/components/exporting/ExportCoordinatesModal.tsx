@@ -79,6 +79,7 @@ import OverlayPreview from "./video/OverlayPreview";
 import ViewFromChoice, { EXPORT_TOGGLE_ITEM_CLASS } from "./ViewFromChoice";
 import DrillChartPreview from "./DrillChartPreview";
 import { useOffFieldAt } from "@/cues/useFieldPresence";
+import { useShowFieldItems } from "@/field/three/useShowFieldItems";
 import type { FieldViewFrom } from "@/field/fieldViewFrom";
 import type { VideoTheme } from "./video/videoTheme";
 import {
@@ -1158,6 +1159,15 @@ function VideoExport() {
     const appearanceSteps = useMarcherAppearanceSteps(true);
     // Who's off the field at each frame (Visible cues), left out of the video
     const offFieldAt = useOffFieldAt();
+    // The props, drawn at their size and turn as on the field (#1265), every one the show has
+    const showItems = useShowFieldItems(beats, { hideHidden: false });
+    const videoItems = useMemo(
+        () =>
+            showItems.loaded
+                ? { data: showItems.data, labels: showItems.labels }
+                : undefined,
+        [showItems.loaded, showItems.data, showItems.labels],
+    );
     const fieldImage = useFieldImage();
     // Tempo mode: the offset in the show's history, else the workspace setting
     const audioOffsetSeconds = useAudioOffsetSeconds();
@@ -1271,7 +1281,8 @@ function VideoExport() {
                 !previewSampler ||
                 !fieldImage.loaded ||
                 !appearanceSteps ||
-                offFieldAt === undefined
+                offFieldAt === undefined ||
+                !videoItems
             ) {
                 setPreviewError(null);
                 return;
@@ -1289,6 +1300,7 @@ function VideoExport() {
                     height: 1,
                     viewFrom,
                     offFieldAt,
+                    items: videoItems,
                 });
                 if (cancelled) {
                     ctx.dispose();
@@ -1322,6 +1334,7 @@ function VideoExport() {
         previewSampler,
         appearanceSteps,
         offFieldAt,
+        videoItems,
         fieldImage.loaded,
         fieldImage.image,
         viewFrom,
@@ -1402,6 +1415,8 @@ function VideoExport() {
             appearanceSteps &&
             // ...and everyone, off the field or not
             offFieldAt !== undefined &&
+            // ...and the props as dots
+            videoItems &&
             !noWebGL
         ) &&
         (!isWebBuild || encodingSupport.state === "ok");
@@ -1450,6 +1465,7 @@ function VideoExport() {
                 fieldFraming,
                 viewFrom,
                 offFieldAt,
+                items: videoItems,
                 overlay: overlayEnabled
                     ? { measures, options: overlayOptions, placement }
                     : undefined,
@@ -1521,6 +1537,7 @@ function VideoExport() {
         marchers,
         appearanceSteps,
         offFieldAt,
+        videoItems,
         fieldImage.image,
         audioOffsetSeconds,
         frameRate,

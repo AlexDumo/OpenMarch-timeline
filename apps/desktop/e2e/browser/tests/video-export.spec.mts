@@ -231,6 +231,63 @@ test.describe("with T2 off the field from measure 2 (a Visible cue, fork #1245)"
     });
 });
 
+test.describe("with props at their size (#1265)", () => {
+    // Two red 4 × 2 m risers, on the field from the start: one facing front at (700, 500), wide
+    // across the field; one at (1000, 300) that turns to side 2 on beat 3 (1 s in), long down it
+    const riser = (id: number, x: number, y: number) => [
+        `INSERT INTO marchers (id, section, drill_prefix, drill_order, home_x, home_y, type) VALUES (${id}, 'Prop', 'PROP', ${id}, ${x}, ${y}, 'item')`,
+        `INSERT INTO items (id, marcher_id, kind, surface_type, color) VALUES (${id}, ${id}, 'prop', 'floor', 'rgba(255, 0, 0, 1)')`,
+        `INSERT INTO item_geometry (item_id, beat_id, outline_type, width, depth) VALUES (${id}, 0, 'rectangle', 4, 2)`,
+    ];
+    test.use({
+        seedSql: [
+            ...seed,
+            ...riser(10, 700, 500),
+            ...riser(11, 1000, 300),
+            `INSERT INTO cues (id, type, beat_id, value, settings_json, length, transition)
+             VALUES (900, 'facing', 3, 'builtin:facing.angle', '{"degrees":90}', NULL, NULL)`,
+            "INSERT INTO cue_marchers (cue_id, marcher_id) VALUES (900, 11)",
+        ],
+    });
+
+    test("draws each prop's outline at its size and turn, not a dot", async ({
+        show,
+    }) => {
+        const { page } = show;
+        await waitForField(page);
+        await openVideoExport(page);
+        await page.getByRole("combobox", { name: /^\d+ fps$/ }).click();
+        await page.getByRole("option", { name: "30 fps" }).click();
+        const exportButton = page.getByRole("button", {
+            name: "Export",
+            exact: true,
+        });
+        await expect(exportButton).toBeEnabled();
+        await exportButton.click();
+        await expect(page.getByText("Export completed!")).toBeVisible({
+            timeout: 200_000,
+        });
+
+        const file = show.videoExportPath;
+        const pixel = await framePixel(show);
+        const frame = frameAt(file, 2);
+        // Filled in its red, well away from its center, where a dot never reaches
+        const red = (x: number, y: number) => {
+            const [r, g, b] = frame(pixel(x, y));
+            return r - g > 50 && r - b > 50;
+        };
+        // 4 m is 79 field units, 2 m is 39: the front-facing riser reaches 1.5 m to each side,
+        // not 1.5 m up or down
+        expect(red(700, 500)).toBe(true);
+        expect(red(700 + 30, 500)).toBe(true);
+        expect(red(700 - 30, 500)).toBe(true);
+        expect(red(700, 500 + 30)).toBe(false);
+        // The turned one is long down the field instead
+        expect(red(1000, 300 + 30)).toBe(true);
+        expect(red(1000 + 30, 300)).toBe(false);
+    });
+});
+
 test.describe("losing WebGL mid-export", () => {
     test.use({
         // A 32 s show, so the export is still drawing when its context goes

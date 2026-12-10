@@ -6,6 +6,7 @@ import type { OffFieldAt } from "@/cues/offField";
 import type { FieldView } from "@/field/three/fieldView";
 import type { OffscreenField } from "@/field/three/offscreenField";
 import type { FieldViewFrom } from "@/field/fieldViewFrom";
+import type { ShowFieldItems } from "@/field/three/useShowFieldItems";
 import { audienceMarkReach } from "@/field/fieldPlan";
 import {
     drawBranding,
@@ -130,7 +131,12 @@ export interface CreateVideoRenderContextArgs {
     viewFrom?: FieldViewFrom;
     /** Who's off the field (Visible cues, fork #1245): not drawn. Null for nobody. */
     offFieldAt?: OffFieldAt | null;
+    /** The show's props, drawn at their size and turn and labelled as on the field (#1265) */
+    items?: VideoFieldItems;
 }
+
+/** The show's props for the video: what the field draws, and their labels. */
+export type VideoFieldItems = Pick<ShowFieldItems, "data" | "labels">;
 
 /**
  * Starts the new field off screen for the export or its preview. Rejects with
@@ -146,14 +152,19 @@ export async function createVideoRenderContext(
         fieldProperties: args.fieldProperties,
         source: args.frameSampler.source,
         appearanceSteps: args.appearanceSteps,
+        // A prop is labelled as on the field (its name, or nothing), not with its drill number
         labels: new Map(
-            args.marchers.map((marcher) => [marcher.id, marcher.drill_number]),
+            args.marchers.map((marcher) => [
+                marcher.id,
+                args.items?.labels.get(marcher.id) ?? marcher.drill_number,
+            ]),
         ),
         image: args.backgroundImage,
         width: args.width,
         height: args.height,
         viewFrom: args.viewFrom,
         offFieldAt: args.offFieldAt,
+        items: args.items?.data,
     });
     return {
         field,

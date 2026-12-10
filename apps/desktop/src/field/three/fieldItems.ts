@@ -93,7 +93,15 @@ export class FieldItems implements FieldItemSource {
     >();
     private readonly listeners = new Set<() => void>();
 
-    constructor(private readonly marchers: FieldMarchers) {
+    /**
+     * @param viewTurn degrees every Outline is drawn turned by, on top of its own turn: 180 for an
+     * export seen from the performers' side, whose positions are turned half a turn about the
+     * field's center (`turnedPositionSource`), so each Outline turns with the field.
+     */
+    constructor(
+        private readonly marchers: FieldMarchers,
+        private readonly viewTurn = 0,
+    ) {
         // The models' plans load on their own: draw them once they're here
         subscribePitPlans(() => {
             this.placedPlans.clear();
@@ -187,7 +195,10 @@ export class FieldItems implements FieldItemSource {
                 const id = ids[i];
                 const stored = this.geometryAt(id, beat);
                 if (!stored) continue;
-                const geometry = { ...stored, ...this.previews.get(id) };
+                const shown = { ...stored, ...this.previews.get(id) };
+                const geometry = this.viewTurn
+                    ? { ...shown, rotation: shown.rotation + this.viewTurn }
+                    : shown;
                 const center = { x: positions[i * 2], y: positions[i * 2 + 1] };
                 const shape = outlineShape(
                     geometry.outlineType,
