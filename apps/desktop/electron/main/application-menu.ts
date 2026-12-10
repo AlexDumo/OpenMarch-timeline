@@ -129,7 +129,7 @@ export function applicationMenuTemplate({
     basic: boolean;
     /** What Undo and Redo would do now, named (`MENU_HISTORY_CHANNEL`) */
     history?: MenuHistoryLabels;
-    /** Show File ▸ Save Now (working-copy saves are on). */
+    /** Show File ▸ Save Now (the open show saves through a working copy). */
     saveNow?: boolean;
     /** Which ticked items are on, by action (`MENU_CHECKED_CHANNEL`) */
     checked?: Readonly<Record<string, boolean>>;

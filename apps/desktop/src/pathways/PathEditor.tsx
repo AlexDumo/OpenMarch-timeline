@@ -1,8 +1,12 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
-    noteFieldLayersChanged,
-    useFieldLayerRef,
-} from "@/components/canvas/fieldLayers";
+    useCallback,
+    useEffect,
+    useLayoutEffect,
+    useMemo,
+    useRef,
+    useState,
+    useSyncExternalStore,
+} from "react";
 import clsx from "clsx";
 import { toast } from "sonner";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
@@ -36,7 +40,17 @@ import { runAction } from "@/shortcuts/registry";
 import { useShortcutOverridesStore } from "@/stores/ShortcutOverridesStore";
 import { getActionShortcutKeys } from "@/shortcuts/labels";
 import { fieldToElement, useFieldViewStore } from "@/field/three/fieldView";
-import { stackedPlacement } from "@/shapes/editor/editorPlacement";
+import {
+    fieldLayersIn,
+    noteFieldLayersChanged,
+    subscribeFieldLayers,
+    PATH_BAR_AVOIDS,
+    useFieldLayerRef,
+    type Rect,
+} from "@/components/canvas/fieldLayers";
+import { pathBarPlacement } from "./pathBarPlacement";
+import type { FieldMarchers } from "@/field/three/fieldMarchers";
+import type { FieldItems } from "@/field/three/fieldItems";
 import { useShapeEditorRect } from "@/shapes/editor/shapeEditorRect";
 import {
     KEEP_MENU_EVENTS,
@@ -135,9 +149,17 @@ function reverseLabel(along: boolean | undefined): string {
  */
 export function PathEditor({
     fieldProperties,
+    marchers,
+    items,
 }: {
     fieldProperties: FieldProperties;
+    /** Where the field draws every marcher: the bar keeps off them (#1375) */
+    marchers?: FieldMarchers;
+    /** The props on the field: the bar keeps off them too, as off a marcher */
+    items?: FieldItems;
 }) {
+    const everyone = useMarchersAt(marchers);
+    const propsAt = usePropFootprints(items, marchers);
     const session = usePathPenStore((s) => s.session);
     const hidden = usePathPenStore((s) => s.hidden);
     const ownable = usePathPenStore((s) => s.ownable);
@@ -150,7 +172,11 @@ export function PathEditor({
         const lines = ownLinesDrawn(ownLines, null, hidden, shapeToolOpen);
         return lines.length > 1 ? (
             <RichTips>
-                <OwnPathsBar lines={lines} />
+                <OwnPathsBar
+                    lines={lines}
+                    marchers={everyone}
+                    propsAt={propsAt}
+                />
             </RichTips>
         ) : null;
     }
@@ -183,6 +209,8 @@ export function PathEditor({
                     <PathEditorBar
                         session={session}
                         fieldProperties={fieldProperties}
+                        marchers={everyone}
+                        propsAt={propsAt}
                     />
                 )}
             </RichTips>
@@ -201,6 +229,8 @@ export function PathEditor({
                 <PathEditorBar
                     session={session}
                     fieldProperties={fieldProperties}
+                    marchers={everyone}
+                    propsAt={propsAt}
                 />
             </RichTips>
         </>
@@ -211,7 +241,15 @@ export function PathEditor({
  * The bar for several selected marchers each on their own path (sim round 3): how many there are,
  * and the Path pen, which draws one path for all of them
  */
-function OwnPathsBar({ lines }: { lines: readonly OwnLine[] }) {
+function OwnPathsBar({
+    lines,
+    marchers,
+    propsAt,
+}: {
+    lines: readonly OwnLine[];
+    marchers: readonly XY[];
+    propsAt: readonly (readonly XY[])[];
+}) {
     const ref = useRef<HTMLDivElement>(null);
     // A layer over the field (`fieldLayers.ts`): what keeps clear of it is placed again
     useEffect(() => {
@@ -229,15 +267,21 @@ function OwnPathsBar({ lines }: { lines: readonly OwnLine[] }) {
             }),
         [lines],
     );
-    const place = stackedPlacement(
+    const place = pathBarPlacement(
         {
             outline: outline.map((p) => fieldToElement(view, p.x, p.y)),
             width: size.width,
             height: size.height,
             fieldWidth: size.fw,
             fieldHeight: size.fh,
+            layers: size.layers,
+            marchers: marchers.map((p) => fieldToElement(view, p.x, p.y)),
+            props: propsAt.map((footprint) =>
+                footprint.map((p) => fieldToElement(view, p.x, p.y)),
+            ),
         },
         shapeBar,
+        false,
     );
     return (
         <div
@@ -273,6 +317,75 @@ function OwnPathsBar({ lines }: { lines: readonly OwnLine[] }) {
     );
 }
 
+const NO_MARCHERS: readonly XY[] = [];
+const noSubscribe = () => () => {};
+
+/**
+ * Where the field draws every marcher (not an item, not hidden), in field units, as the same array
+ * until one of them moves. Props are kept off by their footprint (`usePropFootprints`)
+ */
+function useMarchersAt(marchers: FieldMarchers | undefined): readonly XY[] {
+    const version = useSyncExternalStore(
+        marchers?.subscribe ?? noSubscribe,
+        () => marchers?.version ?? 0,
+    );
+    const last = useRef<readonly XY[]>(NO_MARCHERS);
+    return useMemo(() => {
+        void version;
+        if (!marchers) return NO_MARCHERS;
+        const at: XY[] = [];
+        const { positions, hidden, isItem } = marchers;
+        for (let i = 0; i < marchers.ids.length; i++)
+            if (!hidden[i] && !isItem[i])
+                at.push({ x: positions[i * 2]!, y: positions[i * 2 + 1]! });
+        const before = last.current;
+        const same =
+            before.length === at.length &&
+            before.every((p, i) => p.x === at[i]!.x && p.y === at[i]!.y);
+        return same ? before : (last.current = at);
+    }, [marchers, version]);
+}
+
+const NO_FOOTPRINTS: readonly (readonly XY[])[] = [];
+
+/**
+ * Where the field draws each prop's footprint (its Outline's points, in field units), as the same
+ * array until one of them moves or changes: the bar keeps off props as off marchers
+ */
+function usePropFootprints(
+    items: FieldItems | undefined,
+    marchers: FieldMarchers | undefined,
+): readonly (readonly XY[])[] {
+    const subscribe = useCallback(
+        (listener: () => void) => {
+            const offItems = items?.subscribe(listener);
+            const offMarchers = marchers?.subscribe(listener);
+            return () => {
+                offItems?.();
+                offMarchers?.();
+            };
+        },
+        [items, marchers],
+    );
+    // `outlines()` is the same array until the items or where they're drawn change
+    const outlines = useSyncExternalStore(subscribe, () => items?.outlines());
+    const last = useRef<readonly (readonly XY[])[]>(NO_FOOTPRINTS);
+    return useMemo(() => {
+        const at = (outlines ?? []).map((o) => o.points);
+        const before = last.current;
+        const same =
+            before.length === at.length &&
+            before.every(
+                (points, i) =>
+                    points.length === at[i]!.length &&
+                    points.every(
+                        (p, j) => p.x === at[i]![j]!.x && p.y === at[i]![j]!.y,
+                    ),
+            );
+        return same ? before : (last.current = at);
+    }, [outlines]);
+}
+
 /**
  * The bar's size and the field's, measured as they change; `measuredWhile` is the `phase` it was
  * last measured in, as the bar's contents change with it
@@ -287,6 +400,7 @@ function useBarSize(
         fw: Infinity,
         fh: Infinity,
         measuredWhile: undefined as string | undefined,
+        layers: [] as Rect[],
     });
     useLayoutEffect(() => {
         const el = ref.current;
@@ -299,12 +413,17 @@ function useBarSize(
                 fw: field.clientWidth,
                 fh: field.clientHeight,
                 measuredWhile: phase,
+                layers: fieldLayersIn(field, PATH_BAR_AVOIDS, el),
             });
         measure();
         const observer = new ResizeObserver(measure);
         observer.observe(el);
         observer.observe(field);
-        return () => observer.disconnect();
+        const off = subscribeFieldLayers(measure);
+        return () => {
+            observer.disconnect();
+            off();
+        };
     }, [ref, phase]);
     return size;
 }
@@ -429,6 +548,7 @@ function selectWholeGroup(session: PathSession): void {
 
 /** While drawing: who it's for and the Line's ways to go on, the keys as keycaps */
 function PathPenBanner({ session }: { session: PathSession }) {
+    // A `task` layer: the drawing bar keeps off it (#1374)
     const layerRef = useFieldLayerRef<HTMLDivElement>();
     const overrides = useShortcutOverridesStore((s) => s.overrides);
     const keys = getActionShortcutKeys("shapeRemoveLastPoint", { overrides });
@@ -510,9 +630,13 @@ function PathPenBanner({ session }: { session: PathSession }) {
 function PathEditorBar({
     session,
     fieldProperties,
+    marchers,
+    propsAt,
 }: {
     session: PathSession;
     fieldProperties: FieldProperties;
+    marchers: readonly XY[];
+    propsAt: readonly (readonly XY[])[];
 }) {
     const ref = useRef<HTMLDivElement>(null);
     // A layer over the field (`fieldLayers.ts`): what keeps clear of it is placed again
@@ -547,7 +671,9 @@ function PathEditorBar({
     const footprint = useMemo(() => followFootprint(session), [session]);
     // Pointing at Follow shows who will lead
     const orderHover = useOrderHoverProps("follow");
-    const place = stackedPlacement(
+    const drawing = session.phase === "drawing";
+    // While drawing, along the field's edge, off where the next corner goes (#1374)
+    const place = pathBarPlacement(
         {
             outline: outline.map((p) => fieldToElement(view, p.x, p.y)),
             handles: footprint.flatMap((p) => {
@@ -558,13 +684,18 @@ function PathEditorBar({
             height: size.height,
             fieldWidth: size.fw,
             fieldHeight: size.fh,
+            layers: size.layers,
+            marchers: marchers.map((p) => fieldToElement(view, p.x, p.y)),
+            props: propsAt.map((footprint) =>
+                footprint.map((p) => fieldToElement(view, p.x, p.y)),
+            ),
         },
         shapeBar,
+        drawing,
     );
-    const drawing = session.phase === "drawing";
-    // While drawing, the bar stays where it first appeared, beside the marchers (sim round 3: it
-    // re-placed itself as the line grew, so a click meant for Finish landed on the field and
-    // added a corner). It fades while a point is dragged, as the shape editor's bar does
+    // While drawing, the bar stays where it first appeared (sim round 3: it re-placed itself as
+    // the line grew, so a click meant for Finish landed on the field and added a corner). It
+    // fades while a point is dragged, as the shape editor's bar does
     const pinned = useRef<{ left: number; top: number } | null>(null);
     if (!drawing) pinned.current = null;
     // Pinned only once the drawing bar itself was measured: the closed bar's size came first

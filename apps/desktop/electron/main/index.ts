@@ -41,6 +41,7 @@ import {
 import {
     WORKING_COPY_SETTING,
     createWorkingCopyHost,
+    showsSaveNow,
     workingCopySavesEnabled,
     type RecoverChoice,
     type WorkingCopyOpen,
@@ -69,6 +70,7 @@ import { VIEW3D_AUTO_OPEN_SETTING } from "../../src/view3d/sync/protocol";
 import { THEME_SYNC_CHANNEL } from "../../src/global/themeSync";
 import { buildApplicationMenu } from "./application-menu";
 import { onMainLanguageChange, setMainLanguage, t } from "./i18n";
+import { checkAudioBytes } from "./audioBytes";
 import { connectDiscordIpc, discordIpcPaths } from "./discord/discordIpc";
 import {
     createDiscordPresence,
@@ -312,11 +314,9 @@ ipcMain.on("settings:set", (event, settings) => {
         setMainLanguage(settings.language);
     }
 
-    // Basic leaves Play On and Loop out of the Playback menu; Save Now follows working-copy saves
-    if (
-        Object.prototype.hasOwnProperty.call(settings, "editorMode") ||
-        Object.prototype.hasOwnProperty.call(settings, WORKING_COPY_SETTING)
-    )
+    // Basic leaves Play On and Loop out of the Playback menu. Save Now follows the open show's
+    // working copy, not this setting (see onSessionChange).
+    if (Object.prototype.hasOwnProperty.call(settings, "editorMode"))
         showApplicationMenu();
 
     // Turning working-copy saves off publishes the open show now. It keeps its working copy
@@ -910,6 +910,13 @@ function initDatabaseIpcHandlers() {
             DatabaseServices.noteDatabaseActivity();
         }
     });
+    ipcMain.handle("audio:insertBytes", async (_, audio: unknown) => {
+        try {
+            return await insertAudioBytes(audio);
+        } finally {
+            DatabaseServices.noteDatabaseActivity();
+        }
+    });
     ipcMain.handle("conversion:getPending", () => conversionQuestion.current());
     ipcMain.handle("load-file:takeRefusal", () => {
         const resCode = refusalAfterReload;
@@ -1334,7 +1341,7 @@ let menuHistory: MenuHistoryLabels = { undo: null, redo: null };
 function showApplicationMenu() {
     applicationMenu = buildApplicationMenu({
         basic: store.get("editorMode") === "basic",
-        saveNow: workingCopySavesEnabled(store.get(WORKING_COPY_SETTING)),
+        saveNow: showsSaveNow(workingCopies),
         checked: menuChecked,
         history: menuHistory,
     });
@@ -2133,6 +2140,40 @@ export async function insertAudioFile(): Promise<DatabaseServices.AudioInsertRes
     }
 }
 
+/**
+ * Stores audio the renderer already holds (a drill's music) as the selected audio file, without
+ * a file picker. Only the name's base name is kept, so no path reaches the show. Refuses what
+ * `checkAudioBytes` refuses (not a name and bytes, or over `MAX_AUDIO_BYTES`) without throwing.
+ */
+export async function insertAudioBytes(
+    audio: unknown,
+): Promise<DatabaseServices.AudioInsertResponse> {
+    const checked = checkAudioBytes(audio);
+    if (!checked.ok) {
+        console.error(`insertAudioBytes: refused (${checked.messageKey})`);
+        return audioInsertError(t(checked.messageKey, checked.params));
+    }
+    const { name, data } = checked;
+    if (!DatabaseServices.databaseIsReady()) {
+        console.error("insertAudioBytes: Database is not ready");
+        return audioInsertError(t("audio.insert.noFileOpen"));
+    }
+    try {
+        const fileName = basename(name.replace(/\\/g, "/"));
+        return await DatabaseServices.insertAudioFile({
+            data,
+            path: fileName,
+            nickname: fileName,
+            selected: true,
+        });
+    } catch (err) {
+        console.error("Error inserting audio bytes:", err);
+        return audioInsertError(
+            err instanceof Error ? err.message : String(err),
+        );
+    }
+}
+
 /** Where the migration files are, in development and in a packaged build. */
 const migrationsFolderPath = () =>
     join(app.getAppPath(), "electron", "database", "migrations");
@@ -2274,8 +2315,6 @@ async function askRecoverOnOpen(
         cancelId: 2,
         noLink: true,
     };
-    // Chosen on the launch page already
-    if (approvedRecoveryId === entry.id) return "recover";
     // A Playwright run can't answer a native dialog: recover, as the safe choice.
     if (process.env.PLAYWRIGHT_SESSION) return "recover";
     const { response } = await askWorkingCopyQuestion(options);
@@ -2297,12 +2336,16 @@ const workingCopies = createWorkingCopyHost({
         return choice;
     },
     askUnpublished: askAboutUnpublishedChanges,
+    // Chosen on the launch page already
+    approvedRecoveryId: () => approvedRecoveryId,
     onSessionChange: (session) => {
         if (session)
             workingCopyTelemetry.sessionStarted(
                 syncServiceOf(session.showPath),
             );
         else workingCopyTelemetry.sessionEnded();
+        // File ▸ Save Now is there while the open show saves through a working copy
+        showApplicationMenu();
     },
 });
 
