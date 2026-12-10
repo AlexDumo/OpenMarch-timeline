@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { FieldProperties } from "@openmarch/core";
 import path from "node:path";
 import type { Page } from "@playwright/test";
 import { test, expect, type Show } from "../fixtures.mjs";
@@ -57,10 +58,15 @@ test.use({
     },
 });
 
-async function exportDrillCharts(page: Page) {
+async function exportDrillCharts(page: Page, { performers = false } = {}) {
     await page.getByRole("tab", { name: "File" }).click();
     await page.getByRole("button", { name: "Export", exact: true }).click();
     await page.getByRole("tab", { name: "Drill Charts" }).click();
+    if (performers)
+        await page
+            .getByRole("dialog")
+            .getByRole("radio", { name: "Performers" })
+            .click();
     const exportButton = page
         .getByRole("dialog")
         .getByRole("button", { name: "Export", exact: true });
@@ -143,4 +149,32 @@ test("draws each prop at its size and turn on the drill charts", async ({
     expect(turned!.group, "11's name isn't shown").not.toContain("<text");
 
     expect(propShape(svg, 12), "12 is hidden in the Props panel").toBeNull();
+});
+
+test("turns the props with the field on charts seen from the performers' side", async ({
+    show,
+}) => {
+    const { page } = show;
+    await waitForField(page);
+    await exportDrillCharts(page, { performers: true });
+
+    const [row] = await show.query<{ json_data: string }>(
+        "SELECT json_data FROM field_properties",
+    );
+    const field = new FieldProperties(JSON.parse(row.json_data));
+    const svg = overviewChart(show, 1);
+    // Turned half a turn about the field's center: each prop stands opposite, keeping its shape
+    const front = propShape(svg, 10);
+    expect(front!.center.x).toBeCloseTo(field.width - 700, 3);
+    expect(front!.center.y).toBeCloseTo(field.height - 500, 3);
+    expect(front!.width, "10 is still 4 m across").toBeCloseTo(
+        4 * PIXELS_PER_METER,
+        0,
+    );
+    const turned = propShape(svg, 11);
+    expect(turned!.center.x).toBeCloseTo(field.width - 1000, 3);
+    expect(turned!.depth, "11 is still long down the field").toBeCloseTo(
+        4 * PIXELS_PER_METER,
+        0,
+    );
 });

@@ -20,6 +20,8 @@ import { useTimingObjects } from "@/hooks";
 import { useQuery } from "@tanstack/react-query";
 import { useTimelineResolverStore } from "@/timeline/timelineStore";
 import { timelinePreviewPositions } from "./svgPreviewPositions";
+import { useShowFieldItems } from "@/hooks/useShowFieldItems";
+import type { DrillChartItems } from "@/components/exporting/utils/drillChartProps";
 
 const SVG_GENERATION_ERROR = "ERROR: Failed to generate SVG";
 
@@ -30,7 +32,9 @@ const SvgPreviewHandler: React.FC = () => {
     const handlerRegisteredRef = useRef(false);
 
     const { data: fieldProperties } = useQuery(fieldPropertiesQueryOptions());
-    const { pages = [] } = useTimingObjects() ?? {};
+    const { pages = [], beats } = useTimingObjects() ?? {};
+    // The props, drawn on the thumbnail as on the drill charts (#1589)
+    const showItems = useShowFieldItems(beats);
     const { data: marchers } = useQuery(allMarchersQueryOptions());
     const { data: sectionAppearances } = useQuery(
         allSectionAppearancesQueryOptions(),
@@ -81,6 +85,14 @@ const SvgPreviewHandler: React.FC = () => {
     const marchersRef = useRef(Array.isArray(marchers) ? marchers : []);
     const pagesRef = useRef(pages);
     const marcherAppearancesByPageIdRef = useRef(marcherAppearancesByPageId);
+    const itemsRef = useRef<DrillChartItems | undefined>(undefined);
+
+    useEffect(() => {
+        itemsRef.current =
+            showItems.isLoading || showItems.hasError
+                ? undefined
+                : { data: showItems.data, labels: showItems.labels };
+    }, [showItems]);
 
     useEffect(() => {
         fieldPropertiesRef.current = fieldProperties;
@@ -134,6 +146,7 @@ const SvgPreviewHandler: React.FC = () => {
                     halfLines: true,
                     individualCharts: false,
                     useImagePlaceholder: false,
+                    items: itemsRef.current,
                 });
 
                 const svg = SVGs?.[0]?.[0];

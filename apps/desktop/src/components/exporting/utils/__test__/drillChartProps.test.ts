@@ -10,6 +10,11 @@ import type { PropTurnAt } from "@/items/propTurns";
 import { pageEndBeat } from "@/timeline/pageEndBeat";
 import { drillChartProps, type DrillChartItems } from "../drillChartProps";
 import { generateDrillChartExportSVGs } from "../svg-generator";
+import { drillChartSvg, fieldSvg, propSvg } from "../drillChartSvg";
+import { loadPitPlans } from "@/view3d/core/pit/pitPlan";
+import PDFDocument from "pdfkit";
+// @ts-expect-error - svg-to-pdfkit has no types
+import SVGtoPDF from "svg-to-pdfkit";
 import { pagePositionMapFromRows } from "../exportPagePositions";
 import { generatePagePositions } from "../../__test__/pagePositions";
 
@@ -202,5 +207,90 @@ describe("generateDrillChartExportSVGs with props (#1589)", () => {
             individualCharts: true,
         });
         for (const charts of individual.SVGs) expect(charts[0]).toContain(prop);
+    });
+});
+
+describe("drill chart props drawn as the field draws them (#1589)", () => {
+    const theme =
+        FieldPropertiesTemplates.HIGH_SCHOOL_FOOTBALL_FIELD_NO_END_ZONES.theme;
+    const drawn = (data: Partial<DrillChartItems["data"]>) =>
+        drillChartProps({
+            items: items(data),
+            positions,
+            beat: 1,
+            seen: same,
+            offField: () => false,
+        });
+
+    it("draws equipment with a built-in model as the model's silhouette, in its color when it has one", async () => {
+        await loadPitPlans();
+        const [marimba] = drawn({
+            models: new Map([[10, "pit/marimba-5.0"]]),
+            colors: new Map([[10, { r: 0, g: 0, b: 255, a: 1 }]]),
+        });
+        expect(marimba!.silhouettes?.length).toBeGreaterThan(0);
+        const svg = propSvg(marimba!, theme);
+        expect(svg.match(/<polygon /g)).toHaveLength(
+            marimba!.silhouettes!.length,
+        );
+        expect(svg).toContain('fill="rgb(0,0,255)" fill-opacity="0.6"');
+    });
+
+    it("draws a line prop along its path, filled as the field fills it", () => {
+        const [line] = drawn({
+            changes: new Map([
+                [
+                    10,
+                    [
+                        change({
+                            outlineType: "freehand",
+                            customOutline: {
+                                points: [
+                                    { x: -0.5, y: 0 },
+                                    { x: 0, y: -0.5 },
+                                    { x: 0.5, y: 0 },
+                                ],
+                                closed: false,
+                            },
+                        }),
+                    ],
+                ],
+            ]),
+        });
+        expect(line!.closed).toBe(false);
+        const svg = propSvg(line!, theme);
+        expect(svg).toContain("<polyline ");
+        expect(svg).not.toContain("<polygon ");
+        expect(svg).toContain('fill-opacity="0.25"');
+    });
+
+    it("turns into a PDF page without warnings, as the export makes it", async () => {
+        await loadPitPlans();
+        const fieldProperties =
+            FieldPropertiesTemplates.HIGH_SCHOOL_FOOTBALL_FIELD_NO_END_ZONES;
+        const props = [
+            ...drawn({ colors: new Map([[10, { r: 255, g: 0, b: 0, a: 1 }]]) }),
+            ...drawn({ models: new Map([[10, "pit/marimba-5.0"]]) }),
+        ];
+        const svg = drillChartSvg({
+            fieldProperties,
+            field: fieldSvg(fieldProperties, {
+                gridLines: false,
+                halfLines: false,
+            }),
+            dots: [],
+            props,
+        });
+        const warnings: string[] = [];
+        const doc = new PDFDocument({ size: "LETTER", layout: "landscape" });
+        // As export-service.ts draws each chart page
+        SVGtoPDF(doc, svg, 30, 65, {
+            width: 732,
+            height: 425,
+            preserveAspectRatio: "xMidYMid meet",
+            warningCallback: (warning: string) => warnings.push(warning),
+        });
+        doc.end();
+        expect(warnings).toEqual([]);
     });
 });

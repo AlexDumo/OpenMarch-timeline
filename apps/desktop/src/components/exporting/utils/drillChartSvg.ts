@@ -247,12 +247,22 @@ const faded = (color: RgbaColor, alpha: number): RgbaColor => ({
 });
 
 /**
- * A prop as the field draws it (`planItems`): its Outline filled in its color (or faintly in the
- * theme's line color) and outlined in the line color; an item with a model, its silhouette, filled
- * fainter; with its name over it when names are shown (#1589).
+ * A prop as the field draws it (`planItems`): its Outline (or, for an item with a model, the
+ * model's silhouette) filled in its color, or faintly in the theme's line color (fainter still
+ * for a silhouette), and outlined in the line color. An open Outline (a line or arc prop) is
+ * filled across its ends as the field fills it. With its name over it when names are shown (#1589).
  */
 export function propSvg(prop: DrillChartProp, theme: FieldTheme): string {
     const line = theme.primaryStroke;
+    const fill = paint(
+        "fill",
+        prop.color
+            ? faded(prop.color, COLORED_ITEM_FILL_ALPHA)
+            : faded(
+                  line,
+                  prop.silhouettes ? EQUIPMENT_FILL_ALPHA : ITEM_FILL_ALPHA,
+              ),
+    );
     const stroke = `${paint("stroke", line)} stroke-width="${num(ITEM_STROKE_WIDTH)}" stroke-linejoin="round"`;
     const points = (ring: readonly { x: number; y: number }[]) =>
         ring.map((p) => `${num(p.x)},${num(p.y)}`).join(" ");
@@ -260,17 +270,12 @@ export function propSvg(prop: DrillChartProp, theme: FieldTheme): string {
     const shapes = prop.silhouettes
         ? prop.silhouettes.map(
               (ring) =>
-                  `<polygon points="${points(ring)}" ${paint("fill", faded(line, EQUIPMENT_FILL_ALPHA))} ${stroke} />`,
+                  `<polygon points="${points(ring)}" ${fill} ${stroke} />`,
           )
         : [
               prop.closed
-                  ? `<polygon points="${points(prop.points)}" ${paint(
-                        "fill",
-                        prop.color
-                            ? faded(prop.color, COLORED_ITEM_FILL_ALPHA)
-                            : faded(line, ITEM_FILL_ALPHA),
-                    )} ${stroke} />`
-                  : `<polyline points="${points(prop.points)}" fill="none" ${stroke} />`,
+                  ? `<polygon points="${points(prop.points)}" ${fill} ${stroke} />`
+                  : `<polyline points="${points(prop.points)}" ${fill} ${stroke} />`,
           ];
     const label = prop.label
         ? text({

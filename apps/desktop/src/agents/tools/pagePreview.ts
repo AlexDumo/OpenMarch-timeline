@@ -14,6 +14,14 @@ import { allMarchersQueryOptions } from "@/hooks/queries/useMarchers";
 import { fieldPropertiesQueryOptions } from "@/hooks/queries/useFieldProperties";
 import { readShowTiming } from "@/timeline/showTiming";
 import {
+    allItemsQueryOptions,
+    itemGeometryQueryOptions,
+} from "@/hooks/queries/useItems";
+import { allCuesQueryOptions } from "@/hooks/queries/useCues";
+import { showAssetsQueryOptions } from "@/hooks/queries/useShowAssets";
+import { showFieldItemsFrom } from "@/hooks/useShowFieldItems";
+import { useUiSettingsStore } from "@/stores/UiSettingsStore";
+import {
     readTimelinePageSnapshot,
     sampleTimelinePagePositions,
 } from "@/timeline/timelinePagePositions";
@@ -107,7 +115,7 @@ export function pagePreviewTool(): AgentToolSpec {
         run: async (args) => {
             const parsed = checkParams(params, args);
             if ("refusal" in parsed) return { result: parsed.refusal };
-            const { pages } = await readShowTiming(db);
+            const { pages, beats } = await readShowTiming(db);
             const page = pages.find((p) => p.id === parsed.data.page);
             if (!page)
                 return {
@@ -124,11 +132,13 @@ export function pagePreviewTool(): AgentToolSpec {
                 marchers,
                 sectionAppearances,
                 backgroundImage,
+                items,
             ] = await Promise.all([
                 queryClient.fetchQuery(fieldPropertiesQueryOptions()),
                 queryClient.fetchQuery(allMarchersQueryOptions()),
                 getSectionAppearances({ db }),
                 getFieldImageForExport(),
+                chartItems(beats),
             ]);
             const snapshot = await withTimelineWriteLock(() =>
                 readTimelinePageSnapshot(db),
@@ -148,6 +158,7 @@ export function pagePreviewTool(): AgentToolSpec {
                 halfLines: true,
                 individualCharts: false,
                 useImagePlaceholder: false,
+                items,
             });
             const svg = SVGs[0]?.[0];
             if (!svg) throw new Error("The drill chart came out empty");
@@ -164,4 +175,19 @@ export function pagePreviewTool(): AgentToolSpec {
             };
         },
     };
+}
+
+/** The show's props, as the drill charts draw them (#1589), with the view settings in use now. */
+async function chartItems(beats: Parameters<typeof showFieldItemsFrom>[1]) {
+    const [itemRows, geometry, cues, assets] = await Promise.all([
+        queryClient.fetchQuery(allItemsQueryOptions()),
+        queryClient.fetchQuery(itemGeometryQueryOptions()),
+        queryClient.fetchQuery(allCuesQueryOptions()),
+        queryClient.fetchQuery(showAssetsQueryOptions()),
+    ]);
+    return showFieldItemsFrom(
+        { itemRows, geometry, cues, assets },
+        beats,
+        useUiSettingsStore.getState().uiSettings,
+    );
 }
