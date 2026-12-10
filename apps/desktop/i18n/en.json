@@ -6235,7 +6235,8 @@
             "crossfade": "Crossfade",
             "dip": "Dip to black",
             "length": "Length",
-            "counts": "{count, plural, one {# count} other {# counts}}"
+            "counts": "{count, plural, one {# count} other {# counts}}",
+            "firstCut": "The first cut has no camera before it, so it is always a cut"
         }
     },
     "changeShortcut": {

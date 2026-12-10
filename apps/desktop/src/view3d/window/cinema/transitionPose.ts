@@ -14,12 +14,15 @@ import {
     type PerformerPose,
 } from "../camera/followMath";
 import { performerPoseInto } from "../camera/performerTrack";
+import { shortestTurnDeg } from "../camera/rigController";
 import { wideShotPose } from "./directorStore";
 
 export interface TransitionPose {
     readonly position: Vector3Tuple;
     readonly target: Vector3Tuple;
     readonly fovDeg: number;
+    /** The picture's roll, degrees clockwise as seen from behind (`RigController.rollDeg`) */
+    readonly rollDeg: number;
 }
 
 const performer: PerformerPose = {
@@ -47,6 +50,7 @@ export function transitionPose(
             position: wide.position,
             target: wide.target,
             fovDeg: wide.fovDeg,
+            rollDeg: 0,
         };
     }
     const fovDeg = seat.fovDeg ?? SEAT_FOV_DEG;
@@ -56,9 +60,9 @@ export function transitionPose(
             seat.follow.mode === "pov"
                 ? povPose(performer, povLookOf(seat.follow))
                 : thirdPersonPose(performer, seat.follow);
-        return { ...aim, fovDeg };
+        return { ...aim, fovDeg, rollDeg: 0 };
     }
-    return { ...seatAim(seat), fovDeg };
+    return { ...seatAim(seat), fovDeg, rollDeg: seat.rollDeg ?? 0 };
 }
 
 /** `t` of the way (0 to 1) from one pose to another. */
@@ -76,5 +80,6 @@ export function blendPoses(
         position: mix(from.position, to.position),
         target: mix(from.target, to.target),
         fovDeg: from.fovDeg + (to.fovDeg - from.fovDeg) * t,
+        rollDeg: from.rollDeg + shortestTurnDeg(from.rollDeg, to.rollDeg) * t,
     };
 }

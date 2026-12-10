@@ -363,26 +363,42 @@ export function CamerasLaneView({
                         const counts = cut?.transitionCounts ?? 0;
                         if (i === 0 || kind === "cut" || counts <= 0)
                             return null;
+                        // Where a cut's fade starts: never before the cut before it
+                        const fadeStart = (j: number) => {
+                            const into = shownCuts.find(
+                                (c) => c.id === bars[j]!.cutId,
+                            );
+                            const fades =
+                                into?.transition === "crossfade" ||
+                                into?.transition === "dip";
+                            return fades
+                                ? Math.max(
+                                      bars[j - 1]!.from,
+                                      bars[j]!.from -
+                                          (into?.transitionCounts ?? 0),
+                                  )
+                                : bars[j]!.from;
+                        };
+                        // A move ends where the next cut's fade starts (`timedCuts`)
                         const [from, to] =
                             kind === "smooth"
                                 ? [
                                       bar.from,
-                                      Math.min(bar.to, bar.from + counts),
-                                  ]
-                                : [
-                                      Math.max(
-                                          bars[i - 1]!.from,
-                                          bar.from - counts,
+                                      Math.min(
+                                          bar.to,
+                                          bar.from + counts,
+                                          i + 1 < bars.length
+                                              ? fadeStart(i + 1)
+                                              : Infinity,
                                       ),
-                                      bar.from,
-                                  ];
+                                  ]
+                                : [fadeStart(i), bar.from];
                         return (
                             <div
                                 key={`transition-${bar.cutId}`}
                                 aria-hidden
                                 data-testid="cameras-lane-transition"
                                 data-transition={kind}
-                                title={t(TRANSITION_NAME[kind])}
                                 className="border-accent/60 pointer-events-none absolute top-0 bottom-0 border-x bg-[repeating-linear-gradient(135deg,var(--color-accent)_0_2px,transparent_2px_6px)] opacity-50"
                                 style={{
                                     left: xOf(from),
@@ -425,6 +441,12 @@ export function CamerasLaneView({
                     transition={
                         cuts.find((c) => c.id === menu.cutId)?.transition ??
                         "cut"
+                    }
+                    transitionReason={
+                        pausedReason ??
+                        (bars[0]?.cutId === menu.cutId
+                            ? t("cameraLane.transition.firstCut")
+                            : null)
                     }
                     transitionCounts={
                         cuts.find((c) => c.id === menu.cutId)
@@ -647,6 +669,7 @@ function CutMenuView({
     onChangeCamera,
     transition,
     transitionCounts,
+    transitionReason,
     onSetTransition,
     onDelete,
     onClose,
@@ -659,6 +682,8 @@ function CutMenuView({
     onChangeCamera: (cameraId: string) => void;
     transition: CutTransition;
     transitionCounts: number | null;
+    /** Why the transition can't change: paused, or the first cut has no camera before it */
+    transitionReason: string | null;
     onSetTransition: (transition: CutTransition, counts?: number) => void;
     onDelete: () => void;
     onClose: () => void;
@@ -748,7 +773,7 @@ function CutMenuView({
                                     <MenuItemWithReason
                                         key={kind}
                                         testId={`cut-menu-transition-${kind}`}
-                                        reason={pausedReason}
+                                        reason={transitionReason}
                                         reasonTestId={`cut-menu-transition-${kind}-reason`}
                                         checked={
                                             kind === transition || undefined
@@ -775,7 +800,7 @@ function CutMenuView({
                                             <MenuItemWithReason
                                                 key={counts}
                                                 testId={`cut-menu-transition-counts-${counts}`}
-                                                reason={pausedReason}
+                                                reason={transitionReason}
                                                 reasonTestId={`cut-menu-transition-counts-${counts}-reason`}
                                                 checked={
                                                     counts ===

@@ -53,6 +53,7 @@ import { useCameraStore } from "./camera/cameraStore";
 import { cameraLens, clampEyeWidth } from "@/view3d/core/cameraList";
 import { transitionPose } from "./cinema/transitionPose";
 import { useView3dSceneStore } from "./sceneStore";
+import { requestDraw } from "./drawWake";
 import {
     pictureTransition,
     usePictureTransitionStore,
@@ -212,6 +213,8 @@ function Draw() {
             incoming: new PerspectiveCamera(),
             // Made at the first Human eye camera a crossfade brings in
             eye: null as EyeDraw | null,
+            /** Overlay kinds to draw once, see-through, in the next frame (the warm-up's) */
+            overlayWarm: [] as (readonly [Texture | null, boolean, boolean])[],
         };
     }, []);
     // Draws each crossfade's incoming camera once, small, ahead of the first crossfade: the GPU
@@ -263,6 +266,8 @@ function Draw() {
                 );
                 camera.position.set(...pose.position);
                 camera.lookAt(...pose.target);
+                if (pose.rollDeg !== 0)
+                    camera.rotateZ((-pose.rollDeg * Math.PI) / 180);
                 camera.updateMatrixWorld();
                 const seat = cameras.find((c) => c.id === id);
                 const eyeWidthDeg =
@@ -310,41 +315,34 @@ function Draw() {
                 await compileInto(null, parts.overlay, parts.flat);
             }
             if (stopped) return;
+            // Into pictures only: the screen is drawn in a frame (`overlayWarm` below)
             const small = incomingTarget(8, 8);
             const drawingTo = gl.getRenderTarget();
-            const shadows = gl.shadowMap.autoUpdate;
-            gl.shadowMap.autoUpdate = false;
-            for (const shot of shots) {
-                if (shot.eyeWidthDeg !== null)
-                    drawThroughEye(
-                        gl,
-                        parts.eye!,
-                        scene,
-                        shot.camera,
-                        shot.eyeWidthDeg,
-                        width,
-                        height,
-                    );
-                else {
-                    gl.setRenderTarget(small);
-                    gl.clear();
-                    gl.render(scene, shot.camera);
+            try {
+                for (const shot of shots) {
+                    if (shot.eyeWidthDeg !== null)
+                        drawThroughEye(
+                            gl,
+                            parts.eye!,
+                            scene,
+                            shot.camera,
+                            shot.eyeWidthDeg,
+                            width,
+                            height,
+                        );
+                    else {
+                        gl.setRenderTarget(small);
+                        gl.clear();
+                        gl.render(scene, shot.camera);
+                    }
                 }
+            } finally {
+                gl.setRenderTarget(drawingTo);
+                small.dispose();
             }
-            gl.shadowMap.autoUpdate = shadows;
-            small.dispose();
-            // And the overlay once per kind, see-through, for the same GPU setup on the screen
-            const clears = gl.autoClear;
-            gl.autoClear = false;
-            gl.setRenderTarget(null);
-            for (const [map, toneMapped, wanted] of overlays()) {
-                if (!wanted) continue;
-                setOverlay(material, map, toneMapped);
-                material.opacity = 0;
-                gl.render(parts.overlay, parts.flat);
-            }
-            gl.autoClear = clears;
-            gl.setRenderTarget(drawingTo);
+            // The overlay once per kind, see-through, in the next frame drawn
+            parts.overlayWarm = overlays().filter(([, , wanted]) => wanted);
+            requestDraw(100);
         }
     }, [
         gl,
@@ -382,9 +380,21 @@ function Draw() {
                 probe.push(performance.now() - began);
             }
         }
+        const { material, target, incoming } = parts;
+        if (parts.overlayWarm.length > 0) {
+            const clears = gl.autoClear;
+            gl.autoClear = false;
+            gl.setRenderTarget(null);
+            for (const [map, toneMapped] of parts.overlayWarm) {
+                setOverlay(material, map, toneMapped);
+                material.opacity = 0;
+                gl.render(parts.overlay, parts.flat);
+            }
+            gl.autoClear = clears;
+            parts.overlayWarm = [];
+        }
         const now = pictureTransition();
         if (!now || now.amount <= 0) return;
-        const { material, target, incoming } = parts;
         if (now.kind === "crossfade") {
             const [width, height] = incomingSize(gl);
             if (target.width !== width || target.height !== height)
@@ -396,14 +406,16 @@ function Draw() {
             incoming.fov = now.pose.fovDeg;
             incoming.position.set(...now.pose.position);
             incoming.lookAt(...now.pose.target);
+            if (now.pose.rollDeg !== 0)
+                incoming.rotateZ((-now.pose.rollDeg * Math.PI) / 180);
             incoming.updateProjectionMatrix();
             incoming.updateMatrixWorld();
             const probe = window.__view3dCrossfadeMs;
             const context = probe ? gl.getContext() : null;
             context?.finish();
             const began = probe ? performance.now() : 0;
-            const shadows = gl.shadowMap.autoUpdate;
-            gl.shadowMap.autoUpdate = false;
+            // The shadow map is this frame's: the scene's own draw used up its update
+            // (`DrawWhenNeeded` keeps `autoUpdate` off and asks for one when things move)
             if (now.eyeWidthDeg !== null) {
                 // A Human eye camera fades in through its own lens, as it shows once in
                 parts.eye ??= createEyeDraw(gl);
@@ -426,7 +438,6 @@ function Draw() {
                 gl.render(scene, incoming);
                 setOverlay(material, target.texture, true);
             }
-            gl.shadowMap.autoUpdate = shadows;
             if (probe && context) {
                 context.finish();
                 probe.push(performance.now() - began);

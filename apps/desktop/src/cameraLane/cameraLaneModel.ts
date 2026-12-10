@@ -89,7 +89,8 @@ export interface TimedCut {
 /**
  * The cuts in show time, in order, from each beat's time (seconds). Cuts on unknown beats drop.
  * `beats` in show order. A transition's counts are measured from its cut's beat; one never
- * reaches past the cut before (a fade) or the cut after (a move).
+ * reaches past the cut before (a fade) or the cut after (a move), and a move ends where the next
+ * cut's fade starts.
  */
 export function timedCuts(
     cuts: readonly CameraCut[],
@@ -107,7 +108,7 @@ export function timedCuts(
                 : [{ cut, index, startMs: msAt(index) }];
         })
         .sort((a, b) => a.startMs - b.startMs || a.cut.id - b.cut.id);
-    return placed.map(({ cut, index, startMs }, i) => {
+    const timed = placed.map(({ cut, index, startMs }, i) => {
         const transition = cut.transition ?? "cut";
         const counts = cut.transitionCounts ?? 0;
         const previous = placed[i - 1]?.startMs;
@@ -126,6 +127,13 @@ export function timedCuts(
             fromMs,
             toMs,
         };
+    });
+    // A move and the next cut's fade never overlap: the move ends where the fade starts
+    return timed.map((cut, i) => {
+        const next = timed[i + 1];
+        return cut.transition === "smooth" && next && next.fromMs < cut.toMs
+            ? { ...cut, toMs: Math.max(cut.startMs, next.fromMs) }
+            : cut;
     });
 }
 

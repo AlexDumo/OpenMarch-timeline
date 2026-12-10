@@ -177,6 +177,33 @@ describe("transitions in show time", () => {
         });
     });
 
+    it("ends a move where the next cut's fade starts", () => {
+        const both = timedCuts(
+            [
+                { id: 1, beatId: 101, cameraId: "a" },
+                {
+                    id: 2,
+                    beatId: 105,
+                    cameraId: "b",
+                    transition: "smooth",
+                    transitionCounts: 4,
+                },
+                {
+                    id: 3,
+                    beatId: 109,
+                    cameraId: "c",
+                    transition: "crossfade",
+                    transitionCounts: 2,
+                },
+            ],
+            beats,
+        );
+        expect(both[1]).toMatchObject({ fromMs: 2500, toMs: 3500 });
+        expect(both[2]).toMatchObject({ fromMs: 3500, toMs: 4500 });
+        expect(transitionAt(both, 3600)?.transition).toBe("crossfade");
+        expect(transitionAt(both, 3600)?.t).toBeCloseTo(0.1);
+    });
+
     it("keeps a fade inside the shot before it", () => {
         const short = timedCuts(
             [
