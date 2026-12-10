@@ -13,14 +13,7 @@ import {
 import { allMarchersQueryOptions } from "@/hooks/queries/useMarchers";
 import { fieldPropertiesQueryOptions } from "@/hooks/queries/useFieldProperties";
 import { readShowTiming } from "@/timeline/showTiming";
-import {
-    allItemsQueryOptions,
-    itemGeometryQueryOptions,
-} from "@/hooks/queries/useItems";
-import { allCuesQueryOptions } from "@/hooks/queries/useCues";
-import { showAssetsQueryOptions } from "@/hooks/queries/useShowAssets";
-import { showFieldItemsFrom } from "@/hooks/useShowFieldItems";
-import { useUiSettingsStore } from "@/stores/UiSettingsStore";
+import { readDrillChartProps } from "@/components/exporting/utils/readDrillChartProps";
 import {
     readTimelinePageSnapshot,
     sampleTimelinePagePositions,
@@ -129,16 +122,14 @@ export function pagePreviewTool(): AgentToolSpec {
                 };
             const [
                 fieldProperties,
-                marchers,
+                { marchers, items, offFieldAt },
                 sectionAppearances,
                 backgroundImage,
-                items,
             ] = await Promise.all([
                 queryClient.fetchQuery(fieldPropertiesQueryOptions()),
-                queryClient.fetchQuery(allMarchersQueryOptions()),
+                marchersAndProps(beats),
                 getSectionAppearances({ db }),
                 getFieldImageForExport(),
-                chartItems(beats),
             ]);
             const snapshot = await withTimelineWriteLock(() =>
                 readTimelinePageSnapshot(db),
@@ -159,6 +150,7 @@ export function pagePreviewTool(): AgentToolSpec {
                 individualCharts: false,
                 useImagePlaceholder: false,
                 items,
+                offFieldAt,
             });
             const svg = SVGs[0]?.[0];
             if (!svg) throw new Error("The drill chart came out empty");
@@ -177,17 +169,10 @@ export function pagePreviewTool(): AgentToolSpec {
     };
 }
 
-/** The show's props, as the drill charts draw them (#1589), with the view settings in use now. */
-async function chartItems(beats: Parameters<typeof showFieldItemsFrom>[1]) {
-    const [itemRows, geometry, cues, assets] = await Promise.all([
-        queryClient.fetchQuery(allItemsQueryOptions()),
-        queryClient.fetchQuery(itemGeometryQueryOptions()),
-        queryClient.fetchQuery(allCuesQueryOptions()),
-        queryClient.fetchQuery(showAssetsQueryOptions()),
-    ]);
-    return showFieldItemsFrom(
-        { itemRows, geometry, cues, assets },
-        beats,
-        useUiSettingsStore.getState().uiSettings,
-    );
+/** The performers, and the props and who's off the field as the drill charts draw them (#1589) */
+async function marchersAndProps(
+    beats: Parameters<typeof readDrillChartProps>[0],
+) {
+    const marchers = await queryClient.fetchQuery(allMarchersQueryOptions());
+    return { marchers, ...(await readDrillChartProps(beats, marchers)) };
 }

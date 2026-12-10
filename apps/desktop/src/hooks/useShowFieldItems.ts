@@ -98,22 +98,21 @@ export interface ShowFieldItemsSettings {
 }
 
 /**
- * What a field draws of the show's items (`FieldItems.set`), and each one's label, from the reads
- * and the view settings. Pure, for the hook and its tests.
+ * What a field draws of the show's items (`FieldItems.set`), from the reads and the props hidden
+ * in the Props panel. Pure.
  *
  * @param beats the show's spec beats in order, beat 0 included
  */
-export function showFieldItemsFrom(
+export function showFieldItemsData(
     reads: Pick<
         ShowFieldItemsQueries,
         "itemRows" | "geometry" | "cues" | "assets"
     >,
     beats: readonly (PropTurnBeat & { index: number })[],
-    settings: ShowFieldItemsSettings,
-): Pick<ShowFieldItems, "data" | "labels"> {
+    hiddenPropIds: ShowFieldItemsSettings["hiddenPropIds"],
+): FieldItemsData {
     const { itemRows, geometry, cues, assets } = reads;
-    const { hiddenPropIds, showPropNames, propNameOverrides } = settings;
-    const data: FieldItemsData = {
+    return {
         itemIds: new Set(itemRows.map((item) => item.marcher_id)),
         changes: itemOutlineChanges({
             items: itemRows,
@@ -144,7 +143,18 @@ export function showFieldItemsFrom(
         ),
         library: libraryModels(assets),
     };
-    const labels = new Map(
+}
+
+/** Each item's label by marcher id: its name (or drill number) when names are shown, else "". */
+export function showFieldItemLabels(
+    itemRows: readonly ItemRow[],
+    settings: Pick<
+        ShowFieldItemsSettings,
+        "showPropNames" | "propNameOverrides"
+    >,
+): ReadonlyMap<number, string> {
+    const { showPropNames, propNameOverrides } = settings;
+    return new Map(
         itemRows.map((item) => [
             item.marcher_id,
             (propNameOverrides[item.id] ?? showPropNames)
@@ -153,7 +163,26 @@ export function showFieldItemsFrom(
                 : "",
         ]),
     );
-    return { data, labels };
+}
+
+/**
+ * What a field draws of the show's items and each one's label, from the reads and the view
+ * settings (`showFieldItemsData`, `showFieldItemLabels`), for reads made outside React.
+ *
+ * @param beats the show's spec beats in order, beat 0 included
+ */
+export function showFieldItemsFrom(
+    reads: Pick<
+        ShowFieldItemsQueries,
+        "itemRows" | "geometry" | "cues" | "assets"
+    >,
+    beats: readonly (PropTurnBeat & { index: number })[],
+    settings: ShowFieldItemsSettings,
+): Pick<ShowFieldItems, "data" | "labels"> {
+    return {
+        data: showFieldItemsData(reads, beats, settings.hiddenPropIds),
+        labels: showFieldItemLabels(reads.itemRows, settings),
+    };
 }
 
 /**
@@ -183,27 +212,20 @@ export function useShowFieldItems(
                 propNameOverrides: s.uiSettings.propNameOverrides,
             })),
         );
-    const { data, labels } = useMemo(
+    // Apart, so showing or hiding names doesn't rebuild what the field draws
+    const data = useMemo(
         () =>
-            showFieldItemsFrom(
+            showFieldItemsData(
                 { itemRows, geometry, cues, assets },
                 beats ?? [],
-                {
-                    hiddenPropIds,
-                    showPropNames,
-                    propNameOverrides,
-                },
+                hiddenPropIds,
             ),
-        [
-            itemRows,
-            geometry,
-            cues,
-            assets,
-            beats,
-            hiddenPropIds,
-            showPropNames,
-            propNameOverrides,
-        ],
+        [itemRows, geometry, cues, assets, beats, hiddenPropIds],
+    );
+    const labels = useMemo(
+        () =>
+            showFieldItemLabels(itemRows, { showPropNames, propNameOverrides }),
+        [itemRows, showPropNames, propNameOverrides],
     );
     return {
         data,

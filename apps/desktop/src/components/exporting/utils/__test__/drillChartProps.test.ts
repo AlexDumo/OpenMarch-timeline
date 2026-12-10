@@ -12,6 +12,7 @@ import { drillChartProps, type DrillChartItems } from "../drillChartProps";
 import { generateDrillChartExportSVGs } from "../svg-generator";
 import { drillChartSvg, fieldSvg, propSvg } from "../drillChartSvg";
 import { loadPitPlans } from "@/view3d/core/pit/pitPlan";
+import { ITEM_FILL_ALPHA } from "@/field/three/itemsPlan";
 import PDFDocument from "pdfkit";
 // @ts-expect-error - svg-to-pdfkit has no types
 import SVGtoPDF from "svg-to-pdfkit";
@@ -236,42 +237,39 @@ describe("drill chart props drawn as the field draws them (#1589)", () => {
         expect(svg).toContain('fill="rgb(0,0,255)" fill-opacity="0.6"');
     });
 
+    /** Prop 10 as an open freehand line */
+    const LINE = new Map([
+        [
+            10,
+            [
+                change({
+                    outlineType: "freehand",
+                    customOutline: {
+                        points: [
+                            { x: -0.5, y: 0 },
+                            { x: 0, y: -0.5 },
+                            { x: 0.5, y: 0 },
+                        ],
+                        closed: false,
+                    },
+                }),
+            ],
+        ],
+    ]);
+
     it("draws a line prop along its path, filled as the field fills it", () => {
-        const [line] = drawn({
-            changes: new Map([
-                [
-                    10,
-                    [
-                        change({
-                            outlineType: "freehand",
-                            customOutline: {
-                                points: [
-                                    { x: -0.5, y: 0 },
-                                    { x: 0, y: -0.5 },
-                                    { x: 0.5, y: 0 },
-                                ],
-                                closed: false,
-                            },
-                        }),
-                    ],
-                ],
-            ]),
-        });
+        const [line] = drawn({ changes: LINE });
         expect(line!.closed).toBe(false);
         const svg = propSvg(line!, theme);
         expect(svg).toContain("<polyline ");
         expect(svg).not.toContain("<polygon ");
-        expect(svg).toContain('fill-opacity="0.25"');
+        expect(svg).toContain(`fill-opacity="${ITEM_FILL_ALPHA}"`);
     });
 
-    it("turns into a PDF page without warnings, as the export makes it", async () => {
-        await loadPitPlans();
+    /** The chart's PDF page, as export-service.ts draws it, and the warnings on the way */
+    const pdfPage = async (props: ReturnType<typeof drawn>) => {
         const fieldProperties =
             FieldPropertiesTemplates.HIGH_SCHOOL_FOOTBALL_FIELD_NO_END_ZONES;
-        const props = [
-            ...drawn({ colors: new Map([[10, { r: 255, g: 0, b: 0, a: 1 }]]) }),
-            ...drawn({ models: new Map([[10, "pit/marimba-5.0"]]) }),
-        ];
         const svg = drillChartSvg({
             fieldProperties,
             field: fieldSvg(fieldProperties, {
@@ -282,15 +280,44 @@ describe("drill chart props drawn as the field draws them (#1589)", () => {
             props,
         });
         const warnings: string[] = [];
-        const doc = new PDFDocument({ size: "LETTER", layout: "landscape" });
-        // As export-service.ts draws each chart page
+        const doc = new PDFDocument({
+            size: "LETTER",
+            layout: "landscape",
+            compress: false,
+        });
+        const chunks: Buffer[] = [];
+        doc.on("data", (chunk: Buffer) => chunks.push(chunk));
         SVGtoPDF(doc, svg, 30, 65, {
             width: 732,
             height: 425,
             preserveAspectRatio: "xMidYMid meet",
             warningCallback: (warning: string) => warnings.push(warning),
         });
+        const ended = new Promise((resolve) => doc.on("end", resolve));
         doc.end();
+        await ended;
+        return { content: Buffer.concat(chunks).toString("latin1"), warnings };
+    };
+
+    it("turns into a PDF page without warnings, with each kind of prop drawn on it", async () => {
+        await loadPitPlans();
+        // A red rectangle, a pure blue line and a marimba in pure green: colors nothing else uses
+        const props = [
+            ...drawn({ colors: new Map([[10, { r: 255, g: 0, b: 0, a: 1 }]]) }),
+            ...drawn({
+                changes: LINE,
+                colors: new Map([[10, { r: 0, g: 0, b: 255, a: 1 }]]),
+            }),
+            ...drawn({
+                models: new Map([[10, "pit/marimba-5.0"]]),
+                colors: new Map([[10, { r: 0, g: 255, b: 0, a: 1 }]]),
+            }),
+        ];
+        const { content, warnings } = await pdfPage(props);
         expect(warnings).toEqual([]);
+        // Each one's fill color is set on the page (PDF "r g b scn")
+        for (const color of ["1 0 0 scn", "0 0 1 scn", "0 1 0 scn"])
+            expect(content).toContain(color);
+        expect((await pdfPage([])).content).not.toContain("1 0 0 scn");
     });
 });

@@ -22,6 +22,8 @@ import { useTimelineResolverStore } from "@/timeline/timelineStore";
 import { timelinePreviewPositions } from "./svgPreviewPositions";
 import { useShowFieldItems } from "@/hooks/useShowFieldItems";
 import type { DrillChartItems } from "@/components/exporting/utils/drillChartProps";
+import { useOffFieldAt } from "@/cues/useFieldPresence";
+import type { OffFieldAt } from "@/cues/offField";
 
 const SVG_GENERATION_ERROR = "ERROR: Failed to generate SVG";
 
@@ -35,6 +37,8 @@ const SvgPreviewHandler: React.FC = () => {
     const { pages = [], beats } = useTimingObjects() ?? {};
     // The props, drawn on the thumbnail as on the drill charts (#1589)
     const showItems = useShowFieldItems(beats);
+    // Who a Visible cue takes off the field, left off the thumbnail as off the drill charts
+    const offFieldAt = useOffFieldAt();
     const { data: marchers } = useQuery(allMarchersQueryOptions());
     const { data: sectionAppearances } = useQuery(
         allSectionAppearancesQueryOptions(),
@@ -86,13 +90,17 @@ const SvgPreviewHandler: React.FC = () => {
     const pagesRef = useRef(pages);
     const marcherAppearancesByPageIdRef = useRef(marcherAppearancesByPageId);
     const itemsRef = useRef<DrillChartItems | undefined>(undefined);
+    const offFieldAtRef = useRef<OffFieldAt | null | undefined>(undefined);
 
+    const { isLoading, hasError, data: itemsData, labels } = showItems;
     useEffect(() => {
         itemsRef.current =
-            showItems.isLoading || showItems.hasError
-                ? undefined
-                : { data: showItems.data, labels: showItems.labels };
-    }, [showItems]);
+            isLoading || hasError ? undefined : { data: itemsData, labels };
+    }, [isLoading, hasError, itemsData, labels]);
+
+    useEffect(() => {
+        offFieldAtRef.current = offFieldAt;
+    }, [offFieldAt]);
 
     useEffect(() => {
         fieldPropertiesRef.current = fieldProperties;
@@ -147,6 +155,7 @@ const SvgPreviewHandler: React.FC = () => {
                     individualCharts: false,
                     useImagePlaceholder: false,
                     items: itemsRef.current,
+                    offFieldAt: offFieldAtRef.current,
                 });
 
                 const svg = SVGs?.[0]?.[0];
