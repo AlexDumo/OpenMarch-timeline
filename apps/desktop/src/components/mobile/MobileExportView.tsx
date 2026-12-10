@@ -378,7 +378,7 @@ export const SubmitRevisionForm = ({
                 reportMilestone("export finished", { kind: "mobile" });
                 // Parts left out of the phone's copy (they broke a rule): say whose, once
                 const simplified = simplifiedOnPhonesMessage(
-                    result.success ? result.simplified : undefined,
+                    result.success ? result : undefined,
                 );
                 if (simplified) toast.warning(simplified);
                 else toast.success(t("mobileExport.revision.uploadSuccess"));
