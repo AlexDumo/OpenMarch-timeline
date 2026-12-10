@@ -104,7 +104,7 @@ export default function GeneralSettings() {
                         <SelectTriggerButton
                             id="language"
                             label={currentLanguageName}
-                            className="min-w-[120px]"
+                            className="min-w-120"
                         />
                         <SelectContent>
                             {APP_LANGUAGES.map((language) => (

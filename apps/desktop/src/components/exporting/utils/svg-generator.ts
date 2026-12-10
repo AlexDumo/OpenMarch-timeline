@@ -15,6 +15,8 @@ import {
     type DrillChartFieldImage,
     type DrillChartWalk,
 } from "./drillChartSvg";
+import type { OffFieldAt } from "@/cues/offField";
+import { pageEndBeat } from "@/timeline/pageEndBeat";
 import {
     pointSeenFrom,
     turnPathData,
@@ -88,6 +90,12 @@ export const generateDrillChartExportSVGs = async (args: {
      * arrays stay empty. Every marcher's dot is still drawn on them.
      */
     onlyMarcherIds?: ReadonlySet<number>;
+    /**
+     * Who's off the field (Visible cues, fork #1245), checked at each page's end, where its
+     * positions are sampled: their dots and drill numbers aren't drawn. Null or left out when the
+     * show has no Visible cue.
+     */
+    offFieldAt?: OffFieldAt | null;
     /** Write the field image as a placeholder the PDF export fills in (main process) */
     useImagePlaceholder?: boolean;
     /** Space around the field for the checkpoint labels, in field pixels */
@@ -107,6 +115,7 @@ export const generateDrillChartExportSVGs = async (args: {
         walkedPaths,
         viewFrom = "audience",
         onlyMarcherIds,
+        offFieldAt,
     } = args;
     ReadableCoords.setFieldProperties(fieldProperties);
 
@@ -132,6 +141,7 @@ export const generateDrillChartExportSVGs = async (args: {
             dots,
             focus,
             margin: svgMargin,
+            viewFrom,
         });
 
     // Everything drawn is seen from `viewFrom`; the coordinates printed stay the field's own
@@ -167,6 +177,7 @@ export const generateDrillChartExportSVGs = async (args: {
         const positions: Record<number, PagePosition> =
             marcherPagesMap.marcherPagesByPage[page.id] ?? {};
         const appearances = appearancesOn(page.id);
+        const endBeat = pageEndBeat(page);
         const dots: DrillChartDot[] = [];
         const dotsById = new Map<number, DrillChartDot>();
         for (const marcher of marchers) {
@@ -179,6 +190,7 @@ export const generateDrillChartExportSVGs = async (args: {
                 x: at.x,
                 y: at.y,
                 appearances: appearances.get(marcher.id) ?? [],
+                offField: offFieldAt?.(marcher.id, endBeat) === true,
             };
             dots.push(dot);
             dotsById.set(marcher.id, dot);

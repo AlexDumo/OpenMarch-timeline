@@ -4,6 +4,13 @@ module.exports = {
         "eslint --fix",
         "prettier --write --ignore-unknown",
     ],
+    // Module scripts and specs (e2e specs, docs-media shots): CI's format:check covers them
+    "*.{mjs,cjs,mts,cts}": [
+        "cspell --no-must-find-files",
+        "prettier --write --ignore-unknown",
+    ],
+    // Styles and pages: CI's format:check covers them too
+    "*.{css,scss,html}": "prettier --write --ignore-unknown",
     "*.{json,yml,yaml,json5,md,mdx,mdc}": [
         "cspell --no-must-find-files",
         "prettier --write --ignore-unknown",

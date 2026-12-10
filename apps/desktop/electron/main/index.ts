@@ -2,7 +2,10 @@
 import {
     MENU_ACTION_CHANNEL,
     MENU_CHECKED_CHANNEL,
+    MENU_HISTORY_CHANNEL,
     parseMenuChecked,
+    parseMenuHistory,
+    type MenuHistoryLabels,
 } from "../../src/global/menuActions";
 import {
     app,
@@ -14,6 +17,7 @@ import {
     dialog,
 } from "electron";
 import Store from "electron-store";
+import { dialogDefaultPath, rememberDialogFolder } from "./dialogFolder";
 import * as fs from "fs";
 import { release } from "node:os";
 import {
@@ -22,6 +26,10 @@ import {
     isGpuCrash,
     isWindows7,
 } from "./gpu";
+import {
+    MACOS_12_NOTICE_CHANNEL,
+    shouldShowMacOS12Notice,
+} from "./macOS12Notice";
 import { randomUUID } from "node:crypto";
 import {
     isSameFile,
@@ -33,6 +41,7 @@ import {
 import {
     WORKING_COPY_SETTING,
     createWorkingCopyHost,
+    showsSaveNow,
     workingCopySavesEnabled,
     type RecoverChoice,
     type WorkingCopyOpen,
@@ -74,7 +83,7 @@ import {
 } from "../../src/discord/discordPresenceSettings";
 import { textContextMenuTemplate } from "./textContextMenu";
 import { openSettingsWindow } from "./settings-window";
-import { registerReports } from "./reports";
+import { registerReports, rememberDrillFile } from "./reports";
 import { TRAFFIC_LIGHT_POSITION } from "./traffic-lights";
 import { handleWindowOpen } from "./window-open-policy";
 import { PDFExportService } from "./services/export-service";
@@ -191,6 +200,8 @@ import {
     electronStorageMoveDeps,
     moveRendererStorage,
 } from "./rendererStorageMove";
+import { startAgentsHost, type AgentsHost } from "./agents/agentsHost";
+import { touchesAgentsSettings } from "./agents/agentsSettings";
 import {
     initAuthBeforeReady,
     initAuthAfterReady,
@@ -302,11 +313,9 @@ ipcMain.on("settings:set", (event, settings) => {
         setMainLanguage(settings.language);
     }
 
-    // Basic leaves Play On and Loop out of the Playback menu; Save Now follows working-copy saves
-    if (
-        Object.prototype.hasOwnProperty.call(settings, "editorMode") ||
-        Object.prototype.hasOwnProperty.call(settings, WORKING_COPY_SETTING)
-    )
+    // Basic leaves Play On and Loop out of the Playback menu. Save Now follows the open show's
+    // working copy, not this setting (see onSessionChange).
+    if (Object.prototype.hasOwnProperty.call(settings, "editorMode"))
         showApplicationMenu();
 
     // Turning working-copy saves off publishes the open show now. It keeps its working copy
@@ -325,6 +334,9 @@ ipcMain.on("settings:set", (event, settings) => {
         DISCORD_SHOW_NAME_SETTING in settings
     )
         discordPresence.refresh();
+
+    // The Agents switches (ADR 0022): off closes every agent connection at once
+    if (touchesAgentsSettings(settings)) void agents?.applySettings();
 });
 
 ipcMain.handle("settings:get", (_, key) => {
@@ -383,6 +395,17 @@ app.on("child-process-gone", (_event, details) => {
         window.webContents.send(GPU_PROCESS_GONE_CHANNEL);
 });
 ipcMain.handle(GPU_CRASHED_CHANNEL, () => gpuCrashed);
+
+// The launch page's note that updates for macOS 12 end (macOS12Notice.ts)
+ipcMain.handle(MACOS_12_NOTICE_CHANNEL, () =>
+    shouldShowMacOS12Notice({
+        platform: process.platform,
+        systemVersion: process.getSystemVersion(),
+        osRelease: release(),
+        isPackaged: app.isPackaged,
+        env: process.env,
+    }),
+);
 
 // Set application name for Windows 10+ notifications
 if (process.platform === "win32") app.setAppUserModelId(app.getName());
@@ -492,6 +515,9 @@ async function createWindow(title?: string) {
     } else {
         void win.loadURL(APP_INDEX_URL);
     }
+
+    // Agent calls go to this window's editor (ADR 0022 §4.3)
+    agents?.attachWindow(win);
 
     // Test actively push message to the Electron-Renderer
     win.webContents.on("did-finish-load", () => {
@@ -613,7 +639,14 @@ async function showSaveDialogHandler(options: Electron.SaveDialogOptions) {
             filePath: process.env.PLAYWRIGHT_NEW_FILE_PATH,
         };
     }
-    return await dialog.showSaveDialog(win, options);
+    const result = await dialog.showSaveDialog(win, {
+        ...options,
+        defaultPath:
+            options.defaultPath ||
+            dialogDefaultPath({ nearFile: DatabaseServices.getDbPath() }),
+    });
+    if (!result.canceled) rememberDialogFolder(result.filePath);
+    return result;
 }
 
 /**
@@ -812,12 +845,18 @@ function initDatabaseIpcHandlers() {
     );
     ipcMain.handle("newShow:getDraftPath", () => currentNewShowDraftPath);
     ipcMain.handle("newShow:choosePreviousDotsFile", async () =>
-        choosePreviousDotsFile(win, showFileDialogFilters()),
+        choosePreviousDotsFile(
+            win,
+            showFileDialogFilters(),
+            dialogDefaultPath(),
+            rememberDialogFolder,
+        ),
     );
     // A drill from another drill-design app: the renderer reads it (@openmarch/drill-interop)
     ipcMain.handle("newShow:chooseDrillFile", async () => {
         if (!win) return null;
         const result = await dialog.showOpenDialog(win, {
+            defaultPath: dialogDefaultPath(),
             filters: [
                 {
                     name: t("fileDialog.filters.drillFile"),
@@ -829,6 +868,9 @@ function initDatabaseIpcHandlers() {
         });
         const filePath = result.filePaths[0];
         if (result.canceled || !filePath) return null;
+        rememberDialogFolder(filePath);
+        // A drill import report can send it later, even after the window reloads
+        rememberDrillFile(filePath);
         return {
             path: filePath,
             bytes: new Uint8Array(await fs.promises.readFile(filePath)),
@@ -912,6 +954,14 @@ void app.whenReady().then(async () => {
 
     // The menu and native dialogs follow the app language the renderer saves
     setMainLanguage(store.get("language"));
+
+    // Agents (ADR 0022): off until the person turns it on in Settings. Started before a show
+    // opens, so a question at startup doesn't hold up the relay's "turn on Agents" answer
+    agents = startAgentsHost({
+        userData: app.getPath("userData"),
+        version: app.getVersion(),
+        getSetting: (key) => store.get(key),
+    });
     showApplicationMenu();
     onMainLanguageChange(showApplicationMenu);
 
@@ -973,6 +1023,8 @@ void app.whenReady().then(async () => {
 
 /** Set once the app is ready (fork #404): the updater the title bar and Settings drive */
 let updates: UpdateController | null = null;
+/** Set once the app is ready: the agents server (ADR 0022), off unless its setting is on */
+let agents: AgentsHost | null = null;
 const INSTALL_ATTEMPT_KEY = "updateInstallAttempt";
 
 /** Set once the app starts quitting, for whatever reason */
@@ -981,7 +1033,10 @@ app.on("before-quit", () => {
     appIsQuitting = true;
 });
 // Not before-quit: a quit can still be cancelled then, and the status would be gone
-app.on("will-quit", () => discordPresence.stop());
+app.on("will-quit", () => {
+    discordPresence.stop();
+    void agents?.close();
+});
 /** Linux: where the update put the new AppImage, if it named it differently */
 let installedAppImage: string | undefined;
 
@@ -1272,15 +1327,28 @@ function broadcastSettingsChanged(
 let applicationMenu: Menu | null = null;
 /** Which of the menu's ticked items are on, as the editor last said (`MENU_CHECKED_CHANNEL`) */
 let menuChecked: Record<string, boolean> = {};
+/** What Undo and Redo would do, as the editor last said (`MENU_HISTORY_CHANNEL`) */
+let menuHistory: MenuHistoryLabels = { undo: null, redo: null };
 
 function showApplicationMenu() {
     applicationMenu = buildApplicationMenu({
         basic: store.get("editorMode") === "basic",
-        saveNow: workingCopySavesEnabled(store.get(WORKING_COPY_SETTING)),
+        saveNow: showsSaveNow(workingCopies),
         checked: menuChecked,
+        history: menuHistory,
     });
     Menu.setApplicationMenu(applicationMenu);
 }
+
+// The editor names the step Undo and Redo would take back (ADR 0022 §2); the menu is built again
+ipcMain.on(MENU_HISTORY_CHANNEL, (event, payload: unknown) => {
+    if (win && event.sender !== win.webContents) return;
+    const next = parseMenuHistory(payload);
+    if (next.undo === menuHistory.undo && next.redo === menuHistory.redo)
+        return;
+    menuHistory = next;
+    showApplicationMenu();
+});
 
 // The editor says which View ▸ Show on field items are on; the menu is built again when one changes
 ipcMain.on(MENU_CHECKED_CHANNEL, (_event, payload: unknown) => {
@@ -1722,6 +1790,9 @@ export async function newFile() {
     } else {
         const dialogResult = await dialog.showSaveDialog(win, {
             buttonLabel: t("fileDialog.newShow.button"),
+            defaultPath: dialogDefaultPath({
+                nearFile: DatabaseServices.getDbPath(),
+            }),
             filters: [
                 {
                     name: t("fileDialog.filters.openMarchFile"),
@@ -1731,6 +1802,7 @@ export async function newFile() {
         });
         if (dialogResult.canceled || !dialogResult.filePath) return;
         filePath = dialogResult.filePath;
+        rememberDialogFolder(filePath);
     }
 
     return createFileAtPath(filePath);
@@ -1753,6 +1825,9 @@ export async function saveFile() {
     try {
         const result = await dialog.showSaveDialog(win, {
             buttonLabel: t("fileDialog.saveCopy.button"),
+            defaultPath: dialogDefaultPath({
+                nearFile: DatabaseServices.getDbPath(),
+            }),
             filters: [
                 {
                     name: t("fileDialog.filters.openMarchFile"),
@@ -1761,6 +1836,7 @@ export async function saveFile() {
             ],
         });
         if (result.canceled || !result.filePath) return 0;
+        rememberDialogFolder(result.filePath);
         const target = resolve(result.filePath);
 
         // A copy over the open show would replace the file under its own connection, and the
@@ -1842,10 +1918,14 @@ export async function loadDatabaseFile() {
     // If there is no previous path, open a dialog
     dialog
         .showOpenDialog(win, {
+            defaultPath: dialogDefaultPath({
+                nearFile: DatabaseServices.getDbPath(),
+            }),
             filters: showFileDialogFilters(),
         })
         .then(async (path) => {
             if (path.canceled) return -1;
+            rememberDialogFolder(path.filePaths[0]);
 
             // setActiveDb saves the path once the file opens; a page-era file only asks first.
             // Add to recent files
@@ -1969,9 +2049,13 @@ function audioInsertError(
 async function pickAudioFilePath(): Promise<string | null> {
     if (!win) return null;
     const result = await dialog.showOpenDialog(win, {
+        defaultPath: dialogDefaultPath({
+            nearFile: DatabaseServices.getDbPath(),
+        }),
         filters: audioFileDialogFilters(),
     });
     if (result.canceled || !result.filePaths[0]) return null;
+    rememberDialogFolder(result.filePaths[0]);
     return result.filePaths[0];
 }
 
@@ -2189,8 +2273,6 @@ async function askRecoverOnOpen(
         cancelId: 2,
         noLink: true,
     };
-    // Chosen on the launch page already
-    if (approvedRecoveryId === entry.id) return "recover";
     // A Playwright run can't answer a native dialog: recover, as the safe choice.
     if (process.env.PLAYWRIGHT_SESSION) return "recover";
     const { response } = await askWorkingCopyQuestion(options);
@@ -2212,12 +2294,16 @@ const workingCopies = createWorkingCopyHost({
         return choice;
     },
     askUnpublished: askAboutUnpublishedChanges,
+    // Chosen on the launch page already
+    approvedRecoveryId: () => approvedRecoveryId,
     onSessionChange: (session) => {
         if (session)
             workingCopyTelemetry.sessionStarted(
                 syncServiceOf(session.showPath),
             );
         else workingCopyTelemetry.sessionEnded();
+        // File ▸ Save Now is there while the open show saves through a working copy
+        showApplicationMenu();
     },
 });
 
