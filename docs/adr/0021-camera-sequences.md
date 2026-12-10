@@ -108,7 +108,7 @@ Two tables. Both are in the undo history (D-5).
 | `sequence_id`       | Its sequence. Deleting a sequence deletes its shots.                                                 |
 | `beat_id`           | The count the shot starts on (D-3). Cascades on delete, as a backstop.                               |
 | `camera_id`         | Text: a camera's id in the venue's 3D View camera list, or null when the shot carries its own rig.   |
-| `transition`        | Text, checked in code: `cut`, `crossfade`, `dipBlack`, `smooth`, `whip`, `craneThrough`.             |
+| `transition`        | Text, checked in code: `cut`, `crossfade`, `dip`, `smooth`, `whip`, `craneThrough`.                  |
 | `transition_counts` | Whole counts, at least 1. Null means the transition's default.                                       |
 | `shot_json`         | `{ subject?, tightness?, move?, moveSettings?, rig?, rigSettings? }`, the core types. `{}` for a cut. |
 
@@ -155,10 +155,13 @@ The Director already authors in counts. This record only decides how a count is 
 A shot's transition leads into the shot, as a cue's transition leads into its result (ADR 0015,
 2026-11-25 amendment).
 
-- **Fades** (`crossfade`, `dipBlack`) run over the counts **before** the shot's beat. On the beat
+- **Fades** (`crossfade`, `dip`) run over the counts **before** the shot's beat. On the beat
   the new camera is fully in. A fade is never longer than the shot before it.
 - **Moves** (`smooth`, `whip`, `craneThrough`) run over the counts **from** the shot's beat, as
   today. A move is never longer than its own shot.
+- Amended 2026-12-10 (#1524): the stored names are `cut`, `smooth`, `crossfade` and `dip` (Dip to
+  black). A value this build doesn't know (a later `whip` or `craneThrough`) plays as a cut. A
+  null length takes the transition's default: 4 counts for `smooth`, 2 for `crossfade` and `dip`.
 - **This changes #839 for fades only.** Its four transitions are all moves and keep their timing.
 - **Defaults are in counts**, one per transition, replacing `DEFAULT_TRANSITION_MS` for stored
   shots.

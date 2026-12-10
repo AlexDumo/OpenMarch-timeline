@@ -18,6 +18,8 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { PerspectiveCamera, type WebGLRenderTarget } from "three";
 import { focalLengthFromFov } from "@/view3d/core/cameraSettings";
 import { useCameraStore } from "./camera/cameraStore";
+import { useDirectorStore } from "./cinema/directorStore";
+import { cameraLens } from "@/view3d/core/cameraList";
 import {
     createPostPipeline,
     type BloomSettings,
@@ -69,8 +71,27 @@ export default function PostFx({
     focusing: boolean;
 }) {
     const seat = useSeatView();
-    if (!bloom && !focusing && !seat.mounted) return null;
+    const eyeCutAhead = useEyeCutAhead();
+    if (!bloom && !focusing && !seat.mounted && !eyeCutAhead) return null;
     return <PostDraw bloom={bloom} seat={seat} />;
+}
+
+/**
+ * Whether Director Mode's lane cuts to a Human eye camera (fork #1524). The pass then stays
+ * mounted, drawing the plain view, so a cut to that camera doesn't wait while it starts up.
+ */
+function useEyeCutAhead(): boolean {
+    const cameras = useView3dSceneStore((s) => s.cameras);
+    const drawable = useCameraStore((s) => s.eyeLensDrawable);
+    return useDirectorStore(
+        (s) =>
+            drawable &&
+            s.mode &&
+            s.cuts.some((cut) => {
+                const camera = cameras.find((c) => c.id === cut.cameraId);
+                return !!camera && cameraLens(camera) === "eye";
+            }),
+    );
 }
 
 /**

@@ -17,10 +17,10 @@
  * Its frame runs after the post pass's (`PostFx.tsx`, priority 1); while none is mounted it draws
  * the scene itself first, as a frame with a priority takes drawing over from the canvas.
  *
- * Drawing into a picture rather than the screen makes the GPU build what it draws with afresh,
- * which froze the view for a second or two at the first crossfade. So while the lane has a fade
- * this stays mounted: it draws each crossfade's incoming camera once, small, ahead of time, and
- * draws the overlay see-through between fades.
+ * Drawing into a picture rather than the screen needs other shader versions, and the GPU's own
+ * setup for that kind of picture; done at the first crossfade, that froze the view for a second
+ * or more. So while the lane has a crossfade this stays mounted and prepares each one ahead:
+ * shaders compiled off the main thread (`compileAsync`), then one small draw per camera.
  */
 import { useEffect, useMemo } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
@@ -58,8 +58,25 @@ import {
     usePictureTransitionStore,
 } from "./cinema/pictureTransition";
 
-/** Nothing fading: the overlay draws fully see-through. */
-const IDLE = { kind: "dip", amount: 0 } as const;
+/**
+ * Sets what the overlay draws: a picture (white, so it shows as is) or, with none, black. It asks
+ * three to rebuild the material only when that changes, not every frame.
+ */
+function setOverlay(
+    material: MeshBasicMaterial,
+    map: Texture | null,
+    toneMapped: boolean,
+) {
+    material.color.set(map ? 0xffffff : 0x000000);
+    if (material.map === map && material.toneMapped === toneMapped) return;
+    // A picture added or removed, or tone mapping changed, needs another shader version
+    const rebuild =
+        (material.map === null) !== (map === null) ||
+        material.toneMapped !== toneMapped;
+    material.map = map;
+    material.toneMapped = toneMapped;
+    if (rebuild) material.needsUpdate = true;
+}
 
 /** The incoming camera's picture size, as a share of the canvas: high, then low quality. */
 const INCOMING_SCALE = { high: 0.75, low: 0.5 } as const;
@@ -77,7 +94,7 @@ declare global {
 
 export default function TransitionDraw() {
     const running = usePictureTransitionStore((s) => s.running);
-    // Mounted while the lane has a fade, so its first one doesn't wait on the GPU
+    // Mounted while the lane has a fade too, to prepare it before its first one
     const fades = useDirectorStore(
         (s) =>
             s.mode &&
@@ -209,78 +226,137 @@ function Draw() {
             .map((cut) => cut.cameraId ?? "")
             .join("|"),
     );
+    const dips = useDirectorStore((s) =>
+        s.cuts.some((cut) => cut.transition === "dip"),
+    );
     const eyeDrawable = useCameraStore((s) => s.eyeLensDrawable);
     useEffect(() => {
-        if (!incomingIds) return;
+        if (!incomingIds && !dips) return;
+        let stopped = false;
         const timer = window.setTimeout(() => {
-            const target = incomingTarget(8, 8);
-            const camera = new PerspectiveCamera();
+            void warmCrossfades().catch((error: unknown) =>
+                console.warn("3D View: couldn't prepare a crossfade", error),
+            );
+        }, WARM_DELAY_MS);
+        return () => {
+            stopped = true;
+            window.clearTimeout(timer);
+        };
+
+        /**
+         * First the shaders, compiled off the main thread (`compileAsync`, with the picture each
+         * draws into bound), then one small draw per camera: the GPU's own setup for that kind
+         * of picture, which compiling doesn't cover, is then quick and happens now, not mid-show.
+         */
+        async function warmCrossfades() {
+            const ids = incomingIds ? [...new Set(incomingIds.split("|"))] : [];
+            const [width, height] = incomingSize(gl);
+            const shots = ids.flatMap((id) => {
+                const pose = transitionPose(id || null, cameras, 0, null);
+                if (!pose) return [];
+                const camera = new PerspectiveCamera(
+                    pose.fovDeg,
+                    // Shaped as the real one: the lens sizes its source by it
+                    width / height,
+                    (sceneCamera as PerspectiveCamera).near,
+                    (sceneCamera as PerspectiveCamera).far,
+                );
+                camera.position.set(...pose.position);
+                camera.lookAt(...pose.target);
+                camera.updateMatrixWorld();
+                const seat = cameras.find((c) => c.id === id);
+                const eyeWidthDeg =
+                    seat && eyeDrawable && cameraLens(seat) === "eye"
+                        ? clampEyeWidth(
+                              seat.eyeWidthDeg ??
+                                  seatViewLook(kit?.seatView).hfovDeg,
+                          )
+                        : null;
+                return [{ camera, eyeWidthDeg }];
+            });
+            const compileInto = async (
+                target: WebGLRenderTarget | null,
+                what: Object3D,
+                camera: PerspectiveCamera | OrthographicCamera,
+            ) => {
+                const drawingTo = gl.getRenderTarget();
+                gl.setRenderTarget(target);
+                const done = gl.compileAsync(what, camera);
+                gl.setRenderTarget(drawingTo);
+                await done;
+            };
+            for (const shot of shots) {
+                if (stopped) return;
+                if (shot.eyeWidthDeg !== null) parts.eye ??= createEyeDraw(gl);
+                await compileInto(
+                    shot.eyeWidthDeg !== null
+                        ? parts.eye!.pipeline.sceneTarget
+                        : parts.target,
+                    scene,
+                    shot.camera,
+                );
+            }
+            // The overlay, as a fade draws it: a crossfade plain and through the lens, a dip's black
+            const { material } = parts;
+            const overlays = () =>
+                [
+                    [parts.target.texture, true, shots.length > 0],
+                    [parts.eye?.picture.texture ?? null, false, !!parts.eye],
+                    [null, false, dips],
+                ] as const;
+            for (const [map, toneMapped, wanted] of overlays()) {
+                if (stopped || !wanted) continue;
+                setOverlay(material, map, toneMapped);
+                await compileInto(null, parts.overlay, parts.flat);
+            }
+            if (stopped) return;
+            const small = incomingTarget(8, 8);
             const drawingTo = gl.getRenderTarget();
             const shadows = gl.shadowMap.autoUpdate;
             gl.shadowMap.autoUpdate = false;
-            gl.setRenderTarget(target);
-            for (const id of new Set(incomingIds.split("|"))) {
-                const pose = transitionPose(id || null, cameras, 0, null);
-                if (!pose) continue;
-                const [width, height] = incomingSize(gl);
-                // Shaped as the real one: the lens sizes its source by it
-                camera.aspect = width / height;
-                camera.near = (sceneCamera as PerspectiveCamera).near;
-                camera.far = (sceneCamera as PerspectiveCamera).far;
-                camera.fov = pose.fovDeg;
-                camera.position.set(...pose.position);
-                camera.lookAt(...pose.target);
-                camera.updateProjectionMatrix();
-                camera.updateMatrixWorld();
-                const seat = cameras.find((c) => c.id === id);
-                if (seat && eyeDrawable && cameraLens(seat) === "eye") {
-                    parts.eye ??= createEyeDraw(gl);
+            for (const shot of shots) {
+                if (shot.eyeWidthDeg !== null)
                     drawThroughEye(
                         gl,
-                        parts.eye,
+                        parts.eye!,
                         scene,
-                        camera,
-                        clampEyeWidth(
-                            seat.eyeWidthDeg ??
-                                seatViewLook(kit?.seatView).hfovDeg,
-                        ),
-                        // At its real size: the lens's big source is allocated now too
+                        shot.camera,
+                        shot.eyeWidthDeg,
                         width,
                         height,
                     );
-                    gl.setRenderTarget(target);
-                    continue;
+                else {
+                    gl.setRenderTarget(small);
+                    gl.clear();
+                    gl.render(scene, shot.camera);
                 }
-                gl.clear();
-                gl.render(scene, camera);
             }
-            gl.setRenderTarget(drawingTo);
             gl.shadowMap.autoUpdate = shadows;
-            target.dispose();
-            // And the overlay as a crossfade draws it, see-through, plain and through the lens
-            const { material } = parts;
-            const kept = [material.map, material.toneMapped] as const;
+            small.dispose();
+            // And the overlay once per kind, see-through, for the same GPU setup on the screen
             const clears = gl.autoClear;
             gl.autoClear = false;
-            for (const [map, toneMapped] of [
-                [parts.target.texture, true],
-                [parts.eye?.picture.texture ?? null, false],
-            ] as const) {
-                if (!map) continue;
-                material.map = map;
-                material.toneMapped = toneMapped;
+            gl.setRenderTarget(null);
+            for (const [map, toneMapped, wanted] of overlays()) {
+                if (!wanted) continue;
+                setOverlay(material, map, toneMapped);
                 material.opacity = 0;
-                material.needsUpdate = true;
-                gl.setRenderTarget(null);
                 gl.render(parts.overlay, parts.flat);
             }
             gl.autoClear = clears;
-            [material.map, material.toneMapped] = kept;
-            material.needsUpdate = true;
             gl.setRenderTarget(drawingTo);
-        }, WARM_DELAY_MS);
-        return () => window.clearTimeout(timer);
-    }, [gl, scene, sceneCamera, kit, cameras, incomingIds, eyeDrawable, parts]);
+        }
+    }, [
+        gl,
+        scene,
+        sceneCamera,
+        kit,
+        cameras,
+        incomingIds,
+        dips,
+        eyeDrawable,
+        parts,
+    ]);
 
     useEffect(
         () => () => {
@@ -306,9 +382,8 @@ function Draw() {
                 probe.push(performance.now() - began);
             }
         }
-        // Between fades the overlay still draws, see-through, so it is ready for the first
-        const now = pictureTransition() ?? IDLE;
-        if (now.amount <= 0 && now !== IDLE) return;
+        const now = pictureTransition();
+        if (!now || now.amount <= 0) return;
         const { material, target, incoming } = parts;
         if (now.kind === "crossfade") {
             const [width, height] = incomingSize(gl);
@@ -332,22 +407,24 @@ function Draw() {
             if (now.eyeWidthDeg !== null) {
                 // A Human eye camera fades in through its own lens, as it shows once in
                 parts.eye ??= createEyeDraw(gl);
-                material.map = drawThroughEye(
-                    gl,
-                    parts.eye,
-                    scene,
-                    incoming,
-                    now.eyeWidthDeg,
-                    width,
-                    height,
+                setOverlay(
+                    material,
+                    drawThroughEye(
+                        gl,
+                        parts.eye,
+                        scene,
+                        incoming,
+                        now.eyeWidthDeg,
+                        width,
+                        height,
+                    ),
+                    false,
                 );
-                material.toneMapped = false;
             } else {
                 gl.setRenderTarget(target);
                 gl.clear();
                 gl.render(scene, incoming);
-                material.map = target.texture;
-                material.toneMapped = true;
+                setOverlay(material, target.texture, true);
             }
             gl.shadowMap.autoUpdate = shadows;
             if (probe && context) {
@@ -355,14 +432,8 @@ function Draw() {
                 probe.push(performance.now() - began);
             }
             gl.setRenderTarget(null);
-            material.color.set(0xffffff);
-        } else {
-            material.map = null;
-            material.color.set(0x000000);
-            material.toneMapped = false;
-        }
+        } else setOverlay(material, null, false);
         material.opacity = now.amount;
-        material.needsUpdate = true;
         const clears = gl.autoClear;
         gl.autoClear = false;
         gl.render(parts.overlay, parts.flat);
