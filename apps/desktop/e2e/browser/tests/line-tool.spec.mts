@@ -735,6 +735,38 @@ test("change: typing 2*3+4*2 spaces the line in groups, shown in the group menu,
         .toBe(8);
 });
 
+test("change: after typing 2*3+4*2 and Enter, a second Enter on the focused group button places the line", async ({
+    show,
+}) => {
+    const { page } = show;
+    const grid = await fieldGrid(show);
+    const S = grid.pixelsPerStep;
+    const cf = grid.centerFront;
+    await page.keyboard.press("ControlOrMeta+a");
+    await expect
+        .poll(async () => (await readField(page)).selection)
+        .toEqual(ALL);
+    await page.keyboard.press("l");
+    const y = cf.y - 20 * S;
+    await drag(
+        page,
+        await toScreen(page, { x: cf.x - 14 * S, y }),
+        await toScreen(page, { x: cf.x - 3.5 * S, y }),
+    );
+    const readout = page.getByTestId("shape-tool-readout");
+    await readout.getByTestId("shape-editor-interval").click();
+    await page.getByTestId("shape-editor-interval-input").fill("2*3+4*2");
+    await page.keyboard.press("Enter");
+    await expect(readout.getByTestId("shape-groups-menu")).toBeFocused();
+    const spaced = (await shapeOverlay(page))!;
+
+    // The button has keyboard focus, but its Enter still places the shape
+    await page.keyboard.press("Enter");
+    await expect(readout).toBeHidden();
+    await expect(page.getByTestId("shape-groups-content")).toBeHidden();
+    await expect.poll(() => onSpots(show, spaced.spots)).toBe(true);
+});
+
 test("change: the group menu takes a whole list, edits a row in place, and removing down to one group brings the interval back", async ({
     show,
 }) => {

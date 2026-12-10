@@ -88,8 +88,10 @@ export default function ShortcutDispatcher({
                 // Keep Space on the keyboard-focused shape tool controls.
                 if (event.key === " " && focused.closest("[data-shape-ui]"))
                     return;
-                // A keyboard-focused floating editor control owns plain Space and Enter.
+                // A keyboard-focused floating editor control owns plain Space and Enter, unless
+                // it hands the key back (Enter on the interval group button places the shape)
                 if (
+                    !shortcutStillRuns(event) &&
                     !event.altKey &&
                     !event.ctrlKey &&
                     !event.metaKey &&
