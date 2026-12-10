@@ -4371,7 +4371,7 @@
             "noCuts": "No cuts yet. In Preview's camera list, click a camera, then Cut here.",
             "previewing": "Previewing {transition} into {camera}",
             "mode": "Director Mode",
-            "modeHint": "Follow the Cameras lane's cuts. Turns on Director Mode in the editor's Preview.",
+            "modeHint": "Director Mode: follow the Cameras lane's cuts",
             "backTooltip": "Follow the Cameras lane's cuts again"
         }
     },

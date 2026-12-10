@@ -107,11 +107,10 @@ export function CameraBar({
                     data-following={follow?.mode ?? ""}
                     className="rounded-4 text-body hover:bg-text/10 data-[state=open]:bg-text/10 focus-visible:outline-accent flex h-28 min-w-0 items-center gap-6 px-8 whitespace-nowrap outline-hidden focus-visible:outline-2"
                 >
-                    {directing ? (
-                        <FilmSlateIcon size={16} className="shrink-0" />
-                    ) : follow?.mode === "pov" ? (
+                    {/* While directing, the lit Director Mode button beside it says so */}
+                    {follow?.mode === "pov" && !directing ? (
                         <EyeIcon size={16} className="shrink-0" />
-                    ) : follow ? (
+                    ) : follow && !directing ? (
                         <PersonSimpleWalkIcon size={16} className="shrink-0" />
                     ) : (
                         <VideoCameraIcon size={16} className="shrink-0" />
@@ -140,39 +139,6 @@ export function CameraBar({
                         data-testid="view3d-camera-picker"
                         className="border-stroke bg-modal backdrop-blur-32 rounded-6 shadow-modal text-text z-50 flex min-w-[13rem] flex-col border p-4"
                     >
-                        {directorAvailable() && (
-                            <>
-                                {/* Preview's Director Mode, from here too: the editor turns it on */}
-                                <DropdownMenu.CheckboxItem
-                                    data-testid="view3d-camera-director-mode"
-                                    checked={directorMode}
-                                    onCheckedChange={(on) =>
-                                        window.view3d.requestDirectorMode(on)
-                                    }
-                                    className={clsx(
-                                        ITEM_CLASS,
-                                        directorMode && "text-accent",
-                                    )}
-                                >
-                                    <CheckIcon
-                                        size={14}
-                                        className={clsx(
-                                            "shrink-0",
-                                            !directorMode && "invisible",
-                                        )}
-                                    />
-                                    <span className="flex-1 truncate">
-                                        {t("view3d.director.mode")}
-                                    </span>
-                                </DropdownMenu.CheckboxItem>
-                                <p className="text-sub text-text/60 max-w-[13rem] px-8 pb-4 pl-30">
-                                    {t("view3d.director.modeHint")}
-                                </p>
-                                <DropdownMenu.Separator
-                                    className={MENU_SEPARATOR_CLASS}
-                                />
-                            </>
-                        )}
                         {cameras.length === 0 && (
                             <p className="text-body text-text/60 px-8 py-4">
                                 {t("view3d.cameras.none")}
@@ -225,6 +191,25 @@ export function CameraBar({
                     </DropdownMenu.Content>
                 </DropdownMenu.Portal>
             </DropdownMenu.Root>
+            {directorAvailable() && (
+                // Preview's Director Mode, from here too: the editor turns it on
+                <ToggleButton
+                    pressed={directorMode}
+                    onClick={() =>
+                        window.view3d.requestDirectorMode(!directorMode)
+                    }
+                    icon={
+                        <FilmSlateIcon
+                            size={16}
+                            weight={directorMode ? "fill" : "regular"}
+                        />
+                    }
+                    label={t("view3d.director.mode")}
+                    tooltip={t("view3d.director.modeHint")}
+                    iconOnly
+                    testId="view3d-director-mode"
+                />
+            )}
             <PanelSeparator />
             <ToggleButton
                 pressed={eyeLens && eyeDrawable}
