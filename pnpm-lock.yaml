@@ -4156,11 +4156,6 @@ packages:
     peerDependencies:
       typescript: ^5
 
-  '@openmarch/schema@0.5.0':
-    resolution: {integrity: sha512-INObEig9VLJ1biOLvwYIcfNjqKAsRKiy9EbRMq/QAhryeX0e7/WBU4AOq5a7rA5Z0wVTKsboJzMKA+dmpv6uOw==}
-    peerDependencies:
-      typescript: ^5
-
   '@opennextjs/aws@4.2.2':
     resolution: {integrity: sha512-Q2zVGGctmye30Jf5LLj26e2oTDVQIx9++3+Ftyp1rvOc6H7FspHoxYamhO8CPvKI5iSZaDXC+HmSPleg18Mmxw==}
     hasBin: true
@@ -17282,11 +17277,6 @@ snapshots:
       fastq: 1.20.1
 
   '@nolyfill/is-core-module@1.0.39': {}
-
-  '@openmarch/schema@0.5.0(typescript@6.0.3)':
-    dependencies:
-      typescript: 6.0.3
-      zod: 4.6.7
 
   '@openmarch/schema@0.5.0(typescript@6.0.3)':
     dependencies:

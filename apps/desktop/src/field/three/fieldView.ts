@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import type { OrthographicCamera } from "three";
 import type { FieldSize, FieldView } from "@/field/editor/view";
-import type { FieldPointer } from "@/field/editor/fieldEditor";
+import type { FieldPoint, FieldPointer } from "@/field/editor/fieldEditor";
 import { pointerKindOf } from "@/field/editor/pointerThresholds";
 
 export type { FieldView } from "@/field/editor/view";
@@ -234,7 +234,8 @@ export type FieldPointerEvent = Pick<
     | "altKey"
     | "ctrlKey"
     | "metaKey"
->;
+> &
+    Partial<Pick<PointerEvent, "type" | "buttons" | "getCoalescedEvents">>;
 
 /**
  * A pointer event as the field editor hears it (ADR 0005 D-2): where it is on
@@ -246,12 +247,17 @@ export function fieldPointerAt(
     event: FieldPointerEvent,
 ): FieldPointer {
     const rect = element.getBoundingClientRect();
+    const view = useFieldViewStore.getState();
     const screen = {
         x: event.clientX - rect.left,
         y: event.clientY - rect.top,
     };
+    const samples = heldSamples(event, (e) =>
+        elementToField(view, e.clientX - rect.left, e.clientY - rect.top),
+    );
     return {
-        field: elementToField(useFieldViewStore.getState(), screen.x, screen.y),
+        field: elementToField(view, screen.x, screen.y),
+        ...(samples ? { samples } : {}),
         screen,
         button: event.button,
         kind: pointerKindOf(event.pointerType),
@@ -260,6 +266,21 @@ export function fieldPointerAt(
         ctrl: event.ctrlKey,
         meta: event.metaKey,
     };
+}
+
+/**
+ * A held pointer's move, as every position the browser merged into it (#1430): it sends one
+ * `pointermove` a frame, and a fast stroke between two frames is otherwise lost. Oldest first, the
+ * move's own position last. Undefined when there's only the one (no button held, not a move, or
+ * a browser without `getCoalescedEvents`, which isn't Baseline).
+ */
+function heldSamples(
+    event: FieldPointerEvent,
+    at: (e: Pick<PointerEvent, "clientX" | "clientY">) => FieldPoint,
+): FieldPoint[] | undefined {
+    if (event.type !== "pointermove" || !event.buttons) return undefined;
+    const merged = event.getCoalescedEvents?.call(event);
+    return merged && merged.length > 1 ? merged.map(at) : undefined;
 }
 
 /**

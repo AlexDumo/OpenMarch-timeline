@@ -6050,6 +6050,12 @@
             "missing": "the show file is missing",
             "recover": "Recover",
             "discard": "Discard",
+            "discardConfirm": {
+                "title": "Discard unsaved changes?",
+                "description": "The changes to “{name}” that never reached its show file will be deleted. This can't be undone.",
+                "keep": "Keep the changes",
+                "discard": "Discard changes"
+            },
             "error": "Couldn't recover the changes: {error}"
         }
     },
