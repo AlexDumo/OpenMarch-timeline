@@ -1084,7 +1084,11 @@ function ThreeFieldView() {
                     <ShapeEditor stepPx={fieldProperties.pixelsPerStep} />
                 )}
                 {fieldProperties && !isPlaying && !recordMode && (
-                    <PathEditor fieldProperties={fieldProperties} />
+                    <PathEditor
+                        fieldProperties={fieldProperties}
+                        marchers={marchers}
+                        items={items}
+                    />
                 )}
                 {/* Edit lines' rulers and lines, over everything that edits the drill */}
                 {fieldProperties && editingLines && (
