@@ -22,6 +22,7 @@ import { getLivePlaybackPosition } from "@/components/timeline/audio/AudioPlayer
 import {
     cameraOnAir,
     cutsPerCamera,
+    type TimedCut,
     liveCutBeat,
     timedCuts,
 } from "./cameraLaneModel";
@@ -46,27 +47,30 @@ export interface DirectorCameras {
     readonly cutTo: (cameraId: string) => void;
 }
 
-export function useDirectorCameras(): DirectorCameras {
-    const { t } = useTranslate();
-    const queryClient = useQueryClient();
-    const { mutate: edit } = useMutation(
-        editCameraCutsMutationOptions(queryClient),
-    );
-    const venue = useVenueCameraNames(true);
-    const ready = useDatabaseReady();
-    const { data: cuts } = useQuery({
-        ...cameraCutsQueryOptions(),
-        enabled: ready,
-    });
-    const beats = useTimingObjects()?.beats;
-    const isPlaying = useIsPlaying()?.isPlaying ?? false;
-    const playheadBeat = useTimelineSelectionStore((s) => s.playheadBeat);
-    const look = useDirectorModeStore((s) => s.look);
+/**
+ * Where a click while playing cuts: the nearest count, unless that is the next count and a cut
+ * is already there; then the count playing, so a live cut never changes the next cut's camera.
+ */
+function liveCut<B extends { id: number; timestamp: number; duration: number }>(
+    beats: readonly B[],
+    cuts: readonly { beatId: number }[],
+): B | null {
+    const seconds = getLivePlaybackPosition();
+    const nearest = liveCutBeat(beats, seconds);
+    if (!nearest || !cuts.some((cut) => cut.beatId === nearest.id))
+        return nearest;
+    if (nearest.timestamp <= seconds) return nearest;
+    const playing = [...beats].reverse().find((b) => b.timestamp <= seconds);
+    return playing && beats.indexOf(playing) > 0 ? playing : nearest;
+}
 
-    const timed = useMemo(
-        () => timedCuts(cuts ?? [], beats ?? []),
-        [cuts, beats],
-    );
+/** The camera the lane has on air now: at the playhead, or while playing, the frame's. */
+function useOnAir(
+    timed: readonly TimedCut[],
+    isPlaying: boolean,
+    beats: readonly { timestamp: number }[] | undefined,
+    playheadBeat: number,
+): string | null {
     const timedRef = useRef(timed);
     timedRef.current = timed;
     // While the show plays, the camera on air follows it; a frame's check sets state only on a change
@@ -88,7 +92,31 @@ export function useDirectorCameras(): DirectorCameras {
               Math.min(beats.length - 1, Math.max(0, Math.round(playheadBeat)))
           ]?.timestamp ?? 0) * 1000
         : 0;
-    const onAir = isPlaying ? liveOnAir : cameraOnAir(timed, restingMs);
+    return isPlaying ? liveOnAir : cameraOnAir(timed, restingMs);
+}
+
+export function useDirectorCameras(): DirectorCameras {
+    const { t } = useTranslate();
+    const queryClient = useQueryClient();
+    const { mutate: edit } = useMutation(
+        editCameraCutsMutationOptions(queryClient),
+    );
+    const venue = useVenueCameraNames(true);
+    const ready = useDatabaseReady();
+    const { data: cuts } = useQuery({
+        ...cameraCutsQueryOptions(),
+        enabled: ready,
+    });
+    const beats = useTimingObjects()?.beats;
+    const isPlaying = useIsPlaying()?.isPlaying ?? false;
+    const playheadBeat = useTimelineSelectionStore((s) => s.playheadBeat);
+    const look = useDirectorModeStore((s) => s.look);
+
+    const timed = useMemo(
+        () => timedCuts(cuts ?? [], beats ?? []),
+        [cuts, beats],
+    );
+    const onAir = useOnAir(timed, isPlaying, beats, playheadBeat);
     const cutCounts = useMemo(() => cutsPerCamera(cuts ?? []), [cuts]);
     const atPlayhead = beats ? playheadCueBeat(beats, playheadBeat) : null;
     const cutHereReason =
@@ -98,15 +126,22 @@ export function useDirectorCameras(): DirectorCameras {
         if (!beats) return;
         const beat = useTimelineSelectionStore.getState();
         const at = isPlaying
-            ? liveCutBeat(beats, getLivePlaybackPosition())
+            ? liveCut(beats, cuts ?? [])
             : playheadCueBeat(beats, beat.playheadBeat);
         if (!at) return;
-        // The cut puts the camera on air: no need to keep looking through it
-        useDirectorModeStore.getState().setLook(null);
         const there = cuts?.find((cut) => cut.beatId === at.id);
         // Already showing it: nothing to cut
         if (there ? there.cameraId === cameraId : onAir === cameraId) return;
-        edit({ kind: "add", beatId: at.id, cameraId });
+        edit(
+            { kind: "add", beatId: at.id, cameraId },
+            {
+                // The cut puts the camera on air: the look-through ends once it's written
+                onSuccess: () => {
+                    if (useDirectorModeStore.getState().look === cameraId)
+                        useDirectorModeStore.getState().setLook(null);
+                },
+            },
+        );
     };
 
     const pick = (cameraId: string) => {

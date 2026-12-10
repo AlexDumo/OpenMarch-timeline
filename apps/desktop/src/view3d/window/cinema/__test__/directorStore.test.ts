@@ -119,6 +119,28 @@ describe("the director store", () => {
         expect(laneCutAt(0)?.cameraId).toBe("podium");
     });
 
+    it("keeps what it looked through in Free view, and goes back to it", () => {
+        useDirectorStore.getState().setCuts(cuts());
+        useDirectorStore.getState().setMode(true, "podium");
+        useDirectorStore.getState().setDirecting(false);
+        expect(useDirectorStore.getState()).toMatchObject({
+            free: true,
+            look: "podium",
+            directing: false,
+        });
+        // The editor sends the same again: still free
+        useDirectorStore.getState().setMode(true, "podium");
+        expect(useDirectorStore.getState().free).toBe(true);
+        useDirectorStore.getState().setDirecting(true);
+        expect(laneCutAt(9000)?.cameraId).toBe("podium");
+    });
+
+    it("has no Free view while there is nothing to follow", () => {
+        useDirectorStore.getState().setMode(true);
+        useDirectorStore.getState().setDirecting(false);
+        expect(useDirectorStore.getState().free).toBe(false);
+    });
+
     it("is off outside Director Mode", () => {
         useDirectorStore.getState().setCuts(cuts());
         useDirectorStore.getState().setDirecting(true);

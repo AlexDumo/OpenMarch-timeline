@@ -112,6 +112,8 @@ function useFollowAims(
             const next = new Map<string, FollowAim>();
             for (const camera of followers) {
                 const follow = camera.follow!;
+                // A performer deleted since: the camera stays where it was saved
+                if (!resolver.marcherIds().includes(follow.marcherId)) continue;
                 const at = resolver.positionAt(follow.marcherId, beat);
                 next.set(
                     camera.id,

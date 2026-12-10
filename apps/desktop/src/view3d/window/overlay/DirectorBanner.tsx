@@ -50,7 +50,8 @@ export default function DirectorBanner() {
         const camera = id ? list.cameras.find((c) => c.id === id) : undefined;
         return camera ? list.label(camera) : t("cameraLane.missingCamera");
     };
-    const onAirCamera = list.cameras.find((c) => c.id === onAir);
+    // Free view updates the camera it left: the one looked through, else the lane's on air
+    const onAirCamera = list.cameras.find((c) => c.id === (look ?? onAir));
 
     return (
         <Panel
