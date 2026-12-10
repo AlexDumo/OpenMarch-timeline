@@ -1,7 +1,7 @@
 # Vendored packages (draft only)
 
-`openmarch-schema-0.6.0-next.1.tgz` is an unpublished build of `@openmarch/schema` from the
-schema repository's `feat/props` branch (draft PR OpenMarch/schema#4, head `e50c127`). It adds
+`openmarch-schema-0.6.0-next.2.tgz` is an unpublished build of `@openmarch/schema` from the
+schema repository's `feat/props` branch (draft PR OpenMarch/schema#4, head `3e34066`). It adds
 props, Facing and Visible tracks, and `showStateAt`, which the `.om` export writes and tests
 against. `package.json` points `@openmarch/schema` at it with a `file:` dependency.
 
