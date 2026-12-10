@@ -63,6 +63,7 @@ import {
 } from "@/hooks/queries/useCameraCuts";
 import {
     CUT_TRANSITIONS,
+    DEFAULT_TRANSITION_COUNTS,
     type CameraCut,
     type CutTransition,
 } from "@/db-functions/cameraCuts";
@@ -452,6 +453,31 @@ export function CamerasLaneView({
                         cuts.find((c) => c.id === menu.cutId)
                             ?.transitionCounts ?? null
                     }
+                    onPreview={(transition, counts) => {
+                        const cut = cuts.find((c) => c.id === menu.cutId);
+                        useDirectorModeStore.getState().setPreview(
+                            cut && transition
+                                ? {
+                                      cutId: cut.id,
+                                      transition,
+                                      durationMs: transitionMs(
+                                          beats,
+                                          cut.beatId,
+                                          transition,
+                                          counts ??
+                                              (transition === cut.transition
+                                                  ? cut.transitionCounts
+                                                  : null) ??
+                                              (transition === "cut"
+                                                  ? 0
+                                                  : DEFAULT_TRANSITION_COUNTS[
+                                                        transition
+                                                    ]),
+                                      ),
+                                  }
+                                : null,
+                        );
+                    }}
                     onSetTransition={(transition, counts) =>
                         run({
                             kind: "setTransition",
@@ -464,11 +490,33 @@ export function CamerasLaneView({
                         run({ kind: "delete", cutId: menu.cutId });
                         setPicked(null);
                     }}
-                    onClose={() => setMenu(null)}
+                    onClose={() => {
+                        useDirectorModeStore.getState().setPreview(null);
+                        setMenu(null);
+                    }}
                 />
             )}
         </div>
     );
+}
+
+/**
+ * How long a transition of `counts` into the cut on `beatId` takes, in ms: the counts before it
+ * for a fade, after it for a move, none for a cut. For the menu's preview (`previewLoop.ts`).
+ */
+function transitionMs(
+    beats: readonly { id: number; duration: number }[],
+    beatId: number,
+    transition: CutTransition,
+    counts: number,
+): number {
+    const at = beats.findIndex((b) => b.id === beatId);
+    if (at < 0 || transition === "cut" || counts <= 0) return 0;
+    const span =
+        transition === "smooth"
+            ? beats.slice(at, at + counts)
+            : beats.slice(Math.max(0, at - counts), at);
+    return span.reduce((ms, b) => ms + b.duration * 1000, 0);
 }
 
 /** Why the cameras can't be listed: they load, or the venue has none; null when they can. */
@@ -670,6 +718,7 @@ function CutMenuView({
     transition,
     transitionCounts,
     transitionReason,
+    onPreview,
     onSetTransition,
     onDelete,
     onClose,
@@ -684,6 +733,8 @@ function CutMenuView({
     transitionCounts: number | null;
     /** Why the transition can't change: paused, or the first cut has no camera before it */
     transitionReason: string | null;
+    /** The pointer or keys are on a transition or length choice (to preview it), or left it */
+    onPreview: (transition: CutTransition | null, counts?: number) => void;
     onSetTransition: (transition: CutTransition, counts?: number) => void;
     onDelete: () => void;
     onClose: () => void;
@@ -774,6 +825,10 @@ function CutMenuView({
                                         key={kind}
                                         testId={`cut-menu-transition-${kind}`}
                                         reason={transitionReason}
+                                        onHighlight={(on) =>
+                                            transitionReason === null &&
+                                            onPreview(on ? kind : null)
+                                        }
                                         reasonTestId={`cut-menu-transition-${kind}-reason`}
                                         checked={
                                             kind === transition || undefined
@@ -801,6 +856,13 @@ function CutMenuView({
                                                 key={counts}
                                                 testId={`cut-menu-transition-counts-${counts}`}
                                                 reason={transitionReason}
+                                                onHighlight={(on) =>
+                                                    transitionReason === null &&
+                                                    onPreview(
+                                                        on ? transition : null,
+                                                        counts,
+                                                    )
+                                                }
                                                 reasonTestId={`cut-menu-transition-counts-${counts}-reason`}
                                                 checked={
                                                     counts ===

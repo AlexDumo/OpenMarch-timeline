@@ -95,15 +95,9 @@ declare global {
 
 export default function TransitionDraw() {
     const running = usePictureTransitionStore((s) => s.running);
-    // Mounted while the lane has a fade too, to prepare it before its first one
-    const fades = useDirectorStore(
-        (s) =>
-            s.mode &&
-            s.cuts.some(
-                (cut) =>
-                    cut.transition === "crossfade" || cut.transition === "dip",
-            ),
-    );
+    // Mounted while the lane could play a fade (one is set, or a cut's menu may preview one),
+    // to prepare it before the first
+    const fades = useDirectorStore((s) => s.mode && s.cuts.length > 1);
     return running || fades ? <Draw /> : null;
 }
 
@@ -223,15 +217,14 @@ function Draw() {
     const sceneCamera = useThree((s) => s.camera);
     const kit = useView3dSceneStore((s) => s.kit);
     const cameras = useView3dSceneStore((s) => s.cameras);
+    // Every camera a cut after the first brings in: a crossfade, or a crossfade previewed
     const incomingIds = useDirectorStore((s) =>
         s.cuts
-            .filter((cut) => cut.transition === "crossfade")
+            .slice(1)
             .map((cut) => cut.cameraId ?? "")
             .join("|"),
     );
-    const dips = useDirectorStore((s) =>
-        s.cuts.some((cut) => cut.transition === "dip"),
-    );
+    const dips = useDirectorStore((s) => s.cuts.length > 1);
     const eyeDrawable = useCameraStore((s) => s.eyeLensDrawable);
     useEffect(() => {
         if (!incomingIds && !dips) return;

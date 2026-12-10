@@ -109,6 +109,7 @@ import {
     isLaneCutting,
     laneCutAt,
     laneTransitionAt,
+    previewTransitionAt,
     backToCameras,
     useDirectorStore,
     whileLaneCuts,
@@ -1281,10 +1282,23 @@ export default function CameraRig() {
         // draws the incoming camera over it (`TransitionDraw`); a dip shows the outgoing cut, then
         // the incoming one from the black midpoint, lens and all, under the black; a smooth move
         // glides the rig from one to the other
-        const transition = laneTransitionAt(showMs);
+        // A transition pointed at in Preview's cut menu plays on a loop instead (`previewLoop.ts`)
+        const preview = previewTransitionAt(now);
+        const transition: TransitionNow | null = preview
+            ? preview.transition === "cut"
+                ? null
+                : (preview as TransitionNow)
+            : laneTransitionAt(showMs);
         const cameras = useView3dSceneStore.getState().cameras;
-        const playing = useView3dSyncStore.getState().clock?.playing === true;
-        let onCut: TimedCut | null = null;
+        const playing =
+            !!preview || useView3dSyncStore.getState().clock?.playing === true;
+        let onCut: TimedCut | null =
+            preview?.transition === "cut"
+                ? preview.t >= 0.5
+                    ? preview.to
+                    : preview.from
+                : null;
+        if (preview?.transition === "cut") requestDraw(100);
         if (transition?.transition === "smooth") {
             if (smoothMove(transition, cameras, showMs, playing)) return;
         } else if (transition?.transition === "dip") {

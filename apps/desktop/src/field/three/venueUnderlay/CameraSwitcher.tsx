@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { VideoCameraIcon } from "@phosphor-icons/react";
 import { useTranslate } from "@tolgee/react";
 import clsx from "clsx";
@@ -9,6 +9,9 @@ import {
     useDirectorModeStore,
 } from "@/cameraLane/directorModeStore";
 import { useDirectorCameras } from "@/cameraLane/useDirectorCameras";
+import { transitionAt, type TimedCut } from "@/cameraLane/cameraLaneModel";
+import { previewT } from "@/cameraLane/previewLoop";
+import { easeInOutCubic } from "@/view3d/window/camera/rigMath";
 import type { LaneCamera } from "@/cameraLane/useVenueCameraNames";
 import { SEAT_FOV_DEG } from "@/view3d/window/camera/rigMath";
 import { followAim, type FollowAim } from "@/cameraLane/followAim";
@@ -168,7 +171,8 @@ function Switcher({
     showCues: EditorCues | null;
 }) {
     const { t } = useTranslate();
-    const { cameras, onAir, look, pick, isPlaying } = useDirectorCameras();
+    const { cameras, onAir, look, pick, isPlaying, timed } =
+        useDirectorCameras();
     const aims = useFollowAims(cameras, showCues, fieldProperties);
     const hover = useDirectorModeStore((s) => s.hover);
     const setHover = useDirectorModeStore((s) => s.setHover);
@@ -227,6 +231,8 @@ function Switcher({
     }, [cameras, aims, fieldProperties, view]);
 
     if (shown.length === 0) return null;
+    const chipOf = (id: string | null) =>
+        shown.find((s) => s.camera.id === id)?.chip ?? null;
 
     return (
         <div
@@ -251,6 +257,11 @@ function Switcher({
                         ),
                 )}
             </svg>
+            <SmoothMovePath
+                timed={timed}
+                isPlaying={isPlaying}
+                chipOf={chipOf}
+            />
             {shown.map(({ camera, chip }) => {
                 const on = camera.id === onAir;
                 const looking = camera.id === look;
@@ -319,5 +330,128 @@ function Switcher({
                 );
             })}
         </div>
+    );
+}
+
+/**
+ * A smooth move from above (fork #1524): while one plays, or is previewed from a cut's menu
+ * (`previewLoop.ts`), a dashed path runs from the outgoing camera to the incoming one, and a marker
+ * travels it in step with the 3D View. The marker moves without React, every frame.
+ */
+function SmoothMovePath({
+    timed,
+    isPlaying,
+    chipOf,
+}: {
+    timed: readonly TimedCut[];
+    isPlaying: boolean;
+    chipOf: (cameraId: string | null) => { x: number; y: number } | null;
+}) {
+    const preview = useDirectorModeStore((s) => s.preview);
+    const [move, setMove] = useState<{
+        from: string | null;
+        to: string | null;
+    } | null>(null);
+    const marker = useRef<SVGCircleElement>(null);
+    const chipOfRef = useRef(chipOf);
+    chipOfRef.current = chipOf;
+    useEffect(() => {
+        const now = (): { from: TimedCut; to: TimedCut; t: number } | null => {
+            if (preview?.transition === "smooth") {
+                const i = timed.findIndex((c) => c.cutId === preview.cutId);
+                return i > 0
+                    ? {
+                          from: timed[i - 1]!,
+                          to: timed[i]!,
+                          t: previewT(
+                              performance.now() - preview.startedAt,
+                              preview.durationMs,
+                          ),
+                      }
+                    : null;
+            }
+            if (!isPlaying) return null;
+            const running = transitionAt(
+                timed,
+                getLivePlaybackPosition() * 1000,
+            );
+            return running?.transition === "smooth" ? running : null;
+        };
+        if (preview?.transition !== "smooth" && !isPlaying) {
+            setMove(null);
+            return;
+        }
+        let frame = 0;
+        const tick = () => {
+            const running = now();
+            setMove((was) =>
+                !running
+                    ? null
+                    : was?.from === running.from.cameraId &&
+                        was.to === running.to.cameraId
+                      ? was
+                      : {
+                            from: running.from.cameraId,
+                            to: running.to.cameraId,
+                        },
+            );
+            const a = running && chipOfRef.current(running.from.cameraId);
+            const b = running && chipOfRef.current(running.to.cameraId);
+            if (running && a && b && marker.current) {
+                const e = easeInOutCubic(running.t);
+                marker.current.setAttribute(
+                    "cx",
+                    String(a.x + (b.x - a.x) * e),
+                );
+                marker.current.setAttribute(
+                    "cy",
+                    String(a.y + (b.y - a.y) * e),
+                );
+            }
+            frame = requestAnimationFrame(tick);
+        };
+        tick();
+        return () => cancelAnimationFrame(frame);
+    }, [preview, isPlaying, timed]);
+    const a = move && chipOf(move.from);
+    const b = move && chipOf(move.to);
+    if (!a || !b) return null;
+    return (
+        <svg
+            className="pointer-events-none absolute inset-0 h-full w-full"
+            data-testid="fieldSmoothMove"
+        >
+            <defs>
+                <marker
+                    id="field-smooth-move-arrow"
+                    viewBox="0 0 10 10"
+                    refX="8"
+                    refY="5"
+                    markerWidth="7"
+                    markerHeight="7"
+                    orient="auto-start-reverse"
+                >
+                    <path d="M0,0 L10,5 L0,10 z" className="fill-accent" />
+                </marker>
+            </defs>
+            <line
+                x1={a.x}
+                y1={a.y}
+                x2={b.x}
+                y2={b.y}
+                className="stroke-accent"
+                strokeWidth={2}
+                strokeDasharray="6 5"
+                markerEnd="url(#field-smooth-move-arrow)"
+            />
+            <circle
+                ref={marker}
+                cx={a.x}
+                cy={a.y}
+                r={7}
+                className="fill-accent stroke-bg-1"
+                strokeWidth={2}
+            />
+        </svg>
     );
 }

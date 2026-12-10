@@ -118,7 +118,11 @@ export function startView3dSync(
         api.on(VIEW3D_DIRECTOR_CHANNEL, (payload) => {
             if (isView3dDirector(payload))
                 useView3dSyncStore.setState({
-                    director: { on: payload.on, look: payload.look },
+                    director: {
+                        on: payload.on,
+                        look: payload.look,
+                        preview: payload.preview ?? null,
+                    },
                 });
         }),
         api.on(VIEW3D_CAMERA_MOVE_CHANNEL, (payload) => {

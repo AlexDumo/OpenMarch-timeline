@@ -414,13 +414,33 @@ export function isView3dCameraWanted(
 export interface View3dDirector {
     on: boolean;
     look: string | null;
+    /** The transition pointed at in a cut's menu, played on a loop (`previewLoop.ts`) */
+    preview?: {
+        cutId: number;
+        transition: string;
+        durationMs: number;
+    } | null;
 }
 
 export function isView3dDirector(value: unknown): value is View3dDirector {
     if (typeof value !== "object" || value === null) return false;
-    const { on, look } = value as { on?: unknown; look?: unknown };
+    const { on, look, preview } = value as {
+        on?: unknown;
+        look?: unknown;
+        preview?: unknown;
+    };
+    const p = preview as
+        | { cutId?: unknown; transition?: unknown; durationMs?: unknown }
+        | null
+        | undefined;
     return (
-        typeof on === "boolean" && (look === null || typeof look === "string")
+        typeof on === "boolean" &&
+        (look === null || typeof look === "string") &&
+        (p === undefined ||
+            p === null ||
+            (typeof p.cutId === "number" &&
+                typeof p.transition === "string" &&
+                typeof p.durationMs === "number"))
     );
 }
 

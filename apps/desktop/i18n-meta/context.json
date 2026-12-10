@@ -5012,5 +5012,6 @@
     "cameraLane.transition.dip": "Transition choice: the picture fades to black and back in on the new camera, fully in by the cut's count. Film editing's 'dip to black'.",
     "cameraLane.transition.length": "Heading over the transition length choices in the Transition submenu of a cut on the Cameras lane.",
     "cameraLane.transition.counts": "A transition length choice, in counts (musical beats of the show). ICU plural.",
-    "cameraLane.transition.firstCut": "Why the transition choices are greyed out for the first cut on the timeline's Cameras lane: there is no earlier camera to move or fade from. 'Cut' as in film editing."
+    "cameraLane.transition.firstCut": "Why the transition choices are greyed out for the first cut on the timeline's Cameras lane: there is no earlier camera to move or fade from. 'Cut' as in film editing.",
+    "view3d.director.previewing": "Banner at the top of the 3D View window while the pointer is on a transition choice in a cut's menu on Preview's Cameras lane: the 3D View plays that transition on a loop as an example. {transition} is the transition's name (e.g. Crossfade), {camera} the cut's camera name."
 }
