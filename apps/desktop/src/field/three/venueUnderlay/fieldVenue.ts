@@ -251,30 +251,35 @@ export interface Wash {
     /** What the wash fades toward on the field. */
     background: Rgb;
     /**
-     * What it fades toward past the field: the page the turf edge feathers into (#1228). The
-     * field's own background is the show's theme, light even in dark mode, so turf washed toward
-     * it glows against a dark page.
+     * What it fades toward past the field. In dark mode that's the page the turf edge feathers
+     * into (#1228): the field's own background is the show's theme, light even in dark mode, so
+     * turf washed toward it glows against a dark page. In light mode it stays the field's.
      */
     edgeBackground: Rgb;
 }
 
-/** The field surface's wash: toward the field's background, and the page past the field. */
+/**
+ * The field surface's wash: toward the field's background, and in dark mode toward the page
+ * past the field. Light mode keeps the field's background all the way out, as before #1228.
+ */
 export function fieldWash(
     look: VenueLook,
     fieldBackground: { r: number; g: number; b: number },
     page: Rgb,
+    dark: boolean,
 ): Wash {
+    const background: Rgb = [
+        fieldBackground.r / 255,
+        fieldBackground.g / 255,
+        fieldBackground.b / 255,
+    ];
     return {
         amount: look.amount,
         saturation: look.saturation,
         detail: look.detail,
         ink: look.ink,
-        background: [
-            fieldBackground.r / 255,
-            fieldBackground.g / 255,
-            fieldBackground.b / 255,
-        ],
-        edgeBackground: page,
+        background,
+        edgeBackground: dark ? page : background,
     };
 }
 

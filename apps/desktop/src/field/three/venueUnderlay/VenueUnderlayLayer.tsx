@@ -73,8 +73,9 @@ const FIELD_ORDER = -1.6;
 /** Turf around the field for the edge, in meters, feathered over its outer half. */
 const EDGE = 9;
 /**
- * How far past the field's line the edge's wash turns from the field's background to the page's,
- * in meters: short, so the edge is turf against the page, not a halo of the field's color (#1228).
+ * How far past the field's line the edge's wash turns from the field's background to the page's
+ * in dark mode, in meters: short, so the edge is turf against the page, not a halo of the field's
+ * color (#1228). Light mode keeps the field's background, so this changes nothing there.
  */
 const EDGE_EASE = 1;
 /** Texture size: a wash doesn't need the 3D View's detail, and tablets have little memory. */
@@ -148,7 +149,7 @@ function paintSurface(
     }
     const texture = canvasTexture(canvas);
     // The edge as a share of the texture, each way. Past the field's line the wash eases to the
-    // page over `EDGE_EASE`, so the edge fades into the page in either theme (#1228)
+    // edge's background over `EDGE_EASE`: the page in dark mode, so the edge fades into it (#1228)
     const w = footprint.maxX - footprint.minX;
     const d = footprint.maxZ - footprint.minZ;
     return {
@@ -614,8 +615,8 @@ export default function VenueUnderlayLayer({
     // keeps drawing the old render target while the new one renders
     useEffect(() => () => stands?.dispose(), [stands]);
 
-    // Around the field the page shows, so the turf edge and the stands fade toward it (dark in
-    // dark mode)
+    // Around the field the page shows, so the stands fade toward it, and in dark mode the turf
+    // edge too (light mode keeps the edge fading to the field's background, as before)
     const page = useMemo(
         () => pageBackground(),
         // `appTheme` is what the dark class follows
@@ -625,7 +626,13 @@ export default function VenueUnderlayLayer({
     const fieldMesh = useSurfaceMesh(
         field,
         fieldProperties,
-        look && fieldWash(look, fieldProperties.theme.background, page),
+        look &&
+            fieldWash(
+                look,
+                fieldProperties.theme.background,
+                page,
+                appTheme === "dark",
+            ),
         FIELD_ORDER,
     );
     const standsMesh = useSurfaceMesh(
