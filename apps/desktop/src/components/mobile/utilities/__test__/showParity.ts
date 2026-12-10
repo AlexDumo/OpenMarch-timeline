@@ -126,6 +126,11 @@ export async function compareWithApp({
     });
     const turns = propTurns(beatRows, cues, [...propIds]);
     const clock = (beat: number) => cueClockAtBeat(beatRows, countOfBeat, beat);
+    // A show without any Facing cue is written with no facing at all (owner call D3), so
+    // phones show everyone facing the front there, a bass drum's side 2 included
+    const anyFacingCue = cues.some((c) => c.type === "facing");
+    const facingOf = (id: number, beat: number) =>
+        anyFacingCue ? facingAt(compiled, id, clock(beat)) : 0;
 
     const ids = resolver.marcherIds();
     const index = new Map(ids.map((id, i) => [id, i]));
@@ -167,9 +172,7 @@ export async function compareWithApp({
             );
             note(
                 report.performerFacing,
-                Math.abs(
-                    p.facingDegrees - facingAt(compiled, p.id, clock(beat)),
-                ),
+                Math.abs(p.facingDegrees - facingOf(p.id, beat)),
                 where(`performer ${p.id}`),
             );
             note(

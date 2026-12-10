@@ -81,6 +81,7 @@ interface ShowReport {
     visibleEntries: number;
     propExactPaths: number;
     simplified: number;
+    partLeftOut: boolean;
     reasons: string[];
     skippedOnRead: number;
     exportMs: number;
@@ -150,6 +151,7 @@ for (const input of INPUTS) {
             visibleEntries: data.visible?.length ?? 0,
             propExactPaths: data.props?.exactPaths?.length ?? 0,
             simplified: exported.simplified.length,
+            partLeftOut: exported.partLeftOut,
             reasons: exported.reasons,
             skippedOnRead: read.skipped.length,
             exportMs,
