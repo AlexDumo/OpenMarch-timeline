@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { checkTrack, linearAt } from "@openmarch/schema";
-import { linearKeys, stepKeys } from "../track-keys";
+import { BENT_TOLERANCE, linearKeys, stepKeys } from "../track-keys";
 
 /** Plays keys back as a reader does, for value 0 */
 const play = (
@@ -91,7 +91,60 @@ describe("linearKeys", () => {
             b < 1 ? 1 : b < 3 ? Math.sqrt(b) : Math.sqrt(3);
         const keys = linearKeys((b) => [at(b)], 4, undefined);
         expect(checkTrack(keys)).toEqual([]);
-        expect(worstGap(at, keys, 4, 1)).toBeLessThan(1e-3);
+        expect(worstGap(at, keys, 4, 1)).toBeLessThan(
+            2 * BENT_TOLERANCE * Math.sqrt(3),
+        );
+    });
+
+    it("keeps a model resized out of proportion within a hair of its size, without jumps", () => {
+        // An imported 2 m × 1 m model drawn at `modelScale`: the square root of the product
+        // of its Outline's width and depth shares, each eased linearly over whole beats
+        // (council finding bent-beat-sawtooth: changes [5,11,3,4] [8,19,1,4] [11,9,13,2]
+        // [16,14,10,3] as [beat, width, depth, counts])
+        const ease = (points: [number, number][]) => (b: number) => {
+            if (b <= points[0]![0]) return points[0]![1];
+            for (let i = 1; i < points.length; i++) {
+                const [b0, v0] = points[i - 1]!;
+                const [b1, v1] = points[i]!;
+                if (b <= b1) return v0 + ((v1 - v0) * (b - b0)) / (b1 - b0);
+            }
+            return points[points.length - 1]![1];
+        };
+        const width = ease([
+            [2, 2],
+            [5, 11],
+            [8, 19],
+            [10, 19],
+            [11, 9],
+            [13, 9],
+            [16, 14],
+        ]);
+        const depth = ease([
+            [2, 1],
+            [5, 3],
+            [8, 1],
+            [10, 1],
+            [11, 13],
+            [13, 13],
+            [16, 10],
+        ]);
+        const size = (b: number) => 2 * Math.sqrt((width(b) / 2) * depth(b));
+        const keys = linearKeys((b) => [size(b)], 18, undefined);
+        expect(checkTrack(keys)).toEqual([]);
+        // Within 2e-4 of the size at every tick, well under 1e-3 of it (174 keys over 18 beats)
+        let worst = 0;
+        for (let t = 0; t <= 18 * 480; t++) {
+            const want = size(t / 480);
+            worst = Math.max(
+                worst,
+                Math.abs(play(keys, t, want) - want) / want,
+            );
+        }
+        expect(worst).toBeLessThan(2 * BENT_TOLERANCE);
+        // No jumps back and forth: every key after the first eases into its value
+        expect(keys.slice(1).every((k) => k.easeTicks > 0)).toBe(true);
+        // A key per piece, far fewer than one per tick
+        expect(keys.length).toBeLessThan(1000);
     });
 });
 

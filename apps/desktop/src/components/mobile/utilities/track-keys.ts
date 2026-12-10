@@ -9,7 +9,8 @@
  * beat and between them, and each run at an even speed becomes one key whose `easeTicks` is the
  * run (a key is its result, and its ease ends on its tick). A beat whose middle doesn't sit on
  * the line between its ends (a model's scale, which isn't linear in its size) is read in
- * smaller steps instead.
+ * straight pieces with their ends on the value, as short as it takes to stay within
+ * `BENT_TOLERANCE` of it.
  *
  * Pure: no React or database.
  */
@@ -22,8 +23,15 @@ export interface NumericKey {
     value: readonly number[];
 }
 
-/** How many pieces a beat that isn't straight is read in (30 ticks each) */
-const PIECES_PER_BENT_BEAT = 16;
+/**
+ * How close the straight pieces a beat that isn't straight is read in keep to the value: this
+ * share of the value (sizes in steps). Pieces are halved until their quarter points are this
+ * close to the line between their ends, down to one tick.
+ */
+export const BENT_TOLERANCE = 1e-4;
+
+/** Below this, a value is close enough to 0 that its tolerance stops shrinking with it */
+const BENT_FLOOR = 1e-3;
 
 /** Values this close are the same (degrees, steps): far below anything drawn */
 const SAME = 1e-9;
@@ -43,9 +51,76 @@ const lerp = (a: readonly number[], b: readonly number[], s: number) =>
     a.map((v, i) => v + (b[i]! - v) * s);
 
 /**
+ * The value just before whole beat `b`: a value can change at once on a whole beat, so `at(b)`
+ * may already be the new one. Read just before and carried on to `b`; when that is `at(b)`
+ * within `close`, the value doesn't jump there and `at(b)` is exact.
+ */
+function leftOf(
+    at: (beat: number) => readonly number[],
+    b: number,
+    close: (v: readonly number[], w: readonly number[]) => boolean,
+): readonly number[] {
+    const d = 1e-4;
+    const near = at(b - d);
+    const nearer = at(b - 2 * d);
+    const left = near.map((v, i) => 2 * v - nearer[i]!);
+    const onBeat = at(b);
+    return close(onBeat, left) ? onBeat : left;
+}
+
+/**
+ * A beat that isn't straight (`a` to `a + 1`) as straight pieces whose ends are on the value
+ * (chords): halved at whole ticks until each piece's quarter points are within
+ * `BENT_TOLERANCE` of its line, or the piece is one tick long. Pieces next to each other meet, so the
+ * value has no jumps inside the beat.
+ */
+function bentPieces(
+    at: (beat: number) => readonly number[],
+    a: number,
+    from: readonly number[],
+): Piece[] {
+    const valueAt = (tick: number) => at(tick / TICKS_PER_BEAT);
+    const close = (v: readonly number[], line: readonly number[]) =>
+        v.every(
+            (x, i) =>
+                Math.abs(x - line[i]!) <=
+                BENT_TOLERANCE * Math.max(Math.abs(x), BENT_FLOOR),
+        );
+    const pieces: Piece[] = [];
+    const split = (
+        t0: number,
+        v0: readonly number[],
+        t1: number,
+        v1: readonly number[],
+    ) => {
+        const straight =
+            t1 - t0 <= 1 ||
+            [0.25, 0.5, 0.75].every((s) =>
+                close(valueAt(t0 + s * (t1 - t0)), lerp(v0, v1, s)),
+            );
+        if (straight) {
+            pieces.push({ t0, t1, from: v0, to: v1 });
+            return;
+        }
+        const m = Math.round((t0 + t1) / 2);
+        const vm = valueAt(m);
+        split(t0, v0, m, vm);
+        split(m, vm, t1, v1);
+    };
+    split(
+        a * TICKS_PER_BEAT,
+        from,
+        (a + 1) * TICKS_PER_BEAT,
+        leftOf(at, a + 1, close),
+    );
+    return pieces;
+}
+
+/**
  * The value as straight pieces between ticks, read from `at` (by beat position) on whole beats
  * 0 to `lastBeat`. Within a beat the value is taken to change at an even speed when its quarter
- * points sit on the line between its ends; otherwise the beat is read in 16 pieces.
+ * points sit on the line between its ends; otherwise the beat is read in as many pieces as keep
+ * it within `BENT_TOLERANCE` (`bentPieces`).
  */
 function piecesOf(
     at: (beat: number) => readonly number[],
@@ -63,28 +138,14 @@ function piecesOf(
         const to = from.map((v, i) => 2 * mid[i]! - v);
         const straight =
             same(q1, lerp(from, to, 0.25)) && same(q3, lerp(from, to, 0.75));
-        if (straight) {
+        if (straight)
             pieces.push({
                 t0: a * TICKS_PER_BEAT,
                 t1: b * TICKS_PER_BEAT,
                 from,
                 to,
             });
-            continue;
-        }
-        const step = TICKS_PER_BEAT / PIECES_PER_BENT_BEAT;
-        for (let k = 0; k < PIECES_PER_BENT_BEAT; k++) {
-            const p0 = a + k / PIECES_PER_BENT_BEAT;
-            const p1 = a + (k + 1) / PIECES_PER_BENT_BEAT;
-            const pFrom = at(p0);
-            const pMid = at((p0 + p1) / 2);
-            pieces.push({
-                t0: a * TICKS_PER_BEAT + k * step,
-                t1: a * TICKS_PER_BEAT + (k + 1) * step,
-                from: pFrom,
-                to: pFrom.map((v, i) => 2 * pMid[i]! - v),
-            });
-        }
+        else pieces.push(...bentPieces(at, a, from));
     }
     return { start, pieces };
 }
