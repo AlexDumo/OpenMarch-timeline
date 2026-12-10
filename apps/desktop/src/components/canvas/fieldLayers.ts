@@ -35,6 +35,8 @@ import {
  * - the zoom box rises above `task` layers, and once rising, above other controls it meets too
  *   (`liftClear`),
  * - a `mover` keeps clear of controls and covers (`MOVER_AVOIDS`, `clearSpot`),
+ * - the path pen's bar keeps clear of tasks, info lines, controls and covers (`PATH_BAR_AVOIDS`,
+ *   #1374),
  * - layers at the field's top sit below a cover (`coverInset`, the `--field-top-inset` variable
  *   on the field),
  * - the audience mark's word on a turned field (`AudienceMark`, an `info` layer) gives way to every
@@ -69,6 +71,16 @@ export const SAVED_PILL_YIELDS_TO: readonly FieldLayerKind[] = [
     "cover",
 ];
 export const MOVER_AVOIDS: readonly FieldLayerKind[] = ["control", "cover"];
+/**
+ * What the path pen's bar keeps off (#1374): the pen's banner and the other task bars, the
+ * "Editing …" line, the field's controls and the toolbar's panel
+ */
+export const PATH_BAR_AVOIDS: readonly FieldLayerKind[] = [
+    "task",
+    "info",
+    "control",
+    "cover",
+];
 export const ZOOM_AVOIDS: readonly FieldLayerKind[] = ["task"];
 /** Once it rises, also the other controls it meets on the way (the Inspector's tab) */
 export const ZOOM_RISING_AVOIDS: readonly FieldLayerKind[] = [
