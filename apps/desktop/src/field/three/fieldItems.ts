@@ -350,18 +350,11 @@ export class FieldItems implements FieldItemSource {
     ): PlacedPitPlan | null {
         const model = this.models.get(id);
         if (!model) return null;
-        const imported = this.library.get(model);
-        const scale = imported
-            ? modelScale(geometry, imported.sidecar.sizeM)
-            : 1;
-        const { rotation } = geometry;
-        const key = `${model}|${center.x}|${center.y}|${rotation}|${scale}`;
+        const { rotation, width, depth } = geometry;
+        const key = `${model}|${center.x}|${center.y}|${rotation}|${width}|${depth}`;
         const cached = this.placedPlans.get(id);
         if (cached?.key === key) return cached.plan;
-        const plan = imported ? imported.sidecar.plan : pitPlanOf(model);
-        const placed = plan
-            ? placePitPlan(plan, center, rotation, PIXELS_PER_METER * scale)
-            : null;
+        const placed = placeItemPlan(model, this.library, center, geometry);
         this.placedPlans.set(id, { key, plan: placed });
         return placed;
     }
@@ -383,6 +376,30 @@ export class FieldItems implements FieldItemSource {
     private emit() {
         for (const listener of this.listeners) listener();
     }
+}
+
+/**
+ * An item's model from above, placed at `center` turned as `geometry` is, or null for an item
+ * without a model, or a built-in one whose plans haven't loaded (`loadPitPlans`): a built-in at
+ * real size, an imported model scaled to the Outline as the 3D View scales it (`modelScale`).
+ */
+export function placeItemPlan(
+    model: string | null | undefined,
+    library: ReadonlyMap<string, LibraryModel>,
+    center: Pt,
+    geometry: Pick<ItemGeometry, "width" | "depth" | "rotation">,
+): PlacedPitPlan | null {
+    if (!model) return null;
+    const imported = library.get(model);
+    const plan = imported ? imported.sidecar.plan : pitPlanOf(model);
+    if (!plan) return null;
+    const scale = imported ? modelScale(geometry, imported.sidecar.sizeM) : 1;
+    return placePitPlan(
+        plan,
+        center,
+        geometry.rotation,
+        PIXELS_PER_METER * scale,
+    );
 }
 
 /** Whether `point` lands on `outline`: on its model's silhouette when it's drawn as one. */
