@@ -52,6 +52,9 @@ export type DrawnItemOutline = {
     readonly plan: PlacedPitPlan | null;
 };
 
+/** What {@link FieldItems.set} takes: the show's items as the field draws them. */
+export type FieldItemsData = Parameters<FieldItems["set"]>[0];
+
 /**
  * The show's items on the field (C2.1, ADR 0010 D-10): each one's Outline at
  * the beat the marchers are drawn at, around where the timeline (or a drag)
@@ -92,10 +95,19 @@ export class FieldItems implements FieldItemSource {
         { key: string; plan: PlacedPitPlan | null }
     >();
     private readonly listeners = new Set<() => void>();
+    private readonly unsubscribePlans: () => void;
 
-    constructor(private readonly marchers: FieldMarchers) {
+    /**
+     * @param viewTurn degrees every Outline is drawn turned by, on top of its own turn: 180 for an
+     * export seen from the performers' side, whose positions are turned half a turn about the
+     * field's center (`turnedPositionSource`), so each Outline turns with the field.
+     */
+    constructor(
+        private readonly marchers: FieldMarchers,
+        private readonly viewTurn = 0,
+    ) {
         // The models' plans load on their own: draw them once they're here
-        subscribePitPlans(() => {
+        this.unsubscribePlans = subscribePitPlans(() => {
             this.placedPlans.clear();
             this.changed();
         });
@@ -187,7 +199,10 @@ export class FieldItems implements FieldItemSource {
                 const id = ids[i];
                 const stored = this.geometryAt(id, beat);
                 if (!stored) continue;
-                const geometry = { ...stored, ...this.previews.get(id) };
+                const shown = { ...stored, ...this.previews.get(id) };
+                const geometry = this.viewTurn
+                    ? { ...shown, rotation: shown.rotation + this.viewTurn }
+                    : shown;
                 const center = { x: positions[i * 2], y: positions[i * 2 + 1] };
                 const shape = outlineShape(
                     geometry.outlineType,
@@ -349,6 +364,15 @@ export class FieldItems implements FieldItemSource {
             : null;
         this.placedPlans.set(id, { key, plan: placed });
         return placed;
+    }
+
+    /**
+     * Stops waiting for the models' plans. Until they load, the wait holds on to these items, so
+     * a field that goes before they do (the video export's, made for each preview) lets go here.
+     */
+    dispose() {
+        this.unsubscribePlans();
+        this.listeners.clear();
     }
 
     private changed() {

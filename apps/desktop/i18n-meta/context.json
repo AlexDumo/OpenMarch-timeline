@@ -592,6 +592,7 @@
     "exportCoordinates.videoNoDuration": "Error shown in the \"Video export failed\" message of the Export dialog when the show's pages add up to no time at all, so the video would be empty.",
     "exportCoordinates.videoNoEncoder": "Error shown in the \"Video export failed\" message of the Export dialog when the computer or browser has no video encoder the export can use, so it can't make a video file.",
     "exportCoordinates.videoNoPages": "Error shown in the \"Video export failed\" message of the Export dialog when the show has no pages (no set positions), so there is nothing to put in the video.",
+    "exportCoordinates.videoPropsFailed": "Message in the video export tab when the show's props (stage props such as risers) couldn't be read from the file, so the video can't be made with them. Export stays unavailable until it works; reopening the Export window reads them again.",
     "exportCoordinates.videoNoWebGL": "Message in the video export tab (desktop app) when the computer can't make videos because WebGL graphics (keep the name) are unavailable. Suggests turning on hardware acceleration or updating graphics drivers, then reopening the Export window.",
     "exportCoordinates.openVideo": "Button in the success notification of a video export; opens the exported video file.",
     "exportCoordinates.videoOverlay": "Heading in the video export tab for the information drawn on top of the video: set and count, measure number, tempo, and elapsed time.",
