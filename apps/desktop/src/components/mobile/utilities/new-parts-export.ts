@@ -101,6 +101,7 @@ export interface NewParts {
 /**
  * An item as the export reads it. Its label is the name the director gave it, else its drill
  * number, as the field and the Items list show it (`ThreeField`, `ItemRows`; owner call D5).
+ * Only items' names are sent; performers' names never are (see `dots-to-om.ts`).
  */
 const nameOfItem = (item: NewPartRows["items"][number]): PropExportItem => {
     const name = item.marcher.name?.trim() || null;

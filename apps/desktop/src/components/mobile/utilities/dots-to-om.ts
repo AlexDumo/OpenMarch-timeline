@@ -258,7 +258,9 @@ async function readShowRows(db: DB) {
                 drill_order: true,
                 section: true,
                 type: true,
-                // STUDENT PRIVACY - these columns are omitted and never pushed to server
+                // STUDENT PRIVACY - these columns are omitted here, so performers' names, years and
+                // notes are never pushed to the server. Props and equipment are the exception: their
+                // name is the prop's label (e.g. "Tarp"), read separately in new-parts-export.ts.
                 name: false,
                 year: false,
                 notes: false,
