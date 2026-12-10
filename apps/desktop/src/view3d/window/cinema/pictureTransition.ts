@@ -12,6 +12,8 @@ export type PictureTransition =
           readonly kind: "crossfade";
           readonly amount: number;
           readonly pose: TransitionPose;
+          /** The incoming camera's Human eye width, drawn through its lens; null for a plain camera */
+          readonly eyeWidthDeg: number | null;
       }
     | { readonly kind: "dip"; readonly amount: number };
 

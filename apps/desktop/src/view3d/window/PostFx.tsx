@@ -33,7 +33,7 @@ import { useSeatView, useSeatViewLens, type SeatViewState } from "./SeatView";
 const LOW_QUALITY_MAX_BLUR_PX = 16;
 
 /** The post pass without bloom: depth of field or the Human eye lens alone. */
-const NO_BLOOM: BloomSettings = Object.freeze({
+export const NO_BLOOM: BloomSettings = Object.freeze({
     strength: 0,
     radius: 0,
     threshold: 1,

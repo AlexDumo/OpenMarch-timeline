@@ -181,6 +181,16 @@ export function useSeatViewLens(seat: SeatViewState): {
                 st.lastMs = now;
                 const { on, onOut } = seatRef.current;
                 const goal = on ? 1 : 0;
+                // A lane cut changes the lens with the picture, once this frame has the new camera's
+                if (seatLens.snap) {
+                    const cameras = useCameraStore.getState();
+                    const wanted =
+                        cameras.eyeLens && cameras.eyeLensDrawable ? 1 : 0;
+                    if (wanted === goal) {
+                        st.blend = goal;
+                        seatLens.snap = false;
+                    }
+                }
                 const delta = prefersReducedMotion()
                     ? 1
                     : dt / SEAT_VIEW_BLEND_MS;

@@ -146,6 +146,12 @@ export interface PostFrame {
      * Human eye lens's big source without it.
      */
     samples?: number;
+    /**
+     * Draw the finished picture into this target, at its size, instead of the canvas (a
+     * crossfade's incoming camera, fork #1524). It holds display colors, tone mapped: give its
+     * texture the sRGB color space and draw it without tone mapping.
+     */
+    output?: WebGLRenderTarget | null;
 }
 
 export interface PostPipeline {
@@ -749,7 +755,9 @@ export function createPostPipeline(
             const s = pipeline.settings;
             const focus = frame?.focus ?? null;
             const lens = frame?.lens ?? null;
-            gl.getDrawingBufferSize(bufferSize);
+            const output = frame?.output ?? null;
+            if (output) bufferSize.set(output.width, output.height);
+            else gl.getDrawingBufferSize(bufferSize);
             const width = Math.max(1, bufferSize.x);
             const height = Math.max(1, bufferSize.y);
             // With the Human eye lens, the scene is drawn at the source's size.
@@ -821,7 +829,7 @@ export function createPostPipeline(
             c.uGhostTint.value.setHex(s.ghostTint);
             c.uInverseExposure.value = 1 / Math.max(exposure, 1e-4);
             c.toneMappingExposure.value = exposure;
-            draw(composite, null);
+            draw(composite, output);
         },
         dispose() {
             sceneTarget.depthTexture?.dispose();

@@ -1252,9 +1252,18 @@ export default function CameraRig() {
                     : transition.transition === "dip" && t >= 0.5
                       ? to
                       : from;
+            const incoming = cameras.find(
+                (camera) => camera.id === transition.to.cameraId,
+            );
+            const eyeWidthDeg =
+                incoming &&
+                cameraLens(incoming) === "eye" &&
+                useCameraStore.getState().eyeLensDrawable
+                    ? sitOptions(incoming).widthDeg
+                    : null;
             setPictureTransition(
                 transition.transition === "crossfade"
-                    ? { kind: "crossfade", amount: t, pose: to }
+                    ? { kind: "crossfade", amount: t, pose: to, eyeWidthDeg }
                     : transition.transition === "dip"
                       ? { kind: "dip", amount: 1 - Math.abs(2 * t - 1) }
                       : null,
@@ -1279,6 +1288,8 @@ export default function CameraRig() {
                 shown.cameras !== cameras
             ) {
                 const seat = cameras.find((c) => c.id === cut.cameraId);
+                // The picture changes at once at a cut, its lens too
+                seatLens.snap = true;
                 whileLaneCuts(() => {
                     endFollowRef.current();
                     if (seat) flyToSeatRef.current(seat, true);
