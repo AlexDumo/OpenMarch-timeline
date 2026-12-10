@@ -24,8 +24,10 @@ import { hasMotionBetweenPages } from "../pageLines";
  * lists them in `marcher_pages` row order, this build page by page. Each entry names its marcher
  * and page, so they are compared sorted.
  *
- * This build also writes exact paths (spec Appendix M.7), with the schema version that has them.
- * A reader that doesn't know `exactPaths` drops it, and then reads the same show as upstream's.
+ * This build also writes exact paths (spec Appendix M.7), and Facing, Visible and props (schema
+ * 0.4.0), with the schema version that has them. A reader that doesn't know those fields drops
+ * them, and then reads the same show as upstream's. A v0.1.7 show has no cues or props: its only
+ * Facing entries are bass drums facing side 2 from the start.
  */
 
 const V017_DIR = path.resolve(
@@ -106,8 +108,15 @@ for (const name of ["small", "realistic"]) {
         ) as OpenMarchShowData;
 
         // What a reader without exact paths reads: everything else, as upstream exports it
-        const { exactPaths, omSchemaVersion, ...rest } = fork;
+        const { exactPaths, omSchemaVersion, facing, visible, props, ...rest } =
+            fork;
         expect(exactPaths?.length).toBeGreaterThan(0);
+        expect(visible).toBeUndefined();
+        expect(props).toBeUndefined();
+        for (const entry of facing ?? [])
+            expect(entry.keys).toEqual([
+                { tick: 0, easeTicks: 0, degrees: 90 },
+            ]);
         expect(omSchemaVersion).toBe(SCHEMA_VERSION);
         const withoutExactPaths = {
             ...rest,

@@ -6,9 +6,7 @@
 import { readShowAudioOffsetSeconds } from "@/tempo/audioOffset";
 import { asc } from "drizzle-orm";
 import {
-    formatValidationErrors,
     SCHEMA_VERSION,
-    safeValidateOpenMarchData,
     type OpenMarchShowData,
     toOpenMarchFile,
 } from "@openmarch/schema";
@@ -38,6 +36,12 @@ import {
     marcherRowsToMarchers,
     parsePerformerAppearanceExportData,
 } from "./performer-appearance-export";
+import {
+    buildNewParts,
+    readNewPartRows,
+    type NewParts,
+} from "./new-parts-export";
+import { fitShowForUpload, type SimplifiedPart } from "./upload-fallback";
 
 type TimingRow = {
     position: number;
@@ -239,6 +243,7 @@ async function readShowRows(db: DB) {
         pagesRows,
         measuresRows,
         performerAppearanceExportData,
+        newPartRows,
     ] = await Promise.all([
         db.query.field_properties.findFirst({ columns: { json_data: true } }),
         db.query.marchers.findMany({
@@ -264,6 +269,8 @@ async function readShowRows(db: DB) {
             db,
             pagesInOrder.map((p) => ({ id: p.id })),
         ),
+        // Props and cues (schema 0.4.0), which older phones drop
+        readNewPartRows(db),
     ]);
 
     return {
@@ -276,6 +283,7 @@ async function readShowRows(db: DB) {
         workspaceSettings,
         pagesInOrder,
         performerAppearanceExportData,
+        newPartRows,
     };
 }
 
@@ -285,6 +293,8 @@ type DotsData = Awaited<ReturnType<typeof readShowRows>> & {
     exactPaths: ExactPathEntry[];
     /** The music offset in effect (tempo/audioOffset.ts), undefined when nothing sets one */
     audioOffsetSeconds: number | undefined;
+    /** Props, Facing and Visible (schema 0.4.0) */
+    newParts: NewParts;
 };
 
 /**
@@ -307,19 +317,46 @@ async function fetchDotsData(db: DB): Promise<DotsData> {
         }),
     );
     const positionRows = await sampleTimelinePagePositions(snapshot);
+    const axes = rows.fieldPropsRow
+        ? stepAxesOf(fieldPropertiesOf(rows.fieldPropsRow))
+        : undefined;
     // Performers only, as the coordinates; a stand-in snapshot without walks has none
     const exactPaths =
-        snapshot.walks && rows.fieldPropsRow
+        snapshot.walks && axes
             ? await exportExactPaths(
                   snapshot.walks,
                   rows.marchersRows.map((m) => m.id),
-                  stepAxesOf(fieldPropertiesOf(rows.fieldPropsRow)),
+                  axes,
               )
             : [];
+    const newParts = await buildNewParts({
+        rows: rows.newPartRows,
+        performers: rows.marchersRows.map((m) => ({
+            id: m.id,
+            section: m.section,
+            label: `${m.drill_prefix}${m.drill_order}`,
+        })),
+        beats: rows.timingRows.map((r) => ({
+            id: r.beat_id,
+            position: r.position,
+            duration: r.duration,
+        })),
+        positionRows,
+        pageIds: rows.timingRows.flatMap((r) =>
+            r.page_id == null ? [] : [String(r.page_id)],
+        ),
+        walks: snapshot.walks,
+        axes: axes ?? {
+            centerXPixels: 0,
+            fieldHeightSteps: 0,
+            pixelsPerStep: 1,
+        },
+    });
     return {
         ...rows,
         positionRows,
         exactPaths,
+        newParts,
         // The show's own offset, else the workspace setting; none of either leaves it out
         audioOffsetSeconds:
             showAudioOffset ?? rows.workspaceSettings?.audioOffsetSeconds,
@@ -411,6 +448,10 @@ function buildOpenMarchFromRows(data: DotsData): OpenMarchShowData {
         measures: measures.length > 0 ? measures : undefined,
         // Left out when nothing moves, so such a file is the same as before exact paths
         ...(exactPaths.length > 0 && { exactPaths }),
+        // Each left out when the show has none, so such a file is the same as before them
+        ...(data.newParts.props && { props: data.newParts.props }),
+        ...(data.newParts.facing && { facing: data.newParts.facing }),
+        ...(data.newParts.visible && { visible: data.newParts.visible }),
     };
 }
 
@@ -418,30 +459,51 @@ function buildOpenMarchFromRows(data: DotsData): OpenMarchShowData {
 // toOpenMarchSchema
 // -----------------------------------------------------------------------------
 
+/** The exported show, and whose drill looks simpler on phones because parts were left out. */
+export interface OpenMarchExport {
+    show: OpenMarchShowData;
+    /** Props and performers whose new parts (props, Facing, Visible, exact paths) were left out */
+    simplified: SimplifiedPart[];
+    /** Why each part was left out (empty when nothing was) */
+    reasons: string[];
+}
+
 /**
- * Builds an OpenMarch schema object from the currently open .dots database.
- * Uses the persistent ORM connection from getOrmConnection().
+ * Builds an OpenMarch schema object from the currently open .dots database, checked strictly.
+ * When only the parts the phone app learned last (props, Facing and Visible tracks, exact
+ * paths) break a rule, those parts are left out and named in `simplified`
+ * (`fitShowForUpload`): they never stop an upload.
  *
  * It reads under the timeline write lock (`withTimelineWriteLock`), so it must
  * never be called from inside a wrapped write (`transactionWithHistory`): that would wait for
  * the lock its own caller holds.
  *
- * @returns Valid OpenMarchSchema object
  * @throws "Db is not open" if no show is open
- * @throws ZodError (or formatted error) if built data fails schema validation
+ * @throws Error if the parts every phone reads fail schema validation
  */
-export async function toOpenMarchSchema(db: DB): Promise<OpenMarchShowData> {
+export async function exportOpenMarchShow(db: DB): Promise<OpenMarchExport> {
     const data = await fetchDotsData(db);
     const obj = buildOpenMarchFromRows(data);
-
-    const result = safeValidateOpenMarchData(obj);
-    if (!result.success) {
-        const msgs = formatValidationErrors(result.error);
-        throw new Error(
-            `OpenMarch schema validation failed:\n${msgs.join("\n")}`,
+    const fit = fitShowForUpload(obj, data.newParts.names);
+    if (fit.reasons.length > 0)
+        console.warn(
+            "Some parts of the show were left out of the phone's copy:\n" +
+                fit.reasons.join("\n"),
         );
-    }
-    return result.data;
+    const simplified = [...data.newParts.simplified, ...fit.simplified];
+    return { show: fit.show, simplified, reasons: fit.reasons };
+}
+
+/**
+ * Builds an OpenMarch schema object from the currently open .dots database
+ * (`exportOpenMarchShow`), without saying what was left out.
+ *
+ * @returns Valid OpenMarchSchema object
+ * @throws "Db is not open" if no show is open
+ * @throws Error if the parts every phone reads fail schema validation
+ */
+export async function toOpenMarchSchema(db: DB): Promise<OpenMarchShowData> {
+    return (await exportOpenMarchShow(db)).show;
 }
 
 /**
@@ -457,6 +519,16 @@ export async function toOpenMarchSchema(db: DB): Promise<OpenMarchShowData> {
  * @throws ZodError (or formatted error) if built data fails schema validation
  */
 export async function toCompressedOpenMarchBytes(db: DB): Promise<Uint8Array> {
-    const schema = await toOpenMarchSchema(db);
-    return toOpenMarchFile(schema, { compressed: true });
+    return (await toCompressedOpenMarchExport(db)).bytes;
+}
+
+/** `toCompressedOpenMarchBytes`, with what was left out (`exportOpenMarchShow`). */
+export async function toCompressedOpenMarchExport(
+    db: DB,
+): Promise<{ bytes: Uint8Array; simplified: SimplifiedPart[] }> {
+    const { show, simplified } = await exportOpenMarchShow(db);
+    return {
+        bytes: await toOpenMarchFile(show, { compressed: true }),
+        simplified,
+    };
 }
