@@ -106,6 +106,7 @@ import {
     selectWalkers,
     toggleWalker,
     walkersOf,
+    isWalkerSelected,
     dragPoints,
     finishDrawing,
     removeLastPoint,
@@ -1340,7 +1341,15 @@ class PathPenMode implements FieldMode {
     fieldMenuAt(pointer: FieldPointer): readonly string[] | null {
         const hit = this.lineHit(pointer);
         if (!hit) return null;
-        selectWalkers(hit.lane !== null ? [hit.lane] : walkersOf(hit.target));
+        // A selected marcher's line on the path keeps the selection, as a right-click on a
+        // selected marcher does (#1376): a loose path's Remove path then removes every selected
+        // marcher's copy, not only the one under the pointer
+        const keep =
+            hit.lane !== null && !hit.outside && isWalkerSelected(hit.lane);
+        if (!keep)
+            selectWalkers(
+                hit.lane !== null ? [hit.lane] : walkersOf(hit.target),
+            );
         // A line off the group path is its marcher's own: its path is read for it, selected
         if (!hit.outside) focusPath(hit.target, hit.drill);
         return pathFieldMenu(hit.target);
