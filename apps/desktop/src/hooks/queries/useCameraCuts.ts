@@ -12,7 +12,9 @@ import {
     getCameraCuts,
     moveCameraCut,
     setCameraCutCamera,
+    setCameraCutTransition,
     type CameraCut,
+    type CutTransition,
 } from "@/db-functions/cameraCuts";
 import { DEFAULT_STALE_TIME } from "./constants";
 
@@ -39,6 +41,12 @@ export type CameraCutEdit =
     | { kind: "add"; beatId: number; cameraId: string }
     | { kind: "move"; cutId: number; beatId: number }
     | { kind: "setCamera"; cutId: number; cameraId: string }
+    | {
+          kind: "setTransition";
+          cutId: number;
+          transition: CutTransition;
+          counts?: number;
+      }
     | { kind: "delete"; cutId: number };
 
 async function applyCameraCutEdit(edit: CameraCutEdit): Promise<void> {
@@ -51,6 +59,9 @@ async function applyCameraCutEdit(edit: CameraCutEdit): Promise<void> {
             return;
         case "setCamera":
             await setCameraCutCamera({ db, ...edit });
+            return;
+        case "setTransition":
+            await setCameraCutTransition({ db, ...edit });
             return;
         case "delete":
             await deleteCameraCut({ db, ...edit });

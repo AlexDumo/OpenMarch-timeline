@@ -7,6 +7,7 @@ import {
     cutsLosingCamera,
     cutsPerCamera,
     timedCuts,
+    transitionAt,
     withCutMoved,
 } from "../cameraLaneModel";
 
@@ -67,8 +68,8 @@ describe("timedCuts", () => {
                     { id: 50, timestamp: 5.5 },
                 ],
             ),
-        ).toEqual([
-            { cutId: 2, startMs: 1000, cameraId: "view-1" },
+        ).toMatchObject([
+            { cutId: 2, startMs: 1000, cameraId: "view-1", transition: "cut" },
             { cutId: 1, startMs: 3000, cameraId: "pressBox" },
             { cutId: 3, startMs: 5500, cameraId: "gone" },
         ]);
@@ -126,5 +127,70 @@ describe("liveCutBeat", () => {
         expect(liveCutBeat(beats, 0)?.id).toBe(101);
         expect(liveCutBeat(beats, 60)?.id).toBe(108);
         expect(liveCutBeat(beats.slice(0, 1), 0)).toBeNull();
+    });
+});
+
+describe("transitions in show time", () => {
+    // Half-second counts: ids 100, 101, …
+    const beats = Array.from({ length: 20 }, (_, i) => ({
+        id: 100 + i,
+        timestamp: i * 0.5,
+    }));
+    const lane = timedCuts(
+        [
+            { id: 1, beatId: 101, cameraId: "a" },
+            {
+                id: 2,
+                beatId: 108,
+                cameraId: "b",
+                transition: "crossfade",
+                transitionCounts: 2,
+            },
+            {
+                id: 3,
+                beatId: 112,
+                cameraId: "c",
+                transition: "smooth",
+                transitionCounts: 4,
+            },
+        ],
+        beats,
+    );
+
+    it("runs a fade up to its count and a move from it", () => {
+        expect(lane[1]).toMatchObject({ fromMs: 3000, toMs: 4000 });
+        expect(lane[2]).toMatchObject({ fromMs: 6000, toMs: 8000 });
+    });
+
+    it("says which transition runs at a time, and how far in", () => {
+        expect(transitionAt(lane, 2999)).toBeNull();
+        expect(transitionAt(lane, 3500)).toMatchObject({
+            transition: "crossfade",
+            t: 0.5,
+        });
+        expect(transitionAt(lane, 3500)?.from.cameraId).toBe("a");
+        expect(transitionAt(lane, 3500)?.to.cameraId).toBe("b");
+        expect(transitionAt(lane, 4000)).toBeNull();
+        expect(transitionAt(lane, 7000)).toMatchObject({
+            transition: "smooth",
+            t: 0.5,
+        });
+    });
+
+    it("keeps a fade inside the shot before it", () => {
+        const short = timedCuts(
+            [
+                { id: 1, beatId: 101, cameraId: "a" },
+                {
+                    id: 2,
+                    beatId: 102,
+                    cameraId: "b",
+                    transition: "dip",
+                    transitionCounts: 8,
+                },
+            ],
+            beats,
+        );
+        expect(short[1]).toMatchObject({ fromMs: 500, toMs: 1000 });
     });
 });

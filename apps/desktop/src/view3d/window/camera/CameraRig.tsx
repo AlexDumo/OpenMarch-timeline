@@ -87,6 +87,7 @@ import { requestDraw } from "../drawWake";
 import { pickAlong } from "../scenePick";
 import {
     cameraIndexForKey,
+    easeInOutCubic,
     FLY_IN_OFFSET,
     MIN_EYE_Y,
     openingCamera,
@@ -106,11 +107,14 @@ import { timedCuts } from "@/cameraLane/cameraLaneModel";
 import {
     isLaneCutting,
     laneCutAt,
+    laneTransitionAt,
     backToCameras,
     useDirectorStore,
     whileLaneCuts,
     wideShotPose,
 } from "../cinema/directorStore";
+import { blendPoses, transitionPose } from "../cinema/transitionPose";
+import { setPictureTransition } from "../cinema/pictureTransition";
 import { useCinemaContext } from "../cinema/subjectPoints";
 import { FOLLOW_KEY, framingOf, POV_KEY, useFollowStore } from "./followStore";
 import { FollowController } from "./followController";
@@ -1220,6 +1224,49 @@ export default function CameraRig() {
     useFrame(() => {
         const now = performance.now();
         const showMs = useView3dSyncStore.getState().showMs();
+        // A transition between two cuts (fork #1524): the rig takes the blended or outgoing camera,
+        // and a crossfade's incoming camera or a dip's black is drawn over it (`TransitionDraw`)
+        const transition = laneTransitionAt(showMs);
+        const cameras = useView3dSceneStore.getState().cameras;
+        const from =
+            transition &&
+            transitionPose(
+                transition.from.cameraId,
+                cameras,
+                showMs,
+                cinemaRef.current,
+            );
+        const to =
+            transition &&
+            transitionPose(
+                transition.to.cameraId,
+                cameras,
+                showMs,
+                cinemaRef.current,
+            );
+        if (transition && from && to) {
+            const t = transition.t;
+            const shown =
+                transition.transition === "smooth"
+                    ? blendPoses(from, to, easeInOutCubic(t))
+                    : transition.transition === "dip" && t >= 0.5
+                      ? to
+                      : from;
+            setPictureTransition(
+                transition.transition === "crossfade"
+                    ? { kind: "crossfade", amount: t, pose: to }
+                    : transition.transition === "dip"
+                      ? { kind: "dip", amount: 1 - Math.abs(2 * t - 1) }
+                      : null,
+            );
+            whileLaneCuts(() => endFollowRef.current());
+            rig.jumpTo(shown.position, shown.target, shown.fovDeg);
+            // The cut is put on again, as a cut, when the transition ends
+            laneShownRef.current = null;
+            requestDraw(100);
+            return;
+        }
+        setPictureTransition(null);
         const cut = laneCutAt(showMs);
         if (!cut) laneShownRef.current = null;
         else {

@@ -61,7 +61,11 @@ import {
     editCameraCutsMutationOptions,
     type CameraCutEdit,
 } from "@/hooks/queries/useCameraCuts";
-import type { CameraCut } from "@/db-functions/cameraCuts";
+import {
+    CUT_TRANSITIONS,
+    type CameraCut,
+    type CutTransition,
+} from "@/db-functions/cameraCuts";
 import { createTimelineBeatAxis } from "@/timeline/timelineViewModel";
 import { useTimelineSelectionStore } from "@/stores/TimelineSelectionStore";
 import { beatWhere } from "@/timeline/timelineRangeWords";
@@ -89,6 +93,17 @@ import {
     ROW,
     useLongPressMenu,
 } from "./cueLaneParts";
+
+/** The lengths a transition offers, in counts. */
+const TRANSITION_LENGTHS = [1, 2, 4, 8] as const;
+
+/** Each transition's name. */
+const TRANSITION_NAME = {
+    cut: "cameraLane.transition.cut",
+    smooth: "cameraLane.transition.smooth",
+    crossfade: "cameraLane.transition.crossfade",
+    dip: "cameraLane.transition.dip",
+} as const satisfies Record<CutTransition, string>;
 
 /** The lane's height: its header, then its row of cuts or the empty hint. */
 export function camerasLaneHeight(cutCount: number): number {
@@ -341,6 +356,41 @@ export function CamerasLaneView({
                 </div>
             ) : (
                 <div className="relative" style={{ height: ROW }}>
+                    {bars.map((bar, i) => {
+                        // A transition into the cut, hatched: a fade before its count, a move after
+                        const cut = shownCuts.find((c) => c.id === bar.cutId);
+                        const kind = cut?.transition ?? "cut";
+                        const counts = cut?.transitionCounts ?? 0;
+                        if (i === 0 || kind === "cut" || counts <= 0)
+                            return null;
+                        const [from, to] =
+                            kind === "smooth"
+                                ? [
+                                      bar.from,
+                                      Math.min(bar.to, bar.from + counts),
+                                  ]
+                                : [
+                                      Math.max(
+                                          bars[i - 1]!.from,
+                                          bar.from - counts,
+                                      ),
+                                      bar.from,
+                                  ];
+                        return (
+                            <div
+                                key={`transition-${bar.cutId}`}
+                                aria-hidden
+                                data-testid="cameras-lane-transition"
+                                data-transition={kind}
+                                title={t(TRANSITION_NAME[kind])}
+                                className="border-accent/60 pointer-events-none absolute top-0 bottom-0 border-x bg-[repeating-linear-gradient(135deg,var(--color-accent)_0_2px,transparent_2px_6px)] opacity-50"
+                                style={{
+                                    left: xOf(from),
+                                    width: Math.max(2, xOf(to) - xOf(from)),
+                                }}
+                            />
+                        );
+                    })}
                     {bars.map((bar) => (
                         <CutBar
                             key={bar.cutId}
@@ -371,6 +421,22 @@ export function CamerasLaneView({
                     pausedReason={pausedReason}
                     onChangeCamera={(cameraId) =>
                         run({ kind: "setCamera", cutId: menu.cutId, cameraId })
+                    }
+                    transition={
+                        cuts.find((c) => c.id === menu.cutId)?.transition ??
+                        "cut"
+                    }
+                    transitionCounts={
+                        cuts.find((c) => c.id === menu.cutId)
+                            ?.transitionCounts ?? null
+                    }
+                    onSetTransition={(transition, counts) =>
+                        run({
+                            kind: "setTransition",
+                            cutId: menu.cutId,
+                            transition,
+                            counts,
+                        })
                     }
                     onDelete={() => {
                         run({ kind: "delete", cutId: menu.cutId });
@@ -579,6 +645,9 @@ function CutMenuView({
     cameras,
     pausedReason,
     onChangeCamera,
+    transition,
+    transitionCounts,
+    onSetTransition,
     onDelete,
     onClose,
 }: {
@@ -588,6 +657,9 @@ function CutMenuView({
     cameras: readonly LaneCamera[] | null;
     pausedReason: string | null;
     onChangeCamera: (cameraId: string) => void;
+    transition: CutTransition;
+    transitionCounts: number | null;
+    onSetTransition: (transition: CutTransition, counts?: number) => void;
     onDelete: () => void;
     onClose: () => void;
 }) {
@@ -649,6 +721,83 @@ function CutMenuView({
                                     <div className="text-sub text-text-subtitle px-8 py-4">
                                         {listReason}
                                     </div>
+                                )}
+                            </DropdownMenu.SubContent>
+                        </DropdownMenu.Portal>
+                    </DropdownMenu.Sub>
+                    <DropdownMenu.Sub>
+                        <DropdownMenu.SubTrigger
+                            data-testid="cut-menu-transition"
+                            {...SUBMENU_TRIGGER_EVENTS}
+                            className={MENU_ITEM_CLASS}
+                        >
+                            {t("cameraLane.transition.menu")}
+                            <span className="text-text-subtitle ml-auto pl-12">
+                                {t(TRANSITION_NAME[transition])}
+                            </span>
+                            <CaretRightIcon size={12} />
+                        </DropdownMenu.SubTrigger>
+                        <DropdownMenu.Portal>
+                            <DropdownMenu.SubContent
+                                sideOffset={4}
+                                collisionPadding={8}
+                                {...KEEP_MENU_EVENTS}
+                                className={TIMELINE_MENU_CONTENT_CLASS}
+                            >
+                                {CUT_TRANSITIONS.map((kind) => (
+                                    <MenuItemWithReason
+                                        key={kind}
+                                        testId={`cut-menu-transition-${kind}`}
+                                        reason={pausedReason}
+                                        reasonTestId={`cut-menu-transition-${kind}-reason`}
+                                        checked={
+                                            kind === transition || undefined
+                                        }
+                                        onSelect={() =>
+                                            kind !== transition &&
+                                            onSetTransition(kind)
+                                        }
+                                    >
+                                        {t(TRANSITION_NAME[kind])}
+                                    </MenuItemWithReason>
+                                ))}
+                                {transition !== "cut" && (
+                                    <>
+                                        <DropdownMenu.Separator
+                                            className={MENU_SEPARATOR_CLASS}
+                                        />
+                                        <DropdownMenu.Label
+                                            className={MENU_LABEL_CLASS}
+                                        >
+                                            {t("cameraLane.transition.length")}
+                                        </DropdownMenu.Label>
+                                        {TRANSITION_LENGTHS.map((counts) => (
+                                            <MenuItemWithReason
+                                                key={counts}
+                                                testId={`cut-menu-transition-counts-${counts}`}
+                                                reason={pausedReason}
+                                                reasonTestId={`cut-menu-transition-counts-${counts}-reason`}
+                                                checked={
+                                                    counts ===
+                                                        transitionCounts ||
+                                                    undefined
+                                                }
+                                                onSelect={() =>
+                                                    counts !==
+                                                        transitionCounts &&
+                                                    onSetTransition(
+                                                        transition,
+                                                        counts,
+                                                    )
+                                                }
+                                            >
+                                                {t(
+                                                    "cameraLane.transition.counts",
+                                                    { count: counts },
+                                                )}
+                                            </MenuItemWithReason>
+                                        ))}
+                                    </>
                                 )}
                             </DropdownMenu.SubContent>
                         </DropdownMenu.Portal>

@@ -24,7 +24,11 @@ import {
     type CinemaShot,
 } from "@openmarch/core";
 import { cameraLaneAvailable } from "@/cameraLane/available";
-import type { TimedCut } from "@/cameraLane/cameraLaneModel";
+import {
+    transitionAt,
+    type TimedCut,
+    type TransitionNow,
+} from "@/cameraLane/cameraLaneModel";
 import { useCameraStore } from "../camera/cameraStore";
 import { useView3dSyncStore } from "@/view3d/sync/view3dSyncStore";
 
@@ -162,6 +166,13 @@ export function laneCutAt(ms: number): TimedCut | null {
     if (look !== null)
         return { cutId: LOOK_CUT_ID, startMs: ms, cameraId: look };
     return cutAt(ms, cuts);
+}
+
+/** The transition the cameras play at show time `ms`, or null (none, or not following the lane). */
+export function laneTransitionAt(ms: number): TransitionNow | null {
+    const { directing, cuts, look } = useDirectorStore.getState();
+    if (!directing || look !== null) return null;
+    return transitionAt(cuts, ms);
 }
 
 /** The camera the lane has on air at show time `ms` (whatever the view shows), or null. */

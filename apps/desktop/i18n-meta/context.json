@@ -4992,5 +4992,12 @@
     "view3d.director.free": "Banner at the top of the 3D View window in Director Mode after the viewer moved the view by hand: it no longer follows the cameras. Short noun phrase.",
     "view3d.director.back": "Button on the 3D View's Free view banner (also the D key): go back to following the Cameras lane's cameras.",
     "view3d.director.update": "Button on the 3D View's Free view banner: save the view as it is now as this camera's position, so its cuts show the new view. {camera} is the camera's name.",
-    "view3d.director.noCuts": "Banner at the top of the 3D View window in Director Mode while the Cameras lane has no cuts. 'Cut here' must match cameraLane.director.cutHere; 'Preview' is the watch-only workspace."
+    "view3d.director.noCuts": "Banner at the top of the 3D View window in Director Mode while the Cameras lane has no cuts. 'Cut here' must match cameraLane.director.cutHere; 'Preview' is the watch-only workspace.",
+    "cameraLane.transition.menu": "Submenu in a cut's right-click menu on the Cameras lane: choose how the 3D View changes to this cut's camera. A transition is how the 3D View changes from one camera to the next at a cut on the timeline's Cameras lane. 'Cut' as in film editing.",
+    "cameraLane.transition.cut": "Transition choice: switch to the new camera instantly, on the count. Film editing's 'cut'. Also shown on the hatched transition stretch of the lane.",
+    "cameraLane.transition.smooth": "Transition choice: the camera glides from the previous camera's spot to the new one over a number of counts, starting on the cut's count.",
+    "cameraLane.transition.crossfade": "Transition choice: the previous camera's picture fades into the new camera's picture over a number of counts, fully on the new camera by the cut's count. Film editing's 'crossfade' (dissolve).",
+    "cameraLane.transition.dip": "Transition choice: the picture fades to black and back in on the new camera, fully in by the cut's count. Film editing's 'dip to black'.",
+    "cameraLane.transition.length": "Heading over the transition length choices in the Transition submenu of a cut on the Cameras lane.",
+    "cameraLane.transition.counts": "A transition length choice, in counts (musical beats of the show). ICU plural."
 }

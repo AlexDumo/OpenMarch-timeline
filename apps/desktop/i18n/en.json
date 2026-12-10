@@ -6213,6 +6213,15 @@
             "cutCount": "{count, plural, one {# cut} other {# cuts}}",
             "hintPaused": "Click a camera to look through it. Cut here adds a cut at the playhead.",
             "hintPlaying": "Click a camera to cut to it now."
+        },
+        "transition": {
+            "menu": "Transition",
+            "cut": "Cut",
+            "smooth": "Smooth move",
+            "crossfade": "Crossfade",
+            "dip": "Dip to black",
+            "length": "Length",
+            "counts": "{count, plural, one {# count} other {# counts}}"
         }
     },
     "changeShortcut": {

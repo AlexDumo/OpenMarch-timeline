@@ -23,12 +23,38 @@ import { beatsAfterDeletion } from "./cues";
 import { nearestSurvivingBeatByTime } from "./itemBeatRemap";
 import { markCameraShotModelInTransaction } from "./timelineLanes";
 
+/**
+ * How a cut changes camera (fork #1524, ADR 0021 D-4): at once (`cut`), gliding from the last
+ * camera's spot to the new one (`smooth`, starting on the count), blending the two pictures
+ * (`crossfade`) or through black (`dip`), both fully on the new camera by the count.
+ */
+export const CUT_TRANSITIONS = ["cut", "smooth", "crossfade", "dip"] as const;
+export type CutTransition = (typeof CUT_TRANSITIONS)[number];
+
+/** Each transition's length when first chosen, in counts. */
+export const DEFAULT_TRANSITION_COUNTS: Readonly<
+    Record<Exclude<CutTransition, "cut">, number>
+> = { smooth: 4, crossfade: 2, dip: 2 };
+
+/** A stored transition this build knows, else a plain cut (a newer build's kind). */
+export function cutTransitionOf(
+    stored: string | null | undefined,
+): CutTransition {
+    return (CUT_TRANSITIONS as readonly string[]).includes(stored ?? "")
+        ? (stored as CutTransition)
+        : "cut";
+}
+
 /** A cut on the camera lane. */
 export interface CameraCut {
     readonly id: number;
     readonly beatId: number;
     /** A camera's id in the venue's 3D View camera list; null for a shot with its own rig */
     readonly cameraId: string | null;
+    /** How it changes camera; a plain cut when left out */
+    readonly transition?: CutTransition;
+    /** The transition's length in counts; null for a cut */
+    readonly transitionCounts?: number | null;
 }
 
 /** The name the camera lane's sequence is stored with; the UI doesn't show it yet. */
@@ -58,11 +84,13 @@ export async function getCameraCuts({
 }): Promise<CameraCut[]> {
     const sequenceId = await laneSequenceId(db);
     if (sequenceId === undefined) return [];
-    return await db
+    const rows = await db
         .select({
             id: schema.cinema_shots.id,
             beatId: schema.cinema_shots.beat_id,
             cameraId: schema.cinema_shots.camera_id,
+            transition: schema.cinema_shots.transition,
+            transitionCounts: schema.cinema_shots.transition_counts,
         })
         .from(schema.cinema_shots)
         .innerJoin(
@@ -72,6 +100,18 @@ export async function getCameraCuts({
         .where(eq(schema.cinema_shots.sequence_id, sequenceId))
         .orderBy(asc(schema.beats.position), asc(schema.cinema_shots.id))
         .all();
+    return rows.map((row) => {
+        const transition = cutTransitionOf(row.transition);
+        return {
+            ...row,
+            transition,
+            transitionCounts:
+                transition === "cut"
+                    ? null
+                    : (row.transitionCounts ??
+                      DEFAULT_TRANSITION_COUNTS[transition]),
+        };
+    });
 }
 
 /** Cut `cutId`, or throws {@link NothingToDo} when it isn't there (undone elsewhere). */
@@ -236,6 +276,48 @@ export async function setCameraCutCamera({
         await tx
             .update(schema.cinema_shots)
             .set({ camera_id: cameraId })
+            .where(eq(schema.cinema_shots.id, cutId))
+            .run();
+    });
+}
+
+/**
+ * Sets how cut `cutId` changes camera and over how many counts, as one undo step. A plain cut
+ * stores no length; another transition without one takes its default.
+ */
+export async function setCameraCutTransition({
+    db,
+    cutId,
+    transition,
+    counts,
+}: {
+    db: DbConnection;
+    cutId: number;
+    transition: CutTransition;
+    counts?: number;
+}): Promise<void> {
+    const length =
+        transition === "cut"
+            ? null
+            : Math.max(
+                  1,
+                  Math.round(counts ?? DEFAULT_TRANSITION_COUNTS[transition]),
+              );
+    await asOneStep(db, "setCameraCutTransition", undefined, async (tx) => {
+        await mustGetCut(tx, cutId);
+        const row = await tx
+            .select({
+                transition: schema.cinema_shots.transition,
+                counts: schema.cinema_shots.transition_counts,
+            })
+            .from(schema.cinema_shots)
+            .where(eq(schema.cinema_shots.id, cutId))
+            .get();
+        if (row?.transition === transition && (row.counts ?? null) === length)
+            throw new NothingToDo(undefined);
+        await tx
+            .update(schema.cinema_shots)
+            .set({ transition, transition_counts: length })
             .where(eq(schema.cinema_shots.id, cutId))
             .run();
     });
