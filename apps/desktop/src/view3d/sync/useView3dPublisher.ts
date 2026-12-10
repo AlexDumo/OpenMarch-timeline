@@ -66,6 +66,8 @@ import { useTimelineDisplayStore } from "@/db-functions/timelineDisplay";
 import { useView3dWindowStore } from "@/stores/View3dWindowStore";
 import { useUiSettingsStore } from "@/stores/UiSettingsStore";
 import { isWebBuild } from "@/utilities/webBuild";
+import { cameraLaneAvailable } from "@/cameraLane/available";
+import { usePreviewModeStore } from "@/stores/PreviewModeStore";
 import {
     directorModeActive,
     useDirectorMode,
@@ -162,6 +164,13 @@ export function relayInvalidations(
 }
 
 // eslint-disable-next-line max-lines-per-function
+/** Director Mode turned on or off from the 3D View's camera menu: on also opens Preview. */
+function applyDirectorRequest(on: unknown) {
+    if (typeof on !== "boolean" || !cameraLaneAvailable()) return;
+    if (on) usePreviewModeStore.getState().setPreview(true);
+    useDirectorModeStore.getState().setOn(on);
+}
+
 export function useView3dPublisher() {
     const queryClient = useQueryClient();
     const isPlaying = useIsPlaying()?.isPlaying ?? false;
@@ -346,6 +355,11 @@ export function useView3dPublisher() {
                             "3D View: ignored an invalid silk Artwork",
                             artwork.error,
                         );
+                    return;
+                }
+                // Director Mode from the 3D View's camera menu: it lives in Preview
+                if (request?.director !== undefined) {
+                    applyDirectorRequest(request.director);
                     return;
                 }
                 if (request?.cameras !== undefined) {
