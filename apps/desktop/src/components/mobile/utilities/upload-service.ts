@@ -24,10 +24,12 @@ export type UploadResult =
           message: string;
           /**
            * Props and performers whose newest parts (props, Facing, Visible, exact paths) broke
-           * a rule and were left out of the upload: they look simpler on phones. Empty when
-           * nothing was left out.
+           * a rule and were left out of the upload: a prop marked `removed` won't show on
+           * phones, the rest look simpler there. Empty when nothing was left out.
            */
           simplified?: SimplifiedPart[];
+          /** Something was left out that can't be said to be any one prop's or performer's */
+          partLeftOut?: boolean;
       }
     | {
           success: false;
@@ -183,8 +185,11 @@ export async function uploadDatabaseToServer(
         const canvasColors = await getRevisionCanvasColors(dbConnection);
 
         // Parts the phone app learned last that break a rule are left out, never refused
-        const { bytes: omzBytes, simplified } =
-            await toCompressedOpenMarchExport(dbConnection);
+        const {
+            bytes: omzBytes,
+            simplified,
+            partLeftOut,
+        } = await toCompressedOpenMarchExport(dbConnection);
 
         const revisionUploadResult = await createRevisionOnServer({
             productionId,
@@ -207,7 +212,7 @@ export async function uploadDatabaseToServer(
             );
         }
 
-        return { ...revisionUploadResult, simplified };
+        return { ...revisionUploadResult, simplified, partLeftOut };
     } catch (error) {
         const errorMessage =
             error instanceof Error ? error.message : String(error);

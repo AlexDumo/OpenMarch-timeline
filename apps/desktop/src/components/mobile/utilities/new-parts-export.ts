@@ -190,6 +190,7 @@ export async function buildNewParts(input: NewPartInput): Promise<NewParts> {
                 kind: "prop",
                 id: String(item.marcherId),
                 name: item.label,
+                removed: true,
             });
     }
     return out;

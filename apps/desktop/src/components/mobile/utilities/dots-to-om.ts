@@ -10,7 +10,8 @@ import {
     type OpenMarchShowData,
     toOpenMarchFile,
 } from "@openmarch/schema";
-import { FieldProperties } from "@openmarch/core";
+import { FieldProperties, TICKS_PER_BEAT } from "@openmarch/core";
+import { pageEndBeat } from "@/timeline/pageEndBeat";
 import { DB, schema } from "@/global/database/db";
 import { parseStoredFieldProperties } from "@/components/field/fieldPropertiesSchema";
 import { performersOnly } from "@/global/classes/Marcher";
@@ -295,6 +296,8 @@ type DotsData = Awaited<ReturnType<typeof readShowRows>> & {
     audioOffsetSeconds: number | undefined;
     /** Props, Facing and Visible (schema 0.4.0) */
     newParts: NewParts;
+    /** Where OpenMarch's walk into the last set ends, in ticks (the last page's counts) */
+    lastWalkEndTick: number | undefined;
 };
 
 /**
@@ -354,11 +357,15 @@ async function fetchDotsData(db: DB): Promise<DotsData> {
             pixelsPerStep: 1,
         },
     });
+    const lastPage = snapshot.pages[snapshot.pages.length - 1];
     return {
         ...rows,
         positionRows,
         exactPaths,
         newParts,
+        lastWalkEndTick: lastPage
+            ? pageEndBeat(lastPage) * TICKS_PER_BEAT
+            : undefined,
         // The show's own offset, else the workspace setting; none of either leaves it out
         audioOffsetSeconds:
             showAudioOffset ?? rows.workspaceSettings?.audioOffsetSeconds,
@@ -464,8 +471,13 @@ function buildOpenMarchFromRows(data: DotsData): OpenMarchShowData {
 /** The exported show, and whose drill looks simpler on phones because parts were left out. */
 export interface OpenMarchExport {
     show: OpenMarchShowData;
-    /** Props and performers whose new parts (props, Facing, Visible, exact paths) were left out */
+    /**
+     * Props that won't show on phones (`removed`), and props and performers that will look
+     * simpler, because their new parts (props, Facing, Visible, exact paths) were left out
+     */
     simplified: SimplifiedPart[];
+    /** Something was left out that can't be said to be any one prop's or performer's */
+    partLeftOut: boolean;
     /** Why each part was left out (empty when nothing was) */
     reasons: string[];
 }
@@ -486,14 +498,23 @@ export interface OpenMarchExport {
 export async function exportOpenMarchShow(db: DB): Promise<OpenMarchExport> {
     const data = await fetchDotsData(db);
     const obj = buildOpenMarchFromRows(data);
-    const fit = fitShowForUpload(obj, data.newParts.names);
+    const fit = fitShowForUpload(
+        obj,
+        data.newParts.names,
+        data.lastWalkEndTick,
+    );
     if (fit.reasons.length > 0)
         console.warn(
             "Some parts of the show were left out of the phone's copy:\n" +
                 fit.reasons.join("\n"),
         );
     const simplified = [...data.newParts.simplified, ...fit.simplified];
-    return { show: fit.show, simplified, reasons: fit.reasons };
+    return {
+        show: fit.show,
+        simplified,
+        partLeftOut: fit.partLeftOut,
+        reasons: fit.reasons,
+    };
 }
 
 /**
@@ -525,12 +546,15 @@ export async function toCompressedOpenMarchBytes(db: DB): Promise<Uint8Array> {
 }
 
 /** `toCompressedOpenMarchBytes`, with what was left out (`exportOpenMarchShow`). */
-export async function toCompressedOpenMarchExport(
-    db: DB,
-): Promise<{ bytes: Uint8Array; simplified: SimplifiedPart[] }> {
-    const { show, simplified } = await exportOpenMarchShow(db);
+export async function toCompressedOpenMarchExport(db: DB): Promise<{
+    bytes: Uint8Array;
+    simplified: SimplifiedPart[];
+    partLeftOut: boolean;
+}> {
+    const { show, simplified, partLeftOut } = await exportOpenMarchShow(db);
     return {
         bytes: await toOpenMarchFile(show, { compressed: true }),
         simplified,
+        partLeftOut,
     };
 }
