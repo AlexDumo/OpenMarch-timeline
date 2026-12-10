@@ -227,8 +227,8 @@ let windowIsClosing = false;
 const store = new Store();
 /** No settings yet: a new install, or a test's fresh profile, with no old storage to move */
 const isNewProfile = store.size === 0;
-// Native dialogs follow the saved app language from the start: on macOS a file can arrive
-// (`open-file`) before the app is ready, and its dialogs would otherwise be in English
+// Native dialogs follow the saved app language from the start, before the ready callback sets
+// it again. A file macOS sends (`open-file`) before startup is held, not opened (`launchFile`)
 setMainLanguage(store.get("language"));
 /** The show a double-click in Finder launched the app with, opened by startup */
 const launchFile = createLaunchFile();
@@ -954,7 +954,7 @@ function initIpcHandlers() {
     initRecentFilesIpcHandlers();
 }
 
-void app.whenReady().then(async () => {
+const startup = app.whenReady().then(async () => {
     app.setName("OpenMarch");
     clearSaveScratch();
     console.log("NODE:", process.versions.node);
@@ -1033,6 +1033,9 @@ void app.whenReady().then(async () => {
 
     updates = startUpdates();
 });
+// A startup that failed before choosing its show still lets later files open (`launchFile`);
+// after a normal startup this does nothing
+void startup.finally(() => launchFile.takeAtStartup());
 
 /** Set once the app is ready (fork #404): the updater the title bar and Settings drive */
 let updates: UpdateController | null = null;

@@ -8,6 +8,8 @@ export interface LaunchFile {
     /**
      * Keeps `path` for startup to open and returns true, or returns false once startup has chosen
      * its show, when the caller opens it now. The last file asked for wins: startup opens one.
+     * When several shows are opened together from Finder, macOS sends them in no fixed order,
+     * so which one opens isn't defined; the app holds one show at a time either way.
      */
     holdForStartup(path: string): boolean;
     /** Startup's choice: the file held, if any. Every later file is opened when it arrives. */

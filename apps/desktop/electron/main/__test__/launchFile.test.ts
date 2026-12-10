@@ -19,7 +19,7 @@ describe("createLaunchFile", () => {
         expect(createLaunchFile().takeAtStartup()).toBeNull();
     });
 
-    it("lets files that arrive after startup chose open straight away", () => {
+    it("lets files that arrive after startup has chosen open straight away", () => {
         const launchFile = createLaunchFile();
         launchFile.takeAtStartup();
         expect(launchFile.holdForStartup("/shows/Part1.dots")).toBe(false);
