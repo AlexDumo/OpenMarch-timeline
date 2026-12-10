@@ -45,7 +45,7 @@ export interface HostPage {
 type Listener = (payload: unknown) => void;
 
 let sqlPromise: Promise<SqlJsStatic> | null = null;
-const loadSql = () =>
+export const loadSql = () =>
     (sqlPromise ??= initSqlJs({ locateFile: () => sqlWasmUrl }));
 
 /**
@@ -113,6 +113,11 @@ class WebHost {
     private gain: GainNode | null = null;
     private audioOffsetS = 0;
     muted = false;
+    /**
+     * Whether a show opened from now on loads its music. The embed turns it
+     * off: it never plays music, so it never decodes it either.
+     */
+    musicEnabled = true;
 
     showName = "";
 
@@ -187,6 +192,9 @@ class WebHost {
             set: () => Promise.resolve(),
         },
         requestPlayback: (action) => this.runPlayback(action),
+        // Always normal speed, and no 2D field to show the camera on
+        requestPlaybackSpeed: () => {},
+        sendCamera: () => {},
     };
 
     private read(
@@ -321,20 +329,29 @@ class WebHost {
             return;
         }
         if (this.clock.playing) return;
-        const target = {
+        // Beat steps, play-from-the-playhead and speeds aren't offered here
+        const targets: Partial<Record<View3dPlaybackAction, number>> = {
             previousPage: index - 1,
             nextPage: index + 1,
             firstPage: 0,
             lastPage: last,
-        }[action];
-        if (target >= 0 && target <= last && target !== index) {
+        };
+        const target = targets[action];
+        if (
+            target !== undefined &&
+            target >= 0 &&
+            target <= last &&
+            target !== index
+        ) {
             this.select(this.pages[target].id);
         }
     }
 
     private play() {
-        const page = this.pages[this.pageIndex()];
-        const startShowMs = page.endMs;
+        this.playFrom(this.pages[this.pageIndex()].endMs);
+    }
+
+    private playFrom(startShowMs: number) {
         const startWallMs = wallNowMs() + PLAYBACK_DELAY_S * 1000;
         this.startAudio(startShowMs / 1000);
         this.setClock(true, startShowMs, startWallMs);
@@ -348,6 +365,50 @@ class WebHost {
         this.tick = null;
         this.stopAudio();
         if (this.clock.playing) this.select(this.selectedPageId);
+    }
+
+    // ----- The embed's scrubber: any show time, not only a page's end -----
+
+    /** Where the show ends: the last page's end, in ms. */
+    get endMs() {
+        return this.pages[this.pages.length - 1]?.endMs ?? 0;
+    }
+
+    /** The show time now, in ms. */
+    showMs() {
+        return showTimeAt(this.clock, wallNowMs());
+    }
+
+    /**
+     * Holds the show at `ms`, as a scrub of the editor's playhead does: it
+     * stops playing, and selects the page whose move covers that time.
+     */
+    seek(ms: number) {
+        if (this.pages.length === 0) return;
+        if (this.tick !== null) window.clearInterval(this.tick);
+        this.tick = null;
+        this.stopAudio();
+        const clamped = Math.min(Math.max(ms, 0), this.endMs);
+        this.selectedPageId = pageAtMs(this.pages, clamped).id;
+        this.setClock(false, clamped, wallNowMs());
+        this.publish();
+    }
+
+    /**
+     * Play or pause for the embed: plays on from where the show is held
+     * (from the start once it has ended), and pauses where it is, not at
+     * the page's end.
+     */
+    togglePlaying() {
+        if (this.pages.length === 0) return;
+        if (this.clock.playing) {
+            this.seek(this.showMs());
+            return;
+        }
+        const now = this.showMs();
+        const start = now >= this.endMs - 1 ? 0 : now;
+        if (start === 0) this.seek(0);
+        this.playFrom(start);
     }
 
     /** Selects the page being played, and stops after the last one. */
@@ -377,7 +438,7 @@ class WebHost {
 
     private async loadAudio() {
         const db = this.db;
-        if (!db) return;
+        if (!db || !this.musicEnabled) return;
         const result = db.exec(
             "SELECT data FROM audio_files WHERE selected = 1 LIMIT 1",
         );
@@ -434,6 +495,15 @@ class WebHost {
         }
         this.audioSource = null;
     }
+}
+
+/**
+ * The page whose move covers `ms`: the first page ending at or after it
+ * (a page's set is at its end, as the readout counts it). Past the end,
+ * the last page.
+ */
+export function pageAtMs(pages: readonly HostPage[], ms: number): HostPage {
+    return pages.find((page) => ms <= page.endMs) ?? pages[pages.length - 1];
 }
 
 export const host = new WebHost();
