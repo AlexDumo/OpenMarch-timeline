@@ -117,6 +117,7 @@ export interface VideoRenderContext {
 
 export interface CreateVideoRenderContextArgs {
     fieldProperties: FieldProperties;
+    /** The performers (props come in `items`) */
     marchers: Marcher[];
     /** Samples the resolver for each frame's positions */
     frameSampler: ResolverFrameSampler;
@@ -152,13 +153,14 @@ export async function createVideoRenderContext(
         fieldProperties: args.fieldProperties,
         source: args.frameSampler.source,
         appearanceSteps: args.appearanceSteps,
-        // A prop is labelled as on the field (its name, or nothing), not with its drill number
-        labels: new Map(
-            args.marchers.map((marcher) => [
-                marcher.id,
-                args.items?.labels.get(marcher.id) ?? marcher.drill_number,
-            ]),
-        ),
+        // The performers by drill number; the props (not in `marchers`) as on the field: their
+        // name when names are shown, else nothing
+        labels: new Map([
+            ...args.marchers.map(
+                (marcher) => [marcher.id, marcher.drill_number] as const,
+            ),
+            ...(args.items?.labels ?? []),
+        ]),
         image: args.backgroundImage,
         width: args.width,
         height: args.height,

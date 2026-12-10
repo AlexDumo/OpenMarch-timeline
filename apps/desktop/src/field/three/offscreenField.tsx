@@ -248,6 +248,7 @@ export async function createOffscreenField(
             // Also disposes the renderer and loses its context, so exports and
             // previews don't pile up contexts. The atlases go once the layers
             // drawing with them have unmounted.
+            items.dispose();
             unmountComponentAtNode(canvas, () => {
                 atlases.label.dispose();
                 atlases.number.dispose();

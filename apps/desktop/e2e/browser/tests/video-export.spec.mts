@@ -119,6 +119,57 @@ function frameAt(file: string, seconds: number) {
 const close = (a: number[], b: number[]) =>
     a.every((value, i) => Math.abs(value - b[i]) <= 40);
 
+/** A prop's red fill, over the field. */
+const isRed = ([r, g, b]: number[]) => r - g > 50 && r - b > 50;
+/** Dark label text: neither field nor red fill. */
+const isInk = ([r, g, b]: number[]) => r + g + b < 200;
+
+/** The bounding box (frame pixels, center and size) of each patch of red in the frame at `seconds`. */
+function redBoxes(file: string, seconds: number) {
+    const at = frameAt(file, seconds);
+    // Every other pixel is enough to find a riser
+    const step = 2;
+    const cols = Math.floor(FRAME.width / step);
+    const rows = Math.floor(FRAME.height / step);
+    const seen = new Uint8Array(cols * rows);
+    const red = (c: number, r: number) =>
+        isRed(at({ x: c * step, y: r * step }));
+    const boxes: { x: number; y: number; width: number; height: number }[] = [];
+    for (let r0 = 0; r0 < rows; r0++)
+        for (let c0 = 0; c0 < cols; c0++) {
+            if (seen[r0 * cols + c0] || !red(c0, r0)) continue;
+            let [minC, maxC, minR, maxR] = [c0, c0, r0, r0];
+            const queue = [[c0, r0]];
+            seen[r0 * cols + c0] = 1;
+            while (queue.length) {
+                const [c, r] = queue.pop()!;
+                minC = Math.min(minC, c);
+                maxC = Math.max(maxC, c);
+                minR = Math.min(minR, r);
+                maxR = Math.max(maxR, r);
+                for (const [dc, dr] of [
+                    [1, 0],
+                    [-1, 0],
+                    [0, 1],
+                    [0, -1],
+                ]) {
+                    const [nc, nr] = [c + dc, r + dr];
+                    if (nc < 0 || nr < 0 || nc >= cols || nr >= rows) continue;
+                    if (seen[nr * cols + nc] || !red(nc, nr)) continue;
+                    seen[nr * cols + nc] = 1;
+                    queue.push([nc, nr]);
+                }
+            }
+            boxes.push({
+                x: ((minC + maxC) / 2) * step,
+                y: ((minR + maxR) / 2) * step,
+                width: (maxC - minC + 1) * step,
+                height: (maxR - minR + 1) * step,
+            });
+        }
+    return boxes;
+}
+
 test.use({ seedSql: seed });
 // Every frame is drawn and encoded on this machine's CPU
 test.setTimeout(240_000);
@@ -232,30 +283,56 @@ test.describe("with T2 off the field from measure 2 (a Visible cue, fork #1245)"
 });
 
 test.describe("with props at their size (#1265)", () => {
-    // Two red 4 × 2 m risers, on the field from the start: one facing front at (700, 500), wide
-    // across the field; one at (1000, 300) that turns to side 2 on beat 3 (1 s in), long down it
-    const riser = (id: number, x: number, y: number) => [
-        `INSERT INTO marchers (id, section, drill_prefix, drill_order, home_x, home_y, type) VALUES (${id}, 'Prop', 'PROP', ${id}, ${x}, ${y}, 'item')`,
+    // Three red 4 × 2 m risers, on the field from the start of the show:
+    // - 10 at (700, 500) faces front, wide across the field, and goes off the field on beat 7 (3 s)
+    // - 11 at (1000, 300) turns to side 2 on beat 3 (1 s), long down the field
+    // - 12 at (1300, 500), named "Riser" with its name shown, is made turned to side 2 on beat 7: it
+    //   faces that turn from the start of the show (#1242)
+    const riser = (id: number, x: number, y: number, madeOn = 0) => [
+        `INSERT INTO marchers (id, section, drill_prefix, drill_order, home_x, home_y, type, name) VALUES (${id}, 'Prop', 'PROP', ${id}, ${x}, ${y}, 'item', ${id === 12 ? "'Riser'" : "''"})`,
         `INSERT INTO items (id, marcher_id, kind, surface_type, color) VALUES (${id}, ${id}, 'prop', 'floor', 'rgba(255, 0, 0, 1)')`,
-        `INSERT INTO item_geometry (item_id, beat_id, outline_type, width, depth) VALUES (${id}, 0, 'rectangle', 4, 2)`,
+        `INSERT INTO item_geometry (item_id, beat_id, outline_type, width, depth) VALUES (${id}, ${madeOn}, 'rectangle', 4, 2)`,
+    ];
+    const cue = (
+        id: number,
+        type: string,
+        beat: number,
+        value: string,
+        settings: string,
+        prop: number,
+    ) => [
+        `INSERT INTO cues (id, type, beat_id, value, settings_json, length, transition)
+         VALUES (${id}, '${type}', ${beat}, '${value}', '${settings}', NULL, NULL)`,
+        `INSERT INTO cue_marchers (cue_id, marcher_id) VALUES (${id}, ${prop})`,
     ];
     test.use({
         seedSql: [
             ...seed,
             ...riser(10, 700, 500),
             ...riser(11, 1000, 300),
-            `INSERT INTO cues (id, type, beat_id, value, settings_json, length, transition)
-             VALUES (900, 'facing', 3, 'builtin:facing.angle', '{"degrees":90}', NULL, NULL)`,
-            "INSERT INTO cue_marchers (cue_id, marcher_id) VALUES (900, 11)",
+            ...riser(12, 1300, 500, 7),
+            ...cue(900, "visible", 7, "builtin:visible.off", "{}", 10),
+            ...cue(
+                901,
+                "facing",
+                3,
+                "builtin:facing.angle",
+                '{"degrees":90}',
+                11,
+            ),
+            ...cue(
+                902,
+                "facing",
+                7,
+                "builtin:facing.angle",
+                '{"degrees":90}',
+                12,
+            ),
         ],
+        uiSettings: { propNameOverrides: { "12": true } },
     });
 
-    test("draws each prop's outline at its size and turn, not a dot", async ({
-        show,
-    }) => {
-        const { page } = show;
-        await waitForField(page);
-        await openVideoExport(page);
+    const exportVideo = async (page: Page) => {
         await page.getByRole("combobox", { name: /^\d+ fps$/ }).click();
         await page.getByRole("option", { name: "30 fps" }).click();
         const exportButton = page.getByRole("button", {
@@ -267,24 +344,81 @@ test.describe("with props at their size (#1265)", () => {
         await expect(page.getByText("Export completed!")).toBeVisible({
             timeout: 200_000,
         });
+    };
+
+    test("draws each prop's outline at its size and turn, not a dot", async ({
+        show,
+    }) => {
+        const { page } = show;
+        await waitForField(page);
+        await openVideoExport(page);
+        await exportVideo(page);
 
         const file = show.videoExportPath;
         const pixel = await framePixel(show);
-        const frame = frameAt(file, 2);
-        // Filled in its red, well away from its center, where a dot never reaches
-        const red = (x: number, y: number) => {
-            const [r, g, b] = frame(pixel(x, y));
-            return r - g > 50 && r - b > 50;
-        };
-        // 4 m is 79 field units, 2 m is 39: the front-facing riser reaches 1.5 m to each side,
-        // not 1.5 m up or down
-        expect(red(700, 500)).toBe(true);
-        expect(red(700 + 30, 500)).toBe(true);
-        expect(red(700 - 30, 500)).toBe(true);
-        expect(red(700, 500 + 30)).toBe(false);
-        // The turned one is long down the field instead
-        expect(red(1000, 300 + 30)).toBe(true);
-        expect(red(1000 + 30, 300)).toBe(false);
+        const redIn =
+            (frame: ReturnType<typeof frameAt>) => (x: number, y: number) =>
+                isRed(frame(pixel(x, y)));
+        const red = redIn(frameAt(file, 2));
+        // 4 m is 79 field units and 2 m is 39, so 30 units from the center is inside along a
+        // riser's length and outside across it
+        expect(red(700, 500), "10 is drawn").toBe(true);
+        expect(red(730, 500), "10 reaches along its length").toBe(true);
+        expect(red(670, 500), "10 reaches along its length").toBe(true);
+        expect(
+            red(700, 530),
+            "10 is front-facing: not long down the field",
+        ).toBe(false);
+        expect(red(1000, 330), "11 has turned: long down the field").toBe(true);
+        expect(red(1030, 300), "11 has turned: not wide across it").toBe(false);
+        expect(red(1300, 530), "12 faces its turn before its made count").toBe(
+            true,
+        );
+        expect(red(1330, 500), "12 faces its turn before its made count").toBe(
+            false,
+        );
+        // 12's name is drawn over it in the theme's label color: dark pixels inside the riser,
+        // which is 20 units each side of its center, clear of the yard lines
+        const labelled = frameAt(file, 2);
+        let ink = 0;
+        for (let y = 500 - 20; y <= 500 + 20; y++)
+            for (let x = 1300 - 15; x <= 1300 + 15; x++)
+                if (isInk(labelled(pixel(x, y)))) ink++;
+        expect(ink, "12's name is drawn").toBeGreaterThan(10);
+        // 10 leaves the field on its Visible cue; 11 stays
+        const late = redIn(frameAt(file, 3.5));
+        expect(late(700, 500), "10 is off the field after its cue").toBe(false);
+        expect(late(1000, 300), "11 is still on the field").toBe(true);
+    });
+
+    test("turns the props with the field seen from the performers' side", async ({
+        show,
+    }) => {
+        const { page } = show;
+        await waitForField(page);
+        await openVideoExport(page);
+        await page.getByRole("radio", { name: "Performers" }).click();
+        await exportVideo(page);
+
+        // The risers as drawn at 2 s, left to right. From the front they're 10 (wide), 11 and 12
+        // (long); turned half a turn, 12 is on the left, 10 on the right, and 11, nearer the front
+        // sideline, is drawn lower than the other two
+        const boxes = redBoxes(show.videoExportPath, 2)
+            .filter((box) => box.width * box.height > 600)
+            .sort((a, b) => a.x - b.x);
+        expect(boxes, "three risers drawn").toHaveLength(3);
+        const [left, middle, right] = boxes;
+        expect(left.height > left.width, "12 is long down the field").toBe(
+            true,
+        );
+        expect(middle.height > middle.width, "11 is long down the field").toBe(
+            true,
+        );
+        expect(right.width > right.height, "10 is wide across the field").toBe(
+            true,
+        );
+        expect(middle.y, "11 is below 12").toBeGreaterThan(left.y);
+        expect(middle.y, "11 is below 10").toBeGreaterThan(right.y);
     });
 });
 

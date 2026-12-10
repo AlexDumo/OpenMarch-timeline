@@ -1415,7 +1415,7 @@ function VideoExport() {
             appearanceSteps &&
             // ...and everyone, off the field or not
             offFieldAt !== undefined &&
-            // ...and the props as dots
+            // ...and without the props, or with them unturned
             videoItems &&
             !noWebGL
         ) &&
@@ -1863,6 +1863,8 @@ function VideoExport() {
                     <p className="text-body max-w-md text-center text-gray-600">
                         {noWebGL ? (
                             <T keyName="exportCoordinates.videoNoWebGL" />
+                        ) : showItems.hasError ? (
+                            <T keyName="exportCoordinates.videoPropsFailed" />
                         ) : (
                             <T keyName="exportCoordinates.exportNotAvailableDescription" />
                         )}

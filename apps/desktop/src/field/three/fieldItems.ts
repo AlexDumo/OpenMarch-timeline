@@ -92,6 +92,7 @@ export class FieldItems implements FieldItemSource {
         { key: string; plan: PlacedPitPlan | null }
     >();
     private readonly listeners = new Set<() => void>();
+    private readonly unsubscribePlans: () => void;
 
     /**
      * @param viewTurn degrees every Outline is drawn turned by, on top of its own turn: 180 for an
@@ -103,7 +104,7 @@ export class FieldItems implements FieldItemSource {
         private readonly viewTurn = 0,
     ) {
         // The models' plans load on their own: draw them once they're here
-        subscribePitPlans(() => {
+        this.unsubscribePlans = subscribePitPlans(() => {
             this.placedPlans.clear();
             this.changed();
         });
@@ -360,6 +361,15 @@ export class FieldItems implements FieldItemSource {
             : null;
         this.placedPlans.set(id, { key, plan: placed });
         return placed;
+    }
+
+    /**
+     * Stops waiting for the models' plans. Until they load, the wait holds on to these items, so
+     * a field that goes before they do (the video export's, made for each preview) lets go here.
+     */
+    dispose() {
+        this.unsubscribePlans();
+        this.listeners.clear();
     }
 
     private changed() {

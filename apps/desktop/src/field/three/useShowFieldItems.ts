@@ -30,6 +30,8 @@ export interface ShowFieldItems {
     labels: ReadonlyMap<number, string>;
     /** Whether the items, their Outlines and the cues that turn them have all loaded. */
     loaded: boolean;
+    /** Whether reading any of them failed: then `data` is missing or misses turns. */
+    hasError: boolean;
 }
 
 /**
@@ -99,12 +101,14 @@ export function useShowFieldItems(
             ),
         [itemRows, showPropNames, propNameOverrides],
     );
+    const hasError = items.isError || geometry.isError || cues.isError;
+    // A failed read is fetched too: loaded means each one succeeded
     const loaded =
-        items.isFetched &&
-        geometry.isFetched &&
-        cues.isFetched &&
+        items.isSuccess &&
+        geometry.isSuccess &&
+        cues.isSuccess &&
         beats !== undefined;
-    return { data, labels, loaded };
+    return { data, labels, loaded, hasError };
 }
 
 const NONE_HIDDEN: Record<string, boolean> = {};
