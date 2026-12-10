@@ -1,7 +1,8 @@
 import tolgee from "@/global/singletons/Tolgee";
 import { performersOnly } from "@/global/classes/Marcher";
 import type { DB } from "@/global/database/db";
-import { toCompressedOpenMarchBytes } from "./dots-to-om";
+import { toCompressedOpenMarchExport } from "./dots-to-om";
+import type { SimplifiedPart } from "./upload-fallback";
 import { workspaceSettingsSchema } from "@/settings/workspaceSettings";
 import { postApiEditorV1ProductionsProductionIdRevisions } from "@/api/generated/production-revisions/production-revisions";
 import { _createSectionMappings } from "./create-section-mappings";
@@ -17,7 +18,17 @@ type RevisionCanvasColors = {
 };
 
 export type UploadResult =
-    | { success: true; ensembleId: number; message: string }
+    | {
+          success: true;
+          ensembleId: number;
+          message: string;
+          /**
+           * Props and performers whose newest parts (props, Facing, Visible, exact paths) broke
+           * a rule and were left out of the upload: they look simpler on phones. Empty when
+           * nothing was left out.
+           */
+          simplified?: SimplifiedPart[];
+      }
     | {
           success: false;
           error: string;
@@ -171,7 +182,9 @@ export async function uploadDatabaseToServer(
         const sectionMappings = _createSectionMappings(marchers);
         const canvasColors = await getRevisionCanvasColors(dbConnection);
 
-        const omzBytes = await toCompressedOpenMarchBytes(dbConnection);
+        // Parts the phone app learned last that break a rule are left out, never refused
+        const { bytes: omzBytes, simplified } =
+            await toCompressedOpenMarchExport(dbConnection);
 
         const revisionUploadResult = await createRevisionOnServer({
             productionId,
@@ -194,7 +207,7 @@ export async function uploadDatabaseToServer(
             );
         }
 
-        return revisionUploadResult;
+        return { ...revisionUploadResult, simplified };
     } catch (error) {
         const errorMessage =
             error instanceof Error ? error.message : String(error);

@@ -1607,14 +1607,16 @@
             "publishing": "Publishing to mobile app...",
             "pushButton": "Push to Mobile App",
             "pushing": "Pushing to Mobile App...",
+            "simplifiedMore": "{count, plural, one {# more} other {# more}}",
+            "simplifiedOnPhones": "Uploaded, but {names} will look simpler on phones because part of their drill couldn't be sent.",
             "titlePlaceholder": "Describe what changed...",
             "titleRequired": "Please provide a revision title",
             "uploadFailed": "Upload failed: {error}",
             "uploadFailedGeneric": "Upload failed. Check console for details.",
             "uploadFailedUnknown": "Unknown error",
+            "uploadSuccess": "Upload successful",
             "uploadingAudio": "Uploading audio...",
             "uploadingImage": "Uploading image...",
-            "uploadSuccess": "Upload successful",
             "validatingAudio": "Validating audio..."
         },
         "revisions": {

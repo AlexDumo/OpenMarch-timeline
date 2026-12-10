@@ -28,6 +28,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { animated, useTransition } from "@react-spring/web";
 import { MobileExportSettingsDialog } from "./settings/MobileExportSettings";
 import PageLinesNote from "./PageLinesNote";
+import { simplifiedOnPhonesMessage } from "./utilities/simplifiedMessage";
 import { useSelectedAudioFile } from "@/context/SelectedAudioFileContext";
 import AudioFile, {
     computePlaceholderAudioDurationFromPages,
@@ -371,11 +372,16 @@ export const SubmitRevisionForm = ({
     const { mutate: uploadRevision } = useMutation(
         uploadRevisionMutationOptions({
             queryClient,
-            onSuccess: async () => {
+            onSuccess: async (result) => {
                 setUploadStatus("idle");
                 setRevisionTitle("");
                 reportMilestone("export finished", { kind: "mobile" });
-                toast.success(t("mobileExport.revision.uploadSuccess"));
+                // Parts left out of the phone's copy (they broke a rule): say whose, once
+                const simplified = simplifiedOnPhonesMessage(
+                    result.success ? result.simplified : undefined,
+                );
+                if (simplified) toast.warning(simplified);
+                else toast.success(t("mobileExport.revision.uploadSuccess"));
                 await Promise.all([
                     syncActiveAudioAfterUpload(),
                     syncBackgroundImageAfterUpload(),
