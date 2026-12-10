@@ -1,8 +1,5 @@
-import {
-    itemGeometryAt,
-    type ItemGeometry,
-    type RgbaColor,
-} from "@openmarch/core";
+import { type ItemGeometry, type RgbaColor } from "@openmarch/core";
+import { itemGeometryWithTurn, type PropTurns } from "@/items/propTurns";
 import {
     insideOutline,
     nearOutline,
@@ -62,15 +59,16 @@ export type DrawnItemOutline = {
  * {@link outlines}, and the editor hits items anywhere inside their Outline
  * ({@link itemAt}).
  *
- * It tells the marchers which rows are items, and hides an item that is Off
- * field (before the count it was made on) or hidden by the user
- * (`UiSettingsStore.hiddenPropIds`): neither drawn nor hit.
+ * It tells the marchers which rows are items, and hides an item that has no
+ * Outline to draw or is hidden by the user (`UiSettingsStore.hiddenPropIds`):
+ * neither drawn nor hit. Leaving the field is a Visible cue's job (#1245).
  */
 export class FieldItems implements FieldItemSource {
     ids: ReadonlySet<number> = new Set();
     /** Goes up whenever the items, their Outlines or a preview change. */
     version = 0;
     private changes: ItemOutlineChanges = new Map();
+    private turns: PropTurns = new Map();
     private hidden: ReadonlySet<number> = new Set();
     private colors: ReadonlyMap<number, RgbaColor> = new Map();
     private locked: ReadonlySet<number> = new Set();
@@ -104,7 +102,8 @@ export class FieldItems implements FieldItemSource {
     }
 
     /**
-     * The items by marcher id, their Outline changes, those the user hid, the
+     * The items by marcher id, their Outline changes, the props' turns (their Facing), those the
+     * user hid, the
      * colors of those that have one, those locked, the models
      * of those that name one, and the show's imported models by `items.model`
      * value.
@@ -112,6 +111,7 @@ export class FieldItems implements FieldItemSource {
     set({
         itemIds,
         changes,
+        turns = new Map(),
         hidden,
         colors = new Map(),
         locked = new Set(),
@@ -120,6 +120,7 @@ export class FieldItems implements FieldItemSource {
     }: {
         itemIds: ReadonlySet<number>;
         changes: ItemOutlineChanges;
+        turns?: PropTurns;
         hidden: ReadonlySet<number>;
         colors?: ReadonlyMap<number, RgbaColor>;
         locked?: ReadonlySet<number>;
@@ -128,6 +129,7 @@ export class FieldItems implements FieldItemSource {
     }) {
         this.ids = itemIds;
         this.changes = changes;
+        this.turns = turns;
         this.hidden = hidden;
         this.colors = colors;
         this.locked = locked;
@@ -264,6 +266,15 @@ export class FieldItems implements FieldItemSource {
         };
     }
 
+    /**
+     * Item `id`'s stored Outline where the field is drawn, without a handle's preview: what a
+     * resize or turn being saved started from. Null when it isn't on field there.
+     */
+    storedGeometryOf(id: number): ItemGeometry | null {
+        const beat = this.marchers.drawnBeat;
+        return beat === null ? null : this.geometryAt(id, beat);
+    }
+
     /** Whether item `id` is drawn as an imported model, which resizes evenly (fork #1078). */
     keepsProportions(id: number): boolean {
         return this.modelSizeOf(id) !== undefined;
@@ -303,7 +314,11 @@ export class FieldItems implements FieldItemSource {
         const { byId } = this.geometries;
         let geometry = byId.get(id);
         if (geometry === undefined) {
-            geometry = itemGeometryAt(this.changes.get(id) ?? [], beat);
+            geometry = itemGeometryWithTurn(
+                this.changes.get(id) ?? [],
+                beat,
+                this.turns.get(id),
+            );
             byId.set(id, geometry);
         }
         return geometry;

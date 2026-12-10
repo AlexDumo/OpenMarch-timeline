@@ -78,6 +78,7 @@ import {
 import OverlayPreview from "./video/OverlayPreview";
 import ViewFromChoice, { EXPORT_TOGGLE_ITEM_CLASS } from "./ViewFromChoice";
 import DrillChartPreview from "./DrillChartPreview";
+import { useOffFieldAt } from "@/cues/useFieldPresence";
 import type { FieldViewFrom } from "@/field/fieldViewFrom";
 import type { VideoTheme } from "./video/videoTheme";
 import {
@@ -594,6 +595,8 @@ function CoordinateSheetExport() {
 // eslint-disable-next-line max-lines-per-function
 function DrillChartExport() {
     const { pages } = useTimingObjects()!;
+    // Who's off the field on each page (Visible cues), left out of the charts
+    const offFieldAt = useOffFieldAt();
     const { data: fieldProperties } = useQuery(fieldPropertiesQueryOptions());
     const { data: marchers, isSuccess: marchersLoaded } = useQuery(
         allMarchersQueryOptions(),
@@ -831,6 +834,7 @@ function DrillChartExport() {
                 halfLines: uiSettings.halfLines,
                 individualCharts: individualCharts,
                 viewFrom,
+                offFieldAt,
             }));
         } catch (error) {
             toast.error(
@@ -927,6 +931,7 @@ function DrillChartExport() {
         uiSettings.halfLines,
         individualCharts,
         viewFrom,
+        offFieldAt,
         exportMarcherSVGs,
     ]);
 
@@ -1032,6 +1037,7 @@ function DrillChartExport() {
                                 halfLines={uiSettings.halfLines}
                                 individualCharts={individualCharts}
                                 viewFrom={viewFrom}
+                                offFieldAt={offFieldAt}
                             />
                         </div>
                     </div>
@@ -1072,7 +1078,10 @@ function DrillChartExport() {
                 <Button
                     size="compact"
                     onClick={handleExport}
-                    disabled={isLoading || !canExport}
+                    // Waits for the cues, so the charts leave out who's off the field
+                    disabled={
+                        isLoading || !canExport || offFieldAt === undefined
+                    }
                 >
                     {isLoading
                         ? t("exportCoordinates.exporting")
@@ -1147,6 +1156,8 @@ function VideoExport() {
     );
     // Each marcher's appearance over the show, as the field draws it (#207)
     const appearanceSteps = useMarcherAppearanceSteps(true);
+    // Who's off the field at each frame (Visible cues), left out of the video
+    const offFieldAt = useOffFieldAt();
     const fieldImage = useFieldImage();
     // Tempo mode: the offset in the show's history, else the workspace setting
     const audioOffsetSeconds = useAudioOffsetSeconds();
@@ -1259,7 +1270,8 @@ function VideoExport() {
                 pages.length < 1 ||
                 !previewSampler ||
                 !fieldImage.loaded ||
-                !appearanceSteps
+                !appearanceSteps ||
+                offFieldAt === undefined
             ) {
                 setPreviewError(null);
                 return;
@@ -1276,6 +1288,7 @@ function VideoExport() {
                     width: 1,
                     height: 1,
                     viewFrom,
+                    offFieldAt,
                 });
                 if (cancelled) {
                     ctx.dispose();
@@ -1308,6 +1321,7 @@ function VideoExport() {
         pages,
         previewSampler,
         appearanceSteps,
+        offFieldAt,
         fieldImage.loaded,
         fieldImage.image,
         viewFrom,
@@ -1386,6 +1400,8 @@ function VideoExport() {
             fieldImage.loaded &&
             // The video would draw every marcher in the theme's default look
             appearanceSteps &&
+            // ...and everyone, off the field or not
+            offFieldAt !== undefined &&
             !noWebGL
         ) &&
         (!isWebBuild || encodingSupport.state === "ok");
@@ -1433,6 +1449,7 @@ function VideoExport() {
                 videoTheme,
                 fieldFraming,
                 viewFrom,
+                offFieldAt,
                 overlay: overlayEnabled
                     ? { measures, options: overlayOptions, placement }
                     : undefined,
@@ -1503,6 +1520,7 @@ function VideoExport() {
         pages,
         marchers,
         appearanceSteps,
+        offFieldAt,
         fieldImage.image,
         audioOffsetSeconds,
         frameRate,
