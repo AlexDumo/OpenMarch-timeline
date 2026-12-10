@@ -158,7 +158,9 @@ function piecesOf(
  *
  * The app's value at a whole beat is the value from that beat on; a change at once (an instant
  * turn) is a key with no ease. Where a turn lands on the very beat another snaps, the landing
- * key goes a tick early, since two keys can't share a tick.
+ * key goes a tick early, since two keys can't share a tick; a run only one tick long (the steep
+ * end of a beat read in chords) eases over that tick into the new value instead. Key ticks are
+ * strictly increasing.
  */
 export function linearKeys(
     at: (beat: number) => readonly number[],
@@ -187,6 +189,13 @@ export function linearKeys(
     };
     /** A change at once to `value` on tick `t`. */
     const jump = (t: number, value: readonly number[]) => {
+        if (run && run.t1 === t && run.t1 - run.t0 <= 1) {
+            // A one-tick run (the steep end of a beat read in chords) can't land a tick early
+            // without sharing the tick of the key before it: ease that tick into the new value
+            run = { ...run, to: value };
+            flush();
+            return;
+        }
         if (run && run.t1 === t) {
             // The run lands where the jump is: land it a tick early
             const early = t - 1;

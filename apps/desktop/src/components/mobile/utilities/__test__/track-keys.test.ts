@@ -146,6 +146,24 @@ describe("linearKeys", () => {
         // A key per piece, far fewer than one per tick
         expect(keys.length).toBeLessThan(1000);
     });
+
+    it("never writes two keys on one tick where a model's size falls steeply at the end of a beat", () => {
+        // An imported 2 m × 1 m model whose depth eases to 0 over beat 2 to 3 and grows back
+        // over beat 3 to 4 (finding bent-keys-duplicate-tick): its size, the square root of
+        // the depth, is steepest just before beat 3, so the beat is read down to one-tick
+        // pieces, and the last one meets what looks like a jump on beat 3
+        const depth = (b: number) =>
+            b < 2 ? 1 : b < 3 ? 3 - b : b < 4 ? b - 3 : 1;
+        const size = (b: number) => 2 * Math.sqrt(depth(b));
+        const keys = linearKeys((b) => [size(b)], 6, undefined);
+        expect(checkTrack(keys)).toEqual([]);
+        for (let i = 1; i < keys.length; i++)
+            expect(keys[i]!.tick).toBeGreaterThan(keys[i - 1]!.tick);
+        // On every whole tick the size is the app's: the steep tick eases straight into beat 3
+        for (const t of [1438, 1439, 1440, 1441])
+            expect(play(keys, t, 2)).toBeCloseTo(size(t / 480), 3);
+        expect(worstGap(size, keys, 6, 2)).toBeLessThan(0.01);
+    });
 });
 
 describe("stepKeys", () => {
