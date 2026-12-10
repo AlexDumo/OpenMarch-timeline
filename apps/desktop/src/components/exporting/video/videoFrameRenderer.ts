@@ -6,7 +6,7 @@ import type { OffFieldAt } from "@/cues/offField";
 import type { FieldView } from "@/field/three/fieldView";
 import type { OffscreenField } from "@/field/three/offscreenField";
 import type { FieldViewFrom } from "@/field/fieldViewFrom";
-import type { ShowFieldItems } from "@/field/three/useShowFieldItems";
+import type { ShowFieldItems } from "@/hooks/useShowFieldItems";
 import { audienceMarkReach } from "@/field/fieldPlan";
 import {
     drawBranding,

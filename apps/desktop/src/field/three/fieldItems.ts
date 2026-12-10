@@ -52,6 +52,9 @@ export type DrawnItemOutline = {
     readonly plan: PlacedPitPlan | null;
 };
 
+/** What {@link FieldItems.set} takes: the show's items as the field draws them. */
+export type FieldItemsData = Parameters<FieldItems["set"]>[0];
+
 /**
  * The show's items on the field (C2.1, ADR 0010 D-10): each one's Outline at
  * the beat the marchers are drawn at, around where the timeline (or a drag)

@@ -107,7 +107,7 @@ import {
 import type { FieldRect } from "@/field/editor/selectionArea";
 import { FieldMarchers } from "./fieldMarchers";
 import { FieldItems } from "./fieldItems";
-import { useShowFieldItems } from "./useShowFieldItems";
+import { useShowFieldItems } from "@/hooks/useShowFieldItems";
 import FieldOverlay from "./FieldOverlay";
 import TouchModifierButtons from "@/components/canvas/touch/TouchModifierButtons";
 import FieldContextMenu, { useFieldMenu } from "./FieldContextMenu";

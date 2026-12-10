@@ -79,7 +79,7 @@ import OverlayPreview from "./video/OverlayPreview";
 import ViewFromChoice, { EXPORT_TOGGLE_ITEM_CLASS } from "./ViewFromChoice";
 import DrillChartPreview from "./DrillChartPreview";
 import { useOffFieldAt } from "@/cues/useFieldPresence";
-import { useShowFieldItems } from "@/field/three/useShowFieldItems";
+import { useShowFieldItems } from "@/hooks/useShowFieldItems";
 import type { FieldViewFrom } from "@/field/fieldViewFrom";
 import type { VideoTheme } from "./video/videoTheme";
 import {
@@ -1163,10 +1163,15 @@ function VideoExport() {
     const showItems = useShowFieldItems(beats, { hideHidden: false });
     const videoItems = useMemo(
         () =>
-            showItems.loaded
+            !showItems.isLoading && !showItems.hasError
                 ? { data: showItems.data, labels: showItems.labels }
                 : undefined,
-        [showItems.loaded, showItems.data, showItems.labels],
+        [
+            showItems.isLoading,
+            showItems.hasError,
+            showItems.data,
+            showItems.labels,
+        ],
     );
     const fieldImage = useFieldImage();
     // Tempo mode: the offset in the show's history, else the workspace setting

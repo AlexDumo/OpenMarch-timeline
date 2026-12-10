@@ -27,8 +27,7 @@ import { FieldDimming } from "./fieldDimming";
 import { FieldNotDefined } from "./fieldNotDefined";
 import { FieldDrawContext, type FieldDraw } from "./fieldDrawContext";
 import { FieldMarchers } from "./fieldMarchers";
-import { FieldItems } from "./fieldItems";
-import type { FieldItemsData } from "./useShowFieldItems";
+import { FieldItems, type FieldItemsData } from "./fieldItems";
 import type { OffFieldAt } from "@/cues/offField";
 import { cameraBounds, type FieldView } from "./fieldView";
 import { GlyphAtlas } from "./sdfText";
@@ -37,6 +36,7 @@ import FieldLayer from "./layers/FieldLayer";
 import BackgroundImageLayer from "./layers/BackgroundImageLayer";
 import MarchersLayer from "./layers/MarchersLayer";
 import ItemsLayer, { ITEMS_RENDER_ORDER } from "./layers/ItemsLayer";
+import { loadPitPlans } from "@/view3d/core/pit/pitPlan";
 import LabelsLayer from "./layers/LabelsLayer";
 
 export interface OffscreenFieldArgs {
@@ -147,6 +147,9 @@ export async function createOffscreenField(
     // Props at their size and turn, not dots; from the performers' side each turns with the field
     const items = new FieldItems(marchers, viewFrom === "performer" ? 180 : 0);
     if (args.items) items.set(args.items);
+    // A built-in model is drawn from its plan once the plans have loaded: load them before the
+    // first frame, so the video never starts with plain footprints (a failed load draws those)
+    if (args.items?.models?.size) await loadPitPlans();
     const atlases = {
         label: new GlyphAtlas(LABEL_FONT),
         number: new GlyphAtlas(NUMBER_FONT),
@@ -216,6 +219,7 @@ export async function createOffscreenField(
             }),
         ]);
     } catch (error) {
+        items.dispose();
         root.unmount();
         throw error;
     } finally {
