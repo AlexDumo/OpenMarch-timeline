@@ -103,6 +103,7 @@ const requestEditorModeOutput = personRequestResultSchema({
 async function runRequestEditorMode(
     args: Record<string, unknown>,
     agent: string,
+    requester: string,
 ) {
     const parsed = checkAgentParams(requestEditorModeParams, args);
     if ("refusal" in parsed) return { result: parsed.refusal };
@@ -127,6 +128,7 @@ async function runRequestEditorMode(
     const created = createAgentRequest({
         tool: "request_editor_mode",
         agent,
+        requester,
         titleKey:
             mode === "expert"
                 ? "agents.request.editorMode.toExpertTitle"
@@ -204,7 +206,8 @@ function requestEditorModeTool(): AgentToolSpec {
         takesShow: false,
         worksWithoutShow: true,
         requiresPerson: true,
-        run: (args, { agent }) => runRequestEditorMode(args, agent),
+        run: (args, { agent, requester }) =>
+            runRequestEditorMode(args, agent, requester),
     };
 }
 
@@ -256,6 +259,7 @@ async function applyApprovedWorkingCopySaves(enabled: boolean) {
 async function runRequestWorkingCopySaves(
     args: Record<string, unknown>,
     agent: string,
+    requester: string,
 ) {
     const parsed = checkAgentParams(requestWorkingCopySavesParams, args);
     if ("refusal" in parsed) return { result: parsed.refusal };
@@ -292,6 +296,7 @@ async function runRequestWorkingCopySaves(
     const created = createAgentRequest({
         tool: "request_working_copy_saves",
         agent,
+        requester,
         titleKey: enabled
             ? "agents.request.workingCopy.enableTitle"
             : "agents.request.workingCopy.disableTitle",
@@ -352,7 +357,8 @@ function requestWorkingCopySavesTool(): AgentToolSpec {
         takesShow: false,
         worksWithoutShow: true,
         requiresPerson: true,
-        run: (args, { agent }) => runRequestWorkingCopySaves(args, agent),
+        run: (args, { agent, requester }) =>
+            runRequestWorkingCopySaves(args, agent, requester),
     };
 }
 
@@ -430,6 +436,7 @@ async function executeRemoveUnusedAssets(refs: readonly ShowAssetRef[]) {
 async function runRemoveUnusedAssets(
     args: Record<string, unknown>,
     agent: string,
+    requester: string,
     show: { readonly id: string } | null,
 ) {
     const parsed = checkAgentParams(removeUnusedAssetsParams, args);
@@ -479,6 +486,7 @@ async function runRemoveUnusedAssets(
     const created = createAgentRequest({
         tool: "remove_unused_assets",
         agent,
+        requester,
         titleKey:
             tally.unit === "versions"
                 ? "agents.request.removeUnusedAssets.titleVersions"
@@ -527,8 +535,8 @@ function removeUnusedAssetsTool(): AgentToolSpec {
         output: removeUnusedAssetsOutput,
         takesShow: true,
         requiresPerson: true,
-        run: (args, { agent, show }) =>
-            runRemoveUnusedAssets(args, agent, show),
+        run: (args, { agent, requester, show }) =>
+            runRemoveUnusedAssets(args, agent, requester, show),
     };
 }
 
@@ -758,7 +766,11 @@ function updateInstallBlockReason(state: UpdateState | null): {
     return null;
 }
 
-async function runInstallUpdate(args: Record<string, unknown>, agent: string) {
+async function runInstallUpdate(
+    args: Record<string, unknown>,
+    agent: string,
+    requester: string,
+) {
     const parsed = checkAgentParams(installUpdateParams, args);
     if ("refusal" in parsed) return { result: parsed.refusal };
     const updates = isWebBuild ? undefined : window.electron?.updates;
@@ -786,6 +798,7 @@ async function runInstallUpdate(args: Record<string, unknown>, agent: string) {
     const created = createAgentRequest({
         tool: "install_update",
         agent,
+        requester,
         titleKey: "agents.request.installUpdate.title",
         titleParams: { version },
         detailKey: "agents.request.installUpdate.detail",
@@ -868,7 +881,8 @@ function installUpdateTool(): AgentToolSpec {
         takesShow: false,
         worksWithoutShow: true,
         requiresPerson: true,
-        run: (args, { agent }) => runInstallUpdate(args, agent),
+        run: (args, { agent, requester }) =>
+            runInstallUpdate(args, agent, requester),
     };
 }
 
@@ -948,6 +962,7 @@ function openPreparedMobileUpload(
 async function runUploadToMobile(
     args: Record<string, unknown>,
     agent: string,
+    requester: string,
     show: { readonly id: string } | null,
 ) {
     const parsed = checkAgentParams(uploadToMobileParams, args);
@@ -998,6 +1013,7 @@ async function runUploadToMobile(
     const created = createAgentRequest({
         tool: "upload_to_mobile",
         agent,
+        requester,
         titleKey: "agents.request.uploadToMobile.title",
         detailKey: "agents.request.uploadToMobile.detail",
         confirmLabelKey: "agents.request.uploadToMobile.confirm",
@@ -1031,7 +1047,8 @@ function uploadToMobileTool(): AgentToolSpec {
         output: uploadToMobileOutput,
         takesShow: true,
         requiresPerson: true,
-        run: (args, { agent, show }) => runUploadToMobile(args, agent, show),
+        run: (args, { agent, requester, show }) =>
+            runUploadToMobile(args, agent, requester, show),
     };
 }
 

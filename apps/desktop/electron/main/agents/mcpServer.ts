@@ -8,6 +8,7 @@ import {
     type McpServerFactory,
     type ServerContext,
 } from "@modelcontextprotocol/server";
+import { randomUUID } from "node:crypto";
 import { cleanAgentName } from "../../../src/agents/agentName";
 import {
     isUnqueuedAgentTool,
@@ -40,6 +41,16 @@ export interface AgentActivity {
 }
 
 export const MAX_CONCURRENT_WAITS_PER_CLIENT = 4;
+/** Cap on concurrent `wait_for_request` calls from every client together, so new connections don't add up */
+export const MAX_CONCURRENT_WAITS_TOTAL = 16;
+
+/**
+ * Who is asking, as main knows it, for limits an agent shouldn't get around by changing the name it
+ * reports (fork #1654): each socket connection gets its own key. A URL-route request carries no
+ * connection or session (stateless, ADR 0022 §4.2) and every URL client holds the same token, so
+ * the URL route is one requester: one client's decline cooldown and wait cap are all of theirs.
+ */
+export const URL_ROUTE_REQUESTER = "url";
 
 export interface AgentServerDeps {
     readonly bridge: RendererBridge;
@@ -50,8 +61,10 @@ export interface AgentServerDeps {
     readonly onActivity?: (activity: AgentActivity) => void;
     /** How long `tools/list` waits for the editor window the first time, in ms */
     readonly listWaitMs?: number;
-    /** Cap on concurrent unqueued `wait_for_request` calls per client */
+    /** Cap on concurrent unqueued `wait_for_request` calls per requester (connection, or the URL route) */
     readonly maxConcurrentWaitsPerClient?: number;
+    /** Cap on concurrent unqueued `wait_for_request` calls from every requester together */
+    readonly maxConcurrentWaitsTotal?: number;
     /** For errors a client never sees; the default logs them */
     readonly onError?: (error: unknown) => void;
 }
@@ -137,8 +150,11 @@ export function createAgentServerFactory(
         ((error: unknown) => console.error("Agents: a request failed", error));
     const maxConcurrentWaits =
         deps.maxConcurrentWaitsPerClient ?? MAX_CONCURRENT_WAITS_PER_CLIENT;
-    /** Active unqueued `wait_for_request` calls by client key, so one client can't pile them up. */
-    const activeWaitsByClient = new Map<string, number>();
+    const maxConcurrentWaitsTotal =
+        deps.maxConcurrentWaitsTotal ?? MAX_CONCURRENT_WAITS_TOTAL;
+    /** Active unqueued `wait_for_request` calls by requester, so one can't pile them up */
+    const activeWaitsByRequester = new Map<string, number>();
+    let activeWaitsTotal = 0;
 
     return (context) => {
         // The low-level server: tools are the renderer's, registered by hand (Implementation notes)
@@ -152,11 +168,22 @@ export function createAgentServerFactory(
         // `Server` lives for the connection. Track any pending person requests it opens so closing
         // the connection withdraws them immediately.
         const isPersistentConnection = context.requestInfo === undefined;
+        const requester = isPersistentConnection
+            ? `socket:${randomUUID()}`
+            : URL_ROUTE_REQUESTER;
         const pendingRequestIds = new Set<string>();
         let connectionClosed = false;
         const cancelPendingOnDisconnect = (requestId: string) => {
             void deps.bridge
-                .call("cancel_request", { request_id: requestId }, null)
+                .call(
+                    "cancel_request",
+                    { request_id: requestId },
+                    null,
+                    undefined,
+                    {
+                        requester,
+                    },
+                )
                 .catch(() => undefined);
         };
         server.onclose = () => {
@@ -206,7 +233,10 @@ export function createAgentServerFactory(
                             request.params.arguments ?? {},
                             client,
                             signal,
-                            { readOnly: tool.annotations.readOnlyHint },
+                            {
+                                readOnly: tool.annotations.readOnlyHint,
+                                requester,
+                            },
                         );
                     } finally {
                         deps.onActivity?.({ client, tool: name, phase: "end" });
@@ -214,25 +244,33 @@ export function createAgentServerFactory(
                 };
                 const runUnqueued = async () => {
                     if (signal.aborted) throw new QueueRefusal("cancelled");
-                    const waitKey = client ?? "";
-                    const count = activeWaitsByClient.get(waitKey) ?? 0;
-                    if (count >= maxConcurrentWaits) {
+                    const count = activeWaitsByRequester.get(requester) ?? 0;
+                    if (
+                        count >= maxConcurrentWaits ||
+                        activeWaitsTotal >= maxConcurrentWaitsTotal
+                    ) {
                         throw new QueueRefusal("busy");
                     }
-                    activeWaitsByClient.set(waitKey, count + 1);
+                    activeWaitsByRequester.set(requester, count + 1);
+                    activeWaitsTotal += 1;
                     try {
                         return await deps.bridge.call(
                             name,
                             request.params.arguments ?? {},
                             client,
                             signal,
-                            { readOnly: tool.annotations.readOnlyHint },
+                            {
+                                readOnly: tool.annotations.readOnlyHint,
+                                requester,
+                            },
                         );
                     } finally {
+                        activeWaitsTotal -= 1;
                         const next =
-                            (activeWaitsByClient.get(waitKey) ?? 1) - 1;
-                        if (next > 0) activeWaitsByClient.set(waitKey, next);
-                        else activeWaitsByClient.delete(waitKey);
+                            (activeWaitsByRequester.get(requester) ?? 1) - 1;
+                        if (next > 0)
+                            activeWaitsByRequester.set(requester, next);
+                        else activeWaitsByRequester.delete(requester);
                     }
                 };
                 // `wait_for_request` waits up to ~30 s for the person; running it outside the

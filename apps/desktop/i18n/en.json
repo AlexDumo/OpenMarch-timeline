@@ -6608,6 +6608,7 @@
             "requestAlreadyRunning": "The person already approved this request and it is running now.",
             "requestBusy": "Another request is already waiting for the person. Wait for it or cancel it first.",
             "requestCooldown": "The person just declined a request. Wait a moment before asking again.",
+            "requestRateLimit": "The person has had several requests in the last minute. Wait a minute before asking again.",
             "settingProtected": "Agents can't change this setting. Ask the person to change it in Settings.",
             "settingsEmpty": "Provide at least one setting to change.",
             "showChanged": "Another show is open now. Read the show summary for its id, then try again.",
@@ -6852,6 +6853,7 @@
             "playing": "Playing · {name}",
             "playingHeading": "{name} started playback",
             "request": "Request · {name}",
+            "requestExpired": "Request expired · {name}",
             "working": "{names} is working on your show",
             "worked": "{names} just worked on your show",
             "undoNote": "Each change an agent makes is one step you can undo.",
@@ -6861,7 +6863,8 @@
         "request": {
             "applying": "Applying…",
             "applyingHint": "Applying your choice…",
-            "askedBy": "{agent} asks",
+            "askedBySelfNamed": "An agent calling itself “{agent}” asks",
+            "askedByUnnamed": "An agent asks",
             "blocked": {
                 "desktopUnavailable": "This setting is only available in the desktop app.",
                 "mobileNotLinked": "Link this show to an OpenMarch Mobile production first.",
