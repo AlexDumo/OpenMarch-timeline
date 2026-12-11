@@ -274,13 +274,30 @@ const performersByCue = async (
 
 /**
  * Everything a cue's performers and rank come from: the stored performers of `cueIds` (every
- * cue when omitted), each tag's and section's members, and the Tags list order.
+ * cue when omitted), and, when any of `rows` follows a tag or section, each tag's and section's
+ * members and the Tags list order. A show with no following cue reads nothing more than before,
+ * so its cues load as fast as they did.
  */
 const cueMembers = async (
     db: DbConnection | DbTransaction,
+    rows: readonly Pick<RealDatabaseCue, "tag_id" | "section">[],
     cueIds?: readonly number[],
 ): Promise<CueMembers> => {
     const performers = await performersByCue(db, cueIds);
+    const followsTag = rows.some((r) => r.tag_id !== null);
+    const followsSection = rows.some(
+        (r) => r.tag_id === null && r.section !== null,
+    );
+    if (!followsTag && !followsSection) return { performers };
+    return {
+        performers,
+        ...(followsTag && (await tagMembersAndPlaces(db))),
+        ...(followsSection && { sectionMembers: await sectionMembersOf(db) }),
+    };
+};
+
+/** Each tag's members, in marcher id order, and each tag's place in the Tags list. */
+const tagMembersAndPlaces = async (db: DbConnection | DbTransaction) => {
     const tagRows = await db
         .select({
             marcher_id: schema.marcher_tags.marcher_id,
@@ -298,6 +315,18 @@ const cueMembers = async (
         if (list) list.push(marcher_id);
         else tagMembers.set(tag_id, [marcher_id]);
     }
+    const tags = await db
+        .select({ id: schema.tags.id, sort_order: schema.tags.sort_order })
+        .from(schema.tags)
+        .all();
+    const tagPlaces = new Map(
+        tagsInListOrder(tags).map((tag, place) => [tag.id, place]),
+    );
+    return { tagMembers, tagPlaces };
+};
+
+/** Each section's members, in marcher id order. */
+const sectionMembersOf = async (db: DbConnection | DbTransaction) => {
     const sectionRows = await db
         .select({ id: schema.marchers.id, section: schema.marchers.section })
         .from(schema.marchers)
@@ -309,14 +338,7 @@ const cueMembers = async (
         if (list) list.push(id);
         else sectionMembers.set(section, [id]);
     }
-    const tags = await db
-        .select({ id: schema.tags.id, sort_order: schema.tags.sort_order })
-        .from(schema.tags)
-        .all();
-    const tagPlaces = new Map(
-        tagsInListOrder(tags).map((tag, place) => [tag.id, place]),
-    );
-    return { performers, tagMembers, sectionMembers, tagPlaces };
+    return sectionMembers;
 };
 
 /** Tags in the Tags list order: by `sort_order` (unset last), then by id. */
@@ -342,7 +364,7 @@ export async function getCues({
         .from(schema.cues)
         .orderBy(asc(schema.cues.id))
         .all();
-    const members = await cueMembers(db);
+    const members = await cueMembers(db, rows);
     return rows.map((row) => realDatabaseCueToDatabaseCue(row, members));
 }
 
@@ -360,7 +382,7 @@ export async function getCueById({
         .where(eq(schema.cues.id, id))
         .get();
     if (!row) return undefined;
-    return realDatabaseCueToDatabaseCue(row, await cueMembers(db, [id]));
+    return realDatabaseCueToDatabaseCue(row, await cueMembers(db, [row], [id]));
 }
 
 const insertPerformersInTransaction = async (
@@ -423,7 +445,10 @@ export const createCuesInTransaction = async ({
         // Read only by builds that know Visible cues (file version 24)
         if (args.type === "visible") await markVisibleModelInTransaction(tx);
         created.push(
-            realDatabaseCueToDatabaseCue(row, await cueMembers(tx, [row.id])),
+            realDatabaseCueToDatabaseCue(
+                row,
+                await cueMembers(tx, [row], [row.id]),
+            ),
         );
     }
     return created;
@@ -493,7 +518,10 @@ export const updateCuesInTransaction = async ({
             );
         }
         updated.push(
-            realDatabaseCueToDatabaseCue(row, await cueMembers(tx, [id])),
+            realDatabaseCueToDatabaseCue(
+                row,
+                await cueMembers(tx, [row], [id]),
+            ),
         );
     }
     return updated;
@@ -526,7 +554,12 @@ export const deleteCuesInTransaction = async ({
 }): Promise<DatabaseCue[]> => {
     if (cueIds.size === 0) return [];
     const ids = [...cueIds];
-    const members = await cueMembers(tx, ids);
+    const going = await tx
+        .select({ tag_id: schema.cues.tag_id, section: schema.cues.section })
+        .from(schema.cues)
+        .where(inArray(schema.cues.id, ids))
+        .all();
+    const members = await cueMembers(tx, going, ids);
     const deleted = await tx
         .delete(schema.cues)
         .where(inArray(schema.cues.id, ids))
