@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { CUE_TYPES, VISIBLE_OFF, VISIBLE_ON } from "@openmarch/core";
 import tolgee from "@/global/singletons/Tolgee";
-import { db } from "@/global/database/db";
+import { db, schema } from "@/global/database/db";
+import { refuse } from "@/commands/runCommand";
 import { getCues, type DatabaseCue } from "@/db-functions/cues";
 import { getShowAssets } from "@/db-functions/showAssets";
 import { turnCounts } from "@/cues/cueEdges";
@@ -9,9 +10,10 @@ import { itemKeyOf } from "@/cues/equipmentItems";
 import { showFlags } from "@/showAssets/flags";
 import { readShowTiming } from "@/timeline/showTiming";
 import { pageFlags } from "@/timeline/timelinePlayhead";
-import { momentOfIndex } from "@/commands/cueAt";
+import { momentOfIndex, type CueMoment } from "@/commands/cueAt";
 import { EQUIPMENT_KEYS } from "@/commands/cues";
 import { encodeId, encodeIds, idSchema } from "../agentIds";
+import { agentRefusal } from "../agentResults";
 import {
     checkAgentParams,
     jsonSchemaOf,
@@ -116,6 +118,51 @@ export function agentValueOf(cue: DatabaseCue): string | number | boolean {
     }
 }
 
+/**
+ * The refusal for a `page` or `performers` filter naming an id the show doesn't have, so an agent
+ * isn't told "no cues" for a typo (ADR 0022 §3); undefined when they're all there
+ */
+function unknownIdRefusal(
+    pages: readonly { readonly id: number }[],
+    marchers: readonly { readonly id: number }[],
+    page: number | undefined,
+    performers: readonly number[] | undefined,
+) {
+    const notFound = (param: string, ids: number[]) =>
+        agentRefusal(
+            refuse(
+                "not_found",
+                tolgee.t("commands.refusals.notFound", { param }),
+                { param, ids },
+            ),
+            listParams,
+        );
+    if (page !== undefined && !pages.some((p) => p.id === page))
+        return notFound("page", [page]);
+    if (!performers) return undefined;
+    const known = new Set(marchers.map((m) => m.id));
+    const missing = performers.filter((id) => !known.has(id));
+    return missing.length > 0 ? notFound("performers", missing) : undefined;
+}
+
+/** One cue as list_cues reads it */
+const listedCue = (cue: DatabaseCue, moment: CueMoment) => ({
+    id: encodeId("cu", cue.id),
+    type: cue.type,
+    value: agentValueOf(cue),
+    lasting: cue.length === null,
+    length: cue.length,
+    turn_counts: cue.type === "facing" ? turnCounts(cue.transition) : null,
+    at: {
+        beat: moment.beat,
+        page_id: moment.pageId === null ? null : encodeId("pg", moment.pageId),
+        page_name: moment.pageName,
+        count: moment.count,
+    },
+    performers: encodeIds("m", cue.marcherIds),
+    label: cue.label,
+});
+
 export function listCuesTool(): AgentToolSpec {
     return {
         listing: listingOf({
@@ -133,11 +180,18 @@ export function listCuesTool(): AgentToolSpec {
             const parsed = checkAgentParams(listParams, args);
             if ("refusal" in parsed) return { result: parsed.refusal };
             const { type, performers, page } = parsed.data;
-            const [{ beats, pages }, cues, assets] = await Promise.all([
-                readShowTiming(db),
-                getCues({ db }),
-                getShowAssets({ db }),
-            ]);
+            const [{ beats, pages }, cues, assets, marchers] =
+                await Promise.all([
+                    readShowTiming(db),
+                    getCues({ db }),
+                    getShowAssets({ db }),
+                    db
+                        .select({ id: schema.marchers.id })
+                        .from(schema.marchers)
+                        .all(),
+                ]);
+            const unknown = unknownIdRefusal(pages, marchers, page, performers);
+            if (unknown) return { result: unknown };
             const flags = pageFlags(pages);
             const indexOf = new Map(beats.map((b) => [b.id, b.index]));
             const wanted = performers ? new Set(performers) : null;
@@ -149,32 +203,8 @@ export function listCuesTool(): AgentToolSpec {
                 if (index === undefined) return [];
                 const moment = momentOfIndex(index, flags);
                 if (page !== undefined && moment.pageId !== page) return [];
-                return [
-                    {
-                        id: encodeId("cu", cue.id),
-                        type: cue.type,
-                        value: agentValueOf(cue),
-                        lasting: cue.length === null,
-                        length: cue.length,
-                        turn_counts:
-                            cue.type === "facing"
-                                ? turnCounts(cue.transition)
-                                : null,
-                        at: {
-                            beat: moment.beat,
-                            page_id:
-                                moment.pageId === null
-                                    ? null
-                                    : encodeId("pg", moment.pageId),
-                            page_name: moment.pageName,
-                            count: moment.count,
-                        },
-                        performers: encodeIds("m", cue.marcherIds),
-                        label: cue.label,
-                        // In time order below
-                        _index: index,
-                    },
-                ];
+                // In time order below
+                return [{ ...listedCue(cue, moment), _index: index }];
             });
             listed.sort((a, b) => a._index - b._index);
             return {

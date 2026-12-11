@@ -37,10 +37,11 @@ import { facingValueOf, planFacingSet, type FacingChoice } from "@/cues/facing";
 import { planVisibleSet } from "@/cues/visible";
 import { showFlags } from "@/showAssets/flags";
 import { SHOW_ASSET_REF_PREFIX } from "@/showAssets/ref";
+import { endlessBeatOfId } from "@/timeline/endlessTimeline";
 import { readShowTiming } from "@/timeline/showTiming";
 import { pageFlags, type PageFlag } from "@/timeline/timelinePlayhead";
 import type Page from "@/global/classes/Page";
-import { atSchema, resolveAt, type CueMoment } from "./cueAt";
+import { atSchema, momentOfIndex, resolveAt, type CueMoment } from "./cueAt";
 import { refuse, succeed } from "./runCommand";
 import type { CommandRefusal, CommandResult } from "./result";
 import type { CommandContext, CommandDefinition } from "./types";
@@ -131,7 +132,7 @@ function facingChoiceOf(facing: z.infer<typeof facingParam>): FacingChoice {
 
 interface CueShow {
     readonly cues: readonly DatabaseCue[];
-    readonly beats: readonly { id: number; duration: number }[];
+    readonly beats: readonly { id: number; duration: number; index: number }[];
     readonly flags: readonly PageFlag<Page>[];
     /** Every marchers row, items included, for labels and checks */
     readonly marchers: readonly {
@@ -186,12 +187,22 @@ const labelIn = (show: CueShow) => (ids: readonly number[]) =>
         words,
     });
 
-/** The compile's count of each timed beat, for the Facing slot `planAddToCue` reads */
+/**
+ * The compile's count of each timed beat, for the Facing slot `planAddToCue` reads. A cue moved
+ * past the stored counts sits on an endless beat (`endlessIdOf`) until the write stores it: its
+ * count is the counts after the last stored one, as `playheadCueCount` reads it.
+ */
 function countOfIn(show: CueShow): (beatId: number) => number | undefined {
-    const counts = new Map(
-        show.beats.filter((b) => b.duration > 0).map((b, c) => [b.id, c]),
-    );
-    return (beatId) => counts.get(beatId);
+    const timed = show.beats.filter((b) => b.duration > 0);
+    const counts = new Map(timed.map((b, c) => [b.id, c]));
+    return (beatId) => {
+        const stored = counts.get(beatId);
+        if (stored !== undefined) return stored;
+        const index = endlessBeatOfId(beatId);
+        return index === null
+            ? undefined
+            : timed.length + (index - show.beats.length);
+    };
 }
 
 /** Who a cue type reaches: Equipment performers only, Facing and Visible props too */
@@ -235,14 +246,25 @@ function whoRefusal(
     return undefined;
 }
 
+/** Where a cue sits now, as agents read it; undefined for a beat the show doesn't have */
+function momentOfCue(
+    show: CueShow,
+    cue: Pick<DatabaseCue, "beatId">,
+): CueMoment | undefined {
+    const index =
+        show.beats.find((b) => b.id === cue.beatId)?.index ??
+        endlessBeatOfId(cue.beatId);
+    return index === undefined || index === null
+        ? undefined
+        : momentOfIndex(index, show.flags);
+}
+
 // ---------------------------------------------------------------------------------------------
 // One cue edit as one undo step
 
 interface CuePlan {
     readonly plan: EquipmentSet;
     readonly moment?: CueMoment;
-    /** The page its step is on, for the history list */
-    readonly pageId?: number | null;
 }
 
 type Planner = (show: CueShow) => CuePlan | { refusal: CommandRefusal };
@@ -797,7 +819,10 @@ function cueChangeOf(
     };
 }
 
-/** `edit_cue`'s plan: who first (removed, then added), then where, how long and what it sets */
+/**
+ * `edit_cue`'s plan: the ones removed leave, then the cue moves or changes, then the ones added
+ * join it where it now is
+ */
 function planCueEdit(
     show: CueShow,
     params: EditCueParams,
@@ -826,9 +851,11 @@ function planCueEdit(
 
     const relabel = labelIn(show);
     let now: DatabaseCue[] = [...show.cues];
+    // Who leaves first, so the ones taken out don't win where the cue lands
     if (remove.length > 0) {
         const rest = editedPerformers(cue, remove, "remove");
-        if (rest !== null && rest.length === 0)
+        // Refused only when nobody would be left: the ones added stay
+        if (rest !== null && rest.length === 0 && add.length === 0)
             return {
                 refusal: refuse(
                     "invalid_params",
@@ -848,18 +875,7 @@ function planCueEdit(
                 ],
             });
     }
-    if (add.length > 0)
-        now = withEquipmentSet(
-            now,
-            planAddToCue({
-                cues: now,
-                cueId: cue.id,
-                marcherIds: add,
-                countOf: countOfIn(show),
-                relabelFor: relabel,
-            }),
-        );
-
+    // Then where, how long and what it sets: the cue's performers win where it lands
     const change = cueChangeOf(params, resolvedAt?.beatId);
     if (Object.keys(change).length > 0)
         now = withEquipmentSet(
@@ -871,9 +887,23 @@ function planCueEdit(
                 relabelFor: relabel,
             }),
         );
+    // Last, the ones added leave their own cue that the cue as it now is replaces: on its new
+    // count, of its new kind
+    if (add.length > 0)
+        now = withEquipmentSet(
+            now,
+            planAddToCue({
+                cues: now,
+                cueId: cue.id,
+                marcherIds: add,
+                countOf: countOfIn(show),
+                relabelFor: relabel,
+            }),
+        );
     return {
         plan: planFromDiff(show.cues, now),
-        moment: resolvedAt?.moment,
+        // Where the cue is: where it moved, or its own moment
+        moment: resolvedAt?.moment ?? momentOfCue(show, cue),
     };
 }
 
