@@ -19,6 +19,7 @@ import { marcherKeys } from "@/hooks/queries/useMarchers";
 import {
     beatIndexesById,
     itemOutlineChanges,
+    outlineWriteBeat,
 } from "@/items/itemOutlineTimeline";
 import { parsePropColor, propColorToString } from "@/items/propColor";
 import {
@@ -27,10 +28,9 @@ import {
     proportionalSize,
     type ModelSide,
 } from "@/showAssets/libraryModels";
-import { endlessBeatOfId } from "@/timeline/endlessTimeline";
 import { readShowTiming } from "@/timeline/showTiming";
 import { pageFlags } from "@/timeline/timelinePlayhead";
-import { atSchema, resolveAt } from "./cueAt";
+import { atSchema, momentOfIndex, playheadOfAt } from "./cueAt";
 import { refuse, succeed } from "./runCommand";
 import { NothingChanged, RefusedInWrite, writeStep } from "./writeStep";
 import type { CommandRefusal, CommandResult } from "./result";
@@ -46,13 +46,14 @@ import type { CommandDefinition } from "./types";
  * (`set_facing`), never its Outline. Adding and removing props wait on the owner.
  */
 
-const METERS = z.number().positive().max(1000);
+/** The Inspector's smallest width and depth (`CommitLength`'s `minMeters`) */
+const METERS = z.number().min(0.01).max(1000);
 
 const outlineSchema = z
     .object({
         at: atSchema,
         width_m: METERS.optional().describe(
-            "Width across, in meters. With an imported model that keeps its proportions, give one side only: the others follow.",
+            "Width across, in meters. With an imported model, give one of width and depth: the other follows (and the height too, for a model that stands up).",
         ),
         depth_m: METERS.optional().describe("Depth front to back, in meters."),
         height_m: z
@@ -60,7 +61,9 @@ const outlineSchema = z
             .min(0)
             .max(1000)
             .optional()
-            .describe("Height in meters; 0 for a flat Floor prop."),
+            .describe(
+                "Height in meters; 0 for a flat Floor prop. With an imported model that stands up, give it alone: the width and depth follow.",
+            ),
         transition_counts: z
             .number()
             .int()
@@ -261,12 +264,20 @@ async function outlinesOf(
             ),
         };
     const { beats, pages } = await readShowTiming(db);
-    const resolved = resolveAt(at, pageFlags(pages), beats, "outline.at");
-    if ("refusal" in resolved) return resolved;
-    const index =
-        beats.find((b) => b.id === resolved.beatId)?.index ??
-        endlessBeatOfId(resolved.beatId) ??
-        0;
+    const flags = pageFlags(pages);
+    const head = playheadOfAt(at, flags, "outline.at");
+    if ("refusal" in head) return head;
+    // The beat the Inspector writes on with the playhead there: Home is beat 0, not a cue's beat 1
+    const write = outlineWriteBeat(beats, head.playhead);
+    if (!write)
+        return {
+            refusal: refuse(
+                "edit_refused",
+                tolgee.t("commands.cues.noCounts"),
+                { param: "outline.at" },
+            ),
+        };
+    const { index } = write;
     const rows = await getItemGeometry({ db });
     const changes = itemOutlineChanges({
         items,
@@ -302,14 +313,24 @@ async function outlinesOf(
                     { param: "props", ids: [item.marcher_id] },
                 ),
             };
-        // An imported model that stands up keeps its proportions: one side sets the others
+        // An imported model resizes as the Inspector's `proportionalSize` does: one that stands
+        // up keeps all three in proportion; a flat one keeps its footprint, its height its own
         const model = item.model ? models.get(item.model) : undefined;
-        const keepsProportions = !!model && hasModelHeight(model.sidecar.sizeM);
-        if (keepsProportions && sides.length > 1)
+        const standsUp = !!model && hasModelHeight(model.sidecar.sizeM);
+        const lead: ModelSide[] = standsUp
+            ? sides
+            : model
+              ? sides.filter((side) => side !== "height")
+              : [];
+        if (lead.length > 1)
             return {
                 refusal: refuse(
                     "edit_refused",
-                    tolgee.t("commands.editProps.keepsProportions"),
+                    tolgee.t(
+                        standsUp
+                            ? "commands.editProps.keepsProportions"
+                            : "commands.editProps.keepsFootprint",
+                    ),
                     { param: "props", ids: [item.marcher_id] },
                 ),
             };
@@ -320,44 +341,50 @@ async function outlinesOf(
                 ? {}
                 : { height: fields.height_m }),
         };
-        if (model && sides.length === 1) {
-            const side: ModelSide = sides[0]!;
-            size =
-                proportionalSize(model.sidecar.sizeM, side, size[side]!) ??
-                size;
+        if (model && lead.length === 1) {
+            const side = lead[0]!;
+            size = {
+                ...size,
+                ...(proportionalSize(model.sidecar.sizeM, side, size[side]!) ??
+                    {}),
+            };
         }
-        if (keepsProportions && size.height !== undefined && size.height <= 0)
+        if (standsUp && size.height !== undefined && size.height <= 0)
             return {
                 refusal: invalid("outline.height_m", "more than 0 m"),
             };
         const existing = rows.find(
-            (r) => r.item_id === item.id && r.beat_id === resolved.beatId,
+            (r) => r.item_id === item.id && r.beat_id === write.id,
         );
-        outlines.push({
-            itemId: item.id,
-            beatId: resolved.beatId,
-            geometry: {
-                outlineType: shown.outlineType,
-                customOutline: shown.customOutline ?? null,
-                width: size.width ?? shown.width,
-                depth: size.depth ?? shown.depth,
-                height: size.height ?? shown.height,
-                rotation: shown.rotation,
-                transitionLength:
-                    fields.transition_counts ??
-                    existing?.transition_length ??
-                    1,
-                rollsOutFrom:
-                    fields.rolls_out_from !== undefined
-                        ? fields.rolls_out_from
-                        : // A platform or obstacle drops its roll-out (`updateItemsInTransaction`)
-                          floor && shown.rollsOut
-                          ? shown.leadingEdge
-                          : null,
-            },
-        });
+        const rollsOutNow = floor && shown.rollsOut ? shown.leadingEdge : null;
+        const geometry = {
+            outlineType: shown.outlineType,
+            customOutline: shown.customOutline ?? null,
+            width: size.width ?? shown.width,
+            depth: size.depth ?? shown.depth,
+            height: size.height ?? shown.height,
+            rotation: shown.rotation,
+            transitionLength:
+                fields.transition_counts ?? existing?.transition_length ?? 1,
+            // A platform or obstacle drops its roll-out (`updateItemsInTransaction`)
+            rollsOutFrom:
+                fields.rolls_out_from !== undefined
+                    ? fields.rolls_out_from
+                    : rollsOutNow,
+        };
+        // As the Inspector's fields do, a value already shown writes nothing (no extra change)
+        const same = (a: number, b: number) => Math.abs(a - b) < 1e-9;
+        if (
+            same(geometry.width, shown.width) &&
+            same(geometry.depth, shown.depth) &&
+            same(geometry.height, shown.height) &&
+            geometry.transitionLength === (existing?.transition_length ?? 1) &&
+            geometry.rollsOutFrom === rollsOutNow
+        )
+            continue;
+        outlines.push({ itemId: item.id, beatId: write.id, geometry });
     }
-    const { moment } = resolved;
+    const moment = momentOfIndex(index, flags);
     return {
         outlines,
         target: {
@@ -371,7 +398,7 @@ async function outlinesOf(
 
 /** Whether an Outline write changes the row already on its beat (a new row always does) */
 async function outlineChanges(
-    tx: DbTransaction,
+    tx: DbConnection | DbTransaction,
     write: OutlineWrite,
 ): Promise<boolean> {
     const row = await tx
@@ -422,17 +449,28 @@ export const editPropsCommand: CommandDefinition<EditPropsParams> = {
             );
         const planned = await planOf(p, ctx.db);
         if ("refusal" in planned) return planned.refusal;
-        const count = p.props.length;
         const target = "target" in planned ? planned.target : undefined;
-        if (ctx.dryRun)
+        if (ctx.dryRun) {
+            // The props the write would change, as the write tells (a value already there doesn't)
+            const ids = new Set(planned.items.map((i) => i.itemId));
+            for (const write of planned.outlines)
+                if (await outlineChanges(ctx.db, write)) ids.add(write.itemId);
+            const props = (await getItems({ db: ctx.db }))
+                .filter((i) => ids.has(i.id))
+                .map((i) => i.marcher_id);
             return succeed(
-                tolgee.t("commands.editProps.summaryDryRun", { count }),
+                props.length === 0
+                    ? tolgee.t("commands.results.unchanged")
+                    : tolgee.t("commands.editProps.summaryDryRun", {
+                          count: props.length,
+                      }),
                 {
                     ...(target ? { target } : {}),
-                    changed: { props: p.props },
+                    changed: { props },
                     dryRun: true,
                 },
             );
+        }
         const written = await writeStep(ctx, "editProps", async (tx) => {
             // Again inside the write, from the props as they are now
             const now = await planOf(p, tx);

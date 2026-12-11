@@ -18,6 +18,7 @@ import { getIsPlaying } from "@/stores/IsPlayingStore";
 import { isPreviewMode } from "@/stores/PreviewModeStore";
 import type { SavedPerformerDefaults } from "@/view3d/core/performerDefaults";
 import { agentRefusal } from "../agentResults";
+import { openShow } from "../openShow";
 import {
     recordAgentRevertEntry,
     RevertBlockedError,
@@ -294,43 +295,57 @@ async function refresh() {
     await invalidatePageQueries(queryClient);
 }
 
+/** An `invalid_params` refusal naming `param` and what it takes */
+const invalid = (param: string, expected: string) =>
+    agentRefusal(
+        refuse(
+            "invalid_params",
+            tolgee.t("commands.refusals.invalidParams", { param }),
+            { param, expected },
+        ),
+    );
+
+/** The parameters this tool takes, for a refusal's `expected` */
+const SETTING_PARAMS = [...Object.keys(TOP_LEVEL), "performer_defaults"].join(
+    ", ",
+);
+
+/**
+ * Puts one setting back as it was before the agent changed it, unless it changed again since:
+ * then the person's (or another tool's) value stays and the drawer says why. A newer agent change
+ * to the same setting reverts first under Revert all (newest first), which leaves `wrote` there.
+ */
+async function revertSetting(
+    entry: Entry,
+    was: unknown,
+    wrote: unknown,
+    showId: string | undefined,
+) {
+    const blocked = (key: string) => new RevertBlockedError(tolgee.t(key));
+    const sameShow = () => openShow()?.id === showId;
+    if (!sameShow()) throw blocked("agents.revert.blocked.otherShow");
+    if (isPreviewMode()) throw blocked("agents.revert.blocked.previewChange");
+    if (getIsPlaying()) throw blocked("agents.revert.blocked.playing");
+    const now = await getWorkspaceSettingsParsed({ db });
+    // The show may have changed while the settings were read
+    if (!sameShow()) throw blocked("agents.revert.blocked.otherShow");
+    const value = JSON.stringify(entry.read(now));
+    if (value === JSON.stringify(was)) return;
+    if (value !== JSON.stringify(wrote))
+        throw blocked("agents.revert.blocked.changedSince");
+    await updateWorkspaceSettingsParsed({
+        db,
+        settings: entry.write(now, was),
+    });
+    await refresh();
+}
+
 // eslint-disable-next-line max-lines-per-function -- checks, write, then one Revert entry per change
 async function runConfigureShowSettings(
     args: Record<string, unknown>,
     { agent, signal }: AgentToolContext,
 ): Promise<AgentToolOutput> {
-    // The mobile production link and the like are the person's (owner): say so, not just "unknown"
-    const asked = Object.keys(args ?? {});
-    const protectedKey = asked.find((key) => PROTECTED_SETTING_NAMES.has(key));
-    if (protectedKey !== undefined)
-        return {
-            result: agentRefusal(
-                refuse(
-                    "invalid_params",
-                    tolgee.t("agents.refusals.settingProtected"),
-                    { param: protectedKey },
-                ),
-            ),
-        };
-    const parsed = checkAgentParams(params, args);
-    if ("refusal" in parsed) return { result: parsed.refusal };
-    const changes = requested(parsed.data);
-    if (changes.length === 0)
-        return {
-            result: agentRefusal(
-                refuse(
-                    "invalid_params",
-                    tolgee.t("commands.refusals.invalidParams", {
-                        param: "show_name",
-                    }),
-                    {
-                        param: "show_name",
-                        expected: "at least one setting to change",
-                    },
-                ),
-            ),
-        };
-    // Like every edit: not while playing, not in Preview
+    // Like every edit, and before the parameters (ADR 0022 §4.4): not in Preview, not while playing
     if (isPreviewMode())
         return {
             result: refuse(
@@ -341,6 +356,40 @@ async function runConfigureShowSettings(
     if (getIsPlaying())
         return {
             result: refuse("playing", tolgee.t("commands.refusals.playing")),
+        };
+    // The mobile production link and the like are the person's (owner): say so, not just "unknown"
+    const asked = Object.keys(args ?? {});
+    const protectedKey = asked.find((key) => PROTECTED_SETTING_NAMES.has(key));
+    if (protectedKey !== undefined)
+        return {
+            result: agentRefusal(
+                refuse(
+                    "invalid_params",
+                    tolgee.t("agents.refusals.settingProtected"),
+                    {
+                        param: protectedKey,
+                        expected: `a setting this tool takes: ${SETTING_PARAMS}`,
+                    },
+                ),
+            ),
+        };
+    const parsed = checkAgentParams(params, args);
+    if ("refusal" in parsed) return { result: parsed.refusal };
+    const defaults = parsed.data.performer_defaults;
+    if (defaults && Object.keys(defaults).length === 0)
+        return {
+            result: invalid(
+                "performer_defaults",
+                `at least one of ${Object.keys(PERFORMER_KEYS).join(", ")}`,
+            ),
+        };
+    const changes = requested(parsed.data);
+    if (changes.length === 0)
+        return {
+            result: invalid(
+                "show_name",
+                `at least one setting to change: ${SETTING_PARAMS}`,
+            ),
         };
     if (signal.aborted)
         return {
@@ -370,10 +419,12 @@ async function runConfigureShowSettings(
         current[entry.param] = entry.read(next) as string | number | null;
     }
     const madeAt = Date.now();
+    const showId = openShow()?.id;
     for (const { entry } of changed) {
         const was = entry.read(before);
+        const wrote = entry.read(next);
         const fromValue = displayed(entry, was);
-        const toValue = displayed(entry, entry.read(next));
+        const toValue = displayed(entry, wrote);
         recordAgentRevertEntry({
             category: "show",
             agent,
@@ -384,18 +435,7 @@ async function runConfigureShowSettings(
                 : {}),
             // Only this setting goes back, read fresh, so a later change to another (or the
             // mobile link) is kept
-            revert: async () => {
-                if (getIsPlaying())
-                    throw new RevertBlockedError(
-                        tolgee.t("agents.revert.blocked.playing"),
-                    );
-                const now = await getWorkspaceSettingsParsed({ db });
-                await updateWorkspaceSettingsParsed({
-                    db,
-                    settings: entry.write(now, was),
-                });
-                await refresh();
-            },
+            revert: () => revertSetting(entry, was, wrote, showId),
         });
     }
     return {

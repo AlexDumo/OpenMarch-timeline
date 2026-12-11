@@ -545,6 +545,7 @@
         },
         "configureField": {
             "description": "Sets up the show's field as the Field panel does, as one undo step: base it on a template (a football field, a grid), change its settings (name, step size, half lines, hashes, edge labels, side names, background image), and add, remove, move or rename its lines. The outermost lines are the field's size; get_show_summary lists the lines by where they are. When the field's size or center changes, the result warns, as the panel does: performers keep their spots on the canvas, so check them afterwards. Running it again with the same parameters changes nothing.",
+            "fieldPanelOpen": "The person is editing the field in the Field panel right now. Try again once they close it.",
             "summary": "The field now uses the {template} template.",
             "summaryDryRun": "The field would use the {template} template.",
             "summaryEdit": "{resized, select, yes {Changed the field, and its size.} other {Changed the field.}}",
@@ -767,6 +768,7 @@
         },
         "editProps": {
             "description": "Changes props or front ensemble equipment as the Inspector does, as one undo step: their name, their lock, a prop's color and surface (floor, platform or obstacle), and their Outline from a moment on: width, depth and height in meters, how many counts the change takes, and a Floor prop's roll-out. Give the props by id (list_props). A prop's turn is its facing: use set_facing. Adding or removing props isn't something agents can do yet. Running it again with the same parameters changes nothing.",
+            "keepsFootprint": "That prop's imported model is flat and keeps its footprint: give one of width_m or depth_m and the other follows. Its height can change on its own.",
             "keepsProportions": "That prop's imported model keeps its proportions: give one of width_m, depth_m or height_m, and the others follow.",
             "noOutline": "That prop isn't on the field then, so it has no Outline to change. Pick a moment where it stands on the field.",
             "notProps": "Those ids aren't props or equipment in this show. list_props gives the props.",
@@ -6705,12 +6707,15 @@
             "action": "Revert",
             "revertAll": "Revert all",
             "blocked": {
+                "changedSince": "This setting was changed again after the agent's change, so it stays as it is now.",
                 "dragging": "Finish dragging on the field or timeline first.",
                 "editMusic": "Finish editing music to revert the playback loop.",
                 "expertOnly": "Switch to Expert mode to revert the playback loop.",
                 "isolated": "Exit isolation to revert the playback loop.",
+                "otherShow": "This change was made in another show.",
                 "playing": "Stop playback first.",
-                "preview": "Exit Preview to revert the playback loop."
+                "preview": "Exit Preview to revert the playback loop.",
+                "previewChange": "Exit Preview to revert this change."
             },
             "changeRow": "{from} → {to} · {who}, {when}",
             "failed": "Could not revert right now.",

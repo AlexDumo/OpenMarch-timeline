@@ -17,6 +17,11 @@ import {
     type FieldTemplateId,
 } from "@/field/edits";
 import { fieldEditIssueMessage } from "@/field/edits/messages";
+import {
+    MAX_CHECKPOINT_NAME_LENGTH,
+    mirrorTwin,
+} from "@/field/edits/fieldModel";
+import { fieldEditMode } from "@/field/editMode/fieldEditModeStore";
 import { fieldPropertiesKeys } from "@/hooks/queries/useFieldProperties";
 import { marcherAppearancesKeys } from "@/hooks/queries";
 import { eq } from "drizzle-orm";
@@ -54,17 +59,14 @@ const lineRef = z
 
 const lineRefs = z.array(lineRef).min(1).max(200);
 
+/** Text that isn't blank, as the Field panel's name fields take it (trimmed, never empty) */
+const text = (max: number) => z.string().max(max).regex(/\S/, "not blank");
+
 const names = {
-    name: z
-        .string()
-        .min(1)
-        .max(100)
+    name: text(MAX_CHECKPOINT_NAME_LENGTH)
         .optional()
         .describe('The line\'s name, like "45 yard line" or "front hash".'),
-    short_name: z
-        .string()
-        .min(1)
-        .max(20)
+    short_name: text(20)
         .optional()
         .describe('Its short name in coordinates, like "45" or "FH".'),
     field_label: z
@@ -143,12 +145,7 @@ type LineEdit = z.infer<typeof lineEdit>;
 
 const settings = z
     .object({
-        name: z
-            .string()
-            .min(1)
-            .max(100)
-            .optional()
-            .describe("The field's name."),
+        name: text(100).optional().describe("The field's name."),
         step_size_inches: z
             .number()
             .positive()
@@ -157,10 +154,12 @@ const settings = z
             .describe("One step, in inches: 22.5 is 8 to 5."),
         step_size_warning_inches: z
             .number()
-            .positive()
+            .min(0)
             .max(1000)
             .optional()
-            .describe("Steps longer than this are flagged as too big."),
+            .describe(
+                "Steps longer than this are flagged as too big; 0 turns the warning off.",
+            ),
         measurement_system: z.enum(["imperial", "metric"]).optional(),
         half_line_x_interval: z
             .number()
@@ -194,10 +193,10 @@ const settings = z
             .describe("Which edges show the line names."),
         side_names: z
             .object({
-                side_1: z.string().min(1).max(40).optional(),
-                side_2: z.string().min(1).max(40).optional(),
-                side_1_short: z.string().min(1).max(10).optional(),
-                side_2_short: z.string().min(1).max(10).optional(),
+                side_1: text(40).optional(),
+                side_2: text(40).optional(),
+                side_1_short: text(10).optional(),
+                side_2_short: text(10).optional(),
             })
             .strict()
             .optional()
@@ -298,20 +297,35 @@ const invalid = (param: string, expected: string): CommandRefusal =>
         { param, expected },
     );
 
-/** The line on `fp` a reference names, by where it is */
+/** A place in steps as get_show_summary gives it (three decimals) */
+const shownSteps = (steps: number) => Math.round(steps * 1000) / 1000 || 0;
+
+/**
+ * The line on `fp` a reference names, by where it is: the nearest within half a hundredth of a
+ * step, so a place read from get_show_summary (rounded) finds it, and of lines stacked on one
+ * place (older files) the nearest
+ */
 function lineAt(
     fp: FieldProperties,
     ref: z.infer<typeof lineRef>,
 ): Checkpoint | undefined {
     const lines = ref.axis === "x" ? fp.xCheckpoints : fp.yCheckpoints;
     const steps = toEditSteps(ref.axis, ref.steps);
-    return lines.find((c) => Math.abs(c.stepsFromCenterFront - steps) < 0.005);
+    const off = (c: Checkpoint) => Math.abs(c.stepsFromCenterFront - steps);
+    return lines
+        .filter((c) => off(c) < 0.005)
+        .sort((a, b) => off(a) - off(b) || a.id - b.id)[0];
 }
 
-/** The places of the lines on `axis`, for a refusal's `expected` */
+/** The places of the lines on `axis`, for a refusal's `expected`, as get_show_summary gives them */
 const placesOn = (fp: FieldProperties, axis: FieldAxis) =>
-    (axis === "x" ? fp.xCheckpoints : fp.yCheckpoints)
-        .map((c) => toEditSteps(axis, c.stepsFromCenterFront))
+    [
+        ...new Set(
+            (axis === "x" ? fp.xCheckpoints : fp.yCheckpoints).map((c) =>
+                shownSteps(toEditSteps(axis, c.stepsFromCenterFront)),
+            ),
+        ),
+    ]
         .sort((a, b) => a - b)
         .join(", ");
 
@@ -408,10 +422,37 @@ function fieldEditOf(
                 return {
                     refusal: invalid(`${param}.by`, "by or to, not both"),
                 };
+            // A move goes one way: toward side 2 (x) or toward the back (y), never both at once
+            const ax = edit.lines[0]!.axis;
+            const other = edit.lines.findIndex((line) => line.axis !== ax);
+            if (other >= 0)
+                return {
+                    refusal: invalid(
+                        `${param}.lines.${other}.axis`,
+                        `"${ax}", as lines.0 is: a move takes lines on one axis; move the others in another edit`,
+                    ),
+                };
             const found = refs(edit.lines);
             if ("refusal" in found) return found;
-            // Lines on one axis move one way; a y move runs the other way in the field edits
-            const ax = edit.lines[0]!.axis;
+            // `to` puts one line in one place: with mirror, its twin may come along
+            if (edit.to !== undefined && found.ids.length > 1) {
+                const [a, b] = found.ids.map((r) =>
+                    fp.xCheckpoints.find((c) => c.id === r.id),
+                );
+                const twins =
+                    edit.mirror === true &&
+                    found.ids.length === 2 &&
+                    !!a &&
+                    !!b &&
+                    mirrorTwin(fp.xCheckpoints, a)?.id === b.id;
+                if (!twins)
+                    return {
+                        refusal: invalid(
+                            `${param}.to`,
+                            "to with one line (and its twin with mirror); use by to move several",
+                        ),
+                    };
+            }
             return {
                 edit: "moveCheckpoints",
                 args: {
@@ -461,7 +502,13 @@ function fieldEditOf(
 function editsOf(
     p: ConfigureFieldParams,
     fp: FieldProperties,
-): { edits: FieldEditRequest[] } | { refusal: CommandRefusal } {
+):
+    | {
+          edits: FieldEditRequest[];
+          /** The parameter whose edit the field edits refused, when one was */
+          refusedAt?: string;
+      }
+    | { refusal: CommandRefusal } {
     const edits: FieldEditRequest[] = [];
     if (p.template !== undefined)
         edits.push({
@@ -471,22 +518,46 @@ function editsOf(
                     ? { template: p.template }
                     : { template: p.template, keep: p.keep },
         });
+    let refusedAt: string | undefined;
     if (p.settings !== undefined) {
-        const patch = settingsPatch(p.settings);
-        if (Object.keys(patch).length > 0)
-            edits.push({ edit: "setFieldSettings", args: { patch } });
+        edits.push({
+            edit: "setFieldSettings",
+            args: { patch: settingsPatch(p.settings) },
+        });
+        if (!runFieldEdits(fp, edits).diff.ok) refusedAt = "settings";
     }
     let current = runFieldEdits(fp, edits).next;
     for (const [i, line] of (p.lines ?? []).entries()) {
+        if (refusedAt !== undefined) break;
         const edit = fieldEditOf(current, line, `lines.${i}`);
         if ("refusal" in edit) return edit;
         edits.push(edit);
         const step = runFieldEdit(current, edit);
         // A refused step: the whole run reports it
-        if (!step.diff.ok) break;
+        if (!step.diff.ok) refusedAt = `lines.${i}`;
         current = step.next;
     }
-    return { edits };
+    return refusedAt === undefined ? { edits } : { edits, refusedAt };
+}
+
+/** An empty `settings` (or part of it) asks for nothing: the parameter at fault, if one is */
+function emptySettings(p: ConfigureFieldParams): CommandRefusal | null {
+    const s = p.settings;
+    if (!s) return null;
+    if (Object.keys(s).length === 0)
+        return invalid(
+            "settings",
+            "at least one setting, like step_size_inches or name",
+        );
+    for (const part of ["labels", "side_names"] as const)
+        if (s[part] && Object.keys(s[part]).length === 0)
+            return invalid(
+                `settings.${part}`,
+                part === "labels"
+                    ? "at least one of top, bottom, left or right"
+                    : "at least one of side_1, side_2, side_1_short or side_2_short",
+            );
+    return null;
 }
 
 /** The field edit's result as the command's, the edit's result kept as its detail */
@@ -494,6 +565,7 @@ function resultOf(
     p: ConfigureFieldParams,
     edit: FieldEditResult,
     dryRun: boolean,
+    refusedAt?: string,
 ): CommandResult {
     const error = edit.diff.errors[0];
     if (error) {
@@ -502,9 +574,15 @@ function resultOf(
         return refuse(
             badParam ? "invalid_params" : "edit_refused",
             fieldEditIssueMessage(error, translate, true),
-            badParam && error.code === "unknown-template"
+            error.code === "unknown-template"
                 ? { param: "template" }
-                : {},
+                : badParam
+                  ? // The field edits say what they take; the part they refused is named
+                    {
+                        param: refusedAt ?? "template",
+                        expected: error.message,
+                    }
+                  : {},
             edit,
         );
     }
@@ -579,18 +657,23 @@ export const configureFieldCommand: CommandDefinition<ConfigureFieldParams> = {
             );
         if (p.keep !== undefined && p.template === undefined)
             return invalid("keep", "keep only with template");
-        const planned = editsOf(
-            p,
-            await getFieldPropertiesInTransaction({ tx: ctx.db }),
-        );
+        const empty = emptySettings(p);
+        if (empty) return empty;
+        // The Field panel open is the person's session on the field: its X puts back the field as
+        // it opened, so an agent's change there would be lost, and lines may be mid-drag. The
+        // panel's own template sheet (the person's surface) still runs this.
+        if (ctx.surface === "agent" && fieldEditMode.isActive())
+            return refuse(
+                "busy",
+                tolgee.t("commands.configureField.fieldPanelOpen"),
+            );
+        const fp = await getFieldPropertiesInTransaction({ tx: ctx.db });
+        const planned = editsOf(p, fp);
         if ("refusal" in planned) return planned.refusal;
-        const dryRunResult = runFieldEdits(
-            await getFieldPropertiesInTransaction({ tx: ctx.db }),
-            planned.edits,
-        );
+        const dryRunResult = runFieldEdits(fp, planned.edits);
         // A refusal or a no-op writes nothing and opens no step
         if (ctx.dryRun || !dryRunResult.diff.ok || dryRunResult.diff.empty)
-            return resultOf(p, dryRunResult, ctx.dryRun);
+            return resultOf(p, dryRunResult, ctx.dryRun, planned.refusedAt);
         const written = await writeStep(
             ctx,
             `fieldEdit:${dryRunResult.diff.edit}`,

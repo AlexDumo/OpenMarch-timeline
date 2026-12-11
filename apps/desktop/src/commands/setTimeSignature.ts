@@ -85,6 +85,12 @@ function meterOf(
             'a time signature like "3/4" or "7/8": a bottom number of 2, 4, 8 or 16, in whole eighth notes',
         );
     if (p.grouping === undefined) return { meter: parseMeter(signature)! };
+    // The counting goes in `grouping` alone, not in both
+    if (!/^\d+\s*\/\s*\d+$/.test(signature))
+        return invalid(
+            "time_signature",
+            'just the time signature, like "7/8", when grouping says how it is counted',
+        );
     const meter = parseMeter(`${signature} ${p.grouping.replace(/\s/g, "")}`);
     if (!meter)
         return invalid(
@@ -147,6 +153,34 @@ function planOf(
     };
 }
 
+/**
+ * Where the counts the plan changes end: from this measure to the next written time signature
+ * (which never moves), or for "just this measure" the show's end, as every measure after moves
+ */
+function endOf(plan: MeterPlan, only: boolean): number {
+    const end = plan.result.durations.length;
+    if (only) return end;
+    return (
+        plan.measures.find((m) => m.start > plan.from && m.meter !== null)
+            ?.start ?? end
+    );
+}
+
+/** The notes a plan's result carries: a short measure left, or the measures after moved */
+function notesOf(plan: MeterPlan): string[] {
+    return [
+        plan.short &&
+            tolgee.t("commands.setTimeSignature.shortNote", {
+                count: plan.short.counts,
+            }),
+        plan.shift &&
+            tolgee.t("commands.setTimeSignature.shiftNote", {
+                count: Math.abs(plan.shift),
+                direction: plan.shift < 0 ? "earlier" : "later",
+            }),
+    ].filter((n): n is string => typeof n === "string");
+}
+
 /** The pages whose counts overlap `[from, to)` */
 const pagesOver = (tempo: Tempo, from: number, to: number) =>
     tempo.flags
@@ -194,8 +228,11 @@ export const setTimeSignatureCommand: CommandDefinition<SetTimeSignatureParams> 
             const planned = planOf(p, meter, tempo);
             if ("refusal" in planned) return planned.refusal;
             const label = meterLabel(meter, true);
-            const end = planned.plan.result.durations.length;
-            const target = { start_beat: planned.start, end_beat: end };
+            const only = p.only_this_measure === true;
+            const targetOf = (plan: { plan: MeterPlan; start: number }) => ({
+                start_beat: plan.start,
+                end_beat: endOf(plan.plan, only),
+            });
             const summaryOf = (key: string) =>
                 tolgee.t(key, {
                     meter: label,
@@ -205,7 +242,7 @@ export const setTimeSignatureCommand: CommandDefinition<SetTimeSignatureParams> 
             if (ctx.dryRun)
                 return succeed(
                     summaryOf("commands.setTimeSignature.summaryDryRun"),
-                    { target, dryRun: true },
+                    { target: targetOf(planned), dryRun: true },
                 );
             const written = await writeStep(
                 ctx,
@@ -221,13 +258,22 @@ export const setTimeSignatureCommand: CommandDefinition<SetTimeSignatureParams> 
                     // Setting what is already there writes nothing and adds no step
                     if ((await snapshot(tx)) === before)
                         throw new NothingChanged(null);
-                    return pagesOver(now, again.start, end);
+                    const target = targetOf(again);
+                    return {
+                        target,
+                        notes: notesOf(again.plan),
+                        pages: pagesOver(
+                            now,
+                            target.start_beat,
+                            target.end_beat,
+                        ),
+                    };
                 },
             );
             if ("refusal" in written) return written.refusal;
-            if (!written.committed)
+            if (!written.committed || !written.result)
                 return succeed(tolgee.t("commands.results.unchanged"), {
-                    target,
+                    target: targetOf(planned),
                     changed: { pages: [] },
                 });
             // The counts, measures and what reads them see the write (ADR 0022 §4.6)
@@ -236,22 +282,12 @@ export const setTimeSignatureCommand: CommandDefinition<SetTimeSignatureParams> 
                 queryKey: measureKeys.all(),
             });
             await invalidatePageQueries(queryClient);
-            const notes = [
-                planned.plan.short &&
-                    tolgee.t("commands.setTimeSignature.shortNote", {
-                        count: planned.plan.short.counts,
-                    }),
-                planned.plan.shift &&
-                    tolgee.t("commands.setTimeSignature.shiftNote", {
-                        count: Math.abs(planned.plan.shift),
-                        direction: planned.plan.shift < 0 ? "earlier" : "later",
-                    }),
-            ].filter((n): n is string => typeof n === "string");
+            const { target, notes, pages } = written.result;
             return succeed(
                 [summaryOf("commands.setTimeSignature.summary"), ...notes].join(
                     " ",
                 ),
-                { target, changed: { pages: written.result } },
+                { target, changed: { pages } },
             );
         },
     };
