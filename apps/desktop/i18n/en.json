@@ -4694,7 +4694,8 @@
         },
         "directionChanges": {
             "title": "Direction changes",
-            "building": "Building direction changes: {done} of {total}",
+            "buildingNear": "Building direction changes near the playhead: {done} of {total}",
+            "nearNote": "These are the direction changes near the playhead. They're built as the playhead moves, and ones far from it are let go to save memory.",
             "snapUntilBuilt": "Until a change is built, its performers snap into the new direction.",
             "progress": "{done} of {total}",
             "built": "Built",

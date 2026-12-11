@@ -6,6 +6,13 @@
  * heading, and switches its Horn/Equipment channel where its horn event
  * changes. A crossfade rewrites its blend weight and leg turn every frame;
  * everything else is written once.
+ *
+ * A direction change no shipped clip covers is planned once, with the swap
+ * standing in for it (`MarcherPlan.sites`); each frame plays the change
+ * where it's built into the bake's pool and the swap where it isn't
+ * (`liveSites.ts`, fork #1682). While playing, a performer switches only
+ * outside the change and the counts either side of it, never partway
+ * through; paused, or after a jump, at once.
  */
 import {
     compileCues,
@@ -28,7 +35,11 @@ import {
     headingAt,
 } from "@/view3d/core/marchers/planner";
 import type { MarcherPlan, PlanInput } from "@/view3d/core/marchers/planner";
-import { bodyAt, eventIndexAt } from "@/view3d/core/marchers/planner";
+import {
+    bodyAt,
+    eventIndexAt,
+    resolveSites,
+} from "@/view3d/core/marchers/planner";
 import type { HeightClass } from "@/view3d/core/marchers/looks";
 import { marcherCueInputs } from "@/view3d/core/marchers/cueInputs";
 import { eyesFrontYaw } from "@/view3d/core/marchers/facing";
@@ -46,6 +57,7 @@ import {
 import type { HeldHornEvent } from "@/view3d/core/marchers/equipmentSpans";
 import { hornPlay } from "./hornRows";
 import { feetPlayOf, upperBodySway } from "./upperBodySway";
+import type { LiveSiteIndex, SiteRef } from "./liveSites";
 
 /**
  * One slot's Horn/Equipment channel over the show. An event that names its
@@ -65,11 +77,6 @@ export interface ShowPlans {
     planMs: number;
     /** How many marchers were planned again (the rest were reused). */
     replanned: number;
-    /**
-     * Per slot: the plan fades where a live change wasn't built in time
-     * (`LiveChanges.beginPass`), so it is planned again once that change is.
-     */
-    waiting: boolean[];
     /** True when any marcher in the show needs a clip from the lazy `turns/` pack. */
     needsTurns: boolean;
     /** What each plan was made from, so the next call can reuse it. */
@@ -91,17 +98,17 @@ export interface ShowPlans {
 }
 
 /**
- * Whether these plans' direction changes are settled, so the picture won't change on its own:
- * the plans were made with nothing left to build (the replan after
- * the last build) and the lazy turns pack they need is loaded. Changes that can't be built or
- * don't fit stay as swaps, which is settled too. A video export waits for this (fork #1666).
+ * Whether these plans name every direction change they'll play: made, with
+ * the lazy turns pack they need loaded. Their changes are built as the
+ * playhead nears them (`liveSites.ts`), an export's frame by frame
+ * (`prepareLiveChanges`), so a video export waits only for this (fork #1666,
+ * #1682).
  */
 export function changesSettled(
     plans: Pick<ShowPlans, "needsTurns"> | null,
-    madeWithNothingWaiting: boolean,
     hasTurns: boolean,
 ): boolean {
-    if (!plans || !madeWithNothingWaiting) return false;
+    if (!plans) return false;
     return !plans.needsTurns || hasTurns;
 }
 
@@ -288,10 +295,8 @@ export function planShow(
     crabs: readonly boolean[] | null = null,
     /** How direction changes go, for the show or per count; null is the default. */
     directionChange: DirectionChange | readonly DirectionChange[] | null = null,
-    /** Builds the changes no shipped clip covers (`PlanInput.liveChange`). */
+    /** Names the changes no shipped clip covers (`PlanInput.liveChange`). */
     liveChange: PlanInput["liveChange"] = undefined,
-    /** How many live changes have been put off so far (`LiveChanges.putOff`). */
-    putOff: (() => number) | null = null,
     /** Defer live changes for turns-pack pairs while the lazy `turns/` pack loads. */
     deferTurns = false,
     /** Optional pre-sampled drill boundaries (`sampleDrill`) to avoid sampling twice. */
@@ -326,7 +331,6 @@ export function planShow(
     const secondsPerCount = (k: number) => countSeconds(clock, k);
     let replanned = 0;
     let needsTurns = false;
-    const waiting: boolean[] = sampled.map(() => false);
     const plans = sampled.map((positions, i) => {
         if (!positions) return null;
         const h = heightClasses[i] ?? 1;
@@ -337,14 +341,12 @@ export function planShow(
             prev!.heightClasses[j] === h &&
             (prev!.crabs?.[j] ?? false) === (crabs?.[i] ?? false) &&
             sameArray(prev!.positions[j], positions) &&
-            previous!.plans[j] &&
-            !previous!.waiting[j]
+            previous!.plans[j]
         ) {
             if (previous!.plans[j]!.needsTurns) needsTurns = true;
             return previous!.plans[j];
         }
         replanned++;
-        const putOffBefore = putOff?.() ?? 0;
         const fromCues = cues
             ? marcherCueInputs(cues.compiled, ids[i], positions, {
                   // a Facing point is in field coordinates, like the dots
@@ -370,13 +372,11 @@ export function planShow(
             liveChange,
             deferTurns,
         });
-        waiting[i] = (putOff?.() ?? 0) > putOffBefore;
         if (plan.needsTurns) needsTurns = true;
         return plan;
     });
     return {
         plans,
-        waiting,
         needsTurns,
         planMs: performance.now() - t0,
         replanned,
@@ -419,15 +419,50 @@ const ON_PODIUM = -4;
 /** The same, standing at attention because the podium stance isn't baked yet. */
 const ON_PODIUM_ATTENTION = -5;
 
+/** Where a show's built direction changes are (`MarcherMotion`'s `live`). */
+export interface MotionLive {
+    /** Every performer's changes (`LiveSiteIndex`). */
+    index: LiveSiteIndex;
+    /** Whether row `row` is in the bake's pool, ready to play. */
+    has: (row: string) => boolean;
+    /** Bumped whenever the pool's rows change (`LivePool.version`). */
+    version: () => number;
+    /** Whether row `row` can't be built (its performers keep the swap), for {@link MotionStats}. */
+    failed?: (row: string) => boolean;
+}
+
+/** How the changes played went, counted as performers start them while playing on. */
+export interface MotionStats {
+    /** Started as built. */
+    built: number;
+    /** Started as the swap though they could be built (not built in time, or no room). */
+    snapped: number;
+    /** Started as the swap because they can't be built. */
+    failed: number;
+}
+
 /** Per-frame state: which event each marcher plays. */
 export class MarcherMotion {
     private readonly cursor: Int32Array;
     private readonly hornCursor: Int32Array;
     private readonly out = { x: 0, z: 0 };
     private readonly shift: [number, number, number] = [0, 0, 0];
+    /** Each slot's plan with its built changes put in (`resolveSites`). */
+    private readonly plans: (MarcherPlan | null)[];
+    /** Per slot, per site: 1 where the built change plays. */
+    private readonly chosen: (Uint8Array | null)[];
+    /** The plan count the last `update` played, and whether it could switch anywhere. */
+    private lastPlanC = Number.NaN;
+    private lastFree = true;
+    /** The next `update` may switch anywhere (after `updateClosed`). */
+    private freeNext = true;
+    private seenVersion = -1;
+    /** A change waits for its performers to leave it before switching. */
+    private pending = false;
+    readonly stats: MotionStats = { built: 0, snapped: 0, failed: 0 };
 
     constructor(
-        private readonly plans: readonly (MarcherPlan | null)[],
+        private readonly base: readonly (MarcherPlan | null)[],
         private readonly manifest: Manifest,
         private readonly bodies: MarcherBodies,
         /** Per slot; null (or none given) leaves the slot's arms on the Feet. */
@@ -459,9 +494,106 @@ export class MarcherMotion {
          * crab step, `upperBodySway.ts`). None given, none do.
          */
         private readonly steady: readonly boolean[] = [],
+        /** The show's direction changes and the pool they're built into; none plays every swap. */
+        private readonly live: MotionLive | null = null,
     ) {
-        this.cursor = new Int32Array(plans.length).fill(-1);
-        this.hornCursor = new Int32Array(plans.length).fill(-1);
+        this.plans = [...base];
+        this.chosen = base.map((p) =>
+            p?.sites?.length ? new Uint8Array(p.sites.length) : null,
+        );
+        this.cursor = new Int32Array(base.length).fill(-1);
+        this.hornCursor = new Int32Array(base.length).fill(-1);
+    }
+
+    /** Slot `slot`'s plan as it plays now: its built changes in, the swap for the rest. */
+    planOf(slot: number): MarcherPlan | null {
+        return this.plans[slot];
+    }
+
+    /** Whether site `r` is too near plan count `planC` to switch while playing. */
+    private static locked(r: SiteRef, planC: number): boolean {
+        return planC >= r.from - 1 && planC < r.to + 1;
+    }
+
+    private resolve(slot: number): void {
+        const plan = this.base[slot];
+        const chosen = this.chosen[slot];
+        if (!plan || !chosen) return;
+        this.plans[slot] = resolveSites(
+            plan,
+            this.manifest,
+            (_, i) => chosen[i] === 1,
+        );
+        // the events moved: find this slot's again and write its clip
+        if (this.cursor[slot] >= 0) this.cursor[slot] = -1;
+    }
+
+    /**
+     * Plays each change built where it may switch at plan count `planC`:
+     * anywhere when `free`, else only where its performers aren't in it or
+     * the counts either side.
+     */
+    private pickChanges(planC: number, free: boolean): void {
+        const live = this.live;
+        if (!live) return;
+        const last = this.lastPlanC;
+        // a jump, or going back: switch anywhere
+        if (!(planC >= last && planC - last <= 1)) free = true;
+        else {
+            // the changes performers start now, for the stats
+            live.index.touching(last, planC + 1e-9, (r) => {
+                if (r.from <= last || r.from > planC) return;
+                if (this.chosen[r.slot]?.[r.site]) this.stats.built++;
+                else if (live.failed?.(r.row)) this.stats.failed++;
+                else this.stats.snapped++;
+            });
+        }
+        this.lastPlanC = planC;
+        this.lastFree = free;
+        const version = live.version();
+        if (!free && !this.pending && version === this.seenVersion) return;
+        this.seenVersion = version;
+        this.pending = false;
+        let dirty: Set<number> | null = null;
+        for (const r of live.index.refs) {
+            const chosen = this.chosen[r.slot];
+            if (!chosen) continue;
+            const want = live.has(r.row) ? 1 : 0;
+            if (chosen[r.site] === want) continue;
+            if (!free && MarcherMotion.locked(r, planC)) {
+                this.pending = true;
+                continue;
+            }
+            chosen[r.site] = want;
+            (dirty ??= new Set()).add(r.slot);
+        }
+        if (dirty) for (const slot of dirty) this.resolve(slot);
+    }
+
+    /**
+     * Lets go of row `row` (a built change leaving the pool): its performers
+     * play the swap from the next `update`. False while one of them is in
+     * the change, playing on, or about to be: the row must stay.
+     */
+    release(row: string): boolean {
+        const refs = this.live?.index.byRow.get(row);
+        if (!refs) return true;
+        if (!this.lastFree)
+            for (const r of refs)
+                if (
+                    this.chosen[r.slot]?.[r.site] &&
+                    MarcherMotion.locked(r, this.lastPlanC)
+                )
+                    return false;
+        const dirty = new Set<number>();
+        for (const r of refs) {
+            const chosen = this.chosen[r.slot];
+            if (!chosen?.[r.site]) continue;
+            chosen[r.site] = 0;
+            dirty.add(r.slot);
+        }
+        for (const slot of dirty) this.resolve(slot);
+        return true;
     }
 
     private apply(
@@ -522,9 +654,13 @@ export class MarcherMotion {
         headings?: Float32Array,
         players?: Int32Array,
         onPodium?: Uint8Array,
+        /** Paused: built changes may switch in anywhere, at once. */
+        paused = false,
     ): void {
         const out = this.out;
         const planCount = count + STEP_AHEAD;
+        this.pickChanges(planCount, paused || this.freeNext);
+        this.freeNext = false;
         this.updateHorns(count);
         for (let i = 0; i < this.plans.length; i++) {
             const plan = this.plans[i];
@@ -582,6 +718,8 @@ export class MarcherMotion {
         onPodium?: Uint8Array,
     ): void {
         this.updateHorns(count);
+        // standing still: the next `update` plays the changes built by then
+        this.freeNext = true;
         const rows = this.bodies.bake.rows;
         for (let i = 0; i < this.plans.length; i++) {
             const plan = this.plans[i];

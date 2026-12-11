@@ -534,26 +534,35 @@ export function parseLiveName(name: string): LiveChangeRequest | null {
     };
 }
 
-/** How far building live changes has got (`LiveChanges.progress`). */
-export interface LiveProgress {
-    built: number;
-    waiting: number;
-    failed: number;
-    noRoom: number;
-}
-
 /** The bake rows a built change's clip takes (`bakeLayout`: its samples and a closing one). */
 export const liveRows = (clip: THREE.AnimationClip) =>
     Math.round((clip.duration / COUNT_S) * SPC) + 1;
 
+/** Every live change's rows: one count of samples and a closing one. */
+export const LIVE_ROWS = SPC + 1;
+
 /**
- * Builds and keeps live changes for one set of loaded clips: the planner
- * asks through `request`, and each result's clip and manifest entry are
- * added where the bake and the planner look for them.
+ * Built live changes kept on the CPU at most (`LiveChanges.keep`): a clip is
+ * about 30 KB, so this is about 15 MB. A change dropped from the bake's pool
+ * (`livePool.ts`) bakes again from its kept clip in a couple of
+ * milliseconds; one no longer kept is built again (about 25 ms).
+ */
+export const KEEP_BUILT = 512;
+
+/**
+ * Builds and keeps live changes for one set of loaded clips. The planner
+ * names them through `request`, which builds nothing (fork #1682); `build`
+ * builds one when the 3D View needs it, adding its clip where the bake looks
+ * for it and its manifest entry (its root travel) where the plan resolves it
+ * (`resolveLive`). Built clips are kept up to `keep`, the oldest let go
+ * first; every result's name, leg turn and manifest entry stay.
  */
 export class LiveChanges {
     private rig: LiveRig | null = null;
+    /** Every change built so far: its result, or null when it didn't hold up. */
     private readonly made = new Map<string, LiveChange | null>();
+    /** The changes whose clips are kept, oldest first. */
+    private readonly kept = new Set<string>();
     private readonly entryByName = new Map<string, ManifestClip>();
     private indexedEntries = 0;
     /** Each change's measures, kept or not (`changeQuality`). */
@@ -574,6 +583,10 @@ export class LiveChanges {
      * `change_` clips, which follow the two moves' lines.
      */
     straight = true;
+    /** How many built clips to keep on the CPU ({@link KEEP_BUILT}). */
+    keep = KEEP_BUILT;
+    /** Changes built so far, again ones included: the cost to watch. */
+    builds = 0;
 
     constructor(
         private readonly scene: THREE.Object3D,
@@ -602,168 +615,85 @@ export class LiveChanges {
     }
 
     /**
-     * The clip a live change's name says, built if it isn't yet: a right-
-     * foot move's mirrored row bakes from its partner (`mirrorName`), which
-     * the planner never asked for.
+     * The clip a live change's name says, built if it isn't kept: a right-
+     * foot move's mirrored row bakes from its partner (`mirrorName`).
      */
     clipFor = (name: string): THREE.AnimationClip | undefined => {
-        const r = parseLiveName(name);
-        if (!r) return undefined;
-        this.make(r, liveName(r));
+        if (!this.build(name)) return undefined;
         return this.clips.get(name);
     };
 
     /**
-     * Changes asked for after a planning pass ran out of time (`beginPass`),
-     * by name: `buildWaiting` builds them between frames.
-     */
-    private readonly waiting = new Map<string, LiveChangeRequest>();
-    private deadline: number | null = null;
-    private put = 0;
-
-    /**
-     * How many bake rows built changes may take (`setRowBudget`): past it a
-     * change isn't built and its performers swap on the count instead, so a
-     * big show can't outgrow the bake texture (`bakeLayout`).
-     */
-    private rowBudget = Infinity;
-    private rowsUsed = 0;
-    private readonly noRoom = new Set<string>();
-
-    /**
-     * The bake rows built changes may take from now on (Infinity for no
-     * limit), and how many the current bake's changes take: changes edits
-     * dropped from the bake no longer count, and those refused for room are
-     * tried again while there's room.
-     */
-    setRowBudget(rows: number, baked = this.rowsUsed): void {
-        this.rowBudget = rows;
-        this.rowsUsed = baked;
-    }
-
-    /** Whether `key` was asked for and is settled: built, or refused while there's still no room. */
-    private has(key: string): boolean {
-        return (
-            this.made.has(key) &&
-            !(this.noRoom.has(key) && this.rowsUsed < this.rowBudget)
-        );
-    }
-
-    /**
-     * How far building has got: changes built, still to build, that can't
-     * be built (they don't hold up or a loop is missing) and that didn't
-     * fit in the bake. Performers in the last three swap on the count.
-     */
-    progress(): LiveProgress {
-        let built = 0;
-        for (const c of this.made.values()) if (c) built++;
-        const noRoom = this.noRoom.size;
-        return {
-            built,
-            waiting: this.waiting.size,
-            failed: this.made.size - built - noRoom,
-            noRoom,
-        };
-    }
-
-    /**
-     * Starts a planning pass that may spend `ms` building changes. Past
-     * that, `request` puts a new change off (it returns null, so the plan
-     * fades for now) and counts it in `putOff`: a big show has hundreds of
-     * distinct changes at tens of milliseconds each, and building them all
-     * inside one pass froze the window for most of a minute (fork #1406).
-     */
-    beginPass(ms: number): void {
-        this.deadline = performance.now() + ms;
-    }
-
-    /** How many requests have been put off so far: a plan made while this grew is waiting on a change. */
-    get putOff(): number {
-        return this.put;
-    }
-
-    /** How many put-off changes are still to build. */
-    get waitingCount(): number {
-        return this.waiting.size;
-    }
-
-    /** Builds put-off changes for up to `ms`. Returns how many are left. */
-    buildWaiting(ms: number): number {
-        const until = performance.now() + ms;
-        for (const [key, r] of this.waiting) {
-            this.waiting.delete(key);
-            this.make(r, key);
-            if (performance.now() >= until) break;
-        }
-        return this.waiting.size;
-    }
-
-    /**
-     * The change, built the first time it's asked for; null when a loop
-     * isn't loaded, when it doesn't hold up, or when this pass is out of
-     * time (then it is built later, `buildWaiting`). When `mirrored` is
-     * true (a right-foot move), its mirrored partner clip (`mirrorName`) is
-     * also built or queued within the same time-budgeted pass so baking
-     * never builds live changes synchronously.
+     * Names the change the planner asks for, building nothing: its clip's
+     * name and the leg turn left over (null when it's known not to hold up,
+     * or, off the right foot, its mirrored partner). `mirrored` is true for a
+     * right-foot move, which plays its partner mirrored.
      */
     request = (r: LiveChangeRequest, mirrored = false): LiveChange | null => {
         const key = liveName(r);
-        const partner = mirrored ? mirrorName(key) : key;
-        const needsPartner = partner !== key;
-        const haveMain = this.has(key);
-        const havePartner = !needsPartner || this.has(partner);
-        if (haveMain && havePartner) {
-            const main = this.made.get(key)!;
-            if (!main) return null;
-            return !needsPartner || this.made.get(partner) ? main : null;
-        }
-        const queuePartner = () => {
-            if (!needsPartner || this.has(partner)) return;
-            const pr = parseLiveName(partner);
-            if (pr) this.waiting.set(partner, pr);
-        };
-        if (this.deadline !== null && performance.now() > this.deadline) {
-            if (!haveMain) this.waiting.set(key, r);
-            queuePartner();
-            this.put++;
-            return null;
-        }
-        const main = haveMain ? this.made.get(key)! : this.make(r, key);
-        if (!main || !needsPartner) return main;
-        if (this.has(partner)) return this.made.get(partner) ? main : null;
-        if (this.deadline !== null && performance.now() > this.deadline) {
-            queuePartner();
-            this.put++;
-            return null;
-        }
-        const pr = parseLiveName(partner);
-        if (!pr) return null;
-        return this.make(pr, partner) ? main : null;
+        if (this.made.get(key) === null) return null;
+        if (mirrored && this.made.get(mirrorName(key)) === null) return null;
+        const qa = Math.round(r.yawA / LIVE_YAW_STEP) * LIVE_YAW_STEP;
+        const qb = Math.round(r.yawB / LIVE_YAW_STEP) * LIVE_YAW_STEP;
+        return { name: key, residual: [r.yawA - qa, r.yawB - qb] };
     };
 
-    private make(r: LiveChangeRequest, key: string): LiveChange | null {
-        if (this.has(key)) return this.made.get(key)!;
-        this.waiting.delete(key);
-        this.noRoom.delete(key);
-        if (this.rowsUsed >= this.rowBudget) {
-            this.noRoom.add(key);
-            this.made.set(key, null);
-            return null;
+    /** Whether `name` was built and didn't hold up (its performers keep the swap). */
+    failed(name: string): boolean {
+        return this.made.get(name) === null;
+    }
+
+    /** Whether `name` is built and its clip kept: baking it builds nothing. */
+    isKept(name: string): boolean {
+        return this.kept.has(name);
+    }
+
+    /** Whether `name` was ever built (its manifest entry is there), kept or not. */
+    wasBuilt(name: string): boolean {
+        return !!this.made.get(name);
+    }
+
+    /**
+     * The change `name` names (`liveName`), built if its clip isn't kept
+     * (about 25 ms): null when it doesn't hold up or a loop isn't loaded.
+     */
+    build(name: string): LiveChange | null {
+        const had = this.made.get(name);
+        if (had === null) return null;
+        if (had && this.kept.has(name)) {
+            // the most recently used is let go last
+            this.kept.delete(name);
+            this.kept.add(name);
+            return had;
         }
+        const r = parseLiveName(name);
+        if (!r) return null;
         let out: LiveChange | null = null;
         try {
-            out = this.build(r, key);
+            this.builds++;
+            out = this.make(r, name);
         } catch (e) {
             // eslint-disable-next-line no-console -- the plan swaps instead; say why
-            console.warn(`3D View: live change ${key} failed`, e);
+            console.warn(`3D View: live change ${name} failed`, e);
         }
-        this.made.set(key, out);
-        const clip = out ? this.clips.get(key) : undefined;
-        if (clip) this.rowsUsed += liveRows(clip);
+        this.made.set(name, out);
+        if (out) {
+            this.kept.add(name);
+            this.letGo();
+        }
         return out;
     }
 
-    private build(r: LiveChangeRequest, key: string): LiveChange | null {
+    /** Lets the oldest kept clips go, past `keep`. */
+    private letGo(): void {
+        for (const name of this.kept) {
+            if (this.kept.size <= this.keep) return;
+            this.kept.delete(name);
+            this.clips.delete(name);
+        }
+    }
+
+    private make(r: LiveChangeRequest, key: string): LiveChange | null {
         const entry = (n: string | null) => this.entryOf(n);
         const ca = this.clips.get(r.a);
         const cb = this.clips.get(r.b);
@@ -975,17 +905,18 @@ export class LiveChanges {
         const root_z = change.root.map((p) =>
             round5((p[1] - change.root[0][1]) * h),
         );
-        const made: ManifestClip = {
-            name: key,
-            base: key,
-            height: h,
-            step_m: 0,
-            loop: false,
-            root_x,
-            root_z,
-            live: true,
-        };
-        this.entries().push(made);
+        // built again after its clip was let go: the entry is the same
+        if (!this.entryOf(key))
+            this.entries().push({
+                name: key,
+                base: key,
+                height: h,
+                step_m: 0,
+                loop: false,
+                root_x,
+                root_z,
+                live: true,
+            });
         this.clips.set(key, clip);
         return { name: key, residual: [r.yawA - qa, r.yawB - qb] };
     }

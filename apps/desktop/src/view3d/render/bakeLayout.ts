@@ -35,10 +35,27 @@ export interface ChannelRow {
     channel: BakeChannel;
 }
 
+/**
+ * Rows kept free at the end of a bake for built direction changes (fork
+ * #1682, `livePool.ts`): `slots` of `slotRows` rows each, none crossing a
+ * column, so each uploads as one rectangle.
+ */
+export interface PoolLayout {
+    /** The first row after the channels' rows. */
+    first: number;
+    slotRows: number;
+    /** Each slot's first row. */
+    starts: Int32Array;
+}
+
 export interface BakeLayout {
     rows: Record<string, ChannelRow>;
-    /** Rows in all. */
+    /** Rows in all, the pool's included. */
     total: number;
+    /** The channels' rows: the pool starts here. */
+    baked: number;
+    /** The pool's slots, when asked for. */
+    pool: PoolLayout | null;
     /** Each channel's first row and row count. */
     channels: Record<BakeChannel, { first: number; rows: number }>;
     bones: number;
@@ -54,6 +71,31 @@ export interface BakeLayoutOptions {
     samplesPerCount?: number;
     maxRows?: number;
     maxWidth?: number;
+    /** Slots to keep free for built direction changes, after every channel. */
+    pool?: { slots: number; slotRows: number };
+}
+
+/**
+ * Where `slots` slots of `slotRows` rows go from row `first`, in columns of
+ * `rowsPerColumn`: one after another, a slot that would cross into the next
+ * column starting at its top instead. Returns each start and the rows used.
+ */
+export function poolSlots(
+    first: number,
+    slots: number,
+    slotRows: number,
+    rowsPerColumn: number,
+): { starts: Int32Array; end: number } {
+    const starts = new Int32Array(slots);
+    let at = first;
+    for (let i = 0; i < slots; i++) {
+        const col = Math.floor(at / rowsPerColumn);
+        if (Math.floor((at + slotRows - 1) / rowsPerColumn) !== col)
+            at = (col + 1) * rowsPerColumn;
+        starts[i] = at;
+        at += slotRows;
+    }
+    return { starts, end: at };
 }
 
 export function bakeLayout(
@@ -63,6 +105,7 @@ export function bakeLayout(
         samplesPerCount = SAMPLES_PER_COUNT,
         maxRows = MAX_ROWS_PER_COLUMN,
         maxWidth = MAX_TEXTURE,
+        pool,
     }: BakeLayoutOptions,
 ): BakeLayout {
     const rows: Record<string, ChannelRow> = {};
@@ -84,6 +127,24 @@ export function bakeLayout(
         }
         channels[channel] = { first, rows: total - first };
     }
+    const baked = total;
+    let poolLayout: PoolLayout | null = null;
+    if (pool && pool.slots > 0) {
+        if (pool.slotRows > maxRows)
+            throw new Error(
+                `bakeLayout: a pool slot of ${pool.slotRows} rows is taller than a column`,
+            );
+        // one column when everything fits in one, else full columns
+        const one = total + pool.slots * pool.slotRows;
+        const column = one <= maxRows ? one : maxRows;
+        const placed = poolSlots(total, pool.slots, pool.slotRows, column);
+        poolLayout = {
+            first: total,
+            slotRows: pool.slotRows,
+            starts: placed.starts,
+        };
+        total = placed.end;
+    }
     const rowsPerColumn = Math.max(1, Math.min(total, maxRows));
     const columns = Math.max(1, Math.ceil(total / rowsPerColumn));
     const width = rowTexels(bones) * columns;
@@ -91,5 +152,15 @@ export function bakeLayout(
         throw new Error(
             `bakeLayout: ${total} rows need a texture ${width} texels wide, over ${maxWidth}`,
         );
-    return { rows, total, channels, bones, rowsPerColumn, columns, width };
+    return {
+        rows,
+        total,
+        baked,
+        pool: poolLayout,
+        channels,
+        bones,
+        rowsPerColumn,
+        columns,
+        width,
+    };
 }

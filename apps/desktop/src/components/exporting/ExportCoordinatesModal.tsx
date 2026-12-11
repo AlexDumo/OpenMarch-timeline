@@ -1572,17 +1572,16 @@ function VideoExport() {
                       fps: frameRate,
                       videoTheme,
                       onProgress: (fraction) => setProgress(fraction * 100),
+                      onNoRoom: (count, total) => {
+                          // Frames draw once their changes are built; these had no room
+                          noRoom = t("exportCoordinates.video3dNoRoom", {
+                              count,
+                              total,
+                          });
+                          setNoRoomNote(noRoom);
+                      },
                       onLoading: (loading) => {
                           setLoading3d(loading);
-                          // Ready: what's built is final; the rest snap in this video
-                          const live = useLiveProgressStore.getState();
-                          if (!loading && live.noRoom > 0) {
-                              noRoom = t("exportCoordinates.video3dNoRoom", {
-                                  count: live.noRoom,
-                                  total: liveTotal(live),
-                              });
-                              setNoRoomNote(noRoom);
-                          }
                           setCurrentStep(
                               t(
                                   loading
