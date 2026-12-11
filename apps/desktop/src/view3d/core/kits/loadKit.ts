@@ -14,6 +14,10 @@ export type AsyncKitBuilder = (
  * Loads one venue kit builder on demand, so the 3D View window only downloads
  * and parses the single kit the show opens in instead of all nine (~39k lines).
  * Each loader promise is cached for the window's lifetime.
+ *
+ * When adding a new venue kit, also add its Frame-0 opening camera and
+ * enclosure/lighting metadata in `previewCamera.ts` (and for heavy venues,
+ * consider exporting a time-sliced async builder in `ASYNC_KIT_LOADERS`).
  */
 const KIT_LOADERS: Readonly<Record<VenueKitId, () => Promise<KitBuilder>>> = {
     hs: () => import("./hs").then((m) => m.buildHs),

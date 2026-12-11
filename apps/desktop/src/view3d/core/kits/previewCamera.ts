@@ -4,15 +4,33 @@ import type { FieldFootprint, VenueKitId } from "../types";
 import { fixedFieldFootprint } from "./fixedField";
 
 /**
- * Pure, zero-geometry opening camera poses for every venue kit so Frame 0 can
- * place the camera at the exact opening seat BEFORE the venue kit finishes
- * loading. This keeps the field framed identically and prevents the camera
- * from sitting inside (or flying through) bleachers, upper decks, or stadium
- * walls when the venue mounts.
+ * Pure, zero-geometry opening camera poses (plus enclosure and lighting-table
+ * metadata) for every venue kit so Frame 0 can place the camera at the exact
+ * opening seat BEFORE the venue kit finishes loading. This keeps the field
+ * framed identically and prevents the camera from sitting inside (or flying
+ * through) bleachers, upper decks, or stadium walls when the venue mounts.
  *
- * Kept free of kit imports so all 9 venue kits remain lazy-loaded in separate
- * bundles (`loadKit.ts`). Verified against every kit's `cameras[0]` in
- * `previewCamera.test.ts`.
+ * How this was done:
+ * - Each existing kit currently computes its cameras inside its full mesh and
+ *   texture builder (`buildHs`, `buildMarkDiesel`, etc.). Importing those
+ *   modules here would pull all 9 kit bundles back into `View3dRoot`, defeating
+ *   lazy kit code-splitting (`loadKit.ts`).
+ * - Instead, this module mirrors only the opening camera (`cameras[0]`) math
+ *   for each `VenueKitId` with zero Three.js geometry/texture imports.
+ * - `previewCameraFor` is an exhaustive switch on `VenueKitId`, and
+ *   `__test__/previewCamera.test.ts` builds every kit and asserts exact parity
+ *   against `kit.cameras[0]` so dimension edits cannot silently drift.
+ *
+ * Adding or updating a venue (and how future venues should be built):
+ * - Short term: add the new `VenueKitId` case to `previewCameraFor`, add it to
+ *   `ENCLOSED_KITS` if it has a roof or walls an exterior fly-in would clip,
+ *   add it to `lightingVenueForKit` if it has its own entry in
+ *   `environment/lighting.ts`, and include it in `__test__/previewCamera.test.ts`.
+ * - Preferred pattern for future venues (or when refactoring an existing kit):
+ *   keep each kit's opening camera math, `enclosed` flag, and `lightingVenue`
+ *   in a tiny pure-math `meta.ts` / `spec.ts` with no mesh or texture imports,
+ *   and import that single source of truth from both the kit builder and this
+ *   file so constants are never duplicated.
  */
 
 export interface PreviewCameraPose {

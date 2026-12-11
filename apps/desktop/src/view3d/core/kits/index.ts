@@ -14,6 +14,11 @@ import { buildProKit } from "./pro";
  * want synchronous access to every kit import this; the 3D View window loads
  * one kit at a time through `loadKit.ts` so unused kits stay out of its
  * initial bundle.
+ *
+ * When adding a new venue kit, also register it in `loadKit.ts` (and
+ * `ASYNC_KIT_LOADERS` if it has a time-sliced builder), `previewCamera.ts`
+ * (opening Frame-0 camera, enclosure flag, lighting venue), and
+ * `__test__/previewCamera.test.ts`.
  */
 export const KIT_BUILDERS: Readonly<Record<VenueKitId, KitBuilder>> = {
     hs: buildHs,
