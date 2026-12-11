@@ -69,6 +69,10 @@ import type {
     VenueKitId,
 } from "@/view3d/core/types";
 import { cameraLens, clampEyeWidth } from "@/view3d/core/cameraList";
+import {
+    isEnclosedKit,
+    previewCameraFor,
+} from "@/view3d/core/kits/previewCamera";
 import { CROWD_CLEAR_RADIUS, useView3dSceneStore } from "../sceneStore";
 import { useCameraStore } from "./cameraStore";
 import { RigController } from "./rigController";
@@ -233,11 +237,15 @@ export interface CameraRigProps {
     previewKitId?: VenueKitId | null;
 }
 
-/** Elevated press-box vantage computed from the field footprint alone. */
-function previewPoseFor(footprint: FieldFootprint): {
+/** Elevated press-box vantage computed from the target kit (or footprint fallback). */
+function previewPoseFor(
+    footprint: FieldFootprint,
+    kitId?: VenueKitId | null,
+): {
     position: Vector3Tuple;
     target: Vector3Tuple;
 } {
+    if (kitId) return previewCameraFor(kitId, footprint);
     const cx = (footprint.minX + footprint.maxX) / 2;
     const cz = (footprint.minZ + footprint.maxZ) / 2;
     const span = Math.max(
@@ -325,7 +333,7 @@ export default function CameraRig({
 
     /** True while a camera starts following, so the follow doesn't clear the active camera. */
     const cameraFollowRef = useRef(false);
-    const flyToSeat = (seat: CameraSeat) => {
+    const flyToSeat = (seat: CameraSeat, instantOverride?: boolean) => {
         // The picture's lens is the camera's type, wherever it is. It blends
         // in over the flight, so the flag and the width are set now.
         const eye = cameraLens(seat) === "eye";
@@ -360,7 +368,7 @@ export default function CameraRig({
         const aim = seatAim(seat);
         rig.flyTo(aim.position, aim.target, {
             nowMs: performance.now(),
-            instant: prefersReducedMotion(),
+            instant: instantOverride ?? prefersReducedMotion(),
             fovDeg: seat.fovDeg ?? SEAT_FOV_DEG,
             rollDeg: seat.rollDeg,
             onArrive: (position) => {
@@ -397,8 +405,9 @@ export default function CameraRig({
     const seatZoomRef = useRef<SeatZoomSaves | null>(null);
 
     // Frame the field immediately on Frame 0 before the venue kit finishes
-    // building, so the viewer sees the field & performers from a natural press
-    // box vantage right away and can orbit or play immediately.
+    // building, starting at the target venue's exact opening seat (or saved
+    // camera) so the stadium materializes cleanly around the view without
+    // clipping through bleachers or upper decks.
     useEffect(() => {
         if (previewPlacedRef.current || kit || !previewFootprint) return;
         previewPlacedRef.current = true;
@@ -410,19 +419,20 @@ export default function CameraRig({
             rig.jumpTo(
                 first.position,
                 first.target,
-                first.fovDeg,
+                first.fovDeg ?? SEAT_FOV_DEG,
                 first.rollDeg,
             );
         } else {
-            const pose = previewPoseFor(previewFootprint);
+            const pose = previewPoseFor(previewFootprint, previewKitId);
             rig.jumpTo(pose.position, pose.target);
         }
-        requestDraw(500);
+        requestDraw(250);
     }, [kit, previewFootprint, previewKitId, rig]);
 
-    // A new venue opens on its default camera. On initial launch, smoothly
-    // settle from the preview vantage without yanking a viewer who already
-    // started orbiting or following; on later venue switches, fly in as before.
+    // A new venue opens on its default camera. On initial launch, the preview
+    // already sits at the opening seat (or keeps the viewer's own view if they
+    // moved before the kit arrived). Enclosed venues settle directly at the
+    // seat instead of flying in through exterior walls/roofs/bleachers.
     useEffect(() => {
         if (!kit || !kitId) return;
         const store = useCameraStore.getState();
@@ -454,7 +464,13 @@ export default function CameraRig({
             return;
         }
         const { seat } = opening;
-        if (!firstKit || !previewPlacedRef.current) {
+        const aim = seatAim(seat);
+        const enclosed = isEnclosedKit(kitId);
+        const alreadyAtSeat =
+            firstKit &&
+            previewPlacedRef.current &&
+            camera.position.distanceTo(scratch.set(...aim.position)) < 2;
+        if (!enclosed && (!firstKit || !previewPlacedRef.current)) {
             const start: Vector3Tuple = [
                 seat.position[0] + FLY_IN_OFFSET[0],
                 seat.position[1] + FLY_IN_OFFSET[1],
@@ -462,7 +478,10 @@ export default function CameraRig({
             ];
             rig.jumpTo(start, kit.focus);
         }
-        flyToSeatRef.current(seat);
+        flyToSeatRef.current(
+            seat,
+            alreadyAtSeat || (enclosed && !firstKit) ? true : undefined,
+        );
         store._setActive(opening.listed ? seat.id : null);
     }, [camera, kit, kitId, rig]);
 

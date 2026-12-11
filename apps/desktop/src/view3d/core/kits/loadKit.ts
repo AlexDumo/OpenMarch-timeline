@@ -1,4 +1,14 @@
-import type { KitBuilder, VenueKitId } from "../types";
+import type {
+    KitBuilder,
+    KitBuildInput,
+    KitResult,
+    VenueKitId,
+} from "../types";
+
+export type AsyncKitBuilder = (
+    input: KitBuildInput,
+    isCancelled?: () => boolean,
+) => Promise<KitResult | null>;
 
 /**
  * Loads one venue kit builder on demand, so the 3D View window only downloads
@@ -17,8 +27,17 @@ const KIT_LOADERS: Readonly<Record<VenueKitId, () => Promise<KitBuilder>>> = {
     blank: () => import("./blank").then((m) => m.buildBlank),
 };
 
+/** Optional time-sliced async builders for the heaviest kits. */
+const ASYNC_KIT_LOADERS: Partial<
+    Readonly<Record<VenueKitId, () => Promise<AsyncKitBuilder>>>
+> = {
+    markDiesel: () =>
+        import("./markDiesel").then((m) => m.buildMarkDieselAsync),
+};
+
 const cache = new Map<VenueKitId, Promise<KitBuilder>>();
 const resolved = new Map<VenueKitId, KitBuilder>();
+const asyncCache = new Map<VenueKitId, Promise<AsyncKitBuilder>>();
 
 /** Returns the cached builder synchronously if already loaded, else null. */
 export function peekKitBuilder(kitId: VenueKitId): KitBuilder | null {
@@ -41,4 +60,33 @@ export function loadKitBuilder(kitId: VenueKitId): Promise<KitBuilder> {
         cache.set(kitId, p);
     }
     return p;
+}
+
+/**
+ * Loads and builds `kitId` cooperatively. Uses a time-sliced async builder
+ * when the kit defines one (e.g. `markDiesel`) so heavy venues yield frames
+ * between subsystems; falls back to the regular synchronous `KitBuilder`.
+ */
+export async function buildKitAsync(
+    kitId: VenueKitId,
+    input: KitBuildInput,
+    isCancelled?: () => boolean,
+): Promise<KitResult | null> {
+    const asyncLoader = ASYNC_KIT_LOADERS[kitId];
+    if (asyncLoader) {
+        let p = asyncCache.get(kitId);
+        if (!p) {
+            p = asyncLoader().catch((error: unknown) => {
+                asyncCache.delete(kitId);
+                throw error;
+            });
+            asyncCache.set(kitId, p);
+        }
+        const buildAsync = await p;
+        if (isCancelled?.()) return null;
+        return buildAsync(input, isCancelled);
+    }
+    const builder = await loadKitBuilder(kitId);
+    if (isCancelled?.()) return null;
+    return builder(input);
 }
