@@ -596,8 +596,10 @@ and then adding a cue stays a fixed list.
 - **The section style is the starting look, in 2D only.** Dot style and
   section style are 2D editing aids; the 3D View is the uniform. The 3D View's
   drum shells and flag silks no longer take the section's fill (today's
-  `looksKey` in `view3d/window/performers/Performers.tsx`); they take the
-  uniform preset, and later Silk cues.
+  `looksKey` in `view3d/window/performers/Performers.tsx`). Drum shells are
+  OpenMarch purple (`0x6442ff`) for now, whatever the preset; custom drum
+  wraps come later as their own thing. Silks take the uniform's color until
+  Silk cues and silk artwork.
 - **Hiding is a Visible cue** (fork #1245, PR #1534, merged). A new hide
   can follow a tag or a section like any other cue. Hides in older files were
   already turned into hand-picked Visible cues when the file was raised to
@@ -697,6 +699,8 @@ refuses the raised file, so the backup is the way back.
    an editing tool in 2D mode". Drums and flags don't take the dot color
    either (owner 2026-12-11): "the dot color is mostly an editing tool so the
    drums and flags shouldn't have the color … those are different things."
+   Drum shells are OpenMarch purple for now, with custom wraps later; silks
+   "kind of have their own thing" (Silk cues).
 10. **v0.1.7:** every page looks the same: tag cues, plus a hand-picked fix-up
     wherever the field would otherwise differ (owner 2026-12-11, after seeing
     that layered tag looks change without them). Restating every tag's look
@@ -716,7 +720,7 @@ and printed charts drawing Dot style.
 - Per-page tag priority lists and their reorder UI
   (`tagAppearanceOrder.ts`) go away.
 - Changing a section's color no longer recolors its drums and silks in 3D.
-  Shows that relied on that take the uniform preset's colors there.
+  Drums turn OpenMarch purple and silks take the uniform's color.
 - Taking a marcher out of a tag changes their look for the whole show,
   earlier pages included, not only from that count. Owner: leaving a tag is
   intentional; a change partway through the show is a hand-picked cue.
