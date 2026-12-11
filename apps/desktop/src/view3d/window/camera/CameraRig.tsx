@@ -182,7 +182,7 @@ const scratch = new Vector3();
  * frame. Reads the scene store on arrival, so a venue change mid-flight
  * uses the new kit and crowd.
  */
-function clearCrowdAround(position: Vector3Tuple) {
+export function clearCrowdAround(position: Vector3Tuple) {
     const { kit, crowd } = useView3dSceneStore.getState();
     if (!kit || !crowd) return;
     kit.root.updateMatrixWorld();
@@ -228,7 +228,7 @@ export function pickSeatEye(
  * width, else the venue's, `KitResult.seatView`) and how far the head turns
  * there (`CameraSeat.look`). A picked seat has neither of its own.
  */
-function sitOptions(seat?: CameraSeat): {
+export function sitOptions(seat?: CameraSeat): {
     widthDeg: number;
     limits: ReturnType<typeof lookLimits>;
 } {
