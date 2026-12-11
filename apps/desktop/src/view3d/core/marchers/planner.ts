@@ -333,8 +333,13 @@ export interface PlanInput {
      * Builds a change of move no shipped clip covers (the 3D View's live
      * changes, `window/performers/marchers/liveChange.ts`) and adds it to
      * `manifest`; null when it can't. Without it, those changes fade.
+     * `mirrored` is true when the move plays off the right foot so its
+     * mirrored partner clip can be built within the same time-budgeted pass.
      */
-    liveChange?: (request: LiveChangeRequest) => LiveChange | null;
+    liveChange?: (
+        request: LiveChangeRequest,
+        mirrored?: boolean,
+    ) => LiveChange | null;
 }
 
 /**
@@ -1254,18 +1259,21 @@ export function planMarcher(input: PlanInput): MarcherPlan {
             !isCrabFamily(to.family) &&
             turn > SHARP_TURN &&
             turn <= PLACE_TURN + 1e-6;
-        const got = input.liveChange({
-            a: A.a,
-            a2: A.a2,
-            wa: A.w,
-            b: B.a,
-            b2: B.a2,
-            wb: B.w,
-            yawA: A.yaw,
-            yawB: B.yaw,
-            fromCount: p === 0 ? 1 : 2,
-            corner,
-        });
+        const got = input.liveChange(
+            {
+                a: A.a,
+                a2: A.a2,
+                wa: A.w,
+                b: B.a,
+                b2: B.a2,
+                wb: B.w,
+                yawA: A.yaw,
+                yawB: B.yaw,
+                fromCount: p === 0 ? 1 : 2,
+                corner,
+            },
+            moveFoot === "right",
+        );
         if (!got) return null;
         return {
             ...transitionAt(soloPair(manifest, got.name), k),

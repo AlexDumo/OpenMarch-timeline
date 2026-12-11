@@ -37,6 +37,7 @@ import type {
     LiveChangeRequest,
     LiveChange,
 } from "@/view3d/core/marchers/planner";
+import { mirrorName } from "./mirrorClip";
 
 /** Samples per count, as om-pose's clips. */
 const SPC = 30;
@@ -638,17 +639,44 @@ export class LiveChanges {
     /**
      * The change, built the first time it's asked for; null when a loop
      * isn't loaded, when it doesn't hold up, or when this pass is out of
-     * time (then it is built later, `buildWaiting`).
+     * time (then it is built later, `buildWaiting`). When `mirrored` is
+     * true (a right-foot move), its mirrored partner clip (`mirrorName`) is
+     * also built or queued within the same time-budgeted pass so baking
+     * never builds live changes synchronously.
      */
-    request = (r: LiveChangeRequest): LiveChange | null => {
+    request = (r: LiveChangeRequest, mirrored = false): LiveChange | null => {
         const key = liveName(r);
-        if (this.made.has(key)) return this.made.get(key)!;
+        const partner = mirrored ? mirrorName(key) : key;
+        const needsPartner = partner !== key;
+        const haveMain = this.made.has(key);
+        const havePartner = !needsPartner || this.made.has(partner);
+        if (haveMain && havePartner) {
+            const main = this.made.get(key)!;
+            if (!main) return null;
+            return !needsPartner || this.made.get(partner) ? main : null;
+        }
+        const queuePartner = () => {
+            if (!needsPartner || this.made.has(partner)) return;
+            const pr = parseLiveName(partner);
+            if (pr) this.waiting.set(partner, pr);
+        };
         if (this.deadline !== null && performance.now() > this.deadline) {
-            this.waiting.set(key, r);
+            if (!haveMain) this.waiting.set(key, r);
+            queuePartner();
             this.put++;
             return null;
         }
-        return this.make(r, key);
+        const main = haveMain ? this.made.get(key)! : this.make(r, key);
+        if (!main || !needsPartner) return main;
+        if (this.made.has(partner)) return this.made.get(partner) ? main : null;
+        if (this.deadline !== null && performance.now() > this.deadline) {
+            queuePartner();
+            this.put++;
+            return null;
+        }
+        const pr = parseLiveName(partner);
+        if (!pr) return null;
+        return this.make(pr, partner) ? main : null;
     };
 
     private make(r: LiveChangeRequest, key: string): LiveChange | null {

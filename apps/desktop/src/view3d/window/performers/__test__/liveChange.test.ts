@@ -220,6 +220,33 @@ describe("a planning pass out of time", async () => {
         expect(live.request(second)).not.toBeNull();
         expect(live.putOff).toBe(1);
     });
+
+    it("builds or queues a right-foot move's mirrored partner within the same pass", async () => {
+        const { set, live } = await setup();
+        const req = request("8to5", "crabL045_8to5", 1, { yawA: 0.1 });
+        const key = liveName(req);
+        const partner = key.replace("crabL", "crabR").replace("@L2", "@R2");
+
+        // Out of time: both main and partner are queued together
+        live.beginPass(-1);
+        expect(live.request(req, true)).toBeNull();
+        expect(live.waitingCount).toBe(2);
+        expect(live.putOff).toBe(1);
+
+        // Background slice builds both
+        expect(live.buildWaiting(60_000)).toBe(0);
+        expect(live.request(req, true)).not.toBeNull();
+
+        // Resolving at bake time hits the cache with zero synchronous builds
+        let resolved = 0;
+        set.resolve = () => {
+            resolved++;
+            return undefined;
+        };
+        expect(set.get(key)).toBeDefined();
+        expect(set.get(partner)).toBeDefined();
+        expect(resolved).toBe(0);
+    });
 });
 
 describe("live change names", () => {
