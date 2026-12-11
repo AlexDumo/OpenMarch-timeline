@@ -157,6 +157,8 @@ interface TurnMove {
     gait: "F" | "B";
     /** The built turn, degrees, + toward the performer's left. */
     yaw: number;
+    /** The N of the loop this grid move plays (`loopSize`). */
+    loopN: number;
     residual: number;
 }
 
@@ -168,6 +170,8 @@ const TURN_YAWS = [-90, -45, 0, 45, 90];
  * `turns.py` `SIZES`, `SLIDE_MIN`, `BACK_MIN`.
  */
 export const TURN_SIZES = [16, 12, 10, 8, 7, 6, 5, 4];
+/** Sizes whose wind direction-change clips ship in the lazy `turns/` pack (8-to-5 ships in main). */
+const TURNS_PACK_SIZES = TURN_SIZES.filter((n) => n !== 8);
 const SLIDE_MIN = 5;
 const BACK_MIN = 6;
 /** 5 yards in meters: an N-to-5 step is this over N. */
@@ -178,6 +182,19 @@ const TURN_STEP_M = TURN_SIZES.map((n) => FIVE_YARDS / n);
 function loopSize(gait: "F" | "B", yaw: number, size: number): number {
     if (gait === "B") return Math.max(size, BACK_MIN);
     return Math.abs(yaw) === 90 ? Math.max(size, SLIDE_MIN) : size;
+}
+
+/** Whether the lazy `turns/` pack ships built direction changes for grid moves `a` -> `b`. */
+function isTurnsPackPair(a: TurnMove, b: TurnMove): boolean {
+    for (let i = 0; i < TURNS_PACK_SIZES.length; i++) {
+        const s = TURNS_PACK_SIZES[i];
+        if (
+            loopSize(a.gait, a.yaw, s) === a.loopN &&
+            loopSize(b.gait, b.yaw, s) === b.loopN
+        )
+            return true;
+    }
+    return false;
 }
 
 const baseSizeCache = new Map<string, number | null>();
@@ -253,6 +270,7 @@ export function turnMove(st: {
         name,
         gait,
         yaw,
+        loopN: n,
         residual: Math.abs(residual) <= 1e-9 ? 0 : residual,
     };
 }
@@ -340,6 +358,12 @@ export interface PlanInput {
         request: LiveChangeRequest,
         mirrored?: boolean,
     ) => LiveChange | null;
+    /**
+     * True when the lazy `turns/` pack hasn't loaded yet: a wind direction
+     * change covered by that pack marks `MarcherPlan.needsTurns` and skips
+     * building a throwaway live change while the pack loads.
+     */
+    deferTurns?: boolean;
 }
 
 /**
@@ -434,6 +458,8 @@ export interface MarcherPlan {
     headings: Float64Array;
     /** `PlanInput.turnSpan`, or null when every turn spans its count. */
     turnSpan?: Float64Array | null;
+    /** True when a wind direction change in this plan needs the lazy `turns/` pack. */
+    needsTurns?: boolean;
 }
 
 type State =
@@ -980,6 +1006,9 @@ export function planMarcher(input: PlanInput): MarcherPlan {
     let pendingRev: string[] = [];
     // the first step (the stop) of each stop-and-go
     const stopGos: number[] = [];
+    // whether any wind direction change needs clips from the lazy `turns/` pack
+    let needsTurns = false;
+    let deferredTurn = false;
 
     // Hoisted step helpers: avoid allocating closures per step.
     let k = 0;
@@ -1303,7 +1332,13 @@ export function planMarcher(input: PlanInput): MarcherPlan {
         const pair = `${a.name}__${b.name}`;
         if (turn > PLACE_TURN + 1e-6) {
             const restep = `restep${p === 1 ? "2" : ""}_${pair}`;
-            if (!has(restep)) return null;
+            if (!has(restep)) {
+                if (isTurnsPackPair(a, b)) {
+                    needsTurns = true;
+                    if (input.deferTurns) deferredTurn = true;
+                }
+                return null;
+            }
             // count 8 places the platform: the loop's landing at boundary k
             drafts[k - 1] = {
                 ...last,
@@ -1320,7 +1355,13 @@ export function planMarcher(input: PlanInput): MarcherPlan {
             steps.turnStyle[k] === "corner" && has(round)
                 ? round
                 : `cut${p === 1 ? "2" : ""}_${pair}`;
-        if (!has(place) || !has(cut)) return null;
+        if (!has(place) || !has(cut)) {
+            if (isTurnsPackPair(a, b)) {
+                needsTurns = true;
+                if (input.deferTurns) deferredTurn = true;
+            }
+            return null;
+        }
         const mid = (a.residual + b.residual) / 2;
         const placed = turnedAt(place, a.residual, mid, k - 1);
         drafts[k - 1] = placed;
@@ -1400,11 +1441,14 @@ export function planMarcher(input: PlanInput): MarcherPlan {
                             : null;
                     const rev = fromMarkTime ? null : reversal(prev, s);
                     if (rev) pendingRev = rev.next;
+                    deferredTurn = false;
                     const wind = fromMarkTime || rev ? null : windTurn(prev, s);
                     const live =
-                        fromMarkTime || rev || wind ? null : liveTurn(prev, s);
+                        fromMarkTime || rev || wind || deferredTurn
+                            ? null
+                            : liveTurn(prev, s);
                     const stopGo =
-                        fromMarkTime || rev || wind || live
+                        fromMarkTime || rev || wind || live || deferredTurn
                             ? null
                             : stopAndGo(prev, s);
                     if (stopGo) pendingGo = stopGo.go;
@@ -1671,6 +1715,7 @@ export function planMarcher(input: PlanInput): MarcherPlan {
         counts: input.positions.length / 2,
         headings,
         turnSpan: input.turnSpan ?? null,
+        ...(needsTurns ? { needsTurns: true } : {}),
     };
 }
 

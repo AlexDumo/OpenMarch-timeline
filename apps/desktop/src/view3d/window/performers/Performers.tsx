@@ -342,9 +342,13 @@ export default function Performers({ fieldProperties }: PerformersProps) {
                 : [],
         [looksKey],
     );
+    // The non-8-to-5 wind direction-change pack (`turns/`) loads lazily only
+    // once a plan asks for a clip from it.
+    const [wantsTurns, setWantsTurns] = useState(false);
     const marcherAssets = useMarcherAssets(
         heightClasses,
         crabs?.includes(true) ?? false,
+        wantsTurns,
     );
     // The count clock and every marcher's clip plan for the whole show.
     const { beats } = useTimingObjects();
@@ -514,6 +518,7 @@ export default function Performers({ fieldProperties }: PerformersProps) {
             directionChange,
             marcherAssets.live.request,
             () => marcherAssets.live.putOff,
+            !marcherAssets.hasTurns,
         );
         previousPlans.current = planned;
         // eslint-disable-next-line no-console -- planning time is a cost to watch at 2,000 marchers
@@ -535,12 +540,20 @@ export default function Performers({ fieldProperties }: PerformersProps) {
         crabs,
         liveBuilt,
     ]);
+    useEffect(() => {
+        if (showPlans?.needsTurns && !wantsTurns) setWantsTurns(true);
+    }, [showPlans?.needsTurns, wantsTurns]);
     // The changes that pass had no time for are built between frames in short
     // slices; waiting marchers replan (and bake) once when all of them finish,
     // avoiding repeated mid-build replans and texture bakes.
     useEffect(() => {
         const live = marcherAssets?.live;
-        if (!live || !showPlans?.waiting.some(Boolean)) return;
+        if (
+            !live ||
+            !showPlans?.waiting.some(Boolean) ||
+            (showPlans.needsTurns && !marcherAssets?.hasTurns)
+        )
+            return;
         let timer = 0;
         const work = () => {
             const left = live.buildWaiting(LIVE_SLICE_MS);

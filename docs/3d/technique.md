@@ -196,7 +196,9 @@ smooth where they can be (see "The crab step").
   every step size from 16- to 4-to-5 (`TURN_SIZES`; 2026-11-30). A size class
   plays the loops the app has there: 4-to-5 slides on the 5-to-5 slide, and
   4- and 5-to-5 march backward on the 6-to-5 backward march. The 8-to-5 clips
-  ship with the main clips, the other sizes in their own pack (`turns/`). The planner plays the nearest pair (`turnMove`) and turns what
+  ship with the main clips, the other sizes in their own pack (`turns/`),
+  loaded only when a show needs a direction change at one of those sizes. The
+  planner plays the nearest pair (`turnMove`) and turns what
   is left at runtime while the moving foot is in the air, about the standing
   foot (`turn_window`, `turn_pivot`). The placement rises onto the platform
   over its last 0.6 count; the cut and re-step come down over their first

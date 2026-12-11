@@ -80,7 +80,7 @@ export function loadCrabManifest(): Promise<Manifest> {
 
 /**
  * The direction changes at every step size but 8-to-5 (those come with the
- * main clips): every show loads them.
+ * main clips): loaded only when a show needs one.
  */
 export function loadTurnsManifest(): Promise<Manifest> {
     turnsManifestPromise ??= fetch(turnsManifestUrl)

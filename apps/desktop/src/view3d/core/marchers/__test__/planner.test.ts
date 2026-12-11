@@ -1959,3 +1959,61 @@ describe("live changes (no fade where no clip covers a change)", () => {
         expect(h.asked.some((r) => /^marktime/.test(r.a))).toBe(true);
     });
 });
+
+describe("lazy turns pack detection", () => {
+    it("does not request the turns pack for shows without non-8-to-5 wind direction changes", () => {
+        // Straight move + hold
+        const straight = planMarcher(
+            input([
+                ...repeat(2, "hold" as const),
+                ...repeat<Count>(8, [0, 4.572 / 6]),
+                ...repeat(2, "hold" as const),
+            ]),
+        );
+        expect(straight.needsTurns).toBeFalsy();
+
+        // 8-to-5 direction change is already in the main manifest
+        const turn8 = planMarcher(
+            input([
+                ...repeat(2, "hold" as const),
+                ...repeat<Count>(4, [0, STEP]),
+                ...repeat<Count>(4, [STEP, 0]),
+                ...repeat(2, "hold" as const),
+            ]),
+        );
+        expect(turn8.needsTurns).toBeFalsy();
+    });
+
+    it("flags needsTurns and defers throwaway live changes for 6-to-5 wind turns until turns loads", () => {
+        const step6 = 4.572 / 6;
+        const drill: Count[] = [
+            ...repeat(2, "hold" as const),
+            ...repeat<Count>(4, [0, step6]),
+            ...repeat<Count>(4, [step6, 0]),
+            ...repeat(2, "hold" as const),
+        ];
+        const asked: LiveChangeRequest[] = [];
+        const mainOnly = planMarcher({
+            ...input(drill),
+            manifest,
+            deferTurns: true,
+            liveChange: (r) => {
+                asked.push(r);
+                return null;
+            },
+        });
+        expect(mainOnly.needsTurns).toBe(true);
+        expect(asked).toEqual([]);
+
+        // Once the turns pack is joined, the same drill uses built clips and needsTurns clears
+        const loaded = planMarcher({
+            ...input(drill),
+            manifest: withTurns,
+            deferTurns: false,
+        });
+        expect(loaded.needsTurns).toBeFalsy();
+        expect(loaded.events.some((e) => /^place2?_6to5__/.test(e.clip))).toBe(
+            true,
+        );
+    });
+});

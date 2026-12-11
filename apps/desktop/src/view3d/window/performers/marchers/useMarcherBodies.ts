@@ -98,20 +98,25 @@ export interface MarcherAssets {
     /** Clips by name, for every class loaded so far. */
     clips: Map<string, AnimationClip>;
     classes: ReadonlySet<HeightClass>;
-    /** Which request these assets answer: the classes, and whether the crab clips came too. */
+    /** Which request these assets answer: the classes, crab, and turns flags. */
     key: string;
+    /** Whether the lazy `turns/` direction-change pack is joined into these assets. */
+    hasTurns?: boolean;
 }
 
 /**
  * The bodies, the manifest and the clips of `classes`, once loaded. `crab`
- * adds the crab step's clips, for a show with percussion.
+ * adds the crab step's clips, for a show with percussion; `turns` adds the
+ * non-8-to-5 direction-change pack only when a show needs a clip from it.
  */
 export function useMarcherAssets(
     classes: readonly HeightClass[],
     crab = false,
+    turns = false,
 ): MarcherAssets | null {
     const classKey = [...new Set(classes)].sort().join(",");
-    const key = `${classKey}|${crab ? "crab" : ""}`;
+    const baseKey = `${classKey}|${crab ? "crab" : ""}`;
+    const key = `${baseKey}|${turns ? "turns" : ""}`;
     const [assets, setAssets] = useState<MarcherAssets | null>(null);
     useEffect(() => {
         let live = true;
@@ -124,8 +129,8 @@ export function useMarcherAssets(
             Promise.all(wanted.map(loadClassClips)),
             crab ? loadCrabManifest() : null,
             crab ? Promise.all(wanted.map(loadCrabClips)) : [],
-            loadTurnsManifest(),
-            Promise.all(wanted.map(loadTurnClips)),
+            turns ? loadTurnsManifest() : null,
+            turns ? Promise.all(wanted.map(loadTurnClips)) : [],
         ])
             .then(
                 ([
@@ -167,6 +172,7 @@ export function useMarcherAssets(
                         clips,
                         classes: new Set(wanted),
                         key,
+                        hasTurns: turns,
                     });
                 },
             )
@@ -177,8 +183,13 @@ export function useMarcherAssets(
         return () => {
             live = false;
         };
-    }, [key, classKey, crab]);
-    return assets?.key === key ? assets : null;
+    }, [key, classKey, crab, turns]);
+    // Keep already-loaded marchers on screen while upgrading lazily with the turns pack
+    const ready =
+        assets !== null &&
+        (assets.key === key ||
+            (turns && !assets.hasTurns && assets.key === `${baseKey}|`));
+    return ready ? assets : null;
 }
 
 /** A clip of a height class by its base name, e.g. ("attention", 1.05). */

@@ -71,6 +71,8 @@ export interface ShowPlans {
      * (`LiveChanges.beginPass`), so it is planned again once that change is.
      */
     waiting: boolean[];
+    /** True when any marcher in the show needs a clip from the lazy `turns/` pack. */
+    needsTurns: boolean;
     /** What each plan was made from, so the next call can reuse it. */
     inputs: {
         positions: (Float64Array | null)[];
@@ -85,6 +87,7 @@ export interface ShowPlans {
         dotMode: DotMode | readonly DotMode[] | null;
         crabs: readonly boolean[] | null;
         directionChange: DirectionChange | readonly DirectionChange[] | null;
+        deferTurns: boolean;
     };
 }
 
@@ -261,6 +264,8 @@ export function planShow(
     liveChange: PlanInput["liveChange"] = undefined,
     /** How many live changes have been put off so far (`LiveChanges.putOff`). */
     putOff: (() => number) | null = null,
+    /** Defer live changes for turns-pack pairs while the lazy `turns/` pack loads. */
+    deferTurns = false,
 ): ShowPlans {
     const t0 = performance.now();
     // A drill edit usually moves a few marchers; a live-change replan or cue
@@ -281,6 +286,7 @@ export function planShow(
     const reuseAll =
         !!prev &&
         prev.manifest === manifest &&
+        prev.deferTurns === deferTurns &&
         prev.cues === cues &&
         prev.dotMode === dotMode &&
         prev.directionChange === directionChange &&
@@ -289,6 +295,7 @@ export function planShow(
     const prevIndex = new Map((prev?.ids ?? []).map((id, i) => [id, i]));
     const secondsPerCount = (k: number) => countSeconds(clock, k);
     let replanned = 0;
+    let needsTurns = false;
     const waiting: boolean[] = sampled.map(() => false);
     const plans = sampled.map((positions, i) => {
         if (!positions) return null;
@@ -302,8 +309,10 @@ export function planShow(
             sameArray(prev!.positions[j], positions) &&
             previous!.plans[j] &&
             !previous!.waiting[j]
-        )
+        ) {
+            if (previous!.plans[j]!.needsTurns) needsTurns = true;
             return previous!.plans[j];
+        }
         replanned++;
         const putOffBefore = putOff?.() ?? 0;
         const fromCues = cues
@@ -329,13 +338,16 @@ export function planShow(
             positions,
             bpm: clock.bpm,
             liveChange,
+            deferTurns,
         });
         waiting[i] = (putOff?.() ?? 0) > putOffBefore;
+        if (plan.needsTurns) needsTurns = true;
         return plan;
     });
     return {
         plans,
         waiting,
+        needsTurns,
         planMs: performance.now() - t0,
         replanned,
         inputs: {
@@ -351,6 +363,7 @@ export function planShow(
             dotMode,
             crabs,
             directionChange,
+            deferTurns,
         },
     };
 }
