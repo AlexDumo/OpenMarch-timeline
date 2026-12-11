@@ -1,5 +1,6 @@
 import {
     assignSlots,
+    keepsOrder,
     orderFields,
     orderOn,
     withPins,
@@ -251,13 +252,8 @@ const snapshot = (s: ToolState): ToolSnapshot => ({
     mirror: s.mirror,
 });
 
-/**
- * Whether every marcher has a place along one line (a placed Line's, or an order set by hand), so
- * their order there can be kept. Marchers from two lines (`lane`) aren't one order: Zipper is theirs.
- */
-const keepsOrder = (marchers: readonly AssignMarcher[]) =>
-    marchers.length > 0 &&
-    marchers.every((m) => m.along !== undefined && m.lane === undefined);
+// Moved to assign.ts, where a placed shape reads it too
+export { orderRefusal, type OrderRefusal } from "../assign";
 
 /**
  * Whether Keep order is offered (#528): every selected marcher is a member of one placed Line.
@@ -265,52 +261,6 @@ const keepsOrder = (marchers: readonly AssignMarcher[]) =>
  */
 export const keepOrderOffered = (state: ToolState): boolean =>
     keepsOrder(state.marchers);
-
-/**
- * Why a choice of who goes where doesn't fit these marchers (09-who-goes-where.md), or null when
- * it does: Keep order and Inside out need an order along a line (a placed Line's, or one set by
- * hand); Zipper needs two such lines; Within sections needs two sections or more. Least travel and
- * Reverse always fit, as before.
- */
-export type OrderRefusal =
-    | "noOrder"
-    | "twoLines"
-    | "notTwoLines"
-    | "oneSection";
-
-/** Whether every marcher comes from one of exactly two lines with an order (Zipper's) */
-const fromTwoLines = (marchers: readonly AssignMarcher[]) => {
-    const lanes = new Set(marchers.map((m) => m.lane));
-    return (
-        marchers.every((m) => m.along !== undefined) &&
-        lanes.size === 2 &&
-        lanes.has(0) &&
-        lanes.has(1)
-    );
-};
-
-export function orderRefusal(
-    marchers: readonly AssignMarcher[],
-    choice: OrderChoice,
-): OrderRefusal | null {
-    switch (choice) {
-        case "keep":
-        case "inside":
-            return keepsOrder(marchers)
-                ? null
-                : fromTwoLines(marchers)
-                  ? "twoLines"
-                  : "noOrder";
-        case "zipper":
-            return fromTwoLines(marchers) ? null : "notTwoLines";
-        case "sections":
-            return new Set(marchers.map((m) => m.section ?? "")).size >= 2
-                ? null
-                : "oneSection";
-        default:
-            return null;
-    }
-}
 
 /** Who goes where as the open shape works it out: least travel unless its kind has an order */
 export const orderOf = (state: Pick<ToolState, "kind" | "order">) =>
