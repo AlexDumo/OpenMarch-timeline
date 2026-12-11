@@ -40,6 +40,7 @@ import {
 import { searchItems } from "@/shortcuts/search";
 import Shortcut from "@/components/ui/Shortcut";
 import { useShortcutOverridesStore } from "@/stores/ShortcutOverridesStore";
+import ShortcutsFileActions from "./ShortcutsFileActions";
 import {
     SHORTCUT_TO_RECORD_EVENT,
     SHORTCUT_TO_RECORD_STORAGE_KEY,
@@ -454,6 +455,7 @@ export default function ShortcutSettings() {
                     <Button
                         variant="secondary"
                         size="compact"
+                        className="shrink-0 whitespace-nowrap"
                         onClick={() => {
                             setPending(null);
                             resetAll();
@@ -462,6 +464,13 @@ export default function ShortcutSettings() {
                         <T keyName="settings.shortcuts.resetAll" />
                     </Button>
                 )}
+                <ShortcutsFileActions
+                    onImported={() => {
+                        setPending(null);
+                        setRefusal(null);
+                        setRecording(null);
+                    }}
+                />
             </div>
 
             {visible.length === 0 && (
