@@ -142,10 +142,16 @@ const PROP_PREVIEW_WIDTH = 2;
 
 /** The rotate handle's connecting line, in CSS px. */
 const ROTATE_LINE_WIDTH = 1;
-/** A shape's rotate knob, center dot and pivot, in CSS px (08-shape-system-ux.md). */
+/**
+ * A shape's rotate knob, center dot and pivot, in CSS px (08-shape-system-ux.md). The knob and
+ * the dot sit a couple of handles apart, so they differ in fill as well as color: the knob is
+ * the pivot's yellow ringed in black, as the turn guide it starts is drawn; the dot is solid in
+ * the shape's color with a white edge, so it reads as the shape's own move grip
+ */
 const KNOB_RADIUS = 5;
-const CENTER_DOT_RADIUS = 5;
-const CENTER_DOT_RING = 2.5;
+const KNOB_RING = 1.5;
+const CENTER_DOT_RADIUS = 6;
+const CENTER_DOT_EDGE = 1;
 const PIVOT_RADIUS = 4;
 const PIVOT_COLOR = "#facc15";
 /** The pivot's crosshair once it's out of the center (#350): its arms and ring, in CSS px */
@@ -2404,9 +2410,9 @@ function ModeDrawing({
                                 cx={b.x}
                                 cy={b.y}
                                 r={KNOB_RADIUS}
-                                fill="white"
-                                stroke={shape}
-                                strokeWidth={SHAPE_HANDLE_WIDTH}
+                                fill={PIVOT_COLOR}
+                                stroke="black"
+                                strokeWidth={KNOB_RING}
                             />
                         </g>
                     );
@@ -2481,9 +2487,9 @@ function ModeDrawing({
                             cx={p.x}
                             cy={p.y}
                             r={CENTER_DOT_RADIUS}
-                            fill="white"
-                            stroke={shape}
-                            strokeWidth={CENTER_DOT_RING}
+                            fill={shape}
+                            stroke="white"
+                            strokeWidth={CENTER_DOT_EDGE}
                             style={controls}
                             data-testid="fieldShapeCenterDot"
                         />
