@@ -576,23 +576,21 @@ describe("playing a crossfade", () => {
         return { m, writes, xz, placed };
     }
 
-    it("ramps the blend weight and the leg turn over the fade window", () => {
+    it("swaps to the new loop and leg turn on the count", () => {
         const { m, writes, xz, placed } = motion();
         const [y0, y1] = fade.legYaw as [number, number, number, number];
+        expect(fade.fadeEnd).toBe(fade.fadeStart);
         // show counts: the plan runs STEP_AHEAD counts ahead of them
         const at = (planCount: number) => planCount - STEP_AHEAD;
-        m.update(at(fade.fadeStart - 0.25), xz, placed); // before the window: the old loop as is
-        m.update(at(fade.fadeStart + 0.25), xz, placed);
-        m.update(at(fade.fadeStart + 0.5), xz, placed);
-        m.update(at(fade.fadeEnd + 0.6), xz, placed); // the next event: the new loop alone
+        m.update(at(fade.fadeStart - 0.25), xz, placed); // before the count: the old loop as is
+        m.update(at(fade.fadeStart + 0.01), xz, placed); // just after: the new one whole
+        m.update(at(fade.fadeStart + 0.4), xz, placed);
         const ws = writes.map((w) => w.clip.weight);
         expect(ws[0]).toBe(0);
         expect(writes[0].clip.legYaw).toBeCloseTo(y0, 9);
-        expect(ws[1]).toBeCloseTo(0.103515625, 9); // smootherstep(0.25)
-        expect(ws[2]).toBeCloseTo(0.5, 9);
-        expect(writes[2].clip.legYaw).toBeCloseTo((y0 + y1) / 2, 9);
-        expect(writes[3].clip.weight).toBe(0);
-        expect(writes.length).toBe(4);
+        expect(ws[1]).toBe(1);
+        expect(writes[1].clip.legYaw).toBeCloseTo(y1, 9);
+        expect(ws[2]).toBe(1);
     });
 
     it("writes a loop once, not every frame", () => {

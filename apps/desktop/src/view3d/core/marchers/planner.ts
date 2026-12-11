@@ -416,7 +416,11 @@ export interface PlanEvent {
     weight: number;
     /** Crossfades: `[from, to, 0, 1]`, eased over the fade window by the caller. */
     legYaw: number | [number, number, number, number];
-    /** Crossfades: the count clock values the fade runs between. Otherwise the event's own span. */
+    /**
+     * Crossfades: the count clock values the fade runs between; equal for
+     * the swap a crossfade plays now (it jumps at `fadeStart`). Hand-offs:
+     * their window. Otherwise the event's own span.
+     */
     fadeStart: number;
     fadeEnd: number;
     /** The count clock value at which the clip is at its time 0 (clip time is `(c - phaseStart) * rate`). */
@@ -1206,8 +1210,11 @@ export function planMarcher(input: PlanInput): MarcherPlan {
             rate,
             foot: moveFoot,
             root: null,
-            fadeStart: centered ? (T[k - 1] + T[k]) / 2 : T[k],
-            fadeEnd: centered ? (T[k] + T[k + 1]) / 2 : T[k + 1],
+            // a swap on the count, not a blend: a blend of two step cycles
+            // slides the feet through a count, which reads as a glitch; a
+            // swap reads as the plain fallback it is (owner, 2026-12-11)
+            fadeStart: T[k],
+            fadeEnd: T[k],
             // the old move's last landing, at boundary k, is the prep step
             prep: centered ? mod2((T[k] - last.phaseStart) * rate) : null,
         };

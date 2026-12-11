@@ -4,7 +4,6 @@ import path from "node:path";
 import type { Manifest } from "../../../render/step-blend.js";
 import {
     bodyAt,
-    crossfadeWeight,
     eventIndexAt,
     GO_HANDOFF,
     eventRows,
@@ -456,8 +455,8 @@ describe("in-between step sizes", () => {
 
 describe("moves back to back", () => {
     it("centers a move-to-move change on the page boundary", () => {
-        // 8 forward then 8 slide left toward the 50: the fade runs from the
-        // middle of count 7 (the last of the old move) to the middle of count 8
+        // 8 forward then 8 slide left toward the 50: the crossfade covers
+        // counts 7 and 8 and swaps to the slide on the page boundary (count 8)
         const plan = planMarcher(
             input(
                 [
@@ -471,14 +470,14 @@ describe("moves back to back", () => {
         const fade = plan.events[eventIndexAt(plan, 7.5)];
         expect(fade.kind).toBe("crossfade");
         expect(fade.count).toBe(7);
-        expect(fade.fadeStart).toBe(7.5);
-        expect(fade.fadeEnd).toBe(8.5);
+        expect(fade.fadeStart).toBe(8);
+        expect(fade.fadeEnd).toBe(8);
         expect([fade.clip, fade.clip2]).toEqual(["8to5", "slideL8to5"]);
         // the same fade covers both counts (the second may carry its own
         // body placement span, for the swing to the new direction)
         const second = plan.events[eventIndexAt(plan, 8.9)];
         expect(second.kind).toBe("crossfade");
-        expect([second.fadeStart, second.fadeEnd]).toEqual([7.5, 8.5]);
+        expect([second.fadeStart, second.fadeEnd]).toEqual([8, 8]);
         expect([second.clip, second.clip2]).toEqual(["8to5", "slideL8to5"]);
         expect(second.phaseStart).toBe(fade.phaseStart);
         const clips = clipPerCount(plan);
@@ -506,7 +505,7 @@ describe("moves back to back", () => {
         expect(fade.kind).toBe("crossfade");
         expect(fade.count).toBe(1);
         expect(fade.fadeStart).toBe(1);
-        expect(fade.fadeEnd).toBe(2);
+        expect(fade.fadeEnd).toBe(1);
     });
 
     it("fades a size change the same way", () => {
@@ -520,7 +519,7 @@ describe("moves back to back", () => {
         const fade = plan.events[eventIndexAt(plan, 3.5)];
         expect(fade.kind).toBe("crossfade");
         expect([fade.clip, fade.clip2]).toEqual(["8to5", "6to5"]);
-        expect(fade.fadeStart).toBe(3.5);
+        expect(fade.fadeStart).toBe(4);
     });
 
     it("crossfades between loops when no change clip exists, keeping the loop time", () => {
@@ -621,8 +620,8 @@ describe("moves back to back", () => {
         const [y0, y1] = fade.legYaw as [number, number, number, number];
         expect((y0 * 180) / Math.PI).toBeCloseTo(45, 6);
         expect((y1 * 180) / Math.PI).toBeCloseTo(-45, 6);
-        expect(fade.fadeStart).toBe(3.5);
-        expect(fade.fadeEnd).toBe(4.5);
+        expect(fade.fadeStart).toBe(4);
+        expect(fade.fadeEnd).toBe(4);
     });
 
     it("keeps the hand-made change clips for mark time", () => {
@@ -905,16 +904,13 @@ describe("prep steps at the end of a move (sizes without direction change clips)
         expect(plan.events[eventIndexAt(plan, 5.5)].prep ?? null).toBeNull();
     });
 
-    it("is halfway into the new direction on the prep landing", () => {
+    it("swaps to the new direction on the prep landing", () => {
         const { plan } = plan2([STEP, 0]);
         const fade = plan.events[eventIndexAt(plan, B - 0.25)];
-        // the slide's leg turn lives in its clip: halfway is a 50-50 blend
-        // of the old gait and the new one, plus half of any residual leg turn
-        const u = (B - fade.fadeStart) / (fade.fadeEnd - fade.fadeStart);
-        expect(crossfadeWeight(u)).toBeCloseTo(0.5, 9);
-        const [y0, y1] = fade.legYaw as [number, number, number, number];
-        const yaw = y0 + (y1 - y0) * crossfadeWeight(u);
-        expect(yaw).toBeCloseTo((y0 + y1) / 2, 9);
+        // a crossfade is a swap on the count: the old gait up to the
+        // landing, the new one (and its leg turn) from it
+        expect(fade.fadeStart).toBe(B);
+        expect(fade.fadeEnd).toBe(B);
     });
 
     it("preps a 15 degree change, but not one under 10 degrees", () => {
