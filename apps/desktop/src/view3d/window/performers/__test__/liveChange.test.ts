@@ -249,6 +249,25 @@ describe("a planning pass out of time", async () => {
     });
 });
 
+describe("room for live changes", () => {
+    it("stops building past its row budget and says so", async () => {
+        const { live } = await setup();
+        const first = request("8to5", "crabL090_8to5", 1);
+        expect(live.request(first)).not.toBeNull();
+        live.setRowBudget(0);
+        // out of room: not built, so the plan swaps on the count
+        expect(live.request(request("8to5", "crabL045_8to5", 1))).toBeNull();
+        // what's built stays built
+        expect(live.request(first)).not.toBeNull();
+        expect(live.progress()).toEqual({
+            built: 1,
+            waiting: 0,
+            failed: 0,
+            noRoom: 1,
+        });
+    });
+});
+
 describe("live changes built one after another", () => {
     it("come out the same whatever was built before them", async () => {
         const tracksOf = (set: ClipSet, name: string) =>

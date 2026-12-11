@@ -22,6 +22,13 @@ export const SAMPLES_PER_COUNT = 30;
 /** Texture width (and height) every WebGL2 system supports. */
 export const MAX_TEXTURE = 4096;
 
+/** Rows a column of the bake texture holds before the next column starts. */
+export const MAX_ROWS_PER_COLUMN = 2048;
+
+/** The most rows a bake with `bones` bones a row can hold (`bakeLayout`). */
+export const bakeCapacity = (bones: number) =>
+    MAX_ROWS_PER_COLUMN * Math.floor(MAX_TEXTURE / (bones * 4));
+
 export interface BakeEntry {
     name: string;
     channel: BakeChannel;
@@ -63,7 +70,7 @@ export function bakeLayout(
     {
         bones,
         samplesPerCount = SAMPLES_PER_COUNT,
-        maxRows = 2048,
+        maxRows = MAX_ROWS_PER_COLUMN,
         maxWidth = MAX_TEXTURE,
     }: BakeLayoutOptions,
 ): BakeLayout {

@@ -4357,6 +4357,14 @@
             "showUsesUnavailable": "This show's band wears a custom uniform. Making custom uniforms isn't in this version of OpenMarch yet.",
             "missingUnavailable": "The band's custom uniform isn't in this show anymore, so the band wears its preset.",
             "unreadableUnavailable": "The band's custom uniform is in this show, but its file can't be read, so the band wears its preset. Pick another uniform."
+        },
+        "directionChanges": {
+            "title": "Direction changes",
+            "building": "Building direction changes: {done} of {total}",
+            "snapUntilBuilt": "Until a change is built, its performers snap into the new direction",
+            "allBuilt": "All built ({count})",
+            "cantBuild": "Can't be built: {count}. These performers always snap into the new direction.",
+            "noRoom": "No room on this device: {count}. These performers snap into the new direction."
         }
     },
     "web": {

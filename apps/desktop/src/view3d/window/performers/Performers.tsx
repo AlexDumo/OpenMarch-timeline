@@ -87,7 +87,14 @@ import {
     countAt,
     msAtCount,
 } from "@/view3d/core/marchers/countClock";
-import { plannedClips, eventRows } from "@/view3d/core/marchers/planner";
+import {
+    plannedClips,
+    eventRows,
+    plainRow,
+} from "@/view3d/core/marchers/planner";
+import { bakeCapacity, MAX_ROWS_PER_COLUMN } from "@/view3d/render/bakeLayout";
+import { isLiveName } from "./marchers/liveChange";
+import { publishLiveProgress } from "./liveProgressStore";
 import {
     CLASS_HEIGHT_M,
     defaultPerformerBody,
@@ -174,6 +181,8 @@ const CYLINDER_SEGMENTS = 20;
  */
 const LIVE_PASS_MS = 150;
 const LIVE_SLICE_MS = 8;
+/** How often the build progress is published while building (ms). */
+const LIVE_PROGRESS_MS = 250;
 const RING_SEGMENTS = 32;
 
 interface PerformersProps {
@@ -555,16 +564,28 @@ export default function Performers({ fieldProperties }: PerformersProps) {
         )
             return;
         let timer = 0;
+        let shown = 0;
         const work = () => {
             const left = live.buildWaiting(LIVE_SLICE_MS);
             if (left === 0) {
+                publishLiveProgress(live.progress());
                 setLiveBuilt((n) => n + 1);
                 return;
+            }
+            // the overlay's ring: a few times a second is plenty
+            if (performance.now() - shown > LIVE_PROGRESS_MS) {
+                shown = performance.now();
+                publishLiveProgress(live.progress());
             }
             timer = window.setTimeout(work, 0);
         };
         timer = window.setTimeout(work, 0);
         return () => window.clearTimeout(timer);
+    }, [marcherAssets, showPlans]);
+    // What each plan left to build, or couldn't build, for the overlay
+    useEffect(() => {
+        if (marcherAssets && showPlans)
+            publishLiveProgress(marcherAssets.live.progress());
     }, [marcherAssets, showPlans]);
     const clipNames = useMemo(() => {
         const names = plannedClips(
@@ -634,6 +655,25 @@ export default function Performers({ fieldProperties }: PerformersProps) {
         marcherFlats,
         flagTiles,
     );
+    // Room for built changes: what the bake texture holds less the rows
+    // everything else takes, and a column to spare for edits. Past it a
+    // change isn't built and its performers swap on the count.
+    useEffect(() => {
+        const live = marcherAssets?.live;
+        const bake = marcherBodies?.bake;
+        if (!live || !bake) return;
+        let liveBaked = 0;
+        for (const [name, r] of Object.entries(bake.rows))
+            if (isLiveName(plainRow(name).row.split("~")[0]))
+                liveBaked += r.frames + 1;
+        const others = bake.layout.total - liveBaked;
+        live.setRowBudget(
+            Math.max(
+                0,
+                bakeCapacity(bake.bones) - others - MAX_ROWS_PER_COLUMN,
+            ),
+        );
+    }, [marcherAssets, marcherBodies]);
     // Meshes, bakes and plans land outside React's props: draw them.
     useEffect(() => requestDraw(1000));
     useEffect(() => installPlaybackProbe(), []);

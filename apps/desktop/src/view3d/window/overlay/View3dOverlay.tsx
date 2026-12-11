@@ -41,7 +41,8 @@ import type { View3dPlaybackAction } from "@/view3d/sync/protocol";
 import { AutoOpenQuestion } from "./AutoOpenQuestion";
 import { QualityNotice } from "./QualityNotice";
 import { Readout } from "./Readout";
-import { SettingsPanel } from "./SettingsPanel";
+import { SettingsPanel, type SettingsTab } from "./SettingsPanel";
+import { DirectionChangeRing } from "./DirectionChangeProgress";
 import { PAUSED_POSE_KEY, TransportBar } from "./TransportBar";
 import { useFullscreen, usePointerIdle } from "./useFullscreen";
 import { useVenueRequest } from "./VenueControls";
@@ -195,12 +196,25 @@ function useOverlayShortcuts(
 export default function View3dOverlay() {
     const { t } = useTranslate();
     const [settingsOpen, setSettingsOpen] = useState(false);
+    // The direction change ring opens the settings on Performers; the
+    // gear opens them on the last tab used
+    const [settingsTab, setSettingsTab] = useState<{
+        tab: SettingsTab;
+        n: number;
+    } | null>(null);
+    const openPerformersTab = () => {
+        setSettingsTab((o) => ({ tab: "performers", n: (o?.n ?? 0) + 1 }));
+        setSettingsOpen(true);
+    };
     const [camerasOpen, setCamerasOpen] = useState(false);
     const { isFullscreen, toggleFullscreen } = useFullscreen();
     const hidden = usePointerIdle(
         isFullscreen && !settingsOpen && !camerasOpen,
     );
-    const closeSettings = () => setSettingsOpen(false);
+    const closeSettings = () => {
+        setSettingsOpen(false);
+        setSettingsTab(null);
+    };
     const closeCameras = () => setCamerasOpen(false);
     usePlaybackShortcuts();
     useOverlayShortcuts(
@@ -249,6 +263,7 @@ export default function View3dOverlay() {
                 </div>
                 <div className="flex max-h-full min-h-0 flex-col items-end gap-8">
                     <Panel>
+                        <DirectionChangeRing onOpen={openPerformersTab} />
                         <ToggleButton
                             pressed={isFullscreen}
                             onClick={toggleFullscreen}
@@ -267,7 +282,11 @@ export default function View3dOverlay() {
                         />
                         <ToggleButton
                             pressed={settingsOpen}
-                            onClick={() => setSettingsOpen((open) => !open)}
+                            onClick={() =>
+                                settingsOpen
+                                    ? closeSettings()
+                                    : setSettingsOpen(true)
+                            }
                             icon={<GearSixIcon size={16} />}
                             label={settingsLabel}
                             testId="view3d-settings-button"
@@ -275,6 +294,8 @@ export default function View3dOverlay() {
                     </Panel>
                     {settingsOpen && (
                         <SettingsPanel
+                            key={settingsTab?.n ?? 0}
+                            initialTab={settingsTab?.tab}
                             onClose={closeSettings}
                             className="min-h-0"
                         />

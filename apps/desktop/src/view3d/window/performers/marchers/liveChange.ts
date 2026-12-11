@@ -534,6 +534,18 @@ export function parseLiveName(name: string): LiveChangeRequest | null {
     };
 }
 
+/** How far building live changes has got (`LiveChanges.progress`). */
+export interface LiveProgress {
+    built: number;
+    waiting: number;
+    failed: number;
+    noRoom: number;
+}
+
+/** The bake rows a built change's clip takes (`bakeLayout`: its samples and a closing one). */
+export const liveRows = (clip: THREE.AnimationClip) =>
+    Math.round((clip.duration / COUNT_S) * SPC) + 1;
+
 /**
  * Builds and keeps live changes for one set of loaded clips: the planner
  * asks through `request`, and each result's clip and manifest entry are
@@ -608,6 +620,37 @@ export class LiveChanges {
     private readonly waiting = new Map<string, LiveChangeRequest>();
     private deadline: number | null = null;
     private put = 0;
+
+    /**
+     * How many bake rows built changes may take (`setRowBudget`): past it a
+     * change isn't built and its performers swap on the count instead, so a
+     * big show can't outgrow the bake texture (`bakeLayout`).
+     */
+    private rowBudget = Infinity;
+    private rowsUsed = 0;
+    private readonly noRoom = new Set<string>();
+
+    /** The bake rows built changes may take from now on; Infinity for no limit. */
+    setRowBudget(rows: number): void {
+        this.rowBudget = rows;
+    }
+
+    /**
+     * How far building has got: changes built, still to build, that can't
+     * be built (they don't hold up or a loop is missing) and that didn't
+     * fit in the bake. Performers in the last three swap on the count.
+     */
+    progress(): LiveProgress {
+        let built = 0;
+        for (const c of this.made.values()) if (c) built++;
+        const noRoom = this.noRoom.size;
+        return {
+            built,
+            waiting: this.waiting.size,
+            failed: this.made.size - built - noRoom,
+            noRoom,
+        };
+    }
 
     /**
      * Starts a planning pass that may spend `ms` building changes. Past
@@ -687,14 +730,21 @@ export class LiveChanges {
     private make(r: LiveChangeRequest, key: string): LiveChange | null {
         if (this.made.has(key)) return this.made.get(key)!;
         this.waiting.delete(key);
+        if (this.rowsUsed >= this.rowBudget) {
+            this.noRoom.add(key);
+            this.made.set(key, null);
+            return null;
+        }
         let out: LiveChange | null = null;
         try {
             out = this.build(r, key);
         } catch (e) {
-            // eslint-disable-next-line no-console -- the plan fades instead; say why
+            // eslint-disable-next-line no-console -- the plan swaps instead; say why
             console.warn(`3D View: live change ${key} failed`, e);
         }
         this.made.set(key, out);
+        const clip = out ? this.clips.get(key) : undefined;
+        if (clip) this.rowsUsed += liveRows(clip);
         return out;
     }
 
