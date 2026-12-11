@@ -59,12 +59,14 @@ Select marchers, then press an arrow key. Up moves them toward the back sideline
 
 | Keys                                     | Moves the selection                                              |
 | ---------------------------------------- | ---------------------------------------------------------------- |
-| <Kbd keys="Up" />                        | One step, landing on a whole step in that direction; one grid step, landing on the grid, when [coordinate rounding](#snap-to-a-grid-of-steps) is on; on to the next line or half line when it's set to <Ui k="coordinateRoundingSettings.lines" /> |
+| <Kbd keys="Up" />                        | One step; one grid step when [coordinate rounding](#snap-to-a-grid-of-steps) is on, with a lone marcher landing on the grid; on to the next line or half line when it's set to <Ui k="coordinateRoundingSettings.lines" /> |
 | <Kbd keys="Alt+Up" />                    | The same distance, exactly, from where the marchers are           |
 | <Kbd keys="Shift+Up" />                  | ¼ step, without snapping                                         |
-| <Kbd keys="Mod+Up" />                    | 4 steps, landing on a multiple of 4 steps from the center of the field |
+| <Kbd keys="Mod+Up" />                    | 4 steps, snapping as <Kbd keys="Up" /> does                       |
 | <Kbd keys="Mod+Alt+Up" />                | Exactly 4 steps                                                  |
 | <Kbd keys="Mod+Shift+Up" />              | ⅒ step, without snapping                                         |
+
+The arrow keys move a group the way a drag does: it moves in whole grid steps and keeps its shape, and no marcher is put on the grid on its own. To put every selected marcher onto the grid, use <Ui k="actions.alignment.snapToCustomFraction" /> (<Kbd action="snapToNearestCustomFraction" />) in the <Ui k="inspector.shape.alignmentTab" /> tab.
 
 The same keys work with the other arrows. To nudge with other keys, such as <Kbd keys="W" />, <Kbd keys="A" />, <Kbd keys="S" /> and <Kbd keys="D" />, add them in <Ui k="settings.title" /> › <Ui k="settings.shortcuts" />; see [Change a shortcut](/guides/reference/keyboard-shortcuts/#change-a-shortcut). Each direction is its own shortcut, and so is each of its <Kbd keys="Alt" />, <Kbd keys="Shift" /> and <Kbd keys="Alt+Shift" /> versions: all of them for four letters is 16 shortcuts.
 
@@ -80,7 +82,7 @@ In the tablet layout, the inspector shows a <Ui k="inspector.marcher.move.title"
 
 ## Snap to a grid of steps
 
-In a new show nothing snaps: a dragged marcher goes exactly where the pointer puts it, and an arrow key lands it on a whole step. Coordinate rounding makes dragged marchers land on a grid of steps instead, for example every half step across the field and every step front to back.
+In a new show nothing snaps: a dragged marcher goes exactly where the pointer puts it, and an arrow key moves it exactly one step. Coordinate rounding makes dragged marchers land on a grid of steps instead, for example every half step across the field and every step front to back.
 
 <Media
   id="marchers-coordinate-rounding"
