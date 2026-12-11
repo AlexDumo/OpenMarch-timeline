@@ -222,71 +222,81 @@ const isSharedSpotRefusal = (error: unknown): boolean =>
     error.code === "E-ARGS" &&
     error.text?.key === "timeline.refusals.route.spotShared";
 
-/**
- * One write on a group path as one undoable edit named `name`: the members' route found (their
- * copies regrouped onto one), the edit run on it, then, unless `keepLive`, every member Detached
- * from that route, so each keeps its own copy. A new drawing (`draw`) may find no route and
- * write one; any other edit is refused when the members aren't on one group path or on identical
- * copies (a copy edited alone since), so one copy is never edited for them all. When a member's
- * spot is shared (D-22) the group path stays live, and `shared` names who share.
- */
-export async function writeGroupPath<R>({
-    db,
-    name,
-    timelineId,
-    marcherIds,
-    keepLive,
-    transitions,
-    ...edit
-}: {
-    db: DbConnection;
-    name: string;
+/** What a group path write is given: the members, how it ends, and the edit */
+export type GroupPathWrite<R> = {
     timelineId: number;
     marcherIds: readonly number[];
     keepLive: boolean;
     /** Each member's transition on the path shown (`memberLanes`) */
     transitions?: MemberTransitions;
-} & GroupEdit<R>): Promise<GroupWrite<R>> {
-    return await transactionWithHistory(db, name, async (tx) => {
-        const found = await membersRouteInTransaction(
-            tx,
-            timelineId,
-            marcherIds,
-            transitions,
-        );
-        let result: R;
-        let routeId: number;
-        if (edit.draw) {
-            result = await edit.edit(tx, found?.routeId ?? null);
-            routeId = edit.routeOf(result);
-        } else {
-            if (!found) refuse(routeRefusal.copiesApart());
-            result = await edit.edit(tx, found.routeId);
-            routeId = found.routeId;
-        }
-        const fromCopies = found?.fromCopies ?? false;
-        const live = { result, baked: false, fromCopies, routes: {} };
-        if (keepLive || new Set(marcherIds).size < 2)
-            return { ...live, shared: [] };
-        const shared = await sharedSpotNames(
+} & GroupEdit<R>;
+
+/**
+ * One write on a group path inside `tx`: the members' route found (their copies regrouped onto
+ * one), the edit run on it, then, unless `keepLive`, every member Detached from that route, so
+ * each keeps its own copy. A new drawing (`draw`) may find no route and write one; any other edit
+ * is refused when the members aren't on one group path or on identical copies (a copy edited alone
+ * since), so one copy is never edited for them all. When a member's spot is shared (D-22) the
+ * group path stays live, and `shared` names who share. An agent's command runs it in its own one
+ * undo step (`commands/paths.ts`); the person's pen through `writeGroupPath`.
+ */
+export async function writeGroupPathInTransaction<R>(
+    tx: DbTransaction,
+    {
+        timelineId,
+        marcherIds,
+        keepLive,
+        transitions,
+        ...edit
+    }: GroupPathWrite<R>,
+): Promise<GroupWrite<R>> {
+    const found = await membersRouteInTransaction(
+        tx,
+        timelineId,
+        marcherIds,
+        transitions,
+    );
+    let result: R;
+    let routeId: number;
+    if (edit.draw) {
+        result = await edit.edit(tx, found?.routeId ?? null);
+        routeId = edit.routeOf(result);
+    } else {
+        if (!found) refuse(routeRefusal.copiesApart());
+        result = await edit.edit(tx, found.routeId);
+        routeId = found.routeId;
+    }
+    const fromCopies = found?.fromCopies ?? false;
+    const live = { result, baked: false, fromCopies, routes: {} };
+    if (keepLive || new Set(marcherIds).size < 2)
+        return { ...live, shared: [] };
+    const shared = await sharedSpotNames(tx, timelineId, marcherIds, routeId);
+    if (shared.length > 0) return { ...live, shared };
+    try {
+        const { routes } = await detachInTransaction({
             tx,
             timelineId,
             marcherIds,
             routeId,
-        );
-        if (shared.length > 0) return { ...live, shared };
-        try {
-            const { routes } = await detachInTransaction({
-                tx,
-                timelineId,
-                marcherIds,
-                routeId,
-            });
-            // Copies made together carry no link to a group path that's gone (AP-H3 swept it)
-            return { result, baked: true, fromCopies, routes, shared: [] };
-        } catch (error) {
-            if (isSharedSpotRefusal(error)) return { ...live, shared: [] };
-            throw error;
-        }
-    });
+        });
+        // Copies made together carry no link to a group path that's gone (AP-H3 swept it)
+        return { result, baked: true, fromCopies, routes, shared: [] };
+    } catch (error) {
+        if (isSharedSpotRefusal(error)) return { ...live, shared: [] };
+        throw error;
+    }
+}
+
+/** `writeGroupPathInTransaction` as one undoable edit named `name` */
+export async function writeGroupPath<R>({
+    db,
+    name,
+    ...write
+}: {
+    db: DbConnection;
+    name: string;
+} & GroupPathWrite<R>): Promise<GroupWrite<R>> {
+    return await transactionWithHistory(db, name, (tx) =>
+        writeGroupPathInTransaction(tx, write),
+    );
 }

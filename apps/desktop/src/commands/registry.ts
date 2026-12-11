@@ -24,6 +24,9 @@ import { agentCommandResultSchema } from "./result";
 import { swapMarchersCommand } from "./swapMarchers";
 import { CUE_COMMANDS } from "./cues";
 import { placeShapeCommand } from "./placeShape";
+import { removePathCommand, setPathCommand } from "./paths";
+import { setFollowCommand } from "./follow";
+import { setMarcherOrderCommand } from "./marcherOrder";
 import type { AnyCommand } from "./types";
 
 /**
@@ -51,6 +54,10 @@ export const COMMANDS: readonly AnyCommand[] = [
     defineAsShownCommand,
     unsetKeyframesCommand,
     placeShapeCommand,
+    setPathCommand,
+    removePathCommand,
+    setFollowCommand,
+    setMarcherOrderCommand,
 ];
 
 /** The commands agents may call: only those flagged `forAgents` */

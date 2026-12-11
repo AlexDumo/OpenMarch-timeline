@@ -73,6 +73,84 @@ const EXAMPLES: Record<string, { valid: unknown[]; invalid: unknown[] }> = {
             },
         ],
     },
+    // The path tools need a show with moves and a running timeline: their valid calls are in
+    // paths.test.ts
+    set_path: {
+        valid: [],
+        invalid: [
+            {},
+            { performers: [1], points: [{ x_steps: 0, y_steps: 30 }] },
+            { performers: [1], when: { page: 2 }, points: [] },
+            {
+                performers: [],
+                when: { page: 2 },
+                points: [{ x_steps: 0, y_steps: 30 }],
+            },
+            {
+                performers: [1, 1],
+                when: { page: 2 },
+                points: [{ x_steps: 0, y_steps: 30 }],
+            },
+            {
+                performers: [1],
+                when: { page: 2 },
+                points: [{ x_steps: 0 }],
+            },
+            {
+                performers: [1],
+                when: { page: 2 },
+                points: [{ x_steps: 0, y_steps: 30, tension: 1 }],
+            },
+        ],
+    },
+    remove_path: {
+        valid: [],
+        invalid: [
+            {},
+            { performers: [1] },
+            { performers: [], when: { page: 2 } },
+        ],
+    },
+    set_follow: {
+        valid: [],
+        invalid: [
+            {},
+            {
+                performers: [1],
+                when: { page: 2 },
+                trail: [{ x_steps: 0, y_steps: 30 }],
+            },
+            { performers: [1, 2], when: { page: 2 }, trail: [] },
+            {
+                performers: [1, 2],
+                when: { page: 2 },
+                trail: [{ x_steps: 0, y_steps: 30 }],
+                ends: "ripple",
+            },
+            {
+                performers: [1, 2],
+                when: { page: 2 },
+                trail: [{ x_steps: 0, y_steps: 30 }],
+                spacing_steps: 0,
+            },
+            {
+                performers: [1, 2],
+                when: { page: 2 },
+                trail: [{ x_steps: 0, y_steps: 30 }],
+                leader: 0,
+            },
+        ],
+    },
+    set_marcher_order: {
+        valid: [],
+        invalid: [
+            {},
+            { action: "set", performers: [1, 2] },
+            { action: "set", performers: [1], when: { page: 2 } },
+            { action: "sort", performers: [1, 2], when: { page: 2 } },
+            { action: "reverse", performers: [1, 1], when: { page: 2 } },
+        ],
+    },
     configure_field: {
         valid: [
             { template: "COLLEGE_FOOTBALL_FIELD_WITH_END_ZONES" },
@@ -345,6 +423,10 @@ describe("the command registry", () => {
             "define_as_shown",
             "unset_keyframes",
             "place_shape",
+            "set_path",
+            "remove_path",
+            "set_follow",
+            "set_marcher_order",
         ]);
         // Swap says where with `when`, a page or the person's time selection as read (#1600)
         // Ids as agents give them, and `when` required for agents (council plan 2026-12-11)

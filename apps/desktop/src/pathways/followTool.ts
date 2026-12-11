@@ -20,7 +20,10 @@ import {
 } from "@/db-functions/timelineTrailRipplePlan";
 import type { DbConnection } from "@/db-functions/types";
 import { isBasicMode } from "@/stores/EditorModeStore";
-import { useTimelineSelectionStore } from "@/stores/TimelineSelectionStore";
+import {
+    useTimelineSelectionStore,
+    type TimelineSelectionState,
+} from "@/stores/TimelineSelectionStore";
 import { basicPageBox } from "@/timeline/timelineCoordinateWrites";
 import { translateTimelineText } from "@/timeline/translateTimelineText";
 import { currentShapeField } from "@/shapes/field/shapeField";
@@ -35,10 +38,20 @@ import type { RippleForm } from "@/db-functions/timelineTrailRipplePlan";
  * the page box at the playhead (past the last page, the window after the last flag). Null at home.
  */
 export function followWindowNow(): TrailWindow | null {
-    const state = useTimelineSelectionStore.getState();
+    return followWindowIn(useTimelineSelectionStore.getState(), isBasicMode());
+}
+
+/**
+ * The window a trail is dragged in for a time selection `state` (`followWindowNow`'s rule): an
+ * agent's `when` gives the state instead of the person's timeline (`commands/follow.ts`)
+ */
+export function followWindowIn(
+    state: Pick<TimelineSelectionState, "selection" | "pageBoxes">,
+    basic: boolean,
+): TrailWindow | null {
     const { selection } = state;
     if (selection.kind !== "range") return null;
-    if (isBasicMode()) {
+    if (basic) {
         const box = basicPageBox(state, selection.end);
         if (box) return box;
     }
