@@ -4,12 +4,13 @@
  * transitions, and Body rows are laid out one channel after another, so
  * rows add up across channels instead of multiplying (clips × holds).
  *
- * A row is one sample of every bone's skinning matrix, four texels a bone
- * (a column each). An entry of `frames` samples takes `frames + 1` rows: the
- * closing sample lets playback blend across a loop's seam. Rows wrap into
- * columns of `maxRows` (WebGL2 guarantees 2048), each column a row of bones
- * wide. Pure: no three.js.
+ * A row is one sample of every bone's skinning matrix, stored as
+ * `bakeFormat.ts` says. An entry of `frames` samples takes `frames + 1` rows:
+ * the closing sample lets playback blend across a loop's seam. Rows wrap
+ * into columns of `maxRows` (2048 to 4096, as tall as the device allows:
+ * `bakeLimits`), each column a row of bones wide. Pure: no three.js.
  */
+import { MAX_ROWS_PER_COLUMN, MAX_TEXTURE, rowTexels } from "./bakeFormat";
 
 /** The channels that own bake rows. Facing has none: it turns the instance. */
 export type BakeChannel = "feet" | "horn" | "body";
@@ -18,9 +19,6 @@ export const BAKE_CHANNELS: readonly BakeChannel[] = ["feet", "horn", "body"];
 
 /** Samples per count, the clips' own rate. */
 export const SAMPLES_PER_COUNT = 30;
-
-/** Texture width (and height) every WebGL2 system supports. */
-export const MAX_TEXTURE = 4096;
 
 export interface BakeEntry {
     name: string;
@@ -46,7 +44,7 @@ export interface BakeLayout {
     bones: number;
     rowsPerColumn: number;
     columns: number;
-    /** Texture width in texels: bones × 4 × columns. */
+    /** Texture width in texels: a row's texels (`rowTexels`) × columns. */
     width: number;
 }
 
@@ -63,7 +61,7 @@ export function bakeLayout(
     {
         bones,
         samplesPerCount = SAMPLES_PER_COUNT,
-        maxRows = 2048,
+        maxRows = MAX_ROWS_PER_COLUMN,
         maxWidth = MAX_TEXTURE,
     }: BakeLayoutOptions,
 ): BakeLayout {
@@ -88,23 +86,10 @@ export function bakeLayout(
     }
     const rowsPerColumn = Math.max(1, Math.min(total, maxRows));
     const columns = Math.max(1, Math.ceil(total / rowsPerColumn));
-    const width = bones * 4 * columns;
+    const width = rowTexels(bones) * columns;
     if (width > maxWidth)
         throw new Error(
             `bakeLayout: ${total} rows need a texture ${width} texels wide, over ${maxWidth}`,
         );
     return { rows, total, channels, bones, rowsPerColumn, columns, width };
-}
-
-/** The texel (x, y) holding bone `bone`'s first matrix column in row `row`. */
-export function rowTexel(
-    layout: Pick<BakeLayout, "rowsPerColumn" | "bones">,
-    row: number,
-    bone: number,
-): [x: number, y: number] {
-    const col = Math.floor(row / layout.rowsPerColumn);
-    return [
-        col * layout.bones * 4 + bone * 4,
-        row - col * layout.rowsPerColumn,
-    ];
 }

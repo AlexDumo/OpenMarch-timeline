@@ -19,6 +19,7 @@ import {
 import Store from "electron-store";
 import { dialogDefaultPath, rememberDialogFolder } from "./dialogFolder";
 import { createLaunchFile } from "./launchFile";
+import { startupShowToOpen } from "./startupShow";
 import * as fs from "fs";
 import { release } from "node:os";
 import {
@@ -84,7 +85,17 @@ import {
     discordShowNameEnabled,
 } from "../../src/discord/discordPresenceSettings";
 import { textContextMenuTemplate } from "./textContextMenu";
-import { openSettingsWindow } from "./settings-window";
+import {
+    isSettingsWindowContents,
+    openSettingsWindow,
+} from "./settings-window";
+import { createSettingsGate } from "./settingsGate";
+import {
+    AGENTS_TURN_OFF_CHANNEL,
+    ANALYTICS_SET_CONSENT_CHANNEL,
+    SETTINGS_SET_FROM_AGENT_CHANNEL,
+    WORKING_COPY_SET_SAVES_CHANNEL,
+} from "../../src/settings/settingsChannels";
 import { registerReports, rememberDrillFile } from "./reports";
 import { TRAFFIC_LIGHT_POSITION } from "./traffic-lights";
 import { handleWindowOpen } from "./window-open-policy";
@@ -187,7 +198,6 @@ import {
 import type { WindowDefaults } from "./window-placement";
 import {
     LIST_DISPLAYS_CHANNEL,
-    WINDOW_OPEN_ON_SETTINGS,
     type DisplaysResponse,
 } from "../../src/settings/windowPlacementSettings";
 import { withAppCsp } from "./workerCsp";
@@ -203,7 +213,6 @@ import {
     moveRendererStorage,
 } from "./rendererStorageMove";
 import { startAgentsHost, type AgentsHost } from "./agents/agentsHost";
-import { touchesAgentsSettings } from "./agents/agentsSettings";
 import {
     initAuthBeforeReady,
     initAuthAfterReady,
@@ -296,51 +305,58 @@ const discordPresence = createDiscordPresence({
 });
 onMainLanguageChange(() => discordPresence.refresh());
 
-ipcMain.on("settings:set", (event, settings) => {
-    for (const [key, value] of Object.entries(settings)) {
-        store.set(key, value);
-    }
-    broadcastSettingsChanged(event.sender, settings);
-
-    // A display just chosen in Settings: an open window moves there now
-    if (WINDOW_OPEN_ON_SETTINGS.editor in settings)
-        moveToChosenDisplay(store, "editor", win, EDITOR_WINDOW_DEFAULTS);
-    if (WINDOW_OPEN_ON_SETTINGS.view3d in settings)
+const settingsGate = createSettingsGate<Electron.WebContents>({
+    store,
+    isSettingsWindow: (sender) => isSettingsWindowContents(sender),
+    isEditorWindow: (sender) =>
+        win !== null && !win.isDestroyed() && win.webContents === sender,
+    broadcastToOthers: (sender, change) =>
+        broadcastSettingsChanged(sender, change),
+    broadcastToAll: (change) => broadcastSettingsChangedToAll(change),
+    onEditorDisplayChanged: () =>
+        moveToChosenDisplay(store, "editor", win, EDITOR_WINDOW_DEFAULTS),
+    onView3dDisplayChanged: () =>
         moveToChosenDisplay(
             store,
             "view3d",
             getView3dWindow(),
             VIEW3D_WINDOW_DEFAULTS,
-        );
-
-    if (Object.prototype.hasOwnProperty.call(settings, "language")) {
-        setMainLanguage(settings.language);
-    }
-
+        ),
+    onLanguageChanged: (language) => setMainLanguage(language),
     // Basic leaves Play On and Loop out of the Playback menu. Save Now follows the open show's
     // working copy, not this setting (see onSessionChange).
-    if (Object.prototype.hasOwnProperty.call(settings, "editorMode"))
-        showApplicationMenu();
-
+    onEditorModeChanged: () => showApplicationMenu(),
     // Turning working-copy saves off publishes the open show now. It keeps its working copy
     // until it closes; the next open edits in place. Unpublished changes from earlier sessions
     // are still offered (ADR 0018).
-    if (settings[WORKING_COPY_SETTING] === false)
-        void workingCopies.current?.flush("setting-off");
-
-    if (Object.prototype.hasOwnProperty.call(settings, "automaticUpdates"))
-        updates?.setAutomaticDownload(
-            automaticUpdatesAreEnabled(settings.automaticUpdates),
-        );
-
-    if (
-        DISCORD_PRESENCE_SETTING in settings ||
-        DISCORD_SHOW_NAME_SETTING in settings
-    )
-        discordPresence.refresh();
-
+    onWorkingCopyDisabled: () =>
+        void workingCopies.current?.flush("setting-off"),
+    onAutomaticUpdatesChanged: (enabled) =>
+        updates?.setAutomaticDownload(enabled),
+    onDiscordSettingsChanged: () => discordPresence.refresh(),
     // The Agents switches (ADR 0022): off closes every agent connection at once
-    if (touchesAgentsSettings(settings)) void agents?.applySettings();
+    onAgentsSettingsChanged: () => agents?.applySettings(),
+    onRefused: (message) => console.warn(message),
+});
+
+ipcMain.on("settings:set", (event, settings) => {
+    settingsGate.setFromRenderer(event.sender, settings);
+});
+
+ipcMain.handle(SETTINGS_SET_FROM_AGENT_CHANNEL, (event, settings) => {
+    return settingsGate.setFromAgent(event.sender, settings);
+});
+
+ipcMain.on(AGENTS_TURN_OFF_CHANNEL, (event) => {
+    settingsGate.turnOffAgents(event.sender);
+});
+
+ipcMain.on(ANALYTICS_SET_CONSENT_CHANNEL, (event, optOut) => {
+    settingsGate.setAnalyticsConsent(event.sender, optOut);
+});
+
+ipcMain.handle(WORKING_COPY_SET_SAVES_CHANNEL, (event, enabled) => {
+    return settingsGate.setWorkingCopySaves(event.sender, enabled);
 });
 
 ipcMain.handle("settings:get", (_, key) => {
@@ -609,11 +625,15 @@ async function createWindow(title?: string) {
 }
 
 function resolveStartupDatabasePath(): string {
-    let pathToOpen = store.get("databasePath") as string;
-    const pathFromArgs =
-        launchFile.takeAtStartup() ??
-        process.argv.find((arg) => arg.endsWith(".dots"));
-    if (pathFromArgs) pathToOpen = pathFromArgs;
+    const { path: pathToOpen, forgetRemembered } = startupShowToOpen({
+        remembered: store.get("databasePath") as string | undefined,
+        fromLaunch:
+            launchFile.takeAtStartup() ??
+            process.argv.find((arg) => arg.endsWith(".dots")),
+        isPageEraFile,
+    });
+    // Just updated from 0.1: the launch page shows it in recent files instead
+    if (forgetRemembered) store.delete("databasePath");
     console.log(
         "Show to open at startup:",
         pathToOpen ? `one in ${whereIs(pathToOpen)}` : "none",
@@ -1338,6 +1358,14 @@ function broadcastSettingsChanged(
     for (const other of BrowserWindow.getAllWindows()) {
         if (other.webContents !== sender)
             other.webContents.send("settings:changed", change);
+    }
+}
+
+/** Tells every open window, including the sender (used for agent setting writes). */
+function broadcastSettingsChangedToAll(change: Record<string, unknown>) {
+    for (const window of BrowserWindow.getAllWindows()) {
+        if (!window.isDestroyed())
+            window.webContents.send("settings:changed", change);
     }
 }
 

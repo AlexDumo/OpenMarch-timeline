@@ -18,6 +18,7 @@ import {
  * Commands keep integer ids; this is the one place they are encoded on the way out. The kind of
  * an id is never guessed:
  * - `changed` is keyed by kind (`CHANGED_KINDS`);
+ * - `new_pages` are pages;
  * - a refusal's `ids` take the kind of the parameter it names, read from the tool's parameter
  *   schema (`idKindAt`);
  * - a warning's `ids` are always marchers or props (`commandWarningSchema`).
@@ -30,6 +31,12 @@ const CHANGED_KINDS: Record<string, IdKind> = {
     marchers: "m",
     props: "m",
     pages: "pg",
+    removed_pages: "pg",
+    cues: "cu",
+    removed_cues: "cu",
+    shapes: "sh",
+    removed_shapes: "sh",
+    ended_shapes: "sh",
 };
 
 /** A kind that can't be told: loud in tests, logged in the app (and encoded as a marcher's) */
@@ -41,28 +48,36 @@ function unknownKind(what: string): IdKind {
 }
 
 /**
- * `refusal` as the agent gets it. With the tool's parameter `schema`, its `ids` take the kind of
- * the parameter it names, and an id parameter that was missing or in the wrong form says what it
- * takes (`expected`), never "a number".
+ * `refusal` as the agent gets it. With the tool's parameter `schema`, its `ids` take `idsKind`
+ * when the refusal states one, else the kind of the parameter it names (`idKindAt`); `idsKind` is
+ * stripped before leaving the app. An id parameter that was missing or in the wrong form says what
+ * it takes (`expected`), never "a number".
  */
 export function agentRefusal(
     refusal: CommandRefusal,
     schema?: z.ZodType,
 ): AgentRefusal {
-    const { ids, ...rest } = refusal;
-    const kind =
+    const { ids, idsKind, ...rest } = refusal;
+    const paramKind =
         schema && refusal.param !== undefined
             ? idKindAt(schema, refusal.param.split("."))
             : undefined;
+    // An id parameter that was missing or in the wrong form says what it takes, never "a
+    // number"; a command's own `expected` (a count, say) stands
+    const typeOnly =
+        refusal.expected === undefined ||
+        /^an? (number|string|null)/.test(refusal.expected);
     const out: AgentRefusal = {
         ...rest,
-        ...(kind && refusal.code === "invalid_params"
-            ? { expected: expectedId(kind) }
+        ...(paramKind && refusal.code === "invalid_params" && typeOnly
+            ? { expected: expectedId(paramKind) }
             : {}),
     };
     if (ids !== undefined)
         out.ids = encodeIds(
-            kind ?? unknownKind(`refusal param "${refusal.param ?? ""}"`),
+            idsKind ??
+                paramKind ??
+                unknownKind(`refusal param "${refusal.param ?? ""}"`),
             ids,
         );
     return out;
@@ -73,7 +88,7 @@ export function agentResult(
     schema?: z.ZodType,
 ): AgentCommandResult {
     if (!result.ok) return agentRefusal(result, schema);
-    const { changed, warnings, target, ...rest } = result;
+    const { changed, new_pages, warnings, target, ...rest } = result;
     return {
         ...rest,
         ...(changed === undefined
@@ -89,6 +104,14 @@ export function agentResult(
                           ),
                       ]),
                   ),
+              }),
+        ...(new_pages === undefined
+            ? {}
+            : {
+                  new_pages: new_pages.map((page) => ({
+                      ...page,
+                      id: encodeId("pg", page.id),
+                  })),
               }),
         ...(warnings === undefined
             ? {}

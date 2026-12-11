@@ -289,12 +289,29 @@ describe("the tool list", () => {
                     "get_context",
                     "get_recent_changes",
                     "describe_step",
+                    "list_settings",
+                    "set_settings",
+                    "configure_show_settings",
+                    "control_playback",
+                    "go_to",
+                    "show_on_field",
+                    "wait_for_request",
+                    "cancel_request",
+                    "request_editor_mode",
+                    "request_working_copy_saves",
+                    "remove_unused_assets",
+                    "check_for_updates",
+                    "install_update",
+                    "upload_to_mobile",
+                    "export_coordinate_sheets",
+                    "export_drill_charts",
+                    "export_video",
                     "render_page_preview",
                     "configure_field",
                     "undo_my_last_change",
                 ]),
             );
-            for (const { listing, takesShow } of tools) {
+            for (const { listing, takesShow, worksWithoutShow } of tools) {
                 expect(listing.name).toMatch(/^[a-z][a-z0-9_]*$/);
                 expect(listing.title).toBeTruthy();
                 expect(listing.title).not.toContain(".");
@@ -302,8 +319,10 @@ describe("the tool list", () => {
                 expect(listing.inputSchema.type).toBe("object");
                 expect(listing.outputSchema.type).toBe("object");
                 expect(listing.annotations.openWorldHint).toBe(false);
-                // A tool that changes the show takes its id; a read tool doesn't
-                expect(takesShow).toBe(!listing.annotations.readOnlyHint);
+                // A tool that changes the show takes its id; read tools and app-level tools don't
+                expect(takesShow).toBe(
+                    !listing.annotations.readOnlyHint && !worksWithoutShow,
+                );
                 if (takesShow)
                     expect(listing.inputSchema.required).toContain("show");
             }
@@ -316,9 +335,15 @@ describe("the tool list", () => {
                 "get_page_positions",
                 "list_props",
                 "list_section_appearances",
+                "list_cues",
+                "list_shapes",
+                "run_checks",
                 "get_context",
                 "get_recent_changes",
                 "describe_step",
+                "list_settings",
+                "wait_for_request",
+                "check_for_updates",
                 "render_page_preview",
             ]);
         },

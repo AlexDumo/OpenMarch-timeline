@@ -6,9 +6,15 @@
 import { prepBase } from "./platformClip";
 import { plainRow } from "@/view3d/core/marchers/planner";
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { AnimationClip } from "three";
+import type { AnimationClip, WebGLRenderer } from "three";
 import type { Manifest } from "@/view3d/render/step-blend.js";
-import type { ChannelBake } from "@/view3d/render/channelBake";
+import type {
+    ChannelBake,
+    ChannelBakeOptions,
+} from "@/view3d/render/channelBake";
+import { bakeLimits } from "@/view3d/render/bakeFormat";
+import { composeModeFor } from "@/view3d/render/composer";
+import { isWebBuild } from "@/utilities/webBuild";
 import {
     BODY_TYPES,
     classSuffix,
@@ -24,6 +30,8 @@ import {
     loadCrabClipPack,
     loadCrabManifest,
     loadManifest,
+    loadTurnClipPack,
+    loadTurnsManifest,
     type LoadedBody,
 } from "./marcherAssets";
 import {
@@ -37,6 +45,7 @@ import {
 import type { FlagTiles } from "./flagDesigns";
 import { hornRowSpec } from "./hornRows";
 import { mirrorClip, shiftLoop, stillClip } from "./mirrorClip";
+import { LiveChanges } from "./liveChange";
 
 /**
  * Clips by name, backed by eager clips and/or lazy `GlbClipPack`s, with the
@@ -49,6 +58,8 @@ export class ClipSet extends Map<string, AnimationClip> {
     private readonly mirrors = new Map<string, { of: string; shift: number }>();
     private readonly stills = new Map<string, string>();
     private readonly packs: readonly GlbClipPack[];
+    /** Builds a clip this set doesn't have by name: live changes (`liveChange.ts`). */
+    resolve: ((name: string) => AnimationClip | undefined) | null = null;
 
     constructor(
         clips: Iterable<AnimationClip>,
@@ -99,7 +110,7 @@ export class ClipSet extends Map<string, AnimationClip> {
         }
         const mirror = this.mirrors.get(name);
         const source = mirror && this.findRaw(mirror.of);
-        if (!mirror || !source) return undefined;
+        if (!mirror || !source) return this.resolve?.(name);
         const mirrored = mirrorClip(source, name);
         const clip = mirror.shift ? shiftLoop(mirrored, name) : mirrored;
         this.set(name, clip);
@@ -109,7 +120,10 @@ export class ClipSet extends Map<string, AnimationClip> {
 
 export interface MarcherAssets {
     bodies: Map<BodyType, LoadedBody>;
+    /** The loaded manifests joined; live changes add their entries to it. */
     manifest: Manifest;
+    /** Builds the changes no shipped clip covers, for the planner (`PlanInput.liveChange`). */
+    live: LiveChanges;
     /** Clips by name, for every class loaded so far. */
     clips: Map<string, AnimationClip>;
     classes: ReadonlySet<HeightClass>;
@@ -119,13 +133,43 @@ export interface MarcherAssets {
      * 3D marchers appear immediately while extra heights and crab stream in.
      */
     isFull?: boolean;
-    /** Which request these assets answer: the classes, bodies and crab flag. */
+    /** Which request these assets answer: the classes, bodies, crab and turns flags. */
     key: string;
+    /** Whether the lazy `turns/` direction-change pack is joined into these assets. */
+    hasTurns?: boolean;
+}
+
+/**
+ * Assets from what loaded: the manifests joined, the clips over their packs,
+ * and the live changes built on top. Live changes add to a copy of the clip
+ * list, never to the shared manifests.
+ */
+function assembleAssets(
+    bodies: Map<BodyType, LoadedBody>,
+    manifests: readonly (Manifest | null)[],
+    packs: readonly GlbClipPack[],
+    rest: Pick<MarcherAssets, "classes" | "isFull" | "key" | "hasTurns">,
+): MarcherAssets {
+    const [base, ...more] = manifests;
+    const joined = joinManifests(base!, ...more);
+    const clips = new ClipSet([], joined, packs);
+    const planned: Manifest = {
+        ...(Array.isArray(joined) ? {} : joined),
+        clips: [...(Array.isArray(joined) ? joined : joined.clips)],
+    };
+    const live = new LiveChanges(
+        bodies.values().next().value!.scene,
+        clips,
+        planned,
+    );
+    clips.resolve = live.clipFor;
+    return { bodies, manifest: planned, live, clips, ...rest };
 }
 
 /**
  * The bodies, the manifest and the clips of `classes`, once loaded. `crab`
- * adds the crab step's clips, for a show with percussion.
+ * adds the crab step's clips, for a show with percussion; `turns` adds the
+ * direction changes at sizes other than 8-to-5, only once a show needs one.
  *
  * Loads in two stages when extra height classes or percussion crab packs are
  * needed and not yet cached:
@@ -140,10 +184,11 @@ export function useMarcherAssets(
     crab = false,
     bodyTypes: readonly BodyType[] = BODY_TYPES,
     onError?: (stage: "stage1" | "stage2") => void,
+    turns = false,
 ): MarcherAssets | null {
     const classKey = [...new Set(classes)].sort().join(",");
     const bodyKey = [...new Set(bodyTypes)].sort().join(",");
-    const key = `${classKey}|${crab ? "crab" : ""}|${bodyKey}`;
+    const key = `${classKey}|${crab ? "crab" : ""}|${bodyKey}|${turns ? "turns" : ""}`;
     const [assets, setAssets] = useState<MarcherAssets | null>(null);
     const onErrorRef = useRef(onError);
     onErrorRef.current = onError;
@@ -153,6 +198,8 @@ export function useMarcherAssets(
         let live = true;
         const wanted = classKey.split(",").map(Number) as HeightClass[];
         const wantedBodies = bodyKey.split(",") as BodyType[];
+        // Stage 1 only stands in for missing heights and crab steps: the
+        // turns pack alone loads behind the assets already showing
         const needsStage2 = crab || wanted.some((h) => h !== 1);
         const alreadyCached = areClipPacksReady(wanted, crab);
 
@@ -175,6 +222,12 @@ export function useMarcherAssets(
             const crabPacksP = crab
                 ? Promise.all(wanted.map(loadCrabClipPack))
                 : Promise.resolve<GlbClipPack[]>([]);
+            const turnsManifestP = turns
+                ? loadTurnsManifest()
+                : Promise.resolve(null);
+            const turnPacksP = turns
+                ? Promise.all(wanted.map(loadTurnClipPack))
+                : Promise.resolve<GlbClipPack[]>([]);
 
             Promise.all([
                 bodiesP,
@@ -182,23 +235,34 @@ export function useMarcherAssets(
                 allClassPacksP,
                 crabManifestP,
                 crabPacksP,
+                turnsManifestP,
+                turnPacksP,
             ])
                 .then(
-                    ([bodies, manifest, perClass, crabManifest, crabPacks]) => {
+                    ([
+                        bodies,
+                        manifest,
+                        perClass,
+                        crabManifest,
+                        crabPacks,
+                        turnsManifest,
+                        turnPacks,
+                    ]) => {
                         fullDone = true;
                         if (!live) return;
-                        const clips = new ClipSet([], crabManifest, [
-                            ...perClass,
-                            ...crabPacks,
-                        ]);
-                        setAssets({
-                            bodies,
-                            manifest: joinManifests(manifest, crabManifest),
-                            clips,
-                            classes: new Set(wanted),
-                            isFull: true,
-                            key,
-                        });
+                        setAssets(
+                            assembleAssets(
+                                bodies,
+                                [manifest, turnsManifest, crabManifest],
+                                [...perClass, ...turnPacks, ...crabPacks],
+                                {
+                                    classes: new Set(wanted),
+                                    isFull: true,
+                                    key,
+                                    hasTurns: turns,
+                                },
+                            ),
+                        );
                     },
                 )
                 .catch((e: unknown) => {
@@ -215,14 +279,14 @@ export function useMarcherAssets(
             Promise.all([bodiesP, manifestP, basePackP])
                 .then(([bodies, manifest, basePack]) => {
                     if (!live || fullDone) return;
-                    setAssets({
-                        bodies,
-                        manifest,
-                        clips: new ClipSet([], null, [basePack]),
-                        classes: new Set<HeightClass>([1]),
-                        isFull: false,
-                        key,
-                    });
+                    setAssets(
+                        assembleAssets(bodies, [manifest], [basePack], {
+                            classes: new Set<HeightClass>([1]),
+                            isFull: false,
+                            key,
+                            hasTurns: false,
+                        }),
+                    );
                     // Give Stage 1 models a breather to render before fetching
                     // & parsing extra height classes and the 10 MB crab manifest.
                     stageTwoTimer = setTimeout(startFullLoad, 150);
@@ -239,7 +303,7 @@ export function useMarcherAssets(
             live = false;
             if (stageTwoTimer !== null) clearTimeout(stageTwoTimer);
         };
-    }, [key, classKey, bodyKey, crab]);
+    }, [key, classKey, bodyKey, crab, turns]);
     // Keep previously loaded assets visible during quality/body-set transitions
     // so toggling quality never flashes back to stand-ins.
     if (!classKey || !bodyKey) return null;
@@ -249,6 +313,51 @@ export function useMarcherAssets(
 /** A clip of a height class by its base name, e.g. ("attention", 1.05). */
 export const clipName = (base: string, h: HeightClass) =>
     `${base}${classSuffix(h)}`;
+
+/** How the window bakes: `bakeChannels`' options, and a count that bakes again when it changes. */
+export interface WindowBakeOptions extends ChannelBakeOptions {
+    /** Bumped on each restored WebGL context, when the texture's texels were released. */
+    restores?: number;
+}
+
+const NO_BAKE_OPTIONS: WindowBakeOptions = {};
+
+/**
+ * How the 3D View bakes on `gl`: columns and width as the device allows,
+ * with the platform's memory budget (`bakeLimits`), and every texel kept
+ * on the CPU only where the CPU composes (`composeModeFor`).
+ */
+export function bakeOptionsFor(
+    gl: Pick<WebGLRenderer, "capabilities" | "extensions">,
+): Required<ChannelBakeOptions> {
+    return {
+        limits: bakeLimits(
+            gl.capabilities.maxTextureSize,
+            isWebBuild ? "web" : "desktop",
+        ),
+        cpuCopy: composeModeFor(gl) === "cpu" ? "full" : "excerpt",
+    };
+}
+
+/**
+ * How many times `canvas`'s WebGL context has been restored, while
+ * `watch`: a restored context gets a blank bake texture once its texels
+ * were released, so the bake is made again from the clips.
+ */
+export function useContextRestores(
+    canvas: HTMLCanvasElement,
+    watch: boolean,
+): number {
+    const [restores, setRestores] = useState(0);
+    useEffect(() => {
+        if (!watch) return;
+        const restored = () => setRestores((n) => n + 1);
+        canvas.addEventListener("webglcontextrestored", restored);
+        return () =>
+            canvas.removeEventListener("webglcontextrestored", restored);
+    }, [canvas, watch]);
+    return restores;
+}
 
 /**
  * Bakes `names` (clip names with their class suffix) as Feet rows and
@@ -270,6 +379,8 @@ export function useMarcherBodies(
     flats?: FlatsResources,
     /** Each show flag design's tile in the flags' texture (`useFlagArtworkAtlas`). */
     flagTiles?: FlagTiles,
+    /** The device's limits and CPU copy (`bakeOptionsFor`); keep it the same object between renders. */
+    bakeOptions: WindowBakeOptions = NO_BAKE_OPTIONS,
 ): MarcherBodies | null {
     const namesKey = [...new Set(names)].sort().join(",");
     const rowsKey = rows ? [...new Set(rows)].sort().join("|") : null;
@@ -297,6 +408,7 @@ export function useMarcherBodies(
             foot,
             horn,
             rowsKey === null ? undefined : new Set(rowsKey.split("|")),
+            bakeOptions,
         );
         const { feet, horn: hornCh } = baked.layout.channels;
         // eslint-disable-next-line no-console -- the bake size and time are the main cost to watch
@@ -305,10 +417,12 @@ export function useMarcherBodies(
                 `(Feet ${feet.rows} texture rows, Horn ${hornCh.rows}), ` +
                 `${baked.layout.width} texels wide, ` +
                 `${(baked.bytes / 1e6).toFixed(1)} MB, in ` +
-                `${(performance.now() - t0).toFixed(0)} ms`,
+                `${(performance.now() - t0).toFixed(0)} ms; ` +
+                `${baked.layout.rowsPerColumn} rows a column, ` +
+                `${(baked.cpuBytes / 1e6).toFixed(1)} MB kept on the CPU (${baked.cpuCopy})`,
         );
         return baked;
-    }, [assets, namesKey, foot, rowsKey, hornKey]);
+    }, [assets, namesKey, foot, rowsKey, hornKey, bakeOptions]);
     useEffect(() => () => bake?.texture.dispose(), [bake]);
 
     const bodies = useMemo(() => {

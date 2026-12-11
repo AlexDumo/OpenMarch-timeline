@@ -146,7 +146,14 @@ export class RendererBridge {
         args: unknown,
         client: string | null,
         signal?: AbortSignal,
-        { readOnly = false }: { readOnly?: boolean } = {},
+        {
+            readOnly = false,
+            requester = null,
+        }: {
+            readOnly?: boolean;
+            /** Who is asking, as main knows it (`URL_ROUTE_REQUESTER` or a socket connection's key) */
+            requester?: string | null;
+        } = {},
     ): Promise<AgentCallResult> {
         const target = this.target;
         if (!target || !this.ready)
@@ -196,6 +203,7 @@ export class RendererBridge {
                     tool,
                     args,
                     client,
+                    requester,
                 } satisfies AgentCall);
             } catch {
                 this.pending.delete(callId);

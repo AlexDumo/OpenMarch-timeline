@@ -68,6 +68,7 @@ import type {
     KitResult,
     VenueKitId,
 } from "@/view3d/core/types";
+import type { TimedCut, TransitionNow } from "@/cameraLane/cameraLaneModel";
 import { cameraLens, clampEyeWidth } from "@/view3d/core/cameraList";
 import {
     isEnclosedKit,
@@ -96,6 +97,7 @@ import { requestDraw } from "../drawWake";
 import { pickAlong } from "../scenePick";
 import {
     cameraIndexForKey,
+    easeInOutCubic,
     FLY_IN_OFFSET,
     MIN_EYE_Y,
     openingCamera,
@@ -115,11 +117,15 @@ import { timedCuts } from "@/cameraLane/cameraLaneModel";
 import {
     isLaneCutting,
     laneCutAt,
+    laneTransitionAt,
+    previewTransitionAt,
     backToCameras,
     useDirectorStore,
     whileLaneCuts,
     wideShotPose,
 } from "../cinema/directorStore";
+import { blendPoses, transitionPose } from "../cinema/transitionPose";
+import { setPictureTransition } from "../cinema/pictureTransition";
 import { useCinemaContext } from "../cinema/subjectPoints";
 import { FOLLOW_KEY, framingOf, POV_KEY, useFollowStore } from "./followStore";
 import { FollowController } from "./followController";
@@ -176,7 +182,7 @@ const scratch = new Vector3();
  * frame. Reads the scene store on arrival, so a venue change mid-flight
  * uses the new kit and crowd.
  */
-function clearCrowdAround(position: Vector3Tuple) {
+export function clearCrowdAround(position: Vector3Tuple) {
     const { kit, crowd } = useView3dSceneStore.getState();
     if (!kit || !crowd) return;
     kit.root.updateMatrixWorld();
@@ -222,7 +228,7 @@ export function pickSeatEye(
  * width, else the venue's, `KitResult.seatView`) and how far the head turns
  * there (`CameraSeat.look`). A picked seat has neither of its own.
  */
-function sitOptions(seat?: CameraSeat): {
+export function sitOptions(seat?: CameraSeat): {
     widthDeg: number;
     limits: ReturnType<typeof lookLimits>;
 } {
@@ -1323,14 +1329,126 @@ export default function CameraRig({
         };
     }, [gl, camera, rig, follow]);
 
+    /** The smooth move being played, so its start is set up once. */
+    const smoothRef = useRef<number | null>(null);
+    /** The crossfade whose incoming camera's seat was cleared of crowd. */
+    const crowdClearedForRef = useRef<number | null>(null);
+    /**
+     * Plays a smooth move this frame: the rig glides from the outgoing camera's pose to the
+     * incoming one's, roll included. At its start the lens and its width go to the incoming
+     * camera's, blending in over the move. False when either camera can't be placed now; the cut
+     * then plays as a cut.
+     */
+    const smoothMove = (
+        transition: TransitionNow,
+        cameras: readonly CameraSeat[],
+        showMs: number,
+        playing: boolean,
+    ): boolean => {
+        const ctx = cinemaRef.current;
+        const from = transitionPose(
+            transition.from.cameraId,
+            cameras,
+            showMs,
+            ctx,
+        );
+        const to = transitionPose(transition.to.cameraId, cameras, showMs, ctx);
+        if (!from || !to) return false;
+        setPictureTransition(null);
+        if (smoothRef.current !== transition.to.cutId) {
+            smoothRef.current = transition.to.cutId;
+            const incoming = cameras.find(
+                (c) => c.id === transition.to.cameraId,
+            );
+            whileLaneCuts(() => {
+                endFollowRef.current();
+                const store = useCameraStore.getState();
+                store._setEyeLens(!!incoming && cameraLens(incoming) === "eye");
+                if (incoming) seatLens.hfovDeg = sitOptions(incoming).widthDeg;
+                store._setFocus(incoming?.focus ?? null);
+            });
+        }
+        const shown = blendPoses(from, to, easeInOutCubic(transition.t));
+        rig.jumpTo(shown.position, shown.target, shown.fovDeg, shown.rollDeg);
+        // The cut is put on again, as a cut, when the move ends
+        laneShownRef.current = null;
+        if (playing) requestDraw(100);
+        return true;
+    };
+
     // Runs before the scene's own frame work, so `kit.onFrame` (roof
     // hiding) sees this frame's camera.
     useFrame(() => {
         const now = performance.now();
         const showMs = useView3dSyncStore.getState().showMs();
-        const cut = laneCutAt(showMs);
-        if (!cut) laneShownRef.current = null;
-        else {
+        // A transition between two cuts (fork #1524). A crossfade keeps the outgoing cut on and
+        // draws the incoming camera over it (`TransitionDraw`); a dip shows the outgoing cut, then
+        // the incoming one from the black midpoint, lens and all, under the black; a smooth move
+        // glides the rig from one to the other
+        // A transition pointed at in Preview's cut menu plays on a loop instead (`previewLoop.ts`)
+        const preview = previewTransitionAt(now);
+        const transition: TransitionNow | null = preview
+            ? preview.transition === "cut"
+                ? null
+                : (preview as TransitionNow)
+            : laneTransitionAt(showMs);
+        const cameras = useView3dSceneStore.getState().cameras;
+        const playing =
+            !!preview || useView3dSyncStore.getState().clock?.playing === true;
+        let onCut: TimedCut | null =
+            preview?.transition === "cut"
+                ? preview.t >= 0.5
+                    ? preview.to
+                    : preview.from
+                : null;
+        if (preview?.transition === "cut") requestDraw(100);
+        if (transition?.transition === "smooth") {
+            if (smoothMove(transition, cameras, showMs, playing)) return;
+        } else if (transition?.transition === "dip") {
+            const t = transition.t;
+            onCut = t >= 0.5 ? transition.to : transition.from;
+            setPictureTransition({
+                kind: "dip",
+                amount: 1 - Math.abs(2 * t - 1),
+            });
+            if (playing) requestDraw(100);
+        } else if (transition?.transition === "crossfade") {
+            onCut = transition.from;
+            const pose = transitionPose(
+                transition.to.cameraId,
+                cameras,
+                showMs,
+                cinemaRef.current,
+            );
+            const incoming = cameras.find(
+                (camera) => camera.id === transition.to.cameraId,
+            );
+            setPictureTransition(
+                pose && {
+                    kind: "crossfade",
+                    amount: transition.t,
+                    pose,
+                    eyeWidthDeg:
+                        incoming &&
+                        cameraLens(incoming) === "eye" &&
+                        useCameraStore.getState().eyeLensDrawable
+                            ? sitOptions(incoming).widthDeg
+                            : null,
+                },
+            );
+            // A camera in the stands fades in from a clear seat, as it does once on
+            if (pose && crowdClearedForRef.current !== transition.to.cutId) {
+                crowdClearedForRef.current = transition.to.cutId;
+                clearCrowdAround(pose.position);
+            }
+            if (playing) requestDraw(100);
+        } else setPictureTransition(null);
+        if (transition?.transition !== "smooth") smoothRef.current = null;
+        const cut = onCut ?? laneCutAt(showMs);
+        if (!cut) {
+            laneShownRef.current = null;
+            seatLens.snap = false;
+        } else {
             const cameras = useView3dSceneStore.getState().cameras;
             const shown = laneShownRef.current;
             if (
@@ -1340,6 +1458,10 @@ export default function CameraRig({
                 shown.cameras !== cameras
             ) {
                 const seat = cameras.find((c) => c.id === cut.cameraId);
+                // The picture changes at once at a cut, its lens too
+                const eye = !!seat && cameraLens(seat) === "eye";
+                if (eye !== useCameraStore.getState().eyeLens)
+                    seatLens.snap = true;
                 whileLaneCuts(() => {
                     endFollowRef.current();
                     if (seat) flyToSeatRef.current(seat, true);

@@ -125,6 +125,7 @@ export function startView3dSync(
                     director: {
                         on: payload.on,
                         look: payload.look,
+                        preview: payload.preview ?? null,
                         cutBlocked: payload.cutBlocked,
                     },
                 });

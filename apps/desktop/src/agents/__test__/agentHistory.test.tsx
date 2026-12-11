@@ -4,6 +4,7 @@ import {
     fireEvent,
     render,
     screen,
+    waitFor,
 } from "@testing-library/react";
 import {
     afterEach,
@@ -24,6 +25,17 @@ import {
     subscribeHistorySteps,
     type HistoryActor,
 } from "@/db-functions/historySteps";
+import { AGENTS_TURN_OFF_CHANNEL } from "@/settings/settingsChannels";
+import { useIsPlayingStore } from "@/stores/IsPlayingStore";
+import {
+    clearAgentPlaybackOwner,
+    setAgentPlaybackOwner,
+} from "../agentPlaybackStore";
+import {
+    recordAgentRevertEntry,
+    resetAgentRevertEntries,
+    RevertBlockedError,
+} from "../agentRevertStore";
 import { historyActionLabel, historyDoneMessage } from "../historyLabels";
 import { agentDisplayName } from "../runAgentCall";
 import AgentIndicator from "../AgentIndicator";
@@ -68,6 +80,9 @@ beforeAll(async () => {
 });
 beforeEach(() => {
     resetHistorySteps();
+    resetAgentRevertEntries();
+    clearAgentPlaybackOwner();
+    useIsPlayingStore.setState({ isPlaying: false });
     group = 0;
 });
 afterEach(cleanup);
@@ -185,5 +200,153 @@ describe("the recent changes list", () => {
             undo: "Undo Configure the field · Claude Desktop",
             redo: null,
         });
+    });
+
+    it("turns off agents through the one-way agents:turnOff channel", () => {
+        step(claude, "Configure the field");
+        renderIndicator();
+        fireEvent.click(screen.getByTestId("agent-indicator"));
+        fireEvent.click(screen.getByText("Turn off Agents"));
+        expect(window.electron.send).toHaveBeenCalledWith(
+            AGENTS_TURN_OFF_CHANNEL,
+        );
+        expect(window.electron.send).not.toHaveBeenCalledWith(
+            "settings:set",
+            expect.anything(),
+        );
+    });
+
+    it("shows the Revert drawer for non-undo agent changes and reverts one or all in one click", async () => {
+        const calls: string[] = [];
+        recordAgentRevertEntry({
+            category: "setting",
+            agent: "Claude Desktop",
+            madeAt: Date.now() - 1000,
+            labelKey: "agents.settingNames.field_venue",
+            fromValue: "off",
+            toValue: "faint",
+            revert: () => {
+                calls.push("venue->off");
+            },
+        });
+        recordAgentRevertEntry({
+            category: "setting",
+            agent: "Claude Desktop",
+            madeAt: Date.now(),
+            labelKey: "agents.settingNames.facing_arrows",
+            fromValue: false,
+            toValue: true,
+            revert: () => {
+                calls.push("arrows->false");
+            },
+        });
+
+        // No undo history steps exist: the pill still appears because of the non-undo changes
+        renderIndicator();
+        const pill = screen.getByTestId("agent-indicator");
+        expect(pill.textContent).toContain("Claude Desktop");
+        fireEvent.click(pill);
+
+        const rows = screen.getAllByTestId("agent-revert-row");
+        expect(rows).toHaveLength(2);
+        expect(rows[0]!.textContent).toContain("Facing arrows");
+        expect(rows[0]!.textContent).toContain("Off → On");
+        expect(rows[1]!.textContent).toContain("Venue look");
+        expect(rows[1]!.textContent).toContain("off → faint");
+
+        // Revert the first (newest) entry alone
+        const buttons = screen.getAllByTestId("agent-revert-button");
+        fireEvent.click(buttons[0]!);
+        await waitFor(() => {
+            expect(calls).toEqual(["arrows->false"]);
+        });
+        await waitFor(() => {
+            expect(
+                screen.getAllByTestId("agent-revert-row")[0],
+            ).toHaveAttribute("data-reverted", "true");
+        });
+
+        // Add another entry and click Revert all
+        act(() => {
+            recordAgentRevertEntry({
+                category: "setting",
+                agent: "Claude Desktop",
+                madeAt: Date.now(),
+                labelKey: "agents.settingNames.field_venue",
+                fromValue: "faint",
+                toValue: "full",
+                revert: () => {
+                    calls.push("venue->faint");
+                },
+            });
+        });
+        fireEvent.click(screen.getByTestId("agent-revert-all"));
+        await waitFor(() => {
+            // Unwinds newest-first so stacked changes restore the original value
+            expect(calls).toEqual([
+                "arrows->false",
+                "venue->faint",
+                "venue->off",
+            ]);
+        });
+    });
+
+    it('shows "Playing · <agent>" in the pill while agent-started playback is running and clears when stopped', () => {
+        act(() => {
+            setAgentPlaybackOwner("Claude Desktop");
+            useIsPlayingStore.setState({ isPlaying: true });
+        });
+        renderIndicator();
+        const pill = screen.getByTestId("agent-indicator");
+        expect(pill.textContent).toBe("Playing · Claude Desktop");
+        expect(pill).toHaveAttribute("data-playing", "true");
+
+        act(() => {
+            useIsPlayingStore.setState({ isPlaying: false });
+        });
+        expect(screen.queryByTestId("agent-indicator")).toBeNull();
+    });
+
+    it("keeps a Revert row live with its reason when reverting is blocked, then succeeds once unblocked", async () => {
+        let blocked = true;
+        recordAgentRevertEntry({
+            category: "selection",
+            agent: "Claude Desktop",
+            madeAt: Date.now(),
+            labelKey: "agents.revert.selection",
+            labelParams: { count: 3 },
+            revert: () => {
+                if (blocked) {
+                    throw new RevertBlockedError("Stop playback first.");
+                }
+            },
+        });
+
+        renderIndicator();
+        fireEvent.click(screen.getByTestId("agent-indicator"));
+        fireEvent.click(screen.getByTestId("agent-revert-button"));
+
+        await waitFor(() => {
+            expect(screen.getByTestId("agent-revert-error").textContent).toBe(
+                "Stop playback first.",
+            );
+        });
+        // Row stays live (not greyed out / reverted) and button remains clickable
+        expect(screen.getByTestId("agent-revert-row")).not.toHaveAttribute(
+            "data-reverted",
+            "true",
+        );
+        expect(screen.getByTestId("agent-revert-button")).toBeEnabled();
+
+        // Once unblocked, clicking Revert again succeeds and clears the error
+        blocked = false;
+        fireEvent.click(screen.getByTestId("agent-revert-button"));
+        await waitFor(() => {
+            expect(screen.getByTestId("agent-revert-row")).toHaveAttribute(
+                "data-reverted",
+                "true",
+            );
+        });
+        expect(screen.queryByTestId("agent-revert-error")).toBeNull();
     });
 });

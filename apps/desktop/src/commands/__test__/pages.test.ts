@@ -5,7 +5,8 @@ import { useEditorModeStore } from "@/stores/EditorModeStore";
 import { readShowTiming } from "@/timeline/showTiming";
 import { pageFlags } from "@/timeline/timelinePlayhead";
 import { runCommand } from "../runCommand";
-import { isValidResult } from "../result";
+import { agentCommandResultSchema, isValidResult } from "../result";
+import { agentResult } from "@/agents/agentResults";
 import { addPagesCommand, splitPageCommand } from "../pages";
 import type { AnyCommand } from "../types";
 
@@ -48,6 +49,17 @@ describeDbTests("page commands for agents", (it) => {
             changed: { pages: added.map((p) => p.id) },
             step: expect.stringMatching(/^st_/),
         });
+        // The new pages by id and name: an id is not a page number (#1659's eval)
+        const forAgent = agentResult(outcome.result, addPagesCommand.params);
+        expect(forAgent).toMatchObject({
+            changed: { pages: added.map((p) => `pg_${p.id}`) },
+            new_pages: added.map((p) => ({
+                id: `pg_${p.id}`,
+                name: p.name,
+                counts: p.counts,
+            })),
+        });
+        expect(agentCommandResultSchema.safeParse(forAgent).success).toBe(true);
         expect(await getCurrentUndoGroup(db)).toBe(group + 1);
         // One undo takes both away
         await performUndo(db);
@@ -75,6 +87,15 @@ describeDbTests("page commands for agents", (it) => {
         expect((outcome.result as { changed: unknown }).changed).toEqual({
             pages: [made.id, target.id],
         });
+        // The new page by id and name, and both pages' names now in the summary
+        const forAgent = agentResult(outcome.result, splitPageCommand.params);
+        expect(forAgent).toMatchObject({
+            summary: `Split the page in two: new page ${made.name}, then page ${kept.name}.`,
+            new_pages: [
+                { id: `pg_${made.id}`, name: made.name, counts: made.counts },
+            ],
+        });
+        expect(agentCommandResultSchema.safeParse(forAgent).success).toBe(true);
         // The last page is numbered one higher
         expect(after[after.length - 1]!.name).not.toBe(
             before[before.length - 1]!.name,

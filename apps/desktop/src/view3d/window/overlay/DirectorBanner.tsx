@@ -13,6 +13,14 @@ import { useCameraStore } from "../camera/cameraStore";
 import { Panel } from "./Panel";
 import { useCameraList } from "./useCameraList";
 
+/** Each transition's name, as the Cameras lane's menu has it. */
+const TRANSITION_NAME = {
+    cut: "cameraLane.transition.cut",
+    smooth: "cameraLane.transition.smooth",
+    crossfade: "cameraLane.transition.crossfade",
+    dip: "cameraLane.transition.dip",
+} as const;
+
 /** How often the banner reads which camera is on air, in milliseconds. */
 const READ_MS = 200;
 
@@ -45,6 +53,11 @@ export default function DirectorBanner() {
     const cuts = useDirectorStore((s) => s.cuts);
     const blocked = useView3dSyncStore((s) => s.director.cutBlocked);
     const activeCameraId = useCameraStore((s) => s.activeCameraId);
+    const directing = useDirectorStore((s) => s.directing);
+    const preview = useDirectorStore((s) => s.preview);
+    const previewCamera = useDirectorStore(
+        (s) => s.cuts.find((cut) => cut.cutId === s.preview?.cutId)?.cameraId,
+    );
     const onAir = useCameraOnAir(mode);
     const list = useCameraList();
     if (!mode) return null;
@@ -66,7 +79,21 @@ export default function DirectorBanner() {
             testId="view3d-director-banner"
             className="text-body min-w-0 gap-8 px-8 whitespace-nowrap"
         >
-            {free ? (
+            {directing && preview && previewCamera !== undefined ? (
+                <>
+                    <FilmSlateIcon size={16} className="shrink-0" />
+                    <span
+                        data-testid="view3d-director-state"
+                        data-state="previewing"
+                        className="truncate"
+                    >
+                        {t("view3d.director.previewing", {
+                            transition: t(TRANSITION_NAME[preview.transition]),
+                            camera: nameOf(previewCamera),
+                        })}
+                    </span>
+                </>
+            ) : free ? (
                 <>
                     <HandIcon size={16} className="shrink-0" />
                     <span data-testid="view3d-director-state" data-state="free">

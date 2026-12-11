@@ -27,7 +27,7 @@ import {
     REST_EPS,
     headingAt,
 } from "@/view3d/core/marchers/planner";
-import type { MarcherPlan } from "@/view3d/core/marchers/planner";
+import type { MarcherPlan, PlanInput } from "@/view3d/core/marchers/planner";
 import { bodyAt, eventIndexAt } from "@/view3d/core/marchers/planner";
 import type { HeightClass } from "@/view3d/core/marchers/looks";
 import { marcherCueInputs } from "@/view3d/core/marchers/cueInputs";
@@ -65,9 +65,20 @@ export interface ShowPlans {
     planMs: number;
     /** How many marchers were planned again (the rest were reused). */
     replanned: number;
+    /**
+     * Per slot: the plan fades where a live change wasn't built in time
+     * (`LiveChanges.beginPass`), so it is planned again once that change is.
+     */
+    waiting: boolean[];
+    /** True when any marcher in the show needs a clip from the lazy `turns/` pack. */
+    needsTurns: boolean;
     /** What each plan was made from, so the next call can reuse it. */
     inputs: {
         positions: (Float64Array | null)[];
+        positionsSource: ShowPositions | null;
+        clock: CountClock;
+        fieldProperties: FieldProperties;
+        manifest: Manifest;
         heightClasses: readonly HeightClass[];
         bpm: Float64Array;
         ids: readonly number[];
@@ -75,6 +86,7 @@ export interface ShowPlans {
         dotMode: DotMode | readonly DotMode[] | null;
         crabs: readonly boolean[] | null;
         directionChange: DirectionChange | readonly DirectionChange[] | null;
+        deferTurns: boolean;
     };
 }
 
@@ -261,17 +273,35 @@ export function planShow(
     crabs: readonly boolean[] | null = null,
     /** How direction changes go, for the show or per count; null is the default. */
     directionChange: DirectionChange | readonly DirectionChange[] | null = null,
+    /** Builds the changes no shipped clip covers (`PlanInput.liveChange`). */
+    liveChange: PlanInput["liveChange"] = undefined,
+    /** How many live changes have been put off so far (`LiveChanges.putOff`). */
+    putOff: (() => number) | null = null,
+    /** Defer live changes for turns-pack pairs while the lazy `turns/` pack loads. */
+    deferTurns = false,
     /** Optional pre-sampled drill boundaries (`sampleDrill`) to avoid sampling twice. */
     preSampled?: (Float64Array | null)[],
 ): ShowPlans {
     const t0 = performance.now();
-    const sampled =
-        preSampled ?? sampleDrill(ids, positions, clock, fieldProperties);
-    // A drill edit usually moves a few marchers: reuse every plan whose
-    // inputs are unchanged (same marcher, drill samples, class and cues).
+    // A drill edit usually moves a few marchers; a live-change replan or cue
+    // change keeps the exact same ShowPositions, clock and field, so skip
+    // re-sampling the resolver altogether when those references match.
     const prev = previous?.inputs;
+    const reuseSampled =
+        !!prev &&
+        prev.positionsSource === positions &&
+        prev.clock === clock &&
+        prev.fieldProperties === fieldProperties &&
+        sameArray(prev.ids, ids);
+    const sampled = reuseSampled
+        ? prev.positions
+        : (preSampled ?? sampleDrill(ids, positions, clock, fieldProperties));
+    // Reuse every plan whose inputs are unchanged (same marcher, drill
+    // samples, class, manifest and cues).
     const reuseAll =
         !!prev &&
+        prev.manifest === manifest &&
+        prev.deferTurns === deferTurns &&
         prev.cues === cues &&
         prev.dotMode === dotMode &&
         prev.directionChange === directionChange &&
@@ -280,6 +310,8 @@ export function planShow(
     const prevIndex = new Map((prev?.ids ?? []).map((id, i) => [id, i]));
     const secondsPerCount = (k: number) => countSeconds(clock, k);
     let replanned = 0;
+    let needsTurns = false;
+    const waiting: boolean[] = sampled.map(() => false);
     const plans = sampled.map((positions, i) => {
         if (!positions) return null;
         const h = heightClasses[i] ?? 1;
@@ -290,10 +322,14 @@ export function planShow(
             prev!.heightClasses[j] === h &&
             (prev!.crabs?.[j] ?? false) === (crabs?.[i] ?? false) &&
             sameArray(prev!.positions[j], positions) &&
-            previous!.plans[j]
-        )
+            previous!.plans[j] &&
+            !previous!.waiting[j]
+        ) {
+            if (previous!.plans[j]!.needsTurns) needsTurns = true;
             return previous!.plans[j];
+        }
         replanned++;
+        const putOffBefore = putOff?.() ?? 0;
         const fromCues = cues
             ? marcherCueInputs(cues.compiled, ids[i], positions, {
                   // a Facing point is in field coordinates, like the dots
@@ -305,7 +341,7 @@ export function planShow(
                   stepOffFoot: cues.stepOffFoot,
               })
             : null;
-        return planMarcher({
+        const plan = planMarcher({
             manifest,
             heightClass: h,
             heading: fromCues?.heading ?? 0,
@@ -316,14 +352,25 @@ export function planShow(
             crab: crabs?.[i] ?? false,
             positions,
             bpm: clock.bpm,
+            liveChange,
+            deferTurns,
         });
+        waiting[i] = (putOff?.() ?? 0) > putOffBefore;
+        if (plan.needsTurns) needsTurns = true;
+        return plan;
     });
     return {
         plans,
+        waiting,
+        needsTurns,
         planMs: performance.now() - t0,
         replanned,
         inputs: {
             positions: sampled,
+            positionsSource: positions,
+            clock,
+            fieldProperties,
+            manifest,
             heightClasses,
             bpm: clock.bpm,
             ids,
@@ -331,6 +378,7 @@ export function planShow(
             dotMode,
             crabs,
             directionChange,
+            deferTurns,
         },
     };
 }

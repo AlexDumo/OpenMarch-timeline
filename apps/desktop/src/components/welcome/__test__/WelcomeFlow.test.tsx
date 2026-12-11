@@ -169,9 +169,10 @@ describe("WelcomeFlow", () => {
         expect(electron.send).toHaveBeenCalledWith("settings:set", {
             editorMode: "basic",
         });
-        expect(electron.send).toHaveBeenCalledWith("settings:set", {
-            optOutAnalytics: true,
-        });
+        expect(electron.send).toHaveBeenCalledWith(
+            "analytics:setConsent",
+            true,
+        );
         expect(onFinish).toHaveBeenCalledWith({ willReload: true });
         expect(reload).toHaveBeenCalled();
     });
@@ -207,9 +208,10 @@ describe("WelcomeFlow", () => {
         expect(electron.send).toHaveBeenCalledWith("settings:set", {
             editorMode: "expert",
         });
-        expect(electron.send).toHaveBeenCalledWith("settings:set", {
-            optOutAnalytics: true,
-        });
+        expect(electron.send).toHaveBeenCalledWith(
+            "analytics:setConsent",
+            true,
+        );
         expect(onFinish).toHaveBeenCalledWith({ willReload: true });
         expect(reload).toHaveBeenCalled();
     });
@@ -623,9 +625,10 @@ describe("WelcomeFlow", () => {
         expect(screen.queryByText(/Step \d of/)).toBeNull();
 
         fireEvent.click(screen.getByTestId("welcome-analytics-opt-in"));
-        expect(electron.send).toHaveBeenCalledWith("settings:set", {
-            optOutAnalytics: false,
-        });
+        expect(electron.send).toHaveBeenCalledWith(
+            "analytics:setConsent",
+            false,
+        );
         expect(electron.send).not.toHaveBeenCalledWith(
             "settings:set",
             expect.objectContaining({ editorMode: expect.anything() }),

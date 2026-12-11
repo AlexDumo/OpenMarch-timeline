@@ -92,6 +92,11 @@ import {
     precompileObjectAsync,
     withStandInTarget,
 } from "./precompile";
+import {
+    canParallelCompile,
+    recordStageMark,
+    shouldDeferStageWhilePlaying,
+} from "./stagePolicy";
 import type {
     CameraSeat,
     FieldFootprint,
@@ -106,8 +111,13 @@ import {
 } from "@/view3d/core/venueSettings";
 import CameraRig from "./camera/CameraRig";
 import CameraPosePublisher from "./camera/CameraPosePublisher";
+import TransitionDraw from "./TransitionDraw";
 import { DEFAULT_NEAR } from "./camera/rigMath";
-import { CROWD_CLEAR_RADIUS, useView3dSceneStore } from "./sceneStore";
+import {
+    CROWD_CLEAR_RADIUS,
+    isSceneSettled,
+    useView3dSceneStore,
+} from "./sceneStore";
 import { useFieldImage } from "./useFieldImage";
 import {
     FALLBACK_LOG_MESSAGE,
@@ -276,7 +286,8 @@ export default function Scene() {
     const quality = useView3dSceneStore((s) => s.quality);
     const onBattery = useView3dSceneStore((s) => s.onBattery);
     const resolution = useView3dSceneStore((s) => s.resolution);
-    const fieldReady = useView3dSceneStore((s) => s.loading.fieldReady);
+    const loading = useView3dSceneStore((s) => s.loading);
+    const sceneSettled = isSceneSettled(loading);
 
     // Mount as soon as venue & field properties are available: don't block on
     // decoding large field images or loading saved camera lists.
@@ -302,7 +313,13 @@ export default function Scene() {
             data-kit={kitId ?? ""}
             data-lighting={lighting ?? ""}
             data-quality={quality}
-            data-field-ready={fieldReady ? "true" : "false"}
+            data-field-ready={loading.fieldReady ? "true" : "false"}
+            data-venue-ready={loading.venueReady ? "true" : "false"}
+            data-crowd-ready={loading.crowdReady ? "true" : "false"}
+            data-field-detail-ready={
+                loading.fieldDetailReady ? "true" : "false"
+            }
+            data-scene-settled={sceneSettled ? "true" : "false"}
         >
             <Canvas
                 shadows
@@ -344,13 +361,14 @@ export default function Scene() {
                     />
                 )}
                 {ready && <CameraPosePublisher />}
+                {ready && <TransitionDraw />}
                 <DrawWhenNeeded />
             </Canvas>
         </div>
     );
 }
 
-interface SceneContentsProps {
+export interface SceneContentsProps {
     settings: VenueSettings;
     savedCameras: ShowVenueCameras;
     fieldProperties: FieldProperties;
@@ -363,7 +381,7 @@ const WARM_AFTER_MS = 2500;
 const LOW_QUALITY_FIELD_LONG_SIDE = 4096;
 
 // eslint-disable-next-line max-lines-per-function
-function SceneContents({
+export function SceneContents({
     settings,
     savedCameras,
     fieldProperties: fieldPropertiesIn,
@@ -372,6 +390,7 @@ function SceneContents({
     const gl = useThree((s) => s.gl);
     const scene = useThree((s) => s.scene);
     const camera = useThree((s) => s.camera);
+    const advance = useThree((s) => s.advance);
     // Effects below rebuild parts of the scene outside React's props: draw
     // the result after any render (one frame window, not a 1 s spin).
     useEffect(() => requestDraw(60));
@@ -558,15 +577,22 @@ function SceneContents({
         let cancelPauseWait = () => {};
         const prevLive = liveKitRef.current;
         const isFirstOrSwitch = !prevLive || prevLive.kitId !== kitId;
-        // Without parallel shader compilation (e.g. software WebGL), attaching
-        // a venue compiles its shaders synchronously on the main thread
-        // (400-900 ms). Defer initial background mounts while playback is
-        // running so playback stays within sync tolerance; explicit venue
-        // switches still run immediately.
-        const hasParallelCompile = gl.extensions.has(
+        const isExplicitChange = prevLive !== null;
+        const softwareGl = useView3dSceneStore.getState().softwareGl;
+        const hasParallelExtension = gl.extensions.has(
             "KHR_parallel_shader_compile",
         );
-        const deferWhilePlaying = !hasParallelCompile && !prevLive;
+        // On software WebGL (even when ANGLE advertises parallel compile) or
+        // drivers without parallel compile, attaching and first-drawing the
+        // initial venue stalls the main thread for 400-3800 ms. Defer the
+        // initial background load while playback is running and force the
+        // first draw synchronously while paused; viewer edits and venue
+        // switches on an already-live kit stay immediate.
+        const deferWhilePlaying = shouldDeferStageWhilePlaying("kit", {
+            softwareGl,
+            hasParallelExtension,
+            isExplicitChange,
+        });
         if (isFirstOrSwitch) {
             useView3dSceneStore
                 .getState()
@@ -647,6 +673,11 @@ function SceneContents({
                                     hideObject: live?.kit.root ?? null,
                                     bindTargetFor: () => target.bind(),
                                     isCancelled: () => cancelled,
+                                    // A deferred mount compiles on its paused
+                                    // first draw; an explicit change mounts
+                                    // now, so it keeps the async compile and
+                                    // gradual texture upload.
+                                    softwareGl: softwareGl && deferWhilePlaying,
                                 });
                             } finally {
                                 target.dispose();
@@ -691,15 +722,22 @@ function SceneContents({
                             litKitRef.current = result;
                         }
                         scene.add(result.root);
-                        // On non-parallel drivers (software WebGL), compile
-                        // while we are known to be paused so the first
-                        // playback frame cannot stall on shader compilation.
-                        if (deferWhilePlaying) gl.compile(scene, camera);
+                        recordStageMark(`kit-mount:${kitId}`);
                         const store = useView3dSceneStore.getState();
                         store._setKit(kitId, result);
                         store._setLighting(targetPreset);
                         store._setLoading({ venueReady: true });
                         requestLitDraw(250);
+                        // Compile every material, including ones outside the
+                        // view that a later camera move would otherwise
+                        // compile mid-playback, then force the first draw in
+                        // the same paused turn as `scene.add` so geometry
+                        // uploads, textures and shadow passes finish before
+                        // playback can start.
+                        if (deferWhilePlaying) {
+                            gl.compile(scene, camera);
+                            advance(performance.now());
+                        }
                     })
                     .catch((error: unknown) => {
                         console.error(
@@ -739,6 +777,7 @@ function SceneContents({
         gl,
         scene,
         camera,
+        advance,
         kitId,
         footprintKey,
         params,
@@ -800,7 +839,29 @@ function SceneContents({
         [scene],
     );
     // Stage 1 — Initial Frame 0 fast 2048 px preview (only before the first
-    // full-resolution field is built).
+    // full-resolution field is built). `fieldReady` flips after the first real
+    // R3F frame finishes rendering with the venue lighting and opening camera
+    // in place (never via a premature forced draw inside this effect).
+    const fieldPaintedRef = useRef(false);
+    const fieldPaintTimerRef = useRef(0);
+    useEffect(
+        () => () => {
+            window.clearTimeout(fieldPaintTimerRef.current);
+            fieldPaintedRef.current = false;
+        },
+        [],
+    );
+    useFrame(() => {
+        if (fieldPaintedRef.current || !fieldRef.current || !envRef.current)
+            return;
+        fieldPaintedRef.current = true;
+        fieldPaintTimerRef.current = window.setTimeout(() => {
+            recordStageMark("field-painted");
+            useView3dSceneStore
+                .getState()
+                ._setLoading({ fieldReady: true, fieldDetailReady: false });
+        }, 0);
+    });
     useEffect(() => {
         if (fieldRef.current) return;
         const footprint = JSON.parse(footprintKey) as FieldFootprint;
@@ -832,9 +893,8 @@ function SceneContents({
             image,
             isFull: false,
         };
-        useView3dSceneStore
-            .getState()
-            ._setLoading({ fieldReady: true, fieldDetailReady: false });
+        recordStageMark("field-preview");
+        requestDraw(60);
     }, [
         scene,
         gl,
@@ -872,7 +932,15 @@ function SceneContents({
         const maxTex = gl.capabilities.maxTextureSize;
         const anisotropy = gl.capabilities.getMaxAnisotropy();
         const delayMs = current.isFull ? 0 : 150;
-        const waitForPause = !current.isFull;
+        const softwareGl = useView3dSceneStore.getState().softwareGl;
+        const hasParallelExtension = gl.extensions.has(
+            "KHR_parallel_shader_compile",
+        );
+        const waitForPause = shouldDeferStageWhilePlaying("fieldDetail", {
+            softwareGl,
+            hasParallelExtension,
+            isExplicitChange: current.isFull,
+        });
 
         void waitForFieldFonts().then(() => {
             if (cancelled) return;
@@ -920,10 +988,17 @@ function SceneContents({
                         image,
                         isFull: true,
                     };
+                    recordStageMark("field-full");
                     useView3dSceneStore
                         .getState()
                         ._setLoading({ fieldDetailReady: true });
                     requestDraw(100);
+                    if (
+                        waitForPause &&
+                        !canParallelCompile(hasParallelExtension, softwareGl)
+                    ) {
+                        advance(performance.now());
+                    }
                 },
                 delayMs,
                 { waitForPause },
@@ -937,6 +1012,7 @@ function SceneContents({
     }, [
         scene,
         gl,
+        advance,
         venueReady,
         crowdReady,
         fieldRenderKey,
@@ -950,22 +1026,32 @@ function SceneContents({
         image,
     ]);
 
+    const crowdLoadedOnceRef = useRef(false);
     // Stage 3 — Crowd: built on the frame AFTER the venue kit mounts and
     // shader-precompiled off the main thread before attaching so crowd shaders
     // never stall playback or camera interaction.
     useEffect(() => {
         if (!kit) return;
         if (!settings.crowd || kit.seatRows.length === 0) {
+            crowdLoadedOnceRef.current = true;
             useView3dSceneStore.getState()._setLoading({ crowdReady: true });
             return;
         }
         let cancelled = false;
         let cancelPauseWait = () => {};
         let crowd: ReturnType<typeof buildCrowd> | null = null;
-        const hasParallelCompile = gl.extensions.has(
+        const softwareGl = useView3dSceneStore.getState().softwareGl;
+        const hasParallelExtension = gl.extensions.has(
             "KHR_parallel_shader_compile",
         );
-        const deferWhilePlaying = !hasParallelCompile;
+        // After the first load, a crowd rebuild comes from the viewer (crowd
+        // turned on, team colors, venue edits): it replaces the crowd now
+        // instead of leaving the stands empty until pause.
+        const deferWhilePlaying = shouldDeferStageWhilePlaying("crowd", {
+            softwareGl,
+            hasParallelExtension,
+            isExplicitChange: crowdLoadedOnceRef.current,
+        });
         useView3dSceneStore.getState()._setLoading({ crowdReady: false });
         const cancelPaint = afterNextPaint(
             () => {
@@ -1012,6 +1098,7 @@ function SceneContents({
                     camera,
                     scene,
                     () => target.bind(),
+                    softwareGl && deferWhilePlaying,
                 )
                     .finally(() => target.dispose())
                     .then(async () => {
@@ -1028,12 +1115,16 @@ function SceneContents({
                         // Seat rows are in kit-root space, so the crowd lives under the root.
                         kit.root.add(crowd.object);
                         clearAroundCamera(crowd, kit, camera);
-                        if (deferWhilePlaying)
-                            gl.compile(crowd.object, camera, scene);
+                        crowdLoadedOnceRef.current = true;
+                        recordStageMark("crowd-mount");
                         const store = useView3dSceneStore.getState();
                         store._setCrowd(crowd);
                         store._setLoading({ crowdReady: true });
                         requestLitDraw(200);
+                        if (deferWhilePlaying) {
+                            gl.compile(builtCrowd.object, camera, scene);
+                            advance(performance.now());
+                        }
                     })
                     .catch((error: unknown) => {
                         console.error(
@@ -1063,7 +1154,17 @@ function SceneContents({
                 crowd = null;
             }
         };
-    }, [gl, scene, camera, kit, settings.crowd, homeColor, awayColor, quality]);
+    }, [
+        gl,
+        scene,
+        camera,
+        advance,
+        kit,
+        settings.crowd,
+        homeColor,
+        awayColor,
+        quality,
+    ]);
 
     // Lighting: drives the environment immediately (even before the kit
     // arrives so Frame 0 already matches day/dusk/night/show), and drives the
@@ -1123,7 +1224,13 @@ function SceneContents({
     // the window, so it waits for the switch the viewer asked for.
     const warmRef = useRef({ programs: -1, timer: 0 });
     useFrame(() => {
-        if (!gl.extensions.has("KHR_parallel_shader_compile")) return;
+        if (
+            !canParallelCompile(
+                gl.extensions.has("KHR_parallel_shader_compile"),
+                useView3dSceneStore.getState().softwareGl,
+            )
+        )
+            return;
         const warm = warmRef.current;
         const programs = gl.info.programs?.length ?? 0;
         if (programs === warm.programs) return;
@@ -1245,6 +1352,7 @@ function SceneContents({
     }, [qualityMode, autoLowered, capped]);
     useFrame((_, dt) => {
         const store = useView3dSceneStore.getState();
+        if (store.exporting) return;
         if (store.qualityMode !== "auto" || store.quality !== "high") return;
         const { loading } = store;
         if (

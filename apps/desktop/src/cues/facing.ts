@@ -67,7 +67,8 @@ export function facingValueOf(choice: FacingChoice): {
 /**
  * Setting a facing for `marcherIds` on `beatId` replaces theirs there: they leave the other Facing
  * cues on that count (a cue left with nobody is deleted), then join the cue there that sets the
- * same angle the same way, or a new instant, lasting cue is made. One undo step.
+ * same angle the same way, or a new lasting cue is made: instant, or turning over `transition`
+ * (an agent's set_facing with a turn; the person's quick picks are instant). One undo step.
  */
 export function planFacingSet({
     cues,
@@ -76,6 +77,7 @@ export function planFacingSet({
     beatId,
     labelFor,
     relabelFor = labelFor,
+    transition = null,
 }: {
     cues: readonly DatabaseCue[];
     choice: FacingChoice;
@@ -83,11 +85,13 @@ export function planFacingSet({
     beatId: number;
     labelFor: (marcherIds: readonly number[]) => string | null;
     relabelFor?: (marcherIds: readonly number[]) => string | null;
+    /** The stored transition (`transitionForTurn`); null for instant */
+    transition?: number | null;
 }): EquipmentSet {
     const plan = emptyPlan();
     if (marcherIds.length === 0) return plan;
     const { value, settings } = facingValueOf(choice);
-    const made = { value, settings, transition: null } as DatabaseCue;
+    const made = { value, settings, transition } as DatabaseCue;
     const target = landOn({
         cues,
         type: "facing",
@@ -113,6 +117,7 @@ export function planFacingSet({
             beatId,
             value,
             settings,
+            ...(transition === null ? {} : { transition }),
             marcherIds: [...marcherIds],
             label: labelFor(marcherIds),
         });
