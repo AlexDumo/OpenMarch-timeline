@@ -12,15 +12,25 @@ import type { AgentToolResult } from "./agentTool";
  * - `AgentRequestCard` on `AgentIndicator` lets the person approve or decline with a trusted click
  *   after a 400 ms guard against a click already under way.
  * - After a trusted Approve, `recheck` verifies the request still applies before `execute` runs.
- * - Declining starts a short cooldown so an agent can't spam prompts.
+ * - Declining starts a short cooldown for whoever asked, so an agent can't spam prompts. It goes by
+ *   the requester main names (its connection), not the name the agent reports (fork #1654), and a
+ *   global cap on new cards a minute holds however an agent reconnects.
+ * - A request that expires leaves a short note in the title-bar pill (`expired`).
  * - Requests are forgotten when the show closes (`clearAgentRequests` in `openShow.ts`).
  */
 
 /** Guard window after the request card appears or the window regains focus: clicks earlier than this are ignored. */
 export const CLICK_GUARD_MS = 400;
 
-/** Cooldown after the person declines an agent's request before that same agent can open another. */
+/** Cooldown after the person declines a request before the same requester can open another. */
 export const DECLINE_COOLDOWN_MS = 30_000;
+
+/** At most this many request cards in `REQUEST_RATE_WINDOW_MS`, from every agent together. */
+export const MAX_REQUESTS_PER_WINDOW = 5;
+export const REQUEST_RATE_WINDOW_MS = 60_000;
+
+/** How long the pill says a request expired. */
+export const EXPIRED_NOTE_MS = 5_000;
 
 /** How long a pending request stays open before it expires and is withdrawn (ADR 0022 prompt window). */
 export const REQUEST_EXPIRY_MS = 120_000;
@@ -49,6 +59,8 @@ export interface AgentPersonRequestInput {
     readonly tool: string;
     /** Sanitized agent display name (e.g. "Claude Desktop" or "An agent"). */
     readonly agent: string;
+    /** Who asked, as main knows it (`AgentToolContext.requester`): the decline cooldown goes by this. */
+    readonly requester: string;
     /** Tolgee key for the card's primary sentence describing what the agent asks for. */
     readonly titleKey: string;
     readonly titleParams?: Readonly<Record<string, string | number>>;
@@ -98,6 +110,12 @@ export interface FailedRequestNotice {
     readonly message: string;
 }
 
+/** A request that expired without an answer, noted briefly in the title-bar pill. */
+export interface ExpiredRequestNote {
+    readonly id: string;
+    readonly agent: string;
+}
+
 export type CreateRequestResult =
     | { readonly ok: true; readonly id: string }
     | { readonly ok: false; readonly refusal: AgentRefusal };
@@ -136,6 +154,7 @@ export type WaitRequestResult =
 
 interface InternalRequestRecord {
     public: AgentPersonRequest;
+    readonly requester: string;
     readonly recheck: AgentPersonRequestInput["recheck"];
     readonly execute: AgentPersonRequestInput["execute"];
     expiryTimer: ReturnType<typeof setTimeout> | null;
@@ -160,8 +179,10 @@ export function newRequestId(): string {
 const records = new Map<string, InternalRequestRecord>();
 const waiters = new Map<string, Set<Waiter>>();
 let settledOrder: string[] = [];
-/** Per-agent decline cooldown deadlines (`agentDisplayName -> epoch ms`). */
-const cooldownUntilByAgent = new Map<string, number>();
+/** Decline cooldown deadlines by requester (`AgentToolContext.requester -> epoch ms`). */
+const cooldownUntilByRequester = new Map<string, number>();
+/** When each recent request card was opened, for `MAX_REQUESTS_PER_WINDOW`. */
+let recentRequestTimes: number[] = [];
 /** Most recent timestamp the editor window gained focus / visibility, for the 400 ms click guard. */
 let lastFocusAt = 0;
 
@@ -204,7 +225,13 @@ function expirePendingRecord(id: string): void {
     record.public = { ...record.public, status: "cancelled" };
     trackSettled(id);
     useAgentRequestStore.setState((state) =>
-        state.active?.id === id ? { active: null, tucked: false } : {},
+        state.active?.id === id
+            ? {
+                  active: null,
+                  tucked: false,
+                  expired: { id, agent: record.public.agent },
+              }
+            : {},
     );
     notifyWaiters(id, "cancelled");
 }
@@ -227,7 +254,10 @@ interface AgentRequestStoreState {
     readonly tucked: boolean;
     /** Brief notice when a person's click could not run because the re-check failed. */
     readonly lastNotice: FailedRequestNotice | null;
+    /** The request shown that last expired, while the pill notes it (`EXPIRED_NOTE_MS`). */
+    readonly expired: ExpiredRequestNote | null;
     dismissNotice: () => void;
+    dismissExpired: (id: string) => void;
     tuck: () => void;
     untuck: () => void;
     markShown: (id: string, now?: number) => void;
@@ -353,8 +383,12 @@ export const useAgentRequestStore = create<AgentRequestStoreState>(
         active: null,
         tucked: false,
         lastNotice: null,
+        expired: null,
 
         dismissNotice: () => set({ lastNotice: null }),
+
+        dismissExpired: (id) =>
+            set((state) => (state.expired?.id === id ? { expired: null } : {})),
 
         tuck: () =>
             set((state) =>
@@ -402,8 +436,8 @@ export const useAgentRequestStore = create<AgentRequestStoreState>(
                 ...guard.record.public,
                 status: "declined",
             };
-            cooldownUntilByAgent.set(
-                guard.record.public.agent,
+            cooldownUntilByRequester.set(
+                guard.record.requester,
                 now + DECLINE_COOLDOWN_MS,
             );
             trackSettled(id);
@@ -424,23 +458,32 @@ export function markAgentRequestWindowFocused(now = Date.now()): void {
 }
 
 /**
- * Checks whether a new person request can be created right now (per-agent cooldown and single-pending limit).
+ * Checks whether `requester` can open a new person request right now: its decline cooldown, the
+ * single-pending limit, and the global cap on new cards a minute.
  */
 export function checkCanCreateAgentRequest(
-    agent: string,
+    requester: string,
     now = Date.now(),
 ): AgentRefusal | null {
     expireStaleRequests(now);
-    const agentCooldownUntil = cooldownUntilByAgent.get(agent) ?? 0;
-    if (now < agentCooldownUntil) {
+    const cooldownUntil = cooldownUntilByRequester.get(requester) ?? 0;
+    if (now < cooldownUntil) {
         return agentRefusal(
             refuse("declined", tolgee.t("agents.refusals.requestCooldown")),
         );
     }
-    if (agentCooldownUntil > 0) cooldownUntilByAgent.delete(agent);
+    if (cooldownUntil > 0) cooldownUntilByRequester.delete(requester);
     if (useAgentRequestStore.getState().active !== null) {
         return agentRefusal(
             refuse("busy", tolgee.t("agents.refusals.requestBusy")),
+        );
+    }
+    recentRequestTimes = recentRequestTimes.filter(
+        (at) => now - at < REQUEST_RATE_WINDOW_MS && at <= now,
+    );
+    if (recentRequestTimes.length >= MAX_REQUESTS_PER_WINDOW) {
+        return agentRefusal(
+            refuse("busy", tolgee.t("agents.refusals.requestRateLimit")),
         );
     }
     return null;
@@ -451,8 +494,9 @@ export function createAgentRequest(
     input: AgentPersonRequestInput,
     now = Date.now(),
 ): CreateRequestResult {
-    const refusal = checkCanCreateAgentRequest(input.agent, now);
+    const refusal = checkCanCreateAgentRequest(input.requester, now);
     if (refusal) return { ok: false, refusal };
+    recentRequestTimes.push(now);
 
     const id = newRequestId();
     const request: AgentPersonRequest = {
@@ -477,6 +521,7 @@ export function createAgentRequest(
     );
     records.set(id, {
         public: request,
+        requester: input.requester,
         recheck: input.recheck,
         execute: input.execute,
         expiryTimer,
@@ -485,6 +530,7 @@ export function createAgentRequest(
         active: request,
         tucked: false,
         lastNotice: null,
+        expired: null,
     });
     return { ok: true, id };
 }
@@ -598,6 +644,7 @@ export function clearAgentRequests(): void {
         active: null,
         tucked: false,
         lastNotice: null,
+        expired: null,
     });
 }
 
@@ -615,19 +662,21 @@ export function resetAgentRequests(): void {
     records.clear();
     waiters.clear();
     settledOrder = [];
-    cooldownUntilByAgent.clear();
+    cooldownUntilByRequester.clear();
+    recentRequestTimes = [];
     lastFocusAt = 0;
     useAgentRequestStore.setState({
         active: null,
         tucked: false,
         lastNotice: null,
+        expired: null,
     });
 }
 
-/** Reads remaining decline cooldown in ms for `agent` (for diagnostics/tests). */
+/** Reads remaining decline cooldown in ms for `requester` (for diagnostics/tests). */
 export function agentRequestCooldownRemainingMs(
-    agent: string,
+    requester: string,
     now = Date.now(),
 ): number {
-    return Math.max(0, (cooldownUntilByAgent.get(agent) ?? 0) - now);
+    return Math.max(0, (cooldownUntilByRequester.get(requester) ?? 0) - now);
 }

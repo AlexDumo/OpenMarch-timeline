@@ -3,6 +3,7 @@ import clsx from "clsx";
 import { T, useTranslate } from "@tolgee/react";
 import { getButtonClassName } from "@openmarch/ui";
 import { RobotIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
+import { shortAgentName } from "./agentName";
 import {
     useAgentRequestStore,
     type AgentPersonRequest,
@@ -18,6 +19,8 @@ import {
  * - A 400 ms guard ignores clicks already under way when the card appears.
  * - Neither button is auto-focused so typing or Space in the editor never confirms by mistake.
  * - Any disabled button explains why (e.g. while an approved action is applying).
+ * - The agent's name is the one text on the card the agent wrote: it is cut short and quoted as
+ *   the name the agent gave itself (fork #1654).
  */
 
 const ghostButtonClass = `${getButtonClassName({ variant: "ghost", size: "compact" })} text-body text-text-subtitle hover:text-text`;
@@ -29,6 +32,21 @@ function isTrustedClick(event: MouseEvent<HTMLButtonElement>): boolean {
     const nativeTrusted =
         event.nativeEvent !== undefined ? event.nativeEvent.isTrusted : true;
     return Boolean(event.isTrusted && nativeTrusted);
+}
+
+/**
+ * Who asks, for the card's first line: "An agent calling itself “Claude Desktop” asks", or "An agent
+ * asks" when the agent gave no name the app shows (`agentDisplayName`).
+ */
+function askedByLine(
+    agent: string,
+    t: ReturnType<typeof useTranslate>["t"],
+): string {
+    return agent === t("agents.anAgent")
+        ? t("agents.request.askedByUnnamed")
+        : t("agents.request.askedBySelfNamed", {
+              agent: shortAgentName(agent),
+          });
 }
 
 export function AgentRequestCardBody({
@@ -78,7 +96,7 @@ export function AgentRequestCardBody({
         <div
             role="region"
             aria-label={t("agents.request.regionLabel", {
-                agent: request.agent,
+                agent: shortAgentName(request.agent),
             })}
             data-testid="agent-request-card"
             data-request-id={request.id}
@@ -92,8 +110,11 @@ export function AgentRequestCardBody({
                     className="text-accent shrink-0"
                     aria-hidden
                 />
-                <span className="text-sub text-text-subtitle truncate font-medium">
-                    {t("agents.request.askedBy", { agent: request.agent })}
+                <span
+                    className="text-sub text-text-subtitle min-w-0 font-medium break-words"
+                    data-testid="agent-request-asked-by"
+                >
+                    {askedByLine(request.agent, t)}
                 </span>
             </div>
 
@@ -218,7 +239,7 @@ export function AgentRequestNoticeBanner({
                 />
                 <span className="text-text min-w-0">
                     {t("agents.request.blockedNotice", {
-                        agent: notice.agent,
+                        agent: shortAgentName(notice.agent),
                         reason: notice.message,
                     })}
                 </span>

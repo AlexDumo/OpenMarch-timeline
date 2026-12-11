@@ -4,6 +4,7 @@ import { describeDbTests } from "@/test/base";
 import { ACTIONS } from "@/shortcuts/definitions";
 import { configureFieldCommand } from "../configureField";
 import { REFUSAL_CODES } from "../result";
+import { N_TO_5_HINT } from "../spacing";
 import {
     agentCommands,
     agentToolOf,
@@ -71,6 +72,52 @@ const EXAMPLES: Record<string, { valid: unknown[]; invalid: unknown[] }> = {
                     columns: 1.5,
                 },
             },
+            {
+                performers: [1, 2],
+                when: { page: 2 },
+                shape: {
+                    kind: "line",
+                    start: { x_steps: 0 },
+                    end: { x_steps: 4, y_steps: 30 },
+                },
+            },
+            {
+                performers: [1, 2],
+                when: { page: 2 },
+                shape: {
+                    kind: "arc",
+                    start: { x_steps: -4, y_steps: 30 },
+                    end: { x_steps: 4, y_steps: 30 },
+                    ends: "square",
+                },
+            },
+        ],
+    },
+    edit_shape: {
+        valid: [],
+        invalid: [
+            {},
+            { shape: 1 },
+            { shape: 0, when: { page: 2 }, rotation_degrees: 45 },
+            { shape: 1, when: { page: 2 }, flip: "diagonal" },
+            { shape: 1, when: { page: 2 }, ends: "square" },
+            { shape: 1, when: { page: 2 }, row_counts: [] },
+            {
+                shape: 1,
+                when: { page: 2 },
+                points: [{ x_steps: 0, y_steps: 10 }],
+            },
+            { shape: 1, when: { page: 2 }, extra: true },
+        ],
+    },
+    ungroup_shape: {
+        valid: [],
+        invalid: [
+            {},
+            { shape: 1 },
+            { shape: 0, when: { page: 2 } },
+            { shape: 1, when: {} },
+            { shape: 1, when: { page: 2 }, extra: true },
         ],
     },
     // The path tools need a show with moves and a running timeline: their valid calls are in
@@ -473,6 +520,8 @@ describe("the command registry", () => {
             "unset_keyframes",
             "edit_props",
             "place_shape",
+            "edit_shape",
+            "ungroup_shape",
             "set_path",
             "remove_path",
             "set_follow",
@@ -489,6 +538,39 @@ describe("the command registry", () => {
             required: ["show", "marchers", "when"],
         });
     });
+
+    plainIt(
+        'says what drill\'s "N-to-5" spacing is on every spacing parameter',
+        () => {
+            // A model read "4-to-the-5" as 4 steps (#1659's eval); it is 2 of 8-to-5
+            const found: string[] = [];
+            const visit = (node: unknown, path: string) => {
+                if (Array.isArray(node))
+                    return node.forEach((n, i) => visit(n, `${path}.${i}`));
+                if (!node || typeof node !== "object") return;
+                for (const [key, value] of Object.entries(node)) {
+                    if (
+                        /^(spacing|depth)_steps$/.test(key) &&
+                        value &&
+                        typeof value === "object" &&
+                        "description" in value
+                    ) {
+                        found.push(`${path}.${key}`);
+                        expect(
+                            (value as { description: string }).description,
+                            `${path}.${key}`,
+                        ).toContain(N_TO_5_HINT);
+                    }
+                    visit(value, `${path}.${key}`);
+                }
+            };
+            for (const tool of agentTools()) visit(tool.inputSchema, tool.name);
+            // place_shape's circle and box, and set_follow, at least
+            expect(found.length).toBeGreaterThanOrEqual(4);
+            expect(found.some((p) => p.startsWith("set_follow."))).toBe(true);
+            expect(N_TO_5_HINT).toContain("4-to-5 is 2");
+        },
+    );
 
     plainIt(
         "gives every tool a title, a description, both schemas and its hints",

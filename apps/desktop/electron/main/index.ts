@@ -19,6 +19,7 @@ import {
 import Store from "electron-store";
 import { dialogDefaultPath, rememberDialogFolder } from "./dialogFolder";
 import { createLaunchFile } from "./launchFile";
+import { startupShowToOpen } from "./startupShow";
 import * as fs from "fs";
 import { release } from "node:os";
 import {
@@ -624,11 +625,15 @@ async function createWindow(title?: string) {
 }
 
 function resolveStartupDatabasePath(): string {
-    let pathToOpen = store.get("databasePath") as string;
-    const pathFromArgs =
-        launchFile.takeAtStartup() ??
-        process.argv.find((arg) => arg.endsWith(".dots"));
-    if (pathFromArgs) pathToOpen = pathFromArgs;
+    const { path: pathToOpen, forgetRemembered } = startupShowToOpen({
+        remembered: store.get("databasePath") as string | undefined,
+        fromLaunch:
+            launchFile.takeAtStartup() ??
+            process.argv.find((arg) => arg.endsWith(".dots")),
+        isPageEraFile,
+    });
+    // Just updated from 0.1: the launch page shows it in recent files instead
+    if (forgetRemembered) store.delete("databasePath");
     console.log(
         "Show to open at startup:",
         pathToOpen ? `one in ${whereIs(pathToOpen)}` : "none",

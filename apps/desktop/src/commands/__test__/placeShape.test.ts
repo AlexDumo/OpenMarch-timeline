@@ -36,15 +36,19 @@ import {
     timelineResolverSettled,
     useTimelineResolverStore,
 } from "@/timeline/timelineStore";
+import { arcTool } from "@/shapes/arc/arcTool";
 import { boxTool } from "@/shapes/box/boxTool";
 import type { BoxParams } from "@/shapes/box/boxGeometry";
 import { circleTool } from "@/shapes/circle/circleTool";
 import type { CircleParams } from "@/shapes/circle/circleGeometry";
+import type { LineParams } from "@/shapes/line/lineGeometry";
+import { lineTool } from "@/shapes/line/lineTool";
 import {
     marchersOnField,
     shapeContextFor,
 } from "@/shapes/field/shapeFieldContext";
 import { currentShapeField, setShapeField } from "@/shapes/field/shapeField";
+import { toolEnvFor } from "@/shapes/tool/toolEnv";
 import type { AnyToolKind, ToolEnv } from "@/shapes/tool/toolKind";
 import {
     openTool,
@@ -1027,5 +1031,417 @@ describeDbTests("place_shape", (it) => {
         expect(stale).toMatchObject({ ok: false, code: "stale_revision" });
         expect(await getCurrentUndoGroup(db)).toBe(group);
         expect(await readAllShapeRecipes(db)).toEqual([]);
+    });
+
+    it("the person's Place of a drawn line and an agent's place_shape write the same spots and recipe", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        await startTimelineResolver(db);
+        const page2 = await page2Of(db);
+        const field = await registerField(db);
+        const everyone = useTimelineResolverStore
+            .getState()
+            .resolver!.marcherIds();
+        const step = field.pixelsPerStep;
+        const centerFront = field.centerFrontPoint;
+
+        useTimelineSelectionStore.getState().selectRange(9, 17);
+        const tool = drawnByPerson(
+            lineTool,
+            IDS,
+            {
+                x: centerFront.xPixels - 10 * step,
+                y: centerFront.yPixels - 28 * step,
+            },
+            {
+                x: centerFront.xPixels + 10 * step,
+                y: centerFront.yPixels - 36 * step,
+            },
+            step,
+        );
+        expect(tool.params).not.toBeNull();
+        expect(await placeShape(tool, new QueryClient())).toBe(true);
+        await timelineResolverSettled();
+        const byPerson = spotsAt17(everyone);
+        const personRecipe = comparable(await readAllShapeRecipes(db));
+        await performUndo(db);
+        await timelineResolverSettled();
+
+        useTimelineSelectionStore.getState().reset();
+        const drawn = tool.params as LineParams;
+        const result = await agentPlaces({
+            performers: IDS.map((id) => `m_${id}`),
+            when: { page: `pg_${page2}` },
+            shape: {
+                kind: "line",
+                start: stepsOf(field, drawn.points[0]!),
+                end: stepsOf(field, drawn.points[1]!),
+            },
+        });
+        expect(result).toMatchObject({
+            ok: true,
+            summary: "Placed 6 marchers in a line.",
+        });
+        await timelineResolverSettled();
+        const byAgent = spotsAt17(everyone);
+        byAgent.forEach(([x, y], i) => {
+            expect(x).toBeCloseTo(byPerson[i]![0], 6);
+            expect(y).toBeCloseTo(byPerson[i]![1], 6);
+        });
+        expect(comparable(await readAllShapeRecipes(db))).toEqual(personRecipe);
+    });
+
+    it("diagonal line between yard lines keeps measured: x matching the person's draw", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        await startTimelineResolver(db);
+        const page2 = await page2Of(db);
+        const field = await registerField(db);
+        const everyone = useTimelineResolverStore
+            .getState()
+            .resolver!.marcherIds();
+        const step = field.pixelsPerStep;
+        const centerFront = field.centerFrontPoint;
+        // -8 steps (45 yard line) to 0 steps (50 yard line), diagonal in y
+        const from = {
+            x: centerFront.xPixels - 8 * step,
+            y: centerFront.yPixels - 20 * step,
+        };
+        const to = {
+            x: centerFront.xPixels,
+            y: centerFront.yPixels - 30 * step,
+        };
+
+        useTimelineSelectionStore.getState().selectRange(9, 17);
+        const shapeField = currentShapeField()!;
+        const personEnv = toolEnvFor(shapeField, undefined, { snapOn: false });
+        let tool = openTool(lineTool, marchersOnField(shapeField, IDS));
+        tool = press(tool, from, personEnv);
+        tool = pointerMove(tool, to, personEnv);
+        tool = release(tool, shapeContextFor(shapeField, false));
+        expect(tool.params).not.toBeNull();
+        expect((tool.params as LineParams).measured).toBe("x");
+        expect(await placeShape(tool, new QueryClient())).toBe(true);
+        await timelineResolverSettled();
+        const byPerson = spotsAt17(everyone);
+        const personRecipe = comparable(await readAllShapeRecipes(db));
+        await performUndo(db);
+        await timelineResolverSettled();
+
+        useTimelineSelectionStore.getState().reset();
+        const result = await agentPlaces({
+            performers: IDS.map((id) => `m_${id}`),
+            when: { page: `pg_${page2}` },
+            shape: {
+                kind: "line",
+                start: { x_steps: -8, y_steps: 20 },
+                end: { x_steps: 0, y_steps: 30 },
+            },
+        });
+        expect(result).toMatchObject({ ok: true });
+        await timelineResolverSettled();
+        const byAgent = spotsAt17(everyone);
+        byAgent.forEach(([x, y], i) => {
+            expect(x).toBeCloseTo(byPerson[i]![0], 6);
+            expect(y).toBeCloseTo(byPerson[i]![1], 6);
+        });
+        const recipes = await readAllShapeRecipes(db);
+        expect((recipes[0]!.params as LineParams).measured).toBe("x");
+        expect(comparable(recipes)).toEqual(personRecipe);
+    });
+
+    it("places a line from start, direction and spacing, and keeps order along an existing line", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        await startTimelineResolver(db);
+        const page2 = await page2Of(db);
+        const field = await fieldProperties();
+        const step = field.pixelsPerStep;
+
+        const first = await agentPlaces({
+            performers: IDS.map((id) => `m_${id}`),
+            when: { page: `pg_${page2}` },
+            shape: {
+                kind: "line",
+                start: { x_steps: -10, y_steps: 20 },
+                direction_degrees: 0,
+                spacing_steps: 3,
+            },
+        });
+        expect(first).toMatchObject({
+            ok: true,
+            summary: "Placed 6 marchers in a line.",
+        });
+        await timelineResolverSettled();
+        const spots = spotsAt17(IDS);
+        const xs = spots
+            .map(([x]) => (x - field.centerFrontPoint.xPixels) / step)
+            .sort((a, b) => a - b);
+        expect(xs).toEqual([-10, -7, -4, -1, 2, 5]);
+        for (const [, y] of spots) {
+            expect((field.centerFrontPoint.yPixels - y) / step).toBeCloseTo(
+                20,
+                6,
+            );
+        }
+
+        // Clear page 3 so the marchers carry page 2's line onto page 3; placing another line on
+        // them keeps their line order (read from ctx.db, not UI store)
+        const page3 = await pageAt(db, 17);
+        const tools = new Map(allAgentTools().map((t) => [t.listing.name, t]));
+        const show = openShow()!;
+        await runAgentCall(
+            call("clear_positions", {
+                show: show.id,
+                performers: IDS.map((id) => `m_${id}`),
+                page: `pg_${page3}`,
+            }),
+            tools,
+            new AbortController().signal,
+        );
+        await timelineResolverSettled();
+        usePlacedBoxStore.setState({ recipes: [], ends: new Map() });
+        const nextLine = await agentPlaces({
+            performers: IDS.map((id) => `m_${id}`),
+            when: { page: `pg_${page3}` },
+            shape: {
+                kind: "line",
+                start: { x_steps: -10, y_steps: 30 },
+                end: { x_steps: 5, y_steps: 30 },
+            },
+        });
+        expect(nextLine).toMatchObject({ ok: true });
+        const recipes = await readAllShapeRecipes(db);
+        expect(recipes).toHaveLength(2);
+        expect(recipes[1]!.orderMode).toBe("keep");
+
+        // Refusals for invalid line combinations
+        expect(
+            await agentPlaces({
+                performers: ["m_1", "m_2"],
+                when: { page: `pg_${page2}` },
+                shape: {
+                    kind: "line",
+                    start: { x_steps: 0, y_steps: 20 },
+                    end: { x_steps: 4, y_steps: 20 },
+                    direction_degrees: 0,
+                },
+            }),
+        ).toMatchObject({
+            ok: false,
+            code: "invalid_params",
+            param: "shape.end",
+        });
+        expect(
+            await agentPlaces({
+                performers: ["m_1", "m_2"],
+                when: { page: `pg_${page2}` },
+                shape: {
+                    kind: "line",
+                    start: { x_steps: 0, y_steps: 20 },
+                    end: { x_steps: 4, y_steps: 20 },
+                    spacing_steps: 2,
+                },
+            }),
+        ).toMatchObject({
+            ok: false,
+            code: "invalid_params",
+            param: "shape.spacing_steps",
+        });
+        expect(
+            await agentPlaces({
+                performers: ["m_1"],
+                when: { page: `pg_${page2}` },
+                shape: {
+                    kind: "line",
+                    start: { x_steps: 0, y_steps: 20 },
+                    direction_degrees: 0,
+                },
+            }),
+        ).toMatchObject({
+            ok: false,
+            code: "invalid_params",
+            param: "performers",
+        });
+        expect(
+            await agentPlaces({
+                performers: ["m_1", "m_2"],
+                when: { page: `pg_${page2}` },
+                shape: {
+                    kind: "line",
+                    start: { x_steps: 0, y_steps: 20 },
+                    end: { x_steps: 0.1, y_steps: 20 },
+                },
+            }),
+        ).toMatchObject({
+            ok: false,
+            code: "invalid_params",
+            param: "shape.end",
+        });
+    });
+
+    it("the person's Place of a drawn arc and an agent's place_shape write the same spots and recipe", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        await startTimelineResolver(db);
+        const page2 = await page2Of(db);
+        const field = await registerField(db);
+        const everyone = useTimelineResolverStore
+            .getState()
+            .resolver!.marcherIds();
+        const step = field.pixelsPerStep;
+        const centerFront = field.centerFrontPoint;
+
+        useTimelineSelectionStore.getState().selectRange(9, 17);
+        const tool = drawnByPerson(
+            arcTool,
+            IDS,
+            {
+                x: centerFront.xPixels - 8 * step,
+                y: centerFront.yPixels - 28 * step,
+            },
+            {
+                x: centerFront.xPixels + 8 * step,
+                y: centerFront.yPixels - 28 * step,
+            },
+            step,
+        );
+        expect(tool.params).not.toBeNull();
+        expect(await placeShape(tool, new QueryClient())).toBe(true);
+        await timelineResolverSettled();
+        const byPerson = spotsAt17(everyone);
+        const personRecipe = comparable(await readAllShapeRecipes(db));
+        await performUndo(db);
+        await timelineResolverSettled();
+
+        useTimelineSelectionStore.getState().reset();
+        const drawn = tool.params as LineParams;
+        const result = await agentPlaces({
+            performers: IDS.map((id) => `m_${id}`),
+            when: { page: `pg_${page2}` },
+            shape: {
+                kind: "arc",
+                start: stepsOf(field, drawn.points[0]!),
+                end: stepsOf(field, drawn.points[1]!),
+            },
+        });
+        expect(result).toMatchObject({
+            ok: true,
+            summary: "Placed 6 marchers in an arc.",
+        });
+        await timelineResolverSettled();
+        const byAgent = spotsAt17(everyone);
+        byAgent.forEach(([x, y], i) => {
+            expect(x).toBeCloseTo(byPerson[i]![0], 6);
+            expect(y).toBeCloseTo(byPerson[i]![1], 6);
+        });
+        expect(comparable(await readAllShapeRecipes(db))).toEqual(personRecipe);
+    });
+
+    it("places an arc by center, radius and angles, with chord/circle ends, and refuses invalid arcs", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        await startTimelineResolver(db);
+        const page2 = await page2Of(db);
+        const field = await fieldProperties();
+        const step = field.pixelsPerStep;
+
+        const placed = await agentPlaces({
+            performers: IDS.map((id) => `m_${id}`),
+            when: { page: `pg_${page2}` },
+            shape: {
+                kind: "arc",
+                center: { x_steps: 0, y_steps: 20 },
+                radius_steps: 10,
+                start_angle_degrees: -150,
+                end_angle_degrees: -30,
+            },
+        });
+        expect(placed).toMatchObject({
+            ok: true,
+            summary: "Placed 6 marchers in an arc.",
+        });
+        await timelineResolverSettled();
+        const cx = field.centerFrontPoint.xPixels;
+        const cy = field.centerFrontPoint.yPixels - 20 * step;
+        for (const [x, y] of spotsAt17(IDS)) {
+            expect(Math.hypot(x - cx, y - cy)).toBeCloseTo(10 * step, 4);
+        }
+
+        // Closed to chord
+        const page3 = await pageAt(db, 17);
+        const chord = await agentPlaces({
+            performers: IDS.map((id) => `m_${id}`),
+            when: { page: `pg_${page3}` },
+            shape: {
+                kind: "arc",
+                start: { x_steps: -8, y_steps: 30 },
+                end: { x_steps: 8, y_steps: 30 },
+                sweep_degrees: 150,
+                ends: "chord",
+            },
+        });
+        expect(chord).toMatchObject({ ok: true });
+        const recipes = await readAllShapeRecipes(db);
+        expect(recipes[1]).toMatchObject({
+            kind: "arc",
+            params: { closed: true },
+        });
+
+        // Invalid arc forms
+        expect(
+            await agentPlaces({
+                performers: ["m_1", "m_2"],
+                when: { page: `pg_${page2}` },
+                shape: {
+                    kind: "arc",
+                    start: { x_steps: -4, y_steps: 20 },
+                    end: { x_steps: 4, y_steps: 20 },
+                    center: { x_steps: 0, y_steps: 20 },
+                },
+            }),
+        ).toMatchObject({
+            ok: false,
+            code: "invalid_params",
+            param: "shape.center",
+        });
+        expect(
+            await agentPlaces({
+                performers: ["m_1", "m_2"],
+                when: { page: `pg_${page2}` },
+                shape: {
+                    kind: "arc",
+                    start: { x_steps: -4, y_steps: 20 },
+                    end: { x_steps: 4, y_steps: 20 },
+                    sweep_degrees: 0,
+                },
+            }),
+        ).toMatchObject({
+            ok: false,
+            code: "invalid_params",
+            param: "shape.sweep_degrees",
+        });
+        expect(
+            await agentPlaces({
+                performers: ["m_1", "m_2"],
+                when: { page: `pg_${page2}` },
+                shape: {
+                    kind: "arc",
+                    center: { x_steps: 0, y_steps: 20 },
+                    radius_steps: 8,
+                    start_angle_degrees: 0,
+                    end_angle_degrees: 360,
+                },
+            }),
+        ).toMatchObject({
+            ok: false,
+            code: "invalid_params",
+            param: "shape.end_angle_degrees",
+        });
     });
 });

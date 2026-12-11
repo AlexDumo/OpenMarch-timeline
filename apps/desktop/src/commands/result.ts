@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ID_KINDS } from "@/agents/agentIds";
 
 /**
  * What a command returns (ADR 0022 §6): one object, `ok` telling success from refusal, plain JSON
@@ -43,6 +44,16 @@ export type RefusalCode = (typeof REFUSAL_CODES)[number];
 
 /** The warning a write gets when something after its commit failed (ADR 0022 §4.7) */
 export const CHECK_FAILED = "check_failed";
+
+/**
+ * The pages a step created, in show order, with the names people call them by: a page's id is not
+ * its number (`pg_4` may be page 7), so an agent reads the name here
+ */
+function newPagesSchema<Id extends z.ZodType>(id: Id) {
+    return z.array(
+        z.object({ id, name: z.string(), counts: z.number() }).strict(),
+    );
+}
 
 /**
  * The result schemas, for an id type: integers inside the app (`commandResultSchema`), prefixed
@@ -90,6 +101,7 @@ function resultSchemasWith<Id extends z.ZodType>(id: Id) {
                 .optional(),
             /** The ids the step created or changed, by kind */
             changed: idLists.optional(),
+            new_pages: newPagesSchema(id).optional(),
             warnings: z.array(warning).optional(),
             /** True when nothing was written: the result is what the command would do (`dryRun`) */
             dryRun: z.literal(true).optional(),
@@ -160,9 +172,21 @@ const forAgents = resultSchemasWith(z.string());
 export const commandWarningSchema = inApp.warning;
 export type CommandWarning = z.infer<typeof commandWarningSchema>;
 export const commandSuccessSchema = inApp.success;
-export const commandRefusalSchema = inApp.refusal;
+/**
+ * In-app refusal: may carry `idsKind` when its `ids` are a different kind than `param` (e.g.,
+ * marcher ids on a `param: "shape"` refusal). `agentRefusal` uses it to encode `ids` and strips it
+ * before the agent sees the refusal.
+ */
+export const commandRefusalSchema = inApp.refusal
+    .extend({
+        idsKind: z.enum(ID_KINDS).optional(),
+    })
+    .strict();
 /** The output schema of every command: an object at the root (MCP needs one) */
-export const commandResultSchema = inApp.result;
+export const commandResultSchema = z.discriminatedUnion("ok", [
+    commandSuccessSchema,
+    commandRefusalSchema,
+]);
 
 /** A command's result as an agent gets it: the same, with prefixed string ids (`agentIds.ts`) */
 export const agentCommandResultSchema = forAgents.result;

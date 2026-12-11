@@ -21,6 +21,10 @@ import type { VideoTheme } from "./video/videoTheme";
  * `AppDialogStore`, and progress/rendering/export handlers stay inside `ExportCoordinatesModal`.
  * This lets an agent pre-fill export options before the person approves opening the dialog to
  * choose where to save.
+ *
+ * A tab's options last while the person is on it, as when each tab held its own state: leaving a
+ * tab resets its options (`resetTab`, from `AppDialogStore.setExportTab`), and closing Export
+ * resets them all (fork #1654).
  */
 
 export type CoordinateRoundingDenominator = 1 | 2 | 4 | 8 | 10;
@@ -107,6 +111,8 @@ interface ExportOptionsStoreState {
         next: FieldFraming | ((current: FieldFraming) => FieldFraming),
     ) => void;
     reset: () => void;
+    /** Resets one tab's options to their defaults; Mobile has none */
+    resetTab: (tab: string) => void;
 }
 
 export const useExportOptionsStore = create<ExportOptionsStoreState>((set) => ({
@@ -169,4 +175,12 @@ export const useExportOptionsStore = create<ExportOptionsStoreState>((set) => ({
             drillCharts: DEFAULT_DRILL_CHART_OPTIONS,
             video: DEFAULT_VIDEO_OPTIONS,
         }),
+
+    resetTab: (tab) => {
+        if (tab === "coordinate-sheets")
+            set({ coordinateSheets: DEFAULT_COORDINATE_SHEET_OPTIONS });
+        else if (tab === "drill-charts")
+            set({ drillCharts: DEFAULT_DRILL_CHART_OPTIONS });
+        else if (tab === "video") set({ video: DEFAULT_VIDEO_OPTIONS });
+    },
 }));

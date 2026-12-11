@@ -69,6 +69,7 @@ import {
 } from "three";
 import { blurScalePx } from "../cameraSettings";
 import { EYE_LIFT_GLSL, PANINI_GLSL } from "./panini";
+import { fullDetail } from "../exportDetail";
 
 /** How a venue's lamps bloom. Every field can change between frames. */
 export interface BloomSettings {
@@ -495,7 +496,8 @@ export function isLargeBuffer(width: number, height: number): boolean {
 
 /** The scene target's multisampling for a drawing buffer. */
 export function sceneSamples(width: number, height: number): number {
-    return isLargeBuffer(width, height) ? 0 : 4;
+    // A Full-quality video export keeps smooth edges at any size
+    return isLargeBuffer(width, height) && !fullDetail() ? 0 : 4;
 }
 
 /** The blur targets' sizes for a drawing buffer, widest blur last. */
@@ -504,6 +506,8 @@ export function bloomLevelSizes(
     height: number,
 ): [number, number][] {
     const sizes: [number, number][] = [];
+    // Not with full detail either: with the same number of levels, a smaller first one keeps the
+    // glow's reach, and on a big buffer the quarter-size start loses nothing visible
     const first = isLargeBuffer(width, height) ? 4 : 2;
     let w = Math.max(1, Math.floor(width / first));
     let h = Math.max(1, Math.floor(height / first));

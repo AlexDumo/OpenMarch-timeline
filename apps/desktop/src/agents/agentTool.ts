@@ -18,6 +18,11 @@ import type { OpenShow } from "./openShow";
 export interface AgentToolContext {
     /** The agent's name as the app shows it */
     readonly agent: string;
+    /**
+     * Who is asking, as main knows it (`AgentCall.requester`), never the name the agent reports:
+     * request limits go by this (fork #1654)
+     */
+    readonly requester: string;
     readonly signal: AbortSignal;
     /** The open show; null only for a tool that works with none (`worksWithoutShow`) */
     readonly show: OpenShow | null;
