@@ -567,7 +567,9 @@
         },
         "results": {
             "applied": "The change was made.",
-            "unchanged": "Nothing changed: it was already that way."
+            "leftAlone": "Nothing changed; the warnings say who was left alone and why.",
+            "unchanged": "Nothing changed: it was already that way.",
+            "wouldApply": "The change can be made; nothing was written."
         },
         "swapMarchers": {
             "description": "Swaps the positions of two marchers (or props): each takes the other's spot, as one undo step. Say where with `when`: a page by id (they swap where they stand at the end of that page), or the `context` token from get_context for the person's time selection. Running it again swaps them back.",
@@ -578,7 +580,8 @@
         "warnings": {
             "checkFailed": "The change was made, but a check after it failed. Read the show to see where it stands.",
             "expertMovesHere": "Some of these marchers use Expert moves here, so Basic mode left them where they are.",
-            "keptInMove": "Some of these marchers are in a shape or follow the leader, so they kept their move."
+            "keptInMove": "Some of these marchers are in a shape or follow the leader, so they kept their move.",
+            "laterHoldsCleared": "Some of these marchers were held on later pages from this page, so those holds went too."
         },
         "addPages": {
             "description": "Adds pages after the last page, as one undo step: one page per entry in `counts`, each with that many counts. New pages start with everyone where they stand at the end of the last page. Pages can't be inserted between existing ones yet; to make room inside a page, split it.",
@@ -613,6 +616,18 @@
             "summary": "{count, plural, one {Placed # marcher or prop.} other {Placed # marchers and props.}}",
             "summaryDryRun": "{count, plural, one {Would place # marcher or prop.} other {Would place # marchers and props.}}",
             "title": "Place marchers"
+        },
+        "clearPositions": {
+            "description": "Clears marchers' positions on one page, as one undo step: the app's Clear this page. They become Not defined there and follow the page before again. By default the next page keeps where everyone stood; `later_pages: \"follow_back\"` lets later pages that followed this one follow back too. Shape and follow-the-leader members are left as they are and named in a warning. `changed` lists the marchers whose positions were cleared.",
+            "firstPage": "The first page (Home) has no page before it, so its positions can't be cleared.",
+            "summary": "{count, plural, =0 {Nothing needed clearing.} one {Cleared # marcher on the page.} other {Cleared # marchers on the page.}}",
+            "title": "Clear positions on a page"
+        },
+        "copyPositions": {
+            "description": "Gives marchers on one page the spots they have on another page, as one undo step. `from: \"next_page\"` is the app's Next page spots: each takes its spot on the page after. `changed` lists the marchers that moved; one already there isn't moved. Marchers the edit couldn't move are named in a warning.",
+            "lastPage": "The last page has no page after it to copy spots from.",
+            "summary": "{count, plural, =0 {Everyone already stood there.} one {Moved # marcher to its spot on the next page.} other {Moved # marchers to their spots on the next page.}}",
+            "title": "Copy positions from another page"
         }
     },
     "convertShow": {

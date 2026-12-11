@@ -95,6 +95,22 @@ const EXAMPLES: Record<string, { valid: unknown[]; invalid: unknown[] }> = {
             },
         ],
     },
+    clear_positions: {
+        valid: [],
+        invalid: [
+            {},
+            { performers: [], page: 2 },
+            { performers: "some", page: 2 },
+            { performers: [1], page: 2, later_pages: "drop" },
+        ],
+    },
+    copy_positions: {
+        valid: [],
+        invalid: [
+            { performers: [1], page: 2 },
+            { performers: [1], page: 2, from: "previous_page" },
+        ],
+    },
     split_page: {
         valid: [],
         invalid: [
@@ -131,6 +147,8 @@ describe("the command registry", () => {
             "arrange_performers",
             "move_performers",
             "place_performers",
+            "clear_positions",
+            "copy_positions",
         ]);
         // Swap says where with `when`, a page or the person's time selection as read (#1600)
         // Ids as agents give them, and `when` required for agents (council plan 2026-12-11)
