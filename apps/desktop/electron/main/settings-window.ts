@@ -1,5 +1,5 @@
 import { BrowserWindow, screen, shell } from "electron";
-import type Store from "electron-store";
+import type { StoreLike } from "./json-store";
 import { handleWindowOpen } from "./window-open-policy";
 import { TRAFFIC_LIGHT_POSITION } from "./traffic-lights";
 import {
@@ -14,7 +14,7 @@ const BOUNDS_KEY = "settingsWindowBounds";
 let settingsWindow: BrowserWindow | null = null;
 
 interface OpenOptions {
-    store: Store;
+    store: Pick<StoreLike, "get" | "set">;
     parent: BrowserWindow | null;
     preload: string;
     /** Same value the main window uses for `frame` (true only in Playwright codegen). */

@@ -3,10 +3,10 @@ import * as Popover from "@radix-ui/react-popover";
 import { TooltipClassName } from "@openmarch/ui";
 import { InfoIcon } from "@phosphor-icons/react";
 import { clsx } from "clsx";
-import { twMerge } from "tailwind-merge";
 import { forwardRef, useState, type ReactElement, type ReactNode } from "react";
 import { useTolgee } from "@tolgee/react";
 import { useIsTouchMode } from "@/stores/InputModeStore";
+export { TouchCaption } from "./TouchCaption";
 
 export interface InfoTipProps {
     /** What the tip says. */
@@ -118,30 +118,3 @@ export const InfoTipButton = forwardRef<
     </button>
 ));
 InfoTipButton.displayName = "InfoTipButton";
-
-/**
- * Text that appears only in touch mode, e.g. a caption under an icon button that
- * a mouse user would learn from its tooltip. Not rendered at all with a mouse.
- * Hidden from assistive tech, so give the button its own aria-label.
- */
-export function TouchCaption({
-    children,
-    className,
-}: {
-    children: ReactNode;
-    className?: string;
-}) {
-    const isTouch = useIsTouchMode();
-    if (!isTouch) return null;
-    return (
-        <span
-            aria-hidden
-            data-touch-caption
-            className={twMerge(
-                clsx("text-sub leading-none whitespace-nowrap", className),
-            )}
-        >
-            {children}
-        </span>
-    );
-}

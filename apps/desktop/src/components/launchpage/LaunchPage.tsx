@@ -11,18 +11,19 @@ import {
     PlusIcon,
     TShirtIcon,
 } from "@phosphor-icons/react";
-import * as Tabs from "@radix-ui/react-tabs";
-import { useCallback, useEffect, useState } from "react";
+import {
+    lazy,
+    Suspense,
+    useCallback,
+    useEffect,
+    useState,
+    type KeyboardEvent,
+} from "react";
 import { T } from "@tolgee/react";
 import { runAction } from "@/shortcuts/registry";
 import FilesContent from "./files/FilesContent";
-import WebShowLibrary from "../web/WebShowLibrary";
 import { isWebBuild } from "@/utilities/webBuild";
-import LearnContent from "./learn/LearnContent";
-import Toaster from "../ui/Toaster";
-import NewShowDialog from "./NewShowDialog";
-import { useQueryClient } from "@tanstack/react-query";
-import { databaseReadyQueryOptions } from "@/hooks/useDatabaseReady";
+import { ensureFullEnTranslations } from "@/global/singletons/Tolgee";
 import {
     clearNewShowDialogSessionFlag,
     OPEN_NEW_SHOW_DIALOG_EVENT,
@@ -30,14 +31,36 @@ import {
     shouldOpenNewShowDialogFromSession,
 } from "@/utilities/openNewShowDialog";
 
+const WebShowLibrary = isWebBuild
+    ? lazy(() =>
+          ensureFullEnTranslations().then(
+              () => import("../web/WebShowLibrary"),
+          ),
+      )
+    : null;
+const LearnContent = lazy(() =>
+    ensureFullEnTranslations().then(() => import("./learn/LearnContent")),
+);
+const NewShowDialogWithQuery = lazy(() =>
+    ensureFullEnTranslations().then(() => import("./NewShowDialogWithQuery")),
+);
+const Toaster = lazy(() => import("../ui/Toaster"));
+
 interface LaunchPageProps {
     setDatabaseIsReady: (isReady: boolean) => void;
 }
 
+type LaunchTab = "files" | "learn";
+
 export default function LaunchPage({ setDatabaseIsReady }: LaunchPageProps) {
-    const [selectedTab, setSelectedTab] = useState("files");
+    const [selectedTab, setSelectedTab] = useState<LaunchTab>("files");
     const [newShowOpen, setNewShowOpen] = useState(false);
-    const queryClient = useQueryClient();
+    const [toasterMounted, setToasterMounted] = useState(false);
+
+    useEffect(() => {
+        const timer = setTimeout(() => setToasterMounted(true), 0);
+        return () => clearTimeout(timer);
+    }, []);
 
     const openNewShowDialog = useCallback(() => {
         setNewShowOpen(true);
@@ -77,18 +100,21 @@ export default function LaunchPage({ setDatabaseIsReady }: LaunchPageProps) {
     }, [openNewShowDialog]);
 
     const handleCreated = useCallback(() => {
-        void queryClient.invalidateQueries({
-            queryKey: databaseReadyQueryOptions().queryKey,
-        });
+        void Promise.all([
+            import("@/queryClient"),
+            import("@/hooks/useDatabaseReady"),
+        ]).then(([{ queryClient }, { databaseReadyQueryOptions }]) =>
+            queryClient.invalidateQueries({
+                queryKey: databaseReadyQueryOptions().queryKey,
+            }),
+        );
         setDatabaseIsReady(true);
-    }, [queryClient, setDatabaseIsReady]);
+    }, [setDatabaseIsReady]);
 
     return (
         <div className="from-bg-1 to-accent flex h-full min-h-0 w-full flex-col bg-linear-to-br from-[60%] to-[150%]">
             <TitleBar />
-            <Tabs.Root
-                value={selectedTab}
-                onValueChange={setSelectedTab}
+            <div
                 className={clsx(
                     "text-text z-10 flex h-full min-h-0 w-full min-w-0 gap-8 p-8",
                 )}
@@ -97,18 +123,38 @@ export default function LaunchPage({ setDatabaseIsReady }: LaunchPageProps) {
                     setDatabaseIsReady={setDatabaseIsReady}
                     onCreateNew={() => void requestOpenNewShowDialog()}
                     selectedTab={selectedTab}
+                    onSelectTab={setSelectedTab}
                 />
                 {/* The web editor lists the shows kept in this browser */}
-                {isWebBuild ? <WebShowLibrary /> : <FilesContent />}
-                <LearnContent />
-            </Tabs.Root>
+                {selectedTab === "files" &&
+                    (WebShowLibrary ? (
+                        <Suspense fallback={null}>
+                            <WebShowLibrary />
+                        </Suspense>
+                    ) : (
+                        <FilesContent />
+                    ))}
+                {selectedTab === "learn" && (
+                    <Suspense fallback={null}>
+                        <LearnContent />
+                    </Suspense>
+                )}
+            </div>
 
-            <NewShowDialog
-                open={newShowOpen}
-                onOpenChange={setNewShowOpen}
-                onCreated={handleCreated}
-            />
-            <Toaster />
+            {newShowOpen && (
+                <Suspense fallback={null}>
+                    <NewShowDialogWithQuery
+                        open={newShowOpen}
+                        onOpenChange={setNewShowOpen}
+                        onCreated={handleCreated}
+                    />
+                </Suspense>
+            )}
+            {toasterMounted && (
+                <Suspense fallback={null}>
+                    <Toaster />
+                </Suspense>
+            )}
         </div>
     );
 }
@@ -117,9 +163,11 @@ function Sidebar({
     setDatabaseIsReady,
     onCreateNew,
     selectedTab,
+    onSelectTab,
 }: LaunchPageProps & {
     onCreateNew: () => void;
-    selectedTab: string;
+    selectedTab: LaunchTab;
+    onSelectTab: (tab: LaunchTab) => void;
 }) {
     async function handleOpenExisting() {
         console.log("Opening existing file...");
@@ -134,8 +182,30 @@ function Sidebar({
             console.error("Error opening existing file:", error);
         }
     }
+
+    const handleTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+        if (
+            event.key === "ArrowDown" ||
+            event.key === "ArrowUp" ||
+            event.key === "ArrowLeft" ||
+            event.key === "ArrowRight"
+        ) {
+            event.preventDefault();
+            onSelectTab(selectedTab === "files" ? "learn" : "files");
+        } else if (event.key === "Home") {
+            event.preventDefault();
+            onSelectTab("files");
+        } else if (event.key === "End") {
+            event.preventDefault();
+            onSelectTab("learn");
+        }
+    };
+
     return (
-        <Tabs.List className="bg-fg-1 border-stroke rounded-6 flex h-full w-[350px] flex-col justify-between border p-12">
+        <div
+            role="tablist"
+            className="bg-fg-1 border-stroke rounded-6 flex h-full w-[350px] flex-col justify-between border p-12"
+        >
             <section className="flex flex-col gap-12">
                 <p className="text-body text-text/60">
                     <T keyName="launchpage.title" />
@@ -162,7 +232,17 @@ function Sidebar({
                     </Button>
                 </div>
                 <div className="flex min-w-0 flex-col">
-                    <Tabs.Trigger value="files">
+                    <button
+                        type="button"
+                        role="tab"
+                        aria-selected={selectedTab === "files"}
+                        data-state={
+                            selectedTab === "files" ? "active" : "inactive"
+                        }
+                        tabIndex={selectedTab === "files" ? 0 : -1}
+                        onClick={() => onSelectTab("files")}
+                        onKeyDown={handleTabKeyDown}
+                    >
                         <ListItem selected={selectedTab === "files"}>
                             <FolderIcon size={24} className="flex-shrink-0" />
                             <span className="min-w-0 break-words">
@@ -173,8 +253,18 @@ function Sidebar({
                                 )}
                             </span>
                         </ListItem>
-                    </Tabs.Trigger>
-                    <Tabs.Trigger value="learn">
+                    </button>
+                    <button
+                        type="button"
+                        role="tab"
+                        aria-selected={selectedTab === "learn"}
+                        data-state={
+                            selectedTab === "learn" ? "active" : "inactive"
+                        }
+                        tabIndex={selectedTab === "learn" ? 0 : -1}
+                        onClick={() => onSelectTab("learn")}
+                        onKeyDown={handleTabKeyDown}
+                    >
                         <ListItem selected={selectedTab === "learn"}>
                             <LightbulbIcon
                                 size={24}
@@ -184,7 +274,7 @@ function Sidebar({
                                 <T keyName="launchpage.learn.title" />
                             </span>
                         </ListItem>
-                    </Tabs.Trigger>
+                    </button>
                 </div>
             </section>
             <section className="flex flex-col gap-8">
@@ -245,6 +335,6 @@ function Sidebar({
                     </button>
                 </div>
             </section>
-        </Tabs.List>
+        </div>
     );
 }

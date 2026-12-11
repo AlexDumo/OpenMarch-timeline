@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import * as Tabs from "@radix-ui/react-tabs";
 import {
     DropdownMenu,
     DropdownMenuContent,
@@ -83,8 +82,9 @@ export default function WebShowLibrary() {
     const ago = (at: number) => formatAgo(at, now, locale);
 
     return (
-        <Tabs.Content
-            value="files"
+        <div
+            role="tabpanel"
+            data-state="active"
             className="flex w-full min-w-0 flex-col gap-12 overflow-y-auto p-6"
         >
             <header className="flex flex-col gap-4">
@@ -265,7 +265,7 @@ export default function WebShowLibrary() {
                     </div>
                 </AlertDialogContent>
             </AlertDialog>
-        </Tabs.Content>
+        </div>
     );
 }
 

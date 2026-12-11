@@ -10,7 +10,7 @@ import { StaticMarcherShape, VanillaPoint } from "./StaticMarcherShape";
 import { SvgCommandEnum } from "./SvgCommand";
 import { shapePageKeys } from "@/hooks/queries";
 import { useMutation } from "@tanstack/react-query";
-import { queryClient } from "@/App";
+import { queryClient } from "@/queryClient";
 import { db } from "@/global/database/db";
 import { invalidateByPage } from "@/hooks/queries/sharedInvalidators";
 

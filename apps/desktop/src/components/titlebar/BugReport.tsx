@@ -1,4 +1,4 @@
-import { BugBeetleIcon } from "@phosphor-icons/react/dist/ssr";
+import { BugBeetleIcon } from "@phosphor-icons/react";
 import { useTolgee } from "@tolgee/react";
 
 export default function BugReport() {

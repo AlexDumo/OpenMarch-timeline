@@ -5,7 +5,7 @@ import {
     PluginTools,
     TolgeePlugin,
 } from "@tolgee/react";
-import { FormatIcu } from "@tolgee/format-icu";
+import launchEn from "virtual:launch-en";
 
 const TOLGEE_API_URL = "https://app.tolgee.io";
 
@@ -39,7 +39,7 @@ const isUnitTestEnvironment = (): boolean => import.meta.env.VITEST === true;
 const isOfflineTolgeeEnvironment = (): boolean =>
     isPlaywrightSession() || isUnitTestEnvironment();
 
-const tolgeeBuilder = Tolgee().use(FormatSimple()).use(FormatIcu());
+const tolgeeBuilder = Tolgee().use(FormatSimple());
 
 if (isOfflineTolgeeEnvironment()) {
     tolgeeBuilder.use(RemoveInContextTools());
@@ -51,12 +51,58 @@ const tolgee = tolgeeBuilder.init({
     // Disable API URL in tests to prevent external network calls and dev-backend timers
     apiUrl: isOfflineTolgeeEnvironment() ? undefined : TOLGEE_API_URL,
     staticData: {
-        en: () => import("../../../i18n/en.json"),
+        en: launchEn as Record<string, string>,
         es: () => import("../../../i18n/es.json"),
         fr: () => import("../../../i18n/fr.json"),
         "pt-BR": () => import("../../../i18n/pt-BR.json"),
         ja: () => import("../../../i18n/ja.json"),
     },
 });
+
+let fullEnPromise: Promise<void> | null = null;
+
+/**
+ * Loads the full English translation dictionary after initial paint (or before
+ * opening secondary views like the editor, settings, or dialogs).
+ */
+export function ensureFullEnTranslations(): Promise<void> {
+    if (isUnitTestEnvironment()) return Promise.resolve();
+    if (!fullEnPromise) {
+        fullEnPromise = import("../../../i18n/en.json")
+            .then((mod) => {
+                tolgee.addStaticData({
+                    en: mod.default as unknown as Record<string, string>,
+                });
+            })
+            .catch((error) => {
+                fullEnPromise = null;
+                console.warn(
+                    "Failed to load full English translations:",
+                    error,
+                );
+            });
+    }
+    return fullEnPromise;
+}
+
+let icuFormatterPromise: Promise<void> | null = null;
+
+/**
+ * Lazily attaches `@tolgee/format-icu` so ICU plurals work in the editor and
+ * wizard without adding the ICU parser to the initial launch chunk.
+ */
+export function ensureIcuFormatter(): Promise<void> {
+    if (!icuFormatterPromise) {
+        icuFormatterPromise = import("@tolgee/format-icu")
+            .then(({ FormatIcu }) => {
+                tolgee.addPlugin(FormatIcu());
+            })
+            .catch((error) => {
+                icuFormatterPromise = null;
+                console.warn("Failed to load Tolgee ICU formatter:", error);
+            });
+    }
+    return icuFormatterPromise;
+}
 
 export default tolgee;

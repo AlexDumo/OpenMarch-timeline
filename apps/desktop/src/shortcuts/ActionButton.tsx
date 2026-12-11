@@ -12,7 +12,7 @@ import { useShowShortcutHints } from "@/stores/KeyboardSeenStore";
 import clsx from "clsx";
 import { useTolgee } from "@tolgee/react";
 import { twMerge } from "tailwind-merge";
-import { TouchCaption } from "@/components/ui/InfoTip";
+import { TouchCaption } from "@/components/ui/TouchCaption";
 import { useShortcutOverridesStore } from "@/stores/ShortcutOverridesStore";
 import type { ActionId } from "./definitions";
 import {

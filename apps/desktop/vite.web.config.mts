@@ -4,6 +4,10 @@ import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { version } from "./package.json";
+import {
+    launchEnPlugin,
+    stripUnusedPhosphorWeightsPlugin,
+} from "./vite.plugins.mjs";
 
 /**
  * Builds the web editor (editor.openmarch.com): the app in a browser tab,
@@ -161,6 +165,8 @@ export default defineConfig({
         resolveElectron(),
         tailwindcss(),
         react(),
+        launchEnPlugin(__dirname),
+        stripUnusedPhosphorWeightsPlugin(),
         webEntry(),
         writeHeaders(),
     ],

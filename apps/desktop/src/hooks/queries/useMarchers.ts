@@ -5,7 +5,7 @@ import {
     mutationOptions,
     QueryClient,
 } from "@tanstack/react-query";
-import { queryClient } from "@/App";
+import { queryClient } from "@/queryClient";
 import { conToastError } from "@/utilities/utils";
 import {
     DbConnection,

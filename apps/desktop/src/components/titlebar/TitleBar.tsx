@@ -6,30 +6,33 @@ import {
     MagnifyingGlassIcon,
 } from "@phosphor-icons/react";
 import BugReport from "./BugReport";
-import { SealWarningIcon } from "@phosphor-icons/react";
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { version as currentVersion } from "../../../package.json";
-import {
-    AlertDialog,
-    AlertDialogContent,
-    AlertDialogTitle,
-    AlertDialogDescription,
-    AlertDialogAction,
-    Button,
-} from "@openmarch/ui";
-import VersionChecker from "../VersionCheck";
-import FileControls from "./FileControls";
-import { T, useTolgee } from "@tolgee/react";
-import ActionButton from "@/shortcuts/ActionButton";
+import { useTolgee } from "@tolgee/react";
+import { runAction } from "@/shortcuts/registry";
 import { useIsTouchMode } from "@/stores/InputModeStore";
 import { setToolbarTabsSlot } from "./toolbarSlot";
 import clsx from "clsx";
 import { useUiSettingsStore } from "@/stores/UiSettingsStore";
 import MarcherLogo from "@/components/MarcherLogo";
 import { isWebBuild, webChannel } from "@/utilities/webBuild";
-import WebFileMenu from "./WebFileMenu";
-import WebSaveStatus from "../web/WebSaveStatus";
 import { useWebWelcomeStore } from "@/stores/WebWelcomeStore";
+import { ensureFullEnTranslations } from "@/global/singletons/Tolgee";
+
+const DbPathErrorDialog = lazy(() =>
+    ensureFullEnTranslations().then(() => import("./DbPathErrorDialog")),
+);
+const VersionChecker = !isWebBuild
+    ? lazy(() =>
+          ensureFullEnTranslations().then(() => import("../VersionCheck")),
+      )
+    : null;
+const FileControls = lazy(() => import("./FileControls"));
+const ActionButton = lazy(() => import("@/shortcuts/ActionButton"));
+const WebFileMenu = isWebBuild ? lazy(() => import("./WebFileMenu")) : null;
+const WebSaveStatus = isWebBuild
+    ? lazy(() => import("../web/WebSaveStatus"))
+    : null;
 
 /** Page zoom changes the viewport's CSS size, so it always fires a resize. */
 function usePageZoomFactor() {
@@ -67,6 +70,13 @@ export default function TitleBar({
 
     const [dbPath, setDbPath] = useState<string>("");
     const [dbPathError, setDbPathError] = useState<boolean>(false);
+    const [versionCheckMounted, setVersionCheckMounted] = useState(false);
+
+    useEffect(() => {
+        if (!VersionChecker || variant !== "main") return;
+        const timer = setTimeout(() => setVersionCheckMounted(true), 0);
+        return () => clearTimeout(timer);
+    }, [variant]);
 
     useEffect(() => {
         if (!showFilePath) return;
@@ -95,27 +105,14 @@ export default function TitleBar({
 
     return (
         <>
-            <AlertDialog open={dbPathError}>
-                <AlertDialogContent>
-                    <div className="flex flex-col items-center gap-12">
-                        <SealWarningIcon size={48} className="text-red" />
-                        <AlertDialogTitle>
-                            <T keyName="titlebar.databasePathError" />
-                        </AlertDialogTitle>
-                        <AlertDialogDescription>
-                            <T keyName="titlebar.databasePathError.description" />
-                        </AlertDialogDescription>
-                        <AlertDialogAction>
-                            <Button
-                                variant="primary"
-                                onClick={() => setDbPathError(false)}
-                            >
-                                <T keyName="titlebar.databasePathError.dismiss" />
-                            </Button>
-                        </AlertDialogAction>
-                    </div>
-                </AlertDialogContent>
-            </AlertDialog>
+            {dbPathError && (
+                <Suspense fallback={null}>
+                    <DbPathErrorDialog
+                        open={dbPathError}
+                        onDismiss={() => setDbPathError(false)}
+                    />
+                </Suspense>
+            )}
             <div
                 className={clsx(
                     "main-app-titlebar text-text grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-12",
@@ -125,7 +122,11 @@ export default function TitleBar({
                 style={isMacOS ? { zoom: 1 / zoomFactor } : undefined}
             >
                 <div className="titlebar-leading touch:gap-8 touch:px-12 touch:py-6 flex items-center gap-20 px-24 py-8">
-                    {isWebBuild && variant === "main" && <WebFileMenu />}
+                    {WebFileMenu && variant === "main" && (
+                        <Suspense fallback={null}>
+                            <WebFileMenu />
+                        </Suspense>
+                    )}
                     {showWindowControls && (
                         <button
                             className="titlebar-button hover:text-accent touch:flex touch:size-44 touch:items-center touch:justify-center cursor-pointer outline-hidden duration-150 ease-out focus-visible:-translate-y-4"
@@ -162,8 +163,16 @@ export default function TitleBar({
                                         Web
                                     </button>
                                 )}
-                                {!isWebBuild && <VersionChecker />}
-                                {showControls && <FileControls />}
+                                {VersionChecker && versionCheckMounted && (
+                                    <Suspense fallback={null}>
+                                        <VersionChecker />
+                                    </Suspense>
+                                )}
+                                {showControls && (
+                                    <Suspense fallback={null}>
+                                        <FileControls />
+                                    </Suspense>
+                                )}
                             </>
                         )}
                     </div>
@@ -182,18 +191,50 @@ export default function TitleBar({
                 <div
                     className={`titlebar-button touch:gap-4 flex items-center gap-12 ${isMacOS ? "pr-24" : ""} ${isWebBuild ? "touch:pr-8 pr-16" : ""}`}
                 >
-                    {isWebBuild && variant === "main" && showControls && (
-                        <WebSaveStatus />
+                    {WebSaveStatus && variant === "main" && showControls && (
+                        <Suspense fallback={null}>
+                            <WebSaveStatus />
+                        </Suspense>
                     )}
-                    {variant === "main" && (
-                        <ActionButton
-                            action="openCommandPalette"
-                            aria-label={t("actions.ui.openCommandPalette")}
-                            className="titlebar-button hover:text-accent touch:size-44 touch:[&>svg]:size-24 flex cursor-pointer items-center justify-center"
-                        >
-                            <MagnifyingGlassIcon size={18} />
-                        </ActionButton>
-                    )}
+                    {variant === "main" &&
+                        (showControls ? (
+                            <Suspense
+                                fallback={
+                                    <button
+                                        type="button"
+                                        aria-label={t(
+                                            "actions.ui.openCommandPalette",
+                                        )}
+                                        className="titlebar-button hover:text-accent touch:size-44 touch:[&>svg]:size-24 flex cursor-pointer items-center justify-center"
+                                        onClick={() =>
+                                            runAction("openCommandPalette")
+                                        }
+                                    >
+                                        <MagnifyingGlassIcon size={18} />
+                                    </button>
+                                }
+                            >
+                                <ActionButton
+                                    action="openCommandPalette"
+                                    aria-label={t(
+                                        "actions.ui.openCommandPalette",
+                                    )}
+                                    className="titlebar-button hover:text-accent touch:size-44 touch:[&>svg]:size-24 flex cursor-pointer items-center justify-center"
+                                >
+                                    <MagnifyingGlassIcon size={18} />
+                                </ActionButton>
+                            </Suspense>
+                        ) : (
+                            <button
+                                type="button"
+                                aria-label={t("actions.ui.openCommandPalette")}
+                                title={t("actions.ui.openCommandPalette")}
+                                onClick={() => runAction("openCommandPalette")}
+                                className="titlebar-button hover:text-accent touch:size-44 touch:[&>svg]:size-24 flex cursor-pointer items-center justify-center outline-hidden duration-150 ease-out focus-visible:-translate-y-4"
+                            >
+                                <MagnifyingGlassIcon size={18} />
+                            </button>
+                        ))}
                     <BugReport />
                     {showWindowControls && (
                         <div className="titlebar-button flex">

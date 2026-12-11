@@ -7,6 +7,10 @@ import renderer from "vite-plugin-electron-renderer";
 import pkg from "./package.json";
 import { sentryVitePlugin } from "@sentry/vite-plugin";
 import tailwindcss from "@tailwindcss/vite";
+import {
+    launchEnPlugin,
+    stripUnusedPhosphorWeightsPlugin,
+} from "./vite.plugins.mjs";
 
 // https://vitejs.dev/config/
 // eslint-disable-next-line max-lines-per-function
@@ -26,10 +30,15 @@ export default defineConfig(({ command }) => {
             alias: electronAlias,
             extensions: [".js", ".ts", ".jsx", ".tsx", ".json"],
         },
+        build: {
+            target: "chrome134",
+        },
         plugins: [
             // Keep tailwindcss here for the main renderer process
             tailwindcss(),
             react(),
+            launchEnPlugin(__dirname),
+            stripUnusedPhosphorWeightsPlugin(),
             sentryVitePlugin({
                 authToken: process.env.SENTRY_AUTH_TOKEN,
                 org: "openmarch-llc",
@@ -61,6 +70,8 @@ export default defineConfig(({ command }) => {
                                     "electron",
                                     "node",
                                     "node:sqlite",
+                                    /^@sentry\/electron(\/.*)?$/,
+                                    /^drizzle-orm(\/.*)?$/,
                                 ].concat(
                                     Object.keys(
                                         "dependencies" in pkg

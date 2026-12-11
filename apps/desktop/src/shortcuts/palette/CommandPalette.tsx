@@ -94,11 +94,16 @@ function arrange(
 
 /** Opens with the openCommandPalette action (⌘K / Ctrl+K). Mount once, app-wide. */
 // eslint-disable-next-line max-lines-per-function
-export default function CommandPalette() {
+export default function CommandPalette({
+    openRequestId,
+}: {
+    openRequestId?: number;
+} = {}) {
+    const isManaged = openRequestId !== undefined;
     const { t: tolgeeT } = useTolgee();
     const t: Translate = (key, params) => tolgeeT(key, params as never);
     const overrides = useShortcutOverridesStore((s) => s.overrides);
-    const [open, setOpen] = useState(false);
+    const [open, setOpen] = useState((openRequestId ?? 0) > 0);
     const [query, setQuery] = useState("");
     const isTouch = useIsTouchMode();
     // Shortcut keycaps only once a keyboard has been used (or with a mouse layout)
@@ -115,15 +120,27 @@ export default function CommandPalette() {
         items: [],
         sections: [],
     });
-    const [usage, setUsage] = useState<ReadonlyMap<string, number>>(
-        () => new Map(),
+    const [usage, setUsage] = useState<ReadonlyMap<string, number>>(() =>
+        (openRequestId ?? 0) > 0 ? getPaletteUsageScores() : new Map(),
     );
 
-    useActionHandler("openCommandPalette", () => {
-        setQuery("");
-        setUsage(getPaletteUsageScores());
-        setOpen(true);
-    });
+    useEffect(() => {
+        if ((openRequestId ?? 0) > 0) {
+            setQuery("");
+            setUsage(getPaletteUsageScores());
+            setOpen(true);
+        }
+    }, [openRequestId]);
+
+    useActionHandler(
+        "openCommandPalette",
+        () => {
+            setQuery("");
+            setUsage(getPaletteUsageScores());
+            setOpen(true);
+        },
+        { enabled: !isManaged },
+    );
     usePaletteSource("actions", (context) =>
         getActionPaletteItems(context, overrides),
     );

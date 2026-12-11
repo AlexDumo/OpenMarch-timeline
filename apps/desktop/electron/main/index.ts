@@ -8,19 +8,15 @@ import {
     dialog,
     MenuItemConstructorOptions,
 } from "electron";
-import Store from "electron-store";
 import * as fs from "fs";
 import { release } from "node:os";
 import { isWindows7 } from "./gpu";
 import { randomUUID } from "node:crypto";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import * as DatabaseServices from "../database/database.services";
-import { applicationMenu } from "./application-menu";
-import { openSettingsWindow } from "./settings-window";
 import { TRAFFIC_LIGHT_POSITION } from "./traffic-lights";
 import { handleWindowOpen } from "./window-open-policy";
-import { PDFExportService } from "./services/export-service";
-import { VideoExportService } from "./services/video-export-service";
+import { getJsonStore } from "./json-store";
 import {
     addRecentFile,
     getRecentFiles,
@@ -30,17 +26,6 @@ import {
     clearMissingRecentFiles,
 } from "./services/recent-files-service";
 import type AudioFile from "../../src/global/classes/AudioFile";
-import { init, captureException } from "@sentry/electron/main";
-
-import { DrizzleMigrationService } from "../database/services/DrizzleMigrationService";
-import { getOrm } from "../database/db";
-import {
-    applyAutomaticUpdatesSetting,
-    automaticUpdatesAreEnabled,
-    startAutomaticUpdates,
-} from "./update";
-import { repairDatabase } from "../database/repair";
-import { choosePreviousDotsFile } from "./services/previous-dots-import-service";
 import {
     initAuthBeforeReady,
     initAuthAfterReady,
@@ -59,8 +44,71 @@ import {
 //
 
 let isQuitting = false;
-const store = new Store();
+const store = getJsonStore();
 const { DB_USER_VERSION } = DatabaseServices;
+
+const SENTRY_DSN =
+    "https://72e6204c8e527c4cb7a680db2f9a1e0b@o4509010215239680.ingest.us.sentry.io/4509010222579712";
+
+let sentryModulePromise: Promise<
+    typeof import("@sentry/electron/main")
+> | null = null;
+let sentryInitialized = false;
+
+function isSentryEnabled(): boolean {
+    return (
+        process.env.NODE_ENV !== "development" && !store.get("optOutAnalytics")
+    );
+}
+
+async function ensureSentryInitialized(): Promise<
+    typeof import("@sentry/electron/main") | null
+> {
+    const enabled = isSentryEnabled();
+    if (!enabled) return null;
+    if (!sentryModulePromise) {
+        sentryModulePromise = import("@sentry/electron/main");
+    }
+    const sentry = await sentryModulePromise;
+    if (!sentryInitialized) {
+        sentryInitialized = true;
+        console.log("Sentry error reporting enabled:", enabled);
+        sentry.init({
+            dsn: SENTRY_DSN,
+            enabled,
+        });
+    }
+    return sentry;
+}
+
+function captureException(error: unknown): void {
+    void ensureSentryInitialized()
+        .then((sentry) => {
+            sentry?.captureException(error);
+        })
+        .catch(() => undefined);
+}
+
+function loadApplicationMenu() {
+    return import("./application-menu").then(({ getApplicationMenu }) =>
+        getApplicationMenu({
+            loadDatabaseFile,
+            requestNewShowFromMenu,
+            saveFile,
+            closeCurrentFile,
+        }),
+    );
+}
+
+function loadPdfExportService() {
+    return import("./services/export-service").then((m) => m.PDFExportService);
+}
+
+function loadVideoExportService() {
+    return import("./services/video-export-service").then(
+        (m) => m.VideoExportService,
+    );
+}
 
 /** Active new-show draft file in userData/new-show-drafts (not in recent files until finalized). */
 let currentNewShowDraftPath: string | null = null;
@@ -79,14 +127,6 @@ function isNewShowDraftPath(filePath: string): boolean {
 export const isCodegen = !!process.env.PLAYWRIGHT_CODEGEN;
 const isMacOS = process.platform === "darwin";
 
-const enableSentry =
-    process.env.NODE_ENV !== "development" && !store.get("optOutAnalytics");
-console.log("Sentry error reporting enabled:", enableSentry);
-init({
-    dsn: "https://72e6204c8e527c4cb7a680db2f9a1e0b@o4509010215239680.ingest.us.sentry.io/4509010222579712",
-    enabled: enableSentry,
-});
-
 ipcMain.on("settings:set", (event, settings) => {
     for (const [key, value] of Object.entries(settings)) {
         store.set(key, value);
@@ -94,16 +134,26 @@ ipcMain.on("settings:set", (event, settings) => {
     broadcastSettingsChanged(event.sender, settings);
 
     if (Object.prototype.hasOwnProperty.call(settings, "automaticUpdates")) {
-        const enabled = automaticUpdatesAreEnabled(settings.automaticUpdates);
         if (app.isPackaged && !process.env.SNAP) {
-            // Applies immediately so opting out also cancels an already-staged install.
-            applyAutomaticUpdatesSetting(enabled);
-            if (enabled) {
-                void startAutomaticUpdates({
-                    isPackaged: true,
-                    automaticUpdatesEnabled: true,
-                });
-            }
+            void import("./update").then(
+                ({
+                    applyAutomaticUpdatesSetting,
+                    automaticUpdatesAreEnabled,
+                    startAutomaticUpdates,
+                }) => {
+                    const enabled = automaticUpdatesAreEnabled(
+                        settings.automaticUpdates,
+                    );
+                    // Applies immediately so opting out also cancels an already-staged install.
+                    applyAutomaticUpdatesSetting(enabled);
+                    if (enabled) {
+                        void startAutomaticUpdates({
+                            isPackaged: true,
+                            automaticUpdatesEnabled: true,
+                        });
+                    }
+                },
+            );
         }
     }
 });
@@ -166,9 +216,11 @@ const url = process.env.VITE_DEV_SERVER_URL;
 const indexHtml = join(process.env.DIST, "index.html");
 // eslint-disable-next-line max-lines-per-function
 async function createWindow(title?: string) {
+    const initialTheme = store.get("theme", "dark");
     win = new BrowserWindow({
         title: title || "OpenMarch",
         icon: join(process.env.VITE_PUBLIC, "favicon.ico"),
+        backgroundColor: initialTheme === "light" ? "#ECEBF0" : "#0F0E13",
         // Fits a portrait tablet (iPad mini is 744 wide; Windows tablets in
         // portrait or split screen are ~768), where the Inspector folds away
         // (src/utilities/inspectorLayout.ts).
@@ -392,12 +444,15 @@ function initDatabaseIpcHandlers() {
     );
     ipcMain.handle("newShow:discardDraft", async () => discardNewShowDraft());
     ipcMain.handle("newShow:getDraftPath", () => currentNewShowDraftPath);
-    ipcMain.handle("newShow:choosePreviousDotsFile", async () =>
-        choosePreviousDotsFile(win),
-    );
+    ipcMain.handle("newShow:choosePreviousDotsFile", async () => {
+        const { choosePreviousDotsFile } =
+            await import("./services/previous-dots-import-service");
+        return choosePreviousDotsFile(win);
+    });
     ipcMain.handle("database:repair", async (_, dbPath: string) => {
         try {
             DatabaseServices.closePersistentConnection();
+            const { repairDatabase } = await import("../database/repair");
             const newPath = await repairDatabase(dbPath);
             await setActiveDb(newPath);
             return newPath;
@@ -436,8 +491,6 @@ void app.whenReady().then(async () => {
         console.log("Not running in codegen mode");
     }
 
-    Menu.setApplicationMenu(applicationMenu);
-
     const pathToOpen = resolveStartupDatabasePath();
     if (pathToOpen.length > 0) await setActiveDb(pathToOpen);
     DatabaseServices.initHandlers();
@@ -449,18 +502,41 @@ void app.whenReady().then(async () => {
 
     await createWindow("OpenMarch - " + store.get("databasePath"));
 
-    void startAutomaticUpdates({
-        isPackaged: app.isPackaged,
-        automaticUpdatesEnabled: automaticUpdatesAreEnabled(
-            store.get("automaticUpdates"),
-        ),
-        isSnap: Boolean(process.env.SNAP),
+    void loadApplicationMenu().then((menu) => {
+        Menu.setApplicationMenu(menu);
     });
+
+    const runDeferredStartup = () => {
+        void ensureSentryInitialized().catch(() => undefined);
+
+        if (app.isPackaged && !process.env.SNAP) {
+            void import("./update")
+                .then(({ automaticUpdatesAreEnabled, startAutomaticUpdates }) =>
+                    startAutomaticUpdates({
+                        isPackaged: app.isPackaged,
+                        automaticUpdatesEnabled: automaticUpdatesAreEnabled(
+                            store.get("automaticUpdates"),
+                        ),
+                        isSnap: Boolean(process.env.SNAP),
+                    }),
+                )
+                .catch(() => undefined);
+        }
+    };
+
+    if (win) {
+        win.webContents.once("did-finish-load", () => {
+            setTimeout(runDeferredStartup, 0);
+        });
+    } else {
+        setTimeout(runDeferredStartup, 0);
+    }
 });
 
 function initGetters() {
     // Exports
     ipcMain.handle("export:pdf", async (_, params) => {
+        const PDFExportService = await loadPdfExportService();
         return await PDFExportService.export(
             params.sheets,
             params.organizeBySection,
@@ -472,22 +548,26 @@ function initGetters() {
     ipcMain.handle(
         "export:createExportDirectory",
         async (_, defaultName: string) => {
+            const PDFExportService = await loadPdfExportService();
             return await PDFExportService.createExportDirectory(defaultName);
         },
     );
 
     // Export SVG pages to PDF
     ipcMain.handle("export:generateDocForMarcher", async (_, args) => {
+        const PDFExportService = await loadPdfExportService();
         return await PDFExportService.generateDocForMarcher(args);
     });
 
     // Video export (streamed file writing)
     ipcMain.handle("export:videoStart", async (_, fileExtension: string) => {
+        const VideoExportService = await loadVideoExportService();
         return await VideoExportService.start(fileExtension);
     });
     ipcMain.handle(
         "export:videoChunk",
         async (_, sessionId: string, data: Uint8Array, position: number) => {
+            const VideoExportService = await loadVideoExportService();
             return await VideoExportService.writeChunk(
                 sessionId,
                 data,
@@ -498,17 +578,20 @@ function initGetters() {
     ipcMain.handle(
         "export:videoEnd",
         async (_, sessionId: string, success: boolean) => {
+            const VideoExportService = await loadVideoExportService();
             return await VideoExportService.end(sessionId, success);
         },
     );
 
     // Get current filename
     ipcMain.handle("get-current-filename", async () => {
+        const PDFExportService = await loadPdfExportService();
         return PDFExportService.getCurrentFilename();
     });
 
     // Opens the export directory
     ipcMain.handle("open-export-directory", async (_, exportDir: string) => {
+        const PDFExportService = await loadPdfExportService();
         return PDFExportService.openExportDirectory(exportDir);
     });
 
@@ -577,7 +660,8 @@ ipcMain.on("window:close", (event) => {
     sender?.close();
 });
 
-ipcMain.handle("settings:open", () => {
+ipcMain.handle("settings:open", async () => {
+    const { openSettingsWindow } = await import("./settings-window");
     openSettingsWindow({
         store,
         parent: win,
@@ -605,7 +689,9 @@ function broadcastSettingsChanged(
 
 ipcMain.on(`menu:open`, () => {
     if (!isMacOS) {
-        applicationMenu.popup();
+        void loadApplicationMenu().then((menu) => {
+            menu.popup();
+        });
     }
 });
 
@@ -757,6 +843,10 @@ async function openDatabaseAtPathWithoutReload(
             return -1;
         }
 
+        const [{ getOrm }, { DrizzleMigrationService }] = await Promise.all([
+            import("../database/db"),
+            import("../database/services/DrizzleMigrationService"),
+        ]);
         const drizzleDb = getOrm(db);
         const migrator = new DrizzleMigrationService(drizzleDb, db);
         const migrationsFolder = join(
@@ -1185,11 +1275,13 @@ export async function closeCurrentFile(isAppQuitting = false) {
         return 200;
     }
 
-    try {
-        const svgResult = await requestSvgBeforeClose(win);
-        updateRecentFileSvgPreview(DatabaseServices.getDbPath(), svgResult);
-    } catch (error) {
-        console.error("Error getting SVG on close:", error);
+    if (DatabaseServices.databaseIsReady()) {
+        try {
+            const svgResult = await requestSvgBeforeClose(win);
+            updateRecentFileSvgPreview(DatabaseServices.getDbPath(), svgResult);
+        } catch (error) {
+            console.error("Error getting SVG on close:", error);
+        }
     }
 
     // Close the current file
@@ -1342,6 +1434,10 @@ async function setActiveDb(path: string, isNewFile = false) {
             return 500;
         }
 
+        const [{ getOrm }, { DrizzleMigrationService }] = await Promise.all([
+            import("../database/db"),
+            import("../database/services/DrizzleMigrationService"),
+        ]);
         const drizzleDb = getOrm(db);
         const migrator = new DrizzleMigrationService(drizzleDb, db);
 

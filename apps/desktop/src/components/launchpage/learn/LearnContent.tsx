@@ -1,4 +1,3 @@
-import * as Tabs from "@radix-ui/react-tabs";
 import Guides from "./Guides";
 import TroubleshootingTips from "./TroubleshootingTips";
 import { T } from "@tolgee/react";
@@ -6,8 +5,9 @@ import { YoutubeLogoIcon } from "@phosphor-icons/react";
 
 export default function LearnContent() {
     return (
-        <Tabs.Content
-            value="learn"
+        <div
+            role="tabpanel"
+            data-state="active"
             className="flex w-full min-w-0 flex-col items-center overflow-y-auto p-6 select-text"
         >
             <div className="flex h-fit w-full max-w-[512px] flex-col gap-16">
@@ -40,6 +40,6 @@ export default function LearnContent() {
                 <Guides />
                 <TroubleshootingTips />
             </div>
-        </Tabs.Content>
+        </div>
     );
 }

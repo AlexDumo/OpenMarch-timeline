@@ -1,13 +1,13 @@
-import { toast } from "sonner";
-import { T, useTolgee } from "@tolgee/react";
-import { AlertDialogAction, AlertDialogCancel, Button } from "@openmarch/ui";
-import { CircleNotchIcon } from "@phosphor-icons/react";
-import AudioFile from "@/global/classes/AudioFile";
+import { useTolgee } from "@tolgee/react";
 import { useSelectedAudioFile } from "@/context/SelectedAudioFileContext";
 import { useAlertModalStore } from "@/stores/AlertModalStore";
 import { requestOpenNewShowDialog } from "@/utilities/openNewShowDialog";
 import { isWebBuild } from "@/utilities/webBuild";
 import { useActionHandler } from "../useActionHandler";
+
+const showToast = (type: "success" | "error", message: string) => {
+    void import("sonner").then(({ toast }) => toast[type](message));
+};
 
 // eslint-disable-next-line max-lines-per-function
 export function useFileActionHandlers() {
@@ -36,76 +36,22 @@ export function useFileActionHandlers() {
             window.electron
                 .databaseSave()
                 .catch((err: Error) =>
-                    toast.error(
+                    showToast(
+                        "error",
                         `${t("fileTab.toasts.error")}. Error ${err.message}`,
                     ),
                 );
             return;
         }
-        // Set alert modal with help text to confirm the user wants to save a copy
-        setAlertModalTitle("fileTab.saveFile");
-        setAlertModalContent(<T keyName="fileTab.saveCopyDialogDescription" />);
-        setAlertModalActions(
-            <div className="flex justify-end gap-16">
-                <AlertDialogAction>
-                    <Button
-                        variant="primary"
-                        onClick={(e) => {
-                            e.preventDefault();
-
-                            setAlertModalContent(
-                                <div className="my-16 flex h-full w-full flex-col items-center justify-center gap-8 self-center">
-                                    <CircleNotchIcon
-                                        size={32}
-                                        aria-label={t(
-                                            "fileTab.saveSpinnerText",
-                                        )}
-                                        className="text-text my-8 animate-spin"
-                                    />
-                                    <T keyName="fileTab.saveSpinnerText" />
-                                </div>,
-                            );
-
-                            setAlertModalActions(undefined);
-
-                            window.electron
-                                .databaseSave()
-                                .then((response) => {
-                                    setAlertModalOpen(false);
-
-                                    // User canceled dialog
-                                    if (response === 0) {
-                                        return;
-                                    } else if (response === 200) {
-                                        toast.success(
-                                            t("fileTab.toasts.success"),
-                                        );
-                                    } else {
-                                        toast.error(t("fileTab.toasts.error"));
-                                    }
-                                })
-                                .catch((err: Error) => {
-                                    setAlertModalOpen(false);
-                                    toast.error(
-                                        `${t("fileTab.toasts.error")}. Error ${err.message}`,
-                                    );
-                                });
-                        }}
-                    >
-                        <T keyName="fileTab.saveFile" />
-                    </Button>
-                </AlertDialogAction>
-                <AlertDialogCancel>
-                    <Button
-                        variant="secondary"
-                        onClick={() => setAlertModalOpen(false)}
-                    >
-                        <T keyName="fileTab.saveFileCancel" />
-                    </Button>
-                </AlertDialogCancel>
-            </div>,
-        );
-        setAlertModalOpen(true);
+        void import("./saveCopyDialog").then(({ openSaveCopyDialog }) => {
+            openSaveCopyDialog({
+                t,
+                setAlertModalTitle,
+                setAlertModalContent,
+                setAlertModalActions,
+                setAlertModalOpen,
+            });
+        });
     });
 
     useActionHandler("launchNewFileDialogue", () => {
@@ -117,7 +63,8 @@ export function useFileActionHandlers() {
             .databaseIsReady()
             .then(async (dbReady) => {
                 if (!dbReady) {
-                    toast.error(
+                    showToast(
+                        "error",
                         "No file is open. Create or open a show first.",
                     );
                     return;
@@ -126,6 +73,8 @@ export function useFileActionHandlers() {
                 const response =
                     await window.electron.launchInsertAudioFileDialogue();
                 if (response?.success) {
+                    const { default: AudioFile } =
+                        await import("@/global/classes/AudioFile");
                     AudioFile.getSelectedAudioFile().then((audioFile) => {
                         const selectedAudioFileWithoutAudio = {
                             ...audioFile,
@@ -134,12 +83,12 @@ export function useFileActionHandlers() {
                         setSelectedAudioFile(selectedAudioFileWithoutAudio);
                     });
                     window.dispatchEvent(new CustomEvent("audioFilesUpdated"));
-                    toast.success("Audio file uploaded successfully");
+                    showToast("success", "Audio file uploaded successfully");
                 } else {
                     const errorMessage =
                         response?.error?.message ||
                         "Failed to upload audio file";
-                    toast.error(errorMessage);
+                    showToast("error", errorMessage);
                     console.error(
                         "Error uploading audio file:",
                         response?.error,
@@ -151,7 +100,8 @@ export function useFileActionHandlers() {
                     "Error checking database or uploading audio file:",
                     error,
                 );
-                toast.error(
+                showToast(
+                    "error",
                     error instanceof Error
                         ? error.message
                         : "Failed to upload audio file",

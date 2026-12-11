@@ -18,6 +18,4 @@ export * from "./base/Note";
 export * from "./base/ToggleGroup";
 export * from "./base/Tabs";
 export * from "./base/TextArea";
-export * from "./base/DragInput";
-export const TooltipClassName =
-    "rounded-6 border-stroke bg-modal text-text shadow-modal backdrop-blur-32 z-[99] m-8 max-w-[80vw] border p-4";
+export { TooltipClassName } from "./base/TooltipClassName";

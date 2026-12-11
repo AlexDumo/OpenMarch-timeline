@@ -6,7 +6,7 @@ import {
     measureKeys,
     pageKeys,
 } from "@/hooks/queries";
-import { queryClient } from "@/App";
+import { queryClient } from "@/queryClient";
 import { useMutation } from "@tanstack/react-query";
 import { conToastError } from "@/utilities/utils";
 import tolgee from "../singletons/Tolgee";

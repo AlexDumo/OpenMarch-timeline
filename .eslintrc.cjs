@@ -8,7 +8,7 @@ module.exports = {
     ],
     ignorePatterns: [
         "**/node_modules/*",
-        "**/dist/*",
+        "**/dist/**",
         "**/dist-electron/*",
         "**/dist-browser/*",
         "**/dist-browser-host/*",

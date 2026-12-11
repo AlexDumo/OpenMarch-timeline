@@ -10,12 +10,13 @@ import SVGtoPDF from "svg-to-pdfkit";
 import type Page from "../../../src/global/classes/Page";
 import sanitizeHtml from "sanitize-html";
 
-import Store from "electron-store";
-import { getOrmConnection } from "../../database/database.services";
+import { getJsonStore } from "../json-store";
+import { getPersistentConnection } from "../../database/database.services";
+import { getOrm } from "../../database/db";
 import { measureRangeString as _measureRangeString } from "../../../src/global/classes/Page.utils";
 import logoSvgRaw from "@/assets/open-march-logo.svg?raw";
 
-const store = new Store();
+const store = getJsonStore();
 
 // Logo for HTML header/footer templates (data URI required by printToPDF)
 const logoDataUri = `data:image/svg+xml;base64,${Buffer.from(
@@ -556,7 +557,7 @@ export class PDFExportService {
 
         try {
             // Access the database in the main process
-            const db = getOrmConnection();
+            const db = getOrm(getPersistentConnection());
             const result = await db.query.field_properties.findFirst({
                 columns: { image: true },
             });

@@ -1,7 +1,6 @@
 import AnalyticsMessage from "@/components/launchpage/settings/AnalyticsMessage";
 import { Collapsible } from "@/components/ui/Collapsible";
 import { Switch } from "@openmarch/ui";
-import { usePostHog } from "posthog-js/react";
 import { useState, useEffect } from "react";
 import { T } from "@tolgee/react";
 import { applyAnalyticsConsent } from "@/utilities/analyticsConsent";
@@ -9,14 +8,15 @@ import SettingRow from "@/settings/SettingRow";
 import SettingsPanel from "@/settings/SettingsPanel";
 
 export default function PrivacySettings() {
-    const posthog = usePostHog();
-    const [hasOptedOut, setHasOptedOut] = useState(
-        posthog.has_opted_out_capturing(),
-    );
+    const [hasOptedOut, setHasOptedOut] = useState(true);
 
     useEffect(() => {
-        setHasOptedOut(posthog.has_opted_out_capturing());
-    }, [posthog]);
+        void window.electron
+            ?.invoke("settings:get", "optOutAnalytics")
+            .then((optOut) => {
+                setHasOptedOut(optOut !== false);
+            });
+    }, []);
     return (
         <div className="flex flex-col gap-16">
             <SettingsPanel>

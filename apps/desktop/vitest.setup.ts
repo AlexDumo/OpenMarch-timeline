@@ -3,6 +3,10 @@ import { vi } from "vitest";
 import { drizzle as drizzleSqliteProxy } from "drizzle-orm/sqlite-proxy";
 import { schema } from "./electron/database/db";
 import { createRendererSqlProxyQueue } from "./src/global/database/sqlProxyQueue";
+import { FormatIcu } from "@tolgee/format-icu";
+import tolgee from "./src/global/singletons/Tolgee";
+
+tolgee.addPlugin(FormatIcu());
 
 // @ts-ignore
 global.jest = vi;

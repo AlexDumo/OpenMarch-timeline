@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, lazy, Suspense } from "react";
 import {
     Dialog,
     DialogContent,
@@ -7,9 +7,10 @@ import {
 } from "@openmarch/ui";
 import { version as currentVersion } from "../../package.json";
 import { Button } from "@openmarch/ui";
-import StyledMarkdown from "./StyledMarkdown";
 import { Skeleton } from "@openmarch/ui";
 import { T, useTolgee } from "@tolgee/react";
+
+const StyledMarkdown = lazy(() => import("./StyledMarkdown"));
 
 // eslint-disable-next-line max-lines-per-function
 export default function VersionChecker() {
@@ -147,7 +148,9 @@ export default function VersionChecker() {
                     {/* Displays the changelog if available */}
                     {changelog ? (
                         <div className="bg-fg-1 border-stroke rounded-6 mt-4 max-h-[400px] overflow-auto border p-12 text-sm">
-                            <StyledMarkdown>{changelog}</StyledMarkdown>
+                            <Suspense fallback={<Skeleton className="h-128" />}>
+                                <StyledMarkdown>{changelog}</StyledMarkdown>
+                            </Suspense>
                         </div>
                     ) : (
                         <div className="flex flex-col gap-8">

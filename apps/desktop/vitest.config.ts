@@ -2,6 +2,7 @@ import { faker } from "@faker-js/faker";
 import path from "node:path";
 import { loadEnv } from "vite";
 import { defineConfig } from "vitest/config";
+import { launchEnPlugin } from "./vite.plugins.mjs";
 
 /**
  * ENVIRONMENT VARIABLES
@@ -14,6 +15,7 @@ export default defineConfig(() => {
     const env = loadEnv("development", __dirname, "");
 
     return {
+        plugins: [launchEnPlugin(__dirname, { full: true })],
         resolve: {
             alias: {
                 "@": path.join(__dirname, "src"),

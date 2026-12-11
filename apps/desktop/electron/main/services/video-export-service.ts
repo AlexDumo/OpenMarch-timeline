@@ -1,10 +1,10 @@
 import { app, BrowserWindow, dialog } from "electron";
-import Store from "electron-store";
+import { getJsonStore } from "../json-store";
 import { randomUUID } from "node:crypto";
 import * as fs from "fs";
 import * as path from "path";
 
-const store = new Store();
+const store = getJsonStore();
 
 type VideoExportSession = {
     fileHandle: fs.promises.FileHandle;

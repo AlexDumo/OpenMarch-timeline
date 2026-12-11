@@ -1,8 +1,13 @@
 import { Button, Dialog, DialogContent, DialogTitle } from "@openmarch/ui";
-import { applyAnalyticsConsent } from "@/utilities/analyticsConsent";
 import { useState, useEffect } from "react";
 import AnalyticsMessage from "./launchpage/settings/AnalyticsMessage";
 import { T } from "@tolgee/react";
+
+function applyConsentAsync(optOut: boolean) {
+    return import("@/utilities/analyticsConsent")
+        .then(({ applyAnalyticsConsent }) => applyAnalyticsConsent(optOut))
+        .catch(() => undefined);
+}
 
 interface AnalyticsOptInModalProps {
     onChoice: (hasOptedIn: boolean) => void;
@@ -20,7 +25,6 @@ export default function AnalyticsOptInModal({
         const checkEnv = async () => {
             const env = await window.electron.getEnv();
             if (env.isPlaywrightSession || env.isCI) {
-                applyAnalyticsConsent(true);
                 window.electron.send("settings:set", {
                     optOutAnalytics: true,
                 });
@@ -41,14 +45,14 @@ export default function AnalyticsOptInModal({
     }, [onChoice]);
 
     const handleOptIn = () => {
-        applyAnalyticsConsent(false);
-        window.electron.send("settings:set", { optOutAnalytics: false });
-        onChoice(true);
-        window.location.reload();
+        void applyConsentAsync(false).finally(() => {
+            window.electron.send("settings:set", { optOutAnalytics: false });
+            onChoice(true);
+            window.location.reload();
+        });
     };
 
     const handleOptOut = () => {
-        applyAnalyticsConsent(true);
         window.electron.send("settings:set", { optOutAnalytics: true });
         onChoice(false);
         window.location.reload();

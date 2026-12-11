@@ -4,7 +4,7 @@
  * Handles encrypted storage, retrieval, and automatic refresh of auth tokens.
  */
 
-import Store from "electron-store";
+import { getJsonStore } from "../json-store";
 import { safeStorage } from "electron";
 import type { AuthTokens, AuthUser, AuthState, PendingAuthFlow } from "./types";
 import { TOKEN_REFRESH_BUFFER_MS } from "../../../src/global/auth/constants";
@@ -19,7 +19,7 @@ interface AuthStoreSchema {
     pendingAuthFlow?: PendingAuthFlow;
 }
 
-const authStore = new Store<AuthStoreSchema>({
+const authStore = getJsonStore<AuthStoreSchema>({
     name: "auth",
     defaults: {},
 });

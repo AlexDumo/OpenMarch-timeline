@@ -1,5 +1,10 @@
 /// <reference types="vite/client" />
 
+declare module "virtual:launch-en" {
+    const launchEn: Record<string, unknown>;
+    export default launchEn;
+}
+
 interface ImportMetaEnv {
     /** Clerk OAuth domain; set with VITE_CLERK_CLIENT_ID to enable sign-in. */
     readonly VITE_CLERK_AUTHORIZATION_DOMAIN?: string;

@@ -1,9 +1,39 @@
-import electronUpdater from "electron-updater";
+import type { AppUpdater } from "electron-updater";
 
-export function getAutoUpdater() {
+let cachedAutoUpdater: AppUpdater | null = null;
+
+async function loadAutoUpdater(): Promise<AppUpdater> {
+    if (cachedAutoUpdater) return cachedAutoUpdater;
     // Using destructuring to access autoUpdater due to the CommonJS module of 'electron-updater'.
     // It is a workaround for ESM compatibility issues, see https://github.com/electron-userland/electron-builder/issues/7976.
-    const { autoUpdater } = electronUpdater;
+    const electronUpdater = await import("electron-updater");
+    const { autoUpdater } =
+        (
+            electronUpdater as {
+                default?: { autoUpdater?: AppUpdater };
+                autoUpdater?: AppUpdater;
+            }
+        ).default ?? electronUpdater;
+    if (!autoUpdater) {
+        throw new Error("Unable to load autoUpdater from electron-updater");
+    }
+    cachedAutoUpdater = autoUpdater;
+    return autoUpdater;
+}
+
+export function getAutoUpdater(): AppUpdater {
+    if (cachedAutoUpdater) return cachedAutoUpdater;
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const electronUpdater = require("electron-updater") as {
+        default?: { autoUpdater?: AppUpdater };
+        autoUpdater?: AppUpdater;
+    };
+    const autoUpdater =
+        electronUpdater.default?.autoUpdater ?? electronUpdater.autoUpdater;
+    if (!autoUpdater) {
+        throw new Error("Unable to load autoUpdater from electron-updater");
+    }
+    cachedAutoUpdater = autoUpdater;
     return autoUpdater;
 }
 
@@ -35,7 +65,7 @@ export async function startAutomaticUpdates({
 }) {
     if (!isPackaged || !automaticUpdatesEnabled || isSnap) return;
 
-    const autoUpdater = getAutoUpdater();
+    const autoUpdater = await loadAutoUpdater();
     applyAutomaticUpdatesSetting(true);
     // Re-enabling the setting mid-session starts updates again; don't stack error listeners.
     autoUpdater.removeAllListeners("error");

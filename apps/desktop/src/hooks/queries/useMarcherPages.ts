@@ -11,7 +11,7 @@ import {
     toMarcherPagesByMarcher,
     toMarcherPagesByPage,
 } from "@/global/classes/MarcherPageIndex";
-import { queryClient } from "@/App";
+import { queryClient } from "@/queryClient";
 import {
     getAllMarcherPages,
     marcherPagesByMarcherId,

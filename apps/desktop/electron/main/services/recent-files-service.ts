@@ -1,4 +1,4 @@
-import Store from "electron-store";
+import { getJsonStore } from "../json-store";
 import * as path from "path";
 import { existsSync } from "fs";
 
@@ -17,8 +17,8 @@ interface StoreSchema {
     maxRecentFiles?: number;
 }
 
-// Initialize the store
-const store = new Store<StoreSchema>({
+// Initialize the store lazily (no disk I/O until accessed)
+const store = getJsonStore<StoreSchema>({
     name: "recent",
     defaults: {
         recentFiles: [],

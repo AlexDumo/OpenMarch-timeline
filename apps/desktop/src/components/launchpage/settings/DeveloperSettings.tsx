@@ -2,9 +2,7 @@ import { Collapsible } from "@/components/ui/Collapsible";
 import { Input, Switch } from "@openmarch/ui";
 import { T, useTranslate } from "@tolgee/react";
 import React, { useEffect } from "react";
-import tolgee from "@/global/singletons/Tolgee";
-import { InContextTools } from "@tolgee/web/tools";
-import { RemoveInContextTools } from "@/global/singletons/Tolgee";
+import tolgee, { RemoveInContextTools } from "@/global/singletons/Tolgee";
 import SettingRow from "@/settings/SettingRow";
 import SettingsPanel from "@/settings/SettingsPanel";
 
@@ -61,7 +59,11 @@ export default function DeveloperSettings() {
                                     tolgee.updateOptions({
                                         apiKey: tolgeeApiKey,
                                     });
-                                    tolgee.addPlugin(InContextTools());
+                                    void import("@tolgee/web/tools").then(
+                                        ({ InContextTools }) => {
+                                            tolgee.addPlugin(InContextTools());
+                                        },
+                                    );
                                 } else {
                                     tolgee.updateOptions({
                                         apiKey: undefined,

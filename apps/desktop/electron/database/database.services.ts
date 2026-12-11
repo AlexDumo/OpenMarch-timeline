@@ -5,7 +5,6 @@ import Constants from "../../src/global/Constants";
 import * as fs from "fs";
 import type AudioFile from "../../src/global/classes/AudioFile";
 import type { ModifiedAudioFileArgs } from "../../src/global/classes/AudioFile";
-import { getOrm } from "./db";
 
 export class LegacyDatabaseResponse<T> {
     readonly success: boolean;
@@ -277,9 +276,9 @@ async function handleUnsafeSqlProxyWithDb(db: DatabaseSync, sql: string) {
     };
 }
 
-export const getOrmConnection = () => {
+export const getPersistentConnection = (): DatabaseSync => {
     if (!persistentConnection) throw new Error("Db is not open");
-    return getOrm(persistentConnection);
+    return persistentConnection;
 };
 
 export async function handleSqlProxy(

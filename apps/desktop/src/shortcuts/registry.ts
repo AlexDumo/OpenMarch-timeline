@@ -1,8 +1,5 @@
-import {
-    getActionDefinition,
-    type ActionArgs,
-    type ActionId,
-} from "./definitions";
+import type { ActionArgs, ActionId } from "./definitions";
+import { getDefaultActionArgs } from "./actionArgs";
 
 export interface ActionHandler {
     run: (args: ActionArgs | undefined) => void;
@@ -47,7 +44,7 @@ export function isActionEnabled(id: ActionId): boolean {
 export function runAction(id: ActionId, args?: ActionArgs): boolean {
     const handler = top(id);
     if (!handler || !handler.isEnabled()) return false;
-    handler.run(args ?? getActionDefinition(id).args);
+    handler.run(args ?? getDefaultActionArgs(id));
     return true;
 }
 

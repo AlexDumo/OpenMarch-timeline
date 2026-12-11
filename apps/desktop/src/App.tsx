@@ -1,139 +1,83 @@
-import Canvas from "@/components/canvas/Canvas";
-import Toolbar from "@/components/toolbar/Toolbar";
-import Inspector from "@/components/inspector/Inspector";
-import SidebarModal from "@/components/sidebar/SidebarModal";
-import { SelectedPageProvider } from "@/context/SelectedPageContext";
-import { SelectedMarchersProvider } from "@/context/SelectedMarchersContext";
-import { IsPlayingProvider } from "@/context/IsPlayingContext";
-import StateInitializer from "@/components/singletons/StateInitializer";
+import { lazy, Suspense, useEffect, useState } from "react";
 import LaunchPage from "@/components/launchpage/LaunchPage";
-import { useCallback, useEffect, useState } from "react";
-import CommandPalette from "@/shortcuts/palette/CommandPalette";
-import LongPressGuard from "@/components/ui/LongPressGuard";
-import ExportCoordinatesModal from "@/components/exporting/ExportCoordinatesModal";
-import ShortcutDispatcher from "@/shortcuts/ShortcutDispatcher";
-import {
-    EditorActionHandlers,
-    FileActionHandlers,
-} from "@/shortcuts/ActionHandlers";
-import TimelineContainer from "@/components/timeline/TimelineContainer";
+import CommandPaletteHost from "@/shortcuts/palette/CommandPaletteHost";
+import { FileActionHandlers } from "@/shortcuts/FileActionHandlers";
 import { SelectedAudioFileProvider } from "@/context/SelectedAudioFileContext";
-import { TooltipProvider } from "@radix-ui/react-tooltip";
-import TitleBar from "@/components/titlebar/TitleBar";
-import { useUiSettingsStore } from "./stores/UiSettingsStore";
-import CanvasZoomControls from "@/components/canvas/CanvasZoomControls";
-import OpenMarchCanvas from "@/global/classes/canvasObjects/OpenMarchCanvas";
-import Sidebar from "@/components/sidebar/Sidebar";
-import Toaster from "./components/ui/Toaster";
-import FocusNotice from "./components/FocusNotice";
-import SvgPreviewHandler from "./utilities/SvgPreviewHandler";
-import { useFullscreenStore } from "./stores/FullscreenStore";
-import AnalyticsOptInModal from "./components/AnalyticsOptInModal";
-import { attachCodegenListeners } from "@/components/canvas/listeners/CodegenListeners";
+import { useAlertModalStore } from "./stores/AlertModalStore";
 import ErrorBoundary from "./ErrorBoundary";
-import {
-    QueryCache,
-    QueryClient,
-    QueryClientProvider,
-} from "@tanstack/react-query";
-import { ReactQueryDevtools } from "@tanstack/react-query-devtools";
-import { createAllUndoTriggers } from "./db-functions";
-import { db } from "./global/database/db";
-import { historyKeys } from "./hooks/queries/useHistory";
-import tolgee from "./global/singletons/Tolgee";
-import { InContextTools } from "@tolgee/web/tools";
-import clsx from "clsx";
-import AlertModal from "./components/AlertModal";
-import WebWelcomeModal from "./components/WebWelcomeModal";
-import WebSettingsSheet from "./components/WebSettingsSheet";
-import WebHomeScreenPrompt from "./components/web/WebHomeScreenPrompt";
-import WebVersionsDialog from "./components/web/WebVersionsDialog";
+import tolgee, { ensureFullEnTranslations } from "./global/singletons/Tolgee";
 import { isWebBuild } from "./utilities/webBuild";
 import { useLoadFileErrorHandler } from "./hooks/useLoadFileErrorHandler";
-import { toast } from "sonner";
 import { version as currentVersion } from "../package.json";
 import { shouldShowUpdateNotification } from "./utilities/updateNotification";
-import { useIsTouchMode } from "./stores/InputModeStore";
 import { useOnScreenKeyboard } from "./hooks/useOnScreenKeyboard";
-import { startAudioUnlock } from "./utilities/audioUnlock";
-import { audioContextRef } from "@/components/timeline/audio/AudioPlayer";
-import {
-    inspectorLayout,
-    type InspectorChoices,
-} from "./utilities/inspectorLayout";
-import InspectorDock from "@/components/layout/InspectorDock";
 
-/** The window's size, kept current. */
-function useWindowSize() {
-    const read = () => ({
-        width: window.innerWidth,
-        height: window.innerHeight,
-    });
-    const [size, setSize] = useState(read);
-    useEffect(() => {
-        const onResize = () => setSize(read());
-        window.addEventListener("resize", onResize);
-        return () => window.removeEventListener("resize", onResize);
-    }, []);
-    return size;
+const EditorWorkspace = lazy(() =>
+    ensureFullEnTranslations().then(() => import("./EditorWorkspace")),
+);
+const ShortcutDispatcher = lazy(() => import("@/shortcuts/ShortcutDispatcher"));
+const LongPressGuard = lazy(() => import("@/components/ui/LongPressGuard"));
+const AnalyticsOptInModal = lazy(() =>
+    ensureFullEnTranslations().then(
+        () => import("./components/AnalyticsOptInModal"),
+    ),
+);
+const AlertModal = lazy(() =>
+    ensureFullEnTranslations().then(() => import("./components/AlertModal")),
+);
+const WebWelcomeModal = isWebBuild
+    ? lazy(() =>
+          ensureFullEnTranslations().then(
+              () => import("./components/WebWelcomeModal"),
+          ),
+      )
+    : null;
+const WebSettingsSheet = isWebBuild
+    ? lazy(() =>
+          ensureFullEnTranslations().then(
+              () => import("./components/WebSettingsSheet"),
+          ),
+      )
+    : null;
+const WebHomeScreenPrompt = isWebBuild
+    ? lazy(() =>
+          ensureFullEnTranslations().then(
+              () => import("./components/web/WebHomeScreenPrompt"),
+          ),
+      )
+    : null;
+const WebVersionsDialog = isWebBuild
+    ? lazy(() =>
+          ensureFullEnTranslations().then(
+              () => import("./components/web/WebVersionsDialog"),
+          ),
+      )
+    : null;
+
+function AlertModalHost() {
+    const isOpen = useAlertModalStore((s) => s.isOpen);
+    if (!isOpen) return null;
+    return (
+        <Suspense fallback={null}>
+            <AlertModal />
+        </Suspense>
+    );
 }
-
-export const queryClient = new QueryClient({
-    defaultOptions: {
-        queries: {
-            networkMode: "always",
-        },
-    },
-    queryCache: new QueryCache({
-        onError: (_error, query) => {
-            if (query?.meta?.errorMessage) {
-                console.error(query.meta.errorMessage);
-            }
-        },
-    }),
-});
 
 function App() {
     useLoadFileErrorHandler();
     const [databaseIsReady, setDatabaseIsReady] = useState(false);
-    const [appCanvas, setAppCanvas] = useState<OpenMarchCanvas | undefined>(
-        undefined,
-    );
-    const [analyticsConsent, setAnalyticsConsent] = useState<boolean | null>(
-        null,
-    );
-    const {
-        fetchUiSettings,
-        uiSettings: { focussedComponent },
-    } = useUiSettingsStore();
-    const { isFullscreen } = useFullscreenStore();
-    const isTouchMode = useIsTouchMode();
-    const windowSize = useWindowSize();
-    const [inspectorChoices, setInspectorChoices] = useState<InspectorChoices>({
-        side: null,
-        drawer: false,
-    });
-    const inspector = inspectorLayout(
-        windowSize.width,
-        windowSize.height,
-        isTouchMode,
-        inspectorChoices,
-    );
-    const drawerShown = inspector.presentation === "drawer";
-    const setInspectorOpen = useCallback(
-        (open: boolean) =>
-            setInspectorChoices((choices) =>
-                drawerShown
-                    ? { ...choices, drawer: open }
-                    : { ...choices, side: open },
-            ),
-        [drawerShown],
-    );
+    const [analyticsConsent, setAnalyticsConsent] = useState<
+        boolean | null | "pending"
+    >("pending");
+    const [deferredReady, setDeferredReady] = useState(false);
 
     useOnScreenKeyboard();
 
-    // iPads and phones: audio may only start during a press.
-    useEffect(() => startAudioUnlock(() => [audioContextRef]), []);
+    useEffect(() => {
+        const timer = setTimeout(() => setDeferredReady(true), 0);
+        return () => clearTimeout(timer);
+    }, []);
 
     // Check if running in codegen mode
     const isCodegen = window.electron.isCodegen;
@@ -154,39 +98,20 @@ function App() {
         localStorage.setItem("openmarch:lastVersion", currentVersion);
 
         if (shouldShowUpdateNotification(previousVersion, currentVersion)) {
-            toast.info(`OpenMarch updated to v${currentVersion}`, {
-                duration: 10_000,
-                action: {
-                    label: "Release notes",
-                    onClick: () =>
-                        window.electron.openExternal(
-                            "https://openmarch.com/download/#releases",
-                        ),
-                },
+            void import("sonner").then(({ toast }) => {
+                toast.info(`OpenMarch updated to v${currentVersion}`, {
+                    duration: 10_000,
+                    action: {
+                        label: "Release notes",
+                        onClick: () =>
+                            window.electron.openExternal(
+                                "https://openmarch.com/download/#releases",
+                            ),
+                    },
+                });
             });
         }
     }, []);
-
-    useEffect(() => {
-        fetchUiSettings();
-    }, [fetchUiSettings]);
-
-    /**
-     * Invalidate history queries when a mutation is added.
-     * This is to keep the UI fresh for when an undo/redo is available.
-     */
-    useEffect(() => {
-        const unsubscribe = queryClient
-            .getMutationCache()
-            .subscribe((event) => {
-                if (event?.type === "updated") {
-                    void queryClient.invalidateQueries({
-                        queryKey: historyKeys.all(),
-                    });
-                }
-            });
-        return () => unsubscribe();
-    }, [databaseIsReady]);
 
     useEffect(() => {
         void window.electron
@@ -196,161 +121,102 @@ function App() {
                     setAnalyticsConsent(null);
                 } else {
                     setAnalyticsConsent(!optOut);
+                    if (optOut === false) {
+                        setTimeout(() => {
+                            void import("@/utilities/analyticsConsent")
+                                .then(({ applyAnalyticsConsent }) =>
+                                    applyAnalyticsConsent(false),
+                                )
+                                .catch(() => undefined);
+                        }, 0);
+                    }
                 }
             });
     }, []);
 
+    // Inject Tolgee API key only when developer in-context tools are enabled (deferred)
     useEffect(() => {
-        if (appCanvas && isCodegen) {
-            void window.electron.codegen.clearMouseActions();
-            const cleanup = attachCodegenListeners(appCanvas);
-            return cleanup;
-        }
-    }, [appCanvas, isCodegen]);
-
-    useEffect(() => {
-        if (databaseIsReady)
-            createAllUndoTriggers(db).catch((error) => {
-                console.error("Error creating undo triggers:", error);
-            });
-    }, [databaseIsReady]);
-
-    // Inject Tolgee API key
-    useEffect(() => {
-        async function injectTolgeeApiKey() {
-            const tolgeeDevTools = await window.electron.invoke(
-                "settings:get",
-                "tolgeeDevTools",
-            );
-            const tolgeeApiKey = await window.electron.invoke(
-                "settings:get",
-                "tolgeeApiKey",
-            );
-            if (tolgeeDevTools && tolgeeApiKey) {
-                tolgee.updateOptions({
-                    apiKey: tolgeeApiKey,
-                });
-                tolgee.addPlugin(InContextTools());
+        const timer = setTimeout(() => {
+            async function injectTolgeeApiKey() {
+                const tolgeeDevTools = await window.electron.invoke(
+                    "settings:get",
+                    "tolgeeDevTools",
+                );
+                if (!tolgeeDevTools) return;
+                const tolgeeApiKey = await window.electron.invoke(
+                    "settings:get",
+                    "tolgeeApiKey",
+                );
+                if (tolgeeApiKey) {
+                    tolgee.updateOptions({
+                        apiKey: tolgeeApiKey,
+                    });
+                    const { InContextTools } =
+                        await import("@tolgee/web/tools");
+                    tolgee.addPlugin(InContextTools());
+                }
             }
-        }
-        void injectTolgeeApiKey();
+            void injectTolgeeApiKey();
+        }, 0);
+        return () => clearTimeout(timer);
     }, []);
-
-    const timelineFocussedClass = clsx({
-        "opacity-30": focussedComponent === "timeline",
-    });
 
     return (
         <ErrorBoundary>
-            <QueryClientProvider client={queryClient}>
-                {process.env.NODE_ENV !== "production" && (
-                    <ReactQueryDevtools initialIsOpen={false} />
-                )}
-                <main className="app-frame bg-bg-1 text-text outline-accent fixed inset-0 flex min-h-0 min-w-0 flex-col overflow-hidden font-sans">
-                    {analyticsConsent === null && !isCodegen && (
+            <main className="app-frame bg-bg-1 text-text outline-accent fixed inset-0 flex min-h-0 min-w-0 flex-col overflow-hidden font-sans">
+                {analyticsConsent === null && !isCodegen && (
+                    <Suspense fallback={null}>
                         <AnalyticsOptInModal
                             onChoice={(choice) => setAnalyticsConsent(choice)}
                         />
-                    )}
-                    {/* Codegen mode indicator */}
-                    {isCodegen && (
-                        <div className="bg-yellow px-16 py-8 text-center font-bold text-black">
-                            🎭 PLAYWRIGHT CODEGEN MODE - Recording test actions
-                        </div>
-                    )}
-                    <AlertModal />
-                    {isWebBuild && <WebWelcomeModal />}
-                    {isWebBuild && <WebSettingsSheet />}
-                    {isWebBuild && <WebHomeScreenPrompt />}
-                    {isWebBuild && <WebVersionsDialog />}
-                    <ShortcutDispatcher />
-                    <CommandPalette />
-                    <LongPressGuard />
-                    {/* Always show LaunchPage when no file is selected, regardless of database state */}
-                    {!databaseIsReady ? (
-                        <SelectedAudioFileProvider>
-                            <FileActionHandlers />
-                            <LaunchPage
-                                setDatabaseIsReady={setDatabaseIsReady}
-                            />
-                        </SelectedAudioFileProvider>
-                    ) : (
-                        <TooltipProvider
-                            delayDuration={500}
-                            skipDelayDuration={500}
-                        >
-                            <IsPlayingProvider>
-                                <SelectedPageProvider>
-                                    <SelectedMarchersProvider>
-                                        <SelectedAudioFileProvider>
-                                            <StateInitializer />
-                                            <FileActionHandlers />
-                                            <EditorActionHandlers />
-                                            <ExportCoordinatesModal />
-                                            <SvgPreviewHandler />
-                                            <TitleBar showControls />
-                                            <FocusNotice />
-                                            <div
-                                                id="app"
-                                                className="relative flex h-full min-h-0 w-full gap-8 px-8 pb-8"
-                                            >
-                                                <div
-                                                    id="workspace"
-                                                    className="relative flex h-full min-h-0 w-full min-w-0 flex-col gap-8"
-                                                >
-                                                    <div
-                                                        className={
-                                                            timelineFocussedClass
-                                                        }
-                                                    >
-                                                        <Toolbar />
-                                                    </div>
-                                                    <div
-                                                        className={clsx(
-                                                            "relative flex h-full min-h-0 min-w-0 gap-8",
-                                                            timelineFocussedClass,
-                                                        )}
-                                                    >
-                                                        {!isFullscreen && (
-                                                            <>
-                                                                <Sidebar />
-                                                                <SidebarModal />
-                                                            </>
-                                                        )}
-                                                        <Canvas
-                                                            onCanvasReady={
-                                                                setAppCanvas
-                                                            }
-                                                        />
-                                                        <CanvasZoomControls
-                                                            canvas={appCanvas}
-                                                        />
-                                                    </div>
-                                                    <TimelineContainer />
-                                                </div>
-                                                {!isFullscreen && (
-                                                    <InspectorDock
-                                                        layout={inspector}
-                                                        onOpenChange={
-                                                            setInspectorOpen
-                                                        }
-                                                        className={
-                                                            timelineFocussedClass
-                                                        }
-                                                    >
-                                                        <Inspector />
-                                                    </InspectorDock>
-                                                )}
-                                            </div>
-                                            <Toaster />
-                                        </SelectedAudioFileProvider>
-                                    </SelectedMarchersProvider>
-                                </SelectedPageProvider>
-                            </IsPlayingProvider>
-                        </TooltipProvider>
-                    )}
-                </main>
-            </QueryClientProvider>
+                    </Suspense>
+                )}
+                {/* Codegen mode indicator */}
+                {isCodegen && (
+                    <div className="bg-yellow px-16 py-8 text-center font-bold text-black">
+                        🎭 PLAYWRIGHT CODEGEN MODE - Recording test actions
+                    </div>
+                )}
+                <AlertModalHost />
+                {WebWelcomeModal && (
+                    <Suspense fallback={null}>
+                        <WebWelcomeModal />
+                    </Suspense>
+                )}
+                {WebSettingsSheet && (
+                    <Suspense fallback={null}>
+                        <WebSettingsSheet />
+                    </Suspense>
+                )}
+                {WebHomeScreenPrompt && (
+                    <Suspense fallback={null}>
+                        <WebHomeScreenPrompt />
+                    </Suspense>
+                )}
+                {WebVersionsDialog && (
+                    <Suspense fallback={null}>
+                        <WebVersionsDialog />
+                    </Suspense>
+                )}
+                {deferredReady && (
+                    <Suspense fallback={null}>
+                        <ShortcutDispatcher />
+                        <LongPressGuard />
+                    </Suspense>
+                )}
+                <CommandPaletteHost />
+                {/* Always show LaunchPage when no file is selected, regardless of database state */}
+                {!databaseIsReady ? (
+                    <SelectedAudioFileProvider>
+                        <FileActionHandlers />
+                        <LaunchPage setDatabaseIsReady={setDatabaseIsReady} />
+                    </SelectedAudioFileProvider>
+                ) : (
+                    <Suspense fallback={null}>
+                        <EditorWorkspace isCodegen={isCodegen} />
+                    </Suspense>
+                )}
+            </main>
         </ErrorBoundary>
     );
 }
