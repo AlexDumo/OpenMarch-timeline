@@ -1011,11 +1011,21 @@ which builds on this revision.
      the page row's top edge, its middle 4 px below it, so the playhead's head and the start
      flag's pennant in the headroom stay clear, and a page's name, which ends 8 px before its
      flag, is never reached. Expert draws them in the same place: §3's "on the page row" says
-     no more. Marks of two shapes at one count sit side by side, the first on the count and the
-     rest to its right. The selected shape's marks are lit (accent) and joined by a line through
-     their middles; other shapes' marks dim; with nothing selected all show as usual. A click
-     moves the playhead to the mark's count; a right-click, a long press, the context-menu key or
-     Shift+F10 offers "Make shape match previous page" there. Diamonds sit over the playhead, so
+     no more. **Diamonds follow the selection (owner, 2026-12-11):** the timeline shows the marks
+     of every shape that lists at least one selected marcher, on any page, read from the members
+     each mark stores (not from positions), plus every mark of the selected placed shape; with
+     nothing selected it shows none. A marcher → shapes lookup is rebuilt when the recipes are
+     read back, and a selection change only unions its marchers' shapes. The selected shape's
+     marks are lit (accent) and joined by a line through their middles. With no shape selected
+     and exactly one shape shown (some of its marchers are selected), that shape's marks are
+     joined too, at normal strength. Other shapes shown are drawn at normal strength and
+     unjoined; none dim, since the filter already leaves out the rest. Marks of several shapes at
+     one count draw as one diamond with a small number (no side-by-side offset), with the first
+     shape's glyph, or the selected shape's, lit, when it is among them. A click moves the
+     playhead to the count and keeps the selection; a right-click, a long press, the context-menu
+     key or Shift+F10 offers "Make shape match previous page" there, or on a numbered diamond one
+     "Make <kind> match previous page" entry per shape (such as "Make box match previous page"),
+     each greyed out with its own reason when it can't run. Diamonds sit over the playhead, so
      one the playhead stands on still takes its right-click. Hidden while the View tab's Shapes
      setting is Off and in tempo mode. The keyframe diamonds stay on the row's bottom edge, for
      the selection only. Clicking a mark only seeks: §3's "selects its members" is not built.
@@ -1068,7 +1078,9 @@ the same shape, so "Make shape match previous page" had to guess, and only a Fol
 marks together. Every mark now carries `shape_key` (1.5):
 
 - "Previous mark" in §8 means the previous mark with the same key.
-- Selecting a shape lights its marks on the timeline and joins them; other shapes' marks dim.
+- Selecting a shape lights its marks on the timeline and joins them. The timeline shows only the
+  marks of the selected shape and of the shapes that list a selected marcher; other shapes' marks
+  are hidden rather than dimmed (owner, 2026-12-11; §8 item 7).
 - A shape can grow or shrink between marks: each mark lists its own members.
 - A shape built over several counts is one mark, with members arriving at different counts; they
   show **on the way** until they arrive.

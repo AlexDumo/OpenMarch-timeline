@@ -1675,7 +1675,7 @@ const shots = [
         // Shape diamonds on the timeline (ADR 0006 §8.7). The show (shows/shape-diamonds.dots):
         // four baritones on a Line and eight trumpets in a Box placed on Page 2, the Box nudged on
         // Page 4. At Page 4's flag, the Box selected: its two diamonds lit and joined along the
-        // page row's top edge, the Line's diamond dimmed
+        // page row's top edge. The Line lists none of the selected marchers, so it has none
         show: "scripts/docs-media/shows/shape-diamonds.dots",
         async setup({ page, wait }) {
             await page.waitForFunction(

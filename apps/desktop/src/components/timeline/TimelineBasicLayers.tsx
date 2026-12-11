@@ -110,12 +110,12 @@ export const TimelineBasicExpertMarks = memo(function TimelineBasicExpertMarks({
 });
 
 /**
- * How far right of its box's start the Expert mark sits (px): 4, or clear of `diamonds` shape
- * diamonds side by side from that start (`TimelineShapeMarkLayer`: the first on it, the rest
- * 16 px apart to its right, each 16 px wide)
+ * How far right of its box's start the Expert mark sits (px): 4, or clear of the shape diamond on
+ * that start, which holds `marks` shape marks (`TimelineShapeMarkLayer`: one diamond on the count,
+ * 16 px wide, with a 12 px number on its right shoulder when it holds several)
  */
-export const expertMarkInset = (diamonds: number): number =>
-    diamonds === 0 ? 4 : (diamonds - 1) * 16 + 8 + 2;
+export const expertMarkInset = (marks: number): number =>
+    marks === 0 ? 4 : marks === 1 ? 8 + 2 : 8 + 2 + 12;
 
 /**
  * The selected marchers' mid-page positions (UI-19): a tick through the box body at each one.

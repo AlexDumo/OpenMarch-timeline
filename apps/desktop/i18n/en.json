@@ -3114,7 +3114,9 @@
             }
         },
         "shapeMarks": {
-            "title": "{shape, select, block {Box} circle {Circle} arc {Arc} line {Line} group {Group} other {Shape}} · Page {page}, count {count}"
+            "title": "{shape, select, block {Box} circle {Circle} arc {Arc} line {Line} group {Group} other {Shape}} · Page {page}, count {count}",
+            "stackTitle": "{shapes, plural, other {# shapes}} · Page {page}, count {count}",
+            "matchPrevious": "Make {shape, select, block {box} circle {circle} arc {arc} line {line} group {group} other {shape}} match previous page"
         },
         "keyframes": {
             "detail": "{set} of {total} selected",

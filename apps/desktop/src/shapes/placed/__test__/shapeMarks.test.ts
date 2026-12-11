@@ -1,37 +1,47 @@
 import { describe, expect, it } from "vitest";
 import {
+    joinedShapeKey,
     joinedSpan,
-    markOffsets,
     matchPreviousRefusal,
     previousShapeMark,
     shapeMarkAt,
     shapeMarkGlyph,
     shapeMarksOf,
-    shapeMarkState,
+    shapesByMarcher,
+    shownShapeKeys,
+    stackShapeMarks,
 } from "../shapeMarks";
 import { matchPreviousBlock } from "../useMatchPreviousPage";
 
-/** A recipe as the marks read it: its id, count, shape and kind */
+/** A recipe as the marks read it: its id, count, shape, kind and the marchers it lists */
 const recipe = (
     id: number,
     beat: number,
     shapeKey: number,
     kind = "block",
+    marcherIds: readonly number[] = [],
 ) => ({
     id,
     beat,
     shapeKey,
     kind,
+    members: marcherIds.map((marcherId, slot) => ({
+        marcherId,
+        slot,
+        x: 0,
+        y: 0,
+    })),
 });
 
-// A box placed on page 1 (count 9) and changed on page 3 (count 25): one shape, two marks. A
-// circle placed on page 2 (count 17). An ungroup mark and an order mark, which are no shapes
-const BOX_1 = recipe(1, 9, 1);
-const CIRCLE = recipe(2, 17, 2, "circle");
-const BOX_3 = recipe(3, 25, 1);
-const UNGROUP = recipe(4, 33, 4, "ungrouped");
-const ORDER = recipe(5, 33, 5, "order");
-const CLEAR_ORDER = recipe(6, 41, 6, "orderClear");
+// A box of marchers 1–4 placed on page 1 (count 9) and changed on page 3 (count 25), where it
+// lists marcher 5 too: one shape, two marks. A circle of marchers 4 and 6 placed on page 2
+// (count 17). An ungroup mark and order marks listing marcher 7, which are no shapes
+const BOX_1 = recipe(1, 9, 1, "block", [1, 2, 3, 4]);
+const CIRCLE = recipe(2, 17, 2, "circle", [4, 6]);
+const BOX_3 = recipe(3, 25, 1, "block", [1, 2, 3, 4, 5]);
+const UNGROUP = recipe(4, 33, 4, "ungrouped", [7]);
+const ORDER = recipe(5, 33, 5, "order", [7]);
+const CLEAR_ORDER = recipe(6, 41, 6, "orderClear", [7]);
 const RECIPES = [BOX_3, UNGROUP, CIRCLE, ORDER, BOX_1, CLEAR_ORDER];
 
 describe("which counts get diamonds", () => {
@@ -58,52 +68,118 @@ describe("which counts get diamonds", () => {
             ["block", "group", "circle", "arc", "line"].map(shapeMarkGlyph),
         ).toEqual(["box", "box", "ring", "ring", "line"]);
     });
+});
 
-    it("shapes at one count sit side by side, in shape order: the first on the count, the rest to its right", () => {
-        const marks = shapeMarksOf([
-            recipe(7, 9, 7, "line"),
-            BOX_1,
-            recipe(8, 9, 8),
-            CIRCLE,
+describe("which shapes show: the selected marchers' and the selected shape's", () => {
+    const byMarcher = shapesByMarcher(RECIPES);
+
+    it("each marcher maps to the shapes listing them in any of their marks, read from the stored members", () => {
+        expect(byMarcher.get(1)).toEqual([1]);
+        expect(byMarcher.get(4)).toEqual([1, 2]);
+        // Listed only in page 3's mark of the box: still the box's marcher
+        expect(byMarcher.get(5)).toEqual([1]);
+        // Ungroup and order marks are no shapes
+        expect(byMarcher.has(7)).toBe(false);
+    });
+
+    it("nothing selected: no shape shows", () => {
+        expect([...shownShapeKeys(byMarcher, [], null)]).toEqual([]);
+        expect(joinedShapeKey(new Set(), null)).toBeNull();
+    });
+
+    it("selected marchers show every shape that lists one of them, on any page", () => {
+        expect([...shownShapeKeys(byMarcher, [1], null)]).toEqual([1]);
+        expect([...shownShapeKeys(byMarcher, [6], null)]).toEqual([2]);
+        expect([...shownShapeKeys(byMarcher, [4], null)].sort()).toEqual([
+            1, 2,
         ]);
-        expect(marks.map((m) => m.id)).toEqual([1, 7, 8, 2]);
-        expect(Object.fromEntries(markOffsets(marks))).toEqual({
-            1: 0,
-            7: 1,
-            8: 2,
-            2: 0,
-        });
+        // A marcher in no shape adds none
+        expect([...shownShapeKeys(byMarcher, [7, 99], null)]).toEqual([]);
+    });
+
+    it("a selected shape shows, with the shapes its marchers are in too", () => {
+        expect([...shownShapeKeys(byMarcher, [], 2)]).toEqual([2]);
+        expect([...shownShapeKeys(byMarcher, [1, 2, 3, 4], 1)].sort()).toEqual([
+            1, 2,
+        ]);
+    });
+
+    it("marchers and a shape selected together show both", () => {
+        expect([...shownShapeKeys(byMarcher, [6], 1)].sort()).toEqual([1, 2]);
     });
 });
 
-describe("lit, joined and dim", () => {
+describe("lit and joined", () => {
     const marks = shapeMarksOf(RECIPES);
 
-    it("with nothing selected, every diamond shows at normal strength and nothing is joined", () => {
-        expect(marks.map((m) => shapeMarkState(m, null))).toEqual([
-            "normal",
-            "normal",
-            "normal",
-        ]);
-        expect(joinedSpan(marks, null)).toBeNull();
-    });
-
-    it("the selected shape's marks light and join from its first count to its last; others dim", () => {
-        expect(marks.map((m) => shapeMarkState(m, 1))).toEqual([
-            "lit",
-            "dim",
-            "lit",
-        ]);
+    it("the selected shape is joined from its first count to its last", () => {
+        expect(joinedShapeKey(new Set([1, 2]), 1)).toBe(1);
         expect(joinedSpan(marks, 1)).toEqual({ start: 9, end: 25 });
     });
 
-    it("a selected shape with one mark lights it, with no line", () => {
-        expect(marks.map((m) => shapeMarkState(m, 2))).toEqual([
-            "dim",
-            "lit",
-            "dim",
-        ]);
+    it("with no shape selected, exactly one shape shown is joined; two are not", () => {
+        expect(joinedShapeKey(new Set([1]), null)).toBe(1);
+        expect(joinedShapeKey(new Set([1, 2]), null)).toBeNull();
+        expect(joinedSpan(marks, null)).toBeNull();
+    });
+
+    it("a joined shape with one mark has no line", () => {
         expect(joinedSpan(marks, 2)).toBeNull();
+    });
+
+    it("the selected shape's diamonds are lit; the others show at normal strength, never dimmed", () => {
+        expect(stackShapeMarks(marks, 1).map((s) => s.state)).toEqual([
+            "lit",
+            "normal",
+            "lit",
+        ]);
+        expect(stackShapeMarks(marks, null).map((s) => s.state)).toEqual([
+            "normal",
+            "normal",
+            "normal",
+        ]);
+    });
+});
+
+describe("several shapes at one count: one diamond with a number", () => {
+    const marks = shapeMarksOf([
+        recipe(7, 9, 7, "line"),
+        BOX_1,
+        recipe(8, 9, 8, "circle"),
+        CIRCLE,
+    ]);
+
+    it("one diamond per count holding every mark there, the first shape's glyph on top", () => {
+        const stacks = stackShapeMarks(marks);
+        expect(
+            stacks.map((s) => [s.beat, s.marks.map((m) => m.id), s.state]),
+        ).toEqual([
+            [9, [1, 7, 8], "normal"],
+            [17, [2], "normal"],
+        ]);
+        expect(stacks[0]!.marks[0]!.glyph).toBe("box");
+    });
+
+    it("the selected shape among them wins: its glyph on top, the diamond lit, its entry first", () => {
+        const [at9] = stackShapeMarks(marks, 8);
+        expect(at9!.marks.map((m) => m.id)).toEqual([8, 1, 7]);
+        expect(at9!.marks[0]!.glyph).toBe("ring");
+        expect(at9!.state).toBe("lit");
+    });
+
+    it("each shape in it gets its own Make … match previous page, with its own reason", () => {
+        // At count 25 the box changes (it can run); a line placed there has no earlier mark
+        const recipes = [BOX_1, BOX_3, recipe(9, 25, 9, "line", [8])];
+        const [, at25] = stackShapeMarks(shapeMarksOf(recipes));
+        expect(
+            at25!.marks.map((m) => [
+                m.kind,
+                matchPreviousRefusal(recipes, m.shapeKey, at25!.beat),
+            ]),
+        ).toEqual([
+            ["block", null],
+            ["line", "firstMark"],
+        ]);
     });
 });
 

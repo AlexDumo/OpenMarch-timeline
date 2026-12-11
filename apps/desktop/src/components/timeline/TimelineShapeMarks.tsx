@@ -7,10 +7,10 @@ import tolgee from "@/global/singletons/Tolgee";
 import { getActionLabel } from "@/shortcuts/labels";
 import {
     joinedSpan,
-    markOffsets,
-    shapeMarkState,
+    stackShapeMarks,
     type ShapeMark,
     type ShapeMarkGlyph,
+    type ShapeMarkStack,
     type ShapeMarkState,
 } from "@/shapes/placed/shapeMarks";
 import { MENU_ITEM_CLASS } from "@/components/ui/popupClasses";
@@ -28,14 +28,18 @@ import {
 } from "./TimelineRangeMenu";
 
 /**
- * The show's shape marks (ADR 0006 §8.7): a diamond with the shape kind's glyph at the count of
- * every recipe that describes a shape, in Basic and in Expert (§3). One diamond: the shape doesn't
- * change; two or more: it changes between them.
+ * The shape marks the timeline shows (ADR 0006 §8.7): a diamond with the shape kind's glyph at the
+ * count of every recipe that describes a shape, in Basic and in Expert (§3), for the shapes that
+ * list a selected marcher and the selected shape (owner, 2026-12-11). One diamond: the shape
+ * doesn't change; two or more: it changes between them.
  */
 export interface TimelineShapeMarks {
+    /** The marks shown, by count (`useShapeMarks`) */
     readonly marks: readonly ShapeMark[];
-    /** The shape selected whole on the field (its `shapeKey`), or null */
+    /** The shape selected whole on the field (its `shapeKey`), or null: its marks are lit */
     readonly selectedKey: number | null;
+    /** The shape whose marks are joined by a line (`joinedShapeKey`), or null */
+    readonly joinedKey: number | null;
 }
 
 /** A diamond's right-click **Make shape match previous page** (§8.5), by its shape and beat */
@@ -52,20 +56,19 @@ const TARGET_SIZE = 16;
 /**
  * The diamonds' middle, a little under the page row's top edge: the playhead's head and the start
  * flag's pennant (11 px tall, in the headroom strip above) stay clear of them, and a page's name,
- * kept 8 px left of its flag and centered in the row, is never reached. The selected shape's line
+ * kept 8 px left of its flag and centered in the row, is never reached. The joined shape's line
  * runs along here too.
  */
 export const SHAPE_MARK_CENTER_Y = TIMELINE_PAGE_ROW_TOP + 4;
-/** How far apart diamonds at one count sit, side by side (px) */
-const SIDE_BY_SIDE = TARGET_SIZE;
 
 /**
- * Every shape mark's diamond on the page row's top edge, with the selected shape's marks lit and
- * joined along it and the other shapes' dimmed (§9.2); with nothing selected all show at normal
- * strength. Today's keyframe diamonds stay on the row's bottom edge (`TimelineKeyframes`). A click
- * puts the playhead on the mark's count; a right-click (or a long press, the context-menu key or
- * Shift+F10) offers **Make shape match previous page** there. Marks at one count sit side by side,
- * the first on the count and the rest to its right (`markOffsets`).
+ * One diamond per count with shown marks on the page row's top edge (`stackShapeMarks`): several
+ * shapes at one count share it, with a number. The selected shape's diamonds are lit; the joined
+ * shape's (the selected one, or the only one shown) are joined along the edge; the rest show at
+ * normal strength (§9.2). Today's keyframe diamonds stay on the row's bottom edge
+ * (`TimelineKeyframes`). A click puts the playhead on the count and keeps the selection; a
+ * right-click (or a long press, the context-menu key or Shift+F10) offers **Make shape match
+ * previous page** there, one entry per shape when several share the diamond.
  */
 export const TimelineShapeMarkLayer = memo(function TimelineShapeMarkLayer({
     shapeMarks,
@@ -80,21 +83,20 @@ export const TimelineShapeMarkLayer = memo(function TimelineShapeMarkLayer({
     onSeek?: (beat: number) => void;
     menu?: TimelineShapeMarkMenu;
 }) {
-    const { marks, selectedKey } = shapeMarks;
-    const offsets = useMemo(() => markOffsets(marks), [marks]);
+    const { marks, selectedKey, joinedKey } = shapeMarks;
+    const stacks = useMemo(
+        () => stackShapeMarks(marks, selectedKey),
+        [marks, selectedKey],
+    );
     // Worked out when the marks or pages change, not on every render (a scrub re-renders)
     const titles = useMemo(
-        () => marks.map((mark) => shapeMarkTitle(mark, pages)),
-        [marks, pages],
+        () => stacks.map((stack) => shapeMarkTitle(stack, pages)),
+        [stacks, pages],
     );
-    if (marks.length === 0) return null;
-    const xOf = (mark: ShapeMark) =>
-        beatToX(mark.beat, pixelsPerBeat) +
-        (offsets.get(mark.id) ?? 0) * SIDE_BY_SIDE;
-    const span = joinedSpan(marks, selectedKey);
-    const lit = span ? marks.filter((m) => m.shapeKey === selectedKey) : [];
-    const lineFrom = lit.length > 0 ? Math.min(...lit.map(xOf)) : 0;
-    const lineTo = lit.length > 0 ? Math.max(...lit.map(xOf)) : 0;
+    if (stacks.length === 0) return null;
+    const span = joinedSpan(marks, joinedKey);
+    const lineFrom = span ? beatToX(span.start, pixelsPerBeat) : 0;
+    const lineTo = span ? beatToX(span.end, pixelsPerBeat) : 0;
     return (
         <TransportTooltipProvider disableHoverableContent>
             {span && (
@@ -103,6 +105,7 @@ export const TimelineShapeMarkLayer = memo(function TimelineShapeMarkLayer({
                     data-testid="timeline-shape-mark-join"
                     data-from={span.start}
                     data-to={span.end}
+                    data-shape-key={joinedKey}
                     // Under the diamonds it joins and the playhead, over the flag grips (z-35)
                     className="bg-accent pointer-events-none absolute z-[36] h-2 -translate-y-1/2 rounded-full"
                     style={{
@@ -112,13 +115,12 @@ export const TimelineShapeMarkLayer = memo(function TimelineShapeMarkLayer({
                     }}
                 />
             )}
-            {marks.map((mark, index) => (
+            {stacks.map((stack, index) => (
                 <ShapeMarkDiamond
-                    key={mark.id}
-                    mark={mark}
-                    state={shapeMarkState(mark, selectedKey)}
+                    key={stack.beat}
+                    stack={stack}
                     title={titles[index]!}
-                    left={xOf(mark)}
+                    left={beatToX(stack.beat, pixelsPerBeat)}
                     onSeek={onSeek}
                     menu={menu}
                 />
@@ -127,16 +129,25 @@ export const TimelineShapeMarkLayer = memo(function TimelineShapeMarkLayer({
     );
 });
 
-/** A diamond's tooltip and accessible name: "Box · Page 4, count 8" */
+/**
+ * A diamond's tooltip and accessible name: "Box · Page 4, count 8", or "3 shapes · Page 4, count
+ * 8" for several shapes at one count
+ */
 function shapeMarkTitle(
-    mark: ShapeMark,
+    stack: ShapeMarkStack,
     pages: readonly TimelinePageMarker[],
 ): string {
-    const { pageLabel, count } = getPageCountAt({ pages }, mark.beat);
+    const { pageLabel, count } = getPageCountAt({ pages }, stack.beat);
+    if (stack.marks.length > 1)
+        return tolgee.t(
+            "timeline.shapeMarks.stackTitle",
+            "{shapes, plural, other {# shapes}} · Page {page}, count {count}",
+            { shapes: stack.marks.length, page: pageLabel, count },
+        );
     return tolgee.t(
         "timeline.shapeMarks.title",
         "{shape, select, block {Box} circle {Circle} arc {Arc} line {Line} group {Group} other {Shape}} · Page {page}, count {count}",
-        { shape: mark.kind, page: pageLabel, count },
+        { shape: stack.marks[0]!.kind, page: pageLabel, count },
     );
 }
 
@@ -151,34 +162,34 @@ const GLYPHS: Record<ShapeMarkGlyph, typeof SquareIcon> = {
 const STATE_CLASS: Record<ShapeMarkState, string> = {
     normal: "border-text bg-bg-1 text-text",
     lit: "border-accent bg-accent text-text-invert",
-    dim: "border-text bg-bg-1 text-text opacity-40",
 };
 
-/** One shape mark's diamond (`TimelineShapeMarkLayer`), with its right-click menu */
+/** One count's diamond (`TimelineShapeMarkLayer`), with its number and right-click menu */
 const ShapeMarkDiamond = memo(function ShapeMarkDiamond({
-    mark,
-    state,
+    stack,
     title,
     left,
     onSeek,
     menu,
 }: {
-    mark: ShapeMark;
-    state: ShapeMarkState;
+    stack: ShapeMarkStack;
     title: string;
     left: number;
     onSeek?: (beat: number) => void;
     menu?: TimelineShapeMarkMenu;
 }) {
-    const Glyph = GLYPHS[mark.glyph];
+    const first = stack.marks[0]!;
+    const stacked = stack.marks.length > 1;
+    const Glyph = GLYPHS[first.glyph];
     const button = (
         <button
             type="button"
-            data-testid={`timeline-shape-mark-${mark.beat}-${mark.shapeKey}`}
-            data-shape-key={mark.shapeKey}
-            data-beat={mark.beat}
-            data-state={state}
-            data-glyph={mark.glyph}
+            data-testid={`timeline-shape-mark-${stack.beat}-${first.shapeKey}`}
+            data-shape-key={first.shapeKey}
+            data-shape-keys={stack.marks.map((m) => m.shapeKey).join(" ")}
+            data-beat={stack.beat}
+            data-state={stack.state}
+            data-glyph={first.glyph}
             data-timeline-interactive="true"
             aria-label={title}
             aria-haspopup={menu ? "menu" : undefined}
@@ -199,7 +210,7 @@ const ShapeMarkDiamond = memo(function ShapeMarkDiamond({
                 event.stopPropagation();
                 if (event.pointerType === "touch") event.preventDefault();
             }}
-            onClick={() => onSeek?.(mark.beat)}
+            onClick={() => onSeek?.(stack.beat)}
             // With a menu, a finger's long press opens it (tablet 3.4), not the button's hint
             data-own-long-press={menu ? "" : undefined}
             // With its own menu, the page menu on the surface must not open too
@@ -213,7 +224,7 @@ const ShapeMarkDiamond = memo(function ShapeMarkDiamond({
                 data-touch-drawn=""
                 className={clsx(
                     "block rotate-45 border-[1.5px] duration-150 group-hover/shape-mark:scale-110",
-                    STATE_CLASS[state],
+                    STATE_CLASS[stack.state],
                 )}
                 style={{ width: DIAMOND_SIDE, height: DIAMOND_SIDE }}
             >
@@ -221,6 +232,17 @@ const ShapeMarkDiamond = memo(function ShapeMarkDiamond({
                     <Glyph size={8} weight="bold" />
                 </span>
             </span>
+            {stacked && (
+                <span
+                    aria-hidden="true"
+                    data-testid="timeline-shape-mark-count"
+                    // On the diamond's upper right shoulder, toward the next page's box: clear
+                    // of the page's name before its flag, and of the playhead's head above
+                    className="bg-text text-text-invert text-micro pointer-events-none absolute -top-5 left-10 h-12 min-w-12 rounded-full px-2 text-center font-sans leading-[12px] font-medium tabular-nums"
+                >
+                    {stack.marks.length}
+                </span>
+            )}
             <TouchHitArea />
         </button>
     );
@@ -244,35 +266,66 @@ const ShapeMarkDiamond = memo(function ShapeMarkDiamond({
                     className={TIMELINE_MENU_CONTENT_CLASS}
                     {...KEEP_MENU_EVENTS}
                 >
-                    <MatchPreviousItem mark={mark} menu={menu} />
+                    {stack.marks.map((mark) => (
+                        <MatchPreviousItem
+                            key={mark.id}
+                            mark={mark}
+                            beat={stack.beat}
+                            label={
+                                stacked
+                                    ? matchPreviousKindLabel(mark.kind)
+                                    : matchPreviousLabel()
+                            }
+                            menu={menu}
+                        />
+                    ))}
                 </ContextMenu.Content>
             </ContextMenu.Portal>
         </ContextMenu.Root>
     );
 });
 
+/** The action's own name, for a diamond of one shape: "Make shape match previous page" */
+const matchPreviousLabel = () =>
+    getActionLabel("shapeMatchPreviousPage", (key, params) =>
+        tolgee.t(key, params as never),
+    );
+
 /**
- * **Make shape match previous page**, read only while the menu is open. With a reason it can't run
- * there, it stays in the menu, dimmed, with the reason under it, and a press keeps the menu open
- * rather than doing nothing (owner rule: no dead clicks).
+ * One shape's entry in a numbered diamond's menu, named by its kind: "Make box match previous
+ * page"
+ */
+const matchPreviousKindLabel = (kind: string) =>
+    tolgee.t(
+        "timeline.shapeMarks.matchPrevious",
+        "Make {shape, select, block {box} circle {circle} arc {arc} line {line} group {group} other {shape}} match previous page",
+        { shape: kind },
+    );
+
+/**
+ * **Make shape match previous page** for `mark`'s shape at the diamond's count, read only while the
+ * menu is open. With a reason it can't run there, it stays in the menu, dimmed, with the reason
+ * under it, and a press keeps the menu open rather than doing nothing (owner rule: no dead clicks).
  */
 function MatchPreviousItem({
     mark,
+    beat,
+    label,
     menu,
 }: {
     mark: ShapeMark;
+    beat: number;
+    label: string;
     menu: TimelineShapeMarkMenu;
 }) {
-    const reason = menu.reasonFor(mark.shapeKey, mark.beat);
-    const label = getActionLabel("shapeMatchPreviousPage", (key, params) =>
-        tolgee.t(key, params as never),
-    );
+    const reason = menu.reasonFor(mark.shapeKey, beat);
     if (reason === null)
         return (
             <ContextMenu.Item
                 data-testid="timeline-shape-mark-match-previous"
+                data-shape-key={mark.shapeKey}
                 className={MENU_ITEM_CLASS}
-                onSelect={() => menu.run(mark.shapeKey, mark.beat)}
+                onSelect={() => menu.run(mark.shapeKey, beat)}
             >
                 {label}
             </ContextMenu.Item>
@@ -280,6 +333,7 @@ function MatchPreviousItem({
     return (
         <ContextMenu.Item
             data-testid="timeline-shape-mark-match-previous"
+            data-shape-key={mark.shapeKey}
             aria-disabled="true"
             className={`${MENU_ITEM_CLASS} max-w-240 flex-col items-start gap-2`}
             onSelect={(event) => event.preventDefault()}
