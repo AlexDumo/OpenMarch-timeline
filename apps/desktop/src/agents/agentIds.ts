@@ -92,6 +92,7 @@ type Def = {
     left?: z.ZodType;
     right?: z.ZodType;
     values?: unknown[];
+    entries?: Record<string, unknown>;
 };
 
 const defOf = (schema: z.ZodType): Def =>
@@ -111,9 +112,72 @@ const WRAPPERS = new Set([
     "nonoptional",
 ]);
 
-/** A union's option for `value`: by its discriminator's literal, else by the keys it uses */
+/** Wrappers that also take a missing value, or null */
+const TAKES_MISSING: Record<string, (value: unknown) => boolean> = {
+    optional: (value) => value === undefined,
+    default: (value) => value === undefined,
+    prefault: (value) => value === undefined,
+    nullable: (value) => value === null,
+};
+
+/**
+ * Whether `value` has the shape `schema` takes: a list for a list, an object for an object, a
+ * literal or enum's own values, a string or number for an id. Only shapes are compared; what
+ * the walk doesn't know (lazy, custom, any) takes anything.
+ */
+function shapeTakes(schema: z.ZodType, value: unknown): boolean {
+    if (idKindOf(schema))
+        return typeof value === "string" || typeof value === "number";
+    const def = defOf(schema);
+    if (WRAPPERS.has(def.type)) {
+        if (TAKES_MISSING[def.type]?.(value)) return true;
+        return def.innerType ? shapeTakes(def.innerType, value) : true;
+    }
+    switch (def.type) {
+        case "array":
+        case "tuple":
+            return Array.isArray(value);
+        case "object":
+        case "record":
+            return isRecord(value);
+        case "intersection":
+            return def.left ? shapeTakes(def.left, value) : true;
+        case "pipe": {
+            const first =
+                def.in && defOf(def.in).type !== "transform" ? def.in : def.out;
+            return first ? shapeTakes(first, value) : true;
+        }
+        case "union":
+            return (def.options ?? []).some((o) => shapeTakes(o, value));
+        case "literal":
+            return def.values?.includes(value) ?? true;
+        case "enum":
+            return def.entries
+                ? Object.values(def.entries).includes(value as never)
+                : true;
+        case "string":
+            return typeof value === "string";
+        case "number":
+        case "int":
+            return typeof value === "number";
+        case "boolean":
+            return typeof value === "boolean";
+        case "null":
+            return value === null;
+        default:
+            return true;
+    }
+}
+
+/**
+ * A union's options for `value`: those whose shape takes it (a list's options for a list, so a
+ * literal option never takes a list of ids undecoded), and for an object, by its
+ * discriminator's literal, else by the keys it uses
+ */
 function optionsFor(def: Def, value: unknown): z.ZodType[] {
-    const options = def.options ?? [];
+    const options = (def.options ?? []).filter((option) =>
+        shapeTakes(option, value),
+    );
     if (!isRecord(value)) return options;
     if (def.discriminator !== undefined) {
         const tag = value[def.discriminator];
@@ -186,6 +250,9 @@ export function decodeAgentIds(
             return first ? decodeAgentIds(first, value, path) : { value };
         }
         case "union": {
+            // Only options of the value's shape are tried: an id error in one of them is the
+            // answer, never a pass from an option that can't take the value at all. When none
+            // takes it, the command's own parsing says why
             let firstError: { error: IdDecodeError } | undefined;
             for (const option of optionsFor(def, value)) {
                 const decoded = decodeAgentIds(option, value, path);

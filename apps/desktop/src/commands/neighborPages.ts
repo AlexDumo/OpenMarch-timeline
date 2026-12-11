@@ -3,22 +3,37 @@ import tolgee from "@/global/singletons/Tolgee";
 import { idSchema } from "@/agents/agentIds";
 import { showRevision } from "@/agents/showRevision";
 import { getMarcherRowsIncludingItems } from "@/db-functions/marcher";
-import type Page from "@/global/classes/Page";
+import { lockedItemMarcherIdsInTransaction } from "@/db-functions/lockedItems";
+import type { TimelineMoveResult } from "@/db-functions/timelineMoves";
+import type { DbTransaction } from "@/db-functions/types";
+import { withoutLockedMarchers } from "@/timeline/basicLocks";
 import { readShowTiming } from "@/timeline/showTiming";
+import {
+    copyPagePositions,
+    neighborPageTarget,
+    timelinePositionsSettled,
+} from "@/timeline/timelineCoordinateWrites";
+import { basicLockedRefusal } from "@/timeline/timelineEditRefusals";
 import { moveMarchersAndOfferFollowUp } from "@/timeline/timelineMoveThemToo";
 import { timelineResolverSettled } from "@/timeline/timelineStore";
-import { setMarchersToNeighborPage } from "@/utilities/setMarchersToNeighborPage";
+import { warningFor } from "./positionEdit";
 import { refuse, succeed } from "./runCommand";
 import { timelineRefusal } from "./timelineRefusals";
-import { resolveWhen } from "./when";
-import type { CommandResult, CommandWarning } from "./result";
+import { resolveWhen, targetOf } from "./when";
+import type { CommandRefusal, CommandResult, CommandWarning } from "./result";
 import type { CommandContext, CommandDefinition } from "./types";
 
 /**
- * **Clear this page** and **Next page spots** for agents (fork #1600 phase 2), running the same
- * function the person's batch-edit actions do (`setMarchersToNeighborPage`), with the agent's
- * write quiet (nothing toasted or offered to the person) and checked against the show's revision
- * inside the write, as every agent position edit is (`positionEdit.ts`).
+ * **Clear this page** and **Next page spots** for agents (fork #1600 phase 2), built from the same
+ * pieces as the person's batch-edit actions (`setMarchersToNeighborPage`): `copyPagePositions`
+ * plans the spots from the neighbor page, `neighborPageTarget` the page's box, and
+ * `moveMarchersAndOfferFollowUp` writes them as one undo step, with Clear this page's `clearPage`
+ * and `keepLaterPages` exactly as the person's action sends them. Around that, the checks every
+ * agent position edit makes (`positionEdit.ts`): unknown marchers are `not_found` and locked items
+ * `locked`, both refused before anything is written; Basic's locked marchers are named in an
+ * `expert_moves_here` warning (refused when that's everyone); shape and follow-the-leader members
+ * the write left alone in a `kept_in_move` warning; the write is quiet and checked against the
+ * show's revision from when the call arrived; and `changed` lists who the write actually changed.
  */
 
 const performers = z
@@ -41,137 +56,219 @@ const page = idSchema(
     "The page whose positions change, by id like pg_31 (not its number).",
 );
 
-/** A quiet note the person's action would have shown, as a warning */
-const partlyDone = (message: string): CommandWarning => ({
-    code: "partly_done",
-    message,
-});
-
 /** The write found the show changed since the read */
-class ChangedSinceRead extends Error {}
+class ChangedSinceRead extends Error {
+    constructor() {
+        super("The show changed between reading positions and writing them");
+        this.name = "ChangedSinceRead";
+    }
+}
+
+/** The marchers a timeline write changed: homes and slots set, and those taken off the page */
+function changedMarchers(written: TimelineMoveResult): number[] {
+    return [
+        ...new Set([
+            ...written.homes,
+            ...written.slots.map((s) => s.marcherId),
+            ...(written.cleared ?? []),
+            ...(written.keptLaterPages ?? []),
+        ]),
+    ].sort((a, b) => a - b);
+}
+
+interface NeighborPageRun {
+    readonly pageId: number;
+    readonly who: "all" | number[];
+    readonly direction: "previous" | "next";
+    readonly followBack?: boolean;
+    readonly summaryKey: string;
+}
+
+/** A refusal naming `ids` in `performers` */
+const performersRefusal = (
+    code: "not_found" | "locked",
+    reason: string,
+    ids: number[],
+): CommandRefusal => refuse(code, reason, { param: "performers", ids });
 
 /**
- * The page and the show's pages, once the page exists, no move is isolated (positions would be
- * read from its plan) and it has the neighbor the action copies from; else the result to give
+ * The page's place in the show, as its own parameter: `page` (`resolveWhen` names `when.page`),
+ * and a move isolated on the timeline without one (these tools have no `when`)
  */
-async function neighborPageOf(
+async function resolvePage(
     ctx: CommandContext,
     pageId: number,
-    direction: "previous" | "next",
-): Promise<{ selectedPage: Page; pages: Page[] } | { result: CommandResult }> {
+): Promise<
+    { target: ReturnType<typeof targetOf> } | { refusal: CommandRefusal }
+> {
     const where = await resolveWhen({ page: pageId }, ctx.db);
-    if ("refusal" in where) return { result: where.refusal };
-    const { pages } = await readShowTiming(ctx.db);
-    const selectedPage = pages.find((p) => p.id === pageId)!;
-    const neighbor =
-        direction === "previous"
-            ? selectedPage.previousPageId
-            : selectedPage.nextPageId;
-    if (neighbor === null)
+    if (!("refusal" in where)) return { target: targetOf(where) };
+    const { code, reason } = where.refusal;
+    if (code === "not_found")
         return {
-            result: refuse(
-                "edit_refused",
-                tolgee.t(
-                    direction === "previous"
-                        ? "commands.clearPositions.firstPage"
-                        : "commands.copyPositions.lastPage",
-                ),
-                { param: "page" },
+            refusal: refuse(
+                "not_found",
+                tolgee.t("commands.refusals.notFound", { param: "page" }),
+                { param: "page", ids: [pageId] },
             ),
         };
-    if (ctx.dryRun)
-        return {
-            result: succeed(tolgee.t("commands.results.wouldApply"), {
-                target: { page: pageId },
-                dryRun: true,
-            }),
-        };
-    return { selectedPage, pages };
+    return { refusal: refuse(code, reason) };
 }
 
 /**
- * Runs one of the neighbor-page actions on `pageId` for `marcherIds`. What would have been
- * toasted to the person comes back as warnings; a refusal as the command's refusal.
+ * Runs one of the neighbor-page actions on `pageId` for `who`, as the person's batch-edit action
+ * would (see the module comment), and says what it did.
  */
+// eslint-disable-next-line max-lines-per-function
 async function runNeighborPage(
     ctx: CommandContext,
-    {
-        pageId,
-        who,
-        direction,
-        followBack,
-        summaryKey,
-    }: {
-        pageId: number;
-        who: "all" | number[];
-        direction: "previous" | "next";
-        followBack?: boolean;
-        summaryKey: string;
-    },
+    { pageId, who, direction, followBack = false, summaryKey }: NeighborPageRun,
 ): Promise<CommandResult> {
-    const ready = await neighborPageOf(ctx, pageId, direction);
-    if ("result" in ready) return ready.result;
-    const { selectedPage, pages } = ready;
+    const resolved = await resolvePage(ctx, pageId);
+    if ("refusal" in resolved) return resolved.refusal;
+    const { target } = resolved;
+    const { pages } = await readShowTiming(ctx.db);
+    const selectedPage = pages.find((p) => p.id === pageId)!;
+    const neighborId =
+        direction === "previous"
+            ? selectedPage.previousPageId
+            : selectedPage.nextPageId;
+    const neighbor = pages.find((p) => p.id === neighborId);
+    if (!neighbor)
+        return refuse(
+            "edit_refused",
+            tolgee.t(
+                direction === "previous"
+                    ? "commands.clearPositions.firstPage"
+                    : "commands.copyPositions.lastPage",
+            ),
+            { param: "page" },
+        );
 
-    const performerIds = (await getMarcherRowsIncludingItems({ db: ctx.db }))
-        .filter((row) => row.type !== "item")
-        .map((row) => row.id);
-    const notes: string[] = [];
-    let failure: unknown;
-    let changedSinceRead = false;
     // From when the call arrived (`runCommand`), before anything was read
     const revision = ctx.revisionAtStart ?? showRevision();
-    const count = await setMarchersToNeighborPage({
-        direction,
-        scope: who === "all" ? "all" : "selected",
-        selectedPage,
-        pages,
-        selectedMarcherIds: who === "all" ? [] : who,
-        followBack,
-        performerIds,
-        writeTimeline: async (request) => {
-            try {
-                return await moveMarchersAndOfferFollowUp({
-                    database: ctx.db,
-                    ...request,
-                    quiet: ctx.surface === "agent",
-                    beforeWrite: () => {
-                        if (showRevision() !== revision)
-                            throw new ChangedSinceRead();
-                    },
-                });
-            } catch (error) {
-                if (error instanceof ChangedSinceRead) changedSinceRead = true;
-                else failure = error;
-                throw error;
-            }
-        },
-        notify: {
-            success: () => undefined,
-            error: (message) => notes.push(message),
-            note: (message) => notes.push(message),
-        },
-        t: (key, params) => tolgee.t(key, params),
-        reportError: (error) => {
-            failure = error;
-        },
-    });
-    if (changedSinceRead && !ctx.committed())
-        return refuse(
-            "stale_revision",
-            tolgee.t("commands.refusals.changedWhilePlanning"),
-        );
-    if (failure !== undefined && !ctx.committed())
-        return timelineRefusal(failure);
-    if (!ctx.committed())
-        return succeed(tolgee.t("commands.results.unchanged"), {
-            target: { page: pageId },
+    // "all" is the performers: props and equipment stay put, as the person's action leaves them
+    const marcherIds =
+        who === "all"
+            ? (await getMarcherRowsIncludingItems({ db: ctx.db }))
+                  .filter((row) => row.type !== "item")
+                  .map((row) => row.id)
+            : who;
+    // A write still in flight must reach the resolver first, or the plan starts from stale spots
+    await timelinePositionsSettled();
+    let copy;
+    let editTarget;
+    try {
+        copy = copyPagePositions({
+            page: selectedPage,
+            source: neighbor,
+            marcherIds,
         });
-    await timelineResolverSettled();
-    // What the person's action would have said quietly: who it left alone and why
-    const warnings: CommandWarning[] = notes.map(partlyDone);
-    return succeed(tolgee.t(summaryKey, { count: count ?? 0 }), {
-        target: { page: pageId },
+        editTarget = neighborPageTarget(selectedPage);
+    } catch (error) {
+        return timelineRefusal(error);
+    }
+    // The resolver drops a marcher it doesn't know: one not in the show
+    if (who !== "all") {
+        const known = new Set(copy.marcherIds);
+        const unknown = who.filter((id) => !known.has(id));
+        if (unknown.length > 0)
+            return performersRefusal(
+                "not_found",
+                tolgee.t("commands.refusals.notFound", { param: "performers" }),
+                unknown,
+            );
+        // A locked item stays put: naming one is refused rather than half done
+        const locked = await lockedItemMarcherIdsInTransaction(
+            ctx.db as unknown as DbTransaction,
+            who,
+        );
+        if (locked.size > 0)
+            return performersRefusal(
+                "locked",
+                tolgee.t("commands.refusals.locked"),
+                [...locked],
+            );
+    }
+
+    // Clear this page sends every marcher, even one whose own move already goes nowhere, so it
+    // is cleared too; Basic's point target on the page's flag clears them as well
+    const clearPage = direction === "previous" && editTarget.kind !== "home";
+    const moves = clearPage ? copy.targets : copy.moves;
+    // Basic leaves a marcher it can't edit on this page where it is (V-203)
+    const basicLocked = withoutLockedMarchers(editTarget, moves).locked;
+    if (moves.length > 0 && basicLocked.length === moves.length)
+        return {
+            ...timelineRefusal(basicLockedRefusal(basicLocked)),
+            param: "performers",
+        };
+    const lockedWarnings = warningFor(
+        "expert_moves_here",
+        "commands.warnings.expertMovesHere",
+        basicLocked,
+    );
+    const planned = moves
+        .map((m) => m.marcherId)
+        .filter((id) => !basicLocked.includes(id));
+    if (ctx.dryRun)
+        return succeed(tolgee.t("commands.results.wouldApply"), {
+            target,
+            changed: { marchers: planned },
+            dryRun: true,
+            ...(lockedWarnings.length > 0 ? { warnings: lockedWarnings } : {}),
+        });
+    // Nothing to move (everyone already stands there): nothing is written, as for the person
+    if (moves.length === 0)
+        return succeed(tolgee.t(summaryKey, { count: 0 }), {
+            target,
+            changed: { marchers: [] },
+        });
+
+    let written: TimelineMoveResult;
+    try {
+        written = await moveMarchersAndOfferFollowUp({
+            database: ctx.db,
+            target: editTarget,
+            moves,
+            clearPage,
+            ...(clearPage ? { keepLaterPages: !followBack } : {}),
+            quiet: ctx.surface === "agent",
+            // The spots were read from the show: nothing may have changed since
+            beforeWrite: () => {
+                if (showRevision() !== revision) throw new ChangedSinceRead();
+            },
+        });
+    } catch (error) {
+        // Past the commit, the write stands: the runner says so
+        if (ctx.committed()) throw error;
+        if (error instanceof ChangedSinceRead)
+            return refuse(
+                "stale_revision",
+                tolgee.t("commands.refusals.changedWhilePlanning"),
+            );
+        return timelineRefusal(error);
+    }
+    // Shape and follow-the-leader members the write left in their move, by id
+    const skipped = written.skipped?.marcherIds ?? [];
+    const warnings: CommandWarning[] = [
+        ...lockedWarnings,
+        ...warningFor("kept_in_move", "commands.warnings.keptInMove", skipped),
+        ...(written.clearedLaterHolds &&
+        written.clearedLaterHolds.names.length > 0
+            ? [
+                  {
+                      code: "later_holds_cleared",
+                      message: tolgee.t("commands.warnings.laterHoldsCleared"),
+                  },
+              ]
+            : []),
+    ];
+    const changed = ctx.committed() ? changedMarchers(written) : [];
+    // The next read sees the edit (ADR 0022 §4.6)
+    if (ctx.committed()) await timelineResolverSettled();
+    return succeed(tolgee.t(summaryKey, { count: changed.length }), {
+        target,
+        changed: { marchers: changed },
         ...(warnings.length > 0 ? { warnings } : {}),
     });
 }
