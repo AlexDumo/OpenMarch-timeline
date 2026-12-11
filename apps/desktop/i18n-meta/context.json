@@ -5145,6 +5145,7 @@
     "cameraLane.director.hintPaused": "Help line under Director Mode's camera list while paused and no camera is looked through. Clicking a camera shows it in the 3D View without changing anything; a 'Cut to {camera} here' button (cameraLane.director.cutToHere) then appears here.",
     "cameraLane.director.laneEye": "Label of the eye toggle in Director Mode's camera list that shows or hides the timeline's Cameras lane. Must match the lane's name as users know it ('Cameras lane').",
     "cameraLane.director.hintPlaying": "Help line under Director Mode's camera list while the show plays: a click switches the 3D View to that camera from the count playing, like a live TV switcher.",
+    "commands.results.leftAlone": "Result an outside AI agent (such as Claude) gets when its edit changed nothing because every performer (marcher) it named was left as it was; its warnings list them. Read by an AI model; the person is the human using OpenMarch.",
     "view3d.director.following": "Banner at the top of the 3D View window while Director Mode is on: the view follows the Cameras lane, and is showing this camera now. {camera} is the camera's name.",
     "view3d.director.looking": "Banner at the top of the 3D View window while Director Mode looks through a camera picked in Preview's camera list (the show is paused). {camera} is the camera's name.",
     "view3d.director.free": "Banner at the top of the 3D View window in Director Mode after the viewer moved the view by hand: it no longer follows the cameras. Short noun phrase.",

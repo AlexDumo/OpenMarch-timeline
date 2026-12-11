@@ -537,6 +537,8 @@ describeDbTests("neighbor page commands", (it) => {
         expect(none).toMatchObject({
             ok: true,
             changed: { marchers: [] },
+            summary:
+                "Nothing changed; the warnings say who was left alone and why.",
             warnings: [{ code: "kept_in_move", ids: ["m_2"] }],
         });
     });

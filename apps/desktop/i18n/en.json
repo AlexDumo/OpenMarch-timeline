@@ -567,6 +567,7 @@
         },
         "results": {
             "applied": "The change was made.",
+            "leftAlone": "Nothing changed; the warnings say who was left alone and why.",
             "unchanged": "Nothing changed: it was already that way.",
             "wouldApply": "The change can be made; nothing was written."
         },

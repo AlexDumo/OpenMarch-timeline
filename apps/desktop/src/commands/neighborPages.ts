@@ -246,7 +246,9 @@ async function runNeighborPage(
                 "stale_revision",
                 tolgee.t("commands.refusals.changedWhilePlanning"),
             );
-        return timelineRefusal(error);
+        // A refusal from the write that names marchers names them by the parameter they came in
+        const refusal = timelineRefusal(error);
+        return refusal.ids ? { ...refusal, param: "performers" } : refusal;
     }
     // Shape and follow-the-leader members the write left in their move, by id
     const skipped = written.skipped?.marcherIds ?? [];
@@ -266,7 +268,12 @@ async function runNeighborPage(
     const changed = ctx.committed() ? changedMarchers(written) : [];
     // The next read sees the edit (ADR 0022 §4.6)
     if (ctx.committed()) await timelineResolverSettled();
-    return succeed(tolgee.t(summaryKey, { count: changed.length }), {
+    // Everyone named was left alone (the warnings say why): nothing changed, not "already there"
+    const summary =
+        changed.length === 0 && warnings.length > 0
+            ? tolgee.t("commands.results.leftAlone")
+            : tolgee.t(summaryKey, { count: changed.length });
+    return succeed(summary, {
         target,
         changed: { marchers: changed },
         ...(warnings.length > 0 ? { warnings } : {}),
