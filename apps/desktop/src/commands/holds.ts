@@ -1,0 +1,801 @@
+import { z } from "zod";
+import tolgee from "@/global/singletons/Tolgee";
+import { idSchema } from "@/agents/agentIds";
+import { showRevision } from "@/agents/showRevision";
+import { readBasicRows } from "@/db-functions/basicRows";
+import { transactionWithHistory } from "@/db-functions/history";
+import { getMarcherRowsIncludingItems } from "@/db-functions/marcher";
+import { readHeldMarks } from "@/db-functions/timelineHeldMarks";
+import { isInsideHeldMark } from "@/db-functions/timelineHeldArrival";
+import { NothingToDo } from "@/db-functions/timelineErrors";
+import {
+    holdFromPreviousPageInTransaction,
+    type HoldFromPreviousSkipReason,
+} from "@/db-functions/timelineHoldFromPrevious";
+import {
+    holdOverWindowInTransaction,
+    type HoldOverWindowSkipReason,
+} from "@/db-functions/timelineHoldOverWindow";
+import { setHoldStyleInTransaction } from "@/db-functions/timelineHoldStyle";
+import {
+    setAsShownOnPageInTransaction,
+    type SetAsShownSkip,
+} from "@/db-functions/timelineSetAsShown";
+import { unsetMarchersAtInTransaction } from "@/db-functions/timelineUnset";
+import type { DbConnection, DbTransaction } from "@/db-functions/types";
+import { isBasicMode } from "@/stores/EditorModeStore";
+import { lockedMarchersByPage } from "@/timeline/basicSimple";
+import { holdEntryIds } from "@/timeline/holdMenuState";
+import type { HoldStyle } from "@/timeline/holdStyle";
+import { holdTerms } from "@/timeline/holdTerms";
+import { readShowTiming } from "@/timeline/showTiming";
+import { pageKeepStates } from "@/timeline/timelineKeepLater";
+import { pageFlags } from "@/timeline/timelinePlayhead";
+import {
+    resolverSpans,
+    timelineResolverSettled,
+    useTimelineResolverStore,
+} from "@/timeline/timelineStore";
+import { planUnset } from "@/timeline/timelineUnset";
+import { keepPagesOf } from "@/timeline/useKeepLaterPages";
+import { refuse, succeed } from "./runCommand";
+import { timelineRefusal } from "./timelineRefusals";
+import {
+    resolveSpan,
+    spanFormOf,
+    spanTarget,
+    spanWhen,
+    type ResolvedSpan,
+    type SpanPage,
+    type SpanWhen,
+} from "./whenSpan";
+import type { CommandRefusal, CommandResult, CommandWarning } from "./result";
+import type { CommandContext, CommandDefinition } from "./types";
+
+/**
+ * Holds for agents (fork #1600 phase 2, "Positions and holds"): the person's **Hold from last
+ * keyframe** (#472), **Hold from start flag to playhead** (#476), **Hold style** (#775), **Define as
+ * shown** (#466) and **Unset here** / **Unset here, later pages move back too** (#304, #305), as
+ * four tools: `set_hold`, `set_hold_style`, `define_as_shown` and `unset_keyframes`.
+ *
+ * Each runs the same timeline writes the person's actions run (the `…InTransaction` functions
+ * their own one-step writes wrap), as one undo step, and chooses the same marchers: Unset reads
+ * who has a keyframe at the count, less Basic's locks, through `planUnset`, which the person's
+ * Unset runs too; a dry run names who would change through `holdEntryIds`, which the page box
+ * menu reads. What the person would have been told in a toast (who was left alone, and why) comes
+ * back as warnings naming the marchers by id. An agent's write checks the show's revision inside
+ * the write, as every agent edit does (`positionEdit.ts`).
+ */
+
+// ---------------------------------------------------------------------------------------------
+// Shared
+
+const performers = z
+    .union([
+        z.literal("all"),
+        z
+            .array(idSchema("m"))
+            .min(1)
+            .max(1000)
+            .refine((ids) => new Set(ids).size === ids.length, {
+                message: "each marcher once",
+            }),
+    ])
+    .describe(
+        'The marchers and props, by id like m_41, or "all" for every marcher (props and equipment are left alone).',
+    );
+
+type Performers = z.infer<typeof performers>;
+
+const STYLES = {
+    stand: "stand",
+    mark_time: "markTime",
+    high_mark_time: "highMarkTime",
+    show_setting: null,
+} as const satisfies Record<string, HoldStyle | null>;
+
+type StyleName = keyof typeof STYLES;
+
+const styleSchema = z
+    .enum(Object.keys(STYLES) as [StyleName, ...StyleName[]])
+    .describe(
+        'What their feet do while held: "stand", "mark_time", "high_mark_time", or "show_setting" for the show\'s own setting (Show settings, "On a hold").',
+    );
+
+/** The marchers `who` names, or the refusal for ids that aren't in the show */
+async function performerIds(
+    db: DbConnection,
+    who: Performers,
+): Promise<number[] | { refusal: CommandRefusal }> {
+    const rows = await getMarcherRowsIncludingItems({ db });
+    if (who === "all")
+        return rows
+            .filter((row) => row.type !== "item")
+            .map((row) => row.id)
+            .sort((a, b) => a - b);
+    const known = new Set(rows.map((row) => row.id));
+    const unknown = who.filter((id) => !known.has(id));
+    if (unknown.length > 0)
+        return {
+            refusal: refuse(
+                "not_found",
+                tolgee.t("commands.refusals.notFound", {
+                    param: "performers",
+                }),
+                { param: "performers", ids: unknown },
+            ),
+        };
+    return [...who];
+}
+
+/** The write found the show changed since the call arrived */
+class ChangedSinceRead extends Error {
+    constructor() {
+        super("The show changed between reading and writing");
+        this.name = "ChangedSinceRead";
+    }
+}
+
+/**
+ * Runs `write` as the command's one undo step. An agent's write first checks that the show hasn't
+ * changed since the call arrived; a write that changes nothing (`changedAny` false) rolls back and
+ * adds no step, and its result still comes back.
+ */
+async function writeOnce<R>(
+    ctx: CommandContext,
+    name: string,
+    write: (tx: DbTransaction) => Promise<{ result: R; changedAny: boolean }>,
+): Promise<{ result: R; committed: boolean } | { refusal: CommandRefusal }> {
+    // From when the call arrived (`runCommand`), before anything was read
+    const revision = ctx.revisionAtStart ?? showRevision();
+    try {
+        const result = await transactionWithHistory(
+            ctx.db,
+            name,
+            async (tx) => {
+                if (ctx.surface === "agent" && showRevision() !== revision)
+                    throw new ChangedSinceRead();
+                const out = await write(tx);
+                if (!out.changedAny) throw new NothingToDo(out.result);
+                return out.result;
+            },
+        );
+        // The next read sees the edit (ADR 0022 §4.6)
+        await timelineResolverSettled();
+        return { result, committed: true };
+    } catch (error) {
+        if (error instanceof NothingToDo)
+            return { result: error.result as R, committed: false };
+        if (ctx.committed()) throw error;
+        if (error instanceof ChangedSinceRead)
+            return {
+                refusal: refuse(
+                    "stale_revision",
+                    tolgee.t("commands.refusals.changedWhilePlanning"),
+                ),
+            };
+        return { refusal: timelineRefusal(error) };
+    }
+}
+
+/** What a skipped marcher's warning says, by code */
+const WARNING_KEYS = {
+    already_held: "commands.holds.warnings.alreadyHeld",
+    already_defined: "commands.holds.warnings.alreadyDefined",
+    mid_move: "commands.holds.warnings.midMove",
+    expert_moves: "commands.holds.warnings.expertMoves",
+    in_shape: "commands.holds.warnings.inShape",
+    follows_leader: "commands.holds.warnings.followsLeader",
+    no_arrival: "commands.holds.warnings.noArrival",
+    arrival_in_shape: "commands.holds.warnings.arrivalInShape",
+    arrival_follows_leader: "commands.holds.warnings.arrivalFollowsLeader",
+    not_held: "commands.holds.warnings.notHeld",
+    no_keyframe: "commands.holds.warnings.noKeyframe",
+    expert_moves_here: "commands.warnings.expertMovesHere",
+    not_joined: "commands.holds.warnings.notJoined",
+    kept_in_move: "commands.warnings.keptInMove",
+} as const;
+
+type WarningCode = keyof typeof WARNING_KEYS;
+
+/** One warning per code, naming its marchers, in the order the codes first appear */
+function warningsOf(
+    skips: readonly { marcherId: number; code: WarningCode }[],
+): CommandWarning[] {
+    const byCode = new Map<WarningCode, Set<number>>();
+    for (const { marcherId, code } of skips)
+        byCode.set(code, (byCode.get(code) ?? new Set()).add(marcherId));
+    return [...byCode].map(([code, ids]) => ({
+        code,
+        message: tolgee.t(WARNING_KEYS[code], holdTerms()),
+        ids: [...ids].sort((a, b) => a - b),
+    }));
+}
+
+const HOLD_SKIP_CODES: Record<
+    HoldFromPreviousSkipReason | HoldOverWindowSkipReason,
+    WarningCode
+> = {
+    held: "already_held",
+    crossesFlag: "mid_move",
+    expertMoves: "expert_moves",
+    shape: "in_shape",
+    followLeader: "follows_leader",
+    followLeaderOrder: "follows_leader",
+    noArrival: "no_arrival",
+    endsWithoutArriving: "no_arrival",
+    arrivalShape: "arrival_in_shape",
+    arrivalFollowLeader: "arrival_follows_leader",
+};
+
+const DEFINE_SKIP_CODES: Record<SetAsShownSkip["state"], WarningCode> = {
+    own: "already_defined",
+    held: "already_held",
+    midMove: "mid_move",
+};
+
+const ascending = (ids: Iterable<number>) =>
+    [...new Set(ids)].sort((a, b) => a - b);
+
+/** The success after a write: what changed, or that nothing did and the warnings say why */
+function resultOf({
+    span,
+    changed,
+    warnings,
+    summaryKey,
+}: {
+    span: ResolvedSpan;
+    changed: readonly number[];
+    warnings: CommandWarning[];
+    summaryKey: string;
+}): CommandResult {
+    const summary =
+        changed.length > 0
+            ? tolgee.t(summaryKey, { ...holdTerms(), count: changed.length })
+            : tolgee.t(
+                  warnings.length > 0
+                      ? "commands.holds.noneChanged"
+                      : "commands.results.unchanged",
+              );
+    return succeed(summary, {
+        target: spanTarget(span),
+        changed: { marchers: [...changed] },
+        ...(warnings.length > 0 ? { warnings } : {}),
+    });
+}
+
+/** A dry run's result: who would change, when that can be told before the write */
+function dryRunOf(
+    span: ResolvedSpan,
+    summaryKey: string,
+    wouldChange: readonly number[] | null,
+): CommandResult {
+    return succeed(
+        tolgee.t(summaryKey, {
+            ...holdTerms(),
+            count: wouldChange?.length ?? 0,
+        }),
+        {
+            target: spanTarget(span),
+            ...(wouldChange ? { changed: { marchers: [...wouldChange] } } : {}),
+            dryRun: true,
+        },
+    );
+}
+
+/**
+ * Which of `marcherIds` a page command would change on each of `pages` (`holdEntryIds`, as the
+ * page box menu reads it), from the resolver and the Held marks; null before the resolver is ready
+ */
+async function wouldChangeOnPages(
+    db: DbConnection,
+    pages: readonly SpanPage[],
+    marcherIds: readonly number[],
+    command: "defineAsShown" | "holdFromPrevious",
+): Promise<number[] | null> {
+    await timelineResolverSettled();
+    const resolver = useTimelineResolverStore.getState().resolver;
+    if (!resolver) return null;
+    const timing = await readShowTiming(db);
+    const marks = await readHeldMarks(db);
+    const states = pageKeepStates({
+        pages: keepPagesOf(timing.pages),
+        marcherIds,
+        spansOf: (id) => resolverSpans(resolver, id),
+    });
+    const ids = pages.flatMap((page) => {
+        const state = states.find((s) => s.pageId === page.id);
+        return state ? holdEntryIds(state, marcherIds, marks)[command] : [];
+    });
+    return ascending(ids);
+}
+
+/** The command's title, for a refusal that names it */
+const expertOnlyRefusal = (titleKey: string) =>
+    refuse(
+        "expert_only",
+        tolgee.t("commands.refusals.expertOnly", {
+            command: tolgee.t(titleKey),
+        }),
+        { param: "when" },
+    );
+
+/** Whether `when` asks for counts or beats rather than whole pages (Expert only) */
+const asksForWindow = (when: SpanWhen) =>
+    spanFormOf(when) === "counts" || spanFormOf(when) === "beats";
+
+// ---------------------------------------------------------------------------------------------
+// set_hold
+
+/**
+ * `set_hold`'s write: Hold from last keyframe on each page, or Hold over the window, then the
+ * style on the holds each page's end or the window's end is inside
+ */
+async function holdInTransaction(
+    tx: DbTransaction,
+    span: Exclude<ResolvedSpan, { kind: "beat" }>,
+    ids: readonly number[],
+    style: StyleName | undefined,
+): Promise<{
+    result: { changed: number[]; warnings: CommandWarning[] };
+    changedAny: boolean;
+}> {
+    const held = new Set<number>();
+    const skips: { marcherId: number; code: WarningCode }[] = [];
+    // Where the style goes: the holds each page's end, or the window's end, is inside
+    const ends: number[] = [];
+    if (span.kind === "pages") {
+        // Page by page in show order: touching holds join, as the person holding
+        // page 6 and then page 7 gets
+        for (const page of span.pages) {
+            const result = await holdFromPreviousPageInTransaction({
+                tx,
+                pageBox: page,
+                marcherIds: ids,
+            });
+            result.held.forEach((id) => held.add(id));
+            for (const skip of result.skipped)
+                skips.push({
+                    marcherId: skip.marcherId,
+                    code: HOLD_SKIP_CODES[skip.reason],
+                });
+            ends.push(page.end);
+        }
+    } else {
+        const result = await holdOverWindowInTransaction({
+            tx,
+            window: span,
+            marcherIds: ids,
+        });
+        result.held.forEach((id) => held.add(id));
+        for (const skip of result.skipped)
+            skips.push({
+                marcherId: skip.marcherId,
+                code: HOLD_SKIP_CODES[skip.reason],
+            });
+        ends.push(span.end);
+    }
+    const styled = new Set<number>();
+    if (style !== undefined)
+        for (const beat of ends)
+            (
+                await setHoldStyleInTransaction({
+                    tx,
+                    marcherIds: ids,
+                    beat,
+                    style: STYLES[style],
+                })
+            ).changed.forEach((id) => styled.add(id));
+    // A marcher held on one page and skipped on another is held: name only those held
+    // nowhere
+    const notHeld = skips.filter(
+        (s) =>
+            !held.has(s.marcherId) &&
+            // Already held and now styled is what was asked
+            !(s.code === "already_held" && styled.has(s.marcherId)),
+    );
+    return {
+        result: {
+            changed: ascending([...held, ...styled]),
+            warnings: warningsOf(notHeld),
+        },
+        changedAny: held.size > 0 || styled.size > 0,
+    };
+}
+
+const setHoldParams = z
+    .object({
+        performers,
+        when: spanWhen(
+            ["page", "pages", "counts", "beats", "context"],
+            "Where they hold. `page` or `pages`: each whole page (Basic or Expert). `page` with `counts`, or `start_beat`/`end_beat`: only those counts (Expert only). `context`: the person's time selection as you read it, a page or, in Expert, counts.",
+        ),
+        style: styleSchema.optional(),
+    })
+    .strict();
+
+export type SetHoldParams = z.infer<typeof setHoldParams>;
+
+export const setHoldCommand: CommandDefinition<SetHoldParams> = {
+    id: "setHold",
+    params: setHoldParams,
+    writes: true,
+    expertOnly: ({ when }) => asksForWindow(when),
+    forAgents: {
+        name: "set_hold",
+        titleKey: "commands.setHold.title",
+        descriptionKey: "commands.setHold.description",
+        destructive: true,
+        idempotent: true,
+    },
+    stepLabel: ({ when }) =>
+        tolgee.t(
+            asksForWindow(when)
+                ? "actions.batchEdit.holdOverWindow"
+                : "actions.batchEdit.holdFromPrevious",
+            holdTerms(),
+        ),
+    stepPage: ({ when }) => ("page" in when ? when.page : null),
+    run: async ({ performers: who, when, style }, ctx) => {
+        const span = await resolveSpan(when, ctx.db);
+        if ("refusal" in span) return span.refusal;
+        if (span.kind === "beat") throw new Error("set_hold takes no count");
+        // A context's selection that isn't a whole page holds over counts, which needs Expert
+        if (span.kind === "window" && isBasicMode())
+            return expertOnlyRefusal("commands.setHold.title");
+        const ids = await performerIds(ctx.db, who);
+        if ("refusal" in ids) return ids.refusal;
+        if (ctx.dryRun)
+            return dryRunOf(
+                span,
+                "commands.setHold.summaryDryRun",
+                span.kind === "pages"
+                    ? await wouldChangeOnPages(
+                          ctx.db,
+                          span.pages,
+                          ids,
+                          "holdFromPrevious",
+                      )
+                    : null,
+            );
+        const written = await writeOnce(ctx, "setHold", (tx) =>
+            holdInTransaction(tx, span, ids, style),
+        );
+        if ("refusal" in written) return written.refusal;
+        return resultOf({
+            span,
+            changed: written.result.changed,
+            warnings: written.result.warnings,
+            summaryKey: "commands.setHold.summary",
+        });
+    },
+};
+
+// ---------------------------------------------------------------------------------------------
+// set_hold_style
+
+const setHoldStyleParams = z
+    .object({
+        performers,
+        when: spanWhen(
+            ["page", "count", "context"],
+            "Which hold: the one each marcher is in at that count. `page`: at the page's last count. `page` with `count`: at that count of the page. `context`: at the end of the person's time selection (the paused playhead), as you read it.",
+        ),
+        style: styleSchema,
+    })
+    .strict();
+
+export type SetHoldStyleParams = z.infer<typeof setHoldStyleParams>;
+
+export const setHoldStyleCommand: CommandDefinition<SetHoldStyleParams> = {
+    id: "setHoldStyle",
+    params: setHoldStyleParams,
+    writes: true,
+    forAgents: {
+        name: "set_hold_style",
+        titleKey: "commands.setHoldStyle.title",
+        descriptionKey: "commands.setHoldStyle.description",
+        destructive: true,
+        idempotent: true,
+    },
+    stepLabel: ({ style }) =>
+        tolgee.t(
+            {
+                stand: "actions.batchEdit.holdStyleStand",
+                mark_time: "actions.batchEdit.holdStyleMarkTime",
+                high_mark_time: "actions.batchEdit.holdStyleHighMarkTime",
+                show_setting: "actions.batchEdit.holdStyleDefault",
+            }[style],
+        ),
+    stepPage: ({ when }) => ("page" in when ? when.page : null),
+    run: async ({ performers: who, when, style }, ctx) => {
+        const span = await resolveSpan(when, ctx.db, { atOneCount: true });
+        if ("refusal" in span) return span.refusal;
+        if (span.kind !== "beat")
+            throw new Error("a hold style acts at a count");
+        const ids = await performerIds(ctx.db, who);
+        if ("refusal" in ids) return ids.refusal;
+        // The person's Hold style changes the holds the count is inside (`useSelectionHoldStyle`)
+        const heldThere = async (db: DbConnection | DbTransaction) =>
+            new Set(
+                (await readHeldMarks(db, ids))
+                    .filter((m) => isInsideHeldMark(m, span.beat))
+                    .map((m) => m.marcherId),
+            );
+        if (ctx.dryRun) {
+            const target = STYLES[style];
+            const marks = (await readHeldMarks(ctx.db, ids)).filter(
+                (m) =>
+                    isInsideHeldMark(m, span.beat) &&
+                    (m.style ?? null) !== target,
+            );
+            return dryRunOf(
+                span,
+                "commands.setHoldStyle.summaryDryRun",
+                ascending(marks.map((m) => m.marcherId)),
+            );
+        }
+        const written = await writeOnce(ctx, "setHoldStyle", async (tx) => {
+            const held = await heldThere(tx);
+            const { changed } = await setHoldStyleInTransaction({
+                tx,
+                marcherIds: ids,
+                beat: span.beat,
+                style: STYLES[style],
+            });
+            return {
+                result: {
+                    changed,
+                    warnings: warningsOf(
+                        ids
+                            .filter((id) => !held.has(id))
+                            .map((marcherId) => ({
+                                marcherId,
+                                code: "not_held" as const,
+                            })),
+                    ),
+                },
+                changedAny: changed.length > 0,
+            };
+        });
+        if ("refusal" in written) return written.refusal;
+        return resultOf({
+            span,
+            changed: written.result.changed,
+            warnings: written.result.warnings,
+            summaryKey: "commands.setHoldStyle.summary",
+        });
+    },
+};
+
+// ---------------------------------------------------------------------------------------------
+// define_as_shown
+
+const defineParams = z
+    .object({
+        performers,
+        when: spanWhen(
+            ["page", "pages", "context"],
+            "The page or pages, by id, or the person's time selection as you read it (a whole page).",
+        ),
+    })
+    .strict();
+
+export type DefineAsShownParams = z.infer<typeof defineParams>;
+
+export const defineAsShownCommand: CommandDefinition<DefineAsShownParams> = {
+    id: "defineAsShown",
+    params: defineParams,
+    writes: true,
+    forAgents: {
+        name: "define_as_shown",
+        titleKey: "commands.defineAsShown.title",
+        descriptionKey: "commands.defineAsShown.description",
+        destructive: false,
+        idempotent: true,
+    },
+    stepLabel: () => tolgee.t("actions.batchEdit.defineAsShown", holdTerms()),
+    stepPage: ({ when }) => ("page" in when ? when.page : null),
+    run: async ({ performers: who, when }, ctx) => {
+        const span = await resolveSpan(when, ctx.db);
+        if ("refusal" in span) return span.refusal;
+        if (span.kind !== "pages")
+            return refuse(
+                "edit_refused",
+                tolgee.t("commands.defineAsShown.wholePage", holdTerms()),
+                { param: "when" },
+            );
+        const ids = await performerIds(ctx.db, who);
+        if ("refusal" in ids) return ids.refusal;
+        if (ctx.dryRun)
+            return dryRunOf(
+                span,
+                "commands.defineAsShown.summaryDryRun",
+                await wouldChangeOnPages(
+                    ctx.db,
+                    span.pages,
+                    ids,
+                    "defineAsShown",
+                ),
+            );
+        const written = await writeOnce(ctx, "defineAsShown", async (tx) => {
+            const changed = new Set<number>();
+            const skips: { marcherId: number; code: WarningCode }[] = [];
+            for (const page of span.pages) {
+                const result = await setAsShownOnPageInTransaction({
+                    tx,
+                    pageBox: page,
+                    marcherIds: ids,
+                });
+                result.changed.forEach((id) => changed.add(id));
+                for (const skip of result.skipped)
+                    skips.push({
+                        marcherId: skip.marcherId,
+                        code: DEFINE_SKIP_CODES[skip.state],
+                    });
+            }
+            return {
+                result: {
+                    changed: ascending(changed),
+                    warnings: warningsOf(
+                        skips.filter((s) => !changed.has(s.marcherId)),
+                    ),
+                },
+                changedAny: changed.size > 0,
+            };
+        });
+        if ("refusal" in written) return written.refusal;
+        return resultOf({
+            span,
+            changed: written.result.changed,
+            warnings: written.result.warnings,
+            summaryKey: "commands.defineAsShown.summary",
+        });
+    },
+};
+
+// ---------------------------------------------------------------------------------------------
+// unset_keyframes
+
+/**
+ * Basic's locks on the page holding `beat` (`lockedMarchersByPage`), read from the show as the
+ * Basic locks store reads it: Basic leaves those marchers' keyframes there alone. Empty in Expert.
+ */
+async function basicLockedAt(
+    db: DbConnection | DbTransaction,
+    beat: number,
+): Promise<Set<number>> {
+    if (!isBasicMode()) return new Set();
+    const { pages } = await readShowTiming(db);
+    const boxes = pageFlags(pages).flatMap((f) => (f.range ? [f.range] : []));
+    const index = boxes.findIndex((b) => b.start < beat && beat <= b.end);
+    if (index < 0) return new Set();
+    const locked = lockedMarchersByPage(
+        await readBasicRows(db),
+        boxes,
+        await readHeldMarks(db),
+    ).get(index);
+    return new Set(locked?.keys() ?? []);
+}
+
+const unsetParams = z
+    .object({
+        performers,
+        when: spanWhen(
+            ["page", "count", "context"],
+            "Which count. `page`: the page's last count, where its positions are. `page` with `count`: that count of the page (a keyframe inside it). `context`: the end of the person's time selection (the paused playhead), as you read it.",
+        ),
+        later_pages: z
+            .enum(["keep", "follow_back"])
+            .optional()
+            .describe(
+                '"keep" (default): later pages keep where everyone stood. "follow_back": later pages that followed this spot follow back to the earlier one too (the app\'s Remove keyframe, later pages move back too).',
+            ),
+    })
+    .strict();
+
+export type UnsetKeyframesParams = z.infer<typeof unsetParams>;
+
+export const unsetKeyframesCommand: CommandDefinition<UnsetKeyframesParams> = {
+    id: "unsetKeyframes",
+    params: unsetParams,
+    writes: true,
+    forAgents: {
+        name: "unset_keyframes",
+        titleKey: "commands.unsetKeyframes.title",
+        descriptionKey: "commands.unsetKeyframes.description",
+        destructive: true,
+        idempotent: true,
+    },
+    stepLabel: ({ later_pages }) =>
+        tolgee.t(
+            later_pages === "follow_back"
+                ? "actions.timeline.unsetHereAndFollowing"
+                : "actions.timeline.unsetHere",
+            holdTerms(),
+        ),
+    stepPage: ({ when }) => ("page" in when ? when.page : null),
+    run: async ({ performers: who, when, later_pages }, ctx) => {
+        const span = await resolveSpan(when, ctx.db, { atOneCount: true });
+        if ("refusal" in span) return span.refusal;
+        if (span.kind !== "beat") throw new Error("an unset acts at a count");
+        const ids = await performerIds(ctx.db, who);
+        if ("refusal" in ids) return ids.refusal;
+        // Who has a keyframe there, from the resolver once every write has reached it, less
+        // Basic's locks: as the person's Unset chooses (`planUnset`)
+        await timelineResolverSettled();
+        const plan = planUnset({
+            resolver: useTimelineResolverStore.getState().resolver,
+            marcherIds: ids,
+            beat: span.beat,
+            locked: await basicLockedAt(ctx.db, span.beat),
+        });
+        const planned: { marcherId: number; code: WarningCode }[] = [
+            ...ids
+                .filter(
+                    (id) =>
+                        !plan.targets.includes(id) && !plan.locked.includes(id),
+                )
+                .map((marcherId) => ({
+                    marcherId,
+                    code: "no_keyframe" as const,
+                })),
+            ...plan.locked.map((marcherId) => ({
+                marcherId,
+                code: "expert_moves_here" as const,
+            })),
+        ];
+        // Everyone with a keyframe there is locked: Basic won't take it (as positionEdit refuses)
+        if (plan.targets.length === 0 && plan.locked.length > 0)
+            return refuse(
+                "edit_refused",
+                tolgee.t("commands.warnings.expertMovesHere"),
+                { param: "performers", ids: plan.locked },
+            );
+        if (ctx.dryRun)
+            return dryRunOf(
+                span,
+                "commands.unsetKeyframes.summaryDryRun",
+                plan.targets,
+            );
+        const basic = isBasicMode();
+        const written = await writeOnce(ctx, "unsetKeyframes", async (tx) => {
+            const result = await unsetMarchersAtInTransaction({
+                tx,
+                beat: span.beat,
+                marcherIds: plan.targets,
+                keepLaterPages: later_pages !== "follow_back",
+                tidyShared: basic,
+            });
+            const skips = [
+                ...planned,
+                ...result.notJoined.flatMap((group) =>
+                    group.marcherIds.map((marcherId) => ({
+                        marcherId,
+                        code: "not_joined" as const,
+                    })),
+                ),
+                ...(result.notTakenApart?.marcherIds ?? []).map(
+                    (marcherId) => ({
+                        marcherId,
+                        code: "kept_in_move" as const,
+                    }),
+                ),
+            ];
+            return {
+                result: {
+                    changed: result.unset,
+                    warnings: warningsOf(skips),
+                },
+                changedAny: result.unset.length > 0,
+            };
+        });
+        if ("refusal" in written) return written.refusal;
+        return resultOf({
+            span,
+            changed: written.result.changed,
+            warnings: written.result.warnings,
+            summaryKey: "commands.unsetKeyframes.summary",
+        });
+    },
+};

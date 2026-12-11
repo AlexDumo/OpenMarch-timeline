@@ -9,6 +9,12 @@ import {
     placePerformersCommand,
 } from "./arrange";
 import { clearPositionsCommand, copyPositionsCommand } from "./neighborPages";
+import {
+    defineAsShownCommand,
+    setHoldCommand,
+    setHoldStyleCommand,
+    unsetKeyframesCommand,
+} from "./holds";
 import { agentIdOverride } from "@/agents/agentIds";
 import { agentText } from "@/agents/agentText";
 import { agentCommandResultSchema } from "./result";
@@ -32,6 +38,10 @@ export const COMMANDS: readonly AnyCommand[] = [
     clearPositionsCommand,
     copyPositionsCommand,
     ...CUE_COMMANDS,
+    setHoldCommand,
+    setHoldStyleCommand,
+    defineAsShownCommand,
+    unsetKeyframesCommand,
 ];
 
 /** The commands agents may call: only those flagged `forAgents` */

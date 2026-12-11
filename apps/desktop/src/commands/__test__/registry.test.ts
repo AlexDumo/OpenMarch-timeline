@@ -111,6 +111,42 @@ const EXAMPLES: Record<string, { valid: unknown[]; invalid: unknown[] }> = {
             { performers: [1], page: 2, from: "previous_page" },
         ],
     },
+    // Holds need a show with a running timeline: their valid calls are in holds.test.ts
+    set_hold: {
+        valid: [],
+        invalid: [
+            {},
+            { performers: [1] },
+            { performers: [1], when: { page: 2 }, style: "march" },
+            { performers: [1], when: { pages: [] } },
+            { performers: [1], when: { pages: [2, 2] } },
+            { performers: [1], when: { page: 2, counts: { from: 0, to: 4 } } },
+            { performers: [1], when: { page: 2, count: 3 } },
+            { performers: "everyone", when: { page: 2 } },
+        ],
+    },
+    set_hold_style: {
+        valid: [],
+        invalid: [
+            { performers: [1], when: { page: 2 } },
+            { performers: [1], when: { pages: [2] }, style: "stand" },
+            { performers: [1], when: { page: 2, count: 0 }, style: "stand" },
+        ],
+    },
+    define_as_shown: {
+        valid: [],
+        invalid: [
+            { performers: [1] },
+            { performers: [1], when: { start_beat: 0, end_beat: 4 } },
+        ],
+    },
+    unset_keyframes: {
+        valid: [],
+        invalid: [
+            { performers: [1], when: { page: 2 }, later_pages: "drop" },
+            { performers: [1], when: { pages: [2] } },
+        ],
+    },
     split_page: {
         valid: [],
         invalid: [
@@ -205,6 +241,10 @@ describe("the command registry", () => {
             "set_visible",
             "edit_cue",
             "delete_cues",
+            "set_hold",
+            "set_hold_style",
+            "define_as_shown",
+            "unset_keyframes",
         ]);
         // Swap says where with `when`, a page or the person's time selection as read (#1600)
         // Ids as agents give them, and `when` required for agents (council plan 2026-12-11)
