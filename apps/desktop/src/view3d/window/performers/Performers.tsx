@@ -617,9 +617,14 @@ export default function Performers({ fieldProperties }: PerformersProps) {
     // avoiding repeated mid-build replans and texture bakes.
     useEffect(() => {
         const live = marcherAssets?.live;
+        if (!live || !showPlans) return;
+        // Something else built the last waiting change (the bake asks `clipFor`): replan
+        // once anyway, so the plans settle and an export doesn't wait for nothing
+        if (live.waitingCount === 0 && !settledPlans.current.has(showPlans)) {
+            setLiveBuilt((n) => n + 1);
+            return;
+        }
         if (
-            !live ||
-            !showPlans ||
             live.waitingCount === 0 ||
             (showPlans.needsTurns && !marcherAssets?.hasTurns)
         )
