@@ -3219,7 +3219,6 @@
             "pickSeatTooltip": "Elegir un asiento: haz clic en un asiento de las gradas para sentarte ahí",
             "venue": "Recinto",
             "freeCamera": "Vista libre",
-            "director": "Director",
             "followPerformer": "Seguir a un integrante",
             "followPerformerTooltip": "Seguir a un integrante: haz clic en un integrante para seguirlo",
             "following": "Siguiendo a {name}",

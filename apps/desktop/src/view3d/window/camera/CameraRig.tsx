@@ -109,11 +109,16 @@ import { seatViewLook } from "@/view3d/core/post/seatViewSource";
 import { snapToSeatRows } from "./seatSnap";
 import { useTimingObjects } from "@/hooks/useTimingObjects";
 import { useView3dSyncStore } from "@/view3d/sync/view3dSyncStore";
-import { demoTrack } from "../cinema/demoTrack";
+import { useQuery } from "@tanstack/react-query";
+import { cameraCutsQueryOptions } from "@/hooks/queries/useCameraCuts";
+import { timedCuts } from "@/cameraLane/cameraLaneModel";
 import {
-    directedPose,
-    toggleDirector,
+    isLaneCutting,
+    laneCutAt,
+    backToCameras,
     useDirectorStore,
+    whileLaneCuts,
+    wideShotPose,
 } from "../cinema/directorStore";
 import { useCinemaContext } from "../cinema/subjectPoints";
 import { FOLLOW_KEY, framingOf, POV_KEY, useFollowStore } from "./followStore";
@@ -286,7 +291,8 @@ export default function CameraRig({
                 poseInto: performerPoseInto,
                 setHidden: (id) => useFollowStore.getState()._setHidden(id),
                 setHeadless: (id) => useFollowStore.getState()._setHeadless(id),
-                instant: prefersReducedMotion,
+                // The camera lane cuts: a follow camera starts on its performer at once
+                instant: () => prefersReducedMotion() || isLaneCutting(),
                 turnWithPerformer: () =>
                     useFollowStore.getState().turnWithPerformer,
                 showOwnBody: () => useFollowStore.getState().showOwnBody,
@@ -314,22 +320,24 @@ export default function CameraRig({
     const cinema = useCinemaContext(aspect);
     const cinemaRef = useRef(cinema);
     cinemaRef.current = cinema;
-    const directing = useDirectorStore((s) => s.directing);
-    const hasTrack = useDirectorStore((s) => s.track.length > 0);
-    const { countGrid } = useTimingObjects();
-
-    // Until shots are stored in the show, the Director plays a demo track.
+    // The camera lane's cuts in show time, read from the show (the editor writes them)
+    const { beats } = useTimingObjects();
+    const { data: storedCuts } = useQuery(cameraCutsQueryOptions());
     useEffect(() => {
-        if (!directing || hasTrack || countGrid.storedCount === 0) return;
         useDirectorStore
             .getState()
-            .setTrack(
-                demoTrack(
-                    countGrid.storedCount,
-                    (count) => countGrid.timeAtBeat(count) * 1000,
-                ),
-            );
-    }, [directing, hasTrack, countGrid]);
+            .setCuts(timedCuts(storedCuts ?? [], beats ?? []));
+    }, [storedCuts, beats]);
+    /**
+     * The cut the view was last put on, and the camera list it was found in: a new cut, or the
+     * camera edited, puts the view on it again. Cleared when the lane stops.
+     */
+    const laneShownRef = useRef<{
+        cutId: number;
+        cameraId: string | null;
+        cameras: readonly CameraSeat[];
+        missing: boolean;
+    } | null>(null);
 
     /** True while a camera starts following, so the follow doesn't clear the active camera. */
     const cameraFollowRef = useRef(false);
@@ -463,7 +471,12 @@ export default function CameraRig({
         }
         store.setPickMode(false);
         useFollowStore.getState().setPicking(false);
-        endFollowRef.current();
+        whileLaneCuts(() => endFollowRef.current());
+        // In Director Mode the cameras have the view: the frame puts the lane's camera on
+        if (useDirectorStore.getState().directing) {
+            laneShownRef.current = null;
+            return;
+        }
         const opening = openingCamera(cameras, camerasCustomized, kit.cameras);
         if (!opening) {
             store._setActive(null);
@@ -622,7 +635,9 @@ export default function CameraRig({
                 requestDraw(INPUT_WAKE_MS);
                 const cameraStore = useCameraStore.getState();
                 if (state.follow) {
-                    useDirectorStore.getState().setDirecting(false);
+                    // The lane's own cut to a follow camera keeps it playing
+                    if (!isLaneCutting())
+                        useDirectorStore.getState().setDirecting(false);
                     // Following from a camera keeps it the active camera,
                     // its focus and its lens type; P picks a plain camera.
                     if (!cameraFollowRef.current) {
@@ -1007,6 +1022,9 @@ export default function CameraRig({
             moved += Math.abs(dx) + Math.abs(dy);
             if (dx === 0 && dy === 0) return;
             let changed: boolean;
+            // Looking around (a performer's eyes, a seat) takes the view from the camera lane too
+            if (follow.pov || seatLook())
+                useDirectorStore.getState().setDirecting(false);
             if (follow.pov) {
                 // Out of a performer's eyes: drag looks around, pinch zooms.
                 if (pointers.size >= 2) {
@@ -1115,6 +1133,8 @@ export default function CameraRig({
             e.preventDefault();
             const action = wheelAction(scheme(), e);
             let changed: boolean;
+            if (follow.pov || seatLook())
+                useDirectorStore.getState().setDirecting(false);
             if (follow.pov) {
                 // Out of a performer's eyes: scroll zooms or looks around.
                 if (action === "pinch") {
@@ -1266,10 +1286,12 @@ export default function CameraRig({
                 followStore.toggleMode();
                 return;
             }
+            // Director Mode's Free view: back to the cameras
             if (e.key === "d" || e.key === "D") {
                 if (e.repeat || e.shiftKey) return;
+                if (!useDirectorStore.getState().free) return;
                 e.preventDefault();
-                toggleDirector();
+                backToCameras();
                 return;
             }
             const index = cameraIndexForKey(e.key);
@@ -1305,14 +1327,44 @@ export default function CameraRig({
     // hiding) sees this frame's camera.
     useFrame(() => {
         const now = performance.now();
-        const ctx = cinemaRef.current;
-        const pose = ctx
-            ? directedPose(useView3dSyncStore.getState().showMs(), ctx)
-            : null;
-        if (pose) {
-            // Also ends a fly-to or a coast the Director interrupted.
-            rig.jumpTo(pose.position, pose.target, pose.fovDeg);
-            return;
+        const showMs = useView3dSyncStore.getState().showMs();
+        const cut = laneCutAt(showMs);
+        if (!cut) laneShownRef.current = null;
+        else {
+            const cameras = useView3dSceneStore.getState().cameras;
+            const shown = laneShownRef.current;
+            if (
+                !shown ||
+                shown.cutId !== cut.cutId ||
+                shown.cameraId !== cut.cameraId ||
+                shown.cameras !== cameras
+            ) {
+                const seat = cameras.find((c) => c.id === cut.cameraId);
+                whileLaneCuts(() => {
+                    endFollowRef.current();
+                    if (seat) flyToSeatRef.current(seat, true);
+                    else {
+                        // A missing camera: a wide shot, as a free view
+                        const store = useCameraStore.getState();
+                        store._setActive(null);
+                        store._setFocus(null);
+                        store._setEyeLens(false);
+                    }
+                });
+                laneShownRef.current = {
+                    cutId: cut.cutId,
+                    cameraId: cut.cameraId,
+                    cameras,
+                    missing: !seat,
+                };
+            }
+            const ctx = cinemaRef.current;
+            if (laneShownRef.current?.missing && ctx) {
+                const pose = wideShotPose(showMs, ctx);
+                // Also ends a fly-to or a coast the lane interrupted.
+                rig.jumpTo(pose.position, pose.target, pose.fovDeg);
+                return;
+            }
         }
         follow.apply(now);
         rig.update(now);

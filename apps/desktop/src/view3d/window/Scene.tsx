@@ -71,7 +71,6 @@ import {
 } from "@/view3d/core/environment";
 import { supportsPostPipeline } from "@/view3d/core/post";
 import { useCameraStore } from "./camera/cameraStore";
-import { useDirectorStore } from "./cinema/directorStore";
 import {
     buildFieldSurface,
     venueFootprint,
@@ -623,9 +622,7 @@ function SceneContents({
                             const cameras = useCameraStore.getState();
                             const focusingNow = cameras.focus !== null;
                             const eyeLensNow =
-                                cameras.eyeLens &&
-                                cameras.eyeLensDrawable &&
-                                !useDirectorStore.getState().directing;
+                                cameras.eyeLens && cameras.eyeLensDrawable;
                             const target = withStandInTarget(
                                 gl,
                                 postSceneTarget,
@@ -993,10 +990,7 @@ function SceneContents({
                 const post = supportsPostPipeline(gl);
                 const cameras = useCameraStore.getState();
                 const focusingNow = cameras.focus !== null;
-                const eyeLensNow =
-                    cameras.eyeLens &&
-                    cameras.eyeLensDrawable &&
-                    !useDirectorStore.getState().directing;
+                const eyeLensNow = cameras.eyeLens && cameras.eyeLensDrawable;
                 const currentLighting = useView3dSceneStore.getState().lighting;
                 const target = withStandInTarget(
                     gl,
@@ -1161,11 +1155,8 @@ function SceneContents({
             const post = supportsPostPipeline(gl);
             const cameras = useCameraStore.getState();
             const focusing = cameras.focus !== null;
-            // As `useSeatView` decides it: the Director draws without it.
-            const eyeLens =
-                cameras.eyeLens &&
-                cameras.eyeLensDrawable &&
-                !useDirectorStore.getState().directing;
+            // As `useSeatView` decides it; a lane cut to a Human eye camera draws it too.
+            const eyeLens = cameras.eyeLens && cameras.eyeLensDrawable;
             const quality = useView3dSceneStore.getState().quality;
             void warmLightingPresets(gl, scene, camera, {
                 env: environment,

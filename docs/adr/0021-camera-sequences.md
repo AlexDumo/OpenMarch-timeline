@@ -1,16 +1,20 @@
-# 0021: Camera sequences and stage cameras are stored in the show file
+# 0021: Camera sequences are stored in the show file
 
 - Status: proposed
 - Date: 2026-12-06
+- Amended: 2026-12-07 (fork #1519). Shots use the 3D View's own cameras. The first plan's second
+  list of saved cameras, kept in the undo history (#1518, PR #1539), is dropped: each was a copy
+  of a 3D View camera with fewer controls, and the owner found two kinds of saved camera
+  confusing.
 
 A new record, not amendments to ADR 0010 and ADR 0015: it adds its own tables, a file version
 and a public package API, and it leaves both of those records' decisions standing.
 
 ## Context
 
-Designers want to export a show in 3D with real camera direction (fork epic #1516): place
-permanent cameras around the venue, switch between them on the timeline, keep several camera
-sequences per show, and export one to video. Fork issue #1517 asks for this record before
+Designers want to export a show in 3D with real camera direction (fork epic #1516): switch
+between the 3D View's cameras on the timeline, keep several camera sequences per show, and export
+one to video. Fork issue #1517 asks for this record before
 anything is stored.
 
 ### What exists
@@ -21,8 +25,8 @@ anything is stored.
   (`cinema/evaluate.ts`).
 - **It already authors in counts.** `CinemaShotInCounts` holds `startCount` and
   `transitionCounts`, and `shotsFromCounts` turns them into milliseconds.
-- **Nothing is stored.** The 3D View plays a generated demo track
-  (`apps/desktop/src/view3d/window/cinema/demoTrack.ts`: "until shots are stored in the show").
+- **Nothing was stored.** The 3D View played a generated demo track (`demoTrack.ts`, removed
+  with #1519).
 - **The `cinema` API is public** (`packages/core/src/index.ts` exports it) and has no decision
   record. The repository rule asks for one.
 - **The 3D View's own cameras** are one JSON row, `view3d_cameras`, a list per venue
@@ -37,10 +41,18 @@ anything is stored.
 
 ### The owner's decisions (2026-12-06, epic #1516)
 
-1. Director is a third workspace beside Editor and Preview. It shows the 3D picture inside the
-   editor window.
+1. Camera work happens in **Preview** (owner, 2026-12-07), not a third workspace. Preview's
+   timeline shows the Cameras lane, and its cuts are the one thing Preview changes; the drill stays
+   locked. The Editor has no Cameras lane. Preview will show the 3D picture inside the editor
+   window later (#1520). This replaces the earlier "Director is a third workspace" decision.
+   Amended 2026-12-09: camera work sits behind **Director Mode**, a switch in Preview, not a third
+   workspace. It shows a camera list, the cameras on the field and the Cameras lane, each of which
+   can be hidden, and the 3D View follows the cuts. While paused, clicking a camera looks through
+   it without writing anything, and **Cut here** adds the cut. While playing, a click cuts live.
+   Moving the 3D View by hand is a Free view with Back to cameras, not a lock.
 2. The name is **camera sequence**, not program.
-3. Stage cameras belong to a venue. Cameras can be copied from another venue.
+3. Shots use the 3D View's own cameras, which belong to a venue (owner, 2026-12-07). Copying
+   between venues is covered by camera export and import.
 4. A fade lands on its count: the new camera is fully in on the count, like a cue. A camera move
    (Smooth, Whip, Crane) starts on its count.
 5. Aiming at a section or a tag is live. Later changes to the section or tag reach the camera.
@@ -77,17 +89,7 @@ The show file stores the core `cinema` types. It does not get a second camera mo
 
 ### D-2 Tables
 
-Three tables. All three are in the undo history (D-5).
-
-**`cinema_cameras`**: a stage camera, a named place for a camera in one venue.
-
-| Column     | Meaning                                                                                     |
-| ---------- | ------------------------------------------------------------------------------------------- |
-| `id`       | Integer key. Shots point at it.                                                             |
-| `venue`    | The venue kit's id, as text. The same keys as `view3d_cameras`' `venues`.                   |
-| `name`     | Shown in the camera list and on shots.                                                      |
-| `sort`     | Order in the list.                                                                          |
-| `rig_json` | `{ rig, rigSettings? }`: a built-in rig or a fixed pose, as `RigRef` and `rigSettings` are. |
+Two tables. Both are in the undo history (D-5).
 
 **`cinema_sequences`**: a camera sequence.
 
@@ -105,23 +107,29 @@ Three tables. All three are in the undo history (D-5).
 | `id`                | Integer key.                                                                                         |
 | `sequence_id`       | Its sequence. Deleting a sequence deletes its shots.                                                 |
 | `beat_id`           | The count the shot starts on (D-3). Cascades on delete, as a backstop.                               |
-| `camera_id`         | Its stage camera, or null when the shot carries its own rig. Deleting a camera in use is refused.    |
+| `camera_id`         | Text: a camera's id in the venue's 3D View camera list, or null when the shot carries its own rig.   |
 | `transition`        | Text, checked in code: `cut`, `crossfade`, `dipBlack`, `smooth`, `whip`, `craneThrough`.             |
 | `transition_counts` | Whole counts, at least 1. Null means the transition's default.                                       |
-| `shot_json`         | `{ subject, tightness, move, moveSettings?, rig?, rigSettings? }`, the core types.                   |
+| `shot_json`         | `{ subject?, tightness?, move?, moveSettings?, rig?, rigSettings? }`, the core types. `{}` for a cut. |
 
 - One shot per sequence and beat: unique on (`sequence_id`, `beat_id`).
-- All three tables carry the shared timestamps.
+- Both tables carry the shared timestamps.
 - `transition` has no CHECK constraint. A build that doesn't know a value plays a cut, as a build
   that doesn't know a cue type ignores it (ADR 0015 D-9).
 
-**`RigRef` gains `{ kind: "camera", id }`.** A shot with a `camera_id` reads back with that rig.
-The reader replaces it with the camera's own rig before `cameraAt` runs, so the evaluator still
-sees only built-in and pose rigs. `camera_id` is a column, not a field of `shot_json`, so the
-database can refuse to delete a camera that shots use.
+**A shot names a camera in the venue's 3D View list.** That list is one JSON row,
+`view3d_cameras` (ADR 0010 D-5), outside the undo history, so `camera_id` is not a foreign key and
+the database refuses nothing. The app guards instead: the 3D View's Cameras panel asks before
+Remove, Reset to defaults or Import takes away a camera that shots use, naming how many. A shot
+whose camera is gone plays the fallback wide shot and says so (D-8).
 
-**A stage camera is a rig only.** The aim, tightness and move belong to the shot (epic #1516,
-Vocabulary).
+**`RigRef` gains `{ kind: "camera", id }`**, `id` being the camera's id in the list. The reader
+replaces it with the camera's own rig before `cameraAt` runs (`resolveCameraRigs`), so the
+evaluator still sees only built-in and pose rigs.
+
+**A cut is a shot on a camera with `shot_json` `{}`.** The camera aims for it: its position, aim,
+follow, lens and focus play as when the camera is chosen in the 3D View (D-9). The camera lane
+(#1519) stores one sequence per show, made with its first cut and not named in the UI yet.
 
 ### D-3 Time: a shot is anchored to a beat
 
@@ -178,27 +186,32 @@ interface CameraFrame {
 - A caller that ignores both fields shows a cut on the beat.
 - `cameraAt` stays pure: the same show time gives the same frame.
 
-### D-5 Undo: stage cameras, sequences and shots are in the history
+### D-5 Undo: sequences and shots are in the history
 
-ADR 0010 D-5 stands for the 3D View's own cameras. It does not cover these tables, for three
-reasons.
+ADR 0010 D-5 stands for the 3D View's own cameras, which shots now use. It does not cover these
+tables:
 
 - **Where they are edited.** D-5's cameras are changed from the 3D window, where the editor's
-  Ctrl+Z would undo something done in another window. Stage cameras and shots are changed in the
-  Director workspace, inside the editor window (owner decision 1). Ctrl+Z there is expected to
-  undo the last thing done there.
-- **Shots point at cameras.** If shots were in history and cameras were not, undoing a deleted
-  shot could bring back a shot whose camera is gone.
+  Ctrl+Z would undo something done in another window. Shots are changed on Preview's timeline
+  (the Cameras lane), inside the editor window (owner decision 1). Ctrl+Z there is expected to
+  undo the last thing done there. In Preview, Undo and Redo work only while the next step on their
+  stack changes nothing but the camera lane's tables; a drill edit from before Preview stays put,
+  and the greyed Undo says why.
+- **Shots point at cameras that undo doesn't bring back.** Undoing a shot can bring back a shot
+  whose camera was removed since. It then plays the wide fallback and says so (D-8), and changing
+  its camera is one more undoable step. Nothing breaks.
 - **They are the show's content**, exported to video, not a way of looking at it.
 
-All three tables join `tablesWithHistory`.
+Both tables join `tablesWithHistory`.
 
 ### D-6 One write path: the editor's history transactions
 
 - Every change to these tables goes through `db-functions` and `transactionWithHistory`, in the
   editor. Electron and the web editor share that code.
 - The 3D window and the web 3D host **read** these tables and never write them. They get no
-  request like `requestCamerasChange`, and `writeCameras`' pattern is not copied.
+  request like `requestCamerasChange`, and `writeCameras`' pattern is not copied. The camera lane
+  lives in the editor window, so the 3D window has nothing to ask for; its Cameras panel only
+  reads the shots to badge and guard the cameras they use.
 - The query keys match the table names, so the existing relay refreshes the 3D window after a
   write, as it does for `view3d_cameras`.
 - This adds no IPC channel.
@@ -212,34 +225,32 @@ All three tables join `tablesWithHistory`.
 
 ### D-8 Venues
 
-- A stage camera belongs to the venue in its `venue` column (owner decision 3). A built-in rig is
-  written in field terms and fits any venue. A fixed pose fits only its own.
-- **Copy cameras from another venue** inserts new rows with the new venue's id. Shots keep the
-  cameras they had.
-- A shot whose camera belongs to another venue than the show's current one plays the fallback
-  wide shot and is marked in the Director. Nothing is deleted when the venue changes.
-- The Director then offers **Copy cameras here**: it copies the cameras those shots use into the
-  current venue and points the shots at the copies, in one undoable step. Switching back to the
-  old venue needs nothing, since its cameras are still there (owner, 2026-12-06).
+- A shot names a camera by its id in the show's current venue's list (owner decision 3). Ids are
+  per list: a venue's own cameras keep their kit ids (such as `pressBox`, which several venues
+  share), and saved views get ids of their own.
+- A shot whose id isn't in the current venue's list (the camera was removed, or the show moved to
+  another venue) plays the fallback wide shot: the whole band from the press box. The camera lane
+  marks it "Missing camera". Nothing is deleted when the venue or the list changes, so switching
+  back, or adding a camera with that id, brings it back.
+- Copying cameras to another venue is camera export and import. There is no "Copy cameras here"
+  (dropped with the second camera list, 2026-12-07).
 
-### D-9 Copying a 3D View camera to a stage camera
+### D-9 What a shot on a camera plays
 
-A saved view (`cameraList.ts`, the `view` entry) holds more than a `CameraPose` does.
+A shot on a camera plays the camera itself, as the 3D View shows it when the camera is chosen:
 
-| Saved view field          | In the stage camera                                                   |
-| ------------------------- | --------------------------------------------------------------------- |
-| `position`, `target`      | Kept, as a pose rig.                                                  |
-| `fovDeg`                  | Kept.                                                                 |
-| `rollDeg`                 | Kept.                                                                 |
-| `lens`, `eyeWidthDeg`     | Kept.                                                                 |
-| `focus` (depth of field)  | Kept.                                                                 |
-| `follow` (one performer)  | Not copied to the camera. The shot can aim at that performer instead. |
+| Camera field              | What the shot does                                                     |
+| ------------------------- | ---------------------------------------------------------------------- |
+| `position`, `target`      | Where the view goes, at once on a cut.                                 |
+| `fovDeg`, `rollDeg`       | Kept.                                                                  |
+| `lens`, `eyeWidthDeg`     | Kept: Human eye draws as it does for the camera.                       |
+| `focus` (depth of field)  | Kept.                                                                  |
+| `follow` (one performer)  | Followed, as when the camera is chosen.                                |
 
-Roll, lens and focus are kept so the export shows what was framed (owner, 2026-12-06). They are
-optional fields of `rig_json`, and `CameraPose` gains them as optional fields too. The Director and
-the export draw focus and the Human eye lens per camera, so a crossfade between two cameras draws
-each with its own. A build step may ship roll first and lens and focus later, since adding them
-needs no migration.
+`CameraPose` gains roll, lens, eye width and focus as optional fields, and the zod schemas
+`cinema/` exports check them, so a later step that blends two cameras (fades, D-4) or exports
+them draws each with its own (owner, 2026-12-06). `lerpPose` turns the roll the short way and
+takes the nearer pose's lens and focus.
 
 ### D-10 File version
 
@@ -250,35 +261,39 @@ needs no migration.
   - An older build that deletes beats does not carry the shots on them. With foreign keys on, the
     cascade deletes them. The designer loses cuts without being told.
   - An older build's undo and redo do not manage these tables' triggers.
-- **Stage cameras and empty sequences don't raise the version.** They hold no beat, so an older
-  build can't edit them wrong. It ignores them.
+- **Empty sequences don't raise the version.** They hold no beat, so an older build can't edit
+  them wrong. It ignores them.
 - **The number is the next free one at merge time**, above the newest that main or any branch's
-  lab builds wrote (ADR 0017 §9, amended 2026-12-02). At the time of writing main's newest is 22.
+  lab builds wrote (ADR 0017 §9, amended 2026-12-02). #1519 takes **25**: main's newest was 22,
+  and branches not merged yet took 23 (shapes at a count) and 24 (the Visible cue), which this
+  build refuses as unknown. Migration 0031 adds the tables; `shape-count/host` also has a 0031,
+  and whichever merges second renumbers.
 - The version is not lowered when the last shot goes, as with the other first-use versions.
 - v0.1.7 opens only version 7, so it already refuses every timeline file. Nothing changes there.
 
 ## Consequences
 
 - 0.2 betas that are out now refuse a file once it holds a shot. They open a file that holds only
-  stage cameras.
+  empty sequences.
 - `cameraAt`'s result grows, and the Director's playback and the export must draw `mix` and
   `black`. A crossfade draws two pictures per frame.
 - The count-edit write paths gain a second carry. A count edit that deletes beats and misses it
   loses shots through the cascade.
-- The 3D View has two kinds of saved camera: its own views (not in undo) and stage cameras (in
-  undo). The Director has to make the difference plain.
-- The demo track goes away once a show can hold shots.
+- Shots use cameras that undo doesn't cover. Removing a camera can leave shots on the wide
+  fallback; the Cameras panel asks first, and the lane says "Missing camera".
+- The demo track is gone: in Director Mode the 3D View plays the stored shots (#1519).
 - Nothing here needs a secure context. Export does (owner decision 7), and it is not part of this
   record.
 
 ## Questions settled by the owner
 
-1. ~~**Roll, lens and focus on stage cameras** (D-9).~~ Settled by the owner on 2026-12-06: keep
+1. ~~**Roll, lens and focus on camera poses** (D-9).~~ Settled by the owner on 2026-12-06: keep
    them all.
 2. ~~**Half-count fades.**~~ Settled by the owner on 2026-12-06: whole counts only. Cut covers
    anything snappier.
 3. ~~**A camera on the wrong venue** (D-8).~~ Settled by the owner on 2026-12-06: the wide
-   fallback plus a one-click Copy cameras here.
+   fallback plus a one-click Copy cameras here. Amended 2026-12-07: the wide fallback only; copying
+   is camera export and import.
 4. ~~**The version bump** (D-10).~~ Settled by the owner on 2026-12-06: a new file version when a
    file first stores a shot. A clear refusal in older betas is better than shots lost quietly.
 
@@ -288,8 +303,7 @@ needs no migration.
   as the same shots built in memory.
 - **Count edits:** one test per edit that moves counts (insert, delete, tempo change, page
   delete). Shots stay on their beat, and a deletion carries them, with the later shot winning.
-- **Undo:** one undo restores a beat deletion together with its carried shots, and a camera
-  deletion together with its shots.
+- **Undo:** one undo restores a beat deletion together with its carried shots.
 - **Fades:** the incoming shot is fully in on its beat for both fades, across a tempo change.
   Scrubbing in any order gives the same frames.
 - **File version:** a file is written with the new number on its first shot and not before. The

@@ -34,6 +34,7 @@ import { useCameraStore } from "../camera/cameraStore";
 import { useFollowStore } from "../camera/followStore";
 import { useView3dSceneStore } from "../sceneStore";
 import { CameraBar } from "./CameraBar";
+import DirectorBanner from "./DirectorBanner";
 import { CamerasPanel } from "./CamerasPanel";
 import { Panel, ToggleButton } from "./Panel";
 import { HELD_PLAYBACK_ACTIONS, playbackActionForKey } from "./playback";
@@ -241,6 +242,8 @@ export default function View3dOverlay() {
             >
                 <div className="flex max-h-full min-h-0 flex-col items-start gap-8">
                     <CameraBar onEdit={() => setCamerasOpen(true)} />
+                    {/* Under the camera bar, so it has the width it needs in a narrow window */}
+                    <DirectorBanner />
                     {camerasOpen && (
                         <CamerasPanel
                             onClose={closeCameras}
