@@ -1093,6 +1093,7 @@
         "videoPictureNoCuts": "Director cameras (no cuts yet)",
         "videoPictureCamera": "One camera",
         "video3dLoading": "Loading the 3D View…",
+        "video3dBuildingChanges": "Building direction changes: {built} of {total}",
         "videoResolution": "Resolution",
         "exportVideoButton": "Export video",
         "videoWebChecking": "Checking what this browser can make…",

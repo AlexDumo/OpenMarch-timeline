@@ -119,6 +119,10 @@ import {
     type EncodingSupport,
 } from "./video/exportSettings";
 import { formatList } from "@/utilities/formatList";
+import {
+    liveTotal,
+    useLiveProgressStore,
+} from "@/view3d/window/performers/liveProgressStore";
 
 /** The error message `readExportPositions` throws when the show changed mid-export (P7.7). */
 const showChangedMessage = () =>
@@ -1307,6 +1311,9 @@ function VideoExport() {
     const [isLoading, setIsLoading] = useState(false);
     const [progress, setProgress] = useState(0);
     const [currentStep, setCurrentStep] = useState("");
+    // A 3D export is loading its scene: the step shows direction changes built so far
+    const [loading3d, setLoading3d] = useState(false);
+    const liveProgress = useLiveProgressStore();
     const progressRef = useRef<HTMLDivElement>(null);
     const isCancelled = useRef(false);
     const t = tolgee.t;
@@ -1557,14 +1564,16 @@ function VideoExport() {
                       fps: frameRate,
                       videoTheme,
                       onProgress: (fraction) => setProgress(fraction * 100),
-                      onLoading: (loading) =>
+                      onLoading: (loading) => {
+                          setLoading3d(loading);
                           setCurrentStep(
                               t(
                                   loading
                                       ? "exportCoordinates.video3dLoading"
                                       : "exportCoordinates.videoRendering",
                               ),
-                          ),
+                          );
+                      },
                       isCancelled: () => isCancelled.current,
                   })
                 : await exportVideo({
@@ -1633,6 +1642,7 @@ function VideoExport() {
                 }),
             );
         } finally {
+            setLoading3d(false);
             wakeLock?.release();
             if (finishedOnWeb) {
                 isCancelled.current = false;
@@ -2051,7 +2061,15 @@ function VideoExport() {
                 >
                     <div className="flex items-center justify-between gap-12">
                         <span className="text-body text-text/75">
-                            {currentStep}
+                            {loading3d && liveProgress.waiting > 0
+                                ? t(
+                                      "exportCoordinates.video3dBuildingChanges",
+                                      {
+                                          built: liveProgress.built,
+                                          total: liveTotal(liveProgress),
+                                      },
+                                  )
+                                : currentStep}
                         </span>
                         <span className="flex items-center gap-12">
                             <span className="text-sub text-text/60">

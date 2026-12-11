@@ -137,6 +137,7 @@ import type { MarcherSlotLook } from "./marchers/marcherBodies";
 import {
     bandMovingFromSamples,
     compileWindowCues,
+    changesSettled,
     MarcherMotion,
     planShow,
     sampleDrill,
@@ -557,6 +558,8 @@ export default function Performers({ fieldProperties }: PerformersProps) {
         });
     }, [marcherLooks, uniformOf, dressKey]);
     const previousPlans = useRef<ShowPlans | null>(null);
+    // Plans made with no direction change left to build: what a video export waits for
+    const settledPlans = useRef(new WeakSet<ShowPlans>());
     // counts up when live changes put off by a planning pass have been built
     const [liveBuilt, setLiveBuilt] = useState(0);
     const showPlans = useMemo(() => {
@@ -583,6 +586,8 @@ export default function Performers({ fieldProperties }: PerformersProps) {
             sampledDrill,
         );
         previousPlans.current = planned;
+        if (marcherAssets.live.waitingCount === 0)
+            settledPlans.current.add(planned);
         // eslint-disable-next-line no-console -- planning time is a cost to watch at 2,000 marchers
         console.info(
             `3D View: planned ${planned.replanned} of ` +
@@ -646,6 +651,21 @@ export default function Performers({ fieldProperties }: PerformersProps) {
         else publishLiveProgress(NO_LIVE_PROGRESS);
     }, [marcherAssets, showPlans]);
     useEffect(() => () => publishLiveProgress(NO_LIVE_PROGRESS), []);
+    // Settled once a plan was made with nothing left to build (the replan after the last
+    // build) and its turns pack is loaded: an export's frames then stay the same throughout
+    useEffect(() => {
+        const empty = marchers !== undefined && count === 0;
+        useView3dSceneStore.getState()._setLoading({
+            directionChangesReady:
+                empty ||
+                assetError !== null ||
+                changesSettled(
+                    showPlans,
+                    showPlans !== null && settledPlans.current.has(showPlans),
+                    marcherAssets?.hasTurns ?? false,
+                ),
+        });
+    }, [marchers, count, assetError, showPlans, marcherAssets]);
     const clipNames = useMemo(() => {
         const names = plannedClips(
             (showPlans?.plans ?? []).filter((p) => p !== null),

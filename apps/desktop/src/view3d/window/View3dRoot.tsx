@@ -171,6 +171,7 @@ function settleLoadingState(): void {
         fieldDetailReady: true,
         performersReady: true,
         performersFullReady: true,
+        directionChangesReady: true,
     });
 }
 
