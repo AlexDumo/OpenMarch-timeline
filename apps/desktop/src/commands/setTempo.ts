@@ -90,7 +90,7 @@ const params = z
 export type SetTempoParams = z.infer<typeof params>;
 
 /** The show as the tempo band reads it, read in `db` */
-async function readTempo(db: DbConnection | DbTransaction) {
+export async function readTempo(db: DbConnection | DbTransaction) {
     const { beats, pages } = await readShowTiming(db);
     const settings = await db
         .select({ json: schema.workspace_settings.json_data })
@@ -137,7 +137,7 @@ async function readTempo(db: DbConnection | DbTransaction) {
     return { data, flags };
 }
 
-type Tempo = Awaited<ReturnType<typeof readTempo>>;
+export type Tempo = Awaited<ReturnType<typeof readTempo>>;
 
 const invalid = (
     param: string,

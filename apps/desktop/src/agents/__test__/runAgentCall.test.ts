@@ -291,6 +291,7 @@ describe("the tool list", () => {
                     "describe_step",
                     "list_settings",
                     "set_settings",
+                    "configure_show_settings",
                     "control_playback",
                     "go_to",
                     "show_on_field",
