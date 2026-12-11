@@ -111,14 +111,14 @@ describeDbTests("following cues", (it) => {
     );
 
     describe("a cue that follows a tag", () => {
-        it("stores no performers, reads the tag's members, and writes the file as 25", async ({
+        it("stores no performers, reads the tag's members, and writes the file as 26", async ({
             db,
             marchersAndPages,
         }) => {
             const [m1, m2, m3] = marchersAndPages.expectedMarchers;
             const tagId = await addTag(db, "Rifles", [m1!.id, m2!.id]);
             const [beat] = await beatIds(db);
-            expect(await fileVersion(db)).toBeLessThan(25);
+            expect(await fileVersion(db)).toBeLessThan(26);
             const [created] = await createCues({
                 db,
                 newCues: [
@@ -144,7 +144,7 @@ describeDbTests("following cues", (it) => {
                 .where(eq(schema.cue_marchers.cue_id, created!.id))
                 .all();
             expect(rows).toEqual([]);
-            expect(await fileVersion(db)).toBe(25);
+            expect(await fileVersion(db)).toBe(26);
 
             // A marcher who joins the tag gets the cue; one who leaves doesn't
             await db

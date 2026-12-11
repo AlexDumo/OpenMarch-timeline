@@ -58,6 +58,9 @@ const singleTableNameToQueryKey = (tableName: string): string[][] => {
         // A cue is read with its performers (`allCuesQueryOptions`)
         case "cue_marchers":
             return [["cues"]];
+        // The camera lane's cuts are read with their sequence (`cameraCutsQueryOptions`)
+        case "cinema_sequences":
+            return [["cinema_shots"]];
         // A cue that follows a tag or section is read with its group's members and the Tags list
         // order (ADR 0015, amendment 2026-12-08)
         case "tags":

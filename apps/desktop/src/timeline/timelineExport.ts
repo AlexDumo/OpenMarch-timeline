@@ -1,10 +1,15 @@
 import { createResolver, type Resolver } from "@openmarch/core";
-import { getBeats } from "@/db-functions/beat";
+import { asc } from "drizzle-orm";
+import * as schema from "@om-electron/database/migrations/schema";
+import { realDatabaseBeatToDatabaseBeat } from "@/db-functions/rowMappers";
 import type { DbConnection } from "@/db-functions/types";
 import { calculateTimestamps, fromDatabaseBeat } from "@/global/classes/Beat";
 import { beatAtTime, type BeatTiming } from "./timeMap";
 import type { PositionSource } from "./positionBuffer";
-import { readTimelineTablesSnapshot } from "./timelineRows";
+import {
+    readTimelineTablesSnapshot,
+    readTimelineTablesSnapshotWith,
+} from "./timelineRows";
 import {
     buildSamples,
     samplesToJson,
@@ -32,10 +37,35 @@ export async function acquireExportResolver(
     return createResolver(snapshot);
 }
 
-/** The show's beats with cumulative timestamps, as the tempo map (`timeMap.ts`) reads them. */
-export async function readExportBeats(db: DbConnection): Promise<BeatTiming[]> {
-    const rows = await getBeats({ db });
-    return calculateTimestamps(rows.map((row, i) => fromDatabaseBeat(row, i)));
+/** What an export reads: its resolver and the show's beats, from one committed state. */
+export interface ExportSnapshot {
+    resolver: Resolver;
+    /** The beats with cumulative timestamps, as the tempo map (`timeMap.ts`) reads them */
+    beats: BeatTiming[];
+}
+
+/**
+ * The export's resolver (as {@link acquireExportResolver} builds it) and the show's beats, read in
+ * one snapshot (#244): a tempo or beat edit can't commit between the two, so the export's timing
+ * always matches its resolver.
+ */
+export async function readExportSnapshot(
+    db: DbConnection,
+): Promise<ExportSnapshot> {
+    const {
+        tables,
+        extra: [beatRows],
+    } = await readTimelineTablesSnapshotWith(db, [
+        db.select().from(schema.beats).orderBy(asc(schema.beats.position)),
+    ]);
+    return {
+        resolver: createResolver(tables.snapshot),
+        beats: calculateTimestamps(
+            beatRows.map((row, i) =>
+                fromDatabaseBeat(realDatabaseBeatToDatabaseBeat(row), i),
+            ),
+        ),
+    };
 }
 
 /**
@@ -74,10 +104,7 @@ export async function exportTimelineSamplesJson(
     db: DbConnection,
     options: SampleExportOptions = {},
 ): Promise<string> {
-    const [resolver, beats] = await Promise.all([
-        acquireExportResolver(db),
-        readExportBeats(db),
-    ]);
+    const { resolver, beats } = await readExportSnapshot(db);
     return samplesToJson(
         buildSamples(resolver, beats, options),
         options.tolerance ?? DEFAULT_SAMPLE_TOLERANCE,

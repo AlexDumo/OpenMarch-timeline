@@ -757,7 +757,7 @@ const applyCueCarry = async (tx: DbTransaction, result: CueCarryResult) => {
  * Before deleting `beatIds`: each beat's order, and each deleted beat's next surviving beat (null
  * at the end of the show).
  */
-const beatsAfterDeletion = async (
+export const beatsAfterDeletion = async (
     tx: DbTransaction,
     beatIds: ReadonlySet<number>,
 ) => {

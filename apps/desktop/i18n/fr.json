@@ -3219,7 +3219,6 @@
             "pickSeatTooltip": "Choisir une place : cliquez sur une place dans les tribunes pour vous y asseoir",
             "venue": "Lieu",
             "freeCamera": "Vue libre",
-            "director": "Réalisateur",
             "followPerformer": "Suivre un marcheur",
             "followPerformerTooltip": "Suivre un marcheur : cliquez sur un marcheur pour le suivre",
             "following": "Suivi de {name}",

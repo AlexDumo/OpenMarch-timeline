@@ -10,7 +10,8 @@ import type { AssignMarcher } from "../assign";
 import type { ShapeContext } from "../types";
 import { placedBoxesAt } from "../placed/placedBoxStore";
 import { withPlacedOrder } from "../placed/placedOrder";
-import { moveCounts, originsAtStart } from "./previewContext";
+import { moveCounts, moveStart, originsAtStart } from "./previewContext";
+import type { PlacedBox } from "../placed/placedBox";
 import type { FieldProperties } from "@openmarch/core";
 import { StepSize } from "@/global/classes/StepSize";
 import type { ShapeField } from "./shapeField";
@@ -70,6 +71,8 @@ function contextOf(
 export function marchersOnField(
     field: ShapeField,
     ids: readonly number[],
+    /** The placed shapes whose Lines give an order: those shown where the marchers stand now */
+    lines?: readonly PlacedBox[],
 ): AssignMarcher[] {
     const drawn = field.drawn(ids);
     const byId = new Map(field.marchers().map((m) => [m.id, m]));
@@ -98,7 +101,26 @@ export function marchersOnField(
     });
     return withPlacedOrder(
         marchers,
-        placedBoxesAt(displayedBeat(useTimelineSelectionStore.getState())),
+        lines ??
+            placedBoxesAt(displayedBeat(useTimelineSelectionStore.getState())),
+    );
+}
+
+/**
+ * A placed shape's members as who goes where reads them when an order is picked on it again
+ * (09-who-goes-where.md): where each starts the move, its section, and its place along the placed
+ * Line (or which of two) it stands on at the start flag, the same as an open shape reads the
+ * marchers it's drawn on. With no move here, no Line gives them an order.
+ */
+export function placedSources(
+    field: ShapeField,
+    box: PlacedBox,
+): AssignMarcher[] {
+    const start = moveStart();
+    return marchersOnField(
+        field,
+        box.recipe.members.map((m) => m.marcherId),
+        start === null ? [] : placedBoxesAt(start),
     );
 }
 

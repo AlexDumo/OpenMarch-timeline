@@ -63,7 +63,7 @@ import Constants from "@/global/Constants";
 import { db } from "@/global/database/db";
 import { showEndTime } from "@/timeline/timeMap";
 import {
-    acquireExportResolver,
+    readExportSnapshot,
     ResolverFrameSampler,
 } from "@/timeline/timelineExport";
 import { useTimelineResolverStore } from "@/timeline/timelineStore";
@@ -1475,10 +1475,11 @@ function VideoExport() {
 
             const audioFile = await AudioFile.getSelectedAudioFile();
             assert(audioFile.data, t("exportCoordinates.videoAudioNoData"));
-            // The store's resolver when ready, else one cold-built for this export (P7.8)
+            // A resolver of its own and the beats, read in one snapshot (P7.8, #244)
+            const snapshot = await readExportSnapshot(db);
             const frameSampler = new ResolverFrameSampler(
-                await acquireExportResolver(db),
-                beats,
+                snapshot.resolver,
+                snapshot.beats,
             );
 
             const result = await exportVideo({
@@ -1561,7 +1562,6 @@ function VideoExport() {
         }
     }, [
         t,
-        beats,
         marchersLoaded,
         fieldProperties,
         selectedResolution,

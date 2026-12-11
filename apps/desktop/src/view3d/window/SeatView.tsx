@@ -44,7 +44,6 @@ import {
 import { useView3dSceneStore, type View3dQuality } from "./sceneStore";
 import { useCameraStore } from "./camera/cameraStore";
 import { seatLens } from "./camera/seatLens";
-import { useDirectorStore } from "./cinema/directorStore";
 import { requestDraw } from "./drawWake";
 
 /** How long seat view takes to blend in or out (ms), about a fly-to's length. */
@@ -115,12 +114,11 @@ export function useSeatView(): SeatViewState {
     const softwareGl = useView3dSceneStore((s) => s.softwareGl);
     const drawable = eyeLensDrawable(supported, softwareGl);
     const eyeLens = useCameraStore((s) => s.eyeLens);
-    const directing = useDirectorStore((s) => s.directing);
     useEffect(() => {
         useCameraStore.getState()._setEyeLensDrawable(drawable);
     }, [drawable]);
 
-    const on = drawable && eyeLens && !directing;
+    const on = drawable && eyeLens;
     const [mounted, setMounted] = useState(on);
     useEffect(() => {
         if (on) setMounted(true);

@@ -78,9 +78,15 @@
  *   (`createCuesInTransaction`), or when it opens holding a section style or tag appearance that
  *   hides its marchers, which move into Visible cues (`moveHiddenAppearancesToVisible`). A file
  *   without one stays at the version it had, and the number is not lowered when the last one goes.
- * - 25: a cue that follows a tag or a section (ADR 0015, amendment 2026-12-08; fork #1621): it
+ * - 25: a camera lane cut (ADR 0021 D-10, fork #1519): a shot on a camera sequence, anchored to a
+ *   beat (`cinema_shots`, migration 0031). A build without these tables would lose the cuts on
+ *   deleted beats through the cascade, and its undo doesn't manage their triggers, so a file is
+ *   written as 25 with its first shot (`addCameraCut`). Sequences without shots don't raise it. A
+ *   file without a shot stays at the version it had, and the number is not lowered when the last
+ *   one goes.
+ * - 26: a cue that follows a tag or a section (ADR 0015, amendment 2026-12-08; fork #1621): it
  *   applies to whoever is in the tag or section at the moment, and stores no performers. A build
- *   that doesn't know it would apply it to nobody, so a file is written as 25 with its first
+ *   that doesn't know it would apply it to nobody, so a file is written as 26 with its first
  *   following cue (`createCuesInTransaction`). A file without one stays at the version it had.
  */
 import type { DatabaseSync } from "node:sqlite";
@@ -120,15 +126,18 @@ export const PROP_FACING_USER_VERSION = 22;
 
 /** Version of a file with a Visible cue, which replaces the appearance eye (fork #1245). */
 export const VISIBLE_USER_VERSION = 24;
+/** Version of a file with a camera lane cut: a shot on a camera sequence (ADR 0021 D-10, #1519). */
+export const CAMERA_SHOT_USER_VERSION = 25;
 
 /** Version of a file with a cue that follows a tag or section (ADR 0015, 2026-12-08; #1621). */
-export const FOLLOWING_CUES_USER_VERSION = 25;
+export const FOLLOWING_CUES_USER_VERSION = 26;
 
 /** Oldest version this build opens. Older files must go through 0.0.10 first. */
 export const MIN_SUPPORTED_USER_VERSION = PAGE_MODEL_USER_VERSION;
 /**
  * Versions below the newest that this build doesn't know (pathways steps 5, 26, 10 and 4g's lab
- * number, and shapes at a count, none merged here): refused as too new, never played wrong. A step
+ * number, and shapes at a count's lab number and its 23, none merged here): refused as too new,
+ * never played wrong. The Visible cue's 24 is merged and opens. A step
  * that merges writes a number above the newest, and may take its lab number out of this list to
  * open its lab files.
  */

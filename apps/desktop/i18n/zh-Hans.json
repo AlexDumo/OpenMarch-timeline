@@ -3053,7 +3053,6 @@
             "pickSeatTooltip": "选择座位：点击看台上的座位即可坐到那里",
             "venue": "场馆",
             "freeCamera": "自由视角",
-            "director": "导演",
             "followPerformer": "跟随队员",
             "followPerformerTooltip": "跟随队员：点击一名队员即可跟随",
             "following": "正在跟随 {name}",
