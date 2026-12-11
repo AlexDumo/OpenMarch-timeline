@@ -164,7 +164,6 @@ export function relayInvalidations(
     };
 }
 
-// eslint-disable-next-line max-lines-per-function
 /**
  * Director Mode from the 3D View: turned on or off from its camera bar (on also opens Preview), or
  * a cut asked for from its banner, which the camera list adds at the playhead.
@@ -179,6 +178,7 @@ function applyDirectorRequest({ director, cut }: View3dVenueChangeRequest) {
     setDirectorModeFrom3d(director);
 }
 
+// eslint-disable-next-line max-lines-per-function
 export function useView3dPublisher() {
     const queryClient = useQueryClient();
     const isPlaying = useIsPlaying()?.isPlaying ?? false;
