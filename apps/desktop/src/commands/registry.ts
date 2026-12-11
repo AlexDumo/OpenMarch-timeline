@@ -3,7 +3,9 @@ import tolgee from "@/global/singletons/Tolgee";
 import { getActionDefinition } from "@/shortcuts/definitions";
 import { configureFieldCommand } from "./configureField";
 import { addPagesCommand, splitPageCommand } from "./pages";
-import { commandResultSchema } from "./result";
+import { agentIdOverride } from "@/agents/agentIds";
+import { agentText } from "@/agents/agentText";
+import { agentCommandResultSchema } from "./result";
 import { swapMarchersCommand } from "./swapMarchers";
 import type { AnyCommand } from "./types";
 
@@ -51,8 +53,7 @@ const SCHEMA_TARGET = { target: "draft-2020-12" } as const;
 export const SHOW_PARAM = "show";
 export const SHOW_PARAM_SCHEMA = {
     type: "string",
-    description:
-        "The open show's id, from `show.id` in any earlier result (read the show summary first). If another show is open now, the call is refused with `show_changed`.",
+    description: "The open show's id, `show.id` from any result.",
 } as const;
 
 /**
@@ -64,7 +65,7 @@ export const REVISION_PARAM = "expect_revision";
 export const REVISION_PARAM_SCHEMA = {
     type: "integer",
     description:
-        "Optional. `show.revision` from the result you read before deciding this change. If the show has changed since (the person or another agent edited, undid or redid anything), the call is refused with `stale_revision` and nothing changes: read again, then retry. Leave it out when the change doesn't depend on what you read.",
+        "Optional. `show.revision` from the read this change depends on; refused with stale_revision if the show changed since.",
 } as const;
 
 /** `schema` (an object's JSON Schema) with the required `show` and optional `expect_revision` */
@@ -91,13 +92,13 @@ export function withShowParam(schema: JsonSchema): JsonSchema {
 export function commandOutputSchema(): JsonSchema {
     return {
         type: "object",
-        ...z.toJSONSchema(commandResultSchema, SCHEMA_TARGET),
+        ...z.toJSONSchema(agentCommandResultSchema, SCHEMA_TARGET),
     };
 }
 
 /**
- * `command`'s agent tool: its name, title and description in the app's language (saying when it
- * is Expert-only), the JSON Schema 2020-12 of its parameters and its result, and the behavior hints
+ * `command`'s agent tool: its name, its title in the app's language, its description in English
+ * (saying when it is Expert-only), the JSON Schema 2020-12 of its parameters and its result, and the behavior hints
  * from the registry, never set by hand (ADR 0022, Implementation notes > Tools and results).
  * Undefined for a command that isn't flagged.
  */
@@ -108,12 +109,14 @@ export function agentToolOf(command: AnyCommand): AgentTool | undefined {
         command.expertOnly === true ||
         (command.actionId !== undefined &&
             getActionDefinition(command.actionId).expertOnly === true);
-    const description = tolgee.t(forAgents.descriptionKey);
+    // The description is for the agent's model: English (`agentText`); the title is shown to the
+    // person in their agent app, in their language
+    const description = agentText(forAgents.descriptionKey);
     return {
         name: forAgents.name,
         title: tolgee.t(forAgents.titleKey),
         description: expertOnly
-            ? `${description} ${tolgee.t("commands.agents.expertOnlyNote")}`
+            ? `${description} ${agentText("commands.agents.expertOnlyNote")}`
             : description,
         inputSchema: inputSchemaOf(command),
         outputSchema: commandOutputSchema(),
@@ -131,7 +134,20 @@ function inputSchemaOf(command: AnyCommand): JsonSchema {
     const schema = z.toJSONSchema(command.params, {
         ...SCHEMA_TARGET,
         io: "input",
+        // Ids as agents give them: `m_41`, `pg_31` (agents/agentIds.ts)
+        override: agentIdOverride,
     }) as JsonSchema;
+    // Parameters the person's surfaces may leave out but an agent must give (`when`)
+    const agentRequired = command.forAgents?.required ?? [];
+    if (agentRequired.length > 0) {
+        const required = Array.isArray(schema.required)
+            ? (schema.required as string[])
+            : [];
+        schema.required = [
+            ...required,
+            ...agentRequired.filter((name) => !required.includes(name)),
+        ];
+    }
     return command.writes ? withShowParam(schema) : schema;
 }
 

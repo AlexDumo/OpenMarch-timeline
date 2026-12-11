@@ -524,3 +524,76 @@ describe("runCommand's refusal reasons", () => {
         },
     );
 });
+
+describe("refusals name the full path and what it takes", () => {
+    const nested = z
+        .object({
+            when: z.object({ page: z.number().int() }).strict(),
+            counts: z.array(z.number().int().min(1)),
+        })
+        .strict();
+    const command: CommandDefinition<z.infer<typeof nested>> = {
+        id: "nested",
+        params: nested,
+        writes: false,
+        run: async () => succeed("Done."),
+    };
+    plainIt("names a nested parameter and says what it takes", async () => {
+        expect(
+            (
+                await runCommand(
+                    command,
+                    { when: { page: 1 }, counts: [4, 0] },
+                    { surface: "agent" },
+                )
+            ).result,
+        ).toMatchObject({
+            ok: false,
+            code: "invalid_params",
+            param: "counts.1",
+            expected: "at least 1",
+        });
+        expect(
+            (
+                await runCommand(
+                    command,
+                    { when: { page: "one" }, counts: [] },
+                    { surface: "agent" },
+                )
+            ).result,
+        ).toMatchObject({ param: "when.page", expected: "a number" });
+        expect(
+            (
+                await runCommand(
+                    command,
+                    { when: { page: 1, extra: true }, counts: [] },
+                    { surface: "agent" },
+                )
+            ).result,
+        ).toMatchObject({ param: "when.extra" });
+    });
+
+    plainIt(
+        "an Expert-only form of a command is refused in Basic",
+        async () => {
+            const forms: CommandDefinition<Params> = {
+                ...ok,
+                writes: false,
+                expertOnly: ({ count }) => count > 1,
+            };
+            useEditorModeStore.setState({ mode: "basic" });
+            expect(
+                (await runCommand(forms, good, { surface: "agent" })).result,
+            ).toMatchObject({ ok: true });
+            expect(
+                (
+                    await runCommand(
+                        forms,
+                        { ...good, count: 2 },
+                        { surface: "agent" },
+                    )
+                ).result,
+            ).toMatchObject({ ok: false, code: "expert_only" });
+        },
+    );
+});

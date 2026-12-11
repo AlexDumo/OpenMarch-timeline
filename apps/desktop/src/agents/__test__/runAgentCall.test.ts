@@ -425,7 +425,7 @@ describeDbTests("agent tools on a show", (it) => {
             param: "page",
         });
         const missing = await runAgentCall(
-            call("render_page_preview", { page: 987654 }),
+            call("render_page_preview", { page: "pg_987654" }),
             tools(),
             signal(),
         );
@@ -433,6 +433,19 @@ describeDbTests("agent tools on a show", (it) => {
             ok: false,
             code: "not_found",
             param: "page",
+            ids: ["pg_987654"],
+        });
+        // A bare number where a page id belongs is the mix-up typed ids prevent (a page number?)
+        const bare = await runAgentCall(
+            call("render_page_preview", { page: 5 }),
+            tools(),
+            signal(),
+        );
+        expect(bare.result).toMatchObject({
+            ok: false,
+            code: "invalid_params",
+            param: "page",
+            expected: "a page id like pg_31",
         });
         for (const answer of [extra, wrongType, missing]) {
             expect(REFUSAL_CODES).toContain(

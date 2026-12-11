@@ -95,8 +95,14 @@ describe("the command registry", () => {
             "split_page",
         ]);
         // Swap says where with `when`, a page or the person's time selection as read (#1600)
+        // Ids as agents give them, and `when` required for agents (council plan 2026-12-11)
         expect(agentToolOf(swapMarchersCommand)!.inputSchema).toMatchObject({
-            required: ["show", "marchers"],
+            properties: {
+                marchers: {
+                    items: { type: "string", pattern: "^m_([1-9][0-9]*)$" },
+                },
+            },
+            required: ["show", "marchers", "when"],
         });
     });
 

@@ -21,11 +21,12 @@ import { basicLockedRefusal } from "@/timeline/timelineEditRefusals";
 import { timelineResolverSettled } from "@/timeline/timelineStore";
 import { refuse, succeed } from "./runCommand";
 import { timelineRefusal } from "./timelineRefusals";
-import { resolveWhen, whenSchema, type WhenState } from "./when";
+import { resolveWhen, targetOf, whenSchema, type WhenState } from "./when";
+import { idSchema } from "@/agents/agentIds";
 import type { CommandRefusal, CommandWarning } from "./result";
 import type { CommandContext, CommandDefinition } from "./types";
 
-const marcherId = z.number().int().positive();
+const marcherId = idSchema("m");
 
 const params = z
     .object({
@@ -36,12 +37,12 @@ const params = z
                 message: "two different marchers",
             })
             .describe(
-                "The two marchers (or props) to swap, by id. Each takes the other's position.",
+                "The two marchers (or props) to swap, by id like m_41. Each takes the other's position.",
             ),
         when: whenSchema
             .optional()
             .describe(
-                "Required for agents. Where to swap them: a page (by id), or the person's time selection as you read it with get_context (its `context` token). On a page, they swap their positions at the end of that page.",
+                "Where to swap them: a page (by id), or the person's time selection as you read it with get_context (its `context` token). On a page, they swap their positions at the end of that page.",
             ),
     })
     .strict();
@@ -164,6 +165,7 @@ export const swapMarchersCommand: CommandDefinition<SwapMarchersParams> = {
         descriptionKey: "commands.swapMarchers.description",
         destructive: true,
         idempotent: false,
+        required: ["when"],
     },
     fromSelection: () => ({ marchers: unlockedSelection() }),
     stepPage: ({ when }) => (when && "page" in when ? when.page : null),
@@ -176,10 +178,12 @@ export const swapMarchersCommand: CommandDefinition<SwapMarchersParams> = {
                 { param: "when" },
             );
         let state: WhenState | undefined;
+        let target: ReturnType<typeof targetOf> | undefined;
         if (when) {
             const resolved = await resolveWhen(when, ctx.db);
             if ("refusal" in resolved) return resolved.refusal;
             state = resolved.state;
+            target = targetOf(resolved);
         }
         const swap = await planSwap(marchers, ctx, state);
         if ("refusal" in swap) return swap.refusal;
@@ -222,6 +226,7 @@ export const swapMarchersCommand: CommandDefinition<SwapMarchersParams> = {
             ),
         ];
         return succeed(tolgee.t("commands.swapMarchers.summary"), {
+            target,
             changed: {
                 marchers: swap.moved.filter((id) => !skipped.includes(id)),
             },

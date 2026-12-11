@@ -695,3 +695,85 @@ turned on screen, and report failures only as toasts.
   - `get_recent_changes` listing the person's step with no step id;
   - a write naming the current revision runs, one naming a stale revision is refused and writes
     nothing, and a wrong type is `invalid_params`.
+
+## Amendment 2026-12-11: everything an agent can reach, and how
+
+Owner decisions, 2026-12-11, and the plan of a design council (Fable, Opus and Neon). Its papers
+are kept outside the repository; this records what was decided.
+
+### Scope (owner)
+
+Agents reach essentially everything the app does: show edits, app settings, checking for updates,
+playback and exports.
+
+- **Off limits:** the AI agents settings (an agent can't widen its own access), privacy and
+  analytics choices, the Discord status show name, the show's mobile production link, and the
+  translation tool keys.
+- **The person confirms:**
+  - uploading to OpenMarch Mobile, which publishes to every performer's phone;
+  - removing unused assets, which can't be undone;
+  - opening, creating, closing and saving a copy of a show;
+  - imports;
+  - installing an update and quitting.
+
+  File-writing exports open the app's own dialog with the agent's options filled in, and the
+  person picks where the file goes.
+
+- **Pointer and keyboard gestures get typed equivalents:** points for a drawn path, ids for the
+  lasso or picking by hand, a tempo for tap tempo, a speed for hold-to-change-speed.
+
+This replaces §4's "agents can't change the mode" and §7's "not the app's settings", as follows.
+
+### Decisions
+
+1. **About 40 tools.** A tool is split wherever its MCP hints, its permission class (silent edit,
+   waits for the person, view only), its undo behavior or its parameter shape differ. An `op`
+   enum is used only when every op takes the same parameters. A CI test caps the size of
+   `tools/list`.
+2. **Typed ids at the agent boundary.** Agents see `m_41` for a marcher or prop and `pg_31` for a
+   page, in every read and every result, and give ids the same way. Inside the app they stay
+   integers. One codec (`src/agents/agentIds.ts`, `agentResults.ts`) decodes on the way in and
+   encodes on the way out. A bare number where an id belongs is refused with `invalid_params`
+   and `expected`, so a page number can't be taken for a page id.
+3. **The shared rules go in the server's `instructions`**, sent once, instead of in every tool's
+   description. Tool descriptions are English whatever the app's language, because a model reads
+   them; titles stay in the person's language.
+4. **Refusals** name the parameter by its full path (`when.page`, `marchers.1`) and say what it
+   takes (`expected`). `context_changed` carries the person's new context (`current`).
+5. **Writes echo their `target`:** the page, or the beats they acted on.
+6. **Schemas say what agents must give.** A parameter the person's surfaces fill in from the
+   timeline but an agent must give is required in the agent's schema (`ForAgents.required`).
+7. **`expertOnly` may depend on the parameters.**
+8. **One step per command is enforced.** A second transaction in one command throws in tests.
+9. **Commands read positions through their own transaction**, so several can later run as one
+   undo step (`edit_show`). This lands with the first position commands.
+10. **Settings.** A closed registry behind `list_settings` and `set_settings`. Main checks the
+    allowlist on its own channel for agent writes. The two editor writers of protected keys get
+    single-purpose channels: turning agents off, and analytics consent.
+11. **Person requests.** A tool that needs the person returns at once with
+    `status: "waiting_for_person"` and a `request_id`. Its wait happens outside the call queue,
+    and the request can be cancelled. The person sees a request card on the agent indicator, and
+    only a trusted click acts on it. Basic/Expert and working-copy saves go this way, so
+    `expert_only` keeps its meaning.
+12. **Selection.** Showing marchers on the field highlights them by default. Changing the person's
+    selection is a separate mode: refused while playing or mid-drag, returns the previous
+    selection and a fresh context token, and can be reverted.
+13. **Changes with no undo step** (settings, view, playback, selection) are listed in a Revert
+    drawer on the agent indicator.
+14. **Converting actions.** The person's handlers call the same commands through
+    `runCommand(…, { surface: "person" })`. UI side effects stay in the handler. Each rewired
+    action has a parity test: the same change report and the same app stores after the person's
+    path and the command.
+
+### Verification
+
+- `src/agents/__test__/agentIds.test.ts` covers:
+  - decoding through arrays and unions;
+  - refusing bare numbers and the wrong kind by full path;
+  - the agent schema's string ids;
+  - encoding results;
+  - the server instructions.
+- `src/commands/__test__/runCommand.test.ts` covers nested paths, `expected` and parameter-based
+  Expert-only.
+- `src/commands/__test__/swapMarchers.test.ts` covers `target` and `context_changed`'s `current`.
+- `src/agents/__test__/runAgentCall.test.ts` covers bare numbers refused where a page id belongs.

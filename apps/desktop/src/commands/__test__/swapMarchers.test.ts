@@ -74,6 +74,8 @@ describeDbTests("swapMarchers command", (it) => {
         expect(outcome.result).toEqual({
             ok: true,
             summary: "Swapped the two marchers' positions.",
+            // Where it acted, echoed (council plan 2026-12-11)
+            target: { page: expect.any(Number), start_beat: 9, end_beat: 17 },
             changed: { marchers: [8, 9] },
             step: expect.stringMatching(/^st_/),
             report: {
@@ -301,7 +303,13 @@ describeDbTests("swapMarchers command", (it) => {
         expect(
             (await swap(db, { marchers: [8, 9], when: { context: token } }))
                 .result,
-        ).toMatchObject({ ok: false, code: "context_changed", param: "when" });
+        ).toMatchObject({
+            ok: false,
+            code: "context_changed",
+            param: "when",
+            // What the person has now, so the agent needn't read again to decide
+            current: { time: { kind: "home" } },
+        });
         expect(
             (
                 await swap(db, {

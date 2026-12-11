@@ -2,7 +2,9 @@ import { z } from "zod";
 import tolgee from "@/global/singletons/Tolgee";
 import { db } from "@/global/database/db";
 import { queryClient } from "@/global/queryClient";
-import { checkParams, refuse } from "@/commands/runCommand";
+import { refuse } from "@/commands/runCommand";
+import { encodeId, idSchema } from "../agentIds";
+import { agentRefusal } from "../agentResults";
 import { withTimelineWriteLock } from "@/db-functions/history";
 import { getSectionAppearances } from "@/db-functions/sectionAppearance";
 import { pagePositionMapFromRows } from "@/components/exporting/utils/exportPagePositions";
@@ -19,6 +21,7 @@ import {
     sampleTimelinePagePositions,
 } from "@/timeline/timelinePagePositions";
 import {
+    checkAgentParams,
     jsonSchemaOf,
     listingOf,
     readResultSchema,
@@ -37,15 +40,15 @@ export const PREVIEW_MAX_SIDE = 1600;
 
 const params = z
     .object({
-        page: z
-            .number()
-            .int()
-            .describe("The page's id, from the show summary's `pages`."),
+        page: idSchema(
+            "pg",
+            "The page's id like pg_31, from the show summary's `pages` (not its number).",
+        ),
     })
     .strict();
 
 const output = readResultSchema({
-    page_id: z.number().int(),
+    page_id: z.string(),
     width: z.number().int(),
     height: z.number().int(),
 });
@@ -106,18 +109,20 @@ export function pagePreviewTool(): AgentToolSpec {
         output,
         takesShow: false,
         run: async (args) => {
-            const parsed = checkParams(params, args);
+            const parsed = checkAgentParams(params, args);
             if ("refusal" in parsed) return { result: parsed.refusal };
             const { pages, beats } = await readShowTiming(db);
             const page = pages.find((p) => p.id === parsed.data.page);
             if (!page)
                 return {
-                    result: refuse(
-                        "not_found",
-                        tolgee.t("commands.refusals.notFound", {
-                            param: "page",
-                        }),
-                        { param: "page", ids: [parsed.data.page] },
+                    result: agentRefusal(
+                        refuse(
+                            "not_found",
+                            tolgee.t("commands.refusals.notFound", {
+                                param: "page",
+                            }),
+                            { param: "page", ids: [parsed.data.page] },
+                        ),
                     ),
                 };
             const [
@@ -159,7 +164,7 @@ export function pagePreviewTool(): AgentToolSpec {
                 result: {
                     ok: true,
                     summary: tolgee.t("agents.tools.pagePreview.summary"),
-                    page_id: page.id,
+                    page_id: encodeId("pg", page.id),
                     width,
                     height,
                 },

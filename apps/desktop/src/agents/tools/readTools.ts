@@ -3,7 +3,9 @@ import type { FieldProperties } from "@openmarch/core";
 import tolgee from "@/global/singletons/Tolgee";
 import { db } from "@/global/database/db";
 import { queryClient } from "@/global/queryClient";
-import { checkParams, refuse } from "@/commands/runCommand";
+import { refuse } from "@/commands/runCommand";
+import { encodeId, idSchema } from "../agentIds";
+import { agentRefusal } from "../agentResults";
 import { withTimelineWriteLock } from "@/db-functions/history";
 import { getItemGeometry, getItems } from "@/db-functions/items";
 import { getMarcherRowsIncludingItems } from "@/db-functions/marcher";
@@ -18,6 +20,7 @@ import { readShowTiming } from "@/timeline/showTiming";
 import { pageEndBeat } from "@/timeline/timelineCanvas";
 import { readTimelinePageSnapshot } from "@/timeline/timelinePagePositions";
 import {
+    checkAgentParams,
     jsonSchemaOf,
     listingOf,
     readResultSchema,
@@ -65,7 +68,7 @@ const ok = (
 
 const pageSchema = z
     .object({
-        id: z.number().int(),
+        id: z.string(),
         name: z.string(),
         counts: z.number(),
         order: z.number(),
@@ -90,7 +93,7 @@ const summaryOutput = readResultSchema({
         z.object({ section: z.string(), count: z.number().int() }).strict(),
     ),
     pages: z.array(pageSchema),
-    selected_page_id: z.number().int().nullable(),
+    selected_page_id: z.string().nullable(),
 });
 
 function showSummaryTool(): AgentToolSpec {
@@ -107,7 +110,7 @@ function showSummaryTool(): AgentToolSpec {
         output: summaryOutput,
         takesShow: false,
         run: async (args) => {
-            const parsed = checkParams(noParams, args);
+            const parsed = checkAgentParams(noParams, args);
             if ("refusal" in parsed) return { result: parsed.refusal };
             const field = await fieldProperties();
             const rows = await getMarcherRowsIncludingItems({ db });
@@ -142,12 +145,15 @@ function showSummaryTool(): AgentToolSpec {
                             count,
                         })),
                         pages: pages.map((page) => ({
-                            id: page.id,
+                            id: encodeId("pg", page.id),
                             name: page.name,
                             counts: page.counts,
                             order: page.order,
                         })),
-                        selected_page_id: getSelectedPage()?.id ?? null,
+                        selected_page_id: ((id) =>
+                            id === undefined ? null : encodeId("pg", id))(
+                            getSelectedPage()?.id,
+                        ),
                     },
                 ),
             };
@@ -160,7 +166,7 @@ function showSummaryTool(): AgentToolSpec {
 
 const marcherSchema = z
     .object({
-        id: z.number().int(),
+        id: z.string(),
         drill_number: z.string(),
         name: z.string().nullable(),
         section: z.string(),
@@ -185,7 +191,7 @@ function listMarchersTool(): AgentToolSpec {
         output: marchersOutput,
         takesShow: false,
         run: async (args) => {
-            const parsed = checkParams(noParams, args);
+            const parsed = checkAgentParams(noParams, args);
             if ("refusal" in parsed) return { result: parsed.refusal };
             const performers = (
                 await getMarcherRowsIncludingItems({ db })
@@ -197,7 +203,7 @@ function listMarchersTool(): AgentToolSpec {
                     }),
                     {
                         marchers: performers.map((m) => ({
-                            id: m.id,
+                            id: encodeId("m", m.id),
                             drill_number: `${m.drill_prefix}${m.drill_order}`,
                             name: m.name,
                             section: m.section,
@@ -216,19 +222,19 @@ function listMarchersTool(): AgentToolSpec {
 
 const pageParams = z
     .object({
-        page: z
-            .number()
-            .int()
-            .describe("The page's id, from the show summary's `pages`."),
+        page: idSchema(
+            "pg",
+            "The page's id like pg_31, from the show summary's `pages` (not its number).",
+        ),
     })
     .strict();
 
 const positionsOutput = readResultSchema({
-    page_id: z.number().int(),
+    page_id: z.string(),
     positions: z.array(
         z
             .object({
-                id: z.number().int(),
+                id: z.string(),
                 x_steps: z.number(),
                 y_steps: z.number(),
                 coordinate: z.string(),
@@ -251,7 +257,7 @@ function pagePositionsTool(): AgentToolSpec {
         output: positionsOutput,
         takesShow: false,
         run: async (args) => {
-            const parsed = checkParams(pageParams, args);
+            const parsed = checkAgentParams(pageParams, args);
             if ("refusal" in parsed) return { result: parsed.refusal };
             const field = await fieldProperties();
             // One moment: every write started before this has committed
@@ -261,12 +267,14 @@ function pagePositionsTool(): AgentToolSpec {
             const page = snapshot.pages.find((p) => p.id === parsed.data.page);
             if (!page)
                 return {
-                    result: refuse(
-                        "not_found",
-                        tolgee.t("commands.refusals.notFound", {
-                            param: "page",
-                        }),
-                        { param: "page", ids: [parsed.data.page] },
+                    result: agentRefusal(
+                        refuse(
+                            "not_found",
+                            tolgee.t("commands.refusals.notFound", {
+                                param: "page",
+                            }),
+                            { param: "page", ids: [parsed.data.page] },
+                        ),
                     ),
                 };
             const ids = snapshot.resolver.marcherIds();
@@ -277,7 +285,7 @@ function pagePositionsTool(): AgentToolSpec {
                 const x = buffer[2 * i]!;
                 const y = buffer[2 * i + 1]!;
                 return {
-                    id,
+                    id: encodeId("m", id),
                     ...stepsFrom(field, x, y),
                     coordinate: new ReadableCoords({
                         x,
@@ -291,7 +299,7 @@ function pagePositionsTool(): AgentToolSpec {
                     tolgee.t("agents.tools.pagePositions.summary", {
                         count: positions.length,
                     }),
-                    { page_id: page.id, positions },
+                    { page_id: encodeId("pg", page.id), positions },
                 ),
             };
         },
@@ -305,8 +313,7 @@ const propsOutput = readResultSchema({
     props: z.array(
         z
             .object({
-                id: z.number().int(),
-                item_id: z.number().int(),
+                id: z.string(),
                 name: z.string().nullable(),
                 kind: z.string(),
                 surface_type: z.string().nullable(),
@@ -334,7 +341,7 @@ function listPropsTool(): AgentToolSpec {
         output: propsOutput,
         takesShow: false,
         run: async (args) => {
-            const parsed = checkParams(noParams, args);
+            const parsed = checkAgentParams(noParams, args);
             if ("refusal" in parsed) return { result: parsed.refusal };
             const [items, geometry, rows] = await Promise.all([
                 getItems({ db }),
@@ -352,8 +359,7 @@ function listPropsTool(): AgentToolSpec {
             const props = items.map((item) => {
                 const size = firstSize.get(item.id);
                 return {
-                    id: item.marcher_id,
-                    item_id: item.id,
+                    id: encodeId("m", item.marcher_id),
                     name: names.get(item.marcher_id) ?? null,
                     kind: item.kind,
                     surface_type: item.surface_type ?? null,
@@ -407,7 +413,7 @@ function sectionAppearancesTool(): AgentToolSpec {
         output: appearancesOutput,
         takesShow: false,
         run: async (args) => {
-            const parsed = checkParams(noParams, args);
+            const parsed = checkAgentParams(noParams, args);
             if ("refusal" in parsed) return { result: parsed.refusal };
             const appearances = await getSectionAppearances({ db });
             return {

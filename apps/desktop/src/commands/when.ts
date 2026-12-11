@@ -1,6 +1,10 @@
 import { z } from "zod";
 import tolgee from "@/global/singletons/Tolgee";
-import { resolveContextToken } from "@/agents/contextToken";
+import { encodeIds, idSchema } from "@/agents/agentIds";
+import {
+    resolveContextToken,
+    type ContextSnapshot,
+} from "@/agents/contextToken";
 import type { DbConnection, DbTransaction } from "@/db-functions/types";
 import {
     useTimelineSelectionStore,
@@ -27,12 +31,10 @@ export const whenSchema = z
     .union([
         z
             .object({
-                page: z
-                    .number()
-                    .int()
-                    .describe(
-                        "A page's id (from the show summary or get_context): the edit acts on that page's positions. The first page is the starting positions (Home).",
-                    ),
+                page: idSchema(
+                    "pg",
+                    "A page's id like pg_31, from the show summary or get_context (not its number): the edit acts on that page's positions. The first page is the starting positions (Home).",
+                ),
             })
             .strict(),
         z
@@ -86,24 +88,28 @@ function boxesOf(
     );
 }
 
+/**
+ * While the person has a move isolated, positions are read from its plan, which an agent's edit
+ * would read stale or for the wrong page: agents wait until isolation ends
+ */
+function isolationRefusal(): CommandRefusal | undefined {
+    if (
+        !useTimelineSelectionStore.getState().isolation &&
+        !useIsolationPlanStore.getState().current
+    )
+        return undefined;
+    return refuse("edit_refused", tolgee.t("commands.refusals.moveIsolated"), {
+        param: "when",
+    });
+}
+
 /** `when` as the timeline's edit state, or the refusal saying why it can't be */
 export async function resolveWhen(
     when: When,
     db: DbConnection | DbTransaction,
 ): Promise<ResolvedWhen | { refusal: CommandRefusal }> {
-    // While the person has a move isolated, positions are read from its plan, which an agent's
-    // edit would read stale or for the wrong page: agents wait until isolation ends
-    if (
-        useTimelineSelectionStore.getState().isolation ||
-        useIsolationPlanStore.getState().current
-    )
-        return {
-            refusal: refuse(
-                "edit_refused",
-                tolgee.t("commands.refusals.moveIsolated"),
-                { param: "when" },
-            ),
-        };
+    const isolated = isolationRefusal();
+    if (isolated) return { refusal: isolated };
     const { pages } = await readShowTiming(db);
     const flags = pageFlags(pages);
     const pageBoxes = boxesOf(flags);
@@ -140,7 +146,13 @@ export async function resolveWhen(
                         ? "commands.refusals.contextChanged"
                         : "commands.refusals.unknownContext",
                 ),
-                { param: "when" },
+                {
+                    param: "when",
+                    // What the person has now, so the agent can decide without another read
+                    ...(resolved.code === "context_changed"
+                        ? { current: contextAsAgentSees(resolved.current) }
+                        : {}),
+                },
             ),
         };
     // The person's context is still the one the token froze, the selected move included
@@ -164,5 +176,35 @@ export async function resolveWhen(
             windowTimelineId: resolved.snapshot.windowMoveId,
         },
         pageId: page?.page.id ?? null,
+    };
+}
+
+/** The person's context as a `context_changed` refusal shows it: ids as agents see them */
+function contextAsAgentSees(context: ContextSnapshot): Record<string, unknown> {
+    const { time } = context;
+    return {
+        selection: encodeIds("m", context.marcherIds),
+        time: {
+            kind: time.kind,
+            ...(time.kind === "range"
+                ? { start_beat: time.start, end_beat: time.end }
+                : {}),
+        },
+        isolated_move: context.isolatedMoveId !== null,
+    };
+}
+
+/** Where a resolved `when` acts, for a result's `target` */
+export function targetOf(resolved: ResolvedWhen): {
+    page: number | null;
+    start_beat?: number;
+    end_beat?: number;
+} {
+    const { selection } = resolved.state;
+    return {
+        page: resolved.pageId,
+        ...(selection.kind === "range"
+            ? { start_beat: selection.start, end_beat: selection.end }
+            : {}),
     };
 }

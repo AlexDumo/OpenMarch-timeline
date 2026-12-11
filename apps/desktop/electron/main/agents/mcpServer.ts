@@ -105,6 +105,20 @@ export function toCallToolResult(
     };
 }
 
+/**
+ * What every OpenMarch tool shares, said once for the agent's model instead of in each tool
+ * (council plan 2026-12-11). English: it is read by a model, not shown to the person.
+ */
+export const SERVER_INSTRUCTIONS = [
+    "OpenMarch designs marching band drill: performers (marchers and props) on a field, pages (sets of positions) over musical counts, and a timeline with a start flag and a playhead.",
+    "Ids carry their kind: m_41 is a marcher or prop, pg_31 a page. A page id is not its number: page pg_31 may be the show's 5th page. Read ids from the tools; never build them from names or numbers.",
+    "Start with get_show_summary. Pass its show.id as `show` to every change; if another show is open, the change is refused with show_changed.",
+    "Every result carries show.revision. Pass the revision you read as `expect_revision` on a change that depends on what you read; if the show changed since, it is refused with stale_revision and nothing changes: read again, then retry.",
+    "Tools never act on the person's selection by themselves. Call get_context to read what they selected and their time selection; pass its ids, or its `context` token as `when`, which is refused with context_changed if they changed it since.",
+    "Each change is one undo step. Its result says what changed (`changed`, `report`) and gives its `step` id: describe_step reads it back, undo_my_last_change takes it back while it is the newest change.",
+    "A refusal changes nothing. Its `code` says why, `param` names the parameter by its full path, and `expected` says what it takes.",
+].join("\n"); // i18n-ignore: read by the agent's model, not shown to the person
+
 /** A factory for one server instance per request (URL route) or per connection (socket route) */
 export function createAgentServerFactory(
     deps: AgentServerDeps,
@@ -116,7 +130,7 @@ export function createAgentServerFactory(
         // The low-level server: tools are the renderer's, registered by hand (Implementation notes)
         const server = new Server(
             { name: SERVER_NAME, title: "OpenMarch", version: deps.version }, // i18n-ignore: product name
-            { capabilities: { tools: {} } },
+            { capabilities: { tools: {} }, instructions: SERVER_INSTRUCTIONS },
         );
         server.onerror = onError;
 
