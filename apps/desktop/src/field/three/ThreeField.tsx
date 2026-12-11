@@ -1,3 +1,4 @@
+import { AudienceMark } from "./AudienceMark";
 import type { CountClock } from "@/timeline/countGrid";
 import {
     useCallback,
@@ -31,17 +32,8 @@ import {
     allItemsQueryOptions,
     allMarcherRowsQueryOptions,
     fieldPropertiesQueryOptions,
-    itemGeometryQueryOptions,
     moveMarchersInTargetMutationOptions,
 } from "@/hooks/queries";
-import { showAssetsQueryOptions } from "@/hooks/queries/useShowAssets";
-import { libraryModels } from "@/showAssets/libraryModels";
-import {
-    beatIndexesById,
-    itemOutlineChanges,
-} from "@/items/itemOutlineTimeline";
-import { propColorsByMarcher } from "@/items/propColor";
-import { usePropTurns } from "@/items/usePropTurns";
 import { useDatabaseReady } from "@/hooks/useDatabaseReady";
 import { useTimingObjects } from "@/hooks";
 import { useFieldImage } from "@/view3d/window/useFieldImage";
@@ -86,6 +78,8 @@ import {
 } from "@/shapes/placed/PlacedBoxesOverlay";
 import { ShapeEditor } from "@/shapes/editor/ShapeEditorBar";
 import { PathEditor } from "@/pathways/PathEditor";
+import { RecordModeFrame, RecordPathCounter } from "@/pathways/RecordPath";
+import { useRecordPathStore } from "@/pathways/recordPathStore";
 import HandleMenu from "@/shapes/editor/HandleMenu";
 import FavoritesRing from "@/shapes/tool/FavoritesRing";
 import DockedCommandBar from "@/shortcuts/palette/DockedCommandBar";
@@ -116,6 +110,7 @@ import {
 import type { FieldRect } from "@/field/editor/selectionArea";
 import { FieldMarchers } from "./fieldMarchers";
 import { FieldItems } from "./fieldItems";
+import { useShowFieldItems } from "@/hooks/useShowFieldItems";
 import FieldOverlay from "./FieldOverlay";
 import TouchModifierButtons from "@/components/canvas/touch/TouchModifierButtons";
 import FieldContextMenu, { useFieldMenu } from "./FieldContextMenu";
@@ -124,7 +119,7 @@ import { attachFieldGestures } from "./fieldGestures";
 import { fingerRole, holdDragArea, penDrag } from "./fieldDragModes";
 import { useFieldAreaTool } from "@/field/fieldSelectTool";
 import { runFieldHistory } from "./fieldHistory";
-import { cameraBounds, useFieldViewStore } from "./fieldView";
+import { aimFieldCamera, useFieldViewStore } from "./fieldView";
 import {
     attachFieldNavigation,
     enterFieldEditView,
@@ -133,6 +128,7 @@ import {
     glideToFitAfterResize,
     resetView,
     settleView,
+    setViewTurn,
 } from "./fieldNavigation";
 import { GlyphAtlas } from "./sdfText";
 import { selectionBoxPadding } from "./selectionRing";
@@ -148,6 +144,8 @@ import BackgroundImageLayer from "./layers/BackgroundImageLayer";
 import VenueUnderlayLayer from "./venueUnderlay/VenueUnderlayLayer";
 import CameraMarkerLayer from "./venueUnderlay/CameraMarkerLayer";
 import CameraHandle from "./venueUnderlay/CameraHandle";
+import CameraSwitcher from "./venueUnderlay/CameraSwitcher";
+import DirectorPanel from "@/cameraLane/DirectorPanel";
 import {
     styleBaseColor,
     venueAround,
@@ -155,16 +153,21 @@ import {
     washedColor,
     withLightLines,
 } from "./venueUnderlay/fieldVenue";
+import {
+    useFieldViewTurnActions,
+    useFieldViewTurns,
+} from "@/field/fieldViewTurns";
 import { useFieldVenueAction } from "./venueUnderlay/useFieldVenueAction";
 import { useVenueSettings } from "@/hooks/queries/useVenueSettings";
 import { KIT_FIELD_STYLE, kitFieldStyle } from "@/view3d/core/kits/fieldStyle";
 import { shownKit } from "@/view3d/core/venueSettings";
 import MarchersLayer from "./layers/MarchersLayer";
-import ItemsLayer from "./layers/ItemsLayer";
+import ItemsLayer, { ITEMS_RENDER_ORDER } from "./layers/ItemsLayer";
 import LabelsLayer, { type LabelStyle } from "./layers/LabelsLayer";
 import FacingCaretsLayer from "./layers/FacingCaretsLayer";
 import { useEquipmentIcons } from "@/cues/useEquipmentIcons";
 import { useFieldFacing } from "@/cues/useFieldFacing";
+import { useFieldPresence } from "@/cues/useFieldPresence";
 import { useShowCues } from "@/cues/useShowCues";
 import { useFlagPictures } from "./useFlagPictures";
 import OverlayLayer from "./layers/OverlayLayer";
@@ -208,8 +211,6 @@ import {
  * labels (1.9) and marchers (2). Collision markers sit over the marchers.
  */
 const FOCUS_ORDER = 1.4;
-/** Props and equipment lie on the field, under everything the timeline draws (C2.1). */
-const ITEMS_ORDER = 1.3;
 const PATHS_ORDER = 1.5;
 const COLLISIONS_ORDER = 4;
 /** Performer figures (fork #1319): over the pathways, under the labels and the dots. */
@@ -303,6 +304,7 @@ function ThreeFieldView() {
         : KIT_FIELD_STYLE[venueKit];
     const venue3d = venueLook(fieldVenue, venueStyle);
     useFieldVenueAction(venueStyle);
+    useFieldViewTurnActions();
     // What the venue paints in Full color (its yard lines, hashes and numbers on turf): the grid
     // leaves those out, so the field's own markings show once
     const [venuePainted, setVenuePainted] =
@@ -520,6 +522,8 @@ function ThreeFieldView() {
         shapeOf,
     });
     const { dimming, look } = timeline;
+    // Who's off the field at the beat drawn (Visible cues, fork #1245): hidden, or faint
+    useFieldPresence(marchers, dimming, showCues);
     // The Follow tool's line, or Set order's (pathways step 4g): everyone else fades
     const followFocus = useFollowFocus();
     const sweepFocus = useOrderSweepFocus();
@@ -849,6 +853,8 @@ function ThreeFieldView() {
     const opened = useRef(false);
     usePreviewFit(preview, ready, settled);
     useFieldEditFit(fieldEditing, ready);
+    // Record mode: the path chip's edits wait until Done (the takes own the field)
+    const recordMode = useRecordPathStore((s) => s.phase !== "idle");
 
     return (
         <div
@@ -860,8 +866,12 @@ function ThreeFieldView() {
             )}
             data-testid="threeField"
         >
+            <RecordModeFrame />
+            {/* Record mode's bar, or a take's count and its Stop and Discard, inside the field */}
+            <RecordPathCounter />
             {/* What a drag edits: Preview edits nothing */}
-            {!preview && !fieldEditing && (
+            {/* Record mode's bar says what a take records instead */}
+            {!preview && !fieldEditing && !recordMode && (
                 <>
                     <TimelineIsolationBar />
                     <TimelineFromStartBadge />
@@ -969,7 +979,7 @@ function ThreeFieldView() {
                             items={items}
                             dimming={dimming}
                             theme={fieldProperties.theme}
-                            renderOrder={ITEMS_ORDER}
+                            renderOrder={ITEMS_RENDER_ORDER}
                         />
                         <OverlayLayer
                             plan={timeline.focus}
@@ -1060,6 +1070,18 @@ function ThreeFieldView() {
                 {fieldProperties && (
                     <CameraHandle fieldProperties={fieldProperties} />
                 )}
+                {/* Where the audience is, while the field is turned */}
+                {fieldProperties && (
+                    <AudienceMark fieldProperties={fieldProperties} />
+                )}
+                {/* Director Mode's cameras on the field and its camera list (fork #1519) */}
+                {fieldProperties && (
+                    <CameraSwitcher
+                        fieldProperties={fieldProperties}
+                        showCues={showCues}
+                    />
+                )}
+                <DirectorPanel />
                 {/* A line's order, and Set order's sweep (pathways step 4g) */}
                 {fieldProperties && (
                     <MarcherOrderOverlay
@@ -1072,8 +1094,12 @@ function ThreeFieldView() {
                 {fieldProperties && (
                     <ShapeEditor stepPx={fieldProperties.pixelsPerStep} />
                 )}
-                {fieldProperties && !isPlaying && (
-                    <PathEditor fieldProperties={fieldProperties} />
+                {fieldProperties && !isPlaying && !recordMode && (
+                    <PathEditor
+                        fieldProperties={fieldProperties}
+                        marchers={marchers}
+                        items={items}
+                    />
                 )}
                 {/* Edit lines' rulers and lines, over everything that edits the drill */}
                 {fieldProperties && editingLines && (
@@ -1111,69 +1137,17 @@ function ThreeFieldView() {
 }
 
 /**
- * Keeps the field's items (C2.1) in step with the show: which marchers rows
- * are items, their Outline changes by beat, and which the user hid. Returns
- * each item's label by marcher id: its name (or drill number) when names are
- * shown, else nothing.
+ * Keeps the field's items (C2.1) in step with the show (`useShowFieldItems`), leaving out the
+ * props the user hid. Returns each item's label by marcher id: its name (or drill number) when
+ * names are shown, else nothing.
  */
 function useFieldItems(
     items: FieldItems,
-    beats: readonly { id: number; index: number }[],
+    beats: Parameters<typeof useShowFieldItems>[0],
 ): ReadonlyMap<number, string> {
-    const { data: itemRows } = useQuery(allItemsQueryOptions());
-    const { data: geometry } = useQuery(itemGeometryQueryOptions());
-    // A prop's turn is its Facing (ADR 0015, 2026-12-05)
-    const turns = usePropTurns(itemRows);
-    const { data: assets } = useQuery(showAssetsQueryOptions());
-    const library = useMemo(() => libraryModels(assets), [assets]);
-    const { hiddenPropIds, showPropNames, propNameOverrides } =
-        useUiSettingsStore(
-            useShallow((s) => ({
-                hiddenPropIds: s.uiSettings.hiddenPropIds,
-                showPropNames: s.uiSettings.showPropNames,
-                propNameOverrides: s.uiSettings.propNameOverrides,
-            })),
-        );
-    useEffect(() => {
-        const rows = itemRows ?? [];
-        items.set({
-            itemIds: new Set(rows.map((item) => item.marcher_id)),
-            changes: itemOutlineChanges({
-                items: rows,
-                geometry: geometry ?? [],
-                beatIndexes: beatIndexesById(beats),
-            }),
-            turns,
-            hidden: new Set(
-                rows
-                    .filter((item) => hiddenPropIds[item.id])
-                    .map((item) => item.marcher_id),
-            ),
-            colors: propColorsByMarcher(rows),
-            locked: new Set(
-                rows.filter((item) => item.locked).map((i) => i.marcher_id),
-            ),
-            models: new Map(
-                rows.flatMap((item) =>
-                    item.model ? [[item.marcher_id, item.model] as const] : [],
-                ),
-            ),
-            library,
-        });
-    }, [items, itemRows, geometry, turns, beats, hiddenPropIds, library]);
-    return useMemo(
-        () =>
-            new Map(
-                (itemRows ?? []).map((item) => [
-                    item.marcher_id,
-                    (propNameOverrides[item.id] ?? showPropNames)
-                        ? item.marcher.name ||
-                          `${item.marcher.drill_prefix}${item.marcher.drill_order}`
-                        : "",
-                ]),
-            ),
-        [itemRows, showPropNames, propNameOverrides],
-    );
+    const { data, labels } = useShowFieldItems(beats);
+    useEffect(() => items.set(data), [items, data]);
+    return labels;
 }
 
 /**
@@ -1330,12 +1304,27 @@ function FieldCamera({
         }
     }, [width, height, fieldProperties, strips, ready, opened, settled]);
 
+    // The field turned on screen (`fieldViewTurns.ts`). The Edit field mode's rulers read the
+    // field as the audience sees it, so it turns back while it's on
+    const turns = useFieldViewTurns();
+    const fieldEditing = useIsFieldEditMode();
+    // Only a turn picked while the field shows turns smoothly: opening a show turned, or the Edit
+    // field mode turning it back and forth, lands at once
+    const shownTurns = useRef<number | null>(null);
+    useLayoutEffect(() => {
+        const animate =
+            !fieldEditing &&
+            shownTurns.current !== null &&
+            shownTurns.current !== turns;
+        shownTurns.current = fieldEditing ? null : turns;
+        setViewTurn(fieldEditing ? 0 : turns, { animate });
+    }, [turns, fieldEditing]);
+
     useLayoutEffect(() => {
         const apply = () => {
             const view = useFieldViewStore.getState();
             if (view.width <= 0 || view.height <= 0) return;
-            Object.assign(camera, cameraBounds(view));
-            camera.updateProjectionMatrix();
+            aimFieldCamera(camera, view);
             invalidate();
         };
         apply();

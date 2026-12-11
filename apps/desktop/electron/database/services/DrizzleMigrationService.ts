@@ -2,6 +2,7 @@
 // cspell:ignore Millis (drizzle's `folderMillis`)
 import { readMigrationFiles, type MigrationMeta } from "drizzle-orm/migrator";
 import { movePropTurnsToFacing } from "../propTurnsToFacing";
+import { moveHiddenAppearancesToVisible } from "../hiddenAppearancesToVisible";
 import * as schema from "../migrations/schema";
 import path from "path";
 import fs from "fs";
@@ -346,8 +347,12 @@ export class DrizzleMigrationService {
             // A prop's turn is its Facing (ADR 0015, 2026-12-05): turns stored the old way move
             // into Facing cues, with the history triggers dropped so the move is no undo step. A
             // page-model file has no props until its conversion.
-            if (userVersion !== PAGE_MODEL_USER_VERSION)
+            if (userVersion !== PAGE_MODEL_USER_VERSION) {
                 movePropTurnsToFacing(this.rawDb);
+                // Visible replaces the appearance eye (fork #1245): hidden section styles and tag
+                // appearances move into Visible cues, as no undo step either
+                moveHiddenAppearancesToVisible(this.rawDb);
+            }
             inOneTransaction(this.rawDb, () => createAllTriggers(this.rawDb));
             this.rawDb.prepare("PRAGMA foreign_keys = ON").run();
 
@@ -359,7 +364,7 @@ export class DrizzleMigrationService {
             markLaneModelIfLaned(this.rawDb);
             // A file at 8 or below holding an order mark saved before #1099 is written as 21
             markOrderModelIfOrdered(this.rawDb);
-            // Every file 0031 has run on is written as 23, so builds before it refuse it
+            // Every file 0032 has run on is written as 26, so builds before it refuse it
             markShapeAtCountModel(this.rawDb);
 
             console.log("Drizzle migrations applied successfully.");

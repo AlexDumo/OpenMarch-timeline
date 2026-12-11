@@ -28,7 +28,11 @@ import type { FieldRect } from "@/field/editor/selectionArea";
 import type { PropToolShape } from "@/field/editor/propTool";
 import type { FieldMarchers } from "./fieldMarchers";
 import type { FieldItems } from "./fieldItems";
-import { fieldToElement, useFieldViewStore } from "./fieldView";
+import {
+    fieldSvgTransform,
+    fieldToElement,
+    useFieldViewStore,
+} from "./fieldView";
 import { ScissorsIcon } from "@phosphor-icons/react";
 import {
     SCISSORS_RADIUS_PX,
@@ -61,6 +65,10 @@ import {
     placeGroupLabels,
 } from "@/shapes/field/groupDrawing";
 import { PivotHint } from "./PivotHint";
+import {
+    AgentHighlightBadge,
+    AgentHighlightRings,
+} from "./AgentHighlightOverlay";
 import HeldRolesChip, { HeldRolesChipBelowTip } from "./HeldRolesChip";
 import { useFieldUnderlayStore } from "@/field/editor/fieldUnderlayStore";
 import { useSelectionCoverStore } from "@/field/editor/selectionCoverStore";
@@ -332,8 +340,10 @@ export default function FieldOverlay({
                     />
                 )}
                 {propTool && <PropToolPreview tool={propTool} theme={theme} />}
+                <AgentHighlightRings marchers={marchers} items={items} />
                 <SplitMark />
             </svg>
+            <AgentHighlightBadge marchers={marchers} items={items} />
             {modeDrawing?.tip && (
                 <ModeTip tip={modeDrawing.tip} touch={touch} />
             )}
@@ -590,16 +600,17 @@ function Marquee({
     theme: FieldTheme;
 }) {
     const view = useFieldViewStore();
-    const topLeft = fieldToElement(view, rect.left, rect.top);
-    const bottomRight = fieldToElement(view, rect.right, rect.bottom);
+    // Turned (the performers' view), the field's top-left corner is drawn bottom-right
+    const a = fieldToElement(view, rect.left, rect.top);
+    const b = fieldToElement(view, rect.right, rect.bottom);
     return (
         <rect
             data-testid="fieldMarquee"
             data-subtract={subtract}
-            x={topLeft.x}
-            y={topLeft.y}
-            width={bottomRight.x - topLeft.x}
-            height={bottomRight.y - topLeft.y}
+            x={Math.min(a.x, b.x)}
+            y={Math.min(a.y, b.y)}
+            width={Math.abs(b.x - a.x)}
+            height={Math.abs(b.y - a.y)}
             fill={rgbaToString({ ...theme.shape, a: subtract ? 0.08 : 0.2 })}
             stroke={rgbaToString(theme.shape)}
             strokeWidth={MARQUEE_WIDTH}
@@ -695,6 +706,8 @@ const PATH_HALO_ALPHA = 0.3;
  */
 const GROUP_RING = "rgb(59, 130, 246)";
 const OWN_RING = "rgb(249, 115, 22)";
+/** Record mode's armed marchers: the record button's red */
+const RECORD_RING = "rgb(220, 38, 38)";
 const MEMBER_RING_SCALE = 1.9;
 const MEMBER_RING_WIDTH = 2;
 /** A detached member's ring: dashed, off the group path (interaction system, rule 5) */
@@ -1602,7 +1615,13 @@ const ShapeBody = memo(function ShapeBody({
                     y={ring.at.y}
                     r={DOT_RADIUS * scale * MEMBER_RING_SCALE}
                     fill="none"
-                    stroke={ring.kind === "group" ? GROUP_RING : OWN_RING}
+                    stroke={
+                        ring.kind === "group"
+                            ? GROUP_RING
+                            : ring.kind === "record"
+                              ? RECORD_RING
+                              : OWN_RING
+                    }
                     strokeWidth={MEMBER_RING_WIDTH}
                     strokeDasharray={ring.dashed ? MEMBER_RING_DASH : undefined}
                     vectorEffect="non-scaling-stroke"
@@ -2161,7 +2180,7 @@ function ModeDrawing({
     const controls = controlsStyle(drawing.calm);
     // What scales with the field is drawn in field units under the view's transform, and redrawn
     // only when the drawing changes, not on every pan or zoom frame (#455)
-    const transform = `translate(${view.panX} ${view.panY}) scale(${z})`;
+    const transform = fieldSvgTransform(view);
     const spotShape = useSpotShape(drawing, marchers, theme);
     return (
         <g data-testid={testId} data-stage={drawing.stage}>

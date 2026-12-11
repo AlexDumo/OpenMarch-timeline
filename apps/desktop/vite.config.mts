@@ -1,4 +1,4 @@
-// cspell:words ndarray
+// cspell:words ndarray mcpb
 import { rmSync } from "node:fs";
 import path from "node:path";
 import { defineConfig } from "vite";
@@ -35,6 +35,14 @@ export default defineConfig(({ command }) => {
             ],
             extensions: [".js", ".ts", ".jsx", ".tsx", ".json"],
         },
+        build: {
+            rollupOptions: {
+                input: {
+                    main: path.join(__dirname, "index.html"),
+                    view3d: path.join(__dirname, "view3d.html"),
+                },
+            },
+        },
         // The model import worker's Draco decoder (fork #998)
         worker: { plugins: () => [modelImportWorker()] },
         plugins: [
@@ -50,8 +58,9 @@ export default defineConfig(({ command }) => {
             }),
             electron([
                 {
-                    // Main-Process entry file of the Electron App.
-                    entry: "electron/main/index.ts",
+                    // Main-Process entry file of the Electron App: `start.ts` checks for the
+                    // agents relay (`--mcp-stdio`) before the app's own startup (`index.ts`) loads
+                    entry: { index: "electron/main/start.ts" },
                     onstart(options) {
                         if (process.env.VSCODE_DEBUG) {
                             console.log(
@@ -92,6 +101,9 @@ export default defineConfig(({ command }) => {
                     entry: [
                         "electron/database/convertOnOpenWorker.ts",
                         "electron/database/reportCopyWorker.ts",
+                        // The agents relay as a plain Node script, for Claude Desktop's
+                        // `.mcpb` bundle (ADR 0022)
+                        "electron/main/agents/relayNode.ts",
                     ],
                     onstart() {
                         // Each conversion starts a fresh worker, so a rebuild needs no restart.

@@ -1,7 +1,7 @@
 {
     "version": "6",
     "dialect": "sqlite",
-    "id": "dc979616-ab15-42ca-9030-00a41f053dae",
+    "id": "8322e2b3-1e12-4975-a09b-d396fba90520",
     "prevId": "43902056-4fc8-41a4-bd61-050a8269e57f",
     "tables": {
         "audio_files": {
@@ -154,6 +154,177 @@
                 "beats_include_in_measure": {
                     "name": "beats_include_in_measure",
                     "value": "include_in_measure IN (0, 1)"
+                }
+            }
+        },
+        "cinema_sequences": {
+            "name": "cinema_sequences",
+            "columns": {
+                "id": {
+                    "name": "id",
+                    "type": "integer",
+                    "primaryKey": true,
+                    "notNull": true,
+                    "autoincrement": false
+                },
+                "name": {
+                    "name": "name",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "autoincrement": false
+                },
+                "sort": {
+                    "name": "sort",
+                    "type": "real",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "autoincrement": false,
+                    "default": 0
+                },
+                "notes": {
+                    "name": "notes",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": false,
+                    "autoincrement": false
+                },
+                "created_at": {
+                    "name": "created_at",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "autoincrement": false,
+                    "default": "(CURRENT_TIMESTAMP)"
+                },
+                "updated_at": {
+                    "name": "updated_at",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "autoincrement": false,
+                    "default": "(CURRENT_TIMESTAMP)"
+                }
+            },
+            "indexes": {},
+            "foreignKeys": {},
+            "compositePrimaryKeys": {},
+            "uniqueConstraints": {},
+            "checkConstraints": {}
+        },
+        "cinema_shots": {
+            "name": "cinema_shots",
+            "columns": {
+                "id": {
+                    "name": "id",
+                    "type": "integer",
+                    "primaryKey": true,
+                    "notNull": true,
+                    "autoincrement": false
+                },
+                "sequence_id": {
+                    "name": "sequence_id",
+                    "type": "integer",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "autoincrement": false
+                },
+                "beat_id": {
+                    "name": "beat_id",
+                    "type": "integer",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "autoincrement": false
+                },
+                "camera_id": {
+                    "name": "camera_id",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": false,
+                    "autoincrement": false
+                },
+                "transition": {
+                    "name": "transition",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "autoincrement": false,
+                    "default": "'cut'"
+                },
+                "transition_counts": {
+                    "name": "transition_counts",
+                    "type": "integer",
+                    "primaryKey": false,
+                    "notNull": false,
+                    "autoincrement": false
+                },
+                "shot_json": {
+                    "name": "shot_json",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "autoincrement": false,
+                    "default": "'{}'"
+                },
+                "created_at": {
+                    "name": "created_at",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "autoincrement": false,
+                    "default": "(CURRENT_TIMESTAMP)"
+                },
+                "updated_at": {
+                    "name": "updated_at",
+                    "type": "text",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "autoincrement": false,
+                    "default": "(CURRENT_TIMESTAMP)"
+                }
+            },
+            "indexes": {
+                "cinema_shots_beat_id_idx": {
+                    "name": "cinema_shots_beat_id_idx",
+                    "columns": ["beat_id"],
+                    "isUnique": false
+                },
+                "cinema_shots_sequence_beat_unique": {
+                    "name": "cinema_shots_sequence_beat_unique",
+                    "columns": ["sequence_id", "beat_id"],
+                    "isUnique": true
+                }
+            },
+            "foreignKeys": {
+                "cinema_shots_sequence_id_cinema_sequences_id_fk": {
+                    "name": "cinema_shots_sequence_id_cinema_sequences_id_fk",
+                    "tableFrom": "cinema_shots",
+                    "tableTo": "cinema_sequences",
+                    "columnsFrom": ["sequence_id"],
+                    "columnsTo": ["id"],
+                    "onDelete": "cascade",
+                    "onUpdate": "no action"
+                },
+                "cinema_shots_beat_id_beats_id_fk": {
+                    "name": "cinema_shots_beat_id_beats_id_fk",
+                    "tableFrom": "cinema_shots",
+                    "tableTo": "beats",
+                    "columnsFrom": ["beat_id"],
+                    "columnsTo": ["id"],
+                    "onDelete": "cascade",
+                    "onUpdate": "no action"
+                }
+            },
+            "compositePrimaryKeys": {},
+            "uniqueConstraints": {},
+            "checkConstraints": {
+                "cinema_shots_shot_json_check": {
+                    "name": "cinema_shots_shot_json_check",
+                    "value": "json_valid(shot_json) AND json_type(shot_json) = 'object'"
+                },
+                "cinema_shots_transition_counts_check": {
+                    "name": "cinema_shots_transition_counts_check",
+                    "value": "transition_counts IS NULL OR (typeof(transition_counts) = 'integer' AND transition_counts >= 1)"
                 }
             }
         },
@@ -2211,18 +2382,11 @@
                     "notNull": true,
                     "autoincrement": false
                 },
-                "beat": {
-                    "name": "beat",
-                    "type": "real",
-                    "primaryKey": false,
-                    "notNull": true,
-                    "autoincrement": false
-                },
-                "shape_key": {
-                    "name": "shape_key",
+                "timeline_id": {
+                    "name": "timeline_id",
                     "type": "integer",
                     "primaryKey": false,
-                    "notNull": true,
+                    "notNull": false,
                     "autoincrement": false
                 },
                 "kind": {
@@ -2270,29 +2434,24 @@
                     "default": "(CURRENT_TIMESTAMP)"
                 }
             },
-            "indexes": {
-                "timeline_shape_recipes_beat": {
-                    "name": "timeline_shape_recipes_beat",
-                    "columns": ["beat"],
-                    "isUnique": false
-                },
-                "timeline_shape_recipes_shape_key": {
-                    "name": "timeline_shape_recipes_shape_key",
-                    "columns": ["shape_key"],
-                    "isUnique": false
+            "indexes": {},
+            "foreignKeys": {
+                "timeline_shape_recipes_timeline_id_timelines_id_fk": {
+                    "name": "timeline_shape_recipes_timeline_id_timelines_id_fk",
+                    "tableFrom": "timeline_shape_recipes",
+                    "tableTo": "timelines",
+                    "columnsFrom": ["timeline_id"],
+                    "columnsTo": ["id"],
+                    "onDelete": "cascade",
+                    "onUpdate": "no action"
                 }
             },
-            "foreignKeys": {},
             "compositePrimaryKeys": {},
             "uniqueConstraints": {},
             "checkConstraints": {
                 "timeline_shape_recipes_params_check": {
                     "name": "timeline_shape_recipes_params_check",
                     "value": "json_valid(params)"
-                },
-                "timeline_shape_recipes_beat_check": {
-                    "name": "timeline_shape_recipes_beat_check",
-                    "value": "typeof(beat) IN ('integer', 'real') AND beat >= 0"
                 }
             }
         },

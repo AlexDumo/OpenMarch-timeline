@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { NUDGE_ACTION_IDS, type NudgeArgs } from "@/shortcuts/definitions";
+import { nudgeOnScreen } from "@/shortcuts/nudge";
 import {
     useActionHandler,
     useActionHandlerGroup,
@@ -87,7 +88,7 @@ export function PlacedBoxKeys(): null {
             const field = currentShapeField();
             const box = useBoxSelectionStore.getState().selected;
             if (!field || !box) return;
-            const nudge = args as unknown as NudgeArgs;
+            const nudge = nudgeOnScreen(args as unknown as NudgeArgs);
             // Splitting from the keyboard, the arrows step through the marks: Shift (the fine
             // nudge) moves a circle's far end
             if (useKeyboardSplitStore.getState().active) {

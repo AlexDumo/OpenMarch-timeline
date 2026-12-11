@@ -41,7 +41,7 @@ import { pickPerformerIndex } from "../camera/followMath";
 import { useFollowStore } from "../camera/followStore";
 import { performersMoved, setPerformerSource } from "../camera/performerTrack";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useFrame } from "@react-three/fiber";
+import { useFrame, useThree } from "@react-three/fiber";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { recheckUniformPack } from "@/hooks/queries/useUniformPack";
 import {
@@ -52,13 +52,11 @@ import {
 } from "@openmarch/core";
 import {
     Color,
-    CylinderGeometry,
     DoubleSide,
     DynamicDrawUsage,
     InstancedBufferAttribute,
     InstancedMesh,
     MeshBasicMaterial,
-    MeshStandardMaterial,
     RingGeometry,
     SRGBColorSpace,
 } from "three";
@@ -87,13 +85,22 @@ import {
     countAt,
     msAtCount,
 } from "@/view3d/core/marchers/countClock";
-import { plannedClips, eventRows } from "@/view3d/core/marchers/planner";
+import {
+    plannedClips,
+    eventRows,
+    plainRow,
+} from "@/view3d/core/marchers/planner";
+import { roomForBuiltChanges } from "@/view3d/render/bakeFormat";
+import { isLiveName } from "./marchers/liveChange";
+import { NO_LIVE_PROGRESS, publishLiveProgress } from "./liveProgressStore";
 import {
     CLASS_HEIGHT_M,
     defaultPerformerBody,
     bassOptions,
     fillToNumber,
     sectionUniform,
+    type BodyType,
+    type HeightClass,
 } from "@/view3d/core/marchers/looks";
 import { useShowPositions } from "@/view3d/positions";
 import { useShowProps } from "@/hooks/useShowProps";
@@ -108,25 +115,31 @@ import { PODIUM_CLIP } from "@/view3d/core/props/platformLift";
 import { useView3dSyncStore } from "@/view3d/sync/view3dSyncStore";
 import type { View3dSelection } from "@/view3d/sync/protocol";
 import { useView3dSceneStore } from "../sceneStore";
-import { requestDraw } from "../drawWake";
+import { requestDraw, requestLitDraw } from "../drawWake";
 import {
     PERFORMER_HEIGHT,
-    PERFORMER_RADIUS,
     RING_INNER_RADIUS,
     RING_OUTER_RADIUS,
     buildPerformerSlots,
     readAccentColor,
     writePerformerLooks,
-    writePerformerMatrices,
+    writeShownPerformers,
     writePerformerPositions,
     writeRingMatrices,
 } from "./performerData";
+import {
+    buildStandInGeometry,
+    createStandInMaterial,
+    writeStandInMatrices,
+} from "./performerStandIn";
+import { BlobShadows } from "./marchers/blobShadows";
 import type { MarcherSlotLook } from "./marchers/marcherBodies";
 import {
-    bandMovingCounts,
+    bandMovingFromSamples,
     compileWindowCues,
     MarcherMotion,
     planShow,
+    sampleDrill,
     STEP_AHEAD,
     type HornSlot,
     type ShowPlans,
@@ -134,6 +147,8 @@ import {
 import {
     clipName,
     useMarcherAssets,
+    bakeOptionsFor,
+    useContextRestores,
     useMarcherBodies,
 } from "./marchers/useMarcherBodies";
 import { useMarcherFlats } from "./marchers/useMarcherFlats";
@@ -165,7 +180,15 @@ import {
     probeRecording,
 } from "./playbackProbe";
 
-const CYLINDER_SEGMENTS = 20;
+/**
+ * A planning pass may spend this long building live changes (ms); the rest
+ * are built between frames, this long at a time, and the marchers waiting on
+ * them are planned again once all put-off changes finish building.
+ */
+const LIVE_PASS_MS = 150;
+const LIVE_SLICE_MS = 8;
+/** How often the build progress is published while building (ms). */
+const LIVE_PROGRESS_MS = 250;
 const RING_SEGMENTS = 32;
 
 interface PerformersProps {
@@ -310,6 +333,13 @@ export default function Performers({ fieldProperties }: PerformersProps) {
         () => [...new Set((marcherLooks ?? []).map((l) => l.body.heightClass))],
         [marcherLooks],
     );
+    // Low quality draws the shared block geometry from a single skeleton, so
+    // it only needs one 244 KB body GLB instead of all nine.
+    const neededBodies = useMemo<BodyType[]>(() => {
+        if (!marcherLooks || marcherLooks.length === 0) return [];
+        if (quality === "low") return ["neutral-average"];
+        return [...new Set(marcherLooks.map((l) => l.body.bodyType))];
+    }, [marcherLooks, quality]);
     // Percussion travels in a crab step unless Show settings say it slides;
     // only then do its clips load.
     const percussionTravel = performerDefaults(
@@ -334,10 +364,50 @@ export default function Performers({ fieldProperties }: PerformersProps) {
                 : [],
         [looksKey],
     );
+    // The non-8-to-5 wind direction-change pack (`turns/`) loads lazily only
+    // once a plan asks for a clip from it.
+    const [wantsTurns, setWantsTurns] = useState(false);
+    const wantsCrab = crabs?.includes(true) ?? false;
+    const assetRequestKey = `${heightClasses.join(",")}|${wantsCrab ? "1" : "0"}|${neededBodies.join(",")}`;
+    const [assetError, setAssetError] = useState<"stage1" | "stage2" | null>(
+        null,
+    );
+    useEffect(() => {
+        setAssetError(null);
+    }, [assetRequestKey]);
     const marcherAssets = useMarcherAssets(
         heightClasses,
-        crabs?.includes(true) ?? false,
+        wantsCrab,
+        neededBodies,
+        (stage) => setAssetError(stage),
+        wantsTurns,
     );
+    // Clear prior error once assets resolve.
+    useEffect(() => {
+        if (marcherAssets?.isFull) setAssetError(null);
+    }, [marcherAssets]);
+    // During Stage-1 asset load (`isFull === false`) or a low -> high quality
+    // switch while the remaining body GLBs download, keep rendering with the
+    // already-loaded assets (at low body detail until all needed bodies arrive)
+    // so the scene never flashes back to stand-ins.
+    const bodiesCoverQuality =
+        marcherAssets !== null &&
+        neededBodies.every((b) => marcherAssets.bodies.has(b));
+    const classesCoverQuality =
+        marcherAssets !== null &&
+        heightClasses.every((h) => marcherAssets.classes.has(h));
+    const renderQuality =
+        quality === "high" && bodiesCoverQuality ? "high" : "low";
+    const assetsFull =
+        marcherAssets !== null &&
+        marcherAssets.isFull &&
+        bodiesCoverQuality &&
+        classesCoverQuality;
+    const activeHeightClasses = useMemo<HeightClass[]>(
+        () => (assetsFull ? heightClasses : heightClasses.length ? [1] : []),
+        [assetsFull, heightClasses],
+    );
+    const activeCrabs = assetsFull ? crabs : null;
     // The count clock and every marcher's clip plan for the whole show.
     const { beats } = useTimingObjects();
     // Performers stand on the platform under their dot (C4.5), as drawn
@@ -379,18 +449,18 @@ export default function Performers({ fieldProperties }: PerformersProps) {
             ),
         );
     }, [marchers, marcherLooks, slots.ids]);
+    // Sample every marcher's drill once per drill/clock change and share it
+    // between `bandMovingKey` and `planShow` (avoids sampling twice on launch).
+    const sampledDrill = useMemo(
+        () => sampleDrill(slots.ids, slots.positions, clock, fieldProperties),
+        [slots, clock, fieldProperties],
+    );
     // Which counts anyone travels on, for the hold style (with the show set
     // to mark time, marchers mark time while the band moves). Keyed on its content, so a drill edit that
     // keeps the band's moving counts doesn't recompile and replan everyone.
     const bandMovingKey = useMemo(
-        () =>
-            bandMovingCounts(
-                slots.ids,
-                slots.positions,
-                clock,
-                fieldProperties,
-            ).join(""),
-        [slots, clock, fieldProperties],
+        () => bandMovingFromSamples(sampledDrill, clock.counts).join(""),
+        [sampledDrill, clock.counts],
     );
     // The styles the Held holds carry (ADR 0015 D-5), by count. Keyed on its
     // content, so only a change of style or of a styled hold's counts
@@ -409,6 +479,10 @@ export default function Performers({ fieldProperties }: PerformersProps) {
     const flagTiles = useFlagArtworkAtlas(flags);
     const flagValues = useMemo(() => flagCueValues(flags), [flags]);
     const flagOf = useMemo(() => showFlagOf(flags), [flags]);
+    const anyVisibleCue = useMemo(
+        () => storedCues?.some((c) => c.type === "visible") ?? false,
+        [storedCues],
+    );
     const cues = useMemo(() => {
         if (!marchers || !carriesKey || !cueSectionsKey || !storedCues)
             return null;
@@ -483,20 +557,30 @@ export default function Performers({ fieldProperties }: PerformersProps) {
         });
     }, [marcherLooks, uniformOf, dressKey]);
     const previousPlans = useRef<ShowPlans | null>(null);
+    // counts up when live changes put off by a planning pass have been built
+    const [liveBuilt, setLiveBuilt] = useState(0);
     const showPlans = useMemo(() => {
         if (!marcherAssets || !marcherLooks || !cues) return null;
+        marcherAssets.live.beginPass(LIVE_PASS_MS);
+        const planHeights: HeightClass[] = assetsFull
+            ? marcherLooks.map((l) => l.body.heightClass)
+            : marcherLooks.map(() => 1);
         const planned = planShow(
             slots.ids,
             slots.positions,
-            marcherLooks.map((l) => l.body.heightClass),
+            planHeights,
             clock,
             fieldProperties,
             marcherAssets.manifest,
             cues,
             previousPlans.current,
             dotMode,
-            crabs,
+            activeCrabs,
             directionChange,
+            marcherAssets.live.request,
+            () => marcherAssets.live.putOff,
+            !marcherAssets.hasTurns,
+            sampledDrill,
         );
         previousPlans.current = planned;
         // eslint-disable-next-line no-console -- planning time is a cost to watch at 2,000 marchers
@@ -509,26 +593,71 @@ export default function Performers({ fieldProperties }: PerformersProps) {
     }, [
         marcherAssets,
         marcherLooks,
+        assetsFull,
         slots,
         clock,
         fieldProperties,
         cues,
         dotMode,
         directionChange,
-        crabs,
+        activeCrabs,
+        sampledDrill,
+        liveBuilt,
     ]);
+    useEffect(() => {
+        if (showPlans?.needsTurns && !wantsTurns) setWantsTurns(true);
+    }, [showPlans?.needsTurns, wantsTurns]);
+    // The changes that pass had no time for are built between frames in short
+    // slices; waiting marchers replan (and bake) once when all of them finish,
+    // avoiding repeated mid-build replans and texture bakes.
+    useEffect(() => {
+        const live = marcherAssets?.live;
+        if (
+            !live ||
+            !showPlans ||
+            live.waitingCount === 0 ||
+            (showPlans.needsTurns && !marcherAssets?.hasTurns)
+        )
+            return;
+        let timer = 0;
+        let shown = 0;
+        const work = () => {
+            const left = live.buildWaiting(LIVE_SLICE_MS);
+            if (left === 0) {
+                publishLiveProgress(live.progress());
+                setLiveBuilt((n) => n + 1);
+                return;
+            }
+            // the overlay's ring: a few times a second is plenty
+            if (performance.now() - shown > LIVE_PROGRESS_MS) {
+                shown = performance.now();
+                publishLiveProgress(live.progress());
+            }
+            timer = window.setTimeout(work, 0);
+        };
+        timer = window.setTimeout(work, 0);
+        return () => window.clearTimeout(timer);
+    }, [marcherAssets, showPlans]);
+    // What each plan left to build, or couldn't build, for the overlay;
+    // nothing once the marchers are gone
+    useEffect(() => {
+        if (marcherAssets && showPlans)
+            publishLiveProgress(marcherAssets.live.progress());
+        else publishLiveProgress(NO_LIVE_PROGRESS);
+    }, [marcherAssets, showPlans]);
+    useEffect(() => () => publishLiveProgress(NO_LIVE_PROGRESS), []);
     const clipNames = useMemo(() => {
         const names = plannedClips(
             (showPlans?.plans ?? []).filter((p) => p !== null),
         );
-        for (const h of heightClasses) {
+        for (const h of activeHeightClasses) {
             names.add(clipName("attention", h));
             names.add(clipName(PLAYING_CLIP, h));
             names.add(clipName(PODIUM_CLIP, h));
         }
         // a right-foot move's rows are baked from their mirrored partners
         return clipsToLoad([...names], "left");
-    }, [showPlans, heightClasses]);
+    }, [showPlans, activeHeightClasses]);
     // Only the Feet rows some marcher plays: its planned clips, and
     // attention, the pit's playing pose and the podium stance for its height
     // class.
@@ -536,16 +665,17 @@ export default function Performers({ fieldProperties }: PerformersProps) {
         if (!marcherLooks) return undefined;
         const out = new Set<string>();
         marcherLooks.forEach((look, i) => {
-            out.add(clipName("attention", look.body.heightClass));
-            out.add(clipName(PLAYING_CLIP, look.body.heightClass));
-            out.add(clipName(PODIUM_CLIP, look.body.heightClass));
+            const h: HeightClass = assetsFull ? look.body.heightClass : 1;
+            out.add(clipName("attention", h));
+            out.add(clipName(PLAYING_CLIP, h));
+            out.add(clipName(PODIUM_CLIP, h));
             const plan = showPlans?.plans[i];
             if (!plan) return;
             for (const e of plan.events)
                 for (const c of eventRows(e)) if (c) out.add(c);
         });
         return [...out];
-    }, [marcherLooks, showPlans]);
+    }, [marcherLooks, showPlans, assetsFull]);
     // Each carrier's Horn/Equipment channel: its poses over the show.
     const hornSlots = useMemo<(HornSlot | null)[] | null>(() => {
         if (!marcherLooks || !performerLooks) return null;
@@ -564,29 +694,87 @@ export default function Performers({ fieldProperties }: PerformersProps) {
     }, [hornSlots]);
     const marcherFlats = useMarcherFlats(
         marcherLooks,
-        quality,
+        renderQuality,
         onUniformArtDamaged,
     );
     useEffect(() => {
         const bodies = new Set<string>();
         for (const look of marcherLooks ?? [])
             if (look.uniform.options.artwork)
-                bodies.add(flatsBody(look.body.bodyType, quality));
+                bodies.add(flatsBody(look.body.bodyType, renderQuality));
         setFlatsBodies([...bodies].sort().join(","));
-    }, [marcherLooks, quality]);
+    }, [marcherLooks, renderQuality]);
+    // Columns as tall as the device allows, the platform's memory budget,
+    // and a full CPU copy of the bake only where the CPU composes. A
+    // restored context is a new device (it may have fallen back to
+    // software), so the limits are read again and the bake made again.
+    const gl = useThree((s) => s.gl);
+    const restores = useContextRestores(gl.domElement, true);
+    const deviceBake = useMemo(
+        () => bakeOptionsFor(gl),
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- a restore changes gl's capabilities in place
+        [gl, restores],
+    );
+    const bakeOptions = useMemo(
+        () => ({ ...deviceBake, restores }),
+        [deviceBake, restores],
+    );
     const marcherBodies = useMarcherBodies(
         marcherAssets,
         clipNames,
         slotLooks,
-        quality,
+        renderQuality,
         "left",
         bakeRows,
         hornRows,
         marcherFlats,
         flagTiles,
+        bakeOptions,
     );
+    // Room for built changes: what the bake may hold (the texture's size
+    // and the memory budget, `bakeCapacity`) less the rows everything else
+    // takes, and a column to spare for edits. Past it a change isn't built
+    // and its performers swap on the count.
+    useEffect(() => {
+        const live = marcherAssets?.live;
+        const bake = marcherBodies?.bake;
+        if (!live || !bake) return;
+        let liveBaked = 0;
+        for (const [name, r] of Object.entries(bake.rows))
+            if (isLiveName(plainRow(name).row.split("~")[0]))
+                liveBaked += r.frames + 1;
+        const others = bake.layout.total - liveBaked;
+        live.setRowBudget(
+            roomForBuiltChanges(bake.bones, bake.limits, others),
+            liveBaked,
+        );
+    }, [marcherAssets, marcherBodies]);
+    // Report performer loading milestones to the overlay's loading indicator.
+    // On asset load failure, mark the failed stage settled so the loading pill
+    // and auto quality fallback never get stuck indefinitely.
+    useEffect(() => {
+        const empty = marchers !== undefined && count === 0;
+        const ready =
+            empty || marcherBodies !== null || assetError === "stage1";
+        const full =
+            empty ||
+            assetError !== null ||
+            (marcherBodies !== null && assetsFull);
+        useView3dSceneStore.getState()._setLoading({
+            performersReady: ready,
+            performersFullReady: full,
+        });
+    }, [marchers, count, marcherBodies, assetsFull, assetError]);
+
+    // Refresh the sun shadow map whenever marcher bodies swap OR drill plans /
+    // positions update, so paused edits on large shows (where planning can
+    // exceed WAKE.data) never leave stale shadows at the old positions.
+    useEffect(() => {
+        if (marcherBodies || sampledDrill) requestLitDraw(300);
+    }, [marcherBodies, showPlans, sampledDrill]);
+
     // Meshes, bakes and plans land outside React's props: draw them.
-    useEffect(() => requestDraw(1000));
+    useEffect(() => requestDraw(300));
     useEffect(() => installPlaybackProbe(), []);
     const motion = useMemo(
         () =>
@@ -597,15 +785,25 @@ export default function Performers({ fieldProperties }: PerformersProps) {
                       marcherBodies,
                       hornSlots ?? [],
                       marcherLooks.map((l) =>
-                          clipName("attention", l.body.heightClass),
+                          clipName(
+                              "attention",
+                              assetsFull ? l.body.heightClass : 1,
+                          ),
                       ),
                       marcherLooks.map((l) =>
-                          clipName(PLAYING_CLIP, l.body.heightClass),
+                          clipName(
+                              PLAYING_CLIP,
+                              assetsFull ? l.body.heightClass : 1,
+                          ),
                       ),
                       marcherLooks.map((l) =>
-                          clipName(PODIUM_CLIP, l.body.heightClass),
+                          clipName(
+                              PODIUM_CLIP,
+                              assetsFull ? l.body.heightClass : 1,
+                          ),
                       ),
                       eyesFront,
+                      crabs ?? [],
                   )
                 : null,
         [
@@ -614,7 +812,9 @@ export default function Performers({ fieldProperties }: PerformersProps) {
             marcherAssets,
             hornSlots,
             marcherLooks,
+            assetsFull,
             eyesFront,
+            crabs,
         ],
     );
     const silkMotion = useMemo(
@@ -630,16 +830,10 @@ export default function Performers({ fieldProperties }: PerformersProps) {
     );
     const countRef = useRef(0);
 
-    // Shared geometry and materials, for the component's lifetime.
+    // Shared geometry and materials for the stylized stand-in figures and
+    // selection rings, kept for the component's lifetime.
     const assets = useMemo(() => {
-        const body = new CylinderGeometry(
-            PERFORMER_RADIUS,
-            PERFORMER_RADIUS,
-            PERFORMER_HEIGHT,
-            CYLINDER_SEGMENTS,
-        );
-        // Base at the origin, so an instance at y = 0 stands on the ground.
-        body.translate(0, PERFORMER_HEIGHT / 2, 0);
+        const body = buildStandInGeometry();
         const ring = new RingGeometry(
             RING_INNER_RADIUS,
             RING_OUTER_RADIUS,
@@ -649,11 +843,7 @@ export default function Performers({ fieldProperties }: PerformersProps) {
         return {
             body,
             ring,
-            bodyMaterial: new MeshStandardMaterial({
-                color: 0xffffff,
-                roughness: 0.6,
-                metalness: 0,
-            }),
+            bodyMaterial: createStandInMaterial(),
             // Over the field and the marchers' shadows, at any distance.
             ringMaterial: setGroundLayer(
                 new MeshBasicMaterial({
@@ -693,6 +883,7 @@ export default function Performers({ fieldProperties }: PerformersProps) {
         );
         // Instances move anywhere on the field; skip the stale bounds test.
         bodies.frustumCulled = false;
+        const contact = new BlobShadows(count);
         const rings = new InstancedMesh(
             assets.ring,
             assets.ringMaterial,
@@ -705,9 +896,13 @@ export default function Performers({ fieldProperties }: PerformersProps) {
         rings.renderOrder = 1;
         return {
             bodies,
+            contact,
             rings,
             srgb: new Float32Array(count * 3),
+            scales: new Float32Array(count).fill(1),
             visible: new Uint8Array(count),
+            // `visible`, less those off the field at the clock (Visible cues, fork #1245)
+            shown: new Uint8Array(count),
             xz: new Float32Array(count * 2),
             placed: new Uint8Array(count),
             lift: new Float32Array(count),
@@ -722,6 +917,7 @@ export default function Performers({ fieldProperties }: PerformersProps) {
     useEffect(
         () => () => {
             meshes?.bodies.dispose();
+            meshes?.contact.dispose();
             meshes?.rings.dispose();
         },
         [meshes],
@@ -819,21 +1015,25 @@ export default function Performers({ fieldProperties }: PerformersProps) {
         silkMotion,
         showProps,
         instruments,
+        // who's off the field (Visible cues) comes from the cues
+        cues,
     ]);
 
     // The blob shadows at the feet fall from the scene's light
     const blobLight = useView3dSceneStore((s) => s.blobLight);
     useEffect(() => {
-        if (!marcherBodies) return;
-        marcherBodies.setBlobLight(blobLight);
+        if (marcherBodies) marcherBodies.setBlobLight(blobLight);
+        if (meshes) meshes.contact.setLight(blobLight);
         dirtyRef.current = true;
         requestDraw(100);
-    }, [marcherBodies, blobLight]);
+    }, [marcherBodies, meshes, blobLight]);
 
-    // Colors and visibility, only when the looks change.
+    // Stand-in figure colors, visibility and height scales. Uses the show's
+    // resolved uniform primary color once known (falling back to the 2D
+    // appearance fill) so upgrading to full 3D bodies stays color-consistent.
     useEffect(() => {
         if (!meshes) return;
-        const { bodies, srgb, visible } = meshes;
+        const { bodies, srgb, visible, scales } = meshes;
         writePerformerLooks(
             slots,
             appearances,
@@ -844,18 +1044,25 @@ export default function Performers({ fieldProperties }: PerformersProps) {
         const color = new Color();
         const target = bodies.instanceColor!.array as Float32Array;
         for (let i = 0; i < count; i++) {
-            color.setRGB(
-                srgb[i * 3],
-                srgb[i * 3 + 1],
-                srgb[i * 3 + 2],
-                SRGBColorSpace,
-            );
+            const look = marcherLooks?.[i];
+            if (look) {
+                color.setHex(look.uniform.colors.primary, SRGBColorSpace);
+                scales[i] = look.body.heightClass;
+            } else {
+                color.setRGB(
+                    srgb[i * 3],
+                    srgb[i * 3 + 1],
+                    srgb[i * 3 + 2],
+                    SRGBColorSpace,
+                );
+                scales[i] = 1;
+            }
             target[i * 3] = color.r;
             target[i * 3 + 1] = color.g;
             target[i * 3 + 2] = color.b;
         }
         bodies.instanceColor!.needsUpdate = true;
-    }, [meshes, slots, appearances, fieldProperties, count]);
+    }, [meshes, slots, appearances, fieldProperties, marcherLooks, count]);
 
     const frameRef = useRef({
         lastMs: Number.NaN,
@@ -946,7 +1153,17 @@ export default function Performers({ fieldProperties }: PerformersProps) {
             return;
         }
 
-        const { bodies, rings, visible, xz, placed, lift } = meshes;
+        const { bodies, rings, xz, placed, lift } = meshes;
+        // Off the field (a Visible cue, fork #1245) isn't placed, as a hidden look isn't
+        const visible = meshes.shown;
+        writeShownPerformers(
+            slots.ids,
+            meshes.visible,
+            cues?.compiled ?? null,
+            anyVisibleCue,
+            countAt(clock, ms, countRef.current),
+            visible,
+        );
         const recordProbe = (c: number) => {
             const dot = new Float32Array(xz.length);
             const dotPlaced = new Uint8Array(placed.length);
@@ -1055,7 +1272,8 @@ export default function Performers({ fieldProperties }: PerformersProps) {
                 lod[1] = cam[1];
                 lod[2] = cam[2];
             } else {
-                writePlayers(spots, players, xz);
+                headings.fill(FRONT_HEADING);
+                writePlayers(spots, players, xz, headings);
                 writePerformerLifts(propsNow, xz, placed, lift);
                 writePerformerPodiumStands(
                     propsNow,
@@ -1064,15 +1282,18 @@ export default function Performers({ fieldProperties }: PerformersProps) {
                     lift,
                     headings,
                 );
-                withoutHidden(() =>
-                    writePerformerMatrices(
+                withoutHidden(() => {
+                    writeStandInMatrices(
                         count,
                         xz,
+                        headings,
                         placed,
                         bodies.instanceMatrix.array as Float32Array,
                         lift,
-                    ),
-                );
+                        meshes.scales,
+                    );
+                    meshes.contact.writeFrame(xz, placed, meshes.scales, lift);
+                });
                 bodies.instanceMatrix.needsUpdate = true;
             }
         }
@@ -1104,7 +1325,10 @@ export default function Performers({ fieldProperties }: PerformersProps) {
             {marcherBodies ? (
                 <primitive object={marcherBodies.group} />
             ) : (
-                <primitive object={meshes.bodies} />
+                <>
+                    <primitive object={meshes.bodies} />
+                    <primitive object={meshes.contact.mesh} />
+                </>
             )}
             <primitive object={meshes.rings} />
         </>

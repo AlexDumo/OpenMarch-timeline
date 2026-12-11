@@ -57,7 +57,7 @@ const ROUTE = JSON.stringify({
 /** A new show put back to before 0026: a group lane, version 11, the column gone */
 async function fileBefore0026(file: string) {
     await createNewTimelineShow(file);
-    // 0031 too, so opening runs every later migration again, as for a real older file
+    // 0032 too, so opening runs every later migration again, as for a real older file
     rollBackMigrationsFrom(file, SHAPE_AT_COUNT_MIGRATION.idx);
     withDb(file, (db) => {
         db.exec(`
@@ -109,7 +109,7 @@ describe(`Migration ${ADJUST_MIGRATION.tag}`, () => {
         expect(sql).toHaveLength(1);
     });
 
-    it("a new file has the column, is written as 23 by 0031, and its view reads it", async () => {
+    it("a new file has the column, is written as 26 by 0032, and its view reads it", async () => {
         await createNewTimelineShow(file);
         withDb(file, (db) => {
             expect(readUserVersion(db)).toBe(SHAPE_AT_COUNT_USER_VERSION);
@@ -119,7 +119,7 @@ describe(`Migration ${ADJUST_MIGRATION.tag}`, () => {
         });
     });
 
-    it("a file with lanes keeps every lane, adjust NULL, and is written as 23 only by 0031", async () => {
+    it("a file with lanes keeps every lane, adjust NULL, and is written as 26 only by 0032", async () => {
         await fileBefore0026(file);
         await open(file);
         withDb(file, (db) => {
@@ -140,7 +140,7 @@ describe(`Migration ${ADJUST_MIGRATION.tag}`, () => {
                     adjust: null,
                 },
             ]);
-            // 0026 leaves it at 11; 0031 writes every file as 23
+            // 0026 leaves it at 11; 0032 writes every file as 26
             expect(readUserVersion(db)).toBe(SHAPE_AT_COUNT_USER_VERSION);
             // The change-log trigger was rebuilt with the column (J.1)
             db.exec(

@@ -9,8 +9,8 @@ import {
 
 /**
  * The read seam for a recipe's count and shape (ADR 0006 revision of 2026-11-22). Since migration
- * 0031 both are stored: how older files' counts were worked out is 0031's test
- * (`0031_shape_recipes_at_count.test.ts`).
+ * 0032 both are stored: how older files' counts were worked out is 0032's test
+ * (`0032_shape_recipes_at_count.test.ts`).
  */
 const recipe = (id: number, beat: number, shapeKey = id) => ({
     id,

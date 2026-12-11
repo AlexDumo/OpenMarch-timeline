@@ -16,13 +16,33 @@
  * between the two grips on a transition. Instruments skin to it.
  *
  * The leg turn's per-row data sits in the bottom row of `root`'s matrix, as
- * om-pose stores it (LEG TURN in `instanced-marchers.js`).
+ * om-pose stores it (LEG TURN in `instanced-marchers.js`). How rows, bones
+ * and that data are stored is `bakeFormat.ts`'s alone.
+ *
+ * On the CPU a bake keeps all its texels only when asked (`cpuCopy:
+ * "full"`, for composing on the CPU); otherwise the few bones CPU readers
+ * need (`excerptBones`), and the texture's copy goes once it's uploaded.
  */
 import * as THREE from "three";
 import { cloneRig, legTurnSetup, type LegTurn } from "./instanced-marchers.js";
 import {
+    BAKE_FORMAT,
+    BASE_LIMITS,
+    bakeExcerpt,
+    bakeTexture,
+    newBakeData,
+    readBone,
+    releaseAfterUpload,
+    writeBone,
+    writeTurnData,
+    type BakeFormat,
+    type BakeImage,
+    type BakeLimits,
+    type BakeSource,
+} from "./bakeFormat";
+import { excerptBones } from "./composeMath";
+import {
     bakeLayout,
-    rowTexel,
     SAMPLES_PER_COUNT,
     type BakeEntry,
     type BakeLayout,
@@ -65,8 +85,31 @@ export interface ChannelBakeSpec {
     body?: Readonly<Record<string, THREE.AnimationClip>>;
 }
 
+/**
+ * What a bake keeps on the CPU: `full`, every texel (the CPU compose
+ * fallback needs them); `excerpt`, a few bones (`excerptBones`), the
+ * texture's own copy released once uploaded.
+ */
+export type CpuCopy = "full" | "excerpt";
+
+export interface ChannelBakeOptions {
+    /** The device's limits (`bakeLimits`); WebGL2's own when omitted. */
+    limits?: Partial<BakeLimits>;
+    /** What the CPU keeps; `full` when omitted. */
+    cpuCopy?: CpuCopy;
+}
+
 export interface ChannelBake {
+    /** How the texture stores its rows (`bakeFormat.ts`). */
+    format: BakeFormat;
     texture: THREE.DataTexture;
+    /** The limits the bake was laid out under, its memory budget included. */
+    limits: BakeLimits;
+    /** What CPU readers read (`Composer.animSource()`): all the texels, or an excerpt. */
+    cpu: BakeSource;
+    cpuCopy: CpuCopy;
+    /** Bytes the CPU keeps once the texture is uploaded. */
+    cpuBytes: number;
     layout: BakeLayout;
     rows: Record<string, ChannelRow>;
     /** Bones per row: the skeleton's plus the prop bone. */
@@ -74,6 +117,7 @@ export interface ChannelBake {
     /** The prop bone's index in a row (the skeleton's bone count). */
     propBone: number;
     rowsPerColumn: number;
+    /** Bytes of the texture. */
     bytes: number;
     turn: LegTurn | null;
     /** Bone names per index (dots dropped), the prop bone last as "prop". */
@@ -89,8 +133,10 @@ const framesOf = (clip: THREE.AnimationClip) =>
 export function bakeChannels(
     root: THREE.Object3D,
     spec: ChannelBakeSpec,
-    opts: { maxRows?: number } = {},
+    opts: ChannelBakeOptions = {},
 ): ChannelBake {
+    const limits: BakeLimits = { ...BASE_LIMITS, ...opts.limits };
+    const cpuCopy = opts.cpuCopy ?? "full";
     const rig = cloneRig(THREE, root);
     let mesh: THREE.SkinnedMesh | undefined;
     rig.traverse((o) => {
@@ -127,10 +173,12 @@ export function bakeChannels(
     ];
     const layout = bakeLayout(entries, {
         bones: stride,
-        maxRows: opts.maxRows,
+        maxRows: limits.rowsPerColumn,
+        maxWidth: limits.maxWidth,
     });
     const { width } = layout;
-    const data = new Float32Array(width * layout.rowsPerColumn * 4);
+    const data = newBakeData(width, layout.rowsPerColumn);
+    const img: BakeImage = { data, width, rowsPerColumn: layout.rowsPerColumn };
 
     // what three's skinning shader forms per bone: bindMatrixInverse * bone world * bone inverse * bindMatrix
     const bind = mesh.bindMatrix;
@@ -138,10 +186,8 @@ export function bakeChannels(
     const m = new THREE.Matrix4();
     const hand = new THREE.Matrix4();
     const grip = new THREE.Matrix4();
-    const put = (row: number, bone: number, mat: THREE.Matrix4) => {
-        const [x, y] = rowTexel(layout, row, bone);
-        data.set(mat.elements, (y * width + x) * 4); // a column per texel
-    };
+    const put = (row: number, bone: number, mat: THREE.Matrix4) =>
+        writeBone(img, stride, row, bone, mat.elements);
     /**
      * Every bone of the rig as it stands, and the prop bone: the hand times
      * `gripAt`, or `propAt` itself (body space) when given.
@@ -232,18 +278,31 @@ export function bakeChannels(
     sampleClips(body);
 
     const turn = legTurnSetup(THREE, bones, inv, bindInv);
-    if (turn) writeTurnData(data, layout, turn);
+    if (turn) writeTurnRows(img, layout, turn);
 
-    const texture = new THREE.DataTexture(
-        data,
-        width,
-        layout.rowsPerColumn,
-        THREE.RGBAFormat,
-        THREE.FloatType,
-    );
-    texture.needsUpdate = true;
+    const texture = bakeTexture(THREE, data, width, layout.rowsPerColumn);
+    const boneNames = [...bones.map((b) => b.name.replace(/\./g, "")), "prop"];
+    let cpu: BakeSource = img;
+    if (cpuCopy === "excerpt") {
+        cpu = bakeExcerpt(
+            img,
+            stride,
+            layout.total,
+            excerptBones(
+                boneNames,
+                turn?.root ?? null,
+                layout.channels.body.rows > 0,
+            ),
+        );
+        releaseAfterUpload(texture);
+    }
     return {
+        format: BAKE_FORMAT,
         texture,
+        limits,
+        cpu,
+        cpuCopy,
+        cpuBytes: cpu.data.byteLength,
         layout,
         rows: layout.rows,
         bones: stride,
@@ -251,35 +310,40 @@ export function bakeChannels(
         rowsPerColumn: layout.rowsPerColumn,
         bytes: data.byteLength,
         turn,
-        boneNames: [...bones.map((b) => b.name.replace(/\./g, "")), "prop"],
+        boneNames,
     };
 }
 
 /**
- * The leg turn's per-row data, in the bottom row of `root`'s matrix: where
- * the upper body's column stands (DEF-spine.003's head, x and z) and the
- * hip line's yaw (om-pose's LEG TURN).
+ * The leg turn's per-row data (`writeTurnData`): where the upper body's
+ * column stands (DEF-spine.003's head, x and z) and the hip line's yaw
+ * (om-pose's LEG TURN), for every row.
  */
-function writeTurnData(data: Float32Array, layout: BakeLayout, turn: LegTurn) {
+function writeTurnRows(
+    img: BakeImage,
+    layout: Pick<BakeLayout, "bones" | "total">,
+    turn: LegTurn,
+): void {
     const w = new THREE.Matrix4();
     const m3 = new THREE.Matrix3();
     const p = new THREE.Vector3();
     const hip = new THREE.Vector3();
-    const { width } = layout;
-    const read = (row: number, bone: number) => {
-        const [x, y] = rowTexel(layout, row, bone);
-        const o = (y * width + x) * 4;
-        return w.fromArray(data, o);
-    };
+    const { bones } = layout;
+    const read = (row: number, bone: number) =>
+        w.fromArray(readBone(img, bones, row, bone));
     for (let row = 0; row < layout.total; row++) {
         p.copy(turn.upperHead).applyMatrix4(read(row, turn.upper));
         hip.copy(turn.hipLine).applyMatrix3(
             m3.setFromMatrix4(read(row, turn.pelvis)),
         );
-        const [x, y] = rowTexel(layout, row, turn.root);
-        const at = (k: number) => (y * width + x + k) * 4 + 3;
-        data[at(0)] = p.x;
-        data[at(1)] = p.z;
-        data[at(2)] = Math.atan2(-hip.z, hip.x);
+        writeTurnData(
+            img,
+            bones,
+            row,
+            turn.root,
+            p.x,
+            p.z,
+            Math.atan2(-hip.z, hip.x),
+        );
     }
 }
