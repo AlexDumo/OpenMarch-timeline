@@ -12,8 +12,6 @@
 import { create } from "zustand";
 import type { FollowTaps } from "./tapFit";
 import { startCalibration, type Calibration } from "./tapCalibration";
-import { hasIntro } from "./tapAlongPlan";
-import { useTempoUi } from "./tempoUi";
 
 export type TapAlongPhase = "idle" | "armed" | "tapping" | "review";
 /** What pressing Play is, armed: the count at the playhead, or a hold on it until your first tap */
@@ -84,8 +82,6 @@ export interface TapAlongState {
     fromShowStart: boolean;
     /** The first tap is where Play started the take, exactly: tap timing doesn't move it */
     firstExact: boolean;
-    /** Play started the take as a hold ("Pressing Play is: A hold") */
-    playHeld: boolean;
     follow: FollowTaps;
     playIs: PlayIs;
     /** The Tap tempo panel's tab */
@@ -238,7 +234,6 @@ export const useTapAlong = create<TapAlongState>((set, get) => ({
     ...fresh,
     fromShowStart: false,
     firstExact: false,
-    playHeld: false,
     follow: readFollow(),
     playIs: readPlayIs(),
     tab: readTab(),
@@ -264,7 +259,6 @@ export const useTapAlong = create<TapAlongState>((set, get) => ({
             taps: [time],
             fromShowStart,
             firstExact: exact,
-            playHeld: held && exact,
         }),
     tap: (time) => {
         const { taps, phase } = get();
@@ -277,7 +271,6 @@ export const useTapAlong = create<TapAlongState>((set, get) => ({
                 holdTaps: new Set(),
                 taps: [time],
                 firstExact: false,
-                playHeld: false,
             });
             return;
         }
@@ -294,13 +287,10 @@ export const useTapAlong = create<TapAlongState>((set, get) => ({
         set(holdAt(taps, holdTaps, time));
     },
     stop: () => {
-        const take = get();
-        const { phase, taps } = take;
+        const { phase, taps } = get();
         if (phase !== "tapping") return;
-        // a take with an intro needs 3 taps of its own: Play's moment isn't a count
-        const intro = hasIntro(take, useTempoUi.getState().range !== null);
         set(
-            taps.length >= (intro ? 4 : 3)
+            taps.length >= 3
                 ? { phase: "review" }
                 : { phase: "armed", ...fresh, holdTaps: new Set() },
         );

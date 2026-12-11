@@ -17,7 +17,7 @@
  *   With counts selected, taps past the selection only judge the end join.
  */
 import { startsOf } from "./tempoMath";
-import { DOUBLE_RATIO, fitTaps, type FollowTaps, type TapFit } from "./tapFit";
+import { fitTaps, type FollowTaps, type TapFit } from "./tapFit";
 
 /** The show as the take finds it */
 export interface TapAlongShow {
@@ -44,8 +44,6 @@ export interface TapAlongTake {
     lag: number;
     /** The first tap is where Play started the take, exactly: the lag doesn't apply to it */
     firstExact?: boolean;
-    /** Play started the take as a hold ("Pressing Play is: A hold"), not H pressed right after */
-    playHeld?: boolean;
 }
 
 export interface TapAlongOptions {
@@ -78,11 +76,6 @@ export interface TapAlongPlan {
     end: EndJoin;
     /** Taps that fell past the selection and only judged the end join */
     extraTaps: number;
-    /**
-     * After an intro: how far (s, positive: it was late) the first tap was moved onto the beat
-     * the taps after it put count 1 on, or null. Undone with `keepAsTapped` 0
-     */
-    firstTapMoved: number | null;
 }
 
 export type TapAlongResult =
@@ -100,29 +93,14 @@ export function planTapAlong(
     take: TapAlongTake,
     options: TapAlongOptions,
 ): TapAlongResult {
-    // A hold from Play at the show start (council, 2026-12-08): the wait before the first tap
-    // (applause, an intro) goes before the show, not into count 1. Play's moment drops out, the
-    // first tap is count 1 and the music moves to meet it. Mid-show, the hold is a fermata
-    const intro = hasIntro(take, show.range !== null);
-    const playAt = take.taps[0] ?? 0;
-    let taps = (intro ? take.taps.slice(1) : take.taps).map((t, i) =>
-        i === 0 && take.firstExact && !intro ? t : t - take.lag,
+    // Play's own moment is exact: tap timing doesn't move it. As a hold (at the show start too,
+    // owner 2026-12-10), it's a fermata on the count the music starts on
+    const taps = take.taps.map((t, i) =>
+        i === 0 && take.firstExact ? t : t - take.lag,
     );
-    const holdTaps = intro
-        ? new Set([...take.holdTaps].filter((i) => i > 0).map((i) => i - 1))
-        : take.holdTaps;
-    // the first tap after an intro is late by however long it took to hear the music begin;
-    // count 1 is read from the steady taps after it
-    let firstTapMoved: number | null = null;
-    if (intro)
-        ({ taps, moved: firstTapMoved } = withDownbeat(
-            taps,
-            holdTaps,
-            options.keepAsTapped,
-        ));
     if (taps.length < 3) return { ok: false, reason: "tooFew" };
     const fit = fitTaps(
-        { taps, holdTaps },
+        { taps, holdTaps: take.holdTaps },
         {
             follow: options.follow,
             gapReadings: options.gapReadings,
@@ -149,12 +127,7 @@ export function planTapAlong(
     if (from < 1) from = 1;
 
     if (from === 1) {
-        // the first tap is count 1: the music moves so count 1 lands on it. After a hold from
-        // Play, a first tap closer to Play than half a count is count 1 tapped a little late (you
-        // can't hear the first beat coming), not an intro: the music stays, so taking a lined-up
-        // start again doesn't cut a little more off it each time
-        if (intro && onsets[0]! - playAt < medianGap(onsets) / 2)
-            onsets[0] = playAt;
+        // the first tap is count 1: the music moves so count 1 lands on it
         const t0 = onsets[0]!;
         onsets = onsets.map((t) => t - t0);
         audioOffset = show.audioOffset - t0;
@@ -250,97 +223,8 @@ export function planTapAlong(
             start,
             end,
             extraTaps,
-            firstTapMoved,
         },
     };
-}
-
-/**
- * Whether a take has an intro (council, 2026-12-08): Play started it as a hold at the show start,
- * with no counts selected. The wait before the first tap goes before the show, and Play's moment
- * isn't a count. The planner, the store (how many taps make a take) and the live count share it
- */
-export function hasIntro(
-    take: Pick<
-        TapAlongTake,
-        "fromShowStart" | "firstExact" | "playHeld" | "holdTaps"
-    >,
-    selected: boolean,
-): boolean {
-    return (
-        !selected &&
-        take.fromShowStart &&
-        !!take.firstExact &&
-        !!take.playHeld &&
-        take.holdTaps.has(0)
-    );
-}
-
-/** How late (s) the first tap after an intro may be and still be count 1, answered late */
-const REACTION = 0.35;
-/** A first tap this close (s) to where the taps after it put count 1 is on the beat */
-const ON_BEAT = 0.03;
-
-/** Indices in `set` from `n` on, counted from `n` */
-const shift = (set: ReadonlySet<number> | undefined, n: number) =>
-    new Set([...(set ?? [])].filter((i) => i >= n).map((i) => i - n));
-
-/**
- * After an intro, the first tap is count 1 heard and answered, so it's late; the counts after
- * it are anticipated and land on the beat. Where those put count 1 (one count before count 2)
- * replaces a first tap that's a little early, late by a reaction, or so late it would read as a
- * double tap on count 2 (with nothing before it, it can't be one). `moved` is how far it moved
- * (s, positive: it was late), so the review can show it and undo it (`keepAsTapped` 0).
- *
- * Left as tapped: count 1 held (H on the first tap: it starts there), a first chord held longer
- * than a count, a fix in the first counts (nothing steady to read from), or undone in the review.
- */
-function withDownbeat(
-    taps: number[],
-    holdTaps: ReadonlySet<number>,
-    keepAsTapped: ReadonlySet<number> | undefined,
-): { taps: number[]; moved: number | null } {
-    const asTapped = { taps, moved: null };
-    if (taps.length < 3 || holdTaps.has(0) || keepAsTapped?.has(0))
-        return asTapped;
-    const heldTwo = holdTaps.has(1);
-    let countTwo: number;
-    let count: number;
-    if (taps.length < 4) {
-        // too few to fit: the one gap after count 2 is the count
-        if (heldTwo) return asTapped;
-        countTwo = taps[1]!;
-        count = taps[2]! - taps[1]!;
-    } else {
-        const rest = fitTaps(
-            { taps: taps.slice(1), holdTaps: shift(holdTaps, 1) },
-            { follow: "loose", keepAsTapped: shift(keepAsTapped, 1) },
-        );
-        if (rest.onsets.length < 3 || rest.fixes.some((f) => f.count < 3))
-            return asTapped;
-        countTwo = rest.onsets[0]!;
-        // count 2 held: count 1 is as long as the count after the hold
-        count = rest.durations[heldTwo ? 1 : 0]!;
-    }
-    if (!(count > 0)) return asTapped;
-    const downbeat = countTwo - count;
-    const off = taps[0]! - downbeat;
-    const answered =
-        off <= Math.min(REACTION, 0.95 * count) ||
-        taps[1]! - taps[0]! < DOUBLE_RATIO * count;
-    // within ordinary tapping jitter it's on the beat already: nothing to move or show
-    if (off < -0.25 * count || !answered || Math.abs(off) < ON_BEAT)
-        return asTapped;
-    return { taps: [downbeat, ...taps.slice(1)], moved: off };
-}
-
-/** The typical time between counts in a take */
-function medianGap(onsets: readonly number[]): number {
-    const gaps = onsets
-        .slice(1)
-        .map((t, i) => t - onsets[i]!)
-        .sort((a, b) => a - b);
-    return gaps[Math.floor(gaps.length / 2)] ?? 0;
 }
 
 /** The count (spec beat ≥ 1) whose start is nearest `time` */

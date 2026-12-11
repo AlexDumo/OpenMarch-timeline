@@ -237,7 +237,6 @@ function TempoLanes({ geometry }: { geometry: TimelineBandGeometry }) {
                 fromShowStart: tapAlong.fromShowStart,
                 lag: tapAlong.lagMs / 1000,
                 firstExact: tapAlong.firstExact,
-                playHeld: tapAlong.playHeld,
             },
             {
                 follow: tapAlong.follow,
@@ -253,7 +252,6 @@ function TempoLanes({ geometry }: { geometry: TimelineBandGeometry }) {
         tapAlong.holdTaps,
         tapAlong.fromShowStart,
         tapAlong.firstExact,
-        tapAlong.playHeld,
         tapAlong.lagMs,
         tapAlong.follow,
         tapAlong.gapReadings,

@@ -40,13 +40,13 @@ describe("tap along's take", () => {
         expect(take().taps).toEqual([2]);
     });
 
-    it("needs three taps of its own when Play started the take as a hold", () => {
+    it("takes Play's hold as a count: Play and two taps make a take, at the show start too", () => {
         take().arm();
         take().begin(0, true, true, true);
         take().tap(3);
         take().tap(3.5);
         take().stop();
-        expect(take().phase).toBe("armed");
+        expect(take().phase).toBe("review");
     });
 
     it("takes Play's hold mid-show as a count: Play and two taps make a take", () => {

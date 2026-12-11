@@ -5354,8 +5354,7 @@
                 "count": "A count",
                 "hold": "A hold",
                 "countMeaning": "the music starts on a count. Your first tap is the next count.",
-                "holdMeaning": "a fermata. The count the music starts on lasts until your first tap.",
-                "holdAtStart": "an intro or applause before the first count. Your first tap is count 1, and the music moves to meet it."
+                "holdMeaning": "a fermata. The count the music starts on lasts until your first tap: an intro, applause."
             },
             "ignoredNoMusic": "{count, plural, one {# press didn't count} other {# presses didn't count}}: the music hadn't started.",
             "ignoredTooClose": "{count, plural, one {# press didn't count} other {# presses didn't count}}: too soon after the one before.",
@@ -5372,10 +5371,7 @@
             "calibrating": "Calibrating",
             "calibrateTaps": "{count, plural, one {# tap} other {# taps}}",
             "calibrateHow": "Listen to the first few clicks, then tap <tap></tap> or Tap on each one, as you would on a count. {clicks} clicks in all.",
-            "calibrateCancel": "Cancel",
-            "startCount1Intro": "Your first tap is count 1: the music moves {seconds} s earlier to meet it, and what's before it won't play.",
-            "firstTapEarlier": "First tap {ms} ms earlier, on the beat",
-            "firstTapLater": "First tap {ms} ms later, on the beat"
+            "calibrateCancel": "Cancel"
         }
     },
     "workspace": {

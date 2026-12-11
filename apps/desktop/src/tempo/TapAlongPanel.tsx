@@ -13,19 +13,10 @@ import { T } from "@tolgee/react";
 import Shortcut from "@/components/ui/Shortcut";
 import tolgee from "@/global/singletons/Tolgee";
 import type { FollowTaps } from "./tapFit";
-import {
-    hasIntro,
-    type TapAlongPlan,
-    type TapAlongResult,
-} from "./tapAlongPlan";
+import type { TapAlongPlan, TapAlongResult } from "./tapAlongPlan";
 import { useTapAlong, type PlayIs } from "./tapAlongStore";
 import { CALIBRATION_CLICKS } from "./tapCalibration";
 import { toolButton, withTextBody } from "./TempoToolbar";
-import { useTempoUi } from "./tempoUi";
-import {
-    displayedBeat,
-    useTimelineSelectionStore,
-} from "@/stores/TimelineSelectionStore";
 
 export interface TapAlongPanelProps {
     /** The take's plan, while reviewing */
@@ -148,12 +139,6 @@ function Live({ label }: { label: string }) {
 /** Armed: what pressing Play is, and the keys */
 function Armed() {
     const playIs = useTapAlong((s) => s.playIs);
-    // Play starts the take at the show start: from count 1, with no counts selected
-    const fromCountOne = useTimelineSelectionStore(
-        (s) => displayedBeat(s) <= 1.001,
-    );
-    const noSelection = useTempoUi((s) => s.range === null);
-    const atShowStart = fromCountOne && noSelection;
     const calibrating = useTapAlong((s) => s.calibration !== null);
     if (calibrating) return <Calibrating />;
     const keys = {
@@ -192,17 +177,12 @@ function Armed() {
                         ],
                         [
                             "hold",
-                            // at the show start the wait goes before the show (council,
-                            // 2026-12-08); anywhere else it's a fermata on that count
-                            atShowStart
-                                ? tolgee.t(
-                                      "tempoMode.tapAlong.playIs.holdAtStart",
-                                      "an intro or applause before the first count. Your first tap is count 1, and the music moves to meet it.",
-                                  )
-                                : tolgee.t(
-                                      "tempoMode.tapAlong.playIs.holdMeaning",
-                                      "a fermata. The count the music starts on lasts until your first tap.",
-                                  ),
+                            // at the show start too (owner, 2026-12-10): an intro or applause
+                            // is a long count 1, heard in playback
+                            tolgee.t(
+                                "tempoMode.tapAlong.playIs.holdMeaning",
+                                "a fermata. The count the music starts on lasts until your first tap: an intro, applause.",
+                            ),
                         ],
                     ] as const
                 ).map(([value, meaning]) => (
@@ -343,9 +323,6 @@ function Tapping(props: TapAlongPanelProps) {
     const holdTaps = useTapAlong((s) => s.holdTaps);
     const ignored = useTapAlong((s) => s.ignored);
     const ignoredWhy = useTapAlong((s) => s.ignoredWhy);
-    // at the show start, a hold from Play isn't a count: the intro goes before the show
-    const selected = useTempoUi((s) => s.range !== null);
-    const intro = useTapAlong((s) => hasIntro(s, selected));
     return (
         <div className="flex flex-col gap-8" data-testid="tap-along">
             <div className="flex items-baseline gap-8">
@@ -359,7 +336,7 @@ function Tapping(props: TapAlongPanelProps) {
                     {tolgee.t(
                         "tempoMode.tapAlong.liveCount",
                         "{count, plural, one {# count} other {# counts}}",
-                        { count: taps.length - (intro ? 1 : 0) },
+                        { count: taps.length },
                     )}
                     {props.liveBpm !== null &&
                         ` · ${tolgee.t("tempoMode.tapAlong.about", "about ♩{bpm}", { bpm: Math.round(props.liveBpm) })}`}
@@ -416,12 +393,8 @@ function Review(props: TapAlongPanelProps) {
     const result = props.result;
     const plan = result?.ok ? result.plan : null;
     const fit = plan?.fit;
-    const moved = plan?.firstTapMoved != null ? 1 : 0;
     const guesses =
-        (fit?.fixes.length ?? 0) +
-        keepAsTapped.size +
-        moved +
-        (fit?.gaps.length ?? 0);
+        (fit?.fixes.length ?? 0) + keepAsTapped.size + (fit?.gaps.length ?? 0);
     return (
         <div
             className="flex min-h-0 flex-col gap-8"
@@ -503,8 +476,7 @@ function Review(props: TapAlongPanelProps) {
                                     {
                                         fixes:
                                             plan.fit.fixes.length +
-                                            keepAsTapped.size +
-                                            moved,
+                                            keepAsTapped.size,
                                         gaps: plan.fit.gaps.length,
                                     },
                                 )}
@@ -594,17 +566,11 @@ type PlanProps = TapAlongPanelProps & { plan: TapAlongPlan };
 function Joins({ plan, countLabel, measuresLabel }: PlanProps) {
     const start =
         plan.start.kind === "count1" && Math.abs(plan.start.moved) >= 0.005
-            ? plan.start.moved < 0
-                ? tolgee.t(
-                      "tempoMode.tapAlong.startCount1Intro",
-                      "Your first tap is count 1: the music moves {seconds} s earlier to meet it, and what's before it won't play.",
-                      { seconds: (-plan.start.moved).toFixed(2) },
-                  )
-                : tolgee.t(
-                      "tempoMode.tapAlong.startCount1",
-                      "Your first tap is count 1: the music moves {seconds} s to meet it.",
-                      { seconds: plan.start.moved.toFixed(2) },
-                  )
+            ? tolgee.t(
+                  "tempoMode.tapAlong.startCount1",
+                  "Your first tap is count 1: the music moves {seconds} s to meet it.",
+                  { seconds: Math.abs(plan.start.moved).toFixed(2) },
+              )
             : plan.start.kind !== "leadIn"
               ? tolgee.t(
                     "tempoMode.tapAlong.startPinned",
@@ -662,10 +628,7 @@ function Guesses({ plan, countLabel }: PlanProps) {
     const fit = plan.fit;
     return (
         <>
-            {fit.fixes.length +
-                keepAsTapped.size +
-                (plan.firstTapMoved != null ? 1 : 0) >
-                0 && (
+            {fit.fixes.length + keepAsTapped.size > 0 && (
                 <div className="flex flex-col gap-4">
                     <span className="text-sub text-text-subtitle">
                         {tolgee.t(
@@ -674,38 +637,6 @@ function Guesses({ plan, countLabel }: PlanProps) {
                         )}
                     </span>
                     <div className="flex flex-wrap gap-4">
-                        {/* after an intro: the first tap put on the beat the taps after it set */}
-                        {plan.firstTapMoved != null && (
-                            <button
-                                type="button"
-                                data-testid="tap-along-first-moved"
-                                className={toolButton()}
-                                onClick={() => {
-                                    store().toggleFix(0);
-                                    letGo();
-                                }}
-                            >
-                                {plan.firstTapMoved > 0
-                                    ? tolgee.t(
-                                          "tempoMode.tapAlong.firstTapEarlier",
-                                          "First tap {ms} ms earlier, on the beat",
-                                          {
-                                              ms: Math.round(
-                                                  plan.firstTapMoved * 1000,
-                                              ),
-                                          },
-                                      )
-                                    : tolgee.t(
-                                          "tempoMode.tapAlong.firstTapLater",
-                                          "First tap {ms} ms later, on the beat",
-                                          {
-                                              ms: Math.round(
-                                                  -plan.firstTapMoved * 1000,
-                                              ),
-                                          },
-                                      )}
-                            </button>
-                        )}
                         {fit.fixes.map((f) => (
                             <button
                                 key={`${f.kind}-${f.tap}`}

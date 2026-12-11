@@ -87,7 +87,7 @@ export const MIN_TAPS = 3;
 /** Loosely: about the true number of tempo points on the synthetic set (algorithm.md) */
 export const LOOSE_DETAIL = 0.15;
 /** An interval this short against the ones around it is a double tap */
-export const DOUBLE_RATIO = 0.45;
+const DOUBLE_RATIO = 0.45;
 /** A silence this many counts long or more is a gap: missed taps or a hold */
 const GAP_RATIO = 1.6;
 /** A gap within this share of a whole number of counts (2 to 4) is read as missed taps */
