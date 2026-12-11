@@ -6,9 +6,15 @@
 import { prepBase } from "./platformClip";
 import { plainRow } from "@/view3d/core/marchers/planner";
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { AnimationClip } from "three";
+import type { AnimationClip, WebGLRenderer } from "three";
 import type { Manifest } from "@/view3d/render/step-blend.js";
-import type { ChannelBake } from "@/view3d/render/channelBake";
+import type {
+    ChannelBake,
+    ChannelBakeOptions,
+} from "@/view3d/render/channelBake";
+import { bakeLimits } from "@/view3d/render/bakeFormat";
+import { composeModeFor } from "@/view3d/render/composer";
+import { isWebBuild } from "@/utilities/webBuild";
 import {
     BODY_TYPES,
     classSuffix,
@@ -308,6 +314,51 @@ export function useMarcherAssets(
 export const clipName = (base: string, h: HeightClass) =>
     `${base}${classSuffix(h)}`;
 
+/** How the window bakes: `bakeChannels`' options, and a count that bakes again when it changes. */
+export interface WindowBakeOptions extends ChannelBakeOptions {
+    /** Bumped on each restored WebGL context, when the texture's texels were released. */
+    restores?: number;
+}
+
+const NO_BAKE_OPTIONS: WindowBakeOptions = {};
+
+/**
+ * How the 3D View bakes on `gl`: columns and width as the device allows,
+ * with the platform's memory budget (`bakeLimits`), and every texel kept
+ * on the CPU only where the CPU composes (`composeModeFor`).
+ */
+export function bakeOptionsFor(
+    gl: Pick<WebGLRenderer, "capabilities" | "extensions">,
+): Required<ChannelBakeOptions> {
+    return {
+        limits: bakeLimits(
+            gl.capabilities.maxTextureSize,
+            isWebBuild ? "web" : "desktop",
+        ),
+        cpuCopy: composeModeFor(gl) === "cpu" ? "full" : "excerpt",
+    };
+}
+
+/**
+ * How many times `canvas`'s WebGL context has been restored, while
+ * `watch`: a restored context gets a blank bake texture once its texels
+ * were released, so the bake is made again from the clips.
+ */
+export function useContextRestores(
+    canvas: HTMLCanvasElement,
+    watch: boolean,
+): number {
+    const [restores, setRestores] = useState(0);
+    useEffect(() => {
+        if (!watch) return;
+        const restored = () => setRestores((n) => n + 1);
+        canvas.addEventListener("webglcontextrestored", restored);
+        return () =>
+            canvas.removeEventListener("webglcontextrestored", restored);
+    }, [canvas, watch]);
+    return restores;
+}
+
 /**
  * Bakes `names` (clip names with their class suffix) as Feet rows and
  * `hornRows` (hold and transition rows, `hornRows.ts`) as Horn/Equipment
@@ -328,6 +379,8 @@ export function useMarcherBodies(
     flats?: FlatsResources,
     /** Each show flag design's tile in the flags' texture (`useFlagArtworkAtlas`). */
     flagTiles?: FlagTiles,
+    /** The device's limits and CPU copy (`bakeOptionsFor`); keep it the same object between renders. */
+    bakeOptions: WindowBakeOptions = NO_BAKE_OPTIONS,
 ): MarcherBodies | null {
     const namesKey = [...new Set(names)].sort().join(",");
     const rowsKey = rows ? [...new Set(rows)].sort().join("|") : null;
@@ -355,6 +408,7 @@ export function useMarcherBodies(
             foot,
             horn,
             rowsKey === null ? undefined : new Set(rowsKey.split("|")),
+            bakeOptions,
         );
         const { feet, horn: hornCh } = baked.layout.channels;
         // eslint-disable-next-line no-console -- the bake size and time are the main cost to watch
@@ -363,10 +417,12 @@ export function useMarcherBodies(
                 `(Feet ${feet.rows} texture rows, Horn ${hornCh.rows}), ` +
                 `${baked.layout.width} texels wide, ` +
                 `${(baked.bytes / 1e6).toFixed(1)} MB, in ` +
-                `${(performance.now() - t0).toFixed(0)} ms`,
+                `${(performance.now() - t0).toFixed(0)} ms; ` +
+                `${baked.layout.rowsPerColumn} rows a column, ` +
+                `${(baked.cpuBytes / 1e6).toFixed(1)} MB kept on the CPU (${baked.cpuCopy})`,
         );
         return baked;
-    }, [assets, namesKey, foot, rowsKey, hornKey]);
+    }, [assets, namesKey, foot, rowsKey, hornKey, bakeOptions]);
     useEffect(() => () => bake?.texture.dispose(), [bake]);
 
     const bodies = useMemo(() => {

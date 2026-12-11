@@ -41,7 +41,7 @@ import { pickPerformerIndex } from "../camera/followMath";
 import { useFollowStore } from "../camera/followStore";
 import { performersMoved, setPerformerSource } from "../camera/performerTrack";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useFrame } from "@react-three/fiber";
+import { useFrame, useThree } from "@react-three/fiber";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { recheckUniformPack } from "@/hooks/queries/useUniformPack";
 import {
@@ -90,7 +90,7 @@ import {
     eventRows,
     plainRow,
 } from "@/view3d/core/marchers/planner";
-import { bakeCapacity, MAX_ROWS_PER_COLUMN } from "@/view3d/render/bakeFormat";
+import { roomForBuiltChanges } from "@/view3d/render/bakeFormat";
 import { isLiveName } from "./marchers/liveChange";
 import { NO_LIVE_PROGRESS, publishLiveProgress } from "./liveProgressStore";
 import {
@@ -147,6 +147,8 @@ import {
 import {
     clipName,
     useMarcherAssets,
+    bakeOptionsFor,
+    useContextRestores,
     useMarcherBodies,
 } from "./marchers/useMarcherBodies";
 import { useMarcherFlats } from "./marchers/useMarcherFlats";
@@ -702,6 +704,21 @@ export default function Performers({ fieldProperties }: PerformersProps) {
                 bodies.add(flatsBody(look.body.bodyType, renderQuality));
         setFlatsBodies([...bodies].sort().join(","));
     }, [marcherLooks, renderQuality]);
+    // Columns as tall as the device allows, the platform's memory budget,
+    // and a full CPU copy of the bake only where the CPU composes. A
+    // restored context is a new device (it may have fallen back to
+    // software), so the limits are read again and the bake made again.
+    const gl = useThree((s) => s.gl);
+    const restores = useContextRestores(gl.domElement, true);
+    const deviceBake = useMemo(
+        () => bakeOptionsFor(gl),
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- a restore changes gl's capabilities in place
+        [gl, restores],
+    );
+    const bakeOptions = useMemo(
+        () => ({ ...deviceBake, restores }),
+        [deviceBake, restores],
+    );
     const marcherBodies = useMarcherBodies(
         marcherAssets,
         clipNames,
@@ -712,10 +729,12 @@ export default function Performers({ fieldProperties }: PerformersProps) {
         hornRows,
         marcherFlats,
         flagTiles,
+        bakeOptions,
     );
-    // Room for built changes: what the bake texture holds less the rows
-    // everything else takes, and a column to spare for edits. Past it a
-    // change isn't built and its performers swap on the count.
+    // Room for built changes: what the bake may hold (the texture's size
+    // and the memory budget, `bakeCapacity`) less the rows everything else
+    // takes, and a column to spare for edits. Past it a change isn't built
+    // and its performers swap on the count.
     useEffect(() => {
         const live = marcherAssets?.live;
         const bake = marcherBodies?.bake;
@@ -726,10 +745,7 @@ export default function Performers({ fieldProperties }: PerformersProps) {
                 liveBaked += r.frames + 1;
         const others = bake.layout.total - liveBaked;
         live.setRowBudget(
-            Math.max(
-                0,
-                bakeCapacity(bake.bones) - others - MAX_ROWS_PER_COLUMN,
-            ),
+            roomForBuiltChanges(bake.bones, bake.limits, others),
             liveBaked,
         );
     }, [marcherAssets, marcherBodies]);
