@@ -313,6 +313,30 @@ describeDbTests("swapMarchers command", (it) => {
         expect(await getCurrentUndoGroup(db)).toBe(group);
     });
 
+    it("an agent's edit waits while the person has a move isolated", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        await startTimelineResolver(db);
+        const page2 = pageFlags((await readShowTiming(db)).pages).find(
+            (f) => f.range?.start === 9,
+        )!.page;
+        useTimelineSelectionStore.setState({
+            isolation: {
+                timelineId: 1,
+                start: 9,
+                end: 17,
+                restore: { startBeat: 0, playheadBeat: 0 },
+            },
+        });
+        const group = await getCurrentUndoGroup(db);
+        expect(
+            (await swap(db, { marchers: [8, 9], when: { page: page2.id } }))
+                .result,
+        ).toMatchObject({ ok: false, code: "edit_refused", param: "when" });
+        expect(await getCurrentUndoGroup(db)).toBe(group);
+    });
+
     it("refuses while the timeline is still loading", async ({
         db,
         marchersAndPages: _,

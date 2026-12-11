@@ -557,6 +557,7 @@
             "invalidParams": "The “{param}” parameter isn't valid. Check the tool's input schema and try again.",
             "invalidParamsAll": "The parameters aren't valid. Check the tool's input schema and try again.",
             "locked": "A locked item can't be moved. Ask the person to unlock it, or choose another.",
+            "moveIsolated": "The person has a move isolated, so agents can't edit positions right now. Ask them to leave isolation, then try again.",
             "notFound": "Some ids in “{param}” aren't in the open show. Read the show again for the current ids.",
             "playing": "The show is playing. Try again once playback stops.",
             "readOnlyView": "The show is in Preview, which changes nothing. Ask the person to leave Preview.",

@@ -9,6 +9,7 @@ import {
     type TimelineSelectionState,
 } from "@/stores/TimelineSelectionStore";
 import { readShowTiming } from "@/timeline/showTiming";
+import { useIsolationPlanStore } from "@/timeline/timelineIsolationPlan";
 import { pageFlags, type PageFlag } from "@/timeline/timelinePlayhead";
 import { refuse } from "./runCommand";
 import type { CommandRefusal } from "./result";
@@ -90,6 +91,19 @@ export async function resolveWhen(
     when: When,
     db: DbConnection | DbTransaction,
 ): Promise<ResolvedWhen | { refusal: CommandRefusal }> {
+    // While the person has a move isolated, positions are read from its plan, which an agent's
+    // edit would read stale or for the wrong page: agents wait until isolation ends
+    if (
+        useTimelineSelectionStore.getState().isolation ||
+        useIsolationPlanStore.getState().current
+    )
+        return {
+            refusal: refuse(
+                "edit_refused",
+                tolgee.t("commands.refusals.moveIsolated"),
+                { param: "when" },
+            ),
+        };
     const { pages } = await readShowTiming(db);
     const flags = pageFlags(pages);
     const pageBoxes = boxesOf(flags);
@@ -129,8 +143,7 @@ export async function resolveWhen(
                 { param: "when" },
             ),
         };
-    // The person's context is still the one the token froze, isolation included
-    const timeline = useTimelineSelectionStore.getState();
+    // The person's context is still the one the token froze, the selected move included
     const selection = resolved.snapshot.time;
     const page =
         selection.kind === "range"
@@ -146,9 +159,9 @@ export async function resolveWhen(
     return {
         state: {
             selection,
-            isolation: timeline.isolation,
+            isolation: null,
             pageBoxes,
-            windowTimelineId: timeline.windowTimelineId,
+            windowTimelineId: resolved.snapshot.windowMoveId,
         },
         pageId: page?.page.id ?? null,
     };

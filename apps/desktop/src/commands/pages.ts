@@ -11,7 +11,8 @@ import { readShowTiming } from "@/timeline/showTiming";
 import { pageFlags } from "@/timeline/timelinePlayhead";
 import { refuse, succeed } from "./runCommand";
 import { timelineRefusal } from "./timelineRefusals";
-import type { CommandResult } from "./result";
+import type { CommandRefusal, CommandResult } from "./result";
+import type { DbTransaction } from "@/db-functions/types";
 import type { CommandContext, CommandDefinition } from "./types";
 
 /**
@@ -136,6 +137,42 @@ const splitParams = z
 
 export type SplitPageParams = z.infer<typeof splitParams>;
 
+/** A refusal found inside the write, which rolls it back */
+class RefusedInWrite extends Error {
+    constructor(readonly refusal: CommandRefusal) {
+        super("Refused inside the write");
+        this.name = "RefusedInWrite";
+    }
+}
+
+/** The beat to split `page` at, or why it can't be split there */
+async function splitBeat(
+    db: CommandContext["db"] | DbTransaction,
+    page: number,
+    atCount: number,
+): Promise<{ beat: number } | { refusal: CommandRefusal }> {
+    const { pages } = await readShowTiming(db);
+    const flag = pageFlags(pages).find((f) => f.page.id === page);
+    if (!flag)
+        return {
+            refusal: refuse(
+                "not_found",
+                tolgee.t("commands.refusals.notFound", { param: "page" }),
+                { param: "page", ids: [page] },
+            ),
+        };
+    const { range } = flag;
+    if (!range || atCount >= range.end - range.start)
+        return {
+            refusal: refuse(
+                "invalid_params",
+                tolgee.t("commands.splitPage.refusedCount"),
+                { param: "at_count" },
+            ),
+        };
+    return { beat: range.start + atCount };
+}
+
 export const splitPageCommand: CommandDefinition<SplitPageParams> = {
     id: "splitPage",
     params: splitParams,
@@ -151,21 +188,8 @@ export const splitPageCommand: CommandDefinition<SplitPageParams> = {
         tolgee.t("commands.splitPage.step", { count: at_count }),
     stepPage: ({ page }) => page,
     run: async ({ page, at_count }, ctx): Promise<CommandResult> => {
-        const { pages } = await readShowTiming(ctx.db);
-        const flag = pageFlags(pages).find((f) => f.page.id === page);
-        if (!flag)
-            return refuse(
-                "not_found",
-                tolgee.t("commands.refusals.notFound", { param: "page" }),
-                { param: "page", ids: [page] },
-            );
-        const { range } = flag;
-        if (!range || at_count >= range.end - range.start)
-            return refuse(
-                "invalid_params",
-                tolgee.t("commands.splitPage.refusedCount"),
-                { param: "at_count" },
-            );
+        const checked = await splitBeat(ctx.db, page, at_count);
+        if ("refusal" in checked) return checked.refusal;
         if (ctx.dryRun)
             return succeed(tolgee.t("commands.splitPage.summaryDryRun"), {
                 dryRun: true,
@@ -175,17 +199,23 @@ export const splitPageCommand: CommandDefinition<SplitPageParams> = {
             added = await transactionWithHistory(
                 ctx.db,
                 "splitPage",
-                async (tx) =>
-                    (
+                async (tx) => {
+                    // Again inside the write: a page edit that landed while this call waited
+                    // for the history lock could have moved or deleted the page
+                    const now = await splitBeat(tx, page, at_count);
+                    if ("refusal" in now) throw new RefusedInWrite(now.refusal);
+                    return (
                         await addPageFlagInTransaction({
                             tx,
-                            beat: range.start + at_count,
+                            beat: now.beat,
                             // Basic splits each move at the new flag, as its + does
                             splitMoves: isBasicMode(),
                         })
-                    ).page.id,
+                    ).page.id;
+                },
             );
         } catch (error) {
+            if (error instanceof RefusedInWrite) return error.refusal;
             if (ctx.committed()) throw error;
             return timelineRefusal(error);
         }
