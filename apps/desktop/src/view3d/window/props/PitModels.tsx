@@ -102,7 +102,6 @@ interface ModelGroup {
 
 const key = (name: string, detail: Detail) => `${name}|${detail}`;
 
-/** Draws every item that names a model, following the editor's playback. */
 /** Model loads still in flight, for a video export to wait for (fork #1522). */
 let loadsPending = 0;
 
@@ -120,6 +119,7 @@ function trackLoad<T>(load: Promise<T>): Promise<T> {
     return load;
 }
 
+/** Draws every item that names a model, following the editor's playback. */
 export default function PitModels({ fieldProperties }: PitModelsProps) {
     const quality = useView3dSceneStore((s) => s.quality);
     // Heavy imported models draw their Light copy near the camera once the view stuttered (#1091)

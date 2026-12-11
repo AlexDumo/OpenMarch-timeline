@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { fullDetail, setFullDetail } from "../exportDetail";
 import { isNearPitItem } from "../pit/pitModels";
 import { bloomLevelSizes, sceneSamples } from "../post/pipeline";
+
 import { isNearCarrier } from "@/view3d/window/performers/marchers/hornSet";
 
 const FAR_CAMERA = [0, 30, 500] as const;
@@ -22,12 +23,11 @@ describe("full detail for a video export (#1522)", () => {
         expect(isNearPitItem(0, 0, FAR_CAMERA, false, 4.5)).toBe(true);
     });
 
-    it("keeps smooth edges and full-size bloom on a 4K picture", () => {
+    it("keeps smooth edges on a 4K picture, and the glow's reach", () => {
         expect(sceneSamples(...UHD)).toBe(0);
-        const live = bloomLevelSizes(...UHD)[0];
+        const live = bloomLevelSizes(...UHD);
         setFullDetail(true);
         expect(sceneSamples(...UHD)).toBe(4);
-        const full = bloomLevelSizes(...UHD)[0];
-        expect(full[0]).toBe(live[0] * 2);
+        expect(bloomLevelSizes(...UHD)).toEqual(live);
     });
 });

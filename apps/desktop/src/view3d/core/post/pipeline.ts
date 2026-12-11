@@ -506,7 +506,9 @@ export function bloomLevelSizes(
     height: number,
 ): [number, number][] {
     const sizes: [number, number][] = [];
-    const first = isLargeBuffer(width, height) && !fullDetail() ? 4 : 2;
+    // Not with full detail either: with the same number of levels, a smaller first one keeps the
+    // glow's reach, and on a big buffer the quarter-size start loses nothing visible
+    const first = isLargeBuffer(width, height) ? 4 : 2;
     let w = Math.max(1, Math.floor(width / first));
     let h = Math.max(1, Math.floor(height / first));
     for (let i = 0; i < MAX_LEVELS; i++) {

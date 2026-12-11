@@ -18,6 +18,7 @@ import {
     createRoot,
     type ReconcilerRoot,
     type RootState,
+    unmountComponentAtNode,
 } from "@react-three/fiber";
 import {
     QueryClientProvider,
@@ -50,6 +51,9 @@ import { setPictureTransition } from "../window/cinema/pictureTransition";
 import ExportCamera, { type ExportShot } from "./ExportCamera";
 import { pitModelLoadsPending } from "../window/props/PitModels";
 import { setFullDetail } from "../core/exportDetail";
+
+/** At the latest, how long after an export the viewer's quality comes back (ms). */
+const RESTORE_FALLBACK_MS = 2000;
 
 /** How long the scene may take to load everything before the export gives up (ms). */
 const READY_TIMEOUT_MS = 180_000;
@@ -301,10 +305,18 @@ export async function createOffscreenScene(
         },
         dispose() {
             if (!root) return;
-            root.unmount();
             root = null;
             state = null;
-            restore();
+            // The scene goes away first: put the viewer's quality back once it has, or a scene
+            // being torn down would rebuild itself at that quality for nothing
+            let restored = false;
+            const restoreOnce = () => {
+                if (restored) return;
+                restored = true;
+                restore();
+            };
+            unmountComponentAtNode(canvas, restoreOnce);
+            window.setTimeout(restoreOnce, RESTORE_FALLBACK_MS);
         },
     };
 }
