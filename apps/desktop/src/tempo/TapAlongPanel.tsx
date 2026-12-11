@@ -568,7 +568,7 @@ function Joins({ plan, countLabel, measuresLabel }: PlanProps) {
         plan.start.kind === "count1" && Math.abs(plan.start.moved) >= 0.005
             ? tolgee.t(
                   "tempoMode.tapAlong.startCount1",
-                  "Your first tap is count 1: the music moves {seconds} s to meet it.",
+                  "The take starts on count 1: the music moves {seconds} s to meet it.",
                   { seconds: Math.abs(plan.start.moved).toFixed(2) },
               )
             : plan.start.kind !== "leadIn"

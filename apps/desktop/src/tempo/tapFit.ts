@@ -34,6 +34,8 @@ export interface TapFitOptions {
     gapReadings?: ReadonlyMap<number, "hold" | "missed">;
     /** Tap indices whose automatic fix (filled-in missed tap / dropped double tap) the user undid. */
     keepAsTapped?: ReadonlySet<number>;
+    /** The first tap is exact (Play's own moment): a double tap on it drops the other tap */
+    firstExact?: boolean;
 }
 
 /**
@@ -187,7 +189,7 @@ export function cleanTake(
                 i + 2 >= pts.length
                     ? true
                     : i === 0
-                      ? false
+                      ? (options.firstExact ?? false)
                       : Math.abs(pts[i + 2]!.time - pts[i]!.time - ref) <
                         Math.abs(pts[i + 1]!.time - pts[i - 1]!.time - ref);
             // Hold pressed right after a tap holds that tap's count: keep the tap, move the hold to it

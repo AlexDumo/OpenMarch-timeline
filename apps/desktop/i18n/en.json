@@ -5331,7 +5331,7 @@
             "tooFar": "Your first tap is far from any count. Start the music a little earlier and tap again, or select the counts first.",
             "counts": "{count, plural, one {# count} other {# counts}}",
             "changes": "{count, plural, =0 {no tempo changes} one {# tempo change} other {# tempo changes}}",
-            "startCount1": "Your first tap is count 1: the music moves {seconds} s to meet it.",
+            "startCount1": "The take starts on count 1: the music moves {seconds} s to meet it.",
             "startPinned": "Starts on {where}, where it was.",
             "startLeadIn": "Starts on {where}. {before} are re-spaced to meet your first tap.",
             "endStays": "The counts after it stay on the music.",

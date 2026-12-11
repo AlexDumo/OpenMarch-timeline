@@ -4768,7 +4768,7 @@
     "tempoMode.tapAlong.tooFar": "Problem: the first tap was too far from any count to join the take on.",
     "tempoMode.tapAlong.counts": "Review of a tap-along take: how many counts (beats) the take covers.",
     "tempoMode.tapAlong.changes": "Review of a tap-along take: how many tempo changes the app found in the taps.",
-    "tempoMode.tapAlong.startCount1": "Review of a tap-along take: the first tap becomes count 1 of the show and the music slides {seconds} seconds to line up with it.",
+    "tempoMode.tapAlong.startCount1": "Review of a tap-along take: the take's first count (the moment Play was pressed, or the first tap) becomes count 1 of the show, and the music slides {seconds} seconds to line up with it.",
     "tempoMode.tapAlong.startPinned": "Review of a tap-along take: the take starts on the count where it already was; {where} is like \"m. 17 count 1\".",
     "tempoMode.tapAlong.startLeadIn": "Review of a tap-along take: {where} is like \"m. 17 count 1\"; {before} is like \"m. 16\", the measure before the take, whose counts are spread out again so the take joins smoothly.",
     "tempoMode.tapAlong.endStays": "Review of a tap-along take: the counts after the take keep their place in the music.",

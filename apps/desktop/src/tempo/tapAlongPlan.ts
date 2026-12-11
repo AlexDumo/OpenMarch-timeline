@@ -5,9 +5,12 @@
  * count 1, the clock playback runs on). `fitTaps` turns them into counts; this places those counts
  * in the show and says how the take joins the counts around it:
  *
- * - **Where it starts.** With counts selected, the first tap is the first selected count. Else, a
- *   take begun at the start of the show makes the first tap count 1, and the music moves so that
- *   count 1 lands on it (the music offset). Anywhere else the first tap is the count nearest it.
+ * - **Where it starts.** The take's first count is its first tap: Play's own moment when Play
+ *   started the take, else the first T. With counts selected, it's the first selected count. Else,
+ *   a take begun at the start of the show makes it count 1, and the music moves so that count 1
+ *   lands on it (the music offset). Anywhere else it's the count nearest it.
+ * - **Play as a hold** (or H right after Play) is a fermata on the count the music started in:
+ *   that count stays where it is and lasts until the first tap, and the music doesn't move.
  * - **The start join.** A first tap close to where its count already was (within the tolerance)
  *   pins to it, and nothing before the take moves. Further off, the measure before the take is
  *   re-spaced to meet the first tap, and the review says so.
@@ -16,7 +19,7 @@
  * - A take never adds or removes counts: it changes when counts happen, not how many there are.
  *   With counts selected, taps past the selection only judge the end join.
  */
-import { startsOf } from "./tempoMath";
+import { MIN_COUNT_SECONDS, startsOf } from "./tempoMath";
 import { fitTaps, type FollowTaps, type TapFit } from "./tapFit";
 
 /** The show as the take finds it */
@@ -99,12 +102,23 @@ export function planTapAlong(
         i === 0 && take.firstExact ? t : t - take.lag,
     );
     if (taps.length < 3) return { ok: false, reason: "tooFew" };
+    // a first tap on Play's moment (once corrected for tap timing) leaves nothing to hold: Play is
+    // the count, and that tap a double of it
+    let holdTaps = take.holdTaps;
+    if (
+        take.firstExact &&
+        holdTaps.has(0) &&
+        taps[1]! - taps[0]! < MIN_COUNT_SECONDS
+    )
+        holdTaps = new Set([...holdTaps].filter((i) => i !== 0));
+    const heldStart = !!take.firstExact && holdTaps.has(0);
     const fit = fitTaps(
-        { taps, holdTaps: take.holdTaps },
+        { taps, holdTaps },
         {
             follow: options.follow,
             gapReadings: options.gapReadings,
             keepAsTapped: options.keepAsTapped,
+            firstExact: take.firstExact,
         },
     );
     if (fit.onsets.length < 3) return { ok: false, reason: "tooFew" };
@@ -122,11 +136,21 @@ export function planTapAlong(
         !show.range &&
         (take.fromShowStart || onsets[0]! < (starts[2] ?? Infinity) - tol);
     if (show.range) from = show.range.from;
+    else if (heldStart) from = countAt(starts, onsets[0]!, tol);
     else if (atShowStart) from = 1;
     else from = nearestCount(starts, onsets[0]!);
     if (from < 1) from = 1;
 
-    if (from === 1) {
+    if (
+        heldStart &&
+        onsets[0]! >= starts[from]! - tol &&
+        onsets[0]! < (starts[from + 1] ?? Infinity)
+    ) {
+        // the held count stays where it is and lasts until the first tap; the music stays
+        onsets[0] = starts[from]!;
+        fitDurations[0] = onsets[1]! - onsets[0];
+        start = { kind: "pinned" };
+    } else if (from === 1) {
         // the first tap is count 1: the music moves so count 1 lands on it
         const t0 = onsets[0]!;
         onsets = onsets.map((t) => t - t0);
@@ -225,6 +249,14 @@ export function planTapAlong(
             extraTaps,
         },
     };
+}
+
+/** The count (spec beat ≥ 1) that `time` falls in, a start within `tol` after it counting */
+function countAt(starts: readonly number[], time: number, tol: number): number {
+    let at = 1;
+    for (let b = 1; b < starts.length - 1; b++)
+        if (starts[b]! <= time + tol) at = b;
+    return at;
 }
 
 /** The count (spec beat ≥ 1) whose start is nearest `time` */
