@@ -278,7 +278,7 @@ describeDbTests("swapMarchers command", (it) => {
         // A page that isn't in the show
         expect(
             (await swap(db, { marchers: [8, 9], when: { page: 9999 } })).result,
-        ).toMatchObject({ ok: false, code: "not_found", param: "when" });
+        ).toMatchObject({ ok: false, code: "not_found", param: "when.page" });
         // An agent must say where
         expect(
             (

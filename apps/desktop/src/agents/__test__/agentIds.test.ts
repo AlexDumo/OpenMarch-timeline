@@ -5,9 +5,10 @@ import {
     agentIdOverride,
     decodeAgentIds,
     encodeId,
+    idKindAt,
     idSchema,
 } from "../agentIds";
-import { agentResult } from "../agentResults";
+import { agentRefusal, agentResult } from "../agentResults";
 import { SERVER_INSTRUCTIONS } from "@om-electron/main/agents/mcpServer";
 
 /**
@@ -67,6 +68,70 @@ describe("decoding an agent's ids", () => {
         ).toEqual({ error: { path: "when.page", kind: "pg" } });
     });
 
+    it("decodes discriminated unions by their tag, records, tuples and preprocessed ids", () => {
+        const tagged = z.discriminatedUnion("kind", [
+            z.object({ kind: z.literal("page"), id: idSchema("pg") }),
+            z.object({ kind: z.literal("marcher"), id: idSchema("m") }),
+        ]);
+        expect(decodeAgentIds(tagged, { kind: "marcher", id: "m_5" })).toEqual({
+            value: { kind: "marcher", id: 5 },
+        });
+        expect(decodeAgentIds(tagged, { kind: "marcher", id: 5 })).toEqual({
+            error: { path: "id", kind: "m" },
+        });
+        expect(
+            decodeAgentIds(z.record(z.string(), idSchema("pg")), { a: "pg_3" }),
+        ).toEqual({ value: { a: 3 } });
+        expect(
+            decodeAgentIds(z.tuple([idSchema("m"), idSchema("pg")]), [
+                "m_1",
+                "pg_2",
+            ]),
+        ).toEqual({ value: [1, 2] });
+        expect(
+            decodeAgentIds(
+                z.preprocess((v) => v, idSchema("pg")),
+                "pg_4",
+            ),
+        ).toEqual({ value: 4 });
+    });
+
+    it("finds the id kind of a parameter path, for refusals", () => {
+        expect(idKindAt(params, ["when", "page"])).toBe("pg");
+        expect(idKindAt(params, ["marchers"])).toBe("m");
+        expect(idKindAt(params, ["marchers", "1"])).toBe("m");
+        expect(idKindAt(params, ["note"])).toBeUndefined();
+        // A missing or null id says what it takes, never "a number"
+        expect(
+            agentRefusal(
+                {
+                    ok: false,
+                    code: "invalid_params",
+                    reason: "R.",
+                    param: "when.page",
+                    expected: "a number",
+                },
+                params,
+            ),
+        ).toMatchObject({ expected: "a page id like pg_31" });
+        // An id whose kind can't be told is a bug: loud in tests
+        expect(() =>
+            agentRefusal(
+                {
+                    ok: false,
+                    code: "not_found",
+                    reason: "R.",
+                    param: "note",
+                    ids: [1],
+                },
+                params,
+            ),
+        ).toThrow(/id kind/);
+        expect(() =>
+            agentResult({ ok: true, summary: "S.", changed: { cues: [1] } }),
+        ).toThrow(/id kind/);
+    });
+
     it("leaves what it doesn't know for the command's own parsing", () => {
         expect(decodeAgentIds(params, { extra: 1 })).toEqual({
             value: { extra: 1 },
@@ -105,13 +170,16 @@ describe("encoding a command's result", () => {
             warnings: [{ code: "w", message: "M.", ids: ["m_8"] }],
         });
         expect(
-            agentResult({
-                ok: false,
-                code: "not_found",
-                reason: "R.",
-                param: "when.page",
-                ids: [3],
-            }),
+            agentResult(
+                {
+                    ok: false,
+                    code: "not_found",
+                    reason: "R.",
+                    param: "when.page",
+                    ids: [3],
+                },
+                params,
+            ),
         ).toMatchObject({ ids: ["pg_3"] });
         expect(encodeId("m", 41)).toBe("m_41");
     });

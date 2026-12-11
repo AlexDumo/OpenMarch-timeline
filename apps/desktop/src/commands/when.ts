@@ -1,10 +1,7 @@
 import { z } from "zod";
 import tolgee from "@/global/singletons/Tolgee";
-import { encodeIds, idSchema } from "@/agents/agentIds";
-import {
-    resolveContextToken,
-    type ContextSnapshot,
-} from "@/agents/contextToken";
+import { idSchema } from "@/agents/agentIds";
+import { contextForAgents, resolveContextToken } from "@/agents/contextToken";
 import type { DbConnection, DbTransaction } from "@/db-functions/types";
 import {
     useTimelineSelectionStore,
@@ -119,8 +116,10 @@ export async function resolveWhen(
             return {
                 refusal: refuse(
                     "not_found",
-                    tolgee.t("commands.refusals.notFound", { param: "when" }),
-                    { param: "when", ids: [when.page] },
+                    tolgee.t("commands.refusals.notFound", {
+                        param: "when.page",
+                    }),
+                    { param: "when.page", ids: [when.page] },
                 ),
             };
         const selection: TimelineEditSelection = flag.range
@@ -150,7 +149,7 @@ export async function resolveWhen(
                     param: "when",
                     // What the person has now, so the agent can decide without another read
                     ...(resolved.code === "context_changed"
-                        ? { current: contextAsAgentSees(resolved.current) }
+                        ? { current: contextForAgents(resolved.current) }
                         : {}),
                 },
             ),
@@ -176,21 +175,6 @@ export async function resolveWhen(
             windowTimelineId: resolved.snapshot.windowMoveId,
         },
         pageId: page?.page.id ?? null,
-    };
-}
-
-/** The person's context as a `context_changed` refusal shows it: ids as agents see them */
-function contextAsAgentSees(context: ContextSnapshot): Record<string, unknown> {
-    const { time } = context;
-    return {
-        selection: encodeIds("m", context.marcherIds),
-        time: {
-            kind: time.kind,
-            ...(time.kind === "range"
-                ? { start_beat: time.start, end_beat: time.end }
-                : {}),
-        },
-        isolated_move: context.isolatedMoveId !== null,
     };
 }
 

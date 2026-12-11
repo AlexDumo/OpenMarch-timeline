@@ -597,3 +597,18 @@ describe("refusals name the full path and what it takes", () => {
         },
     );
 });
+
+describeDbTests("one step per command", (it) => {
+    it("a command that opens a second transaction fails its tests", async ({
+        db,
+    }) => {
+        const twoSteps = commandOf(async (_params, ctx) => {
+            await renameField(ctx, "One");
+            await renameField(ctx, "Two");
+            return succeed("Done.");
+        });
+        await expect(
+            runCommand(twoSteps, good, { surface: "agent", db }),
+        ).rejects.toThrow(/more than one transaction/);
+    });
+});

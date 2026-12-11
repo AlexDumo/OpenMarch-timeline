@@ -123,6 +123,7 @@ export function pagePreviewTool(): AgentToolSpec {
                             }),
                             { param: "page", ids: [parsed.data.page] },
                         ),
+                        params,
                     ),
                 };
             const [

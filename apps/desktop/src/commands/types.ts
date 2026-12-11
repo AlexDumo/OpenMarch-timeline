@@ -50,6 +50,11 @@ export interface ForAgents {
      * from the timeline): listed as required in the agent's schema
      */
     readonly required?: readonly string[];
+    /**
+     * Asks the person before anything happens (ADR 0022, 2026-12-11 amendment, decision 11): the
+     * tool returns `status: "waiting_for_person"` with a `request_id`
+     */
+    readonly requiresPerson?: boolean;
 }
 
 /**

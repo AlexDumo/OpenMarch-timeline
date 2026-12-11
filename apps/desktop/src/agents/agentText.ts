@@ -10,5 +10,6 @@ export function agentText(
     key: string,
     params?: Record<string, string | number>,
 ): string {
-    return tolgee.t({ key, params, language: "en" } as never);
+    // `noWrap`: never the in-context editor's markers, even with Tolgee's tools on
+    return tolgee.t({ key, params, language: "en", noWrap: true } as never);
 }

@@ -698,8 +698,8 @@ turned on screen, and report failures only as toasts.
 
 ## Amendment 2026-12-11: everything an agent can reach, and how
 
-Owner decisions, 2026-12-11, and the plan of a design council (Fable, Opus and Neon). Its papers
-are kept outside the repository; this records what was decided.
+Owner decisions, 2026-12-11, and the plan of a design council. Its papers are kept outside the
+repository; this records what was decided.
 
 ### Scope (owner)
 
@@ -739,22 +739,31 @@ This replaces §4's "agents can't change the mode" and §7's "not the app's sett
    description. Tool descriptions are English whatever the app's language, because a model reads
    them; titles stay in the person's language.
 4. **Refusals** name the parameter by its full path (`when.page`, `marchers.1`) and say what it
-   takes (`expected`). `context_changed` carries the person's new context (`current`).
+   takes (`expected`). A missing id says which kind of id it takes, never "a number".
+   `context_changed` carries the person's new context (`current`). Suggested fixes in refusals
+   wait until a tool needs them.
 5. **Writes echo their `target`:** the page, or the beats they acted on.
 6. **Schemas say what agents must give.** A parameter the person's surfaces fill in from the
-   timeline but an agent must give is required in the agent's schema (`ForAgents.required`).
+   timeline but an agent must give is required in the agent's schema and checked before the
+   command runs (`ForAgents.required`).
 7. **`expertOnly` may depend on the parameters.**
-8. **One step per command is enforced.** A second transaction in one command throws in tests.
+8. **One step per command is enforced.** A second transaction in one command throws in tests, and
+   `runCommand` rethrows it instead of turning it into a result.
 9. **Commands read positions through their own transaction**, so several can later run as one
    undo step (`edit_show`). This lands with the first position commands.
 10. **Settings.** A closed registry behind `list_settings` and `set_settings`. Main checks the
     allowlist on its own channel for agent writes. The two editor writers of protected keys get
     single-purpose channels: turning agents off, and analytics consent.
-11. **Person requests.** A tool that needs the person returns at once with
-    `status: "waiting_for_person"` and a `request_id`. Its wait happens outside the call queue,
-    and the request can be cancelled. The person sees a request card on the agent indicator, and
-    only a trusted click acts on it. Basic/Expert and working-copy saves go this way, so
-    `expert_only` keeps its meaning.
+11. **Person requests.** A tool that needs the person (`requiresPerson`) never waits inside the
+    call queue, where it would hold up every other agent call:
+    - It returns at once with `status: "waiting_for_person"` and a `request_id`. `wait_for_request`
+      waits up to about 30 seconds outside the queue, and `cancel_request` withdraws the request.
+    - The person sees a request card on the agent indicator. Only a trusted click acts on it, after
+      a 400 ms guard against a click already under way. A declined request starts a short
+      cooldown, and the app checks again after the click that the request still applies.
+    - Basic/Expert goes this way, so `expert_only` keeps its meaning. Working-copy saves go this
+      way too, so an agent can't turn off the copies that survive a crash.
+    - This replaces §7's prompt that held the call for up to two minutes.
 12. **Selection.** Showing marchers on the field highlights them by default. Changing the person's
     selection is a separate mode: refused while playing or mid-drag, returns the previous
     selection and a fresh context token, and can be reverted.

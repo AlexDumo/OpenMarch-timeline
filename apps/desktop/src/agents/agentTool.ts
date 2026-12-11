@@ -163,6 +163,6 @@ export function checkAgentParams<P>(
         };
     const parsed = checkParams(schema, decoded.value);
     return "refusal" in parsed
-        ? { refusal: agentRefusal(parsed.refusal) }
+        ? { refusal: agentRefusal(parsed.refusal, schema) }
         : parsed;
 }

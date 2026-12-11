@@ -135,12 +135,17 @@ function paramOf(issue: ParamIssue): string | undefined {
     return path.length === 0 ? undefined : short(path.join("."));
 }
 
+const startsWithVowel = (word: string) =>
+    ["a", "e", "i", "o", "u"].includes(word[0] ?? "");
+
 /** What the parameter takes, in a few English words, from a zod issue */
 function expectedOf(issue: ParamIssue): string | undefined {
     const items = issue.origin === "array" ? " items" : "";
     switch (issue.code) {
         case "invalid_type":
-            return issue.expected ? `a ${issue.expected}` : undefined;
+            return issue.expected
+                ? `${startsWithVowel(issue.expected) ? "an" : "a"} ${issue.expected}`
+                : undefined;
         case "too_small":
             return issue.minimum === undefined
                 ? undefined
@@ -163,6 +168,16 @@ function expectedOf(issue: ParamIssue): string | undefined {
             return issue.message ? short(issue.message) : undefined;
         default:
             return undefined;
+    }
+}
+
+/** A command opened a second transaction: a second undo step (ADR 0022 §4.5). Tests only */
+export class TwoStepsError extends Error {
+    constructor() {
+        super(
+            "A command opened more than one transaction; each is its own undo step",
+        );
+        this.name = "TwoStepsError";
     }
 }
 
@@ -204,12 +219,11 @@ function watchCommits(
                     transactions++;
                     // One step per command (ADR 0022 §4.5): a second one is a bug in the command
                     if (transactions > 1) {
-                        const message =
-                            "A command opened more than one transaction; each is its own undo step";
-                        // Tests fail on it, so a command that would make two steps can't land
+                        // Tests fail on it (`runCommand` rethrows it), so a command that would
+                        // make two steps can't land
                         if (import.meta.env.VITEST)
-                            return Promise.reject(new Error(message));
-                        console.error(message);
+                            return Promise.reject(new TwoStepsError());
+                        console.error(new TwoStepsError().message);
                     }
                     return (
                         target.transaction as (
@@ -536,6 +550,8 @@ export async function runCommand<P extends Record<string, unknown>>(
         try {
             result = await command.run(parsed.data, ctx);
         } catch (error) {
+            // A bug in the command, for its tests to fail on: never turned into a result
+            if (error instanceof TwoStepsError) throw error;
             // Logged for the developer, never sent: it can hold SQL, file paths or show data
             console.error(`Command ${command.id} failed`, error);
             if (committed)

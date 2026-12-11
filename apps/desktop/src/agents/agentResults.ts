@@ -1,14 +1,28 @@
+import type { z } from "zod";
 import type {
     AgentCommandResult,
     AgentRefusal,
     CommandRefusal,
     CommandResult,
 } from "@/commands/result";
-import { ID_KIND_NAMES, encodeId, encodeIds, type IdKind } from "./agentIds";
+import {
+    encodeId,
+    encodeIds,
+    expectedId,
+    idKindAt,
+    type IdKind,
+} from "./agentIds";
 
 /**
  * Command results as agents get them (council plan 2026-12-11): every id with its kind prefix.
- * Commands keep integer ids; this is the one place they are encoded on the way out.
+ * Commands keep integer ids; this is the one place they are encoded on the way out. The kind of
+ * an id is never guessed:
+ * - `changed` is keyed by kind (`CHANGED_KINDS`);
+ * - a refusal's `ids` take the kind of the parameter it names, read from the tool's parameter
+ *   schema (`idKindAt`);
+ * - a warning's `ids` are always marchers or props (`commandWarningSchema`).
+ * An id whose kind can't be told is a bug in the command: it throws in tests and is logged
+ * otherwise.
  */
 
 /** The kind of the ids under each `changed` key */
@@ -18,22 +32,47 @@ const CHANGED_KINDS: Record<string, IdKind> = {
     pages: "pg",
 };
 
-/** The kind of a refusal's `ids`, from the parameter it names */
-const kindOfParam = (param: string | undefined): IdKind =>
-    param !== undefined && /^(when|page|pages)(\.|$)/.test(param) ? "pg" : "m";
-
-export function agentRefusal(refusal: CommandRefusal): AgentRefusal {
-    const { ids, ...rest } = refusal;
-    return {
-        ...rest,
-        ...(ids === undefined
-            ? {}
-            : { ids: encodeIds(kindOfParam(refusal.param), ids) }),
-    };
+/** A kind that can't be told: loud in tests, logged in the app (and encoded as a marcher's) */
+function unknownKind(what: string): IdKind {
+    const message = `Agent result: can't tell the id kind of ${what}`;
+    if (import.meta.env.VITEST) throw new Error(message);
+    console.error(message);
+    return "m";
 }
 
-export function agentResult(result: CommandResult): AgentCommandResult {
-    if (!result.ok) return agentRefusal(result);
+/**
+ * `refusal` as the agent gets it. With the tool's parameter `schema`, its `ids` take the kind of
+ * the parameter it names, and an id parameter that was missing or in the wrong form says what it
+ * takes (`expected`), never "a number".
+ */
+export function agentRefusal(
+    refusal: CommandRefusal,
+    schema?: z.ZodType,
+): AgentRefusal {
+    const { ids, ...rest } = refusal;
+    const kind =
+        schema && refusal.param !== undefined
+            ? idKindAt(schema, refusal.param.split("."))
+            : undefined;
+    const out: AgentRefusal = {
+        ...rest,
+        ...(kind && refusal.code === "invalid_params"
+            ? { expected: expectedId(kind) }
+            : {}),
+    };
+    if (ids !== undefined)
+        out.ids = encodeIds(
+            kind ?? unknownKind(`refusal param "${refusal.param ?? ""}"`),
+            ids,
+        );
+    return out;
+}
+
+export function agentResult(
+    result: CommandResult,
+    schema?: z.ZodType,
+): AgentCommandResult {
+    if (!result.ok) return agentRefusal(result, schema);
     const { changed, warnings, target, ...rest } = result;
     return {
         ...rest,
@@ -41,9 +80,13 @@ export function agentResult(result: CommandResult): AgentCommandResult {
             ? {}
             : {
                   changed: Object.fromEntries(
-                      Object.entries(changed).map(([kind, ids]) => [
-                          kind,
-                          encodeIds(CHANGED_KINDS[kind] ?? "m", ids),
+                      Object.entries(changed).map(([key, ids]) => [
+                          key,
+                          encodeIds(
+                              CHANGED_KINDS[key] ??
+                                  unknownKind(`changed.${key}`),
+                              ids,
+                          ),
                       ]),
                   ),
               }),
@@ -84,6 +127,6 @@ export function idRefusal(
         code: "invalid_params",
         reason,
         param: path,
-        expected: `a ${ID_KIND_NAMES[kind]} id like ${encodeId(kind, kind === "pg" ? 31 : 41)}`,
+        expected: expectedId(kind),
     };
 }

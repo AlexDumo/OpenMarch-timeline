@@ -275,6 +275,7 @@ function pagePositionsTool(): AgentToolSpec {
                             }),
                             { param: "page", ids: [parsed.data.page] },
                         ),
+                        pageParams,
                     ),
                 };
             const ids = snapshot.resolver.marcherIds();
