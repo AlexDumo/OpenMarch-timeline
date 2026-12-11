@@ -644,6 +644,18 @@ export async function hasShapeRecipes(
     return row !== undefined;
 }
 
+/**
+ * Deletes recipe `id`, its member rows with it: a shape mark taken away (Make shape match previous
+ * page, ADR 0006 §8.5), so its count carries the shape's mark before it again
+ */
+export async function deleteShapeRecipeInTransaction(
+    tx: DbTransaction,
+    id: number,
+): Promise<void> {
+    await tx.delete(members).where(eq(members.recipe_id, id)).run();
+    await tx.delete(recipes).where(eq(recipes.id, id)).run();
+}
+
 /** Deletes the recipes nobody is in anymore */
 export async function deleteEmptyRecipes(tx: DbTransaction): Promise<void> {
     await tx.delete(recipes).where(noMembers()).run();

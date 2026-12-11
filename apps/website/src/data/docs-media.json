@@ -684,6 +684,12 @@
         "height": 800,
         "seconds": 6.1
     },
+    "shapes-diamonds": {
+        "chapter": "shapes",
+        "kind": "still",
+        "width": 1600,
+        "height": 216
+    },
     "shapes-draw-arc": {
         "chapter": "shapes",
         "kind": "clip",

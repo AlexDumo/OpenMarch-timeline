@@ -1670,6 +1670,45 @@ const shots = [
         },
     },
     {
+        id: "shapes-diamonds",
+        kind: "still",
+        // Shape diamonds on the timeline (ADR 0006 §8.7). The show (shows/shape-diamonds.dots):
+        // four baritones on a Line and eight trumpets in a Box placed on Page 2, the Box nudged on
+        // Page 4. At Page 4's flag, the Box selected: its two diamonds lit and joined along the
+        // page row's top edge, the Line's diamond dimmed
+        show: "scripts/docs-media/shows/shape-diamonds.dots",
+        async setup({ page, wait }) {
+            await page.waitForFunction(
+                () => (window.fieldTest?.marchers().length ?? 0) > 0,
+                null,
+                { timeout: 60000 },
+            );
+            await wait(2500);
+            await tidy(page);
+            await page.getByTestId("timeline-readout").click();
+            const go = page.getByRole("textbox", {
+                name: "Go to a page, measure or rehearsal mark",
+            });
+            await go.fill("m9");
+            await go.press("Enter");
+            await wait(1200);
+            const t1 = (await marchers(page)).find((m) => m.label === "T1");
+            await page.mouse.click(t1.x, t1.y);
+            await wait(1200);
+            await page.mouse.move(800, 600);
+            await page
+                .locator(
+                    '[data-testid^="timeline-shape-mark-"][data-state="lit"]',
+                )
+                .first()
+                .waitFor({ timeout: 10000 });
+            await wait(600);
+            await tidy(page);
+            const pane = await page.getByTestId("timeline-pane").boundingBox();
+            return { box: pane };
+        },
+    },
+    {
         id: "shapes-box-editor",
         kind: "still",
         // An open 4 × 3 box's floating editor, both rows, menus closed

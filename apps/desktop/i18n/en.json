@@ -235,6 +235,8 @@
             "discard": "Shape: Discard",
             "removeFromShape": "Remove from shape",
             "removeFromShapeKeywords": "remove take out drop open spot empty ring member shape",
+            "matchPreviousPage": "Make shape match previous page",
+            "matchPreviousPageKeywords": "match previous page same revert carry mark diamond shape change",
             "pickByHand": "Shape: Pick who goes where by hand",
             "previewMove": "Shape: Preview the move",
             "previewMoveKeywords": "preview play watch walk move stop"
@@ -2496,6 +2498,15 @@
             "ungroupError": "Couldn't ungroup the shape",
             "ungroupIsolated": "Ungroup this shape outside isolation: it comes from an earlier page",
             "selectWholeShape": "Select {shape, select, block {box} circle {circle} other {shape}}",
+            "matchPrevious": {
+                "error": "Couldn't make the shape match the previous page",
+                "playing": "Pause to change the shape",
+                "toolOpen": "Place or discard the open shape first",
+                "isolated": "Leave the isolated move to match the previous page",
+                "noShape": "Select a shape first",
+                "noMarkHere": "The shape doesn't change here, so it already matches the previous page",
+                "firstMark": "This is the shape's first page, so there's no previous page to match"
+            },
             "removeFromShape": {
                 "error": "Couldn't remove the marcher from the shape",
                 "isolated": "This shape has marchers in other moves. Edit it outside isolation.",
@@ -3101,6 +3112,9 @@
                 "keep": "Couldn't keep the marchers on the page",
                 "readKept": "Couldn't read the kept spots"
             }
+        },
+        "shapeMarks": {
+            "title": "{shape, select, block {Box} circle {Circle} arc {Arc} line {Line} group {Group} other {Shape}} · Page {page}, count {count}"
         },
         "keyframes": {
             "detail": "{set} of {total} selected",
