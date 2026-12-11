@@ -119,7 +119,9 @@ export function toCallToolResult(
  */
 export const SERVER_INSTRUCTIONS = [
     "OpenMarch designs marching band drill: performers (marchers and props) on a field, pages (sets of positions) over musical counts, and a timeline with a start flag and a playhead.",
-    "Ids carry their kind: m_41 is a marcher or prop, pg_31 a page, cu_12 a cue. A page id is not its number: page pg_31 may be the show's 5th page. Read ids from the tools; never build them from names or numbers.",
+    "Ids carry their kind: m_41 is a marcher or prop, pg_31 a page, cu_12 a cue. Read ids from the tools; never build them from names or numbers.",
+    'People call pages by name ("3", "3A"), and a page id is not its name or number: pg_3 may be page 7. Read names with ids from get_show_summary, or from `new_pages` in the result of a tool that adds pages.',
+    'Distances are in the field\'s steps: get_show_summary gives field.step_size_inches, 22.5 in (8-to-5) on most fields. Drill spacing said as "N-to-5" is a step N of which cover 5 yards, so it is 8 ÷ N of those steps: a 4-to-5 interval is spacing_steps 2, 6-to-5 is 1⅓, 16-to-5 is ½. With another step size it is 180 ÷ N ÷ step_size_inches steps.',
     "Start with get_show_summary. Pass its show.id as `show` to every change; if another show is open, the change is refused with show_changed.",
     "Every result carries show.revision. Pass the revision you read as `expect_revision` on a change that depends on what you read; if the show changed since, it is refused with stale_revision and nothing changes: read again, then retry.",
     "Tools never act on the person's selection by themselves. Call get_context to read what they selected and their time selection; pass its ids, or its `context` token as `when`, which is refused with context_changed if they changed it since.",

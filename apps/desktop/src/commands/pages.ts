@@ -22,7 +22,7 @@ import type { CommandContext, CommandDefinition } from "./types";
  * beat), so a page an agent adds is the page the person's + would add.
  */
 
-/** The pages as a result lists them: id, name and counts, in show order */
+/** The pages as `new_pages` lists them: id, name and counts, in show order */
 async function pagesNow(ctx: CommandContext) {
     const { pages } = await readShowTiming(ctx.db);
     return pages.map((page) => ({
@@ -100,17 +100,16 @@ export const addPagesCommand: CommandDefinition<AddPagesParams> = {
             return timelineRefusal(error);
         }
         await refreshPages();
-        const pages = await pagesNow(ctx);
-        const names = pages
-            .filter((page) => added.includes(page.id))
-            .map((page) => page.name);
+        const made = (await pagesNow(ctx)).filter((page) =>
+            added.includes(page.id),
+        );
         return succeed(
             tolgee.t("commands.addPages.summary", {
                 count: added.length,
-                first: names[0] ?? "",
-                last: names[names.length - 1] ?? "",
+                first: made[0]?.name ?? "",
+                last: made[made.length - 1]?.name ?? "",
             }),
-            { changed: { pages: added } },
+            { changed: { pages: added }, new_pages: made },
         );
     },
 };
@@ -219,9 +218,18 @@ export const splitPageCommand: CommandDefinition<SplitPageParams> = {
             return timelineRefusal(error);
         }
         await refreshPages();
-        return succeed(tolgee.t("commands.splitPage.summary"), {
-            target: { page },
-            changed: { pages: [added, page] },
-        });
+        const pages = await pagesNow(ctx);
+        const made = pages.filter((p) => p.id === added);
+        return succeed(
+            tolgee.t("commands.splitPage.summary", {
+                made: made[0]?.name ?? "",
+                kept: pages.find((p) => p.id === page)?.name ?? "",
+            }),
+            {
+                target: { page },
+                changed: { pages: [added, page] },
+                new_pages: made,
+            },
+        );
     },
 };

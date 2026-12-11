@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { whenSchema } from "@/commands/when";
+import { agentCommandResultSchema } from "@/commands/result";
 import {
     agentIdOverride,
     decodeAgentIds,
@@ -274,5 +275,34 @@ describe("encoding a command's result", () => {
     it("the server tells agents once what every tool shares", () => {
         for (const term of ["pg_31", "expect_revision", "get_context", "undo"])
             expect(SERVER_INSTRUCTIONS).toContain(term);
+        // A page's id is not its name: new pages' names come back in `new_pages` (#1659's eval)
+        expect(SERVER_INSTRUCTIONS).toContain("pg_3 may be page 7");
+        expect(SERVER_INSTRUCTIONS).toContain("`new_pages`");
+        // "4-to-5" is 2 of the field's 8-to-5 steps, not 4
+        expect(SERVER_INSTRUCTIONS).toContain(
+            "a 4-to-5 interval is spacing_steps 2",
+        );
+    });
+
+    it("encodes new pages' ids as pages, keeping their names and counts", () => {
+        const result = agentResult({
+            ok: true,
+            summary: "S.",
+            changed: { pages: [4, 5] },
+            new_pages: [
+                { id: 4, name: "7", counts: 16 },
+                { id: 5, name: "8", counts: 8 },
+            ],
+        });
+        expect(result).toEqual({
+            ok: true,
+            summary: "S.",
+            changed: { pages: ["pg_4", "pg_5"] },
+            new_pages: [
+                { id: "pg_4", name: "7", counts: 16 },
+                { id: "pg_5", name: "8", counts: 8 },
+            ],
+        });
+        expect(agentCommandResultSchema.safeParse(result).success).toBe(true);
     });
 });

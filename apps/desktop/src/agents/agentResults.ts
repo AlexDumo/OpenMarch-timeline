@@ -18,6 +18,7 @@ import {
  * Commands keep integer ids; this is the one place they are encoded on the way out. The kind of
  * an id is never guessed:
  * - `changed` is keyed by kind (`CHANGED_KINDS`);
+ * - `new_pages` are pages;
  * - a refusal's `ids` take the kind of the parameter it names, read from the tool's parameter
  *   schema (`idKindAt`);
  * - a warning's `ids` are always marchers or props (`commandWarningSchema`).
@@ -82,7 +83,7 @@ export function agentResult(
     schema?: z.ZodType,
 ): AgentCommandResult {
     if (!result.ok) return agentRefusal(result, schema);
-    const { changed, warnings, target, ...rest } = result;
+    const { changed, new_pages, warnings, target, ...rest } = result;
     return {
         ...rest,
         ...(changed === undefined
@@ -98,6 +99,14 @@ export function agentResult(
                           ),
                       ]),
                   ),
+              }),
+        ...(new_pages === undefined
+            ? {}
+            : {
+                  new_pages: new_pages.map((page) => ({
+                      ...page,
+                      id: encodeId("pg", page.id),
+                  })),
               }),
         ...(warnings === undefined
             ? {}

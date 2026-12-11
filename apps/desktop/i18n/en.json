@@ -587,17 +587,17 @@
             "laterHoldsCleared": "Some of these marchers were held on later pages from this page, so those holds went too."
         },
         "addPages": {
-            "description": "Adds pages after the last page, as one undo step: one page per entry in `counts`, each with that many counts. New pages start with everyone where they stand at the end of the last page. Pages can't be inserted between existing ones yet; to make room inside a page, split it.",
+            "description": "Adds pages after the last page, as one undo step: one page per entry in `counts`, each with that many counts. New pages start with everyone where they stand at the end of the last page. Pages can't be inserted between existing ones yet; to make room inside a page, split it. The result's `new_pages` gives each new page's id and name.",
             "step": "{count, plural, one {Add a page} other {Add # pages}}",
             "summary": "{count, plural, one {Added page {first}.} other {Added pages {first} to {last}.}}",
             "summaryDryRun": "{count, plural, one {Would add a page.} other {Would add # pages.}}",
             "title": "Add pages"
         },
         "splitPage": {
-            "description": "Splits a page in two at a count, as one undo step: counts 1 to `at_count` become a new page before it, and the rest stay in the page, which keeps its id. Later pages are numbered one higher. Marchers' motion doesn't change; the new page holds where they are at that count.",
+            "description": "Splits a page in two at a count, as one undo step: counts 1 to `at_count` become a new page before it, and the rest stay in the page, which keeps its id. Later pages are numbered one higher. Marchers' motion doesn't change; the new page holds where they are at that count. The result's `new_pages` gives the new page's id and name.",
             "refusedCount": "That count isn't inside the page. Split at a count from 1 to the page's counts minus 1; the first page (Home) can't be split.",
             "step": "Split a page at count {count}",
-            "summary": "Split the page in two.",
+            "summary": "Split the page in two: new page {made}, then page {kept}.",
             "summaryDryRun": "Would split the page in two.",
             "title": "Split a page"
         },
