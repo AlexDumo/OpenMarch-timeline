@@ -16,13 +16,23 @@
  * between the two grips on a transition. Instruments skin to it.
  *
  * The leg turn's per-row data sits in the bottom row of `root`'s matrix, as
- * om-pose stores it (LEG TURN in `instanced-marchers.js`).
+ * om-pose stores it (LEG TURN in `instanced-marchers.js`). How rows, bones
+ * and that data are stored is `bakeFormat.ts`'s alone.
  */
 import * as THREE from "three";
 import { cloneRig, legTurnSetup, type LegTurn } from "./instanced-marchers.js";
 import {
+    BAKE_FORMAT,
+    bakeTexture,
+    newBakeData,
+    readBone,
+    writeBone,
+    writeTurnData,
+    type BakeFormat,
+    type BakeImage,
+} from "./bakeFormat";
+import {
     bakeLayout,
-    rowTexel,
     SAMPLES_PER_COUNT,
     type BakeEntry,
     type BakeLayout,
@@ -66,6 +76,8 @@ export interface ChannelBakeSpec {
 }
 
 export interface ChannelBake {
+    /** How the texture stores its rows (`bakeFormat.ts`). */
+    format: BakeFormat;
     texture: THREE.DataTexture;
     layout: BakeLayout;
     rows: Record<string, ChannelRow>;
@@ -130,7 +142,8 @@ export function bakeChannels(
         maxRows: opts.maxRows,
     });
     const { width } = layout;
-    const data = new Float32Array(width * layout.rowsPerColumn * 4);
+    const data = newBakeData(width, layout.rowsPerColumn);
+    const img: BakeImage = { data, width, rowsPerColumn: layout.rowsPerColumn };
 
     // what three's skinning shader forms per bone: bindMatrixInverse * bone world * bone inverse * bindMatrix
     const bind = mesh.bindMatrix;
@@ -138,10 +151,8 @@ export function bakeChannels(
     const m = new THREE.Matrix4();
     const hand = new THREE.Matrix4();
     const grip = new THREE.Matrix4();
-    const put = (row: number, bone: number, mat: THREE.Matrix4) => {
-        const [x, y] = rowTexel(layout, row, bone);
-        data.set(mat.elements, (y * width + x) * 4); // a column per texel
-    };
+    const put = (row: number, bone: number, mat: THREE.Matrix4) =>
+        writeBone(img, stride, row, bone, mat.elements);
     /**
      * Every bone of the rig as it stands, and the prop bone: the hand times
      * `gripAt`, or `propAt` itself (body space) when given.
@@ -232,17 +243,11 @@ export function bakeChannels(
     sampleClips(body);
 
     const turn = legTurnSetup(THREE, bones, inv, bindInv);
-    if (turn) writeTurnData(data, layout, turn);
+    if (turn) writeTurnRows(img, layout, turn);
 
-    const texture = new THREE.DataTexture(
-        data,
-        width,
-        layout.rowsPerColumn,
-        THREE.RGBAFormat,
-        THREE.FloatType,
-    );
-    texture.needsUpdate = true;
+    const texture = bakeTexture(THREE, data, width, layout.rowsPerColumn);
     return {
+        format: BAKE_FORMAT,
         texture,
         layout,
         rows: layout.rows,
@@ -256,30 +261,35 @@ export function bakeChannels(
 }
 
 /**
- * The leg turn's per-row data, in the bottom row of `root`'s matrix: where
- * the upper body's column stands (DEF-spine.003's head, x and z) and the
- * hip line's yaw (om-pose's LEG TURN).
+ * The leg turn's per-row data (`writeTurnData`): where the upper body's
+ * column stands (DEF-spine.003's head, x and z) and the hip line's yaw
+ * (om-pose's LEG TURN), for every row.
  */
-function writeTurnData(data: Float32Array, layout: BakeLayout, turn: LegTurn) {
+function writeTurnRows(
+    img: BakeImage,
+    layout: Pick<BakeLayout, "bones" | "total">,
+    turn: LegTurn,
+): void {
     const w = new THREE.Matrix4();
     const m3 = new THREE.Matrix3();
     const p = new THREE.Vector3();
     const hip = new THREE.Vector3();
-    const { width } = layout;
-    const read = (row: number, bone: number) => {
-        const [x, y] = rowTexel(layout, row, bone);
-        const o = (y * width + x) * 4;
-        return w.fromArray(data, o);
-    };
+    const { bones } = layout;
+    const read = (row: number, bone: number) =>
+        w.fromArray(readBone(img, bones, row, bone));
     for (let row = 0; row < layout.total; row++) {
         p.copy(turn.upperHead).applyMatrix4(read(row, turn.upper));
         hip.copy(turn.hipLine).applyMatrix3(
             m3.setFromMatrix4(read(row, turn.pelvis)),
         );
-        const [x, y] = rowTexel(layout, row, turn.root);
-        const at = (k: number) => (y * width + x + k) * 4 + 3;
-        data[at(0)] = p.x;
-        data[at(1)] = p.z;
-        data[at(2)] = Math.atan2(-hip.z, hip.x);
+        writeTurnData(
+            img,
+            bones,
+            row,
+            turn.root,
+            p.x,
+            p.z,
+            Math.atan2(-hip.z, hip.x),
+        );
     }
 }
