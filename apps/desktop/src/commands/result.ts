@@ -14,6 +14,7 @@ import { z } from "zod";
 export const REFUSAL_CODES = [
     "no_show_open",
     "show_changed",
+    "stale_revision",
     "expert_only",
     "read_only_view",
     "playing",
@@ -68,9 +69,30 @@ export const commandSuccessSchema = z
         dryRun: z.literal(true).optional(),
         /** The undo step's id (#1502 issues it); only an agent's write gets one */
         step: z.string().optional(),
+        /**
+         * What the step changed, by table of the show file: rows added, changed and removed
+         * (fork #1600). Only an agent's write gets one, beside its `step`.
+         */
+        report: z
+            .record(
+                z.string(),
+                z
+                    .object({
+                        added: z.number().int(),
+                        changed: z.number().int(),
+                        removed: z.number().int(),
+                    })
+                    .strict(),
+            )
+            .optional(),
         /** The open show (ADR 0022 §4 "Which show"); agents' results carry it */
         show: z
-            .object({ id: z.string(), name: z.string() })
+            .object({
+                id: z.string(),
+                name: z.string(),
+                /** The show's revision (fork #1600): pass it as `expect_revision` */
+                revision: z.number().int().optional(),
+            })
             .strict()
             .optional(),
     })
@@ -86,7 +108,10 @@ export const commandRefusalSchema = z
         param: z.string().optional(),
         /** The ids at fault (`not_found`, `locked`) or the ones a refusal names */
         ids: z.array(z.number().int()).optional(),
-        /** The open show, by name only: a refusal never carries its id (ADR 0022 §6) */
+        /**
+         * The open show, by name only: a refusal never carries its id (ADR 0022 §6), nor its
+         * revision (fork #1600), so the agent reads again rather than retrying blind
+         */
         show: z.object({ name: z.string() }).strict().optional(),
     })
     .strict();

@@ -28,6 +28,8 @@ export type AgentToolResult = { readonly ok: boolean } & Record<
 export interface AgentToolOutput {
     readonly result: AgentToolResult;
     readonly image?: AgentImage;
+    /** A write's revision right after it committed (`runCommand`), for `show.revision` */
+    readonly revision?: number;
 }
 
 export interface AgentToolSpec {
@@ -49,7 +51,11 @@ const SCHEMA_TARGET = { target: "draft-2020-12" } as const;
 
 /** The open show as a result carries it */
 export const showSchema = z
-    .object({ id: z.string(), name: z.string() })
+    .object({
+        id: z.string(),
+        name: z.string(),
+        revision: z.number().int().optional(),
+    })
     .strict();
 
 /** A refusal from a tool outside the registry: the commands' refusal */

@@ -1,3 +1,5 @@
+import { resetContextTokens } from "./contextToken";
+
 /**
  * Which show is open, for agents (ADR 0022 §4 "Which show"). Each time a show is opened it gets a
  * random id, kept in memory in the renderer, so a window reload changes it too. Every result
@@ -33,6 +35,7 @@ export function showNameFromPath(path: string | null | undefined): string {
 /** A show was opened: it gets a new id. Its name can follow (`nameOpenShow`) */
 export function showOpened(name = ""): OpenShow {
     open = { id: newShowId(), name };
+    resetContextTokens();
     return { ...open };
 }
 
@@ -44,6 +47,7 @@ export function nameOpenShow(id: string, name: string): void {
 /** No show is open now */
 export function showClosed(): void {
     open = null;
+    resetContextTokens();
 }
 
 /** The open show, or null when none is */
