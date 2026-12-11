@@ -32,6 +32,14 @@ The 3D View opens on the first camera in its camera menu, at the same moment as 
 
 In the web editor the 3D View opens in a new browser window. If nothing opens, the browser blocked the pop-up: allow pop-ups for the site and select <Ui k="view3d.open" plain /> again.
 
+## While it loads
+
+The field shows first, with a simple figure for each marcher in their uniform color, facing the way they face. You can play, scrub and move the camera straight away. The stadium, the crowd and the full 3D marchers load behind it and take their places as they arrive; until the stadium is in, plain ground surrounds the field.
+
+While anything is still loading, a small notice in the bottom right corner of the 3D View says what's left, starting with <Ui k="view3d.loading.venueAndPerformers" plain />, and goes away when everything is in. It comes back while a new stadium loads after you choose one.
+
+If you start playing before loading finishes, the field's finest detail waits until you pause, so playback stays smooth. On a computer drawing without its graphics card, the stadium and crowd wait for a pause too.
+
 ## Open it with every show
 
 The first time the 3D View opens with a show, it asks <Ui k="view3d.autoOpenPrompt.title" plain />. Choose <Ui k="view3d.autoOpenPrompt.yes" /> to have it open whenever you open a show, or <Ui k="view3d.autoOpenPrompt.no" /> to open it yourself. To change your answer later, turn <Ui k="settings.general.openView3dWithShow" /> on or off at the top of <Ui k="view3d.settings.panelTitle" plain /> › <Ui k="view3d.settings.tabs.preferences" plain /> in the 3D View, or in [Settings](/guides/reference/settings/#windows). The web editor never opens it by itself, because browsers block windows that open without a click.
