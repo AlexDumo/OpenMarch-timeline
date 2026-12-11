@@ -102,3 +102,58 @@ export default function PictureChoice({
         </Form.Field>
     );
 }
+
+/** How a 3D picture is drawn: as the live 3D View (Draft) or at full detail (Full). */
+export type Quality3d = "draft" | "full";
+
+/** The Export video dialog's Quality choice for a 3D picture (fork #1522). */
+export function QualityChoice({
+    value,
+    onChange,
+    className,
+}: {
+    value: Quality3d;
+    onChange: (quality: Quality3d) => void;
+    className?: string;
+}) {
+    const { t } = useTranslate();
+    const name = (quality: Quality3d) =>
+        t(
+            quality === "full"
+                ? "exportCoordinates.videoQualityFull"
+                : "exportCoordinates.videoQualityDraft",
+        );
+    return (
+        <Form.Field
+            name="quality3d"
+            className={`flex w-full flex-col gap-4 ${className ?? ""}`}
+        >
+            <div className="flex w-full items-center justify-between gap-12">
+                <Form.Label className="text-body">
+                    {t("exportCoordinates.videoQuality")}
+                </Form.Label>
+                <Select
+                    value={value}
+                    onValueChange={(next) => onChange(next as Quality3d)}
+                >
+                    <SelectTriggerButton
+                        label={name(value)}
+                        className="w-[14rem] whitespace-nowrap"
+                        data-testid="video-quality"
+                    />
+                    <SelectContent>
+                        <SelectItem value="full">{name("full")}</SelectItem>
+                        <SelectItem value="draft">{name("draft")}</SelectItem>
+                    </SelectContent>
+                </Select>
+            </div>
+            <p className="text-sub text-text/60">
+                {t(
+                    value === "full"
+                        ? "exportCoordinates.videoQualityFullHint"
+                        : "exportCoordinates.videoQualityDraftHint",
+                )}
+            </p>
+        </Form.Field>
+    );
+}

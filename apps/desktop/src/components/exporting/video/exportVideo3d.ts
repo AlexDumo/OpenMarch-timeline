@@ -18,6 +18,8 @@ export type Picture3d =
 
 export interface Video3dExportArgs {
     picture: Picture3d;
+    /** As the live 3D View draws it, or everything at full detail */
+    quality: "draft" | "full";
     /** All pages of the show, sorted by order */
     sortedPages: Page[];
     /** The show's counts, which the cuts are placed on */
@@ -89,6 +91,7 @@ export async function exportVideo3d(
                     queryClient,
                     shot,
                     isCancelled: args.isCancelled,
+                    quality: args.quality,
                     hiddenItemIds: new Set(
                         hiddenPropsOf(
                             useUiSettingsStore.getState().uiSettings
