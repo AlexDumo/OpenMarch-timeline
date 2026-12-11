@@ -638,6 +638,18 @@ turned on screen, and report failures only as toasts.
   selection. When the person has changed their selection, time selection or isolated move since,
   the call is refused with `context_changed` and shown the new context. Tokens live in memory in
   the renderer and are forgotten when a show opens or closes.
+- **§4, the show's revision** (owner, 2026-12-10). Every result carries `show.revision`, a number
+  that goes up with every change that can be undone, and with every undo and redo, from anyone.
+  Playback, the selection, view changes and writes outside the history don't move it. Every write
+  tool takes an optional `expect_revision`. When the show has changed since that revision, the
+  call is refused with `stale_revision` before it runs, nothing changes, and the agent reads
+  again. This is the check code editors and agents use: save only if the file hasn't changed
+  since it was read. The person's own edits are never described to the agent, because it doesn't
+  need them named, only to know its read is stale.
+  - The check is coarse on purpose: any change counts, wherever it was. Checking only what an edit
+    touches can come later if refusals get in the way.
+  - It runs just before the tool, so an edit that lands in that moment isn't caught.
+  - A read's revision is taken before it reads, so an edit mid-read makes it stale, never fresh.
 - **§3, one command per tool.** A command may be generated from a table, as long as it is typed,
   headless and tested. Examples: one move, align and mirror command with a list of operations, or
   one view-settings allowlist.
@@ -673,4 +685,6 @@ turned on screen, and report failures only as toasts.
 - The agent-call tests cover:
   - an agent write's `report`;
   - `describe_step` before and after the person's later edit and both undos;
-  - `get_recent_changes` listing the person's step with no step id.
+  - `get_recent_changes` listing the person's step with no step id;
+  - a write naming the current revision runs, one naming a stale revision is refused and writes
+    nothing, and a wrong type is `invalid_params`.

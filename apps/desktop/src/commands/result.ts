@@ -14,6 +14,7 @@ import { z } from "zod";
 export const REFUSAL_CODES = [
     "no_show_open",
     "show_changed",
+    "stale_revision",
     "expert_only",
     "read_only_view",
     "playing",
@@ -86,7 +87,12 @@ export const commandSuccessSchema = z
             .optional(),
         /** The open show (ADR 0022 §4 "Which show"); agents' results carry it */
         show: z
-            .object({ id: z.string(), name: z.string() })
+            .object({
+                id: z.string(),
+                name: z.string(),
+                /** The show's revision (fork #1600): pass it as `expect_revision` */
+                revision: z.number().int().optional(),
+            })
             .strict()
             .optional(),
     })
@@ -102,8 +108,13 @@ export const commandRefusalSchema = z
         param: z.string().optional(),
         /** The ids at fault (`not_found`, `locked`) or the ones a refusal names */
         ids: z.array(z.number().int()).optional(),
-        /** The open show, by name only: a refusal never carries its id (ADR 0022 §6) */
-        show: z.object({ name: z.string() }).strict().optional(),
+        /**
+         * The open show, by name and revision only: a refusal never carries its id (ADR 0022 §6)
+         */
+        show: z
+            .object({ name: z.string(), revision: z.number().int().optional() })
+            .strict()
+            .optional(),
     })
     .strict();
 

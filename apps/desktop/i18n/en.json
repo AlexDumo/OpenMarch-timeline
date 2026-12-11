@@ -6190,6 +6190,7 @@
             "noShowOpen": "No show is open. Ask the person to open the show they want you to work on.",
             "notNewestStep": "The last change wasn't made by you, so yours can't be undone now. Ask the person.",
             "showChanged": "Another show is open now. Read the show summary for its id, then try again.",
+            "staleRevision": "The show changed since you read it, so nothing was changed. Read what this change depends on again, then retry with the new `show.revision`.",
             "unknownStep": "That change can't be undone by you any more: it isn't in the undo history. Read the show to see where it stands."
         },
         "relay": {

@@ -145,7 +145,11 @@ describe("the shared checks", () => {
                 ok: true,
                 summary: "Done.",
                 step: "st_1",
-                show: { id: show.id, name: "Fall 2027" },
+                show: {
+                    id: show.id,
+                    name: "Fall 2027",
+                    revision: expect.any(Number),
+                },
             });
         },
     );
@@ -515,6 +519,86 @@ describeDbTests("agent tools on a show", (it) => {
         expect(unknown.result).toMatchObject({
             ok: false,
             code: "unknown_step",
+        });
+    });
+
+    it("a write naming a stale revision is refused and changes nothing", async ({
+        db,
+        marchersAndPages,
+    }) => {
+        void marchersAndPages;
+        const show = showOpened("Show");
+        const revisionOf = (result: unknown) =>
+            (result as { show: { revision: number } }).show.revision;
+        const read = await runAgentCall(
+            call("get_show_summary", {}),
+            tools(),
+            signal(),
+        );
+        const r0 = revisionOf(read.result);
+        expect(Number.isInteger(r0)).toBe(true);
+
+        // Nothing changed since the read: the write runs, and its result has the new revision
+        const write = await runAgentCall(
+            call("configure_field", {
+                show: show.id,
+                expect_revision: r0,
+                template: "COLLEGE_FOOTBALL_FIELD_WITH_END_ZONES",
+                keep: "none",
+            }),
+            tools(),
+            signal(),
+        );
+        expect(write.result).toMatchObject({ ok: true });
+        const r1 = revisionOf(write.result);
+        expect(r1).toBeGreaterThan(r0);
+
+        // The person edits: a write naming the old revision is refused, and nothing is written
+        await personRename(db, await firstMarcherId(db), "Person's");
+        const group = await getCurrentUndoGroup(db);
+        const stale = await runAgentCall(
+            call("configure_field", {
+                show: show.id,
+                expect_revision: r1,
+                template: "HIGH_SCHOOL_FOOTBALL_FIELD_NO_END_ZONES",
+                keep: "none",
+            }),
+            tools(),
+            signal(),
+        );
+        expect(stale.result).toMatchObject({
+            ok: false,
+            code: "stale_revision",
+        });
+        expect(revisionOf(stale.result)).toBeGreaterThan(r1);
+        expect(await getCurrentUndoGroup(db)).toBe(group);
+
+        // Reading again gives the current revision, which works
+        const again = await runAgentCall(
+            call("configure_field", {
+                show: show.id,
+                expect_revision: revisionOf(stale.result),
+                template: "HIGH_SCHOOL_FOOTBALL_FIELD_NO_END_ZONES",
+                keep: "none",
+            }),
+            tools(),
+            signal(),
+        );
+        expect(again.result).toMatchObject({ ok: true });
+        // Left out, there is no check; a wrong type is refused
+        const bad = await runAgentCall(
+            call("undo_my_last_change", {
+                show: show.id,
+                expect_revision: "latest",
+                step: "st_x",
+            }),
+            tools(),
+            signal(),
+        );
+        expect(bad.result).toMatchObject({
+            ok: false,
+            code: "invalid_params",
+            param: "expect_revision",
         });
     });
 

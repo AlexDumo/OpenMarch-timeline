@@ -49,7 +49,11 @@ const SCHEMA_TARGET = { target: "draft-2020-12" } as const;
 
 /** The open show as a result carries it */
 export const showSchema = z
-    .object({ id: z.string(), name: z.string() })
+    .object({
+        id: z.string(),
+        name: z.string(),
+        revision: z.number().int().optional(),
+    })
     .strict();
 
 /** A refusal from a tool outside the registry: the commands' refusal */

@@ -5,12 +5,14 @@ import { cleanAgentName, isReservedAgentName } from "./agentName";
 import type { AgentToolResult, AgentToolSpec } from "./agentTool";
 import { openShow, type OpenShow } from "./openShow";
 import type { AgentCall, AgentCallResult } from "./protocol";
-import { SHOW_PARAM } from "@/commands/registry";
+import { REVISION_PARAM, SHOW_PARAM } from "@/commands/registry";
+import { showRevision } from "./showRevision";
 
 /**
  * Runs one agent call in the editor (ADR 0022 §4.4, §6). The checks every tool shares, in the
  * ADR's order: a show is open (`no_show_open`); the call names the show that is open
- * (`show_changed`); then the tool's own (mode, whether it is available now, its parameters, its
+ * (`show_changed`); when it names the revision it read, that the show hasn't changed since
+ * (`stale_revision`); then the tool's own (mode, whether it is available now, its parameters, its
  * write). Every result carries the open show: its id and name on a success, its name only on a
  * refusal. Every result is checked as JSON-safe and against the tool's output schema before it
  * leaves; no thrown message ever does.
@@ -30,15 +32,19 @@ export function agentDisplayName(client: string | null): string {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
     typeof value === "object" && value !== null && !Array.isArray(value);
 
-/** `result` with the open show: the id only on a success (ADR 0022 §6) */
+/**
+ * `result` with the open show: the id only on a success (ADR 0022 §6), and its revision (fork
+ * #1600): `revision` when given, else the revision now
+ */
 function withShow(
     result: AgentToolResult,
     show: OpenShow | null,
+    revision: number = showRevision(),
 ): AgentToolResult {
     if (!show) return result;
     return result.ok
-        ? { ...result, show: { id: show.id, name: show.name } }
-        : { ...result, show: { name: show.name } };
+        ? { ...result, show: { id: show.id, name: show.name, revision } }
+        : { ...result, show: { name: show.name, revision } };
 }
 
 /** A result that may leave: JSON-safe and matching the tool's output schema */
@@ -94,7 +100,7 @@ function sharedChecks(
                 tolgee.t("commands.refusals.invalidParamsAll"),
             ),
         };
-    const { [SHOW_PARAM]: named, ...rest } = args;
+    const { [SHOW_PARAM]: named, [REVISION_PARAM]: expected, ...rest } = args;
     if (tool.takesShow && show) {
         if (typeof named !== "string")
             return {
@@ -113,6 +119,25 @@ function sharedChecks(
                     tolgee.t("agents.refusals.showChanged"),
                 ),
             };
+        if (expected !== undefined) {
+            if (typeof expected !== "number" || !Number.isInteger(expected))
+                return {
+                    refusal: refuse(
+                        "invalid_params",
+                        tolgee.t("commands.refusals.invalidParams", {
+                            param: REVISION_PARAM,
+                        }),
+                        { param: REVISION_PARAM },
+                    ),
+                };
+            if (expected !== showRevision())
+                return {
+                    refusal: refuse(
+                        "stale_revision",
+                        tolgee.t("agents.refusals.staleRevision"),
+                    ),
+                };
+        }
     }
     return { args: tool.takesShow ? rest : args };
 }
@@ -142,6 +167,9 @@ export async function runAgentCall(
             callId: call.callId,
             result: checked(tool, withShow(shared.refusal, show), show),
         };
+    // A read's revision is taken before it reads: an edit landing mid-read makes it stale, never
+    // fresh. A write's is taken after, so it includes the write itself
+    const before = showRevision();
     try {
         const output = await tool.run(shared.args, {
             agent: agentDisplayName(call.client),
@@ -150,7 +178,17 @@ export async function runAgentCall(
         });
         return {
             callId: call.callId,
-            result: checked(tool, withShow(output.result, show), show),
+            result: checked(
+                tool,
+                withShow(
+                    output.result,
+                    show,
+                    tool.listing.annotations.readOnlyHint
+                        ? before
+                        : showRevision(),
+                ),
+                show,
+            ),
             ...(output.image ? { image: output.image } : {}),
         };
     } catch (error) {
