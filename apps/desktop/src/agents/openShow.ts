@@ -1,5 +1,6 @@
 import { clearAgentHighlight } from "./agentHighlightStore";
 import { clearAgentPlaybackOwner } from "./agentPlaybackStore";
+import { clearShowAgentRevertEntries } from "./agentRevertStore";
 import { resetContextTokens } from "./contextToken";
 
 /**
@@ -40,6 +41,7 @@ export function showOpened(name = ""): OpenShow {
     resetContextTokens();
     clearAgentHighlight();
     clearAgentPlaybackOwner();
+    clearShowAgentRevertEntries();
     return { ...open };
 }
 
@@ -54,6 +56,7 @@ export function showClosed(): void {
     resetContextTokens();
     clearAgentHighlight();
     clearAgentPlaybackOwner();
+    clearShowAgentRevertEntries();
 }
 
 /** The open show, or null when none is */

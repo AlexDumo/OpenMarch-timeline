@@ -6388,6 +6388,7 @@
             "goToTargetRequired": "Provide either page or beat to move the playhead.",
             "loopIsolated": "An isolated move always loops. Exit isolation to turn loop off.",
             "loopNeedsRange": "Select a page or beat range before turning loop on.",
+            "loopTempoMode": "Looping in Tempo mode follows the selected measures and cannot be toggled here.",
             "noShowOpen": "No show is open. Ask the person to open the show they want you to work on.",
             "notNewestStep": "The last change wasn't made by you, so yours can't be undone now. Ask the person.",
             "playbackEmpty": "Provide at least one of action, loop, or speed.",
@@ -6413,7 +6414,7 @@
                 "title": "Read what the person is working on"
             },
             "controlPlayback": {
-                "description": "Controls playback through the app's transport: play the current page/window (`play_page`), play on to the end (`play_on`), pause in place (`pause`), stop and return (`stop`), turn looping on or off (`loop`), or set playback speed (`speed`), and returns the playback state before and after. Makes no undo step; speed, loop, and starting playback are logged in the Revert drawer. Turning loop on requires Expert mode and a selected page or beat range. Show edits are refused while playing, so stop or pause playback first before making edits.",
+                "description": "Controls playback through the app's transport: trigger Play in the current mode (`play_page`), play on from the start flag (`play_on`), pause in place (`pause`), stop and return (`stop`), turn looping on or off (`loop`), or set playback speed (`speed`), and returns the playback state before and after. Starting playback is refused while already playing. Makes no undo step; speed, loop, and starting playback are logged in the Revert drawer. Turning loop on requires Expert mode (not Tempo mode) and a selected page or beat range. Show edits are refused while playing, so stop or pause playback first before making edits.",
                 "summaryPlaying": "Playback is running at {speed}× speed.",
                 "summaryStopped": "Playback is stopped ({speed}× speed).",
                 "title": "Control playback"
@@ -6475,7 +6476,7 @@
                 "title": "Change app settings"
             },
             "showOnField": {
-                "description": "Points at or selects marchers and props on the 2D field by id (like m_41). Default `highlight` mode draws a short highlight on the field that clears on the person's next click without touching their selection. `select` mode replaces the person's selection (refused while playing or mid-drag), prunes hidden and locked ids, returns the previous selection and a fresh `context` token, and logs a one-click Revert entry. Makes no undo step.",
+                "description": "Points at or selects marchers and props on the 2D field by id (like m_41). Default `highlight` mode draws a short highlight on the field that clears on the person's next click or after a few seconds, without touching their selection. `select` mode replaces the person's selection (refused while playing or mid-drag), prunes hidden and locked ids, returns the previous selection and a fresh `context` token, and logs a one-click Revert entry. Makes no undo step.",
                 "summaryHighlight": "{count, plural, =0 {Cleared the field highlight.} one {Highlighted # performer or prop on the field.} other {Highlighted # performers and props on the field.}}",
                 "summarySelect": "{count, plural, =0 {Cleared the selection.} one {Selected # performer or prop.} other {Selected # performers and props.}}",
                 "title": "Show performers on the field"
@@ -6563,6 +6564,7 @@
             "action": "Revert",
             "revertAll": "Revert all",
             "changeRow": "{from} → {to} · {who}, {when}",
+            "failed": "Could not revert right now.",
             "revertedRow": "Reverted · {who}, {when}",
             "goTo": "Moved playhead",
             "playbackLoop": "Playback loop",

@@ -340,18 +340,10 @@ export default function FieldOverlay({
                     />
                 )}
                 {propTool && <PropToolPreview tool={propTool} theme={theme} />}
-                <AgentHighlightRings
-                    marchers={marchers}
-                    items={items}
-                    theme={theme}
-                />
+                <AgentHighlightRings marchers={marchers} items={items} />
                 <SplitMark />
             </svg>
-            <AgentHighlightBadge
-                marchers={marchers}
-                items={items}
-                theme={theme}
-            />
+            <AgentHighlightBadge marchers={marchers} items={items} />
             {modeDrawing?.tip && (
                 <ModeTip tip={modeDrawing.tip} touch={touch} />
             )}

@@ -34,6 +34,7 @@ import {
 import {
     recordAgentRevertEntry,
     resetAgentRevertEntries,
+    RevertBlockedError,
 } from "../agentRevertStore";
 import { historyActionLabel, historyDoneMessage } from "../historyLabels";
 import { agentDisplayName } from "../runAgentCall";
@@ -304,5 +305,48 @@ describe("the recent changes list", () => {
             useIsPlayingStore.setState({ isPlaying: false });
         });
         expect(screen.queryByTestId("agent-indicator")).toBeNull();
+    });
+
+    it("keeps a Revert row live with its reason when reverting is blocked, then succeeds once unblocked", async () => {
+        let blocked = true;
+        recordAgentRevertEntry({
+            category: "selection",
+            agent: "Claude Desktop",
+            madeAt: Date.now(),
+            labelKey: "agents.revert.selection",
+            labelParams: { count: 3 },
+            revert: () => {
+                if (blocked) {
+                    throw new RevertBlockedError("Stop playback first.");
+                }
+            },
+        });
+
+        renderIndicator();
+        fireEvent.click(screen.getByTestId("agent-indicator"));
+        fireEvent.click(screen.getByTestId("agent-revert-button"));
+
+        await waitFor(() => {
+            expect(screen.getByTestId("agent-revert-error").textContent).toBe(
+                "Stop playback first.",
+            );
+        });
+        // Row stays live (not greyed out / reverted) and button remains clickable
+        expect(screen.getByTestId("agent-revert-row")).not.toHaveAttribute(
+            "data-reverted",
+            "true",
+        );
+        expect(screen.getByTestId("agent-revert-button")).toBeEnabled();
+
+        // Once unblocked, clicking Revert again succeeds and clears the error
+        blocked = false;
+        fireEvent.click(screen.getByTestId("agent-revert-button"));
+        await waitFor(() => {
+            expect(screen.getByTestId("agent-revert-row")).toHaveAttribute(
+                "data-reverted",
+                "true",
+            );
+        });
+        expect(screen.queryByTestId("agent-revert-error")).toBeNull();
     });
 });

@@ -5,11 +5,19 @@ import {
     render,
     screen,
 } from "@testing-library/react";
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+    afterEach,
+    beforeAll,
+    beforeEach,
+    describe,
+    expect,
+    it,
+    vi,
+} from "vitest";
 import { TolgeeProvider } from "@tolgee/react";
-import { DEFAULT_FIELD_THEME } from "@openmarch/core";
 import tolgee from "@/global/singletons/Tolgee";
 import {
+    AGENT_HIGHLIGHT_TIMEOUT_MS,
     clearAgentHighlight,
     setAgentHighlight,
     useAgentHighlightStore,
@@ -19,20 +27,21 @@ import {
     setSelectedMarchers,
 } from "@/stores/SelectedMarchersStore";
 import {
+    AGENT_HIGHLIGHT_INK,
     AgentHighlightBadge,
     AgentHighlightRings,
 } from "../AgentHighlightOverlay";
 import { FieldItems } from "../fieldItems";
 import { FieldMarchers } from "../fieldMarchers";
 import { useFieldViewStore } from "../fieldView";
+import { SELECTION_COLOR } from "../selectionRing";
 
 /**
  * Tests the short agent field highlight (`show_on_field` default `"highlight"` mode):
- * draws rings and the "Pointed at by <agent>" badge without touching selection, and clears on
- * the person's next pointer press.
+ * draws open-top orange arcs (clear of drill-number labels and distinct from selection blue) and
+ * the "Pointed at by <agent>" badge without touching selection, and clears on the person's next
+ * pointer press (even when the 2D overlay is unmounted) or after the auto-clear timeout.
  */
-
-const theme = DEFAULT_FIELD_THEME;
 
 function makeFieldData() {
     const marchers = new FieldMarchers({
@@ -69,12 +78,13 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+    vi.useRealTimers();
     cleanup();
     clearAgentHighlight();
 });
 
 describe("AgentHighlightOverlay", () => {
-    it("draws rings and a badge for highlighted performers and clears on the next click without touching selection", () => {
+    it("draws open-top orange arcs and a badge for highlighted performers and clears on the next click without touching selection", () => {
         const { marchers, items } = makeFieldData();
         const existing = {
             id: 1,
@@ -92,17 +102,9 @@ describe("AgentHighlightOverlay", () => {
         render(
             <TolgeeProvider tolgee={tolgee} fallback="">
                 <svg>
-                    <AgentHighlightRings
-                        marchers={marchers}
-                        items={items}
-                        theme={theme}
-                    />
+                    <AgentHighlightRings marchers={marchers} items={items} />
                 </svg>
-                <AgentHighlightBadge
-                    marchers={marchers}
-                    items={items}
-                    theme={theme}
-                />
+                <AgentHighlightBadge marchers={marchers} items={items} />
             </TolgeeProvider>,
         );
 
@@ -115,9 +117,14 @@ describe("AgentHighlightOverlay", () => {
             setAgentHighlight([2], "Claude Desktop");
         });
 
-        expect(screen.getAllByTestId("agentFieldHighlightRing")).toHaveLength(
-            1,
-        );
+        const rings = screen.getAllByTestId("agentFieldHighlightRing");
+        expect(rings).toHaveLength(1);
+        const arc = rings[0]!.querySelector("path")!;
+        // Uses high-contrast orange (distinct from selection blue) open-top arc path
+        expect(AGENT_HIGHLIGHT_INK).not.toBe(SELECTION_COLOR);
+        expect(arc.getAttribute("stroke")).toBe(AGENT_HIGHLIGHT_INK);
+        expect(arc.getAttribute("d")).toMatch(/^M .+ A .+ 0 1 1 /);
+
         const badge = screen.getByTestId("agentFieldHighlightBadge");
         expect(badge.textContent).toContain("Pointed at by Claude Desktop");
         // Selection is untouched
@@ -130,5 +137,23 @@ describe("AgentHighlightOverlay", () => {
         expect(screen.queryByTestId("agentFieldHighlightBadge")).toBeNull();
         // Selection still untouched
         expect(getSelectedMarchers().map((m) => m.id)).toEqual([1]);
+    });
+
+    it("clears on pointerdown even when the 2D overlay is unmounted, and auto-clears after timeout", () => {
+        vi.useFakeTimers();
+
+        // Pointer press clears even with nothing mounted
+        setAgentHighlight([1], "Claude Desktop");
+        expect(useAgentHighlightStore.getState().highlight).not.toBeNull();
+        fireEvent.pointerDown(window);
+        expect(useAgentHighlightStore.getState().highlight).toBeNull();
+
+        // Auto-clears after AGENT_HIGHLIGHT_TIMEOUT_MS
+        setAgentHighlight([2], "Claude Desktop");
+        expect(useAgentHighlightStore.getState().highlight).not.toBeNull();
+        vi.advanceTimersByTime(AGENT_HIGHLIGHT_TIMEOUT_MS - 1);
+        expect(useAgentHighlightStore.getState().highlight).not.toBeNull();
+        vi.advanceTimersByTime(1);
+        expect(useAgentHighlightStore.getState().highlight).toBeNull();
     });
 });

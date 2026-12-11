@@ -6,13 +6,17 @@ import { refuse } from "@/commands/runCommand";
 import { offFieldAt } from "@/cues/offField";
 import { compileShowCues } from "@/cues/showCues";
 import { getCues } from "@/db-functions/cues";
+import { getFieldPropertiesInTransaction } from "@/db-functions/fieldEdits";
 import { getItems } from "@/db-functions/items";
 import { getMarcherRowsIncludingItems } from "@/db-functions/marcher";
 import { getSectionAppearances } from "@/db-functions/sectionAppearance";
 import { getMarcherIdsByTagIdMap, getTagAppearances } from "@/db-functions/tag";
-import { appearanceIsHidden } from "@/entity-components/appearance";
 import { activeFieldEditor } from "@/field/editor/activeFieldEditor";
 import { dbMarcherToMarcher, isPerformer } from "@/global/classes/Marcher";
+import {
+    buildAppearanceSteps,
+    hiddenMarcherIdsAtBeat,
+} from "@/services/appearance/appearanceSteps";
 import { _calculateMapAllTagAppearanceIdsByPageId } from "@/services/appearance/tagAppearancePages";
 import { isBasicMode } from "@/stores/EditorModeStore";
 import { getIsPlaying, setIsPlaying } from "@/stores/IsPlayingStore";
@@ -54,9 +58,13 @@ import { encodeId, encodeIds, idSchema } from "../agentIds";
 import {
     clearAgentPlaybackOwner,
     setAgentPlaybackOwner,
+    useAgentPlaybackStore,
 } from "../agentPlaybackStore";
 import { agentRefusal } from "../agentResults";
-import { recordAgentRevertEntry } from "../agentRevertStore";
+import {
+    recordAgentRevertEntry,
+    RevertBlockedError,
+} from "../agentRevertStore";
 import {
     checkAgentParams,
     jsonSchemaOf,
@@ -161,13 +169,13 @@ const controlPlaybackParams = z
             .enum(["play_page", "play_on", "pause", "stop"])
             .optional()
             .describe(
-                'Transport action: "play_page" plays the current page or edit window (looping if loop is on), "play_on" plays on from the start flag to the end of the show, "pause" pauses where playback is and moves the playhead there, "stop" stops and returns to where playback started.',
+                'Transport action: "play_page" triggers Play in the current mode (playing the current page/window or loop in Expert mode, or playing on from the start flag in Basic mode), "play_on" triggers Play on from the start flag, "pause" pauses where playback is and moves the playhead there, "stop" stops and returns to where playback started. Starting playback is refused if already playing.',
             ),
         loop: z
             .boolean()
             .optional()
             .describe(
-                "Turn looping on over the current edit window (Expert mode only, when a page/range is selected) or off.",
+                "Turn looping on over the current edit window (Expert mode only, when a page/range is selected and not in Tempo mode) or off.",
             ),
         speed: z
             .number()
@@ -194,35 +202,6 @@ const controlPlaybackOutput = z.discriminatedUnion("ok", [
     toolRefusalSchema,
 ]);
 
-function startPlayPage(): void {
-    const state = useTimelineSelectionStore.getState();
-    const tempoOn = useTempoModeStore.getState().on;
-    // Preview, Tempo mode, or an active loop/isolation already have dedicated play behavior
-    // inside `toggleTimelinePlayback`.
-    if (isPreviewMode() || tempoOn || loopBounds(state) !== null) {
-        toggleTimelinePlayback({ isPlaying: false, setIsPlaying });
-        return;
-    }
-    // In Basic mode `startStays` is false so Space plays on; when an agent explicitly asks to
-    // play the page and a page range is selected, preview just that range once and stop.
-    if (
-        !state.startStays &&
-        state.selection.kind === "range" &&
-        state.selection.end > state.selection.start
-    ) {
-        state.cue(state.selection.start);
-        state.setPlayback({
-            kind: "preview",
-            from: state.selection.start,
-            to: state.selection.end,
-            once: true,
-        });
-        setIsPlaying(true);
-        return;
-    }
-    toggleTimelinePlayback({ isPlaying: false, setIsPlaying });
-}
-
 function stopOrPausePlayback(kind: "pause" | "stop"): void {
     const state = useTimelineSelectionStore.getState();
     if (state.playback) {
@@ -238,6 +217,22 @@ function validateControlPlaybackLoop(
     loop: boolean | undefined,
 ): AgentToolOutput | null {
     if (loop === undefined) return null;
+    if (useTempoModeStore.getState().on) {
+        return {
+            result: refuse(
+                "edit_refused",
+                tolgee.t("agents.refusals.loopTempoMode"),
+            ),
+        };
+    }
+    if (isPreviewMode()) {
+        return {
+            result: refuse(
+                "read_only_view",
+                tolgee.t("commands.refusals.readOnlyView"),
+            ),
+        };
+    }
     const state = useTimelineSelectionStore.getState();
     if (loop) {
         if (isBasicMode()) {
@@ -250,19 +245,7 @@ function validateControlPlaybackLoop(
                 ),
             };
         }
-        if (isPreviewMode()) {
-            return {
-                result: refuse(
-                    "read_only_view",
-                    tolgee.t("commands.refusals.readOnlyView"),
-                ),
-            };
-        }
-        if (
-            !state.isolation &&
-            !useTempoModeStore.getState().on &&
-            state.selection.kind !== "range"
-        ) {
+        if (!state.isolation && state.selection.kind !== "range") {
             return {
                 result: refuse(
                     "edit_refused",
@@ -290,30 +273,60 @@ function applyLoopSetting(loop: boolean): void {
     toggleTimelineLoop();
 }
 
+function restoreLoopFromRevert(
+    prevLoop: { readonly start: number; readonly end: number } | null,
+): void {
+    const state = useTimelineSelectionStore.getState();
+    if (state.isolation) {
+        throw new RevertBlockedError(tolgee.t("agents.refusals.loopIsolated"));
+    }
+    if (useTempoModeStore.getState().on) {
+        throw new RevertBlockedError(tolgee.t("agents.refusals.loopTempoMode"));
+    }
+    if (isPreviewMode()) {
+        throw new RevertBlockedError(
+            tolgee.t("commands.refusals.readOnlyView"),
+        );
+    }
+    if (isBasicMode()) {
+        throw new RevertBlockedError(
+            tolgee.t("commands.refusals.expertOnly", {
+                command: tolgee.t("actions.playback.toggleLoop"),
+            }),
+        );
+    }
+    state.setLoop(prevLoop);
+}
+
 function recordPlaybackReverts({
     previous,
     current,
+    prevBaseSpeed,
+    nextBaseSpeed,
     prevLoop,
+    startedRunId,
     agent,
     madeAt,
 }: {
     previous: AgentPlaybackState;
     current: AgentPlaybackState;
+    prevBaseSpeed: number;
+    nextBaseSpeed: number;
     prevLoop: { readonly start: number; readonly end: number } | null;
+    startedRunId: number | null;
     agent: string;
     madeAt: number;
 }): void {
-    if (previous.speed !== current.speed) {
-        const restoreSpeed = previous.speed;
+    if (prevBaseSpeed !== nextBaseSpeed) {
         recordAgentRevertEntry({
             category: "playback",
             agent,
             madeAt,
             labelKey: "agents.settingNames.playback_speed",
-            fromValue: previous.speed,
-            toValue: current.speed,
+            fromValue: prevBaseSpeed,
+            toValue: nextBaseSpeed,
             revert: () => {
-                usePlaybackSpeedStore.getState().setSpeed(restoreSpeed);
+                usePlaybackSpeedStore.getState().setSpeed(prevBaseSpeed);
             },
         });
     }
@@ -327,14 +340,10 @@ function recordPlaybackReverts({
             labelKey: "agents.revert.playbackLoop",
             fromValue: prevLoopOn,
             toValue: nextLoopOn,
-            revert: () => {
-                const state = useTimelineSelectionStore.getState();
-                if (state.isolation || isPreviewMode() || isBasicMode()) return;
-                state.setLoop(prevLoop);
-            },
+            revert: () => restoreLoopFromRevert(prevLoop),
         });
     }
-    if (!previous.playing && current.playing) {
+    if (!previous.playing && current.playing && startedRunId !== null) {
         recordAgentRevertEntry({
             category: "playback",
             agent,
@@ -343,10 +352,40 @@ function recordPlaybackReverts({
             fromValue: false,
             toValue: true,
             revert: () => {
-                stopOrPausePlayback("stop");
+                const playback = useAgentPlaybackStore.getState();
+                if (
+                    getIsPlaying() &&
+                    playback.playingAgent === agent &&
+                    playback.runId === startedRunId
+                ) {
+                    stopOrPausePlayback("stop");
+                }
             },
         });
     }
+}
+
+function applyPlaybackAction(
+    action: "play_page" | "play_on" | "pause" | "stop" | undefined,
+    wasPlaying: boolean,
+    agent: string,
+): number | null {
+    if (action === "play_page") {
+        toggleTimelinePlayback({ isPlaying: false, setIsPlaying });
+        return !wasPlaying && getIsPlaying()
+            ? setAgentPlaybackOwner(agent)
+            : null;
+    }
+    if (action === "play_on") {
+        playTimelineOn({ isPlaying: false, setIsPlaying });
+        return !wasPlaying && getIsPlaying()
+            ? setAgentPlaybackOwner(agent)
+            : null;
+    }
+    if (action === "pause" || action === "stop") {
+        stopOrPausePlayback(action);
+    }
+    return null;
 }
 
 async function runControlPlayback(
@@ -370,10 +409,13 @@ async function runControlPlayback(
             ),
         };
     }
-
+    if ((action === "play_page" || action === "play_on") && getIsPlaying()) {
+        return {
+            result: refuse("playing", tolgee.t("commands.refusals.playing")),
+        };
+    }
     const loopRefusal = validateControlPlaybackLoop(loop);
     if (loopRefusal) return loopRefusal;
-
     if (signal.aborted) {
         return {
             result: refuse(
@@ -384,29 +426,22 @@ async function runControlPlayback(
     }
 
     const previous = readPlaybackState();
+    const prevBaseSpeed = usePlaybackSpeedStore.getState().speed;
     const prevLoop = useTimelineSelectionStore.getState().loop;
 
-    if (speed !== undefined) {
-        usePlaybackSpeedStore.getState().setSpeed(speed);
-    }
-    if (loop !== undefined) {
-        applyLoopSetting(loop);
-    }
-    if (action === "play_page") {
-        startPlayPage();
-        setAgentPlaybackOwner(agent);
-    } else if (action === "play_on") {
-        playTimelineOn({ isPlaying: false, setIsPlaying });
-        setAgentPlaybackOwner(agent);
-    } else if (action === "pause" || action === "stop") {
-        stopOrPausePlayback(action);
-    }
+    if (speed !== undefined) usePlaybackSpeedStore.getState().setSpeed(speed);
+    if (loop !== undefined) applyLoopSetting(loop);
+    const startedRunId = applyPlaybackAction(action, previous.playing, agent);
 
+    const nextBaseSpeed = usePlaybackSpeedStore.getState().speed;
     const current = readPlaybackState();
     recordPlaybackReverts({
         previous,
         current,
+        prevBaseSpeed,
+        nextBaseSpeed,
         prevLoop,
+        startedRunId,
         agent,
         madeAt: Date.now(),
     });
@@ -624,7 +659,16 @@ function recordGoToRevert({
         fromValue: previous.beat,
         toValue: current.beat,
         revert: () => {
-            if (getIsPlaying()) return;
+            if (getIsPlaying()) {
+                throw new RevertBlockedError(
+                    tolgee.t("commands.refusals.playing"),
+                );
+            }
+            if (isMidDrag()) {
+                throw new RevertBlockedError(
+                    tolgee.t("agents.refusals.dragging"),
+                );
+            }
             const s = useTimelineSelectionStore.getState();
             if (prevSelection.kind === "home") s.selectHome();
             else if (prevSelection.kind === "range")
@@ -756,7 +800,7 @@ const showOnFieldParams = z
             .enum(["highlight", "select"])
             .optional()
             .describe(
-                'Default "highlight": draws a short highlight on the field that clears on the person\'s next click without touching their selection. "select" replaces the person\'s selection (refused while playing or mid-drag, prunes hidden/locked ids, returns the previous selection and a fresh `context` token, and logs a Revert entry).',
+                'Default "highlight": draws a short highlight on the field that clears on the person\'s next click or after a few seconds, without touching their selection. "select" replaces the person\'s selection (refused while playing or mid-drag, prunes hidden/locked ids, returns the previous selection and a fresh `context` token, and logs a Revert entry).',
             ),
     })
     .strict();
@@ -790,67 +834,43 @@ function isMidDrag(): boolean {
     return timeline.scrubbing || timeline.lineDrag !== null;
 }
 
-const FLAG_EPSILON = 1e-6;
-
-async function addLegacyAppearanceHiddenIds({
+async function addVisibleCueHiddenIds({
     requestedIds,
-    marcherRows,
-    pages,
+    performers,
+    items,
+    timing,
+    cues,
     beat,
-    sectionAppearances,
-    tagAppearances,
     hidden,
 }: {
     requestedIds: readonly number[];
-    marcherRows: readonly ReturnType<typeof dbMarcherToMarcher>[];
-    pages: Awaited<ReturnType<typeof readShowTiming>>["pages"];
+    performers: ReturnType<typeof dbMarcherToMarcher>[];
+    items: Awaited<ReturnType<typeof getItems>>;
+    timing: Awaited<ReturnType<typeof readShowTiming>>;
+    cues: Awaited<ReturnType<typeof getCues>>;
     beat: number;
-    sectionAppearances: Awaited<ReturnType<typeof getSectionAppearances>>;
-    tagAppearances: Awaited<ReturnType<typeof getTagAppearances>>;
     hidden: Set<number>;
 }): Promise<void> {
-    const anyAppearanceHidden =
-        sectionAppearances.some((s) => !s.visible) ||
-        tagAppearances.some((a) => !a.visible);
-    if (!anyAppearanceHidden || pages.length === 0) return;
-
-    const flags = pageFlags(pages);
-    let activePageId = flags[0]!.page.id;
-    for (const f of flags) {
-        if (f.flag <= beat + FLAG_EPSILON) activePageId = f.page.id;
-    }
-    const idsByPage = _calculateMapAllTagAppearanceIdsByPageId({
-        tagAppearances,
-        pagesInOrder: pages,
-    });
-    const activeTagAppearanceIds = idsByPage.get(activePageId) ?? new Set();
-    const marcherIdsByTagId = await getMarcherIdsByTagIdMap({ db });
-    const tagsOfMarcher = new Map<number, (typeof tagAppearances)[number][]>();
-    for (const appearance of tagAppearances) {
-        if (!activeTagAppearanceIds.has(appearance.id)) continue;
-        for (const marcherId of marcherIdsByTagId.get(appearance.tag_id) ??
-            []) {
-            const list = tagsOfMarcher.get(marcherId) ?? [];
-            list.push(appearance);
-            tagsOfMarcher.set(marcherId, list);
-        }
-    }
-    for (const list of tagsOfMarcher.values()) {
-        list.sort((a, b) => b.priority - a.priority || b.id - a.id);
-    }
-    const byId = new Map(marcherRows.map((m) => [m.id, m]));
+    if (!cues.some((cue) => cue.type === "visible")) return;
+    const propIds = new Set(
+        items
+            .filter((item) => item.kind === "prop")
+            .map((item) => item.marcher_id),
+    );
+    const compiled = compileShowCues(
+        performers,
+        timing.beats,
+        cues,
+        [],
+        propIds,
+    );
+    const offAt = offFieldAt(
+        { ...compiled, cues, marchers: performers, propIds },
+        timing.beats,
+    );
+    if (!offAt) return;
     for (const id of requestedIds) {
-        const marcher = byId.get(id);
-        if (!marcher || !isPerformer(marcher)) continue;
-        const stack: { visible: boolean }[] = [
-            ...(tagsOfMarcher.get(id) ?? []),
-        ];
-        const section = sectionAppearances.find(
-            (s) => s.section === marcher.section,
-        );
-        if (section) stack.push(section);
-        stack.push({ visible: true });
-        if (appearanceIsHidden(stack)) hidden.add(id);
+        if (offAt(id, beat)) hidden.add(id);
     }
 }
 
@@ -861,7 +881,7 @@ async function addLegacyAppearanceHiddenIds({
  * - dimmed/locked marchers outside an isolated timeline (`isMarcherDimmed`)
  * - user-hidden props (`UiSettingsStore.hiddenPropIds`)
  * - off-field marchers/props from Visible cues (when `showHiddenOnField` is off)
- * - legacy hidden section or tag appearances at the last flag crossed
+ * - legacy hidden section or tag appearances via `buildAppearanceSteps` + `hiddenMarcherIdsAtBeat`
  */
 async function readLockedAndHiddenIds(
     requestedIds: readonly number[],
@@ -880,14 +900,23 @@ async function readLockedAndHiddenIds(
     const hiddenPropIds = uiSettings.hiddenPropIds ?? {};
     const showHiddenOnField = uiSettings.showHiddenOnField === true;
 
-    const [items, timing, cues, sectionAppearances, tagAppearances] =
-        await Promise.all([
-            getItems({ db }),
-            readShowTiming(db),
-            getCues({ db }).catch(() => []),
-            getSectionAppearances({ db }),
-            getTagAppearances({ db }),
-        ]);
+    const [
+        items,
+        timing,
+        cues,
+        sectionAppearances,
+        tagAppearances,
+        marcherIdsByTagId,
+        fieldProperties,
+    ] = await Promise.all([
+        getItems({ db }),
+        readShowTiming(db),
+        getCues({ db }).catch(() => []),
+        getSectionAppearances({ db }),
+        getTagAppearances({ db }),
+        getMarcherIdsByTagIdMap({ db }),
+        getFieldPropertiesInTransaction({ tx: db }),
+    ]);
 
     for (const item of items) {
         if (item.locked) locked.add(item.marcher_id);
@@ -897,40 +926,37 @@ async function readLockedAndHiddenIds(
         if (isMarcherDimmed(timeline, id)) locked.add(id);
     }
 
-    if (!showHiddenOnField && cues.some((cue) => cue.type === "visible")) {
-        const performers = marcherRows.filter(isPerformer);
-        const propIds = new Set(
-            items
-                .filter((item) => item.kind === "prop")
-                .map((item) => item.marcher_id),
-        );
-        const compiled = compileShowCues(
+    const performers = marcherRows.filter(isPerformer);
+    if (!showHiddenOnField) {
+        await addVisibleCueHiddenIds({
+            requestedIds,
             performers,
-            timing.beats,
+            items,
+            timing,
             cues,
-            [],
-            propIds,
-        );
-        const offAt = offFieldAt(
-            { ...compiled, cues, marchers: performers, propIds },
-            timing.beats,
-        );
-        if (offAt) {
-            for (const id of requestedIds) {
-                if (offAt(id, beat)) hidden.add(id);
-            }
-        }
+            beat,
+            hidden,
+        });
     }
 
-    await addLegacyAppearanceHiddenIds({
-        requestedIds,
-        marcherRows,
-        pages: timing.pages,
-        beat,
-        sectionAppearances,
-        tagAppearances,
-        hidden,
-    });
+    if (timing.pages.length > 0) {
+        const steps = buildAppearanceSteps({
+            flags: pageFlags(timing.pages).map((f) => ({
+                pageId: f.page.id,
+                flag: f.flag,
+            })),
+            marchers: performers,
+            sectionAppearances,
+            marcherIdsByTagId,
+            tagAppearances,
+            tagAppearanceIdsByPageId: _calculateMapAllTagAppearanceIdsByPageId({
+                tagAppearances,
+                pagesInOrder: timing.pages,
+            }),
+            fieldProperties,
+        });
+        for (const id of hiddenMarcherIdsAtBeat(steps, beat)) hidden.add(id);
+    }
 
     return { locked, hidden };
 }
@@ -976,7 +1002,16 @@ async function applyAgentSelection({
             labelKey: "agents.revert.selection",
             labelParams: { count: nextMarchers.length },
             revert: () => {
-                if (getIsPlaying() || isMidDrag()) return;
+                if (getIsPlaying()) {
+                    throw new RevertBlockedError(
+                        tolgee.t("commands.refusals.playing"),
+                    );
+                }
+                if (isMidDrag()) {
+                    throw new RevertBlockedError(
+                        tolgee.t("agents.refusals.dragging"),
+                    );
+                }
                 setSelectedMarchers(restoreMarchers);
             },
         });

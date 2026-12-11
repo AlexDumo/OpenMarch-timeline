@@ -1,41 +1,40 @@
-import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
+import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { useTranslate } from "@tolgee/react";
 import { RobotIcon } from "@phosphor-icons/react";
-import type { FieldTheme } from "@openmarch/core";
-import {
-    clearAgentHighlight,
-    useAgentHighlightStore,
-} from "@/agents/agentHighlightStore";
-import { ringShapeOf, type MarkerShape } from "../markerShape";
+import { useAgentHighlightStore } from "@/agents/agentHighlightStore";
 import type { FieldItems } from "./fieldItems";
 import type { FieldMarchers } from "./fieldMarchers";
-import {
-    fieldSvgTransform,
-    fieldToElement,
-    useFieldViewStore,
-} from "./fieldView";
-import MarkerSvg from "./MarkerSvg";
+import { fieldToElement, useFieldViewStore } from "./fieldView";
+import { GUIDE_INK } from "./guideInk";
 import { ringReach } from "./selectionRing";
-import { marcherShapes } from "./useMarcherShapes";
 
 /**
  * Temporary agent highlight drawn over the 2D field (`show_on_field` in `"highlight"` mode).
- * Reuses the field's own `MarkerSvg` + `ringShapeOf` rings (for performers) and prop outlines
- * (for items) in the theme's accent color so it reads distinctly from the blue selection ring
- * without ever touching `SelectedMarchersStore`. Clears on the person's next click/tap anywhere.
+ * Draws an open-top orange arc in screen space around each pointed-at performer so the
+ * drill-number label above the dot stays unobstructed and the color is clearly distinct from
+ * the blue selection ring, without ever touching `SelectedMarchersStore`. Dismissal (next
+ * click/tap anywhere or auto-timeout) is managed by `agentHighlightStore`.
  */
+
+/** High-contrast orange (`GUIDE_INK`), clearly distinct from the blue selection ring and accent purple. */
+export const AGENT_HIGHLIGHT_INK = GUIDE_INK;
 
 const RING_GAP_PX = 2;
 const RING_STROKE_PX = 2.5;
-const HALO_STROKE_PX = 7;
-const BADGE_OFFSET_PX = 14;
+const HALO_STROKE_PX = 5.5;
+const OUTLINE_DASH = "6 4";
+/**
+ * Arc endpoints sit 25° above horizontal on each side, leaving a 130° opening at the top so the
+ * drill-number label above the dot is never crossed.
+ */
+const ARC_TOP_ANGLE_RAD = (25 * Math.PI) / 180;
+const BADGE_LABEL_CLEARANCE_PX = 18;
 const BADGE_EDGE_PAD_PX = 12;
 
 interface HighlightedPoint {
     readonly id: number;
     readonly x: number;
     readonly y: number;
-    readonly shape: MarkerShape;
 }
 
 interface HighlightedOutline {
@@ -49,14 +48,18 @@ interface HighlightDrawData {
     readonly outlines: readonly HighlightedOutline[];
 }
 
+function openTopArcPath(cx: number, cy: number, r: number): string {
+    const dx = r * Math.cos(ARC_TOP_ANGLE_RAD);
+    const dy = r * Math.sin(ARC_TOP_ANGLE_RAD);
+    return `M ${cx + dx} ${cy - dy} A ${r} ${r} 0 1 1 ${cx - dx} ${cy - dy}`;
+}
+
 function collectHighlightData(
     ids: readonly number[],
     marchers: FieldMarchers,
     items: FieldItems,
-    theme: FieldTheme,
 ): HighlightDrawData {
     const wanted = new Set(ids);
-    const shapes = marcherShapes(marchers, theme);
     const points: HighlightedPoint[] = [];
     const outlines: HighlightedOutline[] = [];
 
@@ -78,7 +81,6 @@ function collectHighlightData(
             id,
             x: marchers.positions[i * 2]!,
             y: marchers.positions[i * 2 + 1]!,
-            shape: ringShapeOf(shapes.get(id)),
         });
     }
 
@@ -104,15 +106,13 @@ function useFieldVersions(marchers: FieldMarchers, items: FieldItems): string {
     );
 }
 
-/** SVG rings and prop outlines rendered inside `<svg data-testid="fieldOverlay">`. */
+/** SVG open-top highlight arcs and prop outlines rendered inside `<svg data-testid="fieldOverlay">`. */
 export function AgentHighlightRings({
     marchers,
     items,
-    theme,
 }: {
     marchers: FieldMarchers;
     items: FieldItems;
-    theme: FieldTheme;
 }) {
     const highlight = useAgentHighlightStore((s) => s.highlight);
     const versions = useFieldVersions(marchers, items);
@@ -120,57 +120,51 @@ export function AgentHighlightRings({
 
     const data = useMemo(() => {
         if (!highlight) return null;
-        return collectHighlightData(
-            highlight.marcherIds,
-            marchers,
-            items,
-            theme,
-        );
+        return collectHighlightData(highlight.marcherIds, marchers, items);
         // `versions` tracks live mutations of `marchers` and `items`.
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [highlight, marchers, items, theme, versions]);
+    }, [highlight, marchers, items, versions]);
 
     if (!highlight || !data) return null;
     if (data.points.length === 0 && data.outlines.length === 0) return null;
 
-    const ringRadius = ringReach(view.zoom) + RING_GAP_PX / view.zoom;
-    const stroke = "var(--color-accent)";
+    const ringRadiusPx = ringReach(view.zoom) * view.zoom + RING_GAP_PX;
 
     return (
         <g
             key={highlight.token}
-            transform={fieldSvgTransform(view)}
             data-testid="agentFieldHighlightRings"
             pointerEvents="none"
         >
-            {data.points.map((pt) => (
-                <g key={pt.id} data-testid="agentFieldHighlightRing">
-                    <MarkerSvg
-                        shape={pt.shape}
-                        x={pt.x}
-                        y={pt.y}
-                        r={ringRadius}
-                        fill="none"
-                        stroke={stroke}
-                        strokeOpacity={0.22}
-                        strokeWidth={HALO_STROKE_PX}
-                        vectorEffect="non-scaling-stroke"
-                    />
-                    <MarkerSvg
-                        shape={pt.shape}
-                        x={pt.x}
-                        y={pt.y}
-                        r={ringRadius}
-                        fill="none"
-                        stroke={stroke}
-                        strokeWidth={RING_STROKE_PX}
-                        vectorEffect="non-scaling-stroke"
-                    />
-                </g>
-            ))}
+            {data.points.map((pt) => {
+                const screen = fieldToElement(view, pt.x, pt.y);
+                const d = openTopArcPath(screen.x, screen.y, ringRadiusPx);
+                return (
+                    <g key={pt.id} data-testid="agentFieldHighlightRing">
+                        <path
+                            d={d}
+                            fill="none"
+                            stroke={AGENT_HIGHLIGHT_INK}
+                            strokeOpacity={0.18}
+                            strokeWidth={HALO_STROKE_PX}
+                            strokeLinecap="round"
+                        />
+                        <path
+                            d={d}
+                            fill="none"
+                            stroke={AGENT_HIGHLIGHT_INK}
+                            strokeWidth={RING_STROKE_PX}
+                            strokeLinecap="round"
+                        />
+                    </g>
+                );
+            })}
             {data.outlines.map((outline) => {
                 const pts = outline.points
-                    .map((p) => `${p.x},${p.y}`)
+                    .map((p) => {
+                        const screen = fieldToElement(view, p.x, p.y);
+                        return `${screen.x},${screen.y}`;
+                    })
                     .join(" ");
                 const ShapeTag = outline.closed ? "polygon" : "polyline";
                 return (
@@ -178,17 +172,16 @@ export function AgentHighlightRings({
                         <ShapeTag
                             points={pts}
                             fill="none"
-                            stroke={stroke}
-                            strokeOpacity={0.22}
+                            stroke={AGENT_HIGHLIGHT_INK}
+                            strokeOpacity={0.18}
                             strokeWidth={HALO_STROKE_PX}
-                            vectorEffect="non-scaling-stroke"
                         />
                         <ShapeTag
                             points={pts}
                             fill="none"
-                            stroke={stroke}
+                            stroke={AGENT_HIGHLIGHT_INK}
                             strokeWidth={RING_STROKE_PX}
-                            vectorEffect="non-scaling-stroke"
+                            strokeDasharray={OUTLINE_DASH}
                         />
                     </g>
                 );
@@ -197,35 +190,18 @@ export function AgentHighlightRings({
     );
 }
 
-/**
- * Compact badge naming the agent that pointed at performers on the field, plus the capture
- * click/tap listener that clears the highlight on the person's next pointer press.
- */
+/** Compact badge naming the agent that pointed at performers on the field. */
 export function AgentHighlightBadge({
     marchers,
     items,
-    theme,
 }: {
     marchers: FieldMarchers;
     items: FieldItems;
-    theme: FieldTheme;
 }) {
     const { t } = useTranslate();
     const highlight = useAgentHighlightStore((s) => s.highlight);
     const versions = useFieldVersions(marchers, items);
     const view = useFieldViewStore();
-
-    useEffect(() => {
-        if (!highlight) return;
-        const onPointerDown = () => clearAgentHighlight();
-        window.addEventListener("pointerdown", onPointerDown, {
-            capture: true,
-        });
-        return () =>
-            window.removeEventListener("pointerdown", onPointerDown, {
-                capture: true,
-            });
-    }, [highlight]);
 
     const anchor = useMemo(() => {
         if (!highlight) return null;
@@ -233,7 +209,6 @@ export function AgentHighlightBadge({
             highlight.marcherIds,
             marchers,
             items,
-            theme,
         );
         const screenPoints: { x: number; y: number }[] = [];
         for (const pt of data.points) {
@@ -264,11 +239,13 @@ export function AgentHighlightBadge({
                       ),
                   )
                 : cx;
-        const top = Math.max(BADGE_EDGE_PAD_PX, minY - BADGE_OFFSET_PX);
+        const badgeOffset =
+            ringReach(view.zoom) * view.zoom + BADGE_LABEL_CLEARANCE_PX;
+        const top = Math.max(BADGE_EDGE_PAD_PX, minY - badgeOffset);
         return { x: clampedX, y: top };
         // `versions` tracks live mutations of `marchers` and `items`.
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [highlight, marchers, items, theme, view, versions]);
+    }, [highlight, marchers, items, view, versions]);
 
     if (!highlight || !anchor) return null;
 

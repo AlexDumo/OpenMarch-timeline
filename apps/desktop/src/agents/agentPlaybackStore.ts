@@ -8,22 +8,38 @@ import { useIsPlayingStore } from "@/stores/IsPlayingStore";
  * or when a show opens/closes.
  */
 
+let playbackRunSeq = 0;
+
 interface AgentPlaybackState {
     /** Sanitized display name of the agent that started the current playback run, or `null`. */
     readonly playingAgent: string | null;
-    readonly setPlayingAgent: (agent: string | null) => void;
+    /** Monotonic run id for the current agent-owned playback session, or `null`. */
+    readonly runId: number | null;
+    readonly setPlayingAgent: (agent: string | null) => number | null;
     readonly clear: () => void;
 }
 
 export const useAgentPlaybackStore = create<AgentPlaybackState>((set) => ({
     playingAgent: null,
-    setPlayingAgent: (playingAgent) =>
-        set((state) =>
-            state.playingAgent === playingAgent ? state : { playingAgent },
-        ),
+    runId: null,
+    setPlayingAgent: (playingAgent) => {
+        if (playingAgent === null) {
+            set((state) =>
+                state.playingAgent === null && state.runId === null
+                    ? state
+                    : { playingAgent: null, runId: null },
+            );
+            return null;
+        }
+        const runId = ++playbackRunSeq;
+        set({ playingAgent, runId });
+        return runId;
+    },
     clear: () =>
         set((state) =>
-            state.playingAgent === null ? state : { playingAgent: null },
+            state.playingAgent === null && state.runId === null
+                ? state
+                : { playingAgent: null, runId: null },
         ),
 }));
 
@@ -34,8 +50,8 @@ useIsPlayingStore.subscribe((state, prevState) => {
     }
 });
 
-/** Records which agent started playback (or `null` to clear). */
-export const setAgentPlaybackOwner = (agent: string | null): void =>
+/** Records which agent started playback (or `null` to clear) and returns its run id. */
+export const setAgentPlaybackOwner = (agent: string | null): number | null =>
     useAgentPlaybackStore.getState().setPlayingAgent(agent);
 
 /** Clears the agent playback owner. */
