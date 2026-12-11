@@ -536,6 +536,8 @@ export function parseLiveName(name: string): LiveChangeRequest | null {
 export class LiveChanges {
     private rig: LiveRig | null = null;
     private readonly made = new Map<string, LiveChange | null>();
+    private readonly entryByName = new Map<string, ManifestClip>();
+    private indexedEntries = 0;
     /** Each change's measures, kept or not (`changeQuality`). */
     readonly quality = new Map<string, ChangeQuality>();
     /**
@@ -565,6 +567,20 @@ export class LiveChanges {
         return Array.isArray(this.manifest)
             ? this.manifest
             : this.manifest.clips;
+    }
+
+    private entryOf(n: string | null): ManifestClip | undefined {
+        if (!n) return undefined;
+        const list = this.entries();
+        if (list.length < this.indexedEntries) {
+            this.entryByName.clear();
+            this.indexedEntries = 0;
+        }
+        while (this.indexedEntries < list.length) {
+            const c = list[this.indexedEntries++];
+            if (!this.entryByName.has(c.name)) this.entryByName.set(c.name, c);
+        }
+        return this.entryByName.get(n);
     }
 
     /**
@@ -650,8 +666,7 @@ export class LiveChanges {
     }
 
     private build(r: LiveChangeRequest, key: string): LiveChange | null {
-        const entry = (n: string | null) =>
-            n ? this.entries().find((c) => c.name === n) : undefined;
+        const entry = (n: string | null) => this.entryOf(n);
         const ca = this.clips.get(r.a);
         const cb = this.clips.get(r.b);
         const ca2 = r.a2 ? this.clips.get(r.a2) : null;

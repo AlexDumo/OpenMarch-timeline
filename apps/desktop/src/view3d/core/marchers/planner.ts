@@ -172,6 +172,7 @@ const SLIDE_MIN = 5;
 const BACK_MIN = 6;
 /** 5 yards in meters: an N-to-5 step is this over N. */
 const FIVE_YARDS = 4.572;
+const TURN_STEP_M = TURN_SIZES.map((n) => FIVE_YARDS / n);
 
 /** The N of the loop a grid move plays at size class `size` (om-pose `loop_size`). */
 function loopSize(gait: "F" | "B", yaw: number, size: number): number {
@@ -179,10 +180,15 @@ function loopSize(gait: "F" | "B", yaw: number, size: number): number {
     return Math.abs(yaw) === 90 ? Math.max(size, SLIDE_MIN) : size;
 }
 
+const baseSizeCache = new Map<string, number | null>();
 /** The N of an N-to-5 loop's base (`8to5`, `slideL8to5`, `back8to5`), or null. */
 function baseSize(base: string): number | null {
+    let cached = baseSizeCache.get(base);
+    if (cached !== undefined) return cached;
     const m = /^(?:slide[LR]|back)?(\d+)to5$/.exec(base);
-    return m ? Number(m[1]) : null;
+    cached = m ? Number(m[1]) : null;
+    baseSizeCache.set(base, cached);
+    return cached;
 }
 
 /**
@@ -214,15 +220,25 @@ export function turnMove(st: {
         deg = legs;
     } else return null;
     let yaw = TURN_YAWS[0];
-    for (const y of TURN_YAWS)
-        if (Math.abs(y - deg) < Math.abs(yaw - deg)) yaw = y;
+    let bestYawDiff = Math.abs(yaw - deg);
+    for (let i = 1; i < TURN_YAWS.length; i++) {
+        const y = TURN_YAWS[i];
+        const diff = Math.abs(y - deg);
+        if (diff < bestYawDiff) {
+            yaw = y;
+            bestYawDiff = diff;
+        }
+    }
     // the size class nearest the drill's step
     let size = TURN_SIZES[0];
-    for (const n of TURN_SIZES)
-        if (
-            Math.abs(FIVE_YARDS / n - st.d) < Math.abs(FIVE_YARDS / size - st.d)
-        )
-            size = n;
+    let bestSizeDiff = Math.abs(TURN_STEP_M[0] - st.d);
+    for (let i = 1; i < TURN_SIZES.length; i++) {
+        const diff = Math.abs(TURN_STEP_M[i] - st.d);
+        if (diff < bestSizeDiff) {
+            size = TURN_SIZES[i];
+            bestSizeDiff = diff;
+        }
+    }
     // the grid move's loop has to be the one playing, or the clip's ends
     // wouldn't meet it
     const n = loopSize(gait, yaw, size);
@@ -431,30 +447,51 @@ type State =
 const clipsOf = (m: Manifest): ManifestClip[] =>
     Array.isArray(m) ? m : m.clips;
 
-const crabCache = new WeakMap<object, boolean>();
-/** Whether the manifest has the crab clips (they load only for shows with percussion). */
-function hasCrabClips(manifest: Manifest): boolean {
-    const key = manifest as object;
-    let has = crabCache.get(key);
-    if (has === undefined) {
-        has = clipsOf(manifest).some((c) => c.gait === "crab");
-        crabCache.set(key, has);
-    }
-    return has;
+interface ManifestIndex {
+    len: number;
+    byName: Map<string, ManifestClip>;
+    hasCrab: boolean;
 }
 
-const namesCache = new WeakMap<object, Set<string>>();
-function clipNames(manifest: Manifest): Set<string> {
+const manifestIndexCache = new WeakMap<object, ManifestIndex>();
+
+/**
+ * Per-manifest name index and crab-clip flag, kept in sync when live changes
+ * append entries to `manifest.clips` after the index is first built.
+ */
+function manifestIndex(manifest: Manifest): ManifestIndex {
     const key = manifest as object;
-    let names = namesCache.get(key);
-    if (!names) {
-        names = new Set(clipsOf(manifest).map((c) => c.name));
-        namesCache.set(key, names);
+    const clips = clipsOf(manifest);
+    let idx = manifestIndexCache.get(key);
+    if (!idx || clips.length < idx.len) {
+        const byName = new Map<string, ManifestClip>();
+        let hasCrab = false;
+        for (let i = 0; i < clips.length; i++) {
+            const c = clips[i];
+            if (!byName.has(c.name)) byName.set(c.name, c);
+            if (!hasCrab && c.gait === "crab") hasCrab = true;
+        }
+        idx = { len: clips.length, byName, hasCrab };
+        manifestIndexCache.set(key, idx);
+    } else if (clips.length > idx.len) {
+        const { byName } = idx;
+        for (let i = idx.len; i < clips.length; i++) {
+            const c = clips[i];
+            if (!byName.has(c.name)) byName.set(c.name, c);
+            if (!idx.hasCrab && c.gait === "crab") idx.hasCrab = true;
+        }
+        idx.len = clips.length;
     }
-    return names;
+    return idx;
 }
+
+/** Whether the manifest has the crab clips (they load only for shows with percussion). */
+function hasCrabClips(manifest: Manifest): boolean {
+    return manifestIndex(manifest).hasCrab;
+}
+
 function clipByName(manifest: Manifest, name: string): ManifestClip {
-    const c = clipsOf(manifest).find((x) => x.name === name);
+    const c = manifestIndex(manifest).byName.get(name);
     if (!c) throw new Error(`planner: no clip ${name}`);
     return c;
 }
@@ -554,11 +591,60 @@ interface Steps {
 function buildSteps(input: PlanInput, headings: Float64Array): Steps {
     const { positions, bpm } = input;
     const K = positions.length / 2 - 1;
+    const dotArr = Array.isArray(input.dotMode) ? input.dotMode : null;
+    const dotConst: DotMode =
+        typeof input.dotMode === "string" ? input.dotMode : "foot";
+    const turnArr = Array.isArray(input.directionChange)
+        ? input.directionChange
+        : null;
+    const turnConst: DirectionChange =
+        typeof input.directionChange === "string"
+            ? input.directionChange
+            : "direct";
+    // Fast path when all steps are single-time (no `feet` array or none half/double)
+    let allSingle = !input.feet;
+    if (!allSingle && input.feet) {
+        allSingle = true;
+        for (let k = 0; k < K; k++) {
+            const p = input.feet[k]?.pace;
+            if (p === "half" || p === "double") {
+                allSingle = false;
+                break;
+            }
+        }
+    }
+    if (allSingle) {
+        const t = new Float64Array(K + 1);
+        const pos = new Float64Array((K + 1) * 2);
+        const rate = new Float64Array(K);
+        const spm = new Float64Array(K);
+        const heading = new Float64Array(K);
+        const feet: FeetSettings[] = new Array(K);
+        const dot: DotMode[] = new Array(K);
+        const turnStyle: DirectionChange[] = new Array(K);
+        pos[0] = positions[0];
+        pos[1] = positions[1];
+        const fixedHeading =
+            typeof input.heading === "number" ? input.heading : null;
+        for (let k = 0; k < K; k++) {
+            t[k + 1] = k + 1;
+            pos[(k + 1) * 2] = positions[(k + 1) * 2];
+            pos[(k + 1) * 2 + 1] = positions[(k + 1) * 2 + 1];
+            rate[k] = 1;
+            spm[k] = bpm[k];
+            heading[k] =
+                fixedHeading !== null
+                    ? fixedHeading
+                    : headingFrom(headings, k + 1, input.turnSpan);
+            feet[k] = input.feet?.[k] ?? DEFAULT_FEET;
+            dot[k] = dotArr ? (dotArr[k] ?? "foot") : dotConst;
+            turnStyle[k] = turnArr ? (turnArr[k] ?? "direct") : turnConst;
+        }
+        return { n: K, t, pos, rate, bpm: spm, heading, feet, dot, turnStyle };
+    }
     const feetOf = (k: number) => input.feet?.[k] ?? DEFAULT_FEET;
     const dotOf = (k: number): DotMode =>
-        (typeof input.dotMode === "string"
-            ? input.dotMode
-            : input.dotMode?.[k]) ?? "foot";
+        dotArr ? (dotArr[k] ?? "foot") : dotConst;
     const moving = (k: number) =>
         Math.hypot(
             positions[(k + 1) * 2] - positions[k * 2],
@@ -571,9 +657,7 @@ function buildSteps(input: PlanInput, headings: Float64Array): Steps {
     const feet: FeetSettings[] = [];
     const dot: DotMode[] = [];
     const turnOf = (k: number): DirectionChange =>
-        (typeof input.directionChange === "string"
-            ? input.directionChange
-            : input.directionChange?.[k]) ?? "direct";
+        turnArr ? (turnArr[k] ?? "direct") : turnConst;
     const turnStyle: DirectionChange[] = [];
     /** A step of count k's settings ending at count clock `end`, on the drill there. */
     const push = (k: number, end: number, r: number) => {
@@ -628,78 +712,106 @@ function buildSteps(input: PlanInput, headings: Float64Array): Steps {
     };
 }
 
-/**
- * Which way each step's slide goes relative to the 50 (x = 0): decided per
- * run of consecutive slide steps in the same lateral direction, by whether
- * the run ends nearer the 50 than it started. One gait per run, so a slide
- * across the 50 doesn't flip halfway (technique.md, "Slides"). Any facing
- * (#993): the legs follow the path whichever way the body faces, so a
- * performer facing the backfield slides toward the 50 forward and away from
- * it backward, as one facing front does. A slide with no sideline-to-sideline
- * travel (facing a side, traveling up or down the field) gets no answer from
- * the 50, and `pickDirection` decides.
- */
-function slideSenses(steps: Steps): SlideSense[] {
-    const { pos: positions, heading, n: K } = steps;
-    const out: SlideSense[] = new Array(K).fill(null);
-    const slideAt = (k: number, side: number) => {
-        const dx = positions[(k + 1) * 2] - positions[k * 2];
-        const dz = positions[(k + 1) * 2 + 1] - positions[k * 2 + 1];
-        return (
-            Math.hypot(dx, dz) > REST_EPS &&
-            (side === 0 ? Math.sign(dx) !== 0 : Math.sign(dx) === side) &&
-            isSlide(travelDirection(dx, dz, heading[k]))
-        );
-    };
-    let k = 0;
-    while (k < K) {
-        if (!slideAt(k, 0)) {
-            k++;
-            continue;
-        }
-        const side = Math.sign(positions[(k + 1) * 2] - positions[k * 2]);
-        let end = k + 1;
-        while (end < K && slideAt(end, side)) end++;
-        const x0 = Math.abs(positions[k * 2]);
-        const x1 = Math.abs(positions[end * 2]);
-        const sense: SlideSense =
-            x1 < x0 - REST_EPS ? "toward" : x1 > x0 + REST_EPS ? "away" : null;
-        for (let i = k; i < end; i++) out[i] = sense;
-        k = end;
+/** Applies the 50-yard-line slide rule to a slide `dir` (same as `travelDirection`). */
+function applySlideSense(dir: Direction, sense: SlideSense): Direction {
+    if (!sense) return dir;
+    const { phi } = dir;
+    if (sense === "toward") {
+        if (dir.family !== "backward") return dir;
+        return { family: "forward", legYaw: phi, phi };
     }
-    return out;
+    if (dir.family === "backward") return dir;
+    return { family: "backward", legYaw: phi - Math.sign(phi) * Math.PI, phi };
 }
 
 /** The states of every step from the drill and the Feet settings. */
 function stepStates(input: PlanInput, steps: Steps): State[] {
     const { manifest, heightClass } = input;
     const { pos: positions, bpm, heading, feet, n: K } = steps;
-    const senses = slideSenses(steps);
     const crab = input.crab === true && hasCrabClips(manifest);
-    const out: State[] = [];
+    const out: State[] = new Array(K);
+    const pickOpts = { height: heightClass, bpm: 120 };
+    if (crab) {
+        for (let k = 0; k < K; k++) {
+            const dx = positions[(k + 1) * 2] - positions[k * 2];
+            const dz = positions[(k + 1) * 2 + 1] - positions[k * 2 + 1];
+            const d = Math.hypot(dx, dz);
+            if (!(d > REST_EPS)) {
+                out[k] = {
+                    type:
+                        feet[k].onHolds === "stand" ? "attention" : "marktime",
+                };
+                continue;
+            }
+            const dir = crabDirection(dx, dz, heading[k]);
+            const family = dir.family as Family;
+            pickOpts.bpm = bpm[k];
+            const pick = snapPick(pickBlend(manifest, family, d, pickOpts));
+            out[k] = { type: "move", family, dir, pick, d, dx, dz };
+        }
+        return out;
+    }
+    // Non-crab: compute travelDirection once per moving step, then apply
+    // the 50-yard-line slide rule per run of consecutive slide steps.
+    const dirs: (Direction | null)[] = new Array(K);
+    const dArr = new Float64Array(K);
+    const dxArr = new Float64Array(K);
+    const dzArr = new Float64Array(K);
+    const slideSide = new Int8Array(K);
     for (let k = 0; k < K; k++) {
         const dx = positions[(k + 1) * 2] - positions[k * 2];
         const dz = positions[(k + 1) * 2 + 1] - positions[k * 2 + 1];
         const d = Math.hypot(dx, dz);
+        dArr[k] = d;
+        dxArr[k] = dx;
+        dzArr[k] = dz;
         if (!(d > REST_EPS)) {
-            // stand by default; high mark time plays mark time for now
-            out.push({
-                type: feet[k].onHolds === "stand" ? "attention" : "marktime",
-            });
+            dirs[k] = null;
             continue;
         }
-        // bent leg and high step play straight leg for now
-        const dir = crab
-            ? crabDirection(dx, dz, heading[k])
-            : travelDirection(dx, dz, heading[k], senses[k]);
+        const dir = travelDirection(dx, dz, heading[k]);
+        dirs[k] = dir;
+        if (dx !== 0 && isSlide(dir)) slideSide[k] = dx > 0 ? 1 : -1;
+    }
+    let k = 0;
+    while (k < K) {
+        const side = slideSide[k];
+        if (side === 0) {
+            k++;
+            continue;
+        }
+        let end = k + 1;
+        while (end < K && slideSide[end] === side) end++;
+        const x0 = Math.abs(positions[k * 2]);
+        const x1 = Math.abs(positions[end * 2]);
+        const sense: SlideSense =
+            x1 < x0 - REST_EPS ? "toward" : x1 > x0 + REST_EPS ? "away" : null;
+        if (sense) {
+            for (let i = k; i < end; i++)
+                dirs[i] = applySlideSense(dirs[i]!, sense);
+        }
+        k = end;
+    }
+    for (let i = 0; i < K; i++) {
+        const dir = dirs[i];
+        if (!dir) {
+            out[i] = {
+                type: feet[i].onHolds === "stand" ? "attention" : "marktime",
+            };
+            continue;
+        }
         const family = dir.family as Family;
-        const pick = snapPick(
-            pickBlend(manifest, family, d, {
-                height: heightClass,
-                bpm: bpm[k],
-            }),
-        );
-        out.push({ type: "move", family, dir, pick, d, dx, dz });
+        pickOpts.bpm = bpm[i];
+        const pick = snapPick(pickBlend(manifest, family, dArr[i], pickOpts));
+        out[i] = {
+            type: "move",
+            family,
+            dir,
+            pick,
+            d: dArr[i],
+            dx: dxArr[i],
+            dz: dzArr[i],
+        };
     }
     return out;
 }
@@ -794,13 +906,54 @@ function headingsOf(input: PlanInput): Float64Array {
     return new Float64Array(K + 1).fill(input.heading);
 }
 
+/** Blend weights round to this for a live change's key. */
+const LIVE_WEIGHT_STEP = 0.1;
+
+/**
+ * A halt keeps the closing leg on its line: the residual turn that
+ * squares the legs waits until the foot has closed, the last fifth
+ * of the step, instead of easing through the clip's swing window.
+ */
+function lateTurn(pair: TurnedPair): TurnedPair {
+    return pair.kind === "stepoff"
+        ? pair
+        : {
+              ...pair,
+              window: [HALT_TURN_START, 1],
+              legYaw: [pair.legYaw[0], pair.legYaw[1], HALT_TURN_START, 1],
+          };
+}
+
+/** Crab left into crab right or back, the travel turning more than STOP_GO_TURN. */
+function sharpCrabTurn(
+    from: State & { type: "move" },
+    to: State & { type: "move" },
+): boolean {
+    const a = from.family;
+    const b = to.family;
+    if (!isCrabFamily(a) || !isCrabFamily(b) || a[4] === b[4]) return false;
+    const cos = (from.dx * to.dx + from.dz * to.dz) / (from.d * to.d);
+    return Math.acos(Math.max(-1, Math.min(1, cos))) > STOP_GO_TURN;
+}
+
+const unturned = (st: State) =>
+    st.type !== "move" || Math.abs(st.dir.legYaw) <= TURN_EPS;
+const baseOf = (st: State) =>
+    st.type === "move" ? nearestBase(st.pick) : "marktime";
+const yawOf = (st: State) => (st.type === "move" ? st.dir.legYaw : 0);
+const isFlatSpan = (e: PlanEvent) => e.oaX === e.obX && e.oaZ === e.obZ;
+const inPhase = (e: PlanEvent, d: Draft) => {
+    const off = mod2((e.phaseStart - d.phaseStart) * d.rate);
+    return Math.min(off, 2 - off) < 1e-9;
+};
+
 /** Plans one marcher's clips and body placement for the whole show. */
 // eslint-disable-next-line max-lines-per-function
 export function planMarcher(input: PlanInput): MarcherPlan {
     const { manifest, heightClass: h } = input;
     const sfx = classSuffix(h);
-    const names = clipNames(manifest);
-    const has = (base: string) => names.has(base + sfx);
+    const byName = manifestIndex(manifest).byName;
+    const has = (base: string) => byName.has(base + sfx);
     const headings = headingsOf(input);
     const steps = buildSteps(input, headings);
     const { t: T, pos: positions } = steps;
@@ -808,7 +961,7 @@ export function planMarcher(input: PlanInput): MarcherPlan {
     const K = states.length;
 
     // 1. Clip drafts per step, and the raw offset (body - drill) at each boundary.
-    const drafts: Draft[] = [];
+    const drafts: Draft[] = new Array(K);
     const ox = new Float64Array(K + 1);
     const oz = new Float64Array(K + 1);
     let prev: State = { type: "attention" };
@@ -822,440 +975,375 @@ export function planMarcher(input: PlanInput): MarcherPlan {
     let pendingRev: string[] = [];
     // the first step (the stop) of each stop-and-go
     const stopGos: number[] = [];
-    for (let k = 0; k < K; k++) {
-        const s = states[k];
-        const rate = steps.rate[k];
-        const dur = 1 / rate;
-        // the loop's time on this step, before this step updates it
-        const p = parity;
-        // a move (or mark time) from attention steps off on this step's foot
-        if (prev.type === "attention" && s.type !== "attention")
-            foot = steps.feet[k].stepOffFoot;
-        const moveFoot = foot;
-        let draft: Draft;
-        const loopOf = (st: State, yaw: Draft["legYaw"]): Draft =>
-            st.type === "move"
-                ? {
-                      kind: "loop",
-                      clip: st.pick.a,
-                      clip2: st.pick.weight > 0 ? st.pick.b : null,
-                      weight: st.pick.weight,
-                      legYaw: yaw,
-                      phaseStart: T[k] - p * dur,
-                      rate,
-                      foot: moveFoot,
-                      root: null,
-                  }
-                : {
-                      kind: "rest",
-                      clip: restBase(st) + sfx,
-                      clip2: null,
-                      weight: 0,
-                      legYaw: 0,
-                      // attention is still; only mark time's phase matters
-                      phaseStart: st.type === "attention" ? 0 : T[k] - p * dur,
-                      rate,
-                      foot: st.type === "attention" ? "left" : moveFoot,
-                      root: null,
-                  };
-        /**
-         * A halt keeps the closing leg on its line: the residual turn that
-         * squares the legs waits until the foot has closed, the last fifth
-         * of the step, instead of easing through the clip's swing window.
-         */
-        const lateTurn = (pair: TurnedPair): TurnedPair =>
-            pair.kind === "stepoff"
-                ? pair
-                : {
-                      ...pair,
-                      window: [HALT_TURN_START, 1],
-                      legYaw: [
-                          pair.legYaw[0],
-                          pair.legYaw[1],
-                          HALT_TURN_START,
-                          1,
-                      ],
-                  };
-        const transitionAt = (pair: ClipPair, at: number): Draft => ({
+
+    // Hoisted step helpers: avoid allocating closures per step.
+    let k = 0;
+    let rate = 1;
+    let dur = 1;
+    let p = 0;
+    let moveFoot: Foot = "left";
+
+    const loopOf = (st: State, yaw: Draft["legYaw"]): Draft =>
+        st.type === "move"
+            ? {
+                  kind: "loop",
+                  clip: st.pick.a,
+                  clip2: st.pick.weight > 0 ? st.pick.b : null,
+                  weight: st.pick.weight,
+                  legYaw: yaw,
+                  phaseStart: T[k] - p * dur,
+                  rate,
+                  foot: moveFoot,
+                  root: null,
+              }
+            : {
+                  kind: "rest",
+                  clip: restBase(st) + sfx,
+                  clip2: null,
+                  weight: 0,
+                  legYaw: 0,
+                  // attention is still; only mark time's phase matters
+                  phaseStart: st.type === "attention" ? 0 : T[k] - p * dur,
+                  rate,
+                  foot: st.type === "attention" ? "left" : moveFoot,
+                  root: null,
+              };
+
+    const transitionAt = (pair: ClipPair, at: number): Draft => ({
+        kind: "transition",
+        clip: pair.a,
+        clip2: null,
+        weight: 0,
+        legYaw: 0,
+        phaseStart: T[at],
+        rate,
+        foot: moveFoot,
+        root: pair,
+    });
+
+    /**
+     * The old move's last step (k - 1) becomes `clip`, which moves the
+     * body by its own travel instead of the drill's.
+     */
+    const lastStepBy = (clip: ClipPair) => {
+        drafts[k - 1] = transitionAt(clip, k - 1);
+        const [rx, rz] = rootAt(manifest, clip, 1);
+        const cos = Math.cos(steps.heading[k - 1]);
+        const sin = Math.sin(steps.heading[k - 1]);
+        ox[k] =
+            ox[k - 1] +
+            rx * cos +
+            rz * sin -
+            (positions[k * 2] - positions[(k - 1) * 2]);
+        oz[k] =
+            oz[k - 1] -
+            rx * sin +
+            rz * cos -
+            (positions[k * 2 + 1] - positions[(k - 1) * 2 + 1]);
+    };
+
+    const stopAndGo = (
+        from: State,
+        to: State,
+    ): { draft: Draft; go: { from: string; to: string } } | null => {
+        if (
+            from.type !== "move" ||
+            to.type !== "move" ||
+            !sharpCrabTurn(from, to)
+        )
+            return null;
+        const last = drafts[k - 1];
+        const next = states[k + 1];
+        if (
+            k === 0 ||
+            !last ||
+            last.kind !== "loop" ||
+            last.continued ||
+            last.rate !== rate ||
+            next?.type !== "move" ||
+            next.family !== to.family ||
+            steps.rate[k + 1] !== rate
+        )
+            return null;
+        // the old move's last step started at loop time p ^ 1
+        const two = (p ^ 1) === 1 ? "2" : "";
+        const old = nearestBase(from.pick);
+        const stop = `stop${two}_${old}`;
+        const hold = `hold${two}_${old}`;
+        const go = `go${two}_${nearestBase(to.pick)}`;
+        if (!has(stop) || !has(hold) || !has(go)) return null;
+        // the stop moves the body by its own travel, not the drill's
+        lastStepBy(soloPair(manifest, stop + sfx));
+        stopGos.push(k - 1);
+        return {
+            draft: transitionAt(soloPair(manifest, hold + sfx), k),
+            go: { from: hold + sfx, to: go + sfx },
+        };
+    };
+
+    const reversal = (
+        from: State,
+        to: State,
+    ): { draft: Draft; next: string[] } | null => {
+        if (
+            from.type !== "move" ||
+            to.type !== "move" ||
+            !sharpCrabTurn(from, to)
+        )
+            return null;
+        const last = drafts[k - 1];
+        const st1 = states[k + 1];
+        const st2 = states[k + 2];
+        if (
+            k === 0 ||
+            !last ||
+            last.kind !== "loop" ||
+            last.continued ||
+            last.rate !== rate ||
+            st1?.type !== "move" ||
+            st1.family !== to.family ||
+            steps.rate[k + 1] !== rate ||
+            st2?.type !== "move" ||
+            st2.family !== to.family ||
+            steps.rate[k + 2] !== rate
+        )
+            return null;
+        const two = (p ^ 1) === 1 ? "b" : "";
+        const pair = `${nearestBase(from.pick)}__${nearestBase(to.pick)}`;
+        const n0 = `rev0${two}_${pair}`;
+        const n1 = `rev1${two}_${pair}`;
+        const n2 = `rev2${two}_${pair}`;
+        const n3 = `rev3${two}_${pair}`;
+        if (!has(n0) || !has(n1) || !has(n2) || !has(n3)) return null;
+        // the old move's last step moves the body by its own travel
+        lastStepBy(soloPair(manifest, n0 + sfx));
+        return {
+            draft: transitionAt(soloPair(manifest, n1 + sfx), k),
+            next: [n2 + sfx, n3 + sfx],
+        };
+    };
+
+    const transition = (pair: TurnedPair | ClipPair): Draft => {
+        const turned: TurnedPair | ClipPair =
+            "legYaw" in pair ? lateTurn(pair) : pair;
+        return {
             kind: "transition",
-            clip: pair.a,
+            clip: turned.a,
+            clip2: turned.b && turned.weight > 0 ? turned.b : null,
+            weight: turned.b ? turned.weight : 0,
+            legYaw: "legYaw" in turned ? (turned as TurnedPair).legYaw : 0,
+            phaseStart: T[k],
+            rate,
+            foot: moveFoot,
+            root: turned,
+        };
+    };
+
+    const change = (from: string, to: string): Draft | null => {
+        const base = `${p === 0 ? "change" : "change2"}_${from}__${to}`;
+        return has(base) ? transition(soloPair(manifest, base + sfx)) : null;
+    };
+
+    // the loop a state plays alone (its nearest size), for a crossfade
+    const soloLoop = (st: State) =>
+        st.type === "move"
+            ? st.pick.weight < 0.5
+                ? st.pick.a
+                : st.pick.b
+            : restBase(st) + sfx;
+
+    const crossfade = (from: State, to: State): Draft => {
+        const a = soloLoop(from);
+        const b = soloLoop(to);
+        const last = drafts[k - 1];
+        const centered =
+            k > 0 &&
+            last !== undefined &&
+            last.kind === "loop" &&
+            !last.continued &&
+            last.rate === rate;
+        const fade: Draft = {
+            kind: "crossfade",
+            clip: a,
+            clip2: b === a ? null : b,
+            weight: 0,
+            legYaw: [yawOf(from), yawOf(to), 0, 1],
+            phaseStart: centered ? last.phaseStart : T[k] - p * dur,
+            rate,
+            foot: moveFoot,
+            root: null,
+            fadeStart: centered ? (T[k - 1] + T[k]) / 2 : T[k],
+            fadeEnd: centered ? (T[k] + T[k + 1]) / 2 : T[k + 1],
+            // the old move's last landing, at boundary k, is the prep step
+            prep: centered ? mod2((T[k] - last.phaseStart) * rate) : null,
+        };
+        if (centered) {
+            drafts[k - 1] = fade;
+            return { ...fade, continued: true };
+        }
+        return fade;
+    };
+
+    const turnedAt = (
+        name: string,
+        y0: number,
+        y1: number,
+        at: number,
+    ): Draft => {
+        const fullName = name + sfx;
+        const c = clipByName(manifest, fullName);
+        const window = c.turn_window ?? [0, 1];
+        const root: TurnedPair = {
+            a: fullName,
+            b: null,
+            weight: 0,
+            clipA: c,
+            clipB: c,
+            built: 0,
+            // nonzero whenever the legs turn, so turnRoot turns the travel
+            residual: Math.max(Math.abs(y0), Math.abs(y1)),
+            window,
+            pivot: c.turn_pivot ?? [0, 0],
+            kind: "turn",
+            legYaw: [y0, y1, window[0], window[1]],
+        };
+        return {
+            kind: "transition",
+            clip: fullName,
             clip2: null,
             weight: 0,
-            legYaw: 0,
+            legYaw: root.legYaw,
             phaseStart: T[at],
             rate,
             foot: moveFoot,
-            root: pair,
+            root,
+        };
+    };
+
+    const liveLoopOf = (st: State) => {
+        if (st.type !== "move")
+            return { a: restBase(st) + sfx, a2: null, w: 0, yaw: 0 };
+        const w =
+            Math.round(st.pick.weight / LIVE_WEIGHT_STEP) * LIVE_WEIGHT_STEP;
+        return w <= 0
+            ? { a: st.pick.a, a2: null, w: 0, yaw: st.dir.legYaw }
+            : w >= 1
+              ? { a: st.pick.b, a2: null, w: 0, yaw: st.dir.legYaw }
+              : { a: st.pick.a, a2: st.pick.b, w, yaw: st.dir.legYaw };
+    };
+
+    const liveTurn = (from: State, to: State): Draft | null => {
+        if (!input.liveChange || k === 0) return null;
+        if (from.type === "attention" || to.type === "attention") return null;
+        const A = liveLoopOf(from);
+        const B = liveLoopOf(to);
+        const turn =
+            from.type === "move" && to.type === "move"
+                ? Math.abs(
+                      angleDelta(
+                          Math.atan2(from.dx, from.dz),
+                          Math.atan2(to.dx, to.dz),
+                      ),
+                  )
+                : 0;
+        const corner =
+            steps.turnStyle[k] === "corner" &&
+            from.type === "move" &&
+            to.type === "move" &&
+            !isCrabFamily(from.family) &&
+            !isCrabFamily(to.family) &&
+            turn > SHARP_TURN &&
+            turn <= PLACE_TURN + 1e-6;
+        const got = input.liveChange({
+            a: A.a,
+            a2: A.a2,
+            wa: A.w,
+            b: B.a,
+            b2: B.a2,
+            wb: B.w,
+            yawA: A.yaw,
+            yawB: B.yaw,
+            fromCount: p === 0 ? 1 : 2,
+            corner,
         });
-        /**
-         * The old move's last step (k - 1) becomes `clip`, which moves the
-         * body by its own travel instead of the drill's.
-         */
-        const lastStepBy = (clip: ClipPair) => {
-            drafts[k - 1] = transitionAt(clip, k - 1);
-            const [rx, rz] = rootAt(manifest, clip, 1);
-            const cos = Math.cos(steps.heading[k - 1]);
-            const sin = Math.sin(steps.heading[k - 1]);
-            ox[k] =
-                ox[k - 1] +
-                rx * cos +
-                rz * sin -
-                (positions[k * 2] - positions[(k - 1) * 2]);
-            oz[k] =
-                oz[k - 1] -
-                rx * sin +
-                rz * cos -
-                (positions[k * 2 + 1] - positions[(k - 1) * 2 + 1]);
+        if (!got) return null;
+        return {
+            ...transitionAt(soloPair(manifest, got.name), k),
+            legYaw: [got.residual[0], got.residual[1], 0, 1],
         };
-        /** Crab left into crab right or back, the travel turning more than STOP_GO_TURN. */
-        const sharpCrabTurn = (
-            from: State & { type: "move" },
-            to: State & { type: "move" },
-        ): boolean => {
-            const a = from.family;
-            const b = to.family;
-            if (!isCrabFamily(a) || !isCrabFamily(b) || a[4] === b[4])
-                return false;
-            const cos = (from.dx * to.dx + from.dz * to.dz) / (from.d * to.d);
-            return Math.acos(Math.max(-1, Math.min(1, cos))) > STOP_GO_TURN;
-        };
-        /**
-         * Crab left into crab right or back, turning sharply, after a plain
-         * loop of the old move and with the new move running at least two
-         * steps: the old move's last step becomes the stop, this one the
-         * still count, and the next the go. Null when it doesn't fit.
-         */
-        const stopAndGo = (
-            from: State,
-            to: State,
-        ): { draft: Draft; go: { from: string; to: string } } | null => {
-            if (
-                from.type !== "move" ||
-                to.type !== "move" ||
-                !sharpCrabTurn(from, to)
-            )
-                return null;
-            const last = drafts[k - 1];
-            const next = states[k + 1];
-            if (
-                k === 0 ||
-                !last ||
-                last.kind !== "loop" ||
-                last.continued ||
-                last.rate !== rate ||
-                next?.type !== "move" ||
-                next.family !== to.family ||
-                steps.rate[k + 1] !== rate
-            )
-                return null;
-            // the old move's last step started at loop time p ^ 1
-            const two = (p ^ 1) === 1 ? "2" : "";
-            const old = nearestBase(from.pick);
-            const stop = `stop${two}_${old}`;
-            const hold = `hold${two}_${old}`;
-            const go = `go${two}_${nearestBase(to.pick)}`;
-            if (!has(stop) || !has(hold) || !has(go)) return null;
-            // the stop moves the body by its own travel, not the drill's
-            lastStepBy(soloPair(manifest, stop + sfx));
-            stopGos.push(k - 1);
-            return {
-                draft: transitionAt(soloPair(manifest, hold + sfx), k),
-                go: { from: hold + sfx, to: go + sfx },
-            };
-        };
-        /**
-         * Crab left into crab right or back, turning sharply, as a smooth
-         * reversal (om-pose `crab_reverse`): the feet keep alternating and
-         * the body eases through the turn, with no still count. The old
-         * move's last step becomes `rev0_<old>__<new>`, this one `rev1_`,
-         * and the next two `rev2_` and `rev3_`; `b` after the number when the
-         * old move's last step started at loop time 1. om-pose builds them
-         * only for straight reversals at 8- to 16-to-5, so a turning
-         * reversal or a bigger step finds no clips and falls back to the
-         * stop-and-go. Null when the clips aren't there or the moves don't
-         * fit (the new move runs fewer than three steps).
-         */
-        const reversal = (
-            from: State,
-            to: State,
-        ): { draft: Draft; next: string[] } | null => {
-            if (
-                from.type !== "move" ||
-                to.type !== "move" ||
-                !sharpCrabTurn(from, to)
-            )
-                return null;
-            const last = drafts[k - 1];
-            const fits = (j: number) => {
-                const st = states[j];
-                return (
-                    st?.type === "move" &&
-                    st.family === to.family &&
-                    steps.rate[j] === rate
-                );
-            };
-            if (
-                k === 0 ||
-                !last ||
-                last.kind !== "loop" ||
-                last.continued ||
-                last.rate !== rate ||
-                !fits(k + 1) ||
-                !fits(k + 2)
-            )
-                return null;
-            const two = (p ^ 1) === 1 ? "b" : "";
-            const pair = `${nearestBase(from.pick)}__${nearestBase(to.pick)}`;
-            const names = [0, 1, 2, 3].map((i) => `rev${i}${two}_${pair}`);
-            if (!names.every(has)) return null;
-            // the old move's last step moves the body by its own travel
-            lastStepBy(soloPair(manifest, names[0] + sfx));
-            return {
-                draft: transitionAt(soloPair(manifest, names[1] + sfx), k),
-                next: [names[2] + sfx, names[3] + sfx],
-            };
-        };
-        const transition = (pair: TurnedPair | ClipPair): Draft => {
-            const turned: TurnedPair | ClipPair =
-                "legYaw" in pair ? lateTurn(pair) : pair;
-            return {
-                kind: "transition",
-                clip: turned.a,
-                clip2: turned.b && turned.weight > 0 ? turned.b : null,
-                weight: turned.b ? turned.weight : 0,
-                legYaw: "legYaw" in turned ? (turned as TurnedPair).legYaw : 0,
-                phaseStart: T[k],
-                rate,
-                foot: moveFoot,
-                root: turned,
-            };
-        };
-        const change = (from: string, to: string): Draft | null => {
-            const base = `${p === 0 ? "change" : "change2"}_${from}__${to}`;
-            return has(base)
-                ? transition(soloPair(manifest, base + sfx))
-                : null;
-        };
-        const unturned = (st: State) =>
-            st.type !== "move" || Math.abs(st.dir.legYaw) <= TURN_EPS;
-        const baseOf = (st: State) =>
-            st.type === "move" ? nearestBase(st.pick) : "marktime";
-        // the loop a state plays alone (its nearest size), for a crossfade
-        const soloLoop = (st: State) =>
-            st.type === "move"
-                ? st.pick.weight < 0.5
-                    ? st.pick.a
-                    : st.pick.b
-                : restBase(st) + sfx;
-        const yawOf = (st: State) => (st.type === "move" ? st.dir.legYaw : 0);
-        /**
-         * A change of move at this step. Centered on the boundary when the
-         * previous step is a plain loop of the old move at the same pace:
-         * that draft becomes the fade's first step and this one continues
-         * it. Otherwise the fade covers this step alone.
-         */
-        const crossfade = (from: State, to: State): Draft => {
-            const a = soloLoop(from);
-            const b = soloLoop(to);
-            const last = drafts[k - 1];
-            const centered =
-                k > 0 &&
-                last !== undefined &&
-                last.kind === "loop" &&
-                !last.continued &&
-                last.rate === rate;
-            const fade: Draft = {
-                kind: "crossfade",
-                clip: a,
-                clip2: b === a ? null : b,
-                weight: 0,
-                legYaw: [yawOf(from), yawOf(to), 0, 1],
-                phaseStart: centered ? last.phaseStart : T[k] - p * dur,
-                rate,
-                foot: moveFoot,
-                root: null,
-                fadeStart: centered ? (T[k - 1] + T[k]) / 2 : T[k],
-                fadeEnd: centered ? (T[k] + T[k + 1]) / 2 : T[k + 1],
-                // the old move's last landing, at boundary k, is the prep step
-                prep: centered ? mod2((T[k] - last.phaseStart) * rate) : null,
-            };
-            if (centered) {
-                drafts[k - 1] = fade;
-                return { ...fade, continued: true };
-            }
-            return fade;
-        };
+    };
 
-        /**
-         * A transition clip turned at runtime by what the grid of built
-         * turns leaves over: `y0` at its start to `y1` at its end, eased
-         * over the clip's `turn_window` about its `turn_pivot`.
-         */
-        const turnedAt = (
-            name: string,
-            y0: number,
-            y1: number,
-            at: number,
-        ): Draft => {
-            const c = clipByName(manifest, name + sfx);
-            const window = c.turn_window ?? [0, 1];
-            const root: TurnedPair = {
-                a: name + sfx,
-                b: null,
-                weight: 0,
-                clipA: c,
-                clipB: c,
-                built: 0,
-                // nonzero whenever the legs turn, so turnRoot turns the travel
-                residual: Math.max(Math.abs(y0), Math.abs(y1)),
-                window,
-                pivot: c.turn_pivot ?? [0, 0],
-                kind: "turn",
-                legYaw: [y0, y1, window[0], window[1]],
+    const windTurn = (from: State, to: State): Draft | null => {
+        if (from.type !== "move" || to.type !== "move") return null;
+        if (isCrabFamily(from.family) || isCrabFamily(to.family)) return null;
+        const a = turnMove(from);
+        const b = turnMove(to);
+        if (!a || !b || a.name === b.name) return null;
+        const turn = Math.abs(
+            angleDelta(turnTravel(a) * DEG, turnTravel(b) * DEG),
+        );
+        if (turn < 1e-6) return null;
+        const last = drafts[k - 1];
+        if (
+            k === 0 ||
+            !last ||
+            last.kind !== "loop" ||
+            last.continued ||
+            last.rate !== rate
+        )
+            return null;
+        const pair = `${a.name}__${b.name}`;
+        if (turn > PLACE_TURN + 1e-6) {
+            const restep = `restep${p === 1 ? "2" : ""}_${pair}`;
+            if (!has(restep)) return null;
+            // count 8 places the platform: the loop's landing at boundary k
+            drafts[k - 1] = {
+                ...last,
+                prep: mod2((T[k] - last.phaseStart) * rate),
             };
-            return {
-                kind: "transition",
-                clip: name + sfx,
-                clip2: null,
-                weight: 0,
-                legYaw: root.legYaw,
-                phaseStart: T[at],
-                rate,
-                foot: moveFoot,
-                root,
-            };
-        };
-        /** Blend weights round to this for a live change's key. */
-        const LIVE_WEIGHT_STEP = 0.1;
-        /**
-         * A change no shipped clip covers, built live (`PlanInput.liveChange`):
-         * from the loop the old move plays at this boundary into the new
-         * move's loop a count later, the planted foot staying planted. Null
-         * without the hook, from or to attention, or when it can't be built.
-         */
-        const liveTurn = (from: State, to: State): Draft | null => {
-            if (!input.liveChange || k === 0) return null;
-            if (from.type === "attention" || to.type === "attention")
-                return null;
-            const loopOf = (st: State) => {
-                if (st.type !== "move")
-                    return { a: restBase(st) + sfx, a2: null, w: 0, yaw: 0 };
-                const w =
-                    Math.round(st.pick.weight / LIVE_WEIGHT_STEP) *
-                    LIVE_WEIGHT_STEP;
-                return w <= 0
-                    ? { a: st.pick.a, a2: null, w: 0, yaw: st.dir.legYaw }
-                    : w >= 1
-                      ? { a: st.pick.b, a2: null, w: 0, yaw: st.dir.legYaw }
-                      : { a: st.pick.a, a2: st.pick.b, w, yaw: st.dir.legYaw };
-            };
-            const A = loopOf(from);
-            const B = loopOf(to);
-            const turn =
-                from.type === "move" && to.type === "move"
-                    ? Math.abs(
-                          angleDelta(
-                              Math.atan2(from.dx, from.dz),
-                              Math.atan2(to.dx, to.dz),
-                          ),
-                      )
-                    : 0;
-            const corner =
-                steps.turnStyle[k] === "corner" &&
-                from.type === "move" &&
-                to.type === "move" &&
-                !isCrabFamily(from.family) &&
-                !isCrabFamily(to.family) &&
-                turn > SHARP_TURN &&
-                turn <= PLACE_TURN + 1e-6;
-            const got = input.liveChange({
-                a: A.a,
-                a2: A.a2,
-                wa: A.w,
-                b: B.a,
-                b2: B.a2,
-                wb: B.w,
-                yawA: A.yaw,
-                yawB: B.yaw,
-                fromCount: p === 0 ? 1 : 2,
-                corner,
-            });
-            if (!got) return null;
-            return {
-                ...transitionAt(soloPair(manifest, got.name), k),
-                legYaw: [got.residual[0], got.residual[1], 0, 1],
-            };
-        };
+            return turnedAt(restep, a.residual, b.residual, k);
+        }
+        // the old move's last step started at loop time p ^ 1
+        const place = `place${(p ^ 1) === 1 ? "2" : ""}_${pair}`;
+        // "Round the corner" (Show settings) closes the foot to the planted
+        // one first, where the corner is square and the clip is there
+        const round = `round${p === 1 ? "2" : ""}_${pair}`;
+        const cut =
+            steps.turnStyle[k] === "corner" && has(round)
+                ? round
+                : `cut${p === 1 ? "2" : ""}_${pair}`;
+        if (!has(place) || !has(cut)) return null;
+        const mid = (a.residual + b.residual) / 2;
+        const placed = turnedAt(place, a.residual, mid, k - 1);
+        drafts[k - 1] = placed;
+        // the placement moves the body by its own travel, not the drill's
+        const [rx, rz] = rootAt(manifest, placed.root!, 1);
+        const cos = Math.cos(steps.heading[k - 1]);
+        const sin = Math.sin(steps.heading[k - 1]);
+        ox[k] =
+            ox[k - 1] +
+            rx * cos +
+            rz * sin -
+            (positions[k * 2] - positions[(k - 1) * 2]);
+        oz[k] =
+            oz[k - 1] -
+            rx * sin +
+            rz * cos -
+            (positions[k * 2 + 1] - positions[(k - 1) * 2 + 1]);
+        return turnedAt(cut, mid, b.residual, k);
+    };
 
-        /**
-         * A wind player's change of direction (docs/3d/technique.md,
-         * "Direction changes"), after a plain loop of the old move at the
-         * same pace. A travel turn of 90 degrees or less: the old move's
-         * last step becomes the placement (`place_`) and this one cuts the
-         * corner (`cut_`). A bigger one: the old move's last step lands on
-         * the platform (its prep row) and this one re-steps (`restep_`).
-         * Null when it doesn't fit or the clips aren't there.
-         */
-        const windTurn = (from: State, to: State): Draft | null => {
-            if (from.type !== "move" || to.type !== "move") return null;
-            if (isCrabFamily(from.family) || isCrabFamily(to.family))
-                return null;
-            const a = turnMove(from);
-            const b = turnMove(to);
-            if (!a || !b || a.name === b.name) return null;
-            const turn = Math.abs(
-                angleDelta(turnTravel(a) * DEG, turnTravel(b) * DEG),
-            );
-            if (turn < 1e-6) return null;
-            const last = drafts[k - 1];
-            if (
-                k === 0 ||
-                !last ||
-                last.kind !== "loop" ||
-                last.continued ||
-                last.rate !== rate
-            )
-                return null;
-            const pair = `${a.name}__${b.name}`;
-            if (turn > PLACE_TURN + 1e-6) {
-                const restep = `restep${p === 1 ? "2" : ""}_${pair}`;
-                if (!has(restep)) return null;
-                // count 8 places the platform: the loop's landing at boundary k
-                drafts[k - 1] = {
-                    ...last,
-                    prep: mod2((T[k] - last.phaseStart) * rate),
-                };
-                return turnedAt(restep, a.residual, b.residual, k);
-            }
-            // the old move's last step started at loop time p ^ 1
-            const place = `place${(p ^ 1) === 1 ? "2" : ""}_${pair}`;
-            // "Round the corner" (Show settings) closes the foot to the planted
-            // one first, where the corner is square and the clip is there
-            const round = `round${p === 1 ? "2" : ""}_${pair}`;
-            const cut =
-                steps.turnStyle[k] === "corner" && has(round)
-                    ? round
-                    : `cut${p === 1 ? "2" : ""}_${pair}`;
-            if (!has(place) || !has(cut)) return null;
-            const mid = (a.residual + b.residual) / 2;
-            const placed = turnedAt(place, a.residual, mid, k - 1);
-            drafts[k - 1] = placed;
-            // the placement moves the body by its own travel, not the drill's
-            const [rx, rz] = rootAt(manifest, placed.root!, 1);
-            const cos = Math.cos(steps.heading[k - 1]);
-            const sin = Math.sin(steps.heading[k - 1]);
-            ox[k] =
-                ox[k - 1] +
-                rx * cos +
-                rz * sin -
-                (positions[k * 2] - positions[(k - 1) * 2]);
-            oz[k] =
-                oz[k - 1] -
-                rx * sin +
-                rz * cos -
-                (positions[k * 2 + 1] - positions[(k - 1) * 2 + 1]);
-            return turnedAt(cut, mid, b.residual, k);
-        };
+    for (k = 0; k < K; k++) {
+        const s = states[k];
+        rate = steps.rate[k];
+        dur = 1 / rate;
+        // the loop's time on this step, before this step updates it
+        p = parity;
+        // a move (or mark time) from attention steps off on this step's foot
+        if (prev.type === "attention" && s.type !== "attention")
+            foot = steps.feet[k].stepOffFoot;
+        moveFoot = foot;
+        let draft: Draft;
 
         if (pendingRev.length > 0 && s.type === "move") {
             draft = transitionAt(soloPair(manifest, pendingRev.shift()!), k);
@@ -1356,7 +1444,7 @@ export function planMarcher(input: PlanInput): MarcherPlan {
             draft = loopOf(s, 0);
             if (s.type === "marktime") parity ^= 1;
         }
-        drafts.push(draft);
+        drafts[k] = draft;
 
         // Raw offset: loops and rests keep it (they travel exactly the drill's
         // vector, or nothing); a transition moves the body by its root travel,
@@ -1508,20 +1596,15 @@ export function planMarcher(input: PlanInput): MarcherPlan {
         const lastEvent = events[events.length - 1];
         // The correction is constant across this step (the offset doesn't
         // change between its anchors): then a span change doesn't matter.
-        const flat = (e: PlanEvent) => e.oaX === e.obX && e.oaZ === e.obZ;
         const sameSpan =
             lastEvent &&
             (lastEvent.a === T[a] ||
                 (lastEvent.b === T[a] &&
-                    flat(lastEvent) &&
+                    isFlatSpan(lastEvent) &&
                     cx[a] === lastEvent.obX &&
                     cz[a] === lastEvent.obZ &&
                     cx[b] === cx[a] &&
                     cz[b] === cz[a]));
-        const inPhase = (e: PlanEvent) => {
-            const off = mod2((e.phaseStart - d.phaseStart) * d.rate);
-            return Math.min(off, 2 - off) < 1e-9;
-        };
         const mergeable =
             !oneStep &&
             lastEvent &&
@@ -1537,7 +1620,7 @@ export function planMarcher(input: PlanInput): MarcherPlan {
             typeof lastEvent.legYaw === "number" &&
             typeof d.legYaw === "number" &&
             Math.abs(lastEvent.legYaw - d.legYaw) < 1e-6 &&
-            inPhase(lastEvent) &&
+            inPhase(lastEvent, d) &&
             Math.abs(lastEvent.baseX - ox[k]) < 1e-9 &&
             Math.abs(lastEvent.baseZ - oz[k]) < 1e-9;
         if (mergeable) {
