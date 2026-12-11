@@ -18,24 +18,27 @@ import {
 } from "../fileVersion";
 
 describe("file-format version", () => {
-    it("supports the page model (7), the timeline model (8), the step-15 route model (10), the lane model (11), Adjust (12), trails (13), arc legs (14), exact paths (19), order marks (21), prop Facing (22) and shapes at a count (23)", () => {
+    it("supports the page model (7), the timeline model (8), the step-15 route model (10), the lane model (11), Adjust (12), trails (13), arc legs (14), exact paths (19), order marks (21), prop Facing (22), Visible (24), camera lane cuts (25) and shapes at a count (26)", () => {
         expect(MIN_SUPPORTED_USER_VERSION).toBe(7);
-        expect(MAX_SUPPORTED_USER_VERSION).toBe(23);
-        expect(SHAPE_AT_COUNT_USER_VERSION).toBe(23);
-        // 15 to 18 and 20 are lab numbers of steps that merged under another number or not at all
-        expect(UNKNOWN_USER_VERSIONS).toEqual([15, 16, 17, 18, 20]);
+        expect(MAX_SUPPORTED_USER_VERSION).toBe(26);
+        expect(SHAPE_AT_COUNT_USER_VERSION).toBe(26);
+        // 15 to 18, 20 and 23 are lab numbers of steps that merged under another number or not at all
+        expect(UNKNOWN_USER_VERSIONS).toEqual([15, 16, 17, 18, 20, 23]);
         expect(NEW_FILE_USER_VERSION).toBe(8);
     });
 
-    it("says a skipped number (15 to 18, 20) is unknown rather than below the newest", () => {
+    it("says a skipped number (15 to 18, 20, 23) is unknown rather than below the newest", () => {
         expect(fileTooNewMessage(16)).toContain(
             "file format 16, which this version doesn't know",
         );
         expect(fileTooNewMessage(20)).toContain(
             "file format 20, which this version doesn't know",
         );
-        expect(fileTooNewMessage(24)).toContain(
-            "file format 24; this version supports up to 23",
+        expect(fileTooNewMessage(23)).toContain(
+            "file format 23, which this version doesn't know",
+        );
+        expect(fileTooNewMessage(27)).toContain(
+            "file format 27; this version supports up to 26",
         );
     });
 
@@ -47,7 +50,7 @@ describe("file-format version", () => {
             });
         });
 
-        it.each([7, 8, 10, 11, 12, 13, 14, 19, 21, 22, 23])(
+        it.each([7, 8, 10, 11, 12, 13, 14, 19, 21, 22, 24, 25, 26])(
             "accepts an existing file at %i",
             (version) => {
                 expect(decideFileVersion(version, false)).toEqual({
@@ -57,7 +60,7 @@ describe("file-format version", () => {
             },
         );
 
-        it.each([7, 8, 10, 11, 12, 13, 14, 19, 21, 22, 23])(
+        it.each([7, 8, 10, 11, 12, 13, 14, 19, 21, 22, 24, 25, 26])(
             "accepts a 'new' file already at %i without rewriting it",
             (version) => {
                 expect(decideFileVersion(version, true)).toEqual({
@@ -77,9 +80,9 @@ describe("file-format version", () => {
             },
         );
 
-        // 15 to 18: steps on branches not merged here wrote them; 20: shapes at a count's lab
-        // number (UNKNOWN_USER_VERSIONS)
-        it.each([15, 16, 17, 18, 20, 24, 42, 2 ** 31 - 1])(
+        // 15 to 18: steps on branches not merged here wrote them; 20 and 23: shapes at a count's
+        // lab numbers (UNKNOWN_USER_VERSIONS)
+        it.each([15, 16, 17, 18, 20, 23, 27, 42, 2 ** 31 - 1])(
             "refuses a file at %i as too new, new or not",
             (version) => {
                 for (const isNewFile of [false, true]) {
@@ -107,10 +110,25 @@ describe("file-format version", () => {
         });
     });
 
-    it("isSupportedUserVersion covers exactly 7, 8, 10, 11, 12, 13, 14, 19, 21, 22 and 23", () => {
+    it("isSupportedUserVersion covers exactly 7, 8, 10, 11, 12, 13, 14, 19, 21, 22, 24, 25 and 26", () => {
         expect(
-            [16, 17, 18, 19, 20, 21, 22, 23, 24].map(isSupportedUserVersion),
-        ).toEqual([false, false, false, true, false, true, true, true, false]);
+            [16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27].map(
+                isSupportedUserVersion,
+            ),
+        ).toEqual([
+            false,
+            false,
+            false,
+            true,
+            false,
+            true,
+            true,
+            false,
+            true,
+            true,
+            true,
+            false,
+        ]);
         expect(
             [0, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21].map(
                 isSupportedUserVersion,
@@ -251,8 +269,8 @@ describe("markShapeAtCountModel", () => {
         return db;
     };
 
-    it.each([8, 11, 14, 19, 21, 22])(
-        "writes a timeline file at %i that took 0031 as 23",
+    it.each([8, 11, 14, 19, 21, 22, 24, 25])(
+        "writes a timeline file at %i that took 0032 as 26",
         (v) => {
             const db = fileWith(v, "beat");
             markShapeAtCountModel(db);
@@ -263,9 +281,9 @@ describe("markShapeAtCountModel", () => {
 
     it.each([
         ["a page-model file waiting to convert", 7, "beat"],
-        ["a file before 0031", 8, "timeline_id"],
+        ["a file before 0032", 8, "timeline_id"],
         ["a file without recipes", 8, null],
-        ["a file already at 23", 23, "beat"],
+        ["a file already at 26", 26, "beat"],
     ] as const)("leaves %s alone", (_, v, recipes) => {
         const db = fileWith(v, recipes);
         markShapeAtCountModel(db);

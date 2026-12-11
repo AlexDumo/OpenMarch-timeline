@@ -26,11 +26,12 @@ export const migrationTagged = (tag: string) =>
     journal.entries.find((e) => e.tag === tag)!;
 
 /**
- * Shapes at a count (ADR 0006 revision of 2026-11-22), migration 0031: 0030 on `shape-count/host`
- * until that branch took in 0029 and 0030, and dated after them. Found by its tag.
+ * Shapes at a count (ADR 0006 revision of 2026-11-22), migration 0032: 0030, then 0031, on
+ * `shape-count/host` until that branch took in 0029, 0030 and 0031, and dated after them. Found by
+ * its tag.
  */
 export const SHAPE_AT_COUNT_MIGRATION = migrationTagged(
-    "0031_shape_recipes_at_count",
+    "0032_shape_recipes_at_count",
 );
 
 /** The tables and indexes of a file at upstream's 0016, by name. */
@@ -285,6 +286,8 @@ const ROLLBACKS: Record<number, (db: DatabaseSync) => void> = {
         `),
     // Performer figures (ADR 0019): a new table only.
     30: (db) => dropTables(db, ["performer_figures"]),
+    // Camera sequences and their shots (ADR 0021): shots first, they name the sequences
+    31: (db) => dropTables(db, ["cinema_shots", "cinema_sequences"]),
 };
 // Shapes at a count (ADR 0006 revision of 2026-11-22, §1.7): `timeline_shape_recipes` as 0017
 // made it. Registered by tag, so it follows the migration wherever the journal puts it
@@ -294,7 +297,7 @@ ROLLBACKS[SHAPE_AT_COUNT_MIGRATION.idx] = rollBackShapeRecipesAtCount;
  * Rebuilds `timeline_shape_recipes` as 0017 made it, keeping its ids and so its members. A shape
  * points at the move where most of its members have a row ending at its count (the lowest id on
  * a tie; `NULL` for none, or for the starting spots). An order mark goes in no move with its count
- * in `params.beat`, as this build's marks were saved. Opening the file runs 0031 again, which
+ * in `params.beat`, as this build's marks were saved. Opening the file runs 0032 again, which
  * reads each recipe back at the same count.
  */
 function rollBackShapeRecipesAtCount(db: DatabaseSync) {

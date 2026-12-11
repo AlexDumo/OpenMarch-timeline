@@ -3,6 +3,8 @@ import tolgee from "@/global/singletons/Tolgee";
 import { isPreviewMode } from "@/stores/PreviewModeStore";
 import { getActionDefinition, type ActionId } from "./definitions";
 import { isTempoModeOn, TEMPO_MODE_ACTIONS } from "@/tempo/tempoShortcuts";
+import { directorModeActive } from "@/cameraLane/directorModeStore";
+import { previewCanStep } from "@/cameraLane/previewUndo";
 
 /**
  * What still works in Preview, which edits nothing: files, exports, page and beat navigation,
@@ -120,7 +122,12 @@ const offInTempoMode = (id: ActionId): boolean =>
  * (`setSelectionLock`) turns off what acts on the selection.
  */
 export function isActionOffInWorkspace(id: ActionId): boolean {
-    if (isPreviewMode()) return !PREVIEW_ACTIONS.has(id);
+    if (isPreviewMode()) {
+        // Preview changes only the Cameras lane: its Undo and Redo take back camera cuts only
+        const step = historyStep(id);
+        if (step && directorModeActive()) return !previewCanStep(step);
+        return !PREVIEW_ACTIONS.has(id);
+    }
     if (offInTempoMode(id)) return true;
     return selectionLockReason() !== undefined && editsSelection(id);
 }
@@ -132,7 +139,13 @@ export function isActionOffInWorkspace(id: ActionId): boolean {
  */
 export function workspaceOffReason(id: ActionId): string | undefined {
     if (!isActionOffInWorkspace(id)) return undefined;
+    if (isPreviewMode() && historyStep(id) && directorModeActive())
+        return tolgee.t("commandPalette.previewUndoCutsOnly");
     if (isPreviewMode()) return tolgee.t("commandPalette.offInPreview");
     if (offInTempoMode(id)) return tolgee.t("commandPalette.offInEditMusic");
     return selectionLockReason();
 }
+
+/** Which history stack an action steps, if it is Undo or Redo. */
+const historyStep = (id: ActionId): "undo" | "redo" | null =>
+    id === "performUndo" ? "undo" : id === "performRedo" ? "redo" : null;

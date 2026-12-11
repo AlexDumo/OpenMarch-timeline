@@ -54,6 +54,7 @@ import { useIsTouchMode } from "@/stores/InputModeStore";
 import {
     ActionFace,
     RecalculateFace,
+    RecalculateRoom,
     useActionLook,
 } from "./RecalculateButton";
 import {
@@ -874,6 +875,13 @@ function ShapeEditorBar({
                         {/* The move into it, ending in Place */}
                         <span
                             className="flex items-center gap-6 self-stretch"
+                            // As wide as the field allows: Recalculate's room gives way first
+                            // (#1350)
+                            style={
+                                Number.isFinite(room)
+                                    ? { maxWidth: room - SURFACE_EXTRA_PX }
+                                    : undefined
+                            }
                             data-testid={`${testId}-move`}
                             data-editor-row
                         >
@@ -1329,31 +1337,33 @@ const MirrorRecalculate = memo(function MirrorRecalculate({
 }) {
     const look = useActionLook(canRecalculate);
     return (
-        <IconButton
-            label={
-                canRecalculate
-                    ? tolgee.t(
-                          "shapes.edit.recalculate.title",
-                          "Recalculate who goes where, by least travel",
-                      )
-                    : byHand
-                      ? tolgee.t(
-                            "shapes.edit.recalculate.byHand",
-                            "Who goes where is set by hand, so Recalculate keeps it. Change it in the Who goes where menu.",
-                        )
-                      : tolgee.t(
-                            "shapes.edit.recalculate.already",
-                            "Who goes where is already least travel",
-                        )
-            }
-            disabled={!canRecalculate}
-            action="shapeRecalculate"
-            className="relative"
-            onClick={() => target.recalculate?.()}
-            testId="shape-editor-recalculate"
-        >
-            <RecalculateFace look={look} />
-        </IconButton>
+        <RecalculateRoom>
+            <IconButton
+                label={
+                    canRecalculate
+                        ? tolgee.t(
+                              "shapes.edit.recalculate.title",
+                              "Recalculate who goes where, by least travel",
+                          )
+                        : byHand
+                          ? tolgee.t(
+                                "shapes.edit.recalculate.byHand",
+                                "Who goes where is set by hand, so Recalculate keeps it. Change it in the Who goes where menu.",
+                            )
+                          : tolgee.t(
+                                "shapes.edit.recalculate.already",
+                                "Who goes where is already least travel",
+                            )
+                }
+                disabled={!canRecalculate}
+                action="shapeRecalculate"
+                className="relative justify-self-start"
+                onClick={() => target.recalculate?.()}
+                testId="shape-editor-recalculate"
+            >
+                <RecalculateFace look={look} />
+            </IconButton>
+        </RecalculateRoom>
     );
 });
 
@@ -1528,48 +1538,51 @@ const RecalculateControl = memo(function RecalculateControl({
 }) {
     const recalculateLook = useActionLook(canRecalculate);
     return (
-        <IconButton
-            label={
-                canRecalculate
-                    ? inOrder
-                        ? tolgee.t(
-                              "shapes.edit.recalculate.titleInOrder",
-                              "Recalculate who goes where, in order along the line",
-                          )
-                        : tolgee.t(
-                              "shapes.edit.recalculate.title",
-                              "Recalculate who goes where, by least travel",
-                          )
-                    : byHand
-                      ? tolgee.t(
-                            "shapes.edit.recalculate.byHand",
-                            "Who goes where is set by hand, so Recalculate keeps it. Change it in the Who goes where menu.",
-                        )
-                      : empty > 0
-                        ? tolgee.t(
-                              "shapes.edit.recalculate.closeUpFirst",
-                              "Recalculate who goes where: close up the empty spots first",
-                          )
-                        : inOrder
+        <RecalculateRoom>
+            <IconButton
+                label={
+                    canRecalculate
+                        ? inOrder
+                            ? tolgee.t(
+                                  "shapes.edit.recalculate.titleInOrder",
+                                  "Recalculate who goes where, in order along the line",
+                              )
+                            : tolgee.t(
+                                  "shapes.edit.recalculate.title",
+                                  "Recalculate who goes where, by least travel",
+                              )
+                        : byHand
                           ? tolgee.t(
-                                "shapes.edit.recalculate.alreadyInOrder",
-                                "Who goes where is already in order along the line",
+                                "shapes.edit.recalculate.byHand",
+                                "Who goes where is set by hand, so Recalculate keeps it. Change it in the Who goes where menu.",
                             )
-                          : tolgee.t(
-                                "shapes.edit.recalculate.already",
-                                "Who goes where is already least travel",
-                            )
-            }
-            disabled={!canRecalculate}
-            action="shapeRecalculate"
-            className="relative"
-            onClick={() => target.recalculate?.()}
-            testId="shape-editor-recalculate"
-        >
-            {/* The word only when it can do something: greyed out, it's the widest
-                    thing on the bar for nothing (owner, review round r429) */}
-            <RecalculateFace look={recalculateLook} />
-        </IconButton>
+                          : empty > 0
+                            ? tolgee.t(
+                                  "shapes.edit.recalculate.closeUpFirst",
+                                  "Recalculate who goes where: close up the empty spots first",
+                              )
+                            : inOrder
+                              ? tolgee.t(
+                                    "shapes.edit.recalculate.alreadyInOrder",
+                                    "Who goes where is already in order along the line",
+                                )
+                              : tolgee.t(
+                                    "shapes.edit.recalculate.already",
+                                    "Who goes where is already least travel",
+                                )
+                }
+                disabled={!canRecalculate}
+                action="shapeRecalculate"
+                className="relative justify-self-start"
+                onClick={() => target.recalculate?.()}
+                testId="shape-editor-recalculate"
+            >
+                {/* The word only when it can do something: greyed out, it's the widest
+                    thing on the bar for nothing (owner, review round r429). Its room is
+                    kept, empty, so Place doesn't move when it opens (#1350) */}
+                <RecalculateFace look={recalculateLook} />
+            </IconButton>
+        </RecalculateRoom>
     );
 });
 
@@ -1924,7 +1937,7 @@ const MoveControls = memo(function MoveControls({
             <Divider />
             <span className="flex items-center gap-2">
                 <MovePreviewControl refusal={refusal} />
-                {canPlace && <PathwaysButton />}
+                <PathwaysButton refusal={refusal} />
             </span>
             <span className="ml-auto flex items-center gap-6 pl-12">
                 <CommitControls live={target} canPlace={canPlace} />
@@ -2138,7 +2151,7 @@ function RowsMenu({ target }: { target: ShapeEditTarget }) {
                                                 : "hover:text-accent",
                                         )}
                                     >
-                                        {`${pick.perRow} × ${pick.rows}`}
+                                        {pick.label}
                                     </button>
                                 </Tip>
                             ))}
@@ -2834,6 +2847,9 @@ function usePlacement(kind: AnyToolKind, params: unknown, spots: number) {
             zoom: now.zoom,
             panX: now.panX,
             panY: now.panY,
+            turn: now.turn,
+            angle: now.angle,
+            field: now.field,
         };
         const to = keepInView({
             view: from,
@@ -3172,25 +3188,26 @@ function HideMarchersButton() {
 }
 
 /**
- * Pathways (#403): shows or hides the open shape's walks; its start rings always show (#417).
- * Off until asked for, so the shape reads clearly while it's drawn; the choice is remembered.
+ * Pathways (#403): shows or hides the shape's walks, open or placed; an open shape's start rings
+ * always show (#417). Off until asked for, so the shape reads clearly while it's drawn; the choice
+ * is remembered, one for both. Greyed, saying why, on a placed shape nobody walks into here.
  */
-function PathwaysButton() {
+function PathwaysButton({ refusal = null }: { refusal?: string | null }) {
     const shown = useUiSettingsStore((s) => s.uiSettings.shapeWalks ?? false);
+    const label = shown
+        ? tolgee.t(
+              "shapes.edit.pathways.hide",
+              "Hide the pathways from the start flag",
+          )
+        : tolgee.t(
+              "shapes.edit.pathways.show",
+              "Show the pathways from the start flag",
+          );
     return (
         <IconButton
-            label={
-                shown
-                    ? tolgee.t(
-                          "shapes.edit.pathways.hide",
-                          "Hide the pathways from the start flag",
-                      )
-                    : tolgee.t(
-                          "shapes.edit.pathways.show",
-                          "Show the pathways from the start flag",
-                      )
-            }
-            pressed={shown}
+            label={refusal ? `${label}: ${refusal}` : label}
+            disabled={refusal !== null}
+            pressed={refusal === null && shown}
             onClick={() => {
                 const { uiSettings, setUiSettings } =
                     useUiSettingsStore.getState();

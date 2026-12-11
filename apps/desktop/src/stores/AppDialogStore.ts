@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { useExportOptionsStore } from "@/components/exporting/exportOptionsStore";
 
 export type ExportTab =
     | "mobile"
@@ -18,7 +19,10 @@ interface AppDialogStore {
 export const useAppDialogStore = create<AppDialogStore>((set) => ({
     exportOpen: false,
     exportTab: "mobile",
-    setExportOpen: (exportOpen) => set({ exportOpen }),
+    setExportOpen: (exportOpen) => {
+        set({ exportOpen });
+        if (!exportOpen) useExportOptionsStore.getState().reset();
+    },
     setExportTab: (exportTab) => set({ exportTab }),
     openExport: (tab = "mobile") => set({ exportOpen: true, exportTab: tab }),
 }));

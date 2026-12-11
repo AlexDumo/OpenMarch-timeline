@@ -88,7 +88,7 @@ const TABLES = [
  */
 async function fileBefore0027(file: string) {
     await createNewTimelineShow(file);
-    // 0031 too, so opening runs every later migration again, as for a real older file
+    // 0032 too, so opening runs every later migration again, as for a real older file
     rollBackMigrationsFrom(file, SHAPE_AT_COUNT_MIGRATION.idx);
     withDb(file, (db) => {
         const triggers = db
@@ -185,7 +185,7 @@ describe(`Migration ${TRAIL_MIGRATION.tag}`, () => {
             expect(TABLES.map((t) => rowsOf(db, t))).toEqual(before);
             expect(before[0]).toHaveLength(2);
             expect(before[1]).toHaveLength(2);
-            // 0027 leaves it at 12; 0031 writes every file as 23
+            // 0027 leaves it at 12; 0032 writes every file as 26
             expect(readUserVersion(db)).toBe(SHAPE_AT_COUNT_USER_VERSION);
             expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
             expect(

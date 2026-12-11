@@ -1444,6 +1444,40 @@ const shots = [
             await film.hold(1.2);
         },
     },
+
+    // Record a path: Record mode armed on Page 2 for B3 and B4, the Record bar over the field,
+    // the rest of the window shaded
+    {
+        id: "timeline-record-mode",
+        kind: "still",
+        covers: ["apps/desktop/src/pathways/RecordPath.tsx"],
+        async setup({ page, wait, around, union }) {
+            await ready(page, wait);
+            await selectPage(page, 10, wait);
+            await select(page, ["B3", "B4"], wait);
+            await page.getByTestId("toolbar-paths-tab").click();
+            await wait(400);
+            await page.getByTestId("toolbar-record-path").click();
+            await wait(1500);
+            await page.mouse.move(800, 990);
+            await tidy(page);
+            const bar = await around(page.getByTestId("record-mode-bar"), 24);
+            const all = await marchers(page);
+            const b3 = all.get("B3");
+            const b4 = all.get("B4");
+            const field = await page.getByTestId("threeField").boundingBox();
+            const top = Math.round(field.y - 4);
+            const bottom = Math.round(Math.max(b3.y, b4.y) + 60);
+            return {
+                box: union(bar, {
+                    x: Math.round(Math.min(bar.x, b3.x - 80)),
+                    y: top,
+                    width: Math.round(bar.width),
+                    height: bottom - top,
+                }),
+            };
+        },
+    },
 ];
 
 export default shots;

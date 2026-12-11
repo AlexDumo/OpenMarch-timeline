@@ -308,6 +308,12 @@ const FACING_TURNS: readonly ActionId[] = [
     "facingAngle",
 ];
 
+/** Visible (fork #1245): the selection off the field from the playhead, or back on */
+const VISIBLE_ACTIONS: readonly ActionId[] = [
+    "hideFromPlayhead",
+    "showFromPlayhead",
+];
+
 /** The Equipment and Facing actions: set what the selection holds or faces. */
 const EQUIPMENT_ACTIONS: readonly ActionId[] = [
     USUAL,
@@ -315,6 +321,7 @@ const EQUIPMENT_ACTIONS: readonly ActionId[] = [
     NOTHING,
     ...FACING_DIRECTIONS,
     ...FACING_TURNS,
+    ...VISIBLE_ACTIONS,
     ...CUE_EDITS,
 ];
 
@@ -955,6 +962,7 @@ export default function FieldContextMenu({
                                         t("cues.facing.angle"),
                                     )}
                                 </SubMenu>
+                                {VISIBLE_ACTIONS.map((id) => entry(id))}
                                 {cueEdits.map((id) => entry(id))}
                             </>
                         )}

@@ -148,11 +148,10 @@ describe("ACTIONS", () => {
             expect(def.hiddenFromPalette).toBeUndefined();
         }
         expect(ACTIONS.timelineHoldFromPrevious.defaultBindings).toEqual([
-            "$mod+H",
             "Control+H",
         ]);
         expect(ACTIONS.timelineDefineAsShown.defaultBindings).toEqual([]);
-        // ⌘H / Ctrl+H is no other action's key; plain H stays the shape editor's hide-marchers
+        // ⌘H, ⌃H and Ctrl+H are no other action's key; plain H stays the shape editor's hide-marchers
         const keys = ["$mod+H", "Control+H"].map(canonicalBinding);
         expect(
             ACTION_IDS.filter((id) =>

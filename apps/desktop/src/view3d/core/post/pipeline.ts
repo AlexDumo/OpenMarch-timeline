@@ -146,6 +146,13 @@ export interface PostFrame {
      * Human eye lens's big source without it.
      */
     samples?: number;
+    /**
+     * Draw the finished picture into this target, at its size, instead of the canvas (a
+     * crossfade's incoming camera, fork #1524). It holds tone-mapped colors, linear in the shader:
+     * give its texture the sRGB color space (the GPU encodes on write and decodes on read) and draw
+     * it without tone mapping.
+     */
+    output?: WebGLRenderTarget | null;
 }
 
 export interface PostPipeline {
@@ -749,7 +756,9 @@ export function createPostPipeline(
             const s = pipeline.settings;
             const focus = frame?.focus ?? null;
             const lens = frame?.lens ?? null;
-            gl.getDrawingBufferSize(bufferSize);
+            const output = frame?.output ?? null;
+            if (output) bufferSize.set(output.width, output.height);
+            else gl.getDrawingBufferSize(bufferSize);
             const width = Math.max(1, bufferSize.x);
             const height = Math.max(1, bufferSize.y);
             // With the Human eye lens, the scene is drawn at the source's size.
@@ -782,15 +791,17 @@ export function createPostPipeline(
 
             // 4. The composite, with the renderer's tone mapping.
             const withGhosts = glowing && s.ghost > 0;
-            const key = `${gl.toneMapping} ${gl.outputColorSpace} ${glowing} ${withGhosts} ${!!lens}`;
+            // Into an sRGB output target the GPU encodes on write, as three does for its own
+            // materials drawn into a target: the shader then leaves the colors linear
+            const encodes =
+                !output &&
+                ColorManagement.getTransfer(gl.outputColorSpace) ===
+                    SRGBTransfer;
+            const key = `${gl.toneMapping} ${encodes} ${glowing} ${withGhosts} ${!!lens}`;
             if (key !== compositeKey) {
                 compositeKey = key;
                 const defines: Record<string, string> = {};
-                if (
-                    ColorManagement.getTransfer(gl.outputColorSpace) ===
-                    SRGBTransfer
-                )
-                    defines.SRGB_TRANSFER = "";
+                if (encodes) defines.SRGB_TRANSFER = "";
                 const tone = TONE_DEFINES[gl.toneMapping];
                 if (tone && gl.toneMapping !== NoToneMapping)
                     defines[tone] = "";
@@ -821,7 +832,7 @@ export function createPostPipeline(
             c.uGhostTint.value.setHex(s.ghostTint);
             c.uInverseExposure.value = 1 / Math.max(exposure, 1e-4);
             c.toneMappingExposure.value = exposure;
-            draw(composite, null);
+            draw(composite, output);
         },
         dispose() {
             sceneTarget.depthTexture?.dispose();

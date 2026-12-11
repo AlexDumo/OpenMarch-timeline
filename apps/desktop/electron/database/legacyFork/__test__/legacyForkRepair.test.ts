@@ -109,7 +109,7 @@ async function convertOnOpen(
 
 /**
  * `after` has every row of `before` (by rowid), each with the values it had; new columns aside, and
- * a recipe's move, which 0031 turns into its count (checked on its own)
+ * a recipe's move, which 0032 turns into its count (checked on its own)
  */
 function expectRowsKept(
     after: Record<string, unknown>[] | null,
@@ -235,7 +235,7 @@ describe.each([20, 24, 28, 32])(
                     );
             expect(after.rows.timelines).toHaveLength(1);
             expect(after.rows.timeline_assignments).toHaveLength(2);
-            // Repaired to 0017, then 0031: the shape placed in move 1 stands where it ends
+            // Repaired to 0017, then 0032: the shape placed in move 1 stands where it ends
             if (level >= 27) {
                 expect(
                     after.rows.timeline_shape_recipes!.map((r) => ({
