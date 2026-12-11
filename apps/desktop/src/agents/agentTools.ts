@@ -9,6 +9,7 @@ import { agentRefusal, agentResult, idRefusal } from "./agentResults";
 import { contextTools } from "./tools/contextTools";
 import { runChecksTool } from "./tools/checkTools";
 import { listCuesTool } from "./tools/cueTools";
+import { listShapesTool } from "./tools/shapeTools";
 import { pagePreviewTool } from "./tools/pagePreview";
 import { readTools } from "./tools/readTools";
 import { sessionTools } from "./tools/sessionTools";
@@ -97,6 +98,7 @@ export function allAgentTools(): AgentToolSpec[] {
     return [
         ...readTools(),
         listCuesTool(),
+        listShapesTool(),
         runChecksTool(),
         ...contextTools(),
         ...settingsTools(),

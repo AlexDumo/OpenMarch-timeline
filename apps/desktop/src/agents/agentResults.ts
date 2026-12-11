@@ -34,6 +34,7 @@ const CHANGED_KINDS: Record<string, IdKind> = {
     cues: "cu",
     removed_cues: "cu",
     shapes: "sh",
+    removed_shapes: "sh",
 };
 
 /** A kind that can't be told: loud in tests, logged in the app (and encoded as a marcher's) */

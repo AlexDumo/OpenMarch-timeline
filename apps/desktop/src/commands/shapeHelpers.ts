@@ -1,0 +1,317 @@
+import { z } from "zod";
+import type { FieldProperties, Resolver } from "@openmarch/core";
+import { encodeId, encodeIds } from "@/agents/agentIds";
+import { readAllShapeRecipes } from "@/db-functions/shapeRecipes";
+import { readTimelineEndBeats } from "@/db-functions/timelines";
+import type { TimelineMoveResult } from "@/db-functions/timelineMoves";
+import type { DbConnection, DbTransaction } from "@/db-functions/types";
+import { editingPositionAt } from "@/timeline/timelineIsolationPlan";
+import { arcTool } from "@/shapes/arc/arcTool";
+import {
+    arcEnds,
+    arcFootprint,
+    arcGuide,
+    arcStretch,
+    bendOf,
+} from "@/shapes/arc/arcGeometry";
+import { boxTool } from "@/shapes/box/boxTool";
+import {
+    acrossOf,
+    boxDistribution,
+    ranksOf,
+    type BoxParams,
+} from "@/shapes/box/boxGeometry";
+import { circleTool } from "@/shapes/circle/circleTool";
+import {
+    circleDistribution,
+    radiusOf,
+    type CircleParams,
+} from "@/shapes/circle/circleGeometry";
+import { rotationDegrees } from "@/shapes/frame/frame";
+import { groupTool } from "@/shapes/group/groupTool";
+import {
+    groupFrame,
+    groupInterval,
+    type GroupParams,
+} from "@/shapes/group/groupGeometry";
+import { lineTool } from "@/shapes/line/lineTool";
+import {
+    isClosed,
+    lineInterval,
+    type LineParams,
+} from "@/shapes/line/lineGeometry";
+import { drawnSpots, layRows, rowFrame } from "@/shapes/line/lineRows";
+import { rowsOf } from "@/shapes/line/rowsParams";
+import { boxesAt, type PlacedBox } from "@/shapes/placed/placedBox";
+import type { ToolEnv } from "@/shapes/tool/toolKind";
+import type { XY } from "@/shapes/types";
+
+/**
+ * Shared helpers for the agent shape tools (`place_shape`, `list_shapes`, `edit_shape`,
+ * `ungroup_shape`): reading placed shapes directly from `db` (never the UI's `usePlacedBoxStore`),
+ * converting between field pixels and agent steps, and describing placed shapes in steps.
+ */
+
+export type AgentShapeKind = "box" | "circle" | "line" | "arc" | "group";
+
+/** A point in steps from the field's center front, as agents give positions */
+export const stepPointSchema = z
+    .object({
+        x_steps: z
+            .number()
+            .min(-500)
+            .max(500)
+            .describe(
+                "Steps from the center (the 50 yard line) toward side 2.",
+            ),
+        y_steps: z
+            .number()
+            .min(-500)
+            .max(500)
+            .describe(
+                "Steps from the front sideline toward the back (the front sideline is 0).",
+            ),
+    })
+    .strict();
+
+export type StepPoint = z.infer<typeof stepPointSchema>;
+
+/** Round a coordinate or measurement in steps/degrees cleanly without float noise */
+export const roundSteps = (value: number): number =>
+    Math.round(value * 1000) / 1000 || 0;
+
+/** A point in steps converted to field pixels */
+export const toFieldPoint = (field: FieldProperties, pt: StepPoint): XY => ({
+    x: field.centerFrontPoint.xPixels + pt.x_steps * field.pixelsPerStep,
+    y: field.centerFrontPoint.yPixels - pt.y_steps * field.pixelsPerStep,
+});
+
+/** A point in field pixels converted to steps from the field's center front */
+export const toStepPoint = (field: FieldProperties, pt: XY): StepPoint => ({
+    x_steps: roundSteps(
+        (pt.x - field.centerFrontPoint.xPixels) / field.pixelsPerStep,
+    ),
+    y_steps: roundSteps(
+        (field.centerFrontPoint.yPixels - pt.y) / field.pixelsPerStep,
+    ),
+});
+
+/** The exact headless `ToolEnv` for agent shape edits (no UI grid-snap or field-line pull) */
+export const exactToolEnv = (field: FieldProperties): ToolEnv => ({
+    stepPx: field.pixelsPerStep,
+    snap: false,
+    pull: false,
+    constrain: false,
+    gridSnap: (p) => p,
+    hitRadius: 1,
+});
+
+/** The write found the show changed since the read */
+export class ChangedSinceRead extends Error {
+    constructor() {
+        super("The show changed between reading positions and writing them");
+        this.name = "ChangedSinceRead";
+    }
+}
+
+/** The marchers a timeline write changed: homes and slots set */
+export const changedMarchers = (
+    written: TimelineMoveResult | undefined,
+): number[] =>
+    written
+        ? [
+              ...new Set([
+                  ...written.homes,
+                  ...written.slots.map((s) => s.marcherId),
+              ]),
+          ].sort((a, b) => a - b)
+        : [];
+
+/** The shape tool's checks as warnings naming marchers */
+export const SHAPE_ISSUE_KEYS: Record<string, string> = {
+    same_spot: "commands.placeShape.warnings.sameSpot",
+    too_close: "commands.placeShape.warnings.tooClose",
+    off_field: "commands.placeShape.warnings.offField",
+    big_steps: "commands.placeShape.warnings.bigSteps",
+};
+
+/** The agent-facing kind name of a placed shape (`block` is shown to agents as `box`) */
+export function agentKindOf(box: PlacedBox): AgentShapeKind {
+    if (box.kind === boxTool) return "box";
+    if (box.kind === circleTool) return "circle";
+    if (box.kind === lineTool) return "line";
+    if (box.kind === arcTool) return "arc";
+    if (box.kind === groupTool) return "group";
+    return "group";
+}
+
+/**
+ * Every placed shape standing at `beat`, read directly from `db` and `resolver` (never from the
+ * UI's `usePlacedBoxStore`).
+ */
+export async function readPlacedShapesAt(
+    db: DbConnection | DbTransaction,
+    beat: number,
+    resolver: Pick<Resolver, "positionAt">,
+): Promise<PlacedBox[]> {
+    const recipes = await readAllShapeRecipes(db);
+    if (recipes.length === 0) return [];
+    const ends = await readTimelineEndBeats(
+        db,
+        recipes.flatMap((r) => (r.timelineId === null ? [] : [r.timelineId])),
+    );
+    return boxesAt({
+        recipes,
+        endBeatOf: (id) => (id === null ? 0 : ends.get(id)),
+        beat,
+        positionOf: (id) => {
+            try {
+                const [x, y] = editingPositionAt(resolver, id, beat);
+                return { x, y };
+            } catch {
+                return undefined;
+            }
+        },
+    });
+}
+
+/** Rows metadata in steps for a Line or Arc that has rows, or undefined for a single line */
+function describeRows(
+    p: LineParams,
+    spots: number,
+    step: number,
+):
+    | {
+          count: number;
+          per_row: number[];
+          apart_steps: number;
+          slant_steps: number;
+          direction: "slide" | "follow" | "back" | "side";
+      }
+    | undefined {
+    const rows = rowsOf(p);
+    if (!rows) return undefined;
+    const laid = layRows(p, spots);
+    const { sign } = rowFrame(p);
+    // Front to back (matching how row_counts is ordered and how the app numbers rows)
+    const ordered = sign === 1 ? laid : [...laid].reverse();
+    return {
+        count: rows.list.length,
+        per_row: ordered.map((r) => r.count),
+        apart_steps: roundSteps(rows.apart / step),
+        slant_steps: roundSteps((rows.slant ?? 0) / step),
+        direction: rows.go ?? "slide",
+    };
+}
+
+/** Arc parameters in steps and degrees */
+function describeArcParams(
+    p: LineParams,
+    spots: number,
+    field: FieldProperties,
+): Record<string, unknown> {
+    const step = field.pixelsPerStep;
+    const g = arcGuide(p);
+    const fp = arcFootprint(p);
+    const rows = describeRows(p, spots, step);
+    return {
+        start: toStepPoint(field, p.points[0]!),
+        end: toStepPoint(field, p.points[1]!),
+        sweep_degrees: roundSteps(bendOf(p)),
+        ends: arcEnds(p),
+        ...(g
+            ? {
+                  center: toStepPoint(field, g.center),
+                  radius_steps: roundSteps(g.rx / step),
+              }
+            : {}),
+        ...(fp
+            ? {
+                  width_steps: roundSteps(fp.width / step),
+                  depth_steps: roundSteps(fp.depth / step),
+              }
+            : {}),
+        stretch: roundSteps(arcStretch(p) ?? 1),
+        spacing_steps: roundSteps(lineInterval(p, drawnSpots(p, spots)) / step),
+        spacing_mode: p.spacing.mode,
+        rotation_degrees: roundSteps(p.turn ?? 0),
+        ...(rows ? { rows } : {}),
+    };
+}
+
+/** A placed shape's parameters in steps and degrees, matching the names `place_shape` / `edit_shape` take */
+function describeShapeParams(
+    box: PlacedBox,
+    field: FieldProperties,
+): Record<string, unknown> {
+    const step = field.pixelsPerStep;
+    const spots = box.spots;
+    if (box.kind === circleTool) {
+        const p = box.params as CircleParams;
+        return {
+            center: toStepPoint(field, p.center),
+            radius_steps: roundSteps(radiusOf(p, spots) / step),
+            spacing_steps: roundSteps(p.interval / step),
+            rotation_degrees: roundSteps(rotationDegrees(p.rotation)),
+            mode: circleDistribution(p).mode,
+        };
+    }
+    if (box.kind === boxTool) {
+        const p = box.params as BoxParams;
+        return {
+            center: toStepPoint(field, p.center),
+            columns: acrossOf(p, spots),
+            rows: ranksOf(p, spots),
+            spacing_steps: roundSteps(p.across / step),
+            depth_steps: roundSteps(p.deep / step),
+            rotation_degrees: roundSteps(rotationDegrees(p.rotation)),
+            mode: boxDistribution(p).mode,
+        };
+    }
+    if (box.kind === arcTool)
+        return describeArcParams(box.params as LineParams, spots, field);
+    if (box.kind === lineTool) {
+        const p = box.params as LineParams;
+        const rows = describeRows(p, spots, step);
+        return {
+            start: toStepPoint(field, p.points[0]!),
+            end: toStepPoint(field, p.points[p.points.length - 1]!),
+            points: p.points.map((q) => ({
+                ...toStepPoint(field, q),
+                ...(q.tension > 0 ? { smooth: true } : {}),
+            })),
+            spacing_steps: roundSteps(
+                lineInterval(p, drawnSpots(p, spots)) / step,
+            ),
+            spacing_mode: p.spacing.mode,
+            closed: isClosed(p),
+            rotation_degrees: roundSteps(p.turn ?? 0),
+            ...(rows ? { rows } : {}),
+        };
+    }
+    const p = box.params as GroupParams;
+    const frame = groupFrame(p);
+    const interval = groupInterval(p);
+    return {
+        center: toStepPoint(field, p.center),
+        width_steps: roundSteps((2 * frame.halfWidth) / step),
+        depth_steps: roundSteps((2 * frame.halfDepth) / step),
+        spacing_steps: interval === null ? null : roundSteps(interval / step),
+        rotation_degrees: roundSteps(rotationDegrees(p.rotation)),
+    };
+}
+
+/** One placed shape as `list_shapes` returns it */
+export function describePlacedShape(box: PlacedBox, field: FieldProperties) {
+    return {
+        id: encodeId("sh", box.recipe.id),
+        kind: agentKindOf(box),
+        members: encodeIds(
+            "m",
+            box.recipe.members.map((m) => m.marcherId),
+        ),
+        spots: box.spots,
+        placed_at_beat: box.endBeat,
+        params: describeShapeParams(box, field),
+    };
+}

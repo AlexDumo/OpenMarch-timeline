@@ -325,6 +325,7 @@ describe("the tool list", () => {
                 "list_props",
                 "list_section_appearances",
                 "list_cues",
+                "list_shapes",
                 "run_checks",
                 "get_context",
                 "get_recent_changes",
