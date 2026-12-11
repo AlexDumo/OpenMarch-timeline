@@ -500,6 +500,8 @@ export async function runCommand<P extends Record<string, unknown>>(
         ...(revision === undefined ? {} : { revision }),
     });
 
+    // Taken first: everything the command reads comes after it
+    const revisionAtStart = showRevision();
     if (signal?.aborted)
         return outcome(
             refuse("cancelled", tolgee.t("commands.refusals.cancelled")),
@@ -544,6 +546,7 @@ export async function runCommand<P extends Record<string, unknown>>(
         signal,
         agent,
         committed: () => committed,
+        revisionAtStart,
     };
     try {
         let result: CommandResult;

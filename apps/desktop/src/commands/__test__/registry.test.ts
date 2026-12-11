@@ -61,6 +61,40 @@ const EXAMPLES: Record<string, { valid: unknown[]; invalid: unknown[] }> = {
             { counts: 8 },
         ],
     },
+    // Position edits need a show with a running timeline: their valid calls are in arrange.test.ts
+    arrange_performers: {
+        valid: [],
+        invalid: [
+            {},
+            { performers: [1, 2], op: "align" },
+            { performers: [], op: "round_to_grid" },
+            { performers: [1, 1], op: "line_side_to_side" },
+            { performers: [1, 2], op: "line_side_to_side", pivot: { x: 1 } },
+        ],
+    },
+    move_performers: {
+        valid: [],
+        invalid: [
+            {},
+            { performers: [1], toward: "up", steps: 4 },
+            { performers: [1], toward: "front", steps: -4 },
+            { performers: [1], toward: "front" },
+        ],
+    },
+    place_performers: {
+        valid: [],
+        invalid: [
+            {},
+            { positions: [] },
+            { positions: [{ performer: 1, x_steps: 0 }] },
+            {
+                positions: [
+                    { performer: 1, x_steps: 0, y_steps: 0 },
+                    { performer: 1, x_steps: 4, y_steps: 0 },
+                ],
+            },
+        ],
+    },
     split_page: {
         valid: [],
         invalid: [
@@ -94,6 +128,9 @@ describe("the command registry", () => {
             "configure_field",
             "add_pages",
             "split_page",
+            "arrange_performers",
+            "move_performers",
+            "place_performers",
         ]);
         // Swap says where with `when`, a page or the person's time selection as read (#1600)
         // Ids as agents give them, and `when` required for agents (council plan 2026-12-11)
