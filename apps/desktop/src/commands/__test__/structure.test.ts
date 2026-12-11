@@ -1,12 +1,16 @@
 /* eslint-disable max-lines-per-function */
 import { afterEach, describe, expect, it as plainIt } from "vitest";
-import { eq, or } from "drizzle-orm";
+import { eq, gt, or } from "drizzle-orm";
 import { describeDbTests, schema, type DbConnection } from "@/test/base";
 import { agentResult } from "@/agents/agentResults";
 import { allAgentTools } from "@/agents/agentTools";
 import { showClosed, showOpened } from "@/agents/openShow";
 import { runAgentCall } from "@/agents/runAgentCall";
-import { getCurrentUndoGroup, performUndo } from "@/db-functions/history";
+import {
+    getCurrentUndoGroup,
+    performUndo,
+    transactionWithHistory,
+} from "@/db-functions/history";
 import { readStepReport } from "@/db-functions/historyReport";
 import { getBeats } from "@/db-functions/beat";
 import { getMeasures } from "@/db-functions/measures";
@@ -470,6 +474,99 @@ describeDbTests("split_move and merge_move_into_page", (it) => {
     });
 });
 
+/**
+ * The tempo band's Set tempo over `[from, to)`, over the show as the band reads it: the timing
+ * objects (`useTimingObjects`), the beat flags (`tempoMarksQuery`) and the lanes (`useTempoData`,
+ * with the band's axis end, the last stored count), committed as the band's commit runs it
+ */
+async function personSetTempo(
+    db: DbConnection,
+    {
+        from,
+        to,
+        bpmFrom,
+        bpmTo,
+    }: { from: number; to: number; bpmFrom: number; bpmTo: number },
+) {
+    const beats = calculateTimestamps(
+        (await getBeats({ db })).map((beat, i) => fromDatabaseBeat(beat, i)),
+    );
+    const measures = fromDatabaseMeasures({
+        databaseMeasures: await getMeasures({ db }),
+        allBeats: beats,
+        measurementNumberOffset: 1,
+    });
+    const marks = await db
+        .select({
+            id: schema.beats.id,
+            hold: schema.beats.tempo_hold,
+            change: schema.beats.tempo_change,
+        })
+        .from(schema.beats)
+        .where(
+            or(
+                eq(schema.beats.tempo_hold, 1),
+                eq(schema.beats.tempo_change, 1),
+            ),
+        );
+    const data = tempoDataOf({
+        beats,
+        measures,
+        countGrid: createCountGrid({
+            beats,
+            measureStarts: measures.map((m) => m.startBeat.index),
+        }),
+        marks,
+        beatCount: beats.length - 1,
+        audioOffset: 0,
+    });
+    const units = unitsOf(data.measures, readMeters(data.measures));
+    const plan = planSetTempo({
+        durations: data.durations,
+        holds: data.holds,
+        units,
+        changes: laneChangesOf(data, units),
+        from,
+        to,
+        bpmFrom,
+        bpmTo,
+    });
+    // `commitEdit`
+    await writeDurations({
+        before: data.durations,
+        after: plan.durations,
+        changes: plan.changes,
+    });
+}
+
+/**
+ * Stored counts end where the last page does (count 48, its box 41 to 49), as in a show whose
+ * counts were never stretched past it
+ */
+async function countsEndAtLastPage(db: DbConnection) {
+    await transactionWithHistory(db, "trim counts", async (tx) => {
+        await tx
+            .delete(schema.measures)
+            .where(gt(schema.measures.start_beat, 48));
+        await tx.delete(schema.beats).where(gt(schema.beats.position, 48));
+    });
+    expect(await countOfBeats(db)).toBe(49);
+    expect((await flagsOf(db)).at(-1)!.range).toEqual({ start: 41, end: 49 });
+}
+
+const countOfBeats = async (db: DbConnection) =>
+    (await db.select({ id: schema.beats.id }).from(schema.beats).all()).length;
+
+/** Every stored count's length, in order */
+const durationsOf = async (db: DbConnection) =>
+    (
+        await db
+            .select({ duration: schema.beats.duration })
+            .from(schema.beats)
+            .orderBy(schema.beats.position)
+            .all()
+    ).map((b) => b.duration);
+
 describeDbTests("set_tempo", (it) => {
     it("is the tempo band's Set tempo: same step, same counts and points", async ({
         db,
@@ -478,61 +575,8 @@ describeDbTests("set_tempo", (it) => {
         await startTimelineResolver(db);
         const page2 = await pageStarting(db, 9);
         const page3 = await pageStarting(db, 17);
-        // The band's edit over the show as the band reads it: the timing objects
-        // (`useTimingObjects`), the beat flags (`tempoMarksQuery`) and the lanes (`useTempoData`)
-        const person = async () => {
-            const beats = calculateTimestamps(
-                (await getBeats({ db })).map((beat, i) =>
-                    fromDatabaseBeat(beat, i),
-                ),
-            );
-            const measures = fromDatabaseMeasures({
-                databaseMeasures: await getMeasures({ db }),
-                allBeats: beats,
-                measurementNumberOffset: 1,
-            });
-            const marks = await db
-                .select({
-                    id: schema.beats.id,
-                    hold: schema.beats.tempo_hold,
-                    change: schema.beats.tempo_change,
-                })
-                .from(schema.beats)
-                .where(
-                    or(
-                        eq(schema.beats.tempo_hold, 1),
-                        eq(schema.beats.tempo_change, 1),
-                    ),
-                );
-            const data = tempoDataOf({
-                beats,
-                measures,
-                countGrid: createCountGrid({
-                    beats,
-                    measureStarts: measures.map((m) => m.startBeat.index),
-                }),
-                marks,
-                beatCount: beats.length - 1,
-                audioOffset: 0,
-            });
-            const units = unitsOf(data.measures, readMeters(data.measures));
-            const plan = planSetTempo({
-                durations: data.durations,
-                holds: data.holds,
-                units,
-                changes: laneChangesOf(data, units),
-                from: 9,
-                to: 25,
-                bpmFrom: 90,
-                bpmTo: 140,
-            });
-            // `commitEdit`, as the band's commit runs it
-            await writeDurations({
-                before: data.durations,
-                after: plan.durations,
-                changes: plan.changes,
-            });
-        };
+        const person = () =>
+            personSetTempo(db, { from: 9, to: 25, bpmFrom: 90, bpmTo: 140 });
         const outcome = await expectSameEdit(db, MARCHERS, person, () =>
             agent(db, setTempoCommand, {
                 range: { first_page: page2, last_page: page3 },
@@ -623,6 +667,202 @@ describeDbTests("set_tempo", (it) => {
             param: "range.first_measure",
         });
         expect(await getCurrentUndoGroup(db)).toBe(group);
+    });
+
+    it("on the last page, when the stored counts end with it, is the band's edit and adds no count", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        await countsEndAtLastPage(db);
+        await startTimelineResolver(db);
+        const page6 = await pageStarting(db, 41);
+        const outcome = await expectSameEdit(
+            db,
+            MARCHERS,
+            () =>
+                personSetTempo(db, {
+                    from: 41,
+                    to: 49,
+                    bpmFrom: 90,
+                    bpmTo: 90,
+                }),
+            () =>
+                agent(db, setTempoCommand, {
+                    range: { first_page: page6, last_page: page6 },
+                    bpm: 90,
+                }),
+        );
+        expect(
+            agentResult(outcome.result, setTempoCommand.params),
+        ).toMatchObject({
+            summary: "Set 8 counts to 90 BPM.",
+            target: { start_beat: 41, end_beat: 49 },
+            changed: { pages: [`pg_${page6}`] },
+        });
+        expect(await countOfBeats(db)).toBe(49);
+        const durations = await durationsOf(db);
+        expect(durations.slice(41)).toEqual(Array(8).fill(60 / 90));
+    });
+
+    it("the whole show at the tempo it already plays changes nothing, adds no count and no step", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        await countsEndAtLastPage(db);
+        await startTimelineResolver(db);
+        const call = agentOverMcp();
+        const group = await getCurrentUndoGroup(db);
+        const before = await showState(db, MARCHERS);
+        expect(
+            await call("set_tempo", {
+                range: {
+                    first_page: `pg_${await pageStarting(db, 1)}`,
+                    last_page: `pg_${await pageStarting(db, 41)}`,
+                },
+                bpm: 120,
+            }),
+        ).toMatchObject({
+            ok: true,
+            summary: "The range already plays at that tempo; nothing changed.",
+            changed: { pages: [] },
+        });
+        expect(await getCurrentUndoGroup(db)).toBe(group);
+        expect(await countOfBeats(db)).toBe(49);
+        expect(await showState(db, MARCHERS)).toEqual(before);
+    });
+
+    it("by measures is the band's edit over those measures' counts, and the measures are the show's own", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        await countsEndAtLastPage(db);
+        await startTimelineResolver(db);
+        const call = agentOverMcp();
+        // 4/4 from count 1: measure 3 is counts 9 to 12, measure 4 is 13 to 16
+        const outcome = await expectSameEdit(
+            db,
+            MARCHERS,
+            () =>
+                personSetTempo(db, {
+                    from: 9,
+                    to: 17,
+                    bpmFrom: 100,
+                    bpmTo: 150,
+                }),
+            () =>
+                agent(db, setTempoCommand, {
+                    range: { first_measure: 3, last_measure: 4 },
+                    bpm: 100,
+                    to_bpm: 150,
+                }),
+        );
+        expect(
+            agentResult(outcome.result, setTempoCommand.params),
+        ).toMatchObject({
+            summary: "Set 8 counts to change from 100 to 150 BPM.",
+            target: { start_beat: 9, end_beat: 17 },
+        });
+        // The 48 counts are 12 measures: no measure after them
+        const group = await getCurrentUndoGroup(db);
+        expect(
+            await call("set_tempo", {
+                range: { first_measure: 12, last_measure: 12 },
+                bpm: 100,
+            }),
+        ).toMatchObject({ ok: true });
+        await performUndo(db);
+        await timelineResolverSettled();
+        for (const range of [
+            { first_measure: 13, last_measure: 13 },
+            { first_measure: 0, last_measure: 1 },
+        ])
+            expect(await call("set_tempo", { range, bpm: 100 })).toMatchObject({
+                ok: false,
+                code: "invalid_params",
+                param: "range.first_measure",
+                expected: "a measure number, 1 to 12",
+            });
+        expect(
+            await call("set_tempo", {
+                range: { first_measure: 4, last_measure: 3 },
+                bpm: 100,
+            }),
+        ).toMatchObject({
+            ok: false,
+            code: "invalid_params",
+            param: "range.last_measure",
+            expected: "first_measure or a later measure number, 1 to 12",
+        });
+        expect(await getCurrentUndoGroup(db)).toBe(group);
+        expect(await countOfBeats(db)).toBe(49);
+    });
+
+    it("refuses pages given as bare numbers, naming the parameter", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        await startTimelineResolver(db);
+        const call = agentOverMcp();
+        const page2 = await pageStarting(db, 9);
+        const group = await getCurrentUndoGroup(db);
+        expect(
+            await call("set_tempo", {
+                range: { first_page: page2, last_page: `pg_${page2}` },
+                bpm: 100,
+            }),
+        ).toMatchObject({
+            ok: false,
+            code: "invalid_params",
+            param: "range.first_page",
+        });
+        expect(
+            await call("set_tempo", {
+                range: { first_page: `pg_${page2}`, last_page: page2 },
+                bpm: 100,
+            }),
+        ).toMatchObject({
+            ok: false,
+            code: "invalid_params",
+            param: "range.last_page",
+        });
+        expect(await getCurrentUndoGroup(db)).toBe(group);
+    });
+
+    it("held counts (fermatas) keep their length, as in the band's edit", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        // Count 12, in page 2, is held twice as long
+        await transactionWithHistory(db, "hold", (tx) =>
+            tx
+                .update(schema.beats)
+                .set({ tempo_hold: 1, duration: 1 })
+                .where(eq(schema.beats.position, 12)),
+        );
+        await startTimelineResolver(db);
+        const page2 = await pageStarting(db, 9);
+        await expectSameEdit(
+            db,
+            MARCHERS,
+            () =>
+                personSetTempo(db, {
+                    from: 9,
+                    to: 17,
+                    bpmFrom: 60,
+                    bpmTo: 60,
+                }),
+            () =>
+                agent(db, setTempoCommand, {
+                    range: { first_page: page2, last_page: page2 },
+                    bpm: 60,
+                }),
+        );
+        const durations = await durationsOf(db);
+        expect(durations[12]).toBe(1);
+        for (const count of [9, 10, 11, 13, 14, 15, 16])
+            expect(durations[count]).toBeCloseTo(1, 6);
+        expect(durations[8]).toBe(0.5);
+        expect(durations[17]).toBe(0.5);
     });
 });
 

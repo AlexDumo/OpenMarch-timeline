@@ -128,8 +128,10 @@ async function readTempo(db: DbConnection | DbTransaction) {
             measureStarts: measures.map((m) => m.startBeat.index),
         }),
         marks,
-        // The counts the band draws at least: every stored count and every page
-        beatCount: Math.max(beats.length - 1, lastFlag),
+        // The last count, as the band's axis ends (`tempoDataOf` takes it inclusive): the last
+        // stored count, or the last page's last count when the page runs past them. The last
+        // flag is the page's exclusive end, so its last count is the one before.
+        beatCount: Math.max(beats.length - 1, lastFlag - 1, 0),
         audioOffset: 0,
     });
     return { data, flags };
