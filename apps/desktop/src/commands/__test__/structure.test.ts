@@ -12,6 +12,15 @@ import {
     transactionWithHistory,
 } from "@/db-functions/history";
 import { readStepReport } from "@/db-functions/historyReport";
+import { createItems } from "@/db-functions/items";
+import { createTimelinesInTransaction } from "@/db-functions/timelines";
+import { createTimelineAssignmentsInTransaction } from "@/db-functions/timelineAssignments";
+import {
+    createTimelineTransitionsInTransaction,
+    updateTimelineTransitionsInTransaction,
+} from "@/db-functions/timelineTransitionsInTransaction";
+import { moveMarchersInTarget } from "@/db-functions/timelineMoves";
+import { resizeTimeline } from "@/db-functions/timelineResize";
 import { getBeats } from "@/db-functions/beat";
 import { getMeasures } from "@/db-functions/measures";
 import { deletePagesWithMoves } from "@/db-functions/pageDelete";
@@ -23,6 +32,13 @@ import {
 } from "@/db-functions/timelineSplitMoves";
 import { calculateTimestamps, fromDatabaseBeat } from "@/global/classes/Beat";
 import { fromDatabaseMeasures } from "@/global/classes/Measure";
+import { FieldProperties } from "@openmarch/core";
+import { showRevision } from "@/agents/showRevision";
+import { queryClient } from "@/global/queryClient";
+import {
+    fieldPropertiesKeys,
+    fieldPropertiesQueryOptions,
+} from "@/hooks/queries/useFieldProperties";
 import { useEditorModeStore } from "@/stores/EditorModeStore";
 import { useTimelineSelectionStore } from "@/stores/TimelineSelectionStore";
 import { readMeters } from "@/tempo/meters";
@@ -188,6 +204,126 @@ const pageMoveOver = async (
     )!.id;
 };
 
+/** Every transition of the move over `range` curves (an arc), as the person's path style does */
+async function curveMove(
+    db: DbConnection,
+    range: { start: number; end: number },
+) {
+    const timelineId = await pageMoveOver(db, range);
+    const transitions = await db
+        .select({ id: schema.timeline_transitions.id })
+        .from(schema.timeline_transitions)
+        .where(eq(schema.timeline_transitions.timeline_id, timelineId))
+        .all();
+    await transactionWithHistory(db, "arc", (tx) =>
+        updateTimelineTransitionsInTransaction({
+            tx,
+            modifiedTransitions: transitions.map((t) => ({
+                id: t.id,
+                pathStyle: "arc",
+                pathParams: { bulge: 0.45 },
+            })),
+        }),
+    );
+    await timelineResolverSettled();
+}
+
+/** A prop standing at `home`, unlocked; returns its marcher id */
+async function propAt(db: DbConnection, home: [number, number]) {
+    const firstBeat = await db
+        .select({ id: schema.beats.id })
+        .from(schema.beats)
+        .orderBy(schema.beats.position)
+        .get();
+    const [item] = await createItems({
+        db,
+        newItems: [
+            {
+                kind: "prop",
+                home,
+                beatId: firstBeat!.id,
+                geometry: { outlineType: "rectangle", width: 2, depth: 1 },
+            },
+        ],
+    });
+    await timelineResolverSettled();
+    return item!.marcher_id;
+}
+
+const lock = async (db: DbConnection, marcherId: number) => {
+    await transactionWithHistory(db, "lock", (tx) =>
+        tx
+            .update(schema.items)
+            .set({ locked: true })
+            .where(eq(schema.items.marcher_id, marcherId)),
+    );
+    await timelineResolverSettled();
+};
+
+/** Where `marcherId` is at the end of page 2 (count 17) */
+const placeOnPage2 = async (
+    db: DbConnection,
+    marcherId: number,
+    [x, y]: [number, number],
+) => {
+    await moveMarchersInTarget({
+        db,
+        target: { kind: "point", beat: 17, box: { start: 9, end: 17 } },
+        moves: [{ marcherId, x, y }],
+    });
+    await timelineResolverSettled();
+};
+
+/** A move of `marcherId`'s own over `[start, end)`, a layer up, raw (no checks) */
+const overlay = (
+    db: DbConnection,
+    marcherId: number,
+    start: number,
+    end: number,
+    layer: number,
+) =>
+    transactionWithHistory(db, "overlay", async (tx) => {
+        const [t] = await createTimelinesInTransaction({
+            tx,
+            newTimelines: [{ startBeat: start, endBeat: end }],
+        });
+        const [made] = await createTimelineTransitionsInTransaction({
+            tx,
+            newTransitions: [
+                {
+                    timelineId: t!.id,
+                    slotCount: 1,
+                    destination: { kind: "individual", points: [[400, 400]] },
+                },
+            ],
+        });
+        await createTimelineAssignmentsInTransaction({
+            tx,
+            newAssignments: [
+                {
+                    marcherId,
+                    transitionId: made!.id,
+                    slotIndex: 0,
+                    startBeat: start,
+                    endBeat: end,
+                    layer,
+                },
+            ],
+        });
+    });
+
+/** Marchers 1 and 2 split off page 2's move into one of their own; returns both moves */
+async function splitOffOnPage2(db: DbConnection, marcherIds = [1, 2]) {
+    const pageMove = await pageMoveOver(db, { start: 9, end: 17 });
+    const split = await splitMarchersIntoNewMove({
+        db,
+        timelineId: pageMove,
+        marcherIds,
+    });
+    await timelineResolverSettled();
+    return { pageMove, own: split.timeline.id };
+}
+
 const MARCHERS = [1, 2, 3];
 
 describeDbTests("delete_pages", (it) => {
@@ -225,6 +361,58 @@ describeDbTests("delete_pages", (it) => {
             },
             step: expect.stringMatching(/^st_/),
         });
+    });
+
+    it('"keep" on the last page is the person\'s Delete page; the result says no page took its counts', async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        await startTimelineResolver(db);
+        const page4 = await pageStarting(db, 25);
+        const page5 = await pageStarting(db, 33);
+        const page6 = await pageStarting(db, 41);
+        const outcome = await expectSameEdit(
+            db,
+            MARCHERS,
+            () => deletePageFlags({ db, pageIds: new Set([page6]) }),
+            () =>
+                agent(db, deletePagesCommand, {
+                    pages: [page6],
+                    moves: "keep",
+                }),
+        );
+        expect(
+            agentResult(outcome.result, deletePagesCommand.params),
+        ).toMatchObject({
+            summary:
+                "Deleted the last page; no page took its counts, and motion didn't change.",
+            changed: { removed_pages: [`pg_${page6}`], pages: [] },
+        });
+        // Page 5 keeps its own counts
+        expect((await flagsOf(db)).at(-1)).toMatchObject({
+            page: { id: page5 },
+            range: { start: 33, end: 41 },
+        });
+        await performUndo(db);
+        await timelineResolverSettled();
+        const summaryOf = async (pages: number[]) => {
+            const { result } = await agent(db, deletePagesCommand, {
+                pages,
+                moves: "keep",
+            });
+            await performUndo(db);
+            await timelineResolverSettled();
+            return result.ok ? result.summary : JSON.stringify(result);
+        };
+        expect(await summaryOf([page5, page6])).toBe(
+            "Deleted 2 pages; no page took the counts of the last 2, and motion didn't change.",
+        );
+        expect(await summaryOf([page4, page6])).toBe(
+            "Deleted 2 pages; no page took the counts of the last one, the others' counts joined the pages after them, and motion didn't change.",
+        );
+        expect(await summaryOf([page4])).toBe(
+            "Deleted a page; its counts joined the page after it, and motion didn't change.",
+        );
     });
 
     it('"delete" is the person\'s Delete page and its moves: same step, same show', async ({
@@ -466,11 +654,263 @@ describeDbTests("split_move and merge_move_into_page", (it) => {
             ok: false,
             code: "invalid_params",
         });
+        expect(
+            await call("merge_move_into_page", {
+                performer: "m_1",
+                at: { page: page2, count: 4 },
+            }),
+        ).toMatchObject({
+            ok: false,
+            code: "invalid_params",
+            param: "at.page",
+        });
         useEditorModeStore.setState({ mode: "basic" });
         expect(
             await call("split_move", { performer: "m_1", at }),
         ).toMatchObject({ ok: false, code: "expert_only" });
+        expect(
+            await call("merge_move_into_page", { performer: "m_1", at }),
+        ).toMatchObject({ ok: false, code: "expert_only" });
         expect(await getCurrentUndoGroup(db)).toBe(group);
+    });
+
+    it("merge_move_into_page fits a move with other counts, as the person's Merge into page does", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        await startTimelineResolver(db);
+        const page2 = await pageStarting(db, 9);
+        const { pageMove, own } = await splitOffOnPage2(db);
+        await resizeTimeline({ db, timelineId: own, start: 10, end: 17 });
+        await timelineResolverSettled();
+        const outcome = await expectSameEdit(
+            db,
+            MARCHERS,
+            () => mergeMoves({ db, sourceId: own, targetId: pageMove }),
+            () =>
+                agent(db, mergeMoveCommand, {
+                    performer: 1,
+                    at: { page: page2, count: 3 },
+                }),
+        );
+        expect(
+            agentResult(outcome.result, mergeMoveCommand.params),
+        ).toMatchObject({
+            summary:
+                "Merged the move into the page, fitted to the page's counts.",
+            target: { page: `pg_${page2}`, start_beat: 9, end_beat: 17 },
+            changed: { marchers: ["m_1", "m_2"] },
+        });
+    });
+
+    it("split_move warns about the performers whose motion changed around the split, by id", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        await startTimelineResolver(db);
+        await curveMove(db, { start: 9, end: 17 });
+        const call = agentOverMcp();
+        const result = (await call("split_move", {
+            performer: "m_1",
+            at: { page: `pg_${await pageStarting(db, 9)}`, count: 4 },
+        })) as {
+            ok: boolean;
+            changed: { marchers: string[] };
+            warnings: { code: string; message: string; ids: string[] }[];
+        };
+        expect(result.ok, JSON.stringify(result)).toBe(true);
+        expect(result.warnings).toHaveLength(1);
+        const [warning] = result.warnings;
+        expect(warning).toMatchObject({ code: "motion_changed" });
+        expect(warning!.ids.length).toBeGreaterThan(0);
+        for (const id of warning!.ids) {
+            expect(id).toMatch(/^m_\d+$/);
+            expect(result.changed.marchers).toContain(id);
+        }
+        expect(warning!.message).toBe(
+            warning!.ids.length === 1
+                ? "1 performer's motion changed around the split count."
+                : `${warning!.ids.length} performers' motion changed around the split count.`,
+        );
+    });
+
+    it("split_move refuses when a locked prop's curve would change, rolling the split back", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        await startTimelineResolver(db);
+        const prop = await propAt(db, [300, 300]);
+        await placeOnPage2(db, prop, [600, 500]);
+        await curveMove(db, { start: 9, end: 17 });
+        await lock(db, prop);
+        const call = agentOverMcp();
+        const group = await getCurrentUndoGroup(db);
+        const before = await showState(db, [...MARCHERS, prop]);
+        expect(
+            await call("split_move", {
+                performer: "m_1",
+                at: { page: `pg_${await pageStarting(db, 9)}`, count: 4 },
+            }),
+        ).toMatchObject({
+            ok: false,
+            code: "locked",
+            param: "performer",
+            ids: [`m_${prop}`],
+        });
+        expect(await getCurrentUndoGroup(db)).toBe(group);
+        expect(await showState(db, [...MARCHERS, prop])).toEqual(before);
+    });
+
+    it("merge_move_into_page refuses a fit that would retime a locked prop", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        await startTimelineResolver(db);
+        const prop = await propAt(db, [300, 300]);
+        await placeOnPage2(db, prop, [600, 500]);
+        const { own } = await splitOffOnPage2(db, [1, prop]);
+        await resizeTimeline({ db, timelineId: own, start: 10, end: 17 });
+        await lock(db, prop);
+        const call = agentOverMcp();
+        const group = await getCurrentUndoGroup(db);
+        expect(
+            await call("merge_move_into_page", {
+                performer: "m_1",
+                at: { page: `pg_${await pageStarting(db, 9)}`, count: 3 },
+            }),
+        ).toMatchObject({
+            ok: false,
+            code: "locked",
+            param: "performer",
+            ids: [`m_${prop}`],
+        });
+        expect(await getCurrentUndoGroup(db)).toBe(group);
+    });
+
+    it("both wait while the person has a move isolated", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        await startTimelineResolver(db);
+        await splitOffOnPage2(db);
+        const call = agentOverMcp();
+        const at = { page: `pg_${await pageStarting(db, 9)}`, count: 4 };
+        useTimelineSelectionStore.setState({
+            isolation: {
+                timelineId: 1,
+                start: 9,
+                end: 17,
+                restore: { startBeat: 0, playheadBeat: 0 },
+            },
+        });
+        const group = await getCurrentUndoGroup(db);
+        for (const tool of ["split_move", "merge_move_into_page"])
+            expect(await call(tool, { performer: "m_1", at })).toMatchObject({
+                ok: false,
+                code: "edit_refused",
+                param: "at",
+            });
+        expect(await getCurrentUndoGroup(db)).toBe(group);
+    });
+
+    it("refuse a performer with two moves at that count, and a merge with a performer in both moves, by id", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        await startTimelineResolver(db);
+        const call = agentOverMcp();
+        const page2 = `pg_${await pageStarting(db, 9)}`;
+        // Marcher 3 has two moves of its own over count 4 of page 2 (beat 13)
+        await overlay(db, 3, 11, 15, 2);
+        await overlay(db, 3, 12, 16, 3);
+        // Marchers 1 and 2 split off; marcher 1 is in the page's move too, a layer up
+        const { pageMove } = await splitOffOnPage2(db);
+        await transactionWithHistory(db, "stack", async (tx) => {
+            const [t] = await tx
+                .insert(schema.timeline_transitions)
+                .values({
+                    timeline_id: pageMove,
+                    slot_count: 1,
+                    start_beat: 9,
+                    end_beat: 17,
+                })
+                .returning();
+            await tx.insert(schema.timeline_slot_destinations).values({
+                transition_id: t!.id,
+                slot_index: 0,
+                x: 0,
+                y: 0,
+            });
+            await tx.insert(schema.timeline_assignments).values({
+                marcher_id: 1,
+                transition_id: t!.id,
+                slot_index: 0,
+                start_beat: 9,
+                end_beat: 17,
+                layer: 5,
+            });
+        });
+        await timelineResolverSettled();
+        const group = await getCurrentUndoGroup(db);
+        const several = {
+            ok: false,
+            code: "edit_refused",
+            param: "performer",
+            reason: "That performer has more than one move at that count. Name a count where only one of its moves runs.",
+        };
+        const at = { page: page2, count: 4 };
+        expect(
+            await call("split_move", { performer: "m_3", at }),
+        ).toMatchObject(several);
+        expect(
+            await call("merge_move_into_page", { performer: "m_3", at }),
+        ).toMatchObject(several);
+        expect(
+            await call("merge_move_into_page", {
+                performer: "m_2",
+                at: { page: page2, count: 5 },
+            }),
+        ).toMatchObject({
+            ok: false,
+            code: "edit_refused",
+            param: "performer",
+            ids: ["m_1"],
+            reason: "A performer is in both the move and the page's move; take them out of one first.",
+        });
+        expect(await getCurrentUndoGroup(db)).toBe(group);
+    });
+
+    it("refuses with stale_revision when the show changed before the write took the lock", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        await startTimelineResolver(db);
+        const page2 = await pageStarting(db, 9);
+        // The call arrived, then the person renamed a marcher before the split could write
+        const revisionAtStart = showRevision();
+        await transactionWithHistory(db, "rename", (tx) =>
+            tx
+                .update(schema.marchers)
+                .set({ name: "Moved on" })
+                .where(eq(schema.marchers.id, 3)),
+        );
+        expect(showRevision()).not.toBe(revisionAtStart);
+        await timelineResolverSettled();
+        const group = await getCurrentUndoGroup(db);
+        const before = await movesOf(db);
+        const result = await splitMoveCommand.run(
+            { performer: 1, at: { page: page2, count: 4 } },
+            {
+                db,
+                surface: "agent",
+                dryRun: false,
+                committed: () => false,
+                revisionAtStart,
+            },
+        );
+        expect(result).toMatchObject({ ok: false, code: "stale_revision" });
+        expect(await getCurrentUndoGroup(db)).toBe(group);
+        expect(await movesOf(db)).toEqual(before);
     });
 });
 
@@ -978,5 +1418,87 @@ describeDbTests("run_checks", (it) => {
             ok: false,
             code: "invalid_params",
         });
+    });
+
+    it("reports big steps per page with performer ids and the limit, and leaves props out of both checks", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const one = (await db
+            .select()
+            .from(schema.marchers)
+            .where(eq(schema.marchers.id, 1))
+            .get())!;
+        // A prop on marcher 1's starting spot, and both run far on page 2
+        const prop = await propAt(db, [one.home_x, one.home_y]);
+        await startTimelineResolver(db);
+        const field = await queryClient.fetchQuery(
+            fieldPropertiesQueryOptions(),
+        );
+        const far: [number, number] = [
+            one.home_x + 64 * field.pixelsPerStep,
+            one.home_y,
+        ];
+        await placeOnPage2(db, 1, far);
+        await placeOnPage2(db, prop, far);
+        // The show's own moves take 120-inch steps; marcher 1's run takes more
+        const limit = 150;
+        queryClient.setQueryData(
+            fieldPropertiesKeys.detail(),
+            new FieldProperties({
+                ...JSON.parse(JSON.stringify(field)),
+                stepSizeWarningThresholdInches: limit,
+            }),
+        );
+        try {
+            const call = agentOverMcp();
+            const result = (await call("run_checks", {})) as {
+                ok: boolean;
+                summary: string;
+                step_size_limit_inches: number | null;
+                pages: {
+                    page_id: string;
+                    collisions: { performers: string[] }[];
+                    big_steps: {
+                        performer: string;
+                        steps_per_five_yards: number;
+                        inches_per_step: number;
+                    }[];
+                }[];
+            };
+            expect(result.ok, JSON.stringify(result)).toBe(true);
+            expect(result.step_size_limit_inches).toBe(limit);
+            // Home, page 1, then page 2
+            const onPage2 = result.pages[2]!;
+            expect(onPage2.page_id).toBe(`pg_${await pageStarting(db, 9)}`);
+            expect(onPage2.big_steps).toEqual([
+                expect.objectContaining({ performer: "m_1" }),
+            ]);
+            expect(onPage2.big_steps[0]!.inches_per_step).toBeGreaterThan(
+                limit,
+            );
+            const all = result.pages.flatMap((p) => [
+                ...p.big_steps.map((b) => b.performer),
+                ...p.collisions.flatMap((c) => c.performers),
+            ]);
+            expect(all).not.toContain(`m_${prop}`);
+            const steps = result.pages.reduce(
+                (n, p) => n + p.big_steps.length,
+                0,
+            );
+            const collisions = result.pages.reduce(
+                (n, p) => n + p.collisions.length,
+                0,
+            );
+            expect(steps).toBeGreaterThan(0);
+            expect(result.summary).toContain(
+                steps === 1 ? "1 big step" : `${steps} big steps`,
+            );
+            expect(result.summary).toMatch(
+                new RegExp(`^Checked 7 pages: ${collisions} collisions?, `),
+            );
+        } finally {
+            queryClient.removeQueries({ queryKey: fieldPropertiesKeys.all });
+        }
     });
 });

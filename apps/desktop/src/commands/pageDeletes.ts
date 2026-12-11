@@ -84,6 +84,26 @@ interface Deleted {
     changed: number[];
     /** Of those, the pages whose flag shows anyone somewhere else (with moves only) */
     lookDifferent: number;
+    /**
+     * Deleted pages at the show's end, after every page left: no page after them takes their
+     * counts (with moves kept)
+     */
+    atEnd: number;
+}
+
+/** How many of the last pages in `order` are among `deleted`, counting back from the end */
+function deletedAtEnd(
+    order: readonly { id: number }[],
+    deleted: readonly number[],
+): number {
+    let n = 0;
+    for (
+        let i = order.length - 1;
+        i >= 0 && deleted.includes(order[i]!.id);
+        i--
+    )
+        n++;
+    return n;
 }
 
 export const deletePagesCommand: CommandDefinition<DeletePagesParams> = {
@@ -145,6 +165,7 @@ export const deletePagesCommand: CommandDefinition<DeletePagesParams> = {
                     deleted: wanted,
                     changed,
                     lookDifferent: lookDifferent.length,
+                    atEnd: deletedAtEnd(before, wanted),
                 };
             },
         );
@@ -153,20 +174,26 @@ export const deletePagesCommand: CommandDefinition<DeletePagesParams> = {
         await invalidatePageQueries(queryClient);
         await queryClient.invalidateQueries({ queryKey: measureKeys.all() });
         invalidateTagQueries(queryClient);
-        const { deleted, changed, lookDifferent } = written.result;
-        return succeed(
+        const { deleted, changed, lookDifferent, atEnd } = written.result;
+        const summary =
             moves === "delete"
                 ? tolgee.t("commands.deletePages.summaryWithMoves", {
                       count: deleted.length,
                       changed: lookDifferent,
                   })
-                : tolgee.t("commands.deletePages.summary", {
-                      count: deleted.length,
-                  }),
-            {
-                target: { pages: deleted },
-                changed: { removed_pages: deleted, pages: changed },
-            },
-        );
+                : atEnd > 0
+                  ? // The last page's counts join no page: the page before it keeps its own
+                    tolgee.t("commands.deletePages.summaryAtEnd", {
+                        count: deleted.length,
+                        atEnd,
+                        others: deleted.length - atEnd,
+                    })
+                  : tolgee.t("commands.deletePages.summary", {
+                        count: deleted.length,
+                    });
+        return succeed(summary, {
+            target: { pages: deleted },
+            changed: { removed_pages: deleted, pages: changed },
+        });
     },
 };

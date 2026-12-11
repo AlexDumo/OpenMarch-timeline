@@ -604,6 +604,7 @@
             "step": "{count, plural, one {Delete a page} other {Delete # pages}}",
             "stepWithMoves": "{count, plural, one {Delete a page and its moves} other {Delete # pages and their moves}}",
             "summary": "{count, plural, one {Deleted a page; its counts joined the page after it, and motion didn't change.} other {Deleted # pages; their counts joined the pages after them, and motion didn't change.}}",
+            "summaryAtEnd": "{count, plural, one {Deleted the last page; no page took its counts, and motion didn't change.} other {Deleted # pages; no page took the counts of the {atEnd, plural, one {last one} other {last #}}{others, plural, =0 {} other {, the others' counts joined the pages after them}}, and motion didn't change.}}",
             "summaryDryRun": "{count, plural, one {Would delete a page.} other {Would delete # pages.}}",
             "summaryWithMoves": "{count, plural, one {Deleted a page and its moves.} other {Deleted # pages and their moves.}} {changed, plural, =0 {No other page's motion changed.} one {Motion changed on # page.} other {Motion changed on # pages.}}",
             "title": "Delete pages"

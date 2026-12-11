@@ -307,23 +307,28 @@ export const splitMoveCommand: CommandDefinition<SplitMoveParams> = {
                 changed: { marchers: ids(planned.move.marcherIds) },
                 dryRun: true,
             });
-        const written = await writeStep(ctx, "splitMove", async (tx) => {
-            // Again inside the write: a change while it waited for the lock could have moved it
-            const now = await splitPlan(tx, params);
-            if ("refusal" in now) throw new RefusedInWrite(now.refusal);
-            const split = await splitTimelineAtBeatInTransaction({
-                tx,
-                timelineId: now.move.id,
-                beat: now.beat,
-            });
-            // Positions at the split stay; a locked item whose motion around it changed is refused
-            const locked = await lockedRefusal(
-                tx,
-                split.motionChanged.map((m) => m.marcherId),
-            );
-            if (locked) throw new RefusedInWrite(locked);
-            return { move: now.move, motionChanged: split.motionChanged };
-        });
+        const written = await writeStep(
+            ctx,
+            "splitMove",
+            async (tx) => {
+                // Again inside the write: a change while it waited for the lock could have moved it
+                const now = await splitPlan(tx, params);
+                if ("refusal" in now) throw new RefusedInWrite(now.refusal);
+                const split = await splitTimelineAtBeatInTransaction({
+                    tx,
+                    timelineId: now.move.id,
+                    beat: now.beat,
+                });
+                // Positions at the split stay; a locked item whose motion around it changed is refused
+                const locked = await lockedRefusal(
+                    tx,
+                    split.motionChanged.map((m) => m.marcherId),
+                );
+                if (locked) throw new RefusedInWrite(locked);
+                return { move: now.move, motionChanged: split.motionChanged };
+            },
+            { marcherParam: "performer" },
+        );
         if ("refusal" in written) return written.refusal;
         const { move, motionChanged } = written.result;
         const warnings: CommandWarning[] =
