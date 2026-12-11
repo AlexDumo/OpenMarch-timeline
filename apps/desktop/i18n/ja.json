@@ -1907,13 +1907,6 @@
     },
     "shapes": {
         "box": {
-            "left": {
-                "closeUp": "詰める",
-                "hint": "空いた位置はそのまま残ります。元に戻すと元の位置に戻ります。",
-                "many": "{count, plural, other {#人のメンバーがブロックから外れました}}",
-                "one": "{name}がブロックから外れました",
-                "resplit": "再分割"
-            },
             "params": {
                 "fewerAcross": "横方向に1列減らす",
                 "moreAcross": "横方向に1列増やす",

@@ -622,7 +622,7 @@ marchers a shape where they stand. Nobody moves. It changes no schema.
    undo step. Its members leave the other recipes at that beat (Revision, 2026-10-29), and a shape
    carried from an earlier page ends there, as it does when a shape is placed over it. After
    that it's an ordinary placed recipe: it shows on later pages while its form is held, members
-   who move leave holes (it has no Close up or Re-split, being no closed kind), and Ungroup
+   who move leave holes (it has no Close up, being no closed kind), and Ungroup
    (amendment above) works on it unchanged.
 4. **Who stands where is part of it**, so it has no Recalculate, and it isn't saved to the
    library, which keeps a kind's intervals and fill, not spots.

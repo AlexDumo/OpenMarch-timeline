@@ -1907,13 +1907,6 @@
     },
     "shapes": {
         "box": {
-            "left": {
-                "closeUp": "Cerrar huecos",
-                "hint": "Sus lugares quedan vacíos. Deshacer los devuelve a su lugar.",
-                "many": "{count, plural, one {# integrante salió del bloque} other {# integrantes salieron del bloque}}",
-                "one": "{name} salió del bloque",
-                "resplit": "Redistribuir"
-            },
             "params": {
                 "fewerAcross": "Uno menos a lo ancho",
                 "moreAcross": "Uno más a lo ancho",
