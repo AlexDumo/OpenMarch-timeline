@@ -598,8 +598,10 @@ and then adding a cue stays a fixed list.
   drum shells and flag silks no longer take the section's fill (today's
   `looksKey` in `view3d/window/performers/Performers.tsx`). Drum shells are
   OpenMarch purple (`0x6442ff`) for now, whatever the preset; custom drum
-  wraps come later as their own thing. Silks take the uniform's color until
-  Silk cues and silk artwork.
+  wraps come later as their own thing. Silks already have their own path: a
+  show's flag is an Equipment value carrying its own design (the 2026-11-25
+  amendment), and a plain silk's color is the Silk type's value, defaulting to
+  the uniform's color.
 - **Hiding is a Visible cue** (fork #1245, PR #1534, merged). A new hide
   can follow a tag or a section like any other cue. Hides in older files were
   already turned into hand-picked Visible cues when the file was raised to
@@ -700,7 +702,7 @@ refuses the raised file, so the backup is the way back.
    either (owner 2026-12-11): "the dot color is mostly an editing tool so the
    drums and flags shouldn't have the color … those are different things."
    Drum shells are OpenMarch purple for now, with custom wraps later; silks
-   "kind of have their own thing" (Silk cues).
+   "kind of have their own thing" (flags as Equipment, and the Silk type).
 10. **v0.1.7:** every page looks the same: tag cues, plus a hand-picked fix-up
     wherever the field would otherwise differ (owner 2026-12-11, after seeing
     that layered tag looks change without them). Restating every tag's look
@@ -720,7 +722,8 @@ and printed charts drawing Dot style.
 - Per-page tag priority lists and their reorder UI
   (`tagAppearanceOrder.ts`) go away.
 - Changing a section's color no longer recolors its drums and silks in 3D.
-  Drums turn OpenMarch purple and silks take the uniform's color.
+  Drums turn OpenMarch purple; silks follow their flag or Silk value, else
+  the uniform's color.
 - Taking a marcher out of a tag changes their look for the whole show,
   earlier pages included, not only from that count. Owner: leaving a tag is
   intentional; a change partway through the show is a hand-picked cue.
