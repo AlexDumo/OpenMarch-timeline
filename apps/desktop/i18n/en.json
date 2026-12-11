@@ -670,6 +670,55 @@
             "summaryShown": "{count, plural, one {Put # marcher or prop on the field.} other {Put # marchers and props on the field.}}",
             "summaryShownDryRun": "{count, plural, one {Would put # marcher or prop on the field.} other {Would put # marchers and props on the field.}}",
             "title": "Show or hide"
+        },
+        "setHold": {
+            "description": "Holds marchers still, as one undo step: they stand where they are instead of moving. Say where with `when`. A whole page (`page`, or several with `pages`) is the app's Hold from last keyframe: each marcher stands, through the page, where its last move put it, and that move's own spot becomes the start of the hold. Only some counts (`page` with `counts`, or beats) is Hold from start flag to playhead, in Expert mode only: moves inside those counts are taken out, and a move running past the end is finished faster from where they stood. Give `style` to set what their feet do while held (mark time, say) in the same step. Marchers the hold can't take (in a shape or following the leader there, or partway through a move across the page's edge) are left as they are and named in `warnings`; running it again changes nothing.",
+            "summary": "{count, plural, one {Held # marcher.} other {Held # marchers.}}",
+            "summaryDryRun": "{count, plural, one {Would hold # marcher.} other {Would hold # marchers.}}",
+            "title": "Hold marchers"
+        },
+        "setHoldStyle": {
+            "description": "Sets what marchers' feet do on a hold they are already in, as one undo step: stand, mark time, high mark time, or the show's own setting. It changes the whole hold each marcher is in at the count `when` names, on every page that hold covers; nobody moves. Marchers not held there are named in `warnings`. To hold marchers and set the style at once, use set_hold with `style`.",
+            "summary": "{count, plural, one {Changed the hold style of # marcher.} other {Changed the hold style of # marchers.}}",
+            "summaryDryRun": "{count, plural, one {Would change the hold style of # marcher.} other {Would change the hold style of # marchers.}}",
+            "title": "Set hold style"
+        },
+        "defineAsShown": {
+            "description": "Gives marchers a position of their own on a page where they have none, as one undo step: each keeps exactly the spot it shows there now (the app's Define as shown). Use it to stop later edits of earlier pages from carrying into this page. Marchers that already have their own position there, are held there, or are partway through a move are left alone and named in `warnings`. Nobody moves; running it again changes nothing.",
+            "summary": "{count, plural, one {Defined # marcher where it stands.} other {Defined # marchers where they stand.}}",
+            "summaryDryRun": "{count, plural, one {Would define # marcher where it stands.} other {Would define # marchers where they stand.}}",
+            "title": "Define as shown",
+            "wholePage": "{defineAsShown} works on whole pages. Name a page, or ask the person to select one."
+        },
+        "unsetKeyframes": {
+            "description": "Takes away the positions marchers have of their own at one count (their keyframes), as one undo step: there they follow their earlier spot instead (the app's Remove keyframe). Where their moves before and after the count can be joined, they become one move again. By default later pages keep where everyone stood; with `later_pages: \"follow_back\"` the later pages that followed this spot follow back too. To take away a whole page's moves instead, use clear_positions. Marchers with no position of their own at that count are named in `warnings`; running it again changes nothing.",
+            "summary": "{count, plural, one {Unset # marcher's position at that count.} other {Unset # marchers' positions at that count.}}",
+            "summaryDryRun": "{count, plural, one {Would unset # marcher's position at that count.} other {Would unset # marchers' positions at that count.}}",
+            "title": "Unset keyframes"
+        },
+        "holds": {
+            "beatsOutside": "Those beats aren't in the show. Give an end beat after the start beat and after beat {start} (the show's first count), at most {end}.",
+            "countsOutside": "Those counts aren't in the page. Use counts from 1 to {counts}.",
+            "dryRunUncounted": "Would make this edit. Who it changes is known only when it runs; marchers it can't change are named in warnings then.",
+            "firstPage": "The first page is the starting positions, which have no counts. Name a later page.",
+            "noTime": "The person has no time selection to act on. Name a page instead.",
+            "noneChanged": "Nothing changed: the warnings say why for each marcher.",
+            "selectionOutside": "The person's time selection isn't inside the show's counts. Ask them to select counts in the show, or name a page instead.",
+            "warnings": {
+                "alreadyDefined": "These marchers already have a position of their own here, so they were left as they were.",
+                "alreadyHeld": "These marchers are already {heldLower} here, so they were left as they were.",
+                "arrivalFollowsLeader": "The move these marchers would hold from follows the leader, so they weren't {heldLower}.",
+                "arrivalInShape": "The move these marchers would hold from ends in a shape, so they weren't {heldLower}.",
+                "expertMoves": "These marchers' moves here overlap or use paths the hold can't take back, so they weren't {heldLower}.",
+                "followsLeader": "These marchers follow the leader here, so they weren't changed.",
+                "inShape": "These marchers are in a shape here, so they weren't {heldLower}.",
+                "midMove": "These marchers are partway through a move that runs across the page's edge, so they weren't changed.",
+                "noArrival": "The move before these marchers' hold ends without arriving there, so there is nothing to hold from.",
+                "noKeyframe": "These marchers have no position of their own at that count, so there was nothing to unset.",
+                "notHeld": "These marchers aren't {heldLower} at that count, so their hold style didn't change.",
+                "notJoined": "These marchers' moves on either side of the count couldn't be joined, so only the move ending there was removed.",
+                "partlyHeld": "These marchers are already {heldLower} over part of this page, so the whole-page hold left them as they were."
+            }
         }
     },
     "convertShow": {
