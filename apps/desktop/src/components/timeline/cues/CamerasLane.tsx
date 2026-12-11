@@ -276,9 +276,11 @@ export function CamerasLaneView({
         const bar = bars.find((b) => b.cutId === cutId);
         if (!bar) return "";
         const where = beatWhere(bar.from, pageBoxes);
+        // At the show's start there's no page and count to name
+        if (!where) return barName(bar);
         return t("cameraLane.menuHeading", {
             camera: barName(bar),
-            where: where ? translateTimelineText(where) : "",
+            where: translateTimelineText(where),
         });
     };
 

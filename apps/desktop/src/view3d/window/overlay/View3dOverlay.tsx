@@ -241,6 +241,8 @@ export default function View3dOverlay() {
             >
                 <div className="flex max-h-full min-h-0 flex-col items-start gap-8">
                     <CameraBar onEdit={() => setCamerasOpen(true)} />
+                    {/* Under the camera bar, so it has the width it needs in a narrow window */}
+                    <DirectorBanner />
                     {camerasOpen && (
                         <CamerasPanel
                             onClose={closeCameras}
@@ -248,7 +250,6 @@ export default function View3dOverlay() {
                         />
                     )}
                 </div>
-                <DirectorBanner />
                 <div className="flex max-h-full min-h-0 flex-col items-end gap-8">
                     <Panel>
                         <ToggleButton

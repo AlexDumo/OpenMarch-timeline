@@ -48,11 +48,23 @@ interface DirectorModeState {
     /** The camera the pointer is over, in the list or on the field: its view shows on the field */
     readonly hover: string | null;
     readonly shown: Shown;
+    /**
+     * Why Cut here can't add a cut now, as the camera list works it out, for the 3D View's banner:
+     * for any camera at the playhead, and for the camera looked through.
+     */
+    readonly cutBlocked: { playhead: string | null; look: string | null };
+    /** A cut asked for from the 3D View, which the camera list adds (`n` counts the asks) */
+    readonly cutRequest: { cameraId: string; n: number } | null;
     readonly setOn: (on: boolean) => void;
     readonly toggle: () => void;
     readonly setLook: (cameraId: string | null) => void;
     readonly setHover: (cameraId: string | null) => void;
     readonly setShown: (part: keyof Shown, shown: boolean) => void;
+    readonly setCutBlocked: (blocked: {
+        playhead: string | null;
+        look: string | null;
+    }) => void;
+    readonly requestCut: (cameraId: string) => void;
 }
 
 export const useDirectorModeStore = create<DirectorModeState>((set) => ({
@@ -60,6 +72,8 @@ export const useDirectorModeStore = create<DirectorModeState>((set) => ({
     look: null,
     hover: null,
     shown: readShown(),
+    cutBlocked: { playhead: null, look: null },
+    cutRequest: null,
     setOn: (on) => set({ on, look: null, hover: null }),
     toggle: () => set((s) => ({ on: !s.on, look: null, hover: null })),
     setLook: (look) => set({ look }),
@@ -70,6 +84,17 @@ export const useDirectorModeStore = create<DirectorModeState>((set) => ({
             writeShown(shown);
             return { shown };
         }),
+    setCutBlocked: (blocked) =>
+        set((s) =>
+            s.cutBlocked.playhead === blocked.playhead &&
+            s.cutBlocked.look === blocked.look
+                ? s
+                : { cutBlocked: blocked },
+        ),
+    requestCut: (cameraId) =>
+        set((s) => ({
+            cutRequest: { cameraId, n: (s.cutRequest?.n ?? 0) + 1 },
+        })),
 }));
 
 /** Whether Director Mode applies now: on, in Preview, where the camera lane is offered. */

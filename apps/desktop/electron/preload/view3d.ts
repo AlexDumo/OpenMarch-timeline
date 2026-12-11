@@ -116,6 +116,12 @@ const VIEW3D_API = {
             director: on,
         } satisfies View3dVenueChangeRequest),
 
+    /** Asks the editor to cut to a camera at the playhead (Director Mode, fork #1519). */
+    requestDirectorCut: (cameraId: string) =>
+        ipcRenderer.send("view3d:venue-change-request", {
+            cut: cameraId,
+        } satisfies View3dVenueChangeRequest),
+
     /**
      * Asks the editor to make an imported PNG the show's silk Artwork, or
      * to remove it with null (fork #973). The editor validates it, stores it

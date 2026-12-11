@@ -197,6 +197,11 @@ export interface View3dVenueChangeRequest {
      */
     director?: unknown;
     /**
+     * A cut to this camera at the playhead, from the 3D View's Director Mode banner (a camera
+     * id, unchecked). The editor adds it as Preview's Cut here does.
+     */
+    cut?: unknown;
+    /**
      * A silk Artwork import (unchecked: the editor validates it against
      * `silkArtworkImportSchema`), or null to remove the show's Artwork
      * (fork #973). The editor stores it with history.
@@ -419,13 +424,31 @@ export function isView3dCameraWanted(
 export interface View3dDirector {
     on: boolean;
     look: string | null;
+    /**
+     * Why a cut can't go in at the playhead now (null when it can): `playhead` for any camera,
+     * `look` for the camera looked through (it may already be on air there). The 3D View's
+     * banner greys its Cut here with it.
+     */
+    cutBlocked: { playhead: string | null; look: string | null };
 }
+
+const isReason = (value: unknown) =>
+    value === null || typeof value === "string";
 
 export function isView3dDirector(value: unknown): value is View3dDirector {
     if (typeof value !== "object" || value === null) return false;
-    const { on, look } = value as { on?: unknown; look?: unknown };
+    const { on, look, cutBlocked } = value as {
+        on?: unknown;
+        look?: unknown;
+        cutBlocked?: { playhead?: unknown; look?: unknown } | null;
+    };
     return (
-        typeof on === "boolean" && (look === null || typeof look === "string")
+        typeof on === "boolean" &&
+        isReason(look) &&
+        typeof cutBlocked === "object" &&
+        cutBlocked !== null &&
+        isReason(cutBlocked.playhead) &&
+        isReason(cutBlocked.look)
     );
 }
 

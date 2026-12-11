@@ -4367,11 +4367,13 @@
             "looking": "Looking through {camera}",
             "free": "Free view",
             "back": "Back to cameras",
-            "update": "Update {camera} to this view",
-            "noCuts": "No cuts yet. In Preview's camera list, click a camera, then Cut here.",
+            "update": "Update {camera}",
+            "noCuts": "No cuts yet",
             "mode": "Director Mode",
             "modeHint": "Director Mode: follow the Cameras lane's cuts",
-            "backTooltip": "Follow the Cameras lane's cuts again"
+            "backTooltip": "Follow the Cameras lane's cuts again",
+            "noCutsPick": "No cuts yet. Cut between cameras in the editor's Cameras list.",
+            "updateTooltip": "{count, plural, =0 {Save this view as {camera}} one {Save this view as {camera}. Its cut shows the new view.} other {Save this view as {camera}. Its # cuts show the new view.}}"
         }
     },
     "web": {
@@ -6196,7 +6198,7 @@
             "edit": "Couldn't change the Cameras lane"
         },
         "name": "Cameras",
-        "empty": "No cuts yet. Use Cut to camera to cut at the playhead.",
+        "empty": "No cuts yet. Click a camera in the Cameras list, then cut to it.",
         "cutToCamera": "Cut to camera",
         "atPlayhead": "At the playhead",
         "changeCamera": "Change camera",
@@ -6208,7 +6210,8 @@
             "paused": "Pause to change cuts",
             "loading": "The venue's cameras are loading",
             "noCameras": "This venue has no cameras. Add one in the 3D View's Cameras panel.",
-            "noCount": "Move the playhead onto a count"
+            "noCount": "Move the playhead onto a count",
+            "onAirHere": "{camera} is already on air here"
         },
         "field": {
             "cutTo": "Cut to {camera}",
@@ -6228,8 +6231,11 @@
             "stopLooking": "Stop looking through {camera}",
             "cutHere": "Cut here",
             "cutCount": "{count, plural, one {# cut} other {# cuts}}",
-            "hintPaused": "Click a camera to look through it. Cut here adds a cut at the playhead.",
-            "hintPlaying": "Click a camera to cut to it now."
+            "hintPaused": "Click a camera to look through it, then cut to it here.",
+            "hintPlaying": "Click a camera to cut to it now.",
+            "laneEye": "Cameras lane",
+            "cutToHere": "Cut to {camera} here",
+            "cutHereTooltip": "Add a cut to {camera} at the playhead"
         }
     },
     "changeShortcut": {

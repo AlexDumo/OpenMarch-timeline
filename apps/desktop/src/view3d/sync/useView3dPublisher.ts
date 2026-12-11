@@ -92,6 +92,7 @@ import {
     type View3dClock,
     type View3dPlaybackAction,
     type View3dSelection,
+    type View3dVenueChangeRequest,
 } from "./protocol";
 
 /** How often the clock is re-sent while playing, to correct drift. */
@@ -164,11 +165,19 @@ export function relayInvalidations(
 }
 
 // eslint-disable-next-line max-lines-per-function
-/** Director Mode turned on or off from the 3D View's camera menu: on also opens Preview. */
-function applyDirectorRequest(on: unknown) {
-    if (typeof on !== "boolean" || !cameraLaneAvailable()) return;
-    if (on) usePreviewModeStore.getState().setPreview(true);
-    useDirectorModeStore.getState().setOn(on);
+/**
+ * Director Mode from the 3D View: turned on or off from its camera bar (on also opens Preview), or
+ * a cut asked for from its banner, which the camera list adds at the playhead.
+ */
+function applyDirectorRequest({ director, cut }: View3dVenueChangeRequest) {
+    if (cut !== undefined) {
+        if (typeof cut === "string" && directorModeActive())
+            useDirectorModeStore.getState().requestCut(cut);
+        return;
+    }
+    if (typeof director !== "boolean" || !cameraLaneAvailable()) return;
+    if (director) usePreviewModeStore.getState().setPreview(true);
+    useDirectorModeStore.getState().setOn(director);
 }
 
 export function useView3dPublisher() {
@@ -285,11 +294,12 @@ export function useView3dPublisher() {
 
     // Preview's Director Mode: the window follows the Cameras lane (fork #1519)
     const sendDirector = useCallback(() => {
+        const active = directorModeActive();
+        const { look, cutBlocked } = useDirectorModeStore.getState();
         window.electron.publishToView3d(VIEW3D_DIRECTOR_CHANNEL, {
-            on: directorModeActive(),
-            look: directorModeActive()
-                ? useDirectorModeStore.getState().look
-                : null,
+            on: active,
+            look: active ? look : null,
+            cutBlocked,
         });
     }, []);
 
@@ -358,8 +368,11 @@ export function useView3dPublisher() {
                     return;
                 }
                 // Director Mode from the 3D View's camera menu: it lives in Preview
-                if (request?.director !== undefined) {
-                    applyDirectorRequest(request.director);
+                if (
+                    request?.cut !== undefined ||
+                    request?.director !== undefined
+                ) {
+                    applyDirectorRequest(request);
                     return;
                 }
                 if (request?.cameras !== undefined) {
@@ -467,9 +480,10 @@ export function useView3dPublisher() {
 
     const directorOn = useDirectorMode();
     const directorLook = useDirectorModeStore((s) => s.look);
+    const cutBlocked = useDirectorModeStore((s) => s.cutBlocked);
     useEffect(() => {
         if (windowOpen) sendDirector();
-    }, [windowOpen, directorOn, directorLook, sendDirector]);
+    }, [windowOpen, directorOn, directorLook, cutBlocked, sendDirector]);
 
     const cameraWanted = useUiSettingsStore(
         (s) => s.uiSettings.view3dCameraOnField === true,
