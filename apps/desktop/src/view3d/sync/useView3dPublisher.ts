@@ -67,9 +67,9 @@ import { useView3dWindowStore } from "@/stores/View3dWindowStore";
 import { useUiSettingsStore } from "@/stores/UiSettingsStore";
 import { isWebBuild } from "@/utilities/webBuild";
 import { cameraLaneAvailable } from "@/cameraLane/available";
-import { usePreviewModeStore } from "@/stores/PreviewModeStore";
 import {
     directorModeActive,
+    setDirectorModeFrom3d,
     useDirectorMode,
     useDirectorModeStore,
 } from "@/cameraLane/directorModeStore";
@@ -176,8 +176,7 @@ function applyDirectorRequest({ director, cut }: View3dVenueChangeRequest) {
         return;
     }
     if (typeof director !== "boolean" || !cameraLaneAvailable()) return;
-    if (director) usePreviewModeStore.getState().setPreview(true);
-    useDirectorModeStore.getState().setOn(director);
+    setDirectorModeFrom3d(director);
 }
 
 export function useView3dPublisher() {

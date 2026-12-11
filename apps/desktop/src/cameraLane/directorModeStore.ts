@@ -55,6 +55,11 @@ interface DirectorModeState {
     readonly cutBlocked: { playhead: string | null; look: string | null };
     /** A cut asked for from the 3D View, which the camera list adds (`n` counts the asks) */
     readonly cutRequest: { cameraId: string; n: number } | null;
+    /**
+     * Director Mode was turned on from the 3D View while the editor was in Editor: turning it off
+     * goes back to Editor, so the field can be edited again.
+     */
+    readonly returnToEditor: boolean;
     readonly setOn: (on: boolean) => void;
     readonly toggle: () => void;
     readonly setLook: (cameraId: string | null) => void;
@@ -74,6 +79,7 @@ export const useDirectorModeStore = create<DirectorModeState>((set) => ({
     shown: readShown(),
     cutBlocked: { playhead: null, look: null },
     cutRequest: null,
+    returnToEditor: false,
     setOn: (on) => set({ on, look: null, hover: null }),
     toggle: () => set((s) => ({ on: !s.on, look: null, hover: null })),
     setLook: (look) => set({ look }),
@@ -113,8 +119,32 @@ export function useDirectorMode(): boolean {
     return on && preview && cameraLaneAvailable();
 }
 
+/**
+ * Director Mode turned on or off from the 3D View. On opens Preview, where it lives; if that left
+ * Editor, turning it off (from either window) goes back to Editor.
+ */
+export function setDirectorModeFrom3d(on: boolean): void {
+    const preview = usePreviewModeStore.getState();
+    if (on && !preview.isPreview) {
+        preview.setPreview(true);
+        useDirectorModeStore.setState({ returnToEditor: true });
+    }
+    useDirectorModeStore.getState().setOn(on);
+}
+
 // Leaving Preview ends a look-through and forgets the pointed-at camera
 usePreviewModeStore.subscribe((state, prev) => {
     if (prev.isPreview && !state.isPreview)
-        useDirectorModeStore.setState({ look: null, hover: null });
+        useDirectorModeStore.setState({
+            look: null,
+            hover: null,
+            returnToEditor: false,
+        });
+});
+
+// Director Mode that took the editor out of Editor gives it back when it ends
+useDirectorModeStore.subscribe((state, prev) => {
+    if (!prev.on || state.on || !state.returnToEditor) return;
+    useDirectorModeStore.setState({ returnToEditor: false });
+    usePreviewModeStore.getState().setPreview(false);
 });
