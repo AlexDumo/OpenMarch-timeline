@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { VideoCameraIcon } from "@phosphor-icons/react";
 import { useTranslate } from "@tolgee/react";
 import clsx from "clsx";
+import { Tip } from "@/components/ui/Tip";
 import { useShallow } from "zustand/react/shallow";
 import { worldToPixels, type FieldProperties } from "@openmarch/core";
 import {
@@ -283,38 +284,42 @@ function Switcher({
                         className="absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-2"
                         style={{ left: chip.x, top: chip.y }}
                     >
-                        <button
-                            type="button"
-                            aria-label={label}
-                            title={label}
-                            aria-pressed={looking}
-                            data-testid={`fieldCameraSwitcher-${camera.id}`}
-                            data-state={on ? "on" : "off"}
-                            data-looking={looking ? "true" : "false"}
-                            // Keeps the field's keys where they were
-                            onPointerDown={(e) => {
-                                e.preventDefault();
-                                e.stopPropagation();
-                            }}
-                            onClick={() => pick(camera.id)}
-                            onPointerEnter={() => setHover(camera.id)}
-                            onPointerLeave={() => setHover(null)}
-                            onFocus={() => setHover(camera.id)}
-                            onBlur={() => setHover(null)}
-                            className={clsx(
-                                "shadow-modal pointer-events-auto flex size-24 items-center justify-center rounded-full border-2",
-                                on
-                                    ? "bg-red border-bg-1 text-white"
-                                    : "bg-bg-1 text-accent border-accent hover:bg-accent/15",
-                                looking &&
-                                    "ring-accent ring-offset-bg-1 ring-2 ring-offset-2",
-                            )}
-                        >
-                            <VideoCameraIcon
-                                size={14}
-                                weight={on ? "fill" : "regular"}
-                            />
-                        </button>
+                        <Tip label={label} side="top">
+                            <button
+                                type="button"
+                                // Named by the camera, on air marked apart from its red color;
+                                // pressed while looked through (playing, a click cuts instead)
+                                aria-label={camera.name}
+                                aria-current={on ? "true" : undefined}
+                                aria-pressed={isPlaying ? undefined : looking}
+                                data-testid={`fieldCameraSwitcher-${camera.id}`}
+                                data-state={on ? "on" : "off"}
+                                data-looking={looking ? "true" : "false"}
+                                // Keeps the field's keys where they were
+                                onPointerDown={(e) => {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                }}
+                                onClick={() => pick(camera.id)}
+                                onPointerEnter={() => setHover(camera.id)}
+                                onPointerLeave={() => setHover(null)}
+                                onFocus={() => setHover(camera.id)}
+                                onBlur={() => setHover(null)}
+                                className={clsx(
+                                    "shadow-modal pointer-events-auto flex size-24 items-center justify-center rounded-full border-2",
+                                    on
+                                        ? "bg-red border-bg-1 text-white"
+                                        : "bg-bg-1 text-accent border-accent hover:bg-accent/15",
+                                    looking &&
+                                        "ring-accent ring-offset-bg-1 ring-2 ring-offset-2",
+                                )}
+                            >
+                                <VideoCameraIcon
+                                    size={14}
+                                    weight={on ? "fill" : "regular"}
+                                />
+                            </button>
+                        </Tip>
                         {named && (
                             <span
                                 className={clsx(

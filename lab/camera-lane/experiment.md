@@ -3,7 +3,7 @@
 # Keep `id` stable: feedback is filed under it.
 id: camera-lane
 title: A camera lane that cuts between 3D View cameras
-summary: Director Mode in Preview puts camera work behind one switch, with a camera list, cameras on the field and a Cameras lane, and the 3D View follows the cuts as the show plays.
+summary: Director Mode in Preview puts camera work behind one switch, with a camera list, cameras on the field and the Director cameras lane, and the 3D View follows the cuts as the show plays.
 status: open
 questions:
   - Was it clear how to add a cut, move it and change its camera?
@@ -25,7 +25,7 @@ the 3D View side by side.
   the 3D View's camera picker: it turns Director Mode on in the editor, and
   turning it off again takes the editor back to where it was. Preview now shows a **Cameras**
   list at the top left, every camera as a small icon on the field, and the
-  **Cameras** lane under the pages. Point at a camera, in the list or on the
+  **Director cameras** lane under the pages. Point at a camera, in the list or on the
   field, to see on the field what it sees. The 3D View follows the
   lane's cuts, and a banner at its top says which camera it is showing.
 - While paused, click a camera in the list or on the field: the 3D View looks
@@ -40,7 +40,7 @@ the 3D View side by side.
   follows the cuts again; **Update [camera]** saves the view as the camera on
   air, so its cuts show it.
 - The eyes in the Cameras list hide or show the cameras on the field and the
-  Cameras lane. Turning Director Mode off hides all of it and gives the 3D View
+  Director cameras lane. Turning Director Mode off hides all of it and gives the 3D View
   back to you.
 - Drag a cut sideways to another count. It snaps to page lines and measures.
   Hold Alt to drag it freely.
