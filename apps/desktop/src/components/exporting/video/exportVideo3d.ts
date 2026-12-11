@@ -88,6 +88,7 @@ export async function exportVideo3d(
                     height,
                     queryClient,
                     shot,
+                    isCancelled: args.isCancelled,
                     hiddenItemIds: new Set(
                         hiddenPropsOf(
                             useUiSettingsStore.getState().uiSettings

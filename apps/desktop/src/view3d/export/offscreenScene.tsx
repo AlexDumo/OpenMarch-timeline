@@ -9,6 +9,7 @@
  * Draft quality: the scene draws as the live 3D View does, at the viewer's quality setting,
  * without the automatic fallback.
  */
+import { Component, type ReactNode } from "react";
 import {
     advance,
     createRoot,
@@ -65,6 +66,23 @@ export interface OffscreenScene {
     dispose(): void;
 }
 
+/** Catches a render error in the off-screen root, for `ready` to reject with. */
+class CatchRenderError extends Component<
+    { onError: (error: Error) => void; children: ReactNode },
+    { failed: boolean }
+> {
+    state = { failed: false };
+    static getDerivedStateFromError() {
+        return { failed: true };
+    }
+    componentDidCatch(error: Error) {
+        this.props.onError(error);
+    }
+    render() {
+        return this.state.failed ? null : this.props.children;
+    }
+}
+
 export interface OffscreenSceneArgs {
     width: number;
     height: number;
@@ -73,6 +91,15 @@ export interface OffscreenSceneArgs {
     shot: ExportShot;
     /** Props hidden on the field in the editor, `items.id` */
     hiddenItemIds: ReadonlySet<number>;
+    /** Cancel was pressed: loading stops and `ready` rejects with `ExportCancelledError` */
+    isCancelled?: () => boolean;
+}
+
+export class ExportCancelledError extends Error {
+    constructor() {
+        super("The export was cancelled");
+        this.name = "ExportCancelledError";
+    }
 }
 
 const EMPTY_SAVED_CAMERAS: ShowVenueCameras = {};
@@ -158,6 +185,7 @@ export async function createOffscreenScene(
     canvas.height = height;
     let root: ReconcilerRoot<HTMLCanvasElement> | null = createRoot(canvas);
     let state: RootState | null = null;
+    let renderError: Error | null = null;
     const restore = () => {
         useView3dSyncStore.setState({
             clock: syncBefore.clock,
@@ -193,7 +221,11 @@ export async function createOffscreenScene(
         root.render(
             <QueryClientProvider client={queryClient}>
                 <TolgeeProvider tolgee={tolgee} fallback={null}>
-                    <ExportScene shot={args.shot} />
+                    <CatchRenderError
+                        onError={(error) => (renderError = error)}
+                    >
+                        <ExportScene shot={args.shot} />
+                    </CatchRenderError>
                 </TolgeeProvider>
             </QueryClientProvider>,
         );
@@ -217,6 +249,8 @@ export async function createOffscreenScene(
         const started = performance.now();
         const tick = () => {
             if (!root) return reject(new SceneNotReadyError());
+            if (renderError) return reject(renderError);
+            if (args.isCancelled?.()) return reject(new ExportCancelledError());
             const elapsed = performance.now() - started;
             step(elapsed / 1000);
             if (sceneLoaded()) return resolve();

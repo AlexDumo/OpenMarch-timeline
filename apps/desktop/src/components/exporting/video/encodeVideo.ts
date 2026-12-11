@@ -146,7 +146,12 @@ export async function encodeVideo(
               )
             : null;
 
-        await source.prepare();
+        try {
+            await source.prepare();
+        } catch (error) {
+            // Cancel pressed while the picture was still loading
+            if (!isCancelled()) throw error;
+        }
         if (isCancelled()) {
             await window.electron.export.videoEnd(sessionId, false);
             return { state: "cancelled" };

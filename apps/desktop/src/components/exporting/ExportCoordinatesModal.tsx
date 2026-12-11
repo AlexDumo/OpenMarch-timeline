@@ -67,6 +67,7 @@ import PictureChoice, {
     type VideoPicture,
 } from "./video/PictureChoice";
 import { exportVideo3d } from "./video/exportVideo3d";
+import { cameraCutsQueryOptions } from "@/hooks/queries/useCameraCuts";
 import { showEndTime } from "@/timeline/timeMap";
 import {
     readExportSnapshot,
@@ -1446,8 +1447,13 @@ function VideoExport() {
         };
     }, [pages, measures]);
 
+    const { data: cameraCuts } = useQuery({
+        ...cameraCutsQueryOptions(),
+        enabled: is3d,
+    });
     const canExport3d =
         pages.length > 1 &&
+        (picture.kind !== "director" || (cameraCuts?.length ?? 0) > 0) &&
         !noWebGL &&
         (!isWebBuild || encodingSupport.state === "ok");
     const canExport2d =
@@ -1490,12 +1496,14 @@ function VideoExport() {
 
             const audioFile = await AudioFile.getSelectedAudioFile();
             assert(audioFile.data, t("exportCoordinates.videoAudioNoData"));
-            // A resolver of its own and the beats, read in one snapshot (P7.8, #244)
-            const snapshot = await readExportSnapshot(db);
-            const frameSampler = new ResolverFrameSampler(
-                snapshot.resolver,
-                snapshot.beats,
-            );
+            // The 2D field's own resolver and beats, read in one snapshot (P7.8, #244)
+            const frameSampler2d = async () => {
+                const snapshot = await readExportSnapshot(db);
+                return new ResolverFrameSampler(
+                    snapshot.resolver,
+                    snapshot.beats,
+                );
+            };
 
             const result = is3d
                 ? await exportVideo3d({
@@ -1524,7 +1532,7 @@ function VideoExport() {
                       fieldProperties,
                       marchers,
                       sortedPages: pages,
-                      frameSampler,
+                      frameSampler: await frameSampler2d(),
                       appearanceSteps,
                       backgroundImage: fieldImage.image,
                       audioData: audioFile.data,

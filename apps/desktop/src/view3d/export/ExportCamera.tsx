@@ -7,9 +7,9 @@
  * the outgoing one (`TransitionDraw`), a dip goes through black. Before the first cut the first
  * cut's camera shows; a cut whose camera is missing shows the wide shot.
  */
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
-import type { PerspectiveCamera } from "three";
+import { Vector3, type PerspectiveCamera } from "three";
 import { cutAt } from "@openmarch/core";
 import { transitionAt, type TimedCut } from "@/cameraLane/cameraLaneModel";
 import { cameraLens } from "@/view3d/core/cameraList";
@@ -17,6 +17,9 @@ import type { CameraSeat } from "@/view3d/core/types";
 import { useView3dSyncStore } from "@/view3d/sync/view3dSyncStore";
 import { useView3dSceneStore } from "../window/sceneStore";
 import { useCameraStore } from "../window/camera/cameraStore";
+import { useFollowStore } from "../window/camera/followStore";
+import { followTarget, type PerformerPose } from "../window/camera/followMath";
+import { performerPoseInto } from "../window/camera/performerTrack";
 import { seatLens } from "../window/camera/seatLens";
 import { easeInOutCubic } from "../window/camera/rigMath";
 import { clearCrowdAround, sitOptions } from "../window/camera/CameraRig";
@@ -57,19 +60,77 @@ export default function ExportCamera({ shot }: { shot: ExportShot }) {
     const ctx = useCinemaContext(size.width / Math.max(1, size.height));
     // The camera whose lens is on: changes once per cut, as the lane's does
     const lensFor = useRef<string | null | undefined>(undefined);
+    // Where the camera looks this frame, for focusing on its look-at point
+    const lookAt = useRef<readonly [number, number, number]>([0, 0, 0]);
+    // The incoming camera a crossfade already cleared the crowd for
+    const clearedFor = useRef<number | null>(null);
 
-    /** Puts the lens and focus on `seat`'s, at once, as a cut does in the 3D View. */
-    const lensOn = (seat: CameraSeat | undefined, key: string | null) => {
+    // Focus distance for depth of field, as `CameraRig` gives it live (`cameraStore.focus`)
+    useEffect(() => {
+        const store = useCameraStore.getState();
+        const eye = new Vector3();
+        const pose: PerformerPose = {
+            x: 0,
+            y: 0,
+            z: 0,
+            heading: 0,
+            height: 0,
+            eye: [0, 0, 0],
+            hasEye: false,
+        };
+        store._setFocusSource(() => {
+            const focus = useCameraStore.getState().focus;
+            if (!focus) return null;
+            const on = focus.on;
+            if (on.kind === "distance") return on.meters;
+            camera.getWorldPosition(eye);
+            const point =
+                on.kind === "performer" && performerPoseInto(on.marcherId, pose)
+                    ? followTarget(pose)
+                    : lookAt.current;
+            return Math.max(
+                0.1,
+                Math.hypot(
+                    point[0] - eye.x,
+                    point[1] - eye.y,
+                    point[2] - eye.z,
+                ),
+            );
+        });
+        return () => {
+            store._setFocusSource(null);
+            useFollowStore.getState()._setHidden(null);
+        };
+    }, [camera]);
+
+    /**
+     * Puts the lens and focus on `seat`'s as a cut does in the 3D View: at once, or blended in
+     * over a smooth move (`snap` false). Out of a performer's eyes, their body is left out.
+     */
+    const lensOn = (
+        seat: CameraSeat | undefined,
+        key: string | null,
+        snap = true,
+    ) => {
         if (lensFor.current === key) return;
         lensFor.current = key;
         const store = useCameraStore.getState();
         const eye = !!seat && cameraLens(seat) === "eye";
-        if (eye !== store.eyeLens) seatLens.snap = true;
+        if (snap && eye !== store.eyeLens) seatLens.snap = true;
         store._setEyeLens(eye);
         if (seat) seatLens.hfovDeg = sitOptions(seat).widthDeg;
         store._setFocus(seat?.focus ?? null);
+        useFollowStore
+            .getState()
+            ._setHidden(
+                seat?.follow?.mode === "pov" ? seat.follow.marcherId : null,
+            );
         // A camera in the stands sees past the people around its seat, as it does when chosen
         if (seat && !seat.follow) clearCrowdAround(seatPosition(seat));
+    };
+    const place = (pose: TransitionPose) => {
+        lookAt.current = pose.target;
+        placeAtPose(camera, pose);
     };
 
     // Before the scene's own frame work, so `kit.onFrame` (roof hiding) sees this frame's camera
@@ -84,7 +145,7 @@ export default function ExportCamera({ shot }: { shot: ExportShot }) {
             setPictureTransition(null);
             lensOn(seatOf(shot.cameraId), shot.cameraId);
             const pose = poseOf(shot.cameraId);
-            if (pose) placeAtPose(camera, pose);
+            if (pose) place(pose);
             return;
         }
 
@@ -97,11 +158,9 @@ export default function ExportCamera({ shot }: { shot: ExportShot }) {
                 lensOn(
                     seatOf(transition.to.cameraId),
                     `cut:${transition.to.cutId}`,
+                    false,
                 );
-                placeAtPose(
-                    camera,
-                    blendPoses(from, to, easeInOutCubic(transition.t)),
-                );
+                place(blendPoses(from, to, easeInOutCubic(transition.t)));
                 return;
             }
         }
@@ -117,6 +176,11 @@ export default function ExportCamera({ shot }: { shot: ExportShot }) {
             onCut = transition.from;
             const pose = poseOf(transition.to.cameraId);
             const incoming = seatOf(transition.to.cameraId);
+            // A camera in the stands fades in from a clear seat, as it does live
+            if (pose && clearedFor.current !== transition.to.cutId) {
+                clearedFor.current = transition.to.cutId;
+                clearCrowdAround(pose.position);
+            }
             setPictureTransition(
                 pose && {
                     kind: "crossfade",
@@ -137,7 +201,7 @@ export default function ExportCamera({ shot }: { shot: ExportShot }) {
         lensOn(seatOf(cut.cameraId), `cut:${cut.cutId}`);
         // A missing camera's cut is the wide shot (`transitionPose` gives it)
         const pose = poseOf(cut.cameraId);
-        if (pose) placeAtPose(camera, pose);
+        if (pose) place(pose);
     }, -1);
 
     return null;
