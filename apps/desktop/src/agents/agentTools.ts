@@ -9,6 +9,7 @@ import { agentRefusal, agentResult, idRefusal } from "./agentResults";
 import { contextTools } from "./tools/contextTools";
 import { pagePreviewTool } from "./tools/pagePreview";
 import { readTools } from "./tools/readTools";
+import { settingsTools } from "./tools/settingsTools";
 import { undoTool } from "./tools/undoTool";
 
 /**
@@ -92,6 +93,7 @@ export function allAgentTools(): AgentToolSpec[] {
     return [
         ...readTools(),
         ...contextTools(),
+        ...settingsTools(),
         pagePreviewTool(),
         ...agentCommands()
             .map(commandTool)

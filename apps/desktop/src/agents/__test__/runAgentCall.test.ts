@@ -289,12 +289,14 @@ describe("the tool list", () => {
                     "get_context",
                     "get_recent_changes",
                     "describe_step",
+                    "list_settings",
+                    "set_settings",
                     "render_page_preview",
                     "configure_field",
                     "undo_my_last_change",
                 ]),
             );
-            for (const { listing, takesShow } of tools) {
+            for (const { listing, takesShow, worksWithoutShow } of tools) {
                 expect(listing.name).toMatch(/^[a-z][a-z0-9_]*$/);
                 expect(listing.title).toBeTruthy();
                 expect(listing.title).not.toContain(".");
@@ -302,8 +304,10 @@ describe("the tool list", () => {
                 expect(listing.inputSchema.type).toBe("object");
                 expect(listing.outputSchema.type).toBe("object");
                 expect(listing.annotations.openWorldHint).toBe(false);
-                // A tool that changes the show takes its id; a read tool doesn't
-                expect(takesShow).toBe(!listing.annotations.readOnlyHint);
+                // A tool that changes the show takes its id; read tools and app-level tools don't
+                expect(takesShow).toBe(
+                    !listing.annotations.readOnlyHint && !worksWithoutShow,
+                );
                 if (takesShow)
                     expect(listing.inputSchema.required).toContain("show");
             }
@@ -319,6 +323,7 @@ describe("the tool list", () => {
                 "get_context",
                 "get_recent_changes",
                 "describe_step",
+                "list_settings",
                 "render_page_preview",
             ]);
         },
