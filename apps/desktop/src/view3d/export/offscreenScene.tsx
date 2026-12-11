@@ -6,8 +6,11 @@
  * `draw(ms)` sets it, runs every frame hook with a delta from the last frame, and renders, so the
  * canvas holds that moment's frame when it returns (`preserveDrawingBuffer`).
  *
- * Draft quality: the scene draws as the live 3D View does, at the viewer's quality setting,
- * without the automatic fallback.
+ * - **Draft**: the scene draws as the live 3D View does, at the viewer's quality setting, without
+ *   the automatic fallback.
+ * - **Full**: everything at full detail (`exportDetail.ts`): high quality whatever the setting,
+ *   heavy props' own models, no distance tiers, more of the crowd as people, smooth edges at
+ *   every size, both pictures of a crossfade in full.
  */
 import { Component, type ReactNode } from "react";
 import {
@@ -45,6 +48,8 @@ import { useFieldImage } from "../window/useFieldImage";
 import { useView3dSceneStore } from "../window/sceneStore";
 import { setPictureTransition } from "../window/cinema/pictureTransition";
 import ExportCamera, { type ExportShot } from "./ExportCamera";
+import { pitModelLoadsPending } from "../window/props/PitModels";
+import { setFullDetail } from "../core/exportDetail";
 
 /** How long the scene may take to load everything before the export gives up (ms). */
 const READY_TIMEOUT_MS = 180_000;
@@ -89,11 +94,15 @@ export interface OffscreenSceneArgs {
     /** The editor's query client: the scene reads the show from its cache */
     queryClient: QueryClient;
     shot: ExportShot;
+    quality: ExportQuality;
     /** Props hidden on the field in the editor, `items.id` */
     hiddenItemIds: ReadonlySet<number>;
     /** Cancel was pressed: loading stops and `ready` rejects with `ExportCancelledError` */
     isCancelled?: () => boolean;
 }
+
+/** How the scene draws: as the live 3D View (Draft) or at full detail (Full). */
+export type ExportQuality = "draft" | "full";
 
 export class ExportCancelledError extends Error {
     constructor() {
@@ -134,7 +143,9 @@ function sceneLoaded(): boolean {
         loading.crowdReady &&
         loading.performersReady &&
         loading.performersFullReady &&
-        cameras.length > 0
+        cameras.length > 0 &&
+        // Props shown as models have them, not the stand-in they draw until then
+        pitModelLoadsPending() === 0
     );
 }
 
@@ -166,6 +177,17 @@ export async function createOffscreenScene(
     const scene = useView3dSceneStore.getState();
     scene._setSoftwareGl(probeWebGL().kind === "software");
     scene._setExporting(true);
+    const qualityBefore = {
+        quality: scene.quality,
+        heavyModelsLightened: scene.heavyModelsLightened,
+    };
+    if (args.quality === "full") {
+        setFullDetail(true);
+        useView3dSceneStore.setState({
+            quality: "high",
+            heavyModelsLightened: false,
+        });
+    }
     const syncBefore = useView3dSyncStore.getState();
     useView3dSyncStore.setState({
         selection: { selectedPageId: null, selectedMarcherIds: [] },
@@ -194,6 +216,10 @@ export async function createOffscreenScene(
             hiddenItemIds: syncBefore.hiddenItemIds,
         });
         useView3dSceneStore.getState()._setExporting(false);
+        if (args.quality === "full") {
+            setFullDetail(false);
+            useView3dSceneStore.setState(qualityBefore);
+        }
         setPictureTransition(null);
     };
     try {

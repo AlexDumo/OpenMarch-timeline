@@ -22,6 +22,7 @@
  * or more. So while the lane has a crossfade this stays mounted and prepares each one ahead:
  * shaders compiled off the main thread (`compileAsync`), then one small draw per camera.
  */
+import { fullDetail } from "@/view3d/core/exportDetail";
 import { useEffect, useMemo } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import {
@@ -175,7 +176,10 @@ function drawThroughEye(
 /** A crossfade's incoming picture size, in pixels: the canvas's, scaled by quality. */
 function incomingSize(gl: WebGLRenderer): [width: number, height: number] {
     const quality = useView3dSceneStore.getState().quality;
-    const scale = INCOMING_SCALE[quality === "low" ? "low" : "high"];
+    // A Full-quality video export draws both pictures in full
+    const scale = fullDetail()
+        ? 1
+        : INCOMING_SCALE[quality === "low" ? "low" : "high"];
     return [
         Math.max(1, Math.round(gl.domElement.width * scale)),
         Math.max(1, Math.round(gl.domElement.height * scale)),
