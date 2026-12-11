@@ -119,6 +119,18 @@ export interface View3dLoadingState {
     performersFullReady: boolean;
 }
 
+/** True once every progressive stage has finished (the loading notice is gone). */
+export function isSceneSettled(loading: View3dLoadingState): boolean {
+    return (
+        loading.fieldReady &&
+        loading.venueReady &&
+        loading.crowdReady &&
+        loading.fieldDetailReady &&
+        loading.performersReady &&
+        loading.performersFullReady
+    );
+}
+
 export const INITIAL_LOADING_STATE: Readonly<View3dLoadingState> =
     Object.freeze({
         fieldReady: false,

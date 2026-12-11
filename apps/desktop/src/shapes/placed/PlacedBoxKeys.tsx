@@ -56,8 +56,7 @@ export function stepPlacedBoxFiles(
  * selected or you're inside one, on top of the editor's handlers.
  *
  * - The nudge keys move the whole shape through its kind, every member the same distance, so it
- *   keeps its form (the plain nudge rounds each marcher on its own, which bends a box on half
- *   steps).
+ *   keeps its form and its own rules (the shape's anchor lands on the grid, as a shape drag does).
  * - Escape with a handle selected (a Line's point, #557) clears that; inside a box it selects the
  *   whole box again, and on a box selected whole deselects it.
  * - Ungroup (shapeUngroup) ungroups the shape selected whole; its marchers stay selected.

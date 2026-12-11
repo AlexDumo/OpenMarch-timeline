@@ -33,6 +33,7 @@ import { CONNECTION_FILE, readToken } from "../connectionFile";
 import {
     createAgentServerFactory,
     MAX_CONCURRENT_WAITS_PER_CLIENT,
+    URL_ROUTE_REQUESTER,
 } from "../mcpServer";
 import { runRelay } from "../relay";
 import { RendererBridge } from "../rendererBridge";
@@ -246,7 +247,13 @@ const relays: { stdin: PassThrough; done: Promise<number> }[] = [];
 const clients: Client[] = [];
 const logged: string[] = [];
 
-function makeController(maxWaiting = 20) {
+function makeController(
+    maxWaiting = 20,
+    waitCaps: {
+        maxConcurrentWaitsPerClient?: number;
+        maxConcurrentWaitsTotal?: number;
+    } = {},
+) {
     return new AgentsController({
         folder,
         version: "9.9.9",
@@ -257,9 +264,32 @@ function makeController(maxWaiting = 20) {
             version: "9.9.9",
             reason: (code) => `refused: ${code}`,
             onError: (error) => logged.push(String(error)),
+            ...waitCaps,
         }),
     });
 }
+
+/** A second client on the URL route, with its own name */
+async function namedUrlClient(name: string) {
+    const client = new Client({ name, version: "1.0" });
+    clients.push(client);
+    await client.connect(
+        new StreamableHTTPClientTransport(
+            new URL(`http://127.0.0.1:${port}/mcp`),
+            {
+                requestInit: {
+                    headers: {
+                        authorization: `Bearer ${readToken(folder)!}`,
+                    },
+                },
+            },
+        ),
+    );
+    return client;
+}
+
+const waitCalls = () =>
+    editor.calls.filter((call) => call.tool === "wait_for_request");
 
 /** A client on the relay, in the 2026-07-28 era or the 2025 one */
 async function relayClient(era: "modern" | "legacy", name = "Test Agent") {
@@ -686,85 +716,138 @@ describe("the queue", () => {
         });
     });
 
-    it("caps concurrent wait_for_request calls per client and frees slots when they settle", async () => {
+    it("caps concurrent wait_for_request calls per requester, not per name: URL clients share one budget, each socket connection has its own", async () => {
         await controller.apply(settings);
         const { client: clientA } = await urlClient(
             "modern",
             readToken(folder)!,
         );
-        const otherTransport = new StreamableHTTPClientTransport(
-            new URL(`http://127.0.0.1:${port}/mcp`),
-            {
-                requestInit: {
-                    headers: {
-                        authorization: `Bearer ${readToken(folder)!}`,
-                    },
-                },
-            },
+        const waits = Array.from(
+            { length: MAX_CONCURRENT_WAITS_PER_CLIENT },
+            (_, i) =>
+                clientA.callTool({
+                    name: "wait_for_request",
+                    arguments: { request_id: `rq_${i}` },
+                }),
         );
-        const clientB = new Client({ name: "Cursor", version: "1.0" });
-        await clientB.connect(otherTransport);
-        try {
-            const waits = Array.from(
-                { length: MAX_CONCURRENT_WAITS_PER_CLIENT },
-                (_, i) =>
-                    clientA.callTool({
-                        name: "wait_for_request",
-                        arguments: { request_id: `rq_${i}` },
-                    }),
-            );
-            await expect
-                .poll(() => editor.calls.length)
-                .toBe(MAX_CONCURRENT_WAITS_PER_CLIENT);
+        await expect
+            .poll(() => waitCalls().length)
+            .toBe(MAX_CONCURRENT_WAITS_PER_CLIENT);
+        // A URL request has no connection: main names the URL route as the requester
+        expect(waitCalls().map((call) => call.requester)).toEqual(
+            Array(MAX_CONCURRENT_WAITS_PER_CLIENT).fill(URL_ROUTE_REQUESTER),
+        );
 
-            // One more from the same client is refused with busy
-            const overflow = await clientA.callTool({
-                name: "wait_for_request",
-                arguments: { request_id: "rq_overflow" },
-            });
-            expect(overflow.structuredContent).toMatchObject({
-                ok: false,
-                code: "busy",
-            });
+        // One more from the same client is refused with busy
+        const overflow = await clientA.callTool({
+            name: "wait_for_request",
+            arguments: { request_id: "rq_overflow" },
+        });
+        expect(overflow.structuredContent).toMatchObject({
+            ok: false,
+            code: "busy",
+        });
 
-            // A different client is not blocked by clientA's waits
-            const otherWait = clientB.callTool({
+        // A URL client with another name is the same requester: renaming doesn't buy more waits
+        const renamed = await namedUrlClient("Claude Desktop 2");
+        const renamedWait = await renamed.callTool({
+            name: "wait_for_request",
+            arguments: { request_id: "rq_renamed" },
+        });
+        expect(renamedWait.structuredContent).toMatchObject({
+            ok: false,
+            code: "busy",
+        });
+
+        // A socket connection has its own budget
+        if (process.platform !== "win32") {
+            const { client: sock } = await relayClient("modern", "Cursor");
+            const sockWait = sock.callTool({
                 name: "wait_for_request",
                 arguments: { request_id: "rq_other" },
             });
             await expect
-                .poll(() => editor.calls.length)
+                .poll(() => waitCalls().length)
                 .toBe(MAX_CONCURRENT_WAITS_PER_CLIENT + 1);
-
+            expect(waitCalls().at(-1)?.requester).toMatch(/^socket:/);
             editor.releaseAll();
-            for (const w of waits) {
-                expect((await w).structuredContent).toMatchObject({
-                    ok: true,
-                    status: "done",
-                });
-            }
-            expect((await otherWait).structuredContent).toMatchObject({
+            expect((await sockWait).structuredContent).toMatchObject({
                 ok: true,
                 status: "done",
             });
-
-            // After settling, clientA can wait again
-            const after = clientA.callTool({
-                name: "wait_for_request",
-                arguments: { request_id: "rq_again" },
-            });
-            await expect
-                .poll(() => editor.calls.length)
-                .toBe(MAX_CONCURRENT_WAITS_PER_CLIENT + 2);
-            editor.releaseAll();
-            expect((await after).structuredContent).toMatchObject({
-                ok: true,
-                status: "done",
-            });
-        } finally {
-            await clientB.close().catch(() => undefined);
         }
+
+        editor.releaseAll();
+        for (const w of waits) {
+            expect((await w).structuredContent).toMatchObject({
+                ok: true,
+                status: "done",
+            });
+        }
+
+        // After settling, the URL route can wait again
+        const before = waitCalls().length;
+        const after = clientA.callTool({
+            name: "wait_for_request",
+            arguments: { request_id: "rq_again" },
+        });
+        await expect.poll(() => waitCalls().length).toBe(before + 1);
+        editor.releaseAll();
+        expect((await after).structuredContent).toMatchObject({
+            ok: true,
+            status: "done",
+        });
     });
+
+    it.skipIf(process.platform === "win32")(
+        "gives each socket connection its own requester, kept across its calls, and caps waits from every connection together",
+        async () => {
+            await controller.close();
+            controller = makeController(20, {
+                maxConcurrentWaitsPerClient: 4,
+                maxConcurrentWaitsTotal: 2,
+            });
+            await controller.apply(settings);
+            // Two connections with the same name
+            const { client: first } = await relayClient("modern", "Same");
+            const { client: second } = await relayClient("modern", "Same");
+            const firstWaits = [0, 1].map((i) =>
+                first.callTool({
+                    name: "wait_for_request",
+                    arguments: { request_id: `rq_first_${i}` },
+                }),
+            );
+            await expect.poll(() => waitCalls().length).toBe(2);
+            const [a, b] = waitCalls();
+            expect(a?.requester).toMatch(/^socket:/);
+            expect(b?.requester).toBe(a?.requester);
+
+            // The other connection is under its own cap but over the total: busy
+            const secondWait = await second.callTool({
+                name: "wait_for_request",
+                arguments: { request_id: "rq_second" },
+            });
+            expect(secondWait.structuredContent).toMatchObject({
+                ok: false,
+                code: "busy",
+            });
+
+            editor.releaseAll();
+            await Promise.all(firstWaits);
+            const later = second.callTool({
+                name: "wait_for_request",
+                arguments: { request_id: "rq_second_again" },
+            });
+            await expect.poll(() => waitCalls().length).toBe(3);
+            expect(waitCalls().at(-1)?.requester).toMatch(/^socket:/);
+            expect(waitCalls().at(-1)?.requester).not.toBe(a?.requester);
+            editor.releaseAll();
+            expect((await later).structuredContent).toMatchObject({
+                ok: true,
+                status: "done",
+            });
+        },
+    );
 
     it("withdraws pending person requests when a persistent socket client disconnects, but not after a stateless HTTP call", async () => {
         if (process.platform === "win32") return;

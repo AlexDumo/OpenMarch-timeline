@@ -119,6 +119,34 @@ describe("precompileKitAsync", () => {
         expect(gl.compileAsync).not.toHaveBeenCalled();
     });
 
+    it("still applies target lighting and skips compileAsync on software WebGL even when ANGLE advertises parallel compile", async () => {
+        const scene = new Scene();
+        const camera = new PerspectiveCamera();
+        const kit = makeStubKit();
+        const { env } = makeStubEnv();
+        const gl: AsyncCompilerRenderer = {
+            extensions: {
+                has: (name) => name === "KHR_parallel_shader_compile",
+            },
+            compileAsync: vi.fn(),
+            getRenderTarget: () => null,
+            setRenderTarget: vi.fn(),
+        };
+
+        await precompileKitAsync(gl, scene, camera, {
+            kit,
+            env,
+            targetPreset: "roofClosed",
+            currentPreset: "day",
+            currentFocus: [0, 0, 0],
+            currentVenue: undefined,
+            softwareGl: true,
+        });
+
+        expect(kit.setLighting).toHaveBeenCalledWith("roofClosed");
+        expect(gl.compileAsync).not.toHaveBeenCalled();
+    });
+
     it("hides an existing kit during compileAsync and restores it even if compileAsync throws", async () => {
         const scene = new Scene();
         const camera = new PerspectiveCamera();
@@ -176,5 +204,22 @@ describe("precompileObjectAsync", () => {
 
         await precompileObjectAsync(gl, crowd, camera, scene);
         expect(gl.compileAsync).toHaveBeenCalledWith(crowd, camera, scene);
+    });
+
+    it("skips compileAsync on software WebGL even when parallel compile is advertised", async () => {
+        const scene = new Scene();
+        const camera = new PerspectiveCamera();
+        const crowd = new Group();
+        const gl: AsyncCompilerRenderer = {
+            extensions: {
+                has: (name) => name === "KHR_parallel_shader_compile",
+            },
+            compileAsync: vi.fn(async (obj) => obj),
+            getRenderTarget: () => null,
+            setRenderTarget: vi.fn(),
+        };
+
+        await precompileObjectAsync(gl, crowd, camera, scene, undefined, true);
+        expect(gl.compileAsync).not.toHaveBeenCalled();
     });
 });

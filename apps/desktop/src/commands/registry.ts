@@ -26,6 +26,8 @@ import { agentCommandResultSchema } from "./result";
 import { swapMarchersCommand } from "./swapMarchers";
 import { CUE_COMMANDS } from "./cues";
 import { placeShapeCommand } from "./placeShape";
+import { editShapeCommand } from "./editShape";
+import { ungroupShapeCommand } from "./ungroupShape";
 import { removePathCommand, setPathCommand } from "./paths";
 import { setFollowCommand } from "./follow";
 import { setMarcherOrderCommand } from "./marcherOrder";
@@ -58,6 +60,8 @@ export const COMMANDS: readonly AnyCommand[] = [
     unsetKeyframesCommand,
     editPropsCommand,
     placeShapeCommand,
+    editShapeCommand,
+    ungroupShapeCommand,
     setPathCommand,
     removePathCommand,
     setFollowCommand,
