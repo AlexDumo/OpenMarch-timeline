@@ -529,7 +529,7 @@
         "title": "Command palette",
         "unavailable": "Not available right now",
         "offInPreview": "Not in Preview — exit Preview to edit",
-        "previewUndoCutsOnly": "In Preview, Undo and Redo only take back changes to the Cameras lane",
+        "previewUndoCutsOnly": "In Preview, Undo and Redo only take back changes to Director cameras",
         "offInEditMusic": "Not while editing music — select Done to go back",
         "shape": "Shape",
         "next": "Next",
@@ -4122,7 +4122,7 @@
             "pointOfView": "Point of view",
             "pointOfViewTooltip": "Point of view: see through the performer's eyes",
             "stopFollowing": "Stop following",
-            "cameraLane": "Cameras lane"
+            "cameraLane": "Director cameras"
         },
         "readout": {
             "count": "Count {count} of {total}",
@@ -4283,10 +4283,10 @@
             "importNotCameras": "That file isn't an OpenMarch cameras file.",
             "importInvalid": "That cameras file has a mistake in it, so nothing was imported.",
             "importUnreadable": "Couldn't read that file.",
-            "usedByLane": "{count, plural, one {Used by # cut in the Cameras lane} other {Used by # cuts in the Cameras lane}}",
-            "removeUsedConfirm": "{count, plural, one {The Cameras lane cuts to {name} once.} other {The Cameras lane cuts to {name} # times.}} Remove it anyway? Those cuts will show Missing camera.",
-            "resetUsedConfirm": "{count, plural, one {# cut in the Cameras lane uses a camera this removes.} other {# cuts in the Cameras lane use cameras this removes.}} Reset anyway? Those cuts will show Missing camera.",
-            "importUsedConfirm": "{count, plural, one {# cut in the Cameras lane uses a camera this file doesn't have.} other {# cuts in the Cameras lane use cameras this file doesn't have.}} Import anyway? Those cuts will show Missing camera."
+            "usedByLane": "{count, plural, one {Used by # cut in Director cameras} other {Used by # cuts in Director cameras}}",
+            "removeUsedConfirm": "{count, plural, one {Director cameras cut to {name} once.} other {Director cameras cut to {name} # times.}} Remove it anyway? Those cuts will show Missing camera.",
+            "resetUsedConfirm": "{count, plural, one {# cut in Director cameras uses a camera this removes.} other {# cuts in Director cameras use cameras this removes.}} Reset anyway? Those cuts will show Missing camera.",
+            "importUsedConfirm": "{count, plural, one {# cut in Director cameras uses a camera this file doesn't have.} other {# cuts in Director cameras use cameras this file doesn't have.}} Import anyway? Those cuts will show Missing camera."
         },
         "venue": {
             "updateFailed": "Couldn't change the 3D View venue"
@@ -4572,16 +4572,16 @@
             "snapNote": "Performers snap into the new direction until their change is built, and always when it can't be built or there's no room."
         },
         "director": {
-            "following": "Following cameras: {camera}",
+            "following": "Following Director cameras: {camera}",
             "looking": "Looking through {camera}",
             "free": "Free view",
-            "back": "Back to cameras",
+            "back": "Back to Director cameras",
             "update": "Update {camera}",
             "noCuts": "No cuts yet",
             "previewing": "Previewing {transition} into {camera}",
             "mode": "Director Mode",
-            "modeHint": "Director Mode: follow the Cameras lane's cuts",
-            "backTooltip": "Follow the Cameras lane's cuts again",
+            "modeHint": "Director Mode: follow the cuts in Director cameras",
+            "backTooltip": "Follow the cuts in Director cameras again",
             "noCutsPick": "No cuts yet. Cut between cameras in the editor's Cameras list.",
             "updateTooltip": "{count, plural, =0 {Save this view as {camera}} one {Save this view as {camera}. Its cut shows the new view.} other {Save this view as {camera}. Its # cuts show the new view.}}"
         }
@@ -6405,9 +6405,9 @@
     },
     "cameraLane": {
         "errors": {
-            "edit": "Couldn't change the Cameras lane"
+            "edit": "Couldn't change Director cameras"
         },
-        "name": "Cameras",
+        "name": "Director cameras",
         "empty": "No cuts yet. Click a camera in the Cameras list, then cut to it.",
         "cutToCamera": "Cut to camera",
         "atPlayhead": "At the playhead",
@@ -6429,13 +6429,13 @@
         },
         "director": {
             "mode": "Director Mode",
-            "modeHint": "Camera work: a list of the 3D View's cameras, the cameras on the field and the Cameras lane. The 3D View follows the cuts.",
+            "modeHint": "Camera work: a list of the 3D View's cameras, the cameras on the field and the Director cameras lane. The 3D View follows the cuts.",
             "panel": "Cameras",
             "fieldCameras": "On field",
             "showFieldCameras": "Show the cameras on the field",
             "hideFieldCameras": "Hide the cameras on the field",
-            "showLane": "Show the Cameras lane",
-            "hideLane": "Hide the Cameras lane",
+            "showLane": "Show Director cameras in the timeline",
+            "hideLane": "Hide Director cameras from the timeline",
             "open3d": "Open the 3D View to watch the cameras.",
             "lookThrough": "Look through {camera} in the 3D View",
             "stopLooking": "Stop looking through {camera}",
@@ -6443,9 +6443,10 @@
             "cutCount": "{count, plural, one {# cut} other {# cuts}}",
             "hintPaused": "Click a camera to look through it, then cut to it here.",
             "hintPlaying": "Click a camera to cut to it now.",
-            "laneEye": "Cameras lane",
+            "laneEye": "Director cameras",
             "cutToHere": "Cut to {camera} here",
-            "cutHereTooltip": "Add a cut to {camera} at the playhead"
+            "cutHereTooltip": "Add a cut to {camera} at the playhead",
+            "onAir": "On air"
         },
         "transition": {
             "menu": "Transition",

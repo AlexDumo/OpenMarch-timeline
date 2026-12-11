@@ -2,8 +2,8 @@
 # The lab reads this file when this branch's test build is published.
 # Keep `id` stable: feedback is filed under it.
 id: camera-transitions
-title: Camera transitions on the Cameras lane
-summary: A cut on the Cameras lane can now change camera with a Smooth move, a Crossfade or a Dip to black instead of switching at once, and the 3D View plays it.
+title: Camera transitions on the Director cameras lane
+summary: A cut on the Director cameras lane can now change camera with a Smooth move, a Crossfade or a Dip to black instead of switching at once, and the 3D View plays it.
 status: open
 questions:
   - Did each transition look the way you expected (Smooth move, Crossfade, Dip to black)?
@@ -20,7 +20,7 @@ Switch to **Preview** (Alt+P) and turn on **Director Mode**.
 
 - Add three or four cuts to different cameras: move the playhead, then use **Cut
   here** in the Cameras list.
-- Right-click a cut on the Cameras lane and open **Transition**. Pick **Smooth
+- Right-click a cut on the Director cameras lane and open **Transition**. Pick **Smooth
   move**, **Crossfade** or **Dip to black**. The
   lane shows the transition as a hatched stretch: a crossfade or dip runs up to
   the cut's count, and a smooth move starts on it.
