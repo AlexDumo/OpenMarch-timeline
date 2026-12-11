@@ -67,6 +67,10 @@ export class SceneNotReadyError extends Error {
     }
 }
 
+/** The GPU dropped the scene's context, most often out of memory: the export can't go on. */
+const contextLostError = () =>
+    new Error("The 3D View's graphics context was lost");
+
 export interface OffscreenScene {
     /** The drawn frame, `width` × `height` pixels. */
     readonly canvas: HTMLCanvasElement;
@@ -280,6 +284,10 @@ export async function createOffscreenScene(
             if (args.isCancelled?.()) return reject(new ExportCancelledError());
             const now = performance.now();
             step((now - started) / 1000);
+            // the biggest bake lands while loading (all direction changes built): out of GPU
+            // memory, say so now instead of waiting out the timeout
+            if (state?.gl.getContext().isContextLost())
+                return reject(contextLostError());
             if (sceneLoaded()) return resolve();
             const progress = loadingProgress();
             if (progress !== lastProgress) {
@@ -302,8 +310,7 @@ export async function createOffscreenScene(
             setExportClock(showMs, true);
             showStart ??= clockSeconds + 1 - showMs / 1000;
             step(showStart + showMs / 1000);
-            if (state.gl.getContext().isContextLost())
-                throw new Error("The 3D View's graphics context was lost");
+            if (state.gl.getContext().isContextLost()) throw contextLostError();
         },
         dispose() {
             if (!root) return;
