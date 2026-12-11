@@ -19,7 +19,21 @@
             "snapToCustomFraction": "Snap to grid",
             "toggleSnap": "Toggle Snap",
             "toggleSnapKeywords": "snap magnet grid free",
-            "lockedOnly": "Only locked items are selected: locked items aren't lined up or spaced"
+            "lockedOnly": "Only locked items are selected: locked items aren't lined up or spaced",
+            "rotateByAngle": "Rotate by angle…",
+            "rotateKeywords": "rotate turn spin angle degrees pivot",
+            "distributeHorizontallyAtInterval": "Distribute horizontally at an interval…",
+            "distributeVerticallyAtInterval": "Distribute vertically at an interval…",
+            "distributeAtIntervalKeywords": "space spacing interval steps apart",
+            "roundingStepX": "Coordinate rounding: X step…",
+            "roundingStepY": "Coordinate rounding: Y step…",
+            "roundingStepKeywords": "round rounding nearest step grid snap quarter half",
+            "params": {
+                "degreesClockwise": "Degrees clockwise",
+                "interval": "Steps between marchers",
+                "roundingStepX": "X step size, in steps (0 for none)",
+                "roundingStepY": "Y step size, in steps (0 for none)"
+            }
         },
         "batchEdit": {
             "clearPage": "Clear Page {page}",
@@ -124,7 +138,6 @@
             "exportToMobileKeywords": "phone app upload",
             "exportVideo": "Export video…",
             "exportVideoKeywords": "mp4 movie render",
-            "importMusicXml": "Import MusicXML…",
             "insertAudio": "Add audio file…",
             "loadDialogue": "Open file…",
             "newDialogue": "New file…",
@@ -245,6 +258,12 @@
         "timeline": {
             "createPageAtPlayhead": "Create page at playhead",
             "createSubsetAtPlayhead": "Create subset at playhead",
+            "splitPage": "Split page",
+            "markPageAsSubset": "Mark page as subset",
+            "unmarkPageAsSubset": "Unmark page as subset",
+            "deletePage": "Delete page",
+            "deletePageWithMoves": "Delete page and its moves",
+            "pageKeywords": "page set flag subset split delete remove",
             "goTo": "Go to a page, measure or rehearsal mark",
             "splitMoveAtPlayhead": "Split the move at the playhead",
             "unsetHere": "{removeKeyframe}",
@@ -330,7 +349,17 @@
             "viewFromPerformers": "View field from performers",
             "viewFromAudience": "View field from audience",
             "rotateFieldViewClockwise": "Rotate field view clockwise",
-            "rotateFieldViewCounterclockwise": "Rotate field view counterclockwise"
+            "rotateFieldViewCounterclockwise": "Rotate field view counterclockwise",
+            "fieldZoomIn": "Zoom the field in",
+            "fieldZoomOut": "Zoom the field out",
+            "fieldZoomReset": "Reset field zoom and center",
+            "fieldZoomKeywords": "zoom magnify field closer farther scale plus minus fit whole 100 percent",
+            "sidebarPanel": "{item} panel",
+            "sidebarPanelKeywords": "sidebar panel open close show hide",
+            "toggleInspector": "Show or hide inspector",
+            "toggleInspectorKeywords": "inspector side panel drawer details selected marchers page",
+            "toolbarTab": "{item} tab",
+            "toolbarTabKeywords": "toolbar tab switch tools open"
         },
         "items": {
             "edit": "Edit selected prop or equipment",
@@ -530,6 +559,7 @@
         "unavailable": "Not available right now",
         "offInPreview": "Not in Preview — exit Preview to edit",
         "offInEditMusic": "Not while editing music — select Done to go back",
+        "offInRecordMode": "Not in Record mode — select Done to go back",
         "shape": "Shape",
         "next": "Next",
         "done": "Done",
@@ -1143,7 +1173,10 @@
             "pickPivot": "Pick the pivot on the field",
             "pickPivotHint": "Or hold {key} and drag the dot in the middle of the selection",
             "pivotTip": "Turn around the {pivot}",
-            "pickPivotButton": "Pick on field"
+            "pickPivotButton": "Pick on field",
+            "needsTwo": "Select 2 or more marchers",
+            "needsTwoUnlocked": "Select 2 or more unlocked marchers",
+            "rotateLocked": "The selection can't turn while a shape is being edited"
         },
         "marcher": {
             "drillNumber": "Drill Number",
@@ -1763,6 +1796,7 @@
         "yankEmptyPages": "Cannot yank pages that have no beats",
         "yankOutOfBounds": "Beat yank would result in out of bounds beats",
         "splitNeedsTwoCounts": "A page needs at least 2 counts to split",
+        "firstPageIsStart": "Not on the first page, the start of the show",
         "deleteWithMoves": {
             "changed": "{count, plural, =1 {Page {pages} changed} other {Pages {pages} changed}}",
             "changedBoth": "{keptCount, plural, =1 {Page {kept}} other {Pages {kept}}} and {renamedCount, plural, =1 {old Page {renamed}} other {old Pages {renamed}}} changed",
@@ -3240,7 +3274,8 @@
             "setAsShownNone": "Every selected marcher is already {definedLower} or {heldLower} on {page}, or partway through a move",
             "setAsShownError": "Couldn't set the marchers as shown",
             "deletePage": "Delete page",
-            "splitHold": "{splitHold}"
+            "splitHold": "{splitHold}",
+            "deletePaused": "Pause to delete a page."
         },
         "terms": {
             "clearThisPage": "Clear this page",
@@ -4607,6 +4642,8 @@
         "zoom": {
             "group": "Zoom",
             "in": "Zoom in",
+            "atMax": "The field is zoomed all the way in",
+            "atMin": "The field is zoomed all the way out",
             "out": "Zoom out",
             "reset": "Zoom {zoom}%, reset zoom and center",
             "resetAndCenter": "Reset Zoom and Center"
@@ -4643,6 +4680,7 @@
     "layout": {
         "closeSettings": "Close settings",
         "hideInspector": "Hide inspector",
+        "inspectorAlwaysShown": "The inspector always shows in the desktop layout",
         "showInspector": "Show inspector",
         "windowTooSmall": {
             "body": "OpenMarch needs a window at least {minWidth} × {minHeight} to fit the field, the timeline and the Inspector.",

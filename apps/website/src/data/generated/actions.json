@@ -59,11 +59,6 @@
         "category": "file",
         "bindings": []
     },
-    "launchImportMusicXmlFileDialogue": {
-        "label": "Import MusicXML…",
-        "category": "file",
-        "bindings": []
-    },
     "performUndo": {
         "label": "Undo",
         "category": "edit",
@@ -1109,6 +1104,31 @@
             }
         ]
     },
+    "rotateSelectionByAngle": {
+        "label": "Rotate by angle…",
+        "category": "alignment",
+        "bindings": []
+    },
+    "distributeHorizontallyAtInterval": {
+        "label": "Distribute horizontally at an interval…",
+        "category": "alignment",
+        "bindings": []
+    },
+    "distributeVerticallyAtInterval": {
+        "label": "Distribute vertically at an interval…",
+        "category": "alignment",
+        "bindings": []
+    },
+    "setRoundingStepX": {
+        "label": "Coordinate rounding: X step…",
+        "category": "alignment",
+        "bindings": []
+    },
+    "setRoundingStepY": {
+        "label": "Coordinate rounding: Y step…",
+        "category": "alignment",
+        "bindings": []
+    },
     "swapMarchers": {
         "label": "Swap two marchers",
         "category": "alignment",
@@ -1224,6 +1244,21 @@
         "category": "ui",
         "bindings": []
     },
+    "fieldZoomOut": {
+        "label": "Zoom the field out",
+        "category": "ui",
+        "bindings": []
+    },
+    "fieldZoomIn": {
+        "label": "Zoom the field in",
+        "category": "ui",
+        "bindings": []
+    },
+    "fieldZoomReset": {
+        "label": "Reset field zoom and center",
+        "category": "ui",
+        "bindings": []
+    },
     "toggleView3dCameraOnField": {
         "label": "Show or hide 3D View camera on field",
         "category": "ui",
@@ -1321,6 +1356,61 @@
     },
     "openFrontEnsemble": {
         "label": "Open front ensemble and podiums",
+        "category": "ui",
+        "bindings": []
+    },
+    "sidebarMarchers": {
+        "label": "Marchers panel",
+        "category": "ui",
+        "bindings": []
+    },
+    "sidebarMetronome": {
+        "label": "Metronome panel",
+        "category": "ui",
+        "bindings": []
+    },
+    "sidebarAppearance": {
+        "label": "Appearance panel",
+        "category": "ui",
+        "bindings": []
+    },
+    "sidebarProps": {
+        "label": "Props panel",
+        "category": "ui",
+        "bindings": []
+    },
+    "sidebarShowSettings": {
+        "label": "Show settings panel",
+        "category": "ui",
+        "bindings": []
+    },
+    "toggleInspector": {
+        "label": "Show or hide inspector",
+        "category": "ui",
+        "bindings": []
+    },
+    "toolbarTabFile": {
+        "label": "File tab",
+        "category": "ui",
+        "bindings": []
+    },
+    "toolbarTabAlignment": {
+        "label": "Alignment tab",
+        "category": "ui",
+        "bindings": []
+    },
+    "toolbarTabShapes": {
+        "label": "Shapes tab",
+        "category": "ui",
+        "bindings": []
+    },
+    "toolbarTabPaths": {
+        "label": "Paths tab",
+        "category": "ui",
+        "bindings": []
+    },
+    "toolbarTabSelect": {
+        "label": "Select tab",
         "category": "ui",
         "bindings": []
     },
@@ -2382,6 +2472,26 @@
     },
     "mergeMoveIntoPage": {
         "label": "Merge this move into its page",
+        "category": "timeline",
+        "bindings": []
+    },
+    "pageSplit": {
+        "label": "Split page",
+        "category": "timeline",
+        "bindings": []
+    },
+    "pageToggleSubset": {
+        "label": "Mark page as subset",
+        "category": "timeline",
+        "bindings": []
+    },
+    "pageDelete": {
+        "label": "Delete page",
+        "category": "timeline",
+        "bindings": []
+    },
+    "pageDeleteWithMoves": {
+        "label": "Delete page and its moves",
         "category": "timeline",
         "bindings": []
     },
