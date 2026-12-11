@@ -174,19 +174,37 @@ describe("view3dSyncStore", () => {
         expect(useView3dSyncStore.getState().cameraMove).toEqual(move);
         listeners.get("view3d:director")?.({ on: "yes", look: null });
         expect(useView3dSyncStore.getState().director.on).toBe(false);
+        // Without the cut reasons it isn't a director payload either
         listeners.get("view3d:director")?.({ on: true, look: "podium" });
+        expect(useView3dSyncStore.getState().director.on).toBe(false);
+        const cutBlocked = {
+            playhead: null,
+            look: "Podium is already on air here",
+        };
+        listeners.get("view3d:director")?.({
+            on: true,
+            look: "podium",
+            cutBlocked,
+        });
         expect(useView3dSyncStore.getState().director).toEqual({
+            cutBlocked,
             on: true,
             look: "podium",
             preview: null,
         });
         const preview = { cutId: 4, transition: "crossfade", durationMs: 1000 };
-        listeners.get("view3d:director")?.({ on: true, look: null, preview });
+        listeners.get("view3d:director")?.({
+            on: true,
+            look: null,
+            preview,
+            cutBlocked,
+        });
         expect(useView3dSyncStore.getState().director.preview).toEqual(preview);
         listeners.get("view3d:director")?.({
             on: true,
             look: null,
             preview: { cutId: "x" },
+            cutBlocked,
         });
         expect(useView3dSyncStore.getState().director.preview).toEqual(preview);
 

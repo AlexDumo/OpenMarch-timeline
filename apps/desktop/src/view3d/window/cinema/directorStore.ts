@@ -109,7 +109,14 @@ export const useDirectorStore = create<DirectorState>()((set, get) => ({
         const next = { mode: on, look: on ? look : null, free: false };
         const directing = following({ ...state, ...next });
         if (directing && !state.directing) handOverView();
+        // Leaving Director Mode keeps the view on the camera the cameras showed, named as chosen
+        const shown =
+            !on && state.directing
+                ? (state.look ??
+                  laneCameraAt(useView3dSyncStore.getState().showMs()))
+                : null;
         set({ ...next, directing });
+        if (shown !== null) useCameraStore.getState()._setActive(shown);
     },
 }));
 

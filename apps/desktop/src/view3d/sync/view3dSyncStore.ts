@@ -62,7 +62,11 @@ export const useView3dSyncStore = create<View3dSyncState>()((set, get) => ({
     hiddenItemIds: new Set(),
     cameraWanted: false,
     cameraMove: null,
-    director: { on: false, look: null },
+    director: {
+        on: false,
+        look: null,
+        cutBlocked: { playhead: null, look: null },
+    },
     receiveClock: (incoming) =>
         set((state) => {
             const clock = newerClock(state.clock, incoming);
@@ -122,6 +126,7 @@ export function startView3dSync(
                         on: payload.on,
                         look: payload.look,
                         preview: payload.preview ?? null,
+                        cutBlocked: payload.cutBlocked,
                     },
                 });
         }),

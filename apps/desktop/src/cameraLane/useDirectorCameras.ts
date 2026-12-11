@@ -39,8 +39,10 @@ export interface DirectorCameras {
     readonly isPlaying: boolean;
     /** How many cuts show each camera */
     readonly cutCounts: ReadonlyMap<string, number>;
-    /** Why Cut here can't add a cut now, or null */
+    /** Why Cut here can't add a cut now, for any camera, or null */
     readonly cutHereReason: string | null;
+    /** Why Cut here can't add a cut to this camera now (it may be on air already), or null */
+    readonly cutReason: (cameraId: string) => string | null;
     /** A click on a camera: look through it (paused) or cut to it (playing) */
     readonly pick: (cameraId: string) => void;
     /** Adds a cut to the camera at the playhead (paused) or the count playing */
@@ -123,6 +125,17 @@ export function useDirectorCameras(): DirectorCameras {
     const atPlayhead = beats ? playheadCueBeat(beats, playheadBeat) : null;
     const cutHereReason =
         !isPlaying && !atPlayhead ? t("cameraLane.reason.noCount") : null;
+    const cutReason = (cameraId: string) => {
+        if (cutHereReason) return cutHereReason;
+        if (isPlaying || !atPlayhead) return null;
+        const there = cuts?.find((cut) => cut.beatId === atPlayhead.id);
+        if (!(there ? there.cameraId === cameraId : onAir === cameraId))
+            return null;
+        const name =
+            venue.cameras?.find((camera) => camera.id === cameraId)?.name ??
+            t("cameraLane.missingCamera");
+        return t("cameraLane.reason.onAirHere", { camera: name });
+    };
 
     const cutTo = (cameraId: string) => {
         if (!beats) return;
@@ -163,6 +176,7 @@ export function useDirectorCameras(): DirectorCameras {
         isPlaying,
         cutCounts,
         cutHereReason,
+        cutReason,
         pick,
         cutTo,
     };

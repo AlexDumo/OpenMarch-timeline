@@ -6,6 +6,7 @@ import {
 } from "@phosphor-icons/react";
 import { useTranslate } from "@tolgee/react";
 import clsx from "clsx";
+import { useEffect, useRef } from "react";
 import View3dButton from "@/components/toolbar/View3dButton";
 import { useView3dWindowStore } from "@/stores/View3dWindowStore";
 import { useDirectorMode, useDirectorModeStore } from "./directorModeStore";
@@ -14,10 +15,26 @@ import { useDirectorCameras, useLookEndsOnMove } from "./useDirectorCameras";
 /**
  * Director Mode's camera list (fork #1519), at the field's top left in Preview: the venue's 3D View
  * cameras in order, the one on air lit red, each with how many cuts show it. Clicking a camera
- * looks through it in the 3D View while paused, and cuts to it while the show plays; **Cut here**
- * adds the cut at the playhead. Pointing at a camera shows what it sees on the field. The eyes in its heading show or hide the cameras on the field and
+ * looks through it in the 3D View while paused, and cuts to it while the show plays. Looking
+ * through stages the camera, as a switcher's preview: **Cut to [camera] here**, under the list and
+ * in the 3D View's banner, adds the cut at the playhead. Pointing at a camera shows what it sees on the field. The eyes in its heading show or hide the cameras on the field and
  * the Cameras lane.
  */
+/** Adds the cuts the 3D View's banner asks for, with the list's own Cut here. */
+function useCutsFrom3d(cutTo: (cameraId: string) => void) {
+    const cutToRef = useRef(cutTo);
+    cutToRef.current = cutTo;
+    useEffect(
+        () =>
+            useDirectorModeStore.subscribe((state, prev) => {
+                const ask = state.cutRequest;
+                if (ask && ask !== prev.cutRequest)
+                    cutToRef.current(ask.cameraId);
+            }),
+        [],
+    );
+}
+
 export default function DirectorPanel() {
     const director = useDirectorMode();
     return director ? <Panel /> : null;
@@ -33,9 +50,20 @@ function Panel() {
         isPlaying,
         cutCounts,
         cutHereReason,
+        cutReason,
         pick,
         cutTo,
     } = useDirectorCameras();
+    const lookCamera = look
+        ? (cameras?.find((camera) => camera.id === look) ?? null)
+        : null;
+    const lookReason = lookCamera ? cutReason(lookCamera.id) : null;
+    useCutsFrom3d(cutTo);
+    // The 3D View's banner greys its Cut here for the same reasons
+    const setCutBlocked = useDirectorModeStore((s) => s.setCutBlocked);
+    useEffect(() => {
+        setCutBlocked({ playhead: cutHereReason, look: lookReason });
+    }, [cutHereReason, lookReason, setCutBlocked]);
     const shown = useDirectorModeStore((s) => s.shown);
     const setShown = useDirectorModeStore((s) => s.setShown);
     const setHover = useDirectorModeStore((s) => s.setHover);
@@ -65,7 +93,7 @@ function Panel() {
                 <span className="text-sub">
                     {part === "fieldCameras"
                         ? t("cameraLane.director.fieldCameras")
-                        : t("cameraLane.name")}
+                        : t("cameraLane.director.laneEye")}
                 </span>
             </button>
         );
@@ -143,7 +171,7 @@ function Panel() {
                                 data-state={on ? "on" : "off"}
                                 data-looking={looking ? "true" : "false"}
                                 className={clsx(
-                                    "group rounded-4 flex items-center gap-4",
+                                    "rounded-4 flex items-center",
                                     looking && "bg-accent/15",
                                 )}
                             >
@@ -182,38 +210,47 @@ function Panel() {
                                         </span>
                                     )}
                                 </button>
-                                {!isPlaying && (
-                                    <button
-                                        type="button"
-                                        data-testid={`director-cut-here-${camera.id}`}
-                                        onClick={() => cutTo(camera.id)}
-                                        disabled={cutHereReason !== null}
-                                        title={
-                                            cutHereReason ??
-                                            t("cameraLane.field.cutTo", {
-                                                camera: camera.name,
-                                            })
-                                        }
-                                        className={clsx(
-                                            "text-sub hover:bg-accent/15 text-accent shrink-0 rounded-full px-8 py-2 disabled:opacity-50",
-                                            looking
-                                                ? "visible"
-                                                : "invisible group-focus-within:visible group-hover:visible",
-                                        )}
-                                    >
-                                        {t("cameraLane.director.cutHere")}
-                                    </button>
-                                )}
                             </li>
                         );
                     })}
                 </ul>
             )}
-            <p className="text-sub text-text-subtitle px-8 pt-6 pb-4">
-                {isPlaying
-                    ? t("cameraLane.director.hintPlaying")
-                    : t("cameraLane.director.hintPaused")}
-            </p>
+            {!isPlaying && lookCamera ? (
+                // Looking through a camera stages it; the cut goes in only from here (or the 3D View)
+                <div className="flex flex-col gap-4 px-4 pt-6 pb-4">
+                    <button
+                        type="button"
+                        data-testid="director-cut-here"
+                        onClick={() => cutTo(lookCamera.id)}
+                        disabled={lookReason !== null}
+                        title={
+                            lookReason ??
+                            t("cameraLane.director.cutHereTooltip", {
+                                camera: lookCamera.name,
+                            })
+                        }
+                        className="bg-accent text-text-invert text-body hover:bg-accent/90 rounded-full px-10 py-4 disabled:opacity-50"
+                    >
+                        {t("cameraLane.director.cutToHere", {
+                            camera: lookCamera.name,
+                        })}
+                    </button>
+                    {lookReason !== null && (
+                        <p
+                            data-testid="director-cut-here-reason"
+                            className="text-sub text-text-subtitle px-4"
+                        >
+                            {lookReason}
+                        </p>
+                    )}
+                </div>
+            ) : (
+                <p className="text-sub text-text-subtitle px-8 pt-6 pb-4">
+                    {isPlaying
+                        ? t("cameraLane.director.hintPlaying")
+                        : t("cameraLane.director.hintPaused")}
+                </p>
+            )}
         </section>
     );
 }
