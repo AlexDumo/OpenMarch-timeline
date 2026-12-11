@@ -62,7 +62,7 @@ of the bake, was removed on 2026-12-11 because nothing used it.
   columns, 172,032 rows (252 MiB). Without a renderer (tests, the 2D
   figures' bake, scripts) columns are 2,048 rows (`MAX_ROWS_PER_COLUMN`).
 - Built direction changes may only fill the bake up to the platform's
-  memory budget (`BAKE_MEMORY_BUDGET`: 256 MiB on desktop, 96 MiB in the
+  memory budget (`BAKE_MEMORY_BUDGET`: 256 MiB on desktop, 160 MiB in the
   web build that iPads use) and the texture's size, less a column to spare:
   `roomForBuiltChanges`, from `bakeCapacity`. The rows a show plays anyway
   (its clips and holds) are baked whatever the budget says.

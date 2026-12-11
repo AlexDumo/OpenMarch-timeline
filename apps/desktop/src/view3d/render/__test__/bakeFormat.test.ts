@@ -223,7 +223,7 @@ describe("bakeFormat's device limits", () => {
     it("lets the memory budget cut the columns below the texture's width", () => {
         const web = bakeLimits(4096, "web");
         const cap = bakeCapacity(BONES_24, web);
-        expect(cap).toBe(16 * 4096); // 96 MiB in 6 MiB columns
+        expect(cap).toBe(26 * 4096); // 160 MiB in 6 MiB columns
         expect(cap).toBeLessThan(
             bakeCapacity(BONES_24, { ...web, maxBytes: Infinity }),
         );
@@ -250,11 +250,12 @@ describe("bakeFormat's device limits", () => {
         const roomHalf = roomForBuiltChanges(BONES_24, half, others);
         expect(roomHalf).toBe(21 * 4096 - others - 4096);
         expect(fullest(half, roomHalf)).toBeLessThanOrEqual(half.maxBytes);
-        // the web budget is spent before the shipped rows are: no room, never negative
-        expect(roomForBuiltChanges(BONES_24, web, others)).toBe(0);
-        expect(roomForBuiltChanges(BONES_24, web, 30_000)).toBe(
-            16 * 4096 - 30_000 - 4096,
+        // the web budget leaves less room, and none (never negative) once
+        // the shipped rows alone spend it
+        expect(roomForBuiltChanges(BONES_24, web, others)).toBe(
+            26 * 4096 - others - 4096,
         );
+        expect(roomForBuiltChanges(BONES_24, web, 110_000)).toBe(0);
     });
 
     it("lays out, addresses and reads back rows in columns of 4096", () => {

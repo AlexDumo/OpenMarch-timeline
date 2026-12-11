@@ -66,12 +66,15 @@ const MiB = 1024 * 1024;
  * - `desktop` (Electron): 256 MiB. A 4,096-texel GPU's widest texture is
  *   252 MiB (42 columns of 4,096 rows), enough for every change on a
  *   178-performer show (about 125,000 rows, 183 MiB).
- * - `web`, which iPads use: 96 MiB. A tab's GPU memory is shared with the
+ * - `web`, which iPads use: 160 MiB. A tab's GPU memory is shared with the
  *   whole system there, and Safari reloads a page that takes too much.
+ *   Before the CPU copy was dropped, the web build held a 129 MB texture
+ *   and a 129 MB copy of it for a big show; 160 MiB and a 32 MB excerpt
+ *   stay under that. Not yet measured on an iPad.
  */
 export const BAKE_MEMORY_BUDGET = {
     desktop: 256 * MiB,
-    web: 96 * MiB,
+    web: 160 * MiB,
 } as const;
 export type BakePlatform = keyof typeof BAKE_MEMORY_BUDGET;
 

@@ -536,7 +536,7 @@ from the planner.
   bytes and the composed bones.
 - **Room for built direction changes** (`roomForBuiltChanges`): what the
   texture holds, capped by a per-platform memory budget
-  (`BAKE_MEMORY_BUDGET`: 256 MiB on desktop, 96 MiB in the web build that
+  (`BAKE_MEMORY_BUDGET`: 256 MiB on desktop, 160 MiB in the web build that
   iPads use), less the other rows and a column to spare. Past it a change
   isn't built and its performers snap into the new direction.
 - **What the CPU keeps**: the texture's texels are released once uploaded,
