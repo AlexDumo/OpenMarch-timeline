@@ -3,6 +3,9 @@ import tolgee from "@/global/singletons/Tolgee";
 import { getActionDefinition } from "@/shortcuts/definitions";
 import { configureFieldCommand } from "./configureField";
 import { addPagesCommand, splitPageCommand } from "./pages";
+import { deletePagesCommand } from "./pageDeletes";
+import { mergeMoveCommand, splitMoveCommand } from "./moveEdits";
+import { setTempoCommand } from "./setTempo";
 import {
     arrangePerformersCommand,
     movePerformersCommand,
@@ -32,6 +35,10 @@ export const COMMANDS: readonly AnyCommand[] = [
     configureFieldCommand,
     addPagesCommand,
     splitPageCommand,
+    deletePagesCommand,
+    splitMoveCommand,
+    mergeMoveCommand,
+    setTempoCommand,
     arrangePerformersCommand,
     movePerformersCommand,
     placePerformersCommand,

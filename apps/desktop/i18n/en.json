@@ -598,6 +598,47 @@
             "summaryDryRun": "Would split the page in two.",
             "title": "Split a page"
         },
+        "deletePages": {
+            "description": "Deletes pages, as one undo step. With `moves` \"keep\", only the page flags go: each deleted page's counts join the page after it, and everyone's motion stays the same (this is how pages merge). With `moves` \"delete\", the pages' own moves go too and the page before each takes its counts: performers no longer go to the deleted pages' positions, so the pages after them may look different; the result counts those pages. Later pages are renumbered. The first page (Home, the starting positions) can't be deleted.",
+            "refusedHome": "The first page (Home) holds the starting positions and can't be deleted.",
+            "step": "{count, plural, one {Delete a page} other {Delete # pages}}",
+            "stepWithMoves": "{count, plural, one {Delete a page and its moves} other {Delete # pages and their moves}}",
+            "summary": "{count, plural, one {Deleted a page; its counts joined the page after it, and motion didn't change.} other {Deleted # pages; their counts joined the pages after them, and motion didn't change.}}",
+            "summaryDryRun": "{count, plural, one {Would delete a page.} other {Would delete # pages.}}",
+            "summaryWithMoves": "{count, plural, one {Deleted a page and its moves.} other {Deleted # pages and their moves.}} {changed, plural, =0 {No other page's motion changed.} one {Motion changed on # page.} other {Motion changed on # pages.}}",
+            "title": "Delete pages"
+        },
+        "splitMove": {
+            "description": "Expert only. Splits a move in two at a count, as one undo step: the performer's move (the one that covers `at`) ends there and a new move with the same members starts there. Name the move by one of its performers and a page and count inside it. Positions at the split count stay where they are; motion that eased or curved across that count may change, and the result warns about those performers. Refused when that would change a locked prop's motion.",
+            "step": "Split a move at count {count}",
+            "summary": "Split the move in two.",
+            "summaryDryRun": "Would split the move in two.",
+            "title": "Split a move",
+            "warnings": {
+                "motionChanged": "{count, plural, one {# performer's motion changed around the split count.} other {# performers' motion changed around the split count.}}"
+            }
+        },
+        "mergeMove": {
+            "description": "Expert only. Merges a move that isn't a page's own move into a page it overlaps, as one undo step: its performers join that page's move and the separate move is gone. Name the move by one of its performers and a count it covers (`at`), in the page to merge it into. If the move's counts differ from the page's, its performers are fitted to the page's counts: they reach the same spots at the page's end. Refused when a performer is in both moves, or when fitting would retime a locked prop.",
+            "refusedInBoth": "{count, plural, one {A performer is in both the move and the page's move; take them out of one first.} other {# performers are in both the move and the page's move; take them out of one first.}}",
+            "refusedNoPage": "That move doesn't overlap a page it can merge into.",
+            "step": "Merge a move into its page",
+            "summary": "{fit, select, yes {Merged the move into the page, fitted to the page's counts.} other {Merged the move into the page.}}",
+            "summaryDryRun": "{fit, select, yes {Would merge the move into the page, fitted to the page's counts.} other {Would merge the move into the page.}}",
+            "title": "Merge a move into its page"
+        },
+        "moves": {
+            "refusedNoMove": "That performer has no move covering that count.",
+            "refusedSeveral": "That performer has more than one move at that count. Name a count where only one of its moves runs."
+        },
+        "setTempo": {
+            "description": "Sets the tempo of a range of pages or measures, as one undo step: every count in the range plays at `bpm`, or changes gradually from `bpm` to `to_bpm` across the range. Counts outside the range keep their timing; held counts (fermatas) keep their length. Measures are named by the numbers the music shows. With audio attached, the counts move against the recording; check them with playback.",
+            "step": "Set the tempo",
+            "summary": "{gradual, select, yes {Set {count, plural, one {# count} other {# counts}} to change from {bpm} to {to} BPM.} other {Set {count, plural, one {# count} other {# counts}} to {bpm} BPM.}}",
+            "summaryDryRun": "{gradual, select, yes {Would set {count, plural, one {# count} other {# counts}} to change from {bpm} to {to} BPM.} other {Would set {count, plural, one {# count} other {# counts}} to {bpm} BPM.}}",
+            "summaryUnchanged": "The range already plays at that tempo; nothing changed.",
+            "title": "Set the tempo"
+        },
         "arrangePerformers": {
             "description": "Lines up, spaces out, mirrors or rounds marchers and props, as one undo step: the same as the app's Align, Distribute, Flip and Round tools. Say where with `when`. Locked items are refused; leave them out. Read the positions first with get_page_positions if the result depends on where they stand.",
             "needTwo": "Lining up or spacing out needs at least two marchers or props.",
@@ -6483,6 +6524,11 @@
                 "description": "Lists the show's cues with their ids (like cu_12): what each sets, when (a beat, and the page and count as get_context reports the playhead), lasting or momentary, a Facing cue's turn, and who. Values read as set_equipment, set_facing and set_visible take them. Also lists the equipment you can hand out: the catalog and the show's flags. Filter by type, performers or page.",
                 "summary": "{count, plural, one {# cue} other {# cues}}.",
                 "title": "List the cues"
+            },
+            "runChecks": {
+                "description": "Runs the show's checks on pages (all pages if `pages` is left out): collisions (performers closer than the collision distance at any moment of the page) and big steps (performers whose step size goes past the show's step size warning). Reports each problem with the performers' ids, as the person sees the warnings. Read only.",
+                "summary": "{pages, plural, one {Checked # page:} other {Checked # pages:}} {collisions, plural, one {# collision} other {# collisions}}, {steps, plural, one {# big step} other {# big steps}}.",
+                "title": "Run the checks"
             },
             "listMarchers": {
                 "description": "Lists every marcher (performer) in the open show with its id, drill number, name, section, year and notes. Props aren't included; list them with the props tool.",

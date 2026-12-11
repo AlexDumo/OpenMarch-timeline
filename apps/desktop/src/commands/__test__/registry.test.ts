@@ -156,6 +156,51 @@ const EXAMPLES: Record<string, { valid: unknown[]; invalid: unknown[] }> = {
             { page: "2", at_count: 3 },
         ],
     },
+    // Structure edits need a show with pages: their valid calls are in structure.test.ts
+    delete_pages: {
+        valid: [],
+        invalid: [
+            {},
+            { pages: [2] },
+            { pages: [], moves: "keep" },
+            { pages: [2], moves: "merge" },
+            { pages: ["2"], moves: "keep" },
+            { pages: [2], moves: "keep", extra: true },
+        ],
+    },
+    split_move: {
+        valid: [],
+        invalid: [
+            {},
+            { performer: 1 },
+            { performer: 1, at: { page: 2 } },
+            { performer: 1, at: { page: 2, count: 0 } },
+            { performer: 1, at: { page: 2, count: 2.5 } },
+            { performers: [1], at: { page: 2, count: 2 } },
+        ],
+    },
+    merge_move_into_page: {
+        valid: [],
+        invalid: [
+            {},
+            { performer: 1, at: { page: 2, count: 0 } },
+            { performer: "1", at: { page: 2, count: 2 } },
+            { performer: 1, at: { beat: 4 } },
+        ],
+    },
+    set_tempo: {
+        valid: [],
+        invalid: [
+            {},
+            { range: { first_page: 2, last_page: 3 } },
+            { range: { first_page: 2, last_page: 3 }, bpm: 10 },
+            { range: { first_page: 2, last_page: 3 }, bpm: 120, to_bpm: 900 },
+            { range: { first_page: 2 }, bpm: 120 },
+            { range: { first_measure: 1, last_page: 3 }, bpm: 120 },
+            { range: { first_measure: 1.5, last_measure: 2 }, bpm: 120 },
+            { range: { start_beat: 1, end_beat: 9 }, bpm: 120 },
+        ],
+    },
     // Cue edits need a show with pages: their valid calls are in cues.test.ts
     set_equipment: {
         valid: [],
@@ -231,6 +276,10 @@ describe("the command registry", () => {
             "configure_field",
             "add_pages",
             "split_page",
+            "delete_pages",
+            "split_move",
+            "merge_move_into_page",
+            "set_tempo",
             "arrange_performers",
             "move_performers",
             "place_performers",
