@@ -8,7 +8,7 @@
   it (see the amendment at the end). Amended on 2026-12-05: props get cues,
   starting with Facing for their turn. Amended on 2026-12-08: a cue can
   follow a tag or a section, and Dot style is a 2D-only cue type that
-  replaces tag appearances (changes D-1 and D-4).
+  replaces tag appearances (changes D-1, D-3, D-4, D-9 and D-10).
 - Date: 2026-11-15
 - Supersedes in part: [ADR 0004](0004-performer-cues.md) D-1 to D-3 and its
   channels, including those of its 2026-10-11 amendment, and the Feet default
@@ -97,6 +97,8 @@ file on fork main holds cues.
   - hold style (stand or mark time) is a property of the hold (D-5);
   - pace and step style are properties of the move, when they are built;
   - step-off foot and dot mode stay show settings.
+- Amended 2026-12-08: Dot style is a cue type although it is a 2D view aid,
+  not a show event (see the amendment).
 
 ### D-2 Lasting and momentary
 
@@ -138,11 +140,15 @@ Each type is a lane on the timeline (D-6).
   When Equipment changes, Position returns to the new equipment's default
   until its next cue.
 - No take-overs. Which body parts a value moves is the renderer's business.
+- Amended 2026-12-08: Dot style joins Looks, for the 2D field and printed
+  charts only (see the amendment).
 
 ### D-4 Who a cue applies to
 
 - **A cue stores the performers that were selected when it was made.** The
   list is fixed; it doesn't follow later changes to sections or tags.
+  Amended 2026-12-08: a cue can instead follow one tag or one section, and
+  same-count ties are ranked (see the amendment).
 - Groups (a section, a tag, "holding a rifle at the playhead", a hand-picked
   set) are **selection tools only**. "Select Rifles" picks whoever holds a
   rifle at the playhead, whatever their section (#377's `#rifles`). Core
@@ -206,6 +212,8 @@ Until then, a ripple is several cues on successive counts.
   for a lasting cue), `transition` (null for the value's default), `label`,
   `notes` and the shared timestamps.
 - `cue_marchers`: `cue_id`, `marcher_id`. Every cue has its performers here.
+  Amended 2026-12-08: a cue that follows a tag or section has no rows here
+  (see the amendment).
 - `timeline_held_marks` gains a nullable `style` (`stand`, `markTime`,
   `highMarkTime`).
 - `type` and `value` are checked in code, not by a CHECK constraint. A build
@@ -226,6 +234,9 @@ public types change:
   setting.
 - Phrases, phrase assets and take-overs leave the input and output.
 - A new query answers who has a value on a count.
+- Amended 2026-12-08: following cues are expanded to performers before
+  compile, and the tie-break reads a rank before the newest id (see the
+  amendment).
 
 ### What comes back from the archive, and what doesn't
 
@@ -526,14 +537,21 @@ and replaces `tag_appearances`.
 ### Context
 
 Tags style marchers today outside the cue model. A `tag_appearances` row sets
-a tag's dot color, outline, shape, label and visibility from a page onward,
-with a `priority` the designer reorders per page by drag. Section styles
-(`section_appearances`) set the starting look. Membership (`marcher_tags`) is
-live. Designers do change dot colors partway through a show, for readability,
-so a style at a count is a real need. Per-marcher, per-page looks and hides in
-v0.1.7 files are dropped today when a file opens
-(`timeline/convert/planPageConversion.ts` counts them as
-`droppedFields.appearance`).
+a tag's dot color, outline, shape and label from a page onward, with a
+`priority` the designer reorders per page by drag. On each page every tag's
+latest look is stacked by priority, and a field a look leaves empty falls
+through to the next one, then to the section style. Its hide already became a
+Visible cue in file version 24 (PR #1534, the Visible amendment above).
+Section styles (`section_appearances`) set the starting look. Membership
+(`marcher_tags`) is live. Designers do change dot colors partway through a
+show, for readability, so a style at a count is a real need.
+
+v0.1.7 files also have per-marcher, per-page look columns on `marcher_pages`,
+but no v0.1.7 screen or import writes them; the look editor is used only by
+section styles and tag looks. The owner decided on 2026-09-30 (P7.14,
+`docs/timeline/phases/06-converter.md`) to drop them, and the page conversion
+lists any it finds (`droppedFields.appearance` in
+`timeline/convert/planPageConversion.ts`). This amendment keeps that decision.
 
 D-4 stores a cue's performers, so a marcher who joins or leaves a tag keeps
 the old cues. The owner wants tag styling to follow the tag ("if a marcher
@@ -563,7 +581,8 @@ and then adding a cue stays a fixed list.
      go away;
   4. otherwise the newest cue wins and the tie is flagged, as today.
 
-  A marcher is in one section, so section cues never tie with each other.
+  Two section cues tie only when they are for the same section on the same
+  count, and rule 4 settles that.
 - **Dot style is a cue type,** added under Looks in D-3. It is one type for a
   performer's dot on the 2D field and printed charts: fill color, outline
   color, shape, and whether the drill-number label shows. It is an exception
@@ -578,8 +597,10 @@ and then adding a cue stays a fixed list.
   drum shells and flag silks no longer take the section's fill (today's
   `looksKey` in `view3d/window/performers/Performers.tsx`); they take the
   uniform preset, and later Silk cues.
-- **Hiding is a Visible cue** (fork #1245, PR #1534). A tag or section hide
-  is a following Visible cue.
+- **Hiding is a Visible cue** (fork #1245, PR #1534, merged). A new hide
+  can follow a tag or a section like any other cue. Hides in older files were
+  already turned into hand-picked Visible cues when the file was raised to
+  version 24; this amendment leaves them as they are.
 - **Deleting a tag that has cues asks first:** Cancel, "Delete tag and its
   cues" (the default button), or "Delete tag, keep cues on marchers". Keeping
   hands each cue to the tag's current members as a hand-picked cue, without
@@ -595,7 +616,11 @@ and then adding a cue stays a fixed list.
   `cue_marchers` rows; a hand-picked cue has both columns null and its
   performers in `cue_marchers`.
 - `tags` gains `sort_order`, the Tags list order.
-- `tag_appearances` is dropped once its rows are converted.
+- `tag_appearances` is dropped once its rows are converted; the backup made
+  at open keeps the original. Its `visible` column was already emptied by
+  version 24. Its `equipment_name` and `equipment_state` columns have no
+  editor in v0.1.7, so they carry no Dot style field; a non-empty one is
+  listed in the conversion's loss report.
 - `section_appearances` stays as the section style.
 - `type` stays checked in code (D-9), so Dot style needs no CHECK change. A
   build that doesn't know it ignores its cues.
@@ -611,23 +636,44 @@ and then adding a cue stays a fixed list.
 - The 2D field (`field/three/marcherLooks.ts`) and printed charts resolve a
   marcher's dot from section style plus Dot style cues and Visible cues at the
   beat shown, replacing `resolveMarcherLook`'s per-page tag layers.
+- Everything else that reads tag looks moves to the same resolution: the
+  performer `.om` export (`mobile/utilities/performer-appearance-export.ts`,
+  `dots-to-om.ts`), coordinate export (`exporting/utils/exportAppearances.ts`,
+  `ExportCoordinatesModal.tsx`), video export
+  (`services/appearance/appearanceSteps.ts`), the SVG preview
+  (`utilities/SvgPreviewHandler.tsx`), and page delete, which today moves tag
+  looks off the deleted page (`db-functions/tagAppearancePageDelete.ts`) and
+  is no longer needed once looks sit on counts.
 
 ### Opening v0.1.7 files
 
-Every page must look exactly as it did:
+Every page must look exactly as it did. Hides were already converted (version
+24, above) and per-marcher, per-page looks stay dropped (P7.14), so this step
+converts tag looks only. It works like the Visible conversion
+(`planVisibleFromAppearances`): it reads what the field drew and writes cues
+to match.
 
-- each tag look from page N becomes a tag Dot style cue on page N's first
-  count;
-- a tag hide becomes a tag Visible cue there;
-- each per-marcher, per-page look or hide becomes a hand-picked cue on that
-  page. A second cue on the next page puts back the earlier look. This fixes
-  today's drop;
-- the per-page priorities become one Tags list order, derived from them;
-- where the per-page orders disagree, a hand-picked fix-up cue keeps the look
-  for only the marchers whose look would otherwise change.
+1. Each tag look from page N becomes a tag Dot style cue on page N's first
+   count. A field the look left empty becomes Keep.
+2. The per-page priorities become one Tags list order, by each tag's priority
+   on its latest look. Any order stays exact, because step 3 catches the
+   rest; a closer order only means fewer fix-ups.
+3. Page by page, in order, the converter compiles the new cues and compares
+   each marcher's dot (fill, outline, shape, label) with what v0.1.7 drew on
+   that page. Wherever they differ, it adds a hand-picked Dot style fix-up cue
+   on that page's first count, for the marchers that differ, setting only the
+   fields that differ. A fix-up lasts until the next cue, so one covers the
+   pages after it until the look changes again.
 
-The file version rises with this step, taking the next free number when it
-merges.
+Looks differ without a fix-up in three cases: a higher tag's look that
+started on an earlier page (here the latest cue wins; v0.1.7 stacks by
+priority), an empty field that fell through in v0.1.7 but keeps its earlier
+value here, and per-page orders that disagree. Shows that layer tag looks get
+more fix-ups; how many depends on the show.
+
+The open backs the file up first, as every version raise does, and the file
+version rises, taking the next free number when it merges. An older build
+refuses the raised file, so the backup is the way back.
 
 ### Decisions with the owner
 
@@ -647,8 +693,19 @@ merges.
    chose that default over keeping them.
 8. **Sections:** same menu path as tags, ranked below every tag.
 9. **3D:** Dot style and section style are 2D only. Owner: "it's more like
-   an editing tool in 2D mode".
-10. **v0.1.7:** every page looks the same, with fix-up cues where needed.
+   an editing tool in 2D mode". That drums and silks stop taking the section
+   fill in 3D follows from this answer; it was not asked on its own.
+10. **v0.1.7:** every page looks the same: tag cues, plus a hand-picked fix-up
+    wherever the field would otherwise differ (owner 2026-12-11, after seeing
+    that layered tag looks change without them). Restating every tag's look
+    on each page where any look changes was set aside: it keeps cues
+    following tags but fills the lanes with copies.
+11. **Per-marcher, per-page looks** stay dropped, as P7.14 decided. An
+    earlier draft of this amendment converted them, calling the drop a bug.
+
+Not asked one by one; proposed in this record for review: the storage
+columns, the rank in core's tie-break, Dot style cues lasting by default,
+and printed charts drawing Dot style.
 
 ### Consequences
 
@@ -658,8 +715,11 @@ merges.
   (`tagAppearanceOrder.ts`) go away.
 - Changing a section's color no longer recolors its drums and silks in 3D.
   Shows that relied on that take the uniform preset's colors there.
-- Hand-picked fix-up cues from a converted file don't follow later tag
-  changes.
+- Taking a marcher out of a tag changes their look for the whole show,
+  earlier pages included, not only from that count. Owner: leaving a tag is
+  intentional; a change partway through the show is a hand-picked cue.
+- Fix-up cues from a converted file are fixed copies. Recoloring Soloists
+  later leaves a fix-up's old color in place for the marchers it covers.
 - The 3D View's look stops depending on any appearance table.
 
 ### Verification
@@ -671,8 +731,9 @@ merges.
   except for the deleted cues. "Keep" must match exactly, including clashes
   with a higher tag.
 - v0.1.7 conversion: for fixture files, each marcher's resolved dot (fill,
-  outline, shape, label, visibility) on every page matches v0.1.7's
-  resolution before and after conversion, including disagreeing per-page
-  priorities and per-marcher, per-page overrides.
+  outline, shape, label) on every page matches v0.1.7's resolution before and
+  after conversion. Fixtures include a higher tag's look from an earlier page
+  under a lower tag's later look, an empty field that falls through, and
+  disagreeing per-page priorities.
 - The 3D View's drum and silk colors don't change when a section's fill
   changes.
