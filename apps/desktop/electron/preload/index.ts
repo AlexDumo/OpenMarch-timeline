@@ -12,7 +12,11 @@ import {
     type IpcRendererEvent,
     type SaveDialogOptions,
 } from "electron";
-import * as DbServices from "@om-electron/database/database.services";
+import type * as DbServices from "@om-electron/database/database.services";
+import {
+    BOOTSTRAP_ARG_PREFIX,
+    type DesktopBootstrap,
+} from "../../src/global/bootstrap";
 
 import type { RecentFile } from "@om-electron/main/services/recent-files-service";
 import {
@@ -166,12 +170,15 @@ function useLoading() {
     oDiv.className = "app-loading-wrap";
     oDiv.innerHTML = `<div class="loader"><svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 256 256"><path d="M232,128a104,104,0,0,1-208,0c0-41,23.81-78.36,60.66-95.27a8,8,0,0,1,6.68,14.54C60.15,61.59,40,93.27,40,128a88,88,0,0,0,176,0c0-34.73-20.15-66.41-51.34-80.73a8,8,0,0,1,6.68-14.54C208.19,49.64,232,87,232,128Z"></path></svg></div>`;
 
+    let removed = false;
     return {
         appendLoading() {
+            if (removed) return;
             safeDOM.append(document.head, oStyle);
             safeDOM.append(document.body, oDiv);
         },
         removeLoading() {
+            removed = true;
             safeDOM.remove(document.head, oStyle);
             safeDOM.remove(document.body, oDiv);
         },
@@ -197,8 +204,37 @@ setTimeout(removeLoading, 4999);
  *
  *  I.e. you must type `marchers:readAll` rather than `${table_name}:readAll` for the channel
  */
+function readBootstrap(): DesktopBootstrap | null {
+    if (typeof process === "undefined" || !Array.isArray(process.argv)) {
+        return null;
+    }
+    const arg = process.argv.find((a) => a.startsWith(BOOTSTRAP_ARG_PREFIX));
+    if (!arg) return null;
+    try {
+        const json = Buffer.from(
+            arg.slice(BOOTSTRAP_ARG_PREFIX.length),
+            "base64url",
+        ).toString("utf8");
+        return JSON.parse(json) as DesktopBootstrap;
+    } catch {
+        return null;
+    }
+}
+
+const initialBootstrap = readBootstrap();
+
 /** The saved theme, from main; undefined in the web build, whose `ipcRenderer` has no `sendSync` */
 function readInitialTheme(): string | undefined {
+    // Use the creation-time bootstrap snapshot on first navigation to avoid a blocking sync IPC
+    let isReload = false;
+    try {
+        isReload = sessionStorage.getItem("__om_bootstrap_consumed") === "1";
+    } catch {
+        isReload = false;
+    }
+    if (initialBootstrap && !isReload) {
+        return initialBootstrap.theme ?? "light";
+    }
     if (typeof ipcRenderer.sendSync !== "function") return undefined;
     try {
         return ipcRenderer.sendSync(THEME_SYNC_CHANNEL) as string;
@@ -458,7 +494,8 @@ const APP_API = {
             ipcRenderer.send("codegen:add-mouse-action", action),
     },
 
-    // Themes
+    // Themes & initial startup snapshot
+    bootstrap: initialBootstrap,
     /** The saved theme when this page loaded, read before any page script so index.html can
      * set it before the first paint */
     initialTheme: readInitialTheme(),

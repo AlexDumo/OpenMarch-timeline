@@ -5,18 +5,18 @@
  * picked or saved in, across launches.
  */
 import { app } from "electron";
-import Store from "electron-store";
+import JsonStore from "./json-store";
 import fs from "node:fs";
 import { dirname } from "node:path";
 
-interface DialogFolderSchema {
+interface DialogFolderSchema extends Record<string, unknown> {
     /** The folder of the last file picked or saved through a dialog */
     lastFolder?: string;
 }
 
-let store: Store<DialogFolderSchema> | null = null;
-function folderStore(): Store<DialogFolderSchema> {
-    store ??= new Store<DialogFolderSchema>({ name: "file-dialogs" });
+let store: JsonStore<DialogFolderSchema> | null = null;
+function folderStore(): JsonStore<DialogFolderSchema> {
+    store ??= new JsonStore<DialogFolderSchema>({ name: "file-dialogs" });
     return store;
 }
 

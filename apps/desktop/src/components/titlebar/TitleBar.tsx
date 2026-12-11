@@ -7,33 +7,30 @@ import {
     QuestionIcon,
 } from "@phosphor-icons/react";
 import BugReport from "./BugReport";
-import { SealWarningIcon } from "@phosphor-icons/react";
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { version as currentVersion } from "../../../package.json";
-import {
-    AlertDialog,
-    AlertDialogContent,
-    AlertDialogTitle,
-    AlertDialogDescription,
-    AlertDialogAction,
-    Button,
-} from "@openmarch/ui";
-import UpdatePill from "@/updates/UpdatePill";
-import AgentIndicator from "@/agents/AgentIndicator";
-import FileControls from "./FileControls";
-import { T, useTranslate } from "@tolgee/react";
-import ActionButton from "@/shortcuts/ActionButton";
+import { useTranslate } from "@tolgee/react";
 import { useIsTouchMode } from "@/stores/InputModeStore";
 import { setToolbarTabsSlot } from "./toolbarSlot";
 import clsx from "clsx";
 import { useUiSettingsStore } from "@/stores/UiSettingsStore";
 import MarcherLogo from "@/components/MarcherLogo";
 import { isWebBuild, webChannel } from "@/utilities/webBuild";
-import WebFileMenu from "./WebFileMenu";
-import WebSaveStatus from "../web/WebSaveStatus";
-import WorkingCopySaveStatus from "../workingCopy/WorkingCopySaveStatus";
 import { useWorkingCopyStatus } from "@/hooks/useWorkingCopyStatus";
 import { useWebWelcomeStore } from "@/stores/WebWelcomeStore";
+import { getInitialBootstrap } from "@/global/bootstrap";
+import { runAction } from "@/shortcuts/registry";
+
+const ActionButton = lazy(() => import("@/shortcuts/ActionButton"));
+const UpdatePill = lazy(() => import("@/updates/UpdatePill"));
+const AgentIndicator = lazy(() => import("@/agents/AgentIndicator"));
+const FileControls = lazy(() => import("./FileControls"));
+const WebFileMenu = lazy(() => import("./WebFileMenu"));
+const WebSaveStatus = lazy(() => import("../web/WebSaveStatus"));
+const WorkingCopySaveStatus = lazy(
+    () => import("../workingCopy/WorkingCopySaveStatus"),
+);
+const DbPathErrorDialog = lazy(() => import("./DbPathErrorDialog"));
 
 /** Page zoom changes the viewport's CSS size, so it always fires a resize. */
 function usePageZoomFactor() {
@@ -137,13 +134,19 @@ function EditorTitleBar({
     const zoomFactor = usePageZoomFactor();
     const openWebWelcome = useWebWelcomeStore((state) => state.setOpen);
 
-    const [dbPath, setDbPath] = useState<string>("");
+    const initialBootstrap = getInitialBootstrap();
+    const [dbPath, setDbPath] = useState<string>(() =>
+        initialBootstrap && !initialBootstrap.databaseIsReady
+            ? ""
+            : (initialBootstrap?.databasePath ?? ""),
+    );
     // The path stays shown as unavailable after its error dialog is dismissed
     const [dbPathUnavailable, setDbPathUnavailable] = useState(false);
     const [dbPathDialogOpen, setDbPathDialogOpen] = useState(false);
 
     useEffect(() => {
         if (!showFilePath) return;
+        if (initialBootstrap && !initialBootstrap.databaseIsReady) return;
         const fetchDbPath = async () => {
             try {
                 const path = await window.electron.databaseGetPath();
@@ -158,7 +161,7 @@ function EditorTitleBar({
         };
 
         void fetchDbPath();
-    }, [showFilePath]);
+    }, [showFilePath, initialBootstrap]);
 
     // A working copy reports the show file, which Save As can change (ADR 0018).
     const workingCopyStatus = useWorkingCopyStatus();
@@ -174,27 +177,14 @@ function EditorTitleBar({
 
     return (
         <>
-            <AlertDialog open={dbPathDialogOpen}>
-                <AlertDialogContent>
-                    <div className="flex flex-col items-center gap-12">
-                        <SealWarningIcon size={48} className="text-red" />
-                        <AlertDialogTitle>
-                            <T keyName="titlebar.databasePathError" />
-                        </AlertDialogTitle>
-                        <AlertDialogDescription>
-                            <T keyName="titlebar.databasePathError.description" />
-                        </AlertDialogDescription>
-                        <AlertDialogAction>
-                            <Button
-                                variant="primary"
-                                onClick={() => setDbPathDialogOpen(false)}
-                            >
-                                <T keyName="titlebar.databasePathError.dismiss" />
-                            </Button>
-                        </AlertDialogAction>
-                    </div>
-                </AlertDialogContent>
-            </AlertDialog>
+            {dbPathDialogOpen && (
+                <Suspense fallback={null}>
+                    <DbPathErrorDialog
+                        open={dbPathDialogOpen}
+                        onDismiss={() => setDbPathDialogOpen(false)}
+                    />
+                </Suspense>
+            )}
             <div
                 className={clsx(
                     "main-app-titlebar text-text grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-12",
@@ -204,7 +194,11 @@ function EditorTitleBar({
                 style={isMacOS ? { zoom: 1 / zoomFactor } : undefined}
             >
                 <div className="titlebar-leading touch:gap-8 touch:px-12 touch:py-6 flex items-center gap-20 px-24 py-8">
-                    {isWebBuild && variant === "main" && <WebFileMenu />}
+                    {isWebBuild && variant === "main" && (
+                        <Suspense fallback={null}>
+                            <WebFileMenu />
+                        </Suspense>
+                    )}
                     {showWindowControls && (
                         <button
                             className="titlebar-button hover:text-accent touch:flex touch:size-44 touch:items-center touch:justify-center cursor-pointer outline-hidden duration-150 ease-out focus-visible:-translate-y-4"
@@ -246,9 +240,21 @@ function EditorTitleBar({
                                         {t("titlebar.webBadge")}
                                     </button>
                                 )}
-                                {!isWebBuild && <UpdatePill />}
-                                {!isWebBuild && <AgentIndicator />}
-                                {showControls && <FileControls />}
+                                {!isWebBuild && (
+                                    <Suspense fallback={null}>
+                                        <UpdatePill />
+                                    </Suspense>
+                                )}
+                                {!isWebBuild && showControls && (
+                                    <Suspense fallback={null}>
+                                        <AgentIndicator />
+                                    </Suspense>
+                                )}
+                                {showControls && (
+                                    <Suspense fallback={null}>
+                                        <FileControls />
+                                    </Suspense>
+                                )}
                             </>
                         )}
                     </div>
@@ -268,33 +274,70 @@ function EditorTitleBar({
                     className={`titlebar-button touch:gap-4 flex items-center gap-12 ${isMacOS ? "pr-24" : ""} ${isWebBuild ? "touch:pr-8 pr-16" : ""}`}
                 >
                     {isWebBuild && variant === "main" && showControls && (
-                        <WebSaveStatus />
+                        <Suspense fallback={null}>
+                            <WebSaveStatus />
+                        </Suspense>
                     )}
                     {!isWebBuild &&
                         variant === "main" &&
                         showControls &&
                         workingCopyStatus && (
-                            <WorkingCopySaveStatus status={workingCopyStatus} />
+                            <Suspense fallback={null}>
+                                <WorkingCopySaveStatus
+                                    status={workingCopyStatus}
+                                />
+                            </Suspense>
                         )}
                     {variant === "main" && (
-                        <ActionButton
-                            action="openCommandPalette"
-                            aria-label={t("actions.ui.openCommandPalette")}
-                            className="titlebar-button hover:text-accent touch:size-44 touch:[&>svg]:size-24 flex cursor-pointer items-center justify-center"
+                        <Suspense
+                            fallback={
+                                <button
+                                    type="button"
+                                    aria-label={t(
+                                        "actions.ui.openCommandPalette",
+                                    )}
+                                    onClick={() =>
+                                        runAction("openCommandPalette")
+                                    }
+                                    className="titlebar-button hover:text-accent touch:size-44 touch:[&>svg]:size-24 flex cursor-pointer items-center justify-center"
+                                >
+                                    <MagnifyingGlassIcon size={18} />
+                                </button>
+                            }
                         >
-                            <MagnifyingGlassIcon size={18} />
-                        </ActionButton>
+                            <ActionButton
+                                action="openCommandPalette"
+                                aria-label={t("actions.ui.openCommandPalette")}
+                                className="titlebar-button hover:text-accent touch:size-44 touch:[&>svg]:size-24 flex cursor-pointer items-center justify-center"
+                            >
+                                <MagnifyingGlassIcon size={18} />
+                            </ActionButton>
+                        </Suspense>
                     )}
                     {/* Touch editor: the toolbar tabs need the room; Help is in the ☰ menu (fork #1075) */}
                     {!tabsInTitleBar && (
-                        <ActionButton
-                            action="openHelp"
-                            aria-label={t("actions.ui.openHelp")}
-                            className="titlebar-button hover:text-accent touch:size-44 touch:[&>svg]:size-24 flex cursor-pointer items-center justify-center"
-                            data-testid="titlebar-help"
+                        <Suspense
+                            fallback={
+                                <button
+                                    type="button"
+                                    aria-label={t("actions.ui.openHelp")}
+                                    onClick={() => runAction("openHelp")}
+                                    className="titlebar-button hover:text-accent touch:size-44 touch:[&>svg]:size-24 flex cursor-pointer items-center justify-center"
+                                    data-testid="titlebar-help"
+                                >
+                                    <QuestionIcon size={18} />
+                                </button>
+                            }
                         >
-                            <QuestionIcon size={18} />
-                        </ActionButton>
+                            <ActionButton
+                                action="openHelp"
+                                aria-label={t("actions.ui.openHelp")}
+                                className="titlebar-button hover:text-accent touch:size-44 touch:[&>svg]:size-24 flex cursor-pointer items-center justify-center"
+                                data-testid="titlebar-help"
+                            >
+                                <QuestionIcon size={18} />
+                            </ActionButton>
+                        </Suspense>
                     )}
                     <BugReport />
                     {showWindowControls && (

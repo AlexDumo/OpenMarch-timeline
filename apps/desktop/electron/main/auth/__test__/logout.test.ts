@@ -11,7 +11,7 @@ const { handlers, revokeRefreshToken, storeData } = vi.hoisted(() => ({
 }));
 
 // Hoisted above the imports by vitest.
-vi.mock("electron-store", () => ({
+vi.mock("../../json-store", () => ({
     default: class {
         get(key: string) {
             return storeData.get(key);

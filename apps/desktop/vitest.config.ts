@@ -4,6 +4,7 @@ import path from "node:path";
 import { loadEnv } from "vite";
 import { defineConfig } from "vitest/config";
 import { ndarrayAliases } from "./vite.modelImport.mjs";
+import { launchEnTranslationsPlugin } from "./vite.plugins.mjs";
 
 /**
  * ENVIRONMENT VARIABLES
@@ -16,6 +17,7 @@ export default defineConfig(() => {
     const env = loadEnv("development", __dirname, "");
 
     return {
+        plugins: [launchEnTranslationsPlugin()],
         resolve: {
             alias: [
                 { find: "@", replacement: path.join(__dirname, "src") },

@@ -4,6 +4,10 @@ import { defineConfig, loadEnv, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { modelImportWorker, ndarrayAliases } from "./vite.modelImport.mjs";
+import {
+    launchEnTranslationsPlugin,
+    stripUnusedPhosphorWeightsPlugin,
+} from "./vite.plugins.mjs";
 
 /**
  * Builds the app for the browser end-to-end harness (`e2e/browser/`), which
@@ -86,7 +90,14 @@ export default defineConfig(({ mode }) => {
         },
         // The model import worker's Draco decoder (fork #998)
         worker: { plugins: () => [modelImportWorker()] },
-        plugins: [modelImportWorker(), tailwindcss(), react(), injectPreload()],
+        plugins: [
+            launchEnTranslationsPlugin(),
+            stripUnusedPhosphorWeightsPlugin(),
+            modelImportWorker(),
+            tailwindcss(),
+            react(),
+            injectPreload(),
+        ],
         define: {
             // The preload runs in Node under Electron; a browser has no `process`.
             "process.platform": JSON.stringify(process.platform),

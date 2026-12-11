@@ -17,7 +17,11 @@ import { readAgentsSettings } from "./agentsSettings";
 import { CallQueue } from "./callQueue";
 import { createAgentServerFactory, type MainRefusalCode } from "./mcpServer";
 import { RendererBridge } from "./rendererBridge";
-import { registerClientInstall } from "./clientInstall";
+import {
+    createClientInstallHandlers,
+    registerClientInstall,
+    type ClientInstallHandlers,
+} from "./clientInstall";
 
 /**
  * Wires the agents server into the app (ADR 0022): the renderer bridge on the editor window, the
@@ -38,16 +42,26 @@ export interface AgentsHost {
     /** Re-reads the Agents settings and turns routes on or off */
     applySettings(): Promise<void>;
     close(): Promise<void>;
+    /** Internal handlers exposed for `lazyAgentsHost`. */
+    readonly ipcHandlers?: {
+        onReady: (senderId: number, payload: unknown) => void;
+        onResult: (senderId: number, payload: unknown) => void;
+        getStatus: () => unknown;
+        newToken: () => Promise<string | null>;
+        clientInstall: ClientInstallHandlers;
+    };
 }
 
 export function startAgentsHost({
     userData,
     version,
     getSetting,
+    registerIpc = true,
 }: {
     userData: string;
     version: string;
     getSetting: (key: string) => unknown;
+    registerIpc?: boolean;
 }): AgentsHost {
     const bridge = new RendererBridge();
     const onError = (error: unknown) =>
@@ -99,31 +113,43 @@ export function startAgentsHost({
         broadcast(AGENTS_STATUS_CHANGED_CHANNEL, status),
     );
 
-    ipcMain.on(AGENTS_READY_CHANNEL, (event, payload) => {
-        if (event.senderFrame !== event.sender.mainFrame) return;
-        bridge.onReady(event.sender.id, payload);
-    });
-    ipcMain.on(AGENTS_RESULT_CHANNEL, (event, payload) => {
-        if (event.senderFrame !== event.sender.mainFrame) return;
-        bridge.onResult(event.sender.id, payload);
-    });
-    ipcMain.handle(AGENTS_STATUS_CHANNEL, () => ({
+    const clientInstall = createClientInstallHandlers(controller);
+    const getStatus = () => ({
         ...controller.status(),
         socketPath: controller.socketPath,
         token: controller.currentToken(),
-    }));
-    ipcMain.handle(AGENTS_NEW_TOKEN_CHANNEL, async () => {
+    });
+    const newToken = async () => {
         await controller.newToken();
         return controller.currentToken();
-    });
+    };
 
-    registerClientInstall(controller);
+    if (registerIpc) {
+        ipcMain.on(AGENTS_READY_CHANNEL, (event, payload) => {
+            if (event.senderFrame !== event.sender.mainFrame) return;
+            bridge.onReady(event.sender.id, payload);
+        });
+        ipcMain.on(AGENTS_RESULT_CHANNEL, (event, payload) => {
+            if (event.senderFrame !== event.sender.mainFrame) return;
+            bridge.onResult(event.sender.id, payload);
+        });
+        ipcMain.handle(AGENTS_STATUS_CHANNEL, getStatus);
+        ipcMain.handle(AGENTS_NEW_TOKEN_CHANNEL, newToken);
+        registerClientInstall(controller);
+    }
 
     const applySettings = () =>
         controller.apply(readAgentsSettings(getSetting));
     void applySettings();
 
     return {
+        ipcHandlers: {
+            onReady: (senderId, payload) => bridge.onReady(senderId, payload),
+            onResult: (senderId, payload) => bridge.onResult(senderId, payload),
+            getStatus,
+            newToken,
+            clientInstall,
+        },
         attachWindow(window) {
             const contents = window.webContents;
             if (editor === contents) return;

@@ -36,3 +36,7 @@ interface ImportMetaEnv {
 }
 declare module "@fontsource/dm-mono";
 declare module "@fontsource/dm-sans";
+declare module "virtual:launch-en" {
+    const launchEn: Record<string, unknown>;
+    export default launchEn;
+}

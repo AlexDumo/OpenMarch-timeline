@@ -1,4 +1,4 @@
-import { BugBeetleIcon } from "@phosphor-icons/react/dist/ssr";
+import { BugBeetleIcon } from "@phosphor-icons/react";
 import { useTranslate } from "@tolgee/react";
 import { siteUrl } from "@/global/siteUrl";
 import { runAction } from "@/shortcuts/registry";

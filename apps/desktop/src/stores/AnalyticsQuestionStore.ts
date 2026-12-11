@@ -5,6 +5,7 @@ import {
 } from "@/components/welcome/welcomeFlowSteps";
 import { applyAnalyticsConsent } from "@/utilities/analyticsConsent";
 import { isWebBuild } from "@/utilities/webBuild";
+import { getInitialBootstrap } from "@/global/bootstrap";
 
 /**
  * Whether the analytics question still needs asking. The welcome flow is the
@@ -36,6 +37,28 @@ export function initAnalyticsQuestionStore(): void {
     const electron = window.electron;
     if (!electron || isWebBuild) {
         markAnalyticsAnswered();
+        return;
+    }
+    const bootstrap = getInitialBootstrap();
+    if (bootstrap) {
+        if (
+            isAnalyticsChoiceMade(bootstrap.optOutAnalytics) ||
+            bootstrap.env.isCodegen
+        ) {
+            markAnalyticsAnswered();
+            return;
+        }
+        if (
+            bootstrap.env.isPlaywrightSession ||
+            bootstrap.env.isCI ||
+            electron.isPlaywrightSession
+        ) {
+            void applyAnalyticsConsent(true);
+            electron.send("settings:set", { optOutAnalytics: true });
+            markAnalyticsAnswered();
+            return;
+        }
+        useAnalyticsQuestionStore.setState({ status: "unanswered" });
         return;
     }
     const load = async () => {

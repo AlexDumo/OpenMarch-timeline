@@ -10,6 +10,10 @@ import { sentryVitePlugin } from "@sentry/vite-plugin";
 import tailwindcss from "@tailwindcss/vite";
 import { thirdPartyNotices } from "./vite.notices.mjs";
 import { modelImportWorker, ndarrayAliases } from "./vite.modelImport.mjs";
+import {
+    launchEnTranslationsPlugin,
+    stripUnusedPhosphorWeightsPlugin,
+} from "./vite.plugins.mjs";
 
 // https://vitejs.dev/config/
 // eslint-disable-next-line max-lines-per-function
@@ -23,6 +27,20 @@ export default defineConfig(({ command }) => {
         "@": path.join(__dirname, "src"),
         "@om-electron": path.join(__dirname, "electron"),
     };
+    const pkgDepNames = Object.keys(
+        "dependencies" in pkg ? pkg.dependencies : {},
+    );
+    const electronExternal = [
+        "electron",
+        "node",
+        "node:sqlite",
+        ...pkgDepNames.map(
+            (dep) =>
+                new RegExp(
+                    `^${dep.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:/|$)`,
+                ),
+        ),
+    ];
 
     return {
         resolve: {
@@ -38,6 +56,8 @@ export default defineConfig(({ command }) => {
         // The model import worker's Draco decoder (fork #998)
         worker: { plugins: () => [modelImportWorker()] },
         plugins: [
+            launchEnTranslationsPlugin(),
+            stripUnusedPhosphorWeightsPlugin(),
             modelImportWorker(),
             // Keep tailwindcss here for the main renderer process
             tailwindcss(),
@@ -71,17 +91,7 @@ export default defineConfig(({ command }) => {
                             minify: isBuild,
                             outDir: "dist-electron/main",
                             rollupOptions: {
-                                external: [
-                                    "electron",
-                                    "node",
-                                    "node:sqlite",
-                                ].concat(
-                                    Object.keys(
-                                        "dependencies" in pkg
-                                            ? pkg.dependencies
-                                            : {},
-                                    ),
-                                ),
+                                external: electronExternal,
                             },
                         },
                     },
@@ -109,17 +119,7 @@ export default defineConfig(({ command }) => {
                             minify: isBuild,
                             outDir: "dist-electron/worker",
                             rollupOptions: {
-                                external: [
-                                    "electron",
-                                    "node",
-                                    "node:sqlite",
-                                ].concat(
-                                    Object.keys(
-                                        "dependencies" in pkg
-                                            ? pkg.dependencies
-                                            : {},
-                                    ),
-                                ),
+                                external: electronExternal,
                             },
                         },
                     },

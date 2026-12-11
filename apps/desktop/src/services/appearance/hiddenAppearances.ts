@@ -20,7 +20,7 @@
  * Two flags on one beat: the later page wins. Each marcher's cues are only the changes, starting
  * from shown, and marchers whose changes fall on the same counts share a cue.
  */
-import { appearanceIsHidden } from "@/entity-components/appearance";
+import { appearanceIsHidden } from "@/entity-components/appearanceVisibility";
 import {
     _calculateMapAllTagAppearanceIdsByPageId,
     type TagAppearanceStart,

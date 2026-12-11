@@ -2,6 +2,9 @@ import { sqliteTable } from "drizzle-orm/sqlite-core";
 import { appearance_columns } from "../../electron/database/migrations/schema";
 import { InferSelectModel } from "drizzle-orm";
 import { FieldTheme, RgbaColor, rgbaToString } from "@openmarch/core";
+import { appearanceIsHidden } from "./appearanceVisibility";
+
+export { appearanceIsHidden };
 
 /** OpenMarch schema rgba format (no spaces after commas). */
 export const rgbaToSchemaString = (color: RgbaColor): string =>
@@ -132,38 +135,6 @@ export const appearanceModelParsedToRawOptional = (
 
     return output;
 };
-
-/**
- * Determines if an appearance entity is hidden given a list of appearances.
- *
- * If the first appearance is visible, consider that ignored and check the second appearance.
- * This is because the individual appearance settings will almost always be visible.
- *
- * @param appearancesInput - A single appearance or array of appearances in priority order (highest priority first)
- * @returns
- */
-export function appearanceIsHidden(
-    appearancesInput:
-        | Pick<AppearanceComponentOptional, "visible">[]
-        | Pick<AppearanceComponentOptional, "visible">,
-): boolean {
-    const appearances = Array.isArray(appearancesInput)
-        ? appearancesInput
-        : [appearancesInput];
-
-    let visible: boolean;
-    if (appearances.length > 0)
-        if (appearances.length > 1 && appearances[0].visible) {
-            // If there is more than one appearance, and the marcherPage appearance is true, use the next one
-            // This is because the marcherPage will almost always be visible
-            visible = appearances[1].visible;
-        } else {
-            visible = appearances[0].visible;
-        }
-    else visible = true;
-
-    return !visible;
-}
 
 const getFirstAppearanceValue = <K extends keyof AppearanceComponentOptional>(
     appearances: AppearanceComponentOptional[],

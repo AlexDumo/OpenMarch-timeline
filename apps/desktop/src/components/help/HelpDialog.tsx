@@ -7,7 +7,7 @@ import {
     CheckIcon,
     CopyIcon,
     SparkleIcon,
-} from "@phosphor-icons/react/dist/ssr";
+} from "@phosphor-icons/react";
 import {
     Button,
     Dialog,

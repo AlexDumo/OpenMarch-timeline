@@ -1,8 +1,10 @@
 import { Switch } from "@openmarch/ui";
-import { usePostHog } from "posthog-js/react";
 import { useState, useEffect, type ReactNode } from "react";
 import { T } from "@tolgee/react";
-import { applyAnalyticsConsent } from "@/utilities/analyticsConsent";
+import {
+    applyAnalyticsConsent,
+    hasOptedOutAnalytics,
+} from "@/utilities/analyticsConsent";
 import SettingRow from "@/settings/SettingRow";
 import SettingsPanel from "@/settings/SettingsPanel";
 import { siteUrl } from "@/global/siteUrl";
@@ -10,14 +12,24 @@ import { isWebBuild } from "@/utilities/webBuild";
 import DiscordPresenceSettings from "@/components/launchpage/settings/DiscordPresenceSettings";
 
 export default function PrivacySettings() {
-    const posthog = usePostHog();
-    const [hasOptedOut, setHasOptedOut] = useState(
-        posthog.has_opted_out_capturing(),
+    const [hasOptedOut, setHasOptedOut] = useState(() =>
+        hasOptedOutAnalytics(),
     );
 
     useEffect(() => {
-        setHasOptedOut(posthog.has_opted_out_capturing());
-    }, [posthog]);
+        let active = true;
+        void window.electron
+            ?.invoke("settings:get", "optOutAnalytics")
+            .then((stored: unknown) => {
+                if (active && typeof stored === "boolean") {
+                    setHasOptedOut(stored);
+                }
+            })
+            .catch(() => undefined);
+        return () => {
+            active = false;
+        };
+    }, []);
     const link = (href: string) => (content: ReactNode) => (
         <a
             href={href}
@@ -63,7 +75,7 @@ export default function PrivacySettings() {
                         id="share-usage-analytics"
                         checked={!hasOptedOut}
                         onCheckedChange={(checked) => {
-                            applyAnalyticsConsent(!checked);
+                            void applyAnalyticsConsent(!checked);
                             setHasOptedOut(!checked);
                             window.electron.send("settings:set", {
                                 optOutAnalytics: !checked,

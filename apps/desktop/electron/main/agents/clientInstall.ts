@@ -85,12 +85,22 @@ function writeMcpbBundle(socketPath: string): string {
     return path;
 }
 
-export function registerClientInstall(controller: AgentsController): void {
-    ipcMain.handle(AGENTS_CLIENT_SETUP_CHANNEL, () => setupOf(controller));
+export interface ClientInstallHandlers {
+    getClientSetup: () => ReturnType<typeof setupOf>;
+    installClient: (request: AgentsInstallRequest) => Promise<boolean>;
+    chooseFolder: (
+        event: Electron.IpcMainInvokeEvent,
+    ) => Promise<string | null>;
+}
 
-    ipcMain.handle(
-        AGENTS_INSTALL_CHANNEL,
-        async (_event, request: AgentsInstallRequest): Promise<boolean> => {
+export function createClientInstallHandlers(
+    controller: AgentsController,
+): ClientInstallHandlers {
+    return {
+        getClientSetup: () => setupOf(controller),
+        installClient: async (
+            request: AgentsInstallRequest,
+        ): Promise<boolean> => {
             const setup = setupOf(controller);
             const connection: AgentConnection | null =
                 request?.route === "url"
@@ -117,17 +127,29 @@ export function registerClientInstall(controller: AgentsController): void {
                     return false;
             }
         },
-    );
+        chooseFolder: async (event: Electron.IpcMainInvokeEvent) => {
+            const window = BrowserWindow.fromWebContents(event.sender);
+            const options: Electron.OpenDialogOptions = {
+                properties: ["openDirectory", "createDirectory"],
+                title: t("agents.settings.folders.choose"),
+            };
+            const result = window
+                ? await dialog.showOpenDialog(window, options)
+                : await dialog.showOpenDialog(options);
+            return result.canceled ? null : (result.filePaths[0] ?? null);
+        },
+    };
+}
 
-    ipcMain.handle(AGENTS_CHOOSE_FOLDER_CHANNEL, async (event) => {
-        const window = BrowserWindow.fromWebContents(event.sender);
-        const options: Electron.OpenDialogOptions = {
-            properties: ["openDirectory", "createDirectory"],
-            title: t("agents.settings.folders.choose"),
-        };
-        const result = window
-            ? await dialog.showOpenDialog(window, options)
-            : await dialog.showOpenDialog(options);
-        return result.canceled ? null : (result.filePaths[0] ?? null);
-    });
+export function registerClientInstall(controller: AgentsController): void {
+    const handlers = createClientInstallHandlers(controller);
+    ipcMain.handle(AGENTS_CLIENT_SETUP_CHANNEL, () =>
+        handlers.getClientSetup(),
+    );
+    ipcMain.handle(AGENTS_INSTALL_CHANNEL, (_event, request) =>
+        handlers.installClient(request),
+    );
+    ipcMain.handle(AGENTS_CHOOSE_FOLDER_CHANNEL, (event) =>
+        handlers.chooseFolder(event),
+    );
 }

@@ -1,5 +1,5 @@
 import { BrowserWindow, screen, shell } from "electron";
-import type Store from "electron-store";
+import type { JsonStore as Store } from "./json-store";
 import { handleWindowOpen } from "./window-open-policy";
 import { t } from "./i18n";
 import { TRAFFIC_LIGHT_POSITION } from "./traffic-lights";

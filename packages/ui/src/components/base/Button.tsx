@@ -2,9 +2,8 @@ import React from "react";
 import { cva, type VariantProps } from "class-variance-authority";
 import { clsx } from "clsx";
 import { twMerge } from "tailwind-merge";
-import { TooltipClassName } from "..";
-import * as Tooltip from "@radix-ui/react-tooltip";
-import { LongPressBubble, useLongPress } from "./LongPress";
+
+const LazyTooltipButton = React.lazy(() => import("./TooltipButton"));
 
 const variants = cva(
     [
@@ -97,28 +96,6 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
         },
         ref,
     ) => {
-        // A finger can't hover, so a long press shows the tooltip text instead of clicking
-        const [hintOpen, setHintOpen] = React.useState(false);
-        const [anchor, setAnchor] = React.useState<HTMLButtonElement | null>(
-            null,
-        );
-        const setRefs = React.useCallback(
-            (el: HTMLButtonElement | null) => {
-                setAnchor(el);
-                if (typeof ref === "function") ref(el);
-                else if (ref) ref.current = el;
-            },
-            [ref],
-        );
-        const closeHint = React.useCallback(() => setHintOpen(false), []);
-        const longPress = useLongPress(() => setHintOpen(true), {
-            onPointerDown: props.onPointerDown,
-            onPointerMove: props.onPointerMove,
-            onPointerUp: props.onPointerUp,
-            onPointerCancel: props.onPointerCancel,
-            onClickCapture: props.onClickCapture,
-            onContextMenu: props.onContextMenu,
-        });
         const buttonClassName = getButtonClassName({
             variant,
             size,
@@ -134,36 +111,29 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
             );
         }
         return (
-            <>
-                <Tooltip.Provider>
-                    <Tooltip.Root delayDuration={tooltipDelay}>
-                        <Tooltip.Trigger
-                            ref={setRefs}
-                            className={buttonClassName}
-                            {...props}
-                            {...longPress}
-                            data-own-long-press
-                        >
-                            {children}
-                        </Tooltip.Trigger>
-                        <Tooltip.Portal>
-                            <Tooltip.Content
-                                className={TooltipClassName}
-                                side={tooltipSide}
-                            >
-                                {tooltipText}
-                            </Tooltip.Content>
-                        </Tooltip.Portal>
-                    </Tooltip.Root>
-                </Tooltip.Provider>
-                <LongPressBubble
-                    anchor={anchor}
-                    open={hintOpen}
-                    onClose={closeHint}
+            <React.Suspense
+                fallback={
+                    <button
+                        ref={ref}
+                        className={buttonClassName}
+                        title={tooltipText}
+                        {...props}
+                    >
+                        {children}
+                    </button>
+                }
+            >
+                <LazyTooltipButton
+                    ref={ref}
+                    buttonClassName={buttonClassName}
+                    tooltipText={tooltipText}
+                    tooltipSide={tooltipSide}
+                    tooltipDelay={tooltipDelay}
+                    {...props}
                 >
-                    {tooltipText}
-                </LongPressBubble>
-            </>
+                    {children}
+                </LazyTooltipButton>
+            </React.Suspense>
         );
     },
 );

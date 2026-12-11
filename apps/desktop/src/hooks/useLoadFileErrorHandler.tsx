@@ -1,6 +1,5 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { T } from "@tolgee/react";
-import { AlertDialogAction, AlertDialogCancel, Button } from "@openmarch/ui";
 import { useAlertModalStore } from "@/stores/AlertModalStore";
 import { FILE_TOO_NEW_STATUS } from "@om-electron/database/fileVersion";
 import {
@@ -9,6 +8,9 @@ import {
 } from "@om-electron/database/convertOnOpenGate";
 import { LEFTOVER_JOURNAL_STATUS } from "@om-electron/database/leftoverJournalStatus";
 import { siteUrl } from "@/global/siteUrl";
+import { getInitialBootstrap } from "@/global/bootstrap";
+
+const LeftoverJournalActions = lazy(() => import("./loadFileErrorDialog"));
 
 const FILE_ERROR_GUIDE_URLS = {
     forbidden: siteUrl(
@@ -87,30 +89,6 @@ function LeftoverJournalDescription() {
     );
 }
 
-/** Cancel, or recover the show from the leftover journal (it goes to the backups). */
-function LeftoverJournalActions({ close }: { close: () => void }) {
-    return (
-        <div className="flex justify-end gap-8">
-            <AlertDialogCancel>
-                <Button variant="secondary" onClick={close}>
-                    <T keyName="fileAccessDialogError.leftoverJournal.cancel" />
-                </Button>
-            </AlertDialogCancel>
-            <AlertDialogAction>
-                <Button
-                    variant="primary"
-                    onClick={() => {
-                        close();
-                        void window.electron.recoverLeftoverJournal?.();
-                    }}
-                >
-                    <T keyName="fileAccessDialogError.leftoverJournal.recover" />
-                </Button>
-            </AlertDialogAction>
-        </div>
-    );
-}
-
 /**
  * Registers a listener for load file responses and shows an alert dialog
  * when file loading fails (403, 404, 500, or other errors). A leftover journal
@@ -163,9 +141,11 @@ export function useLoadFileErrorHandler() {
                         setTitle("fileAccessDialogError.leftoverJournal.title");
                         setContent(<LeftoverJournalDescription />);
                         setActions(
-                            <LeftoverJournalActions
-                                close={() => setOpen(false)}
-                            />,
+                            <Suspense fallback={null}>
+                                <LeftoverJournalActions
+                                    close={() => setOpen(false)}
+                                />
+                            </Suspense>,
                         );
                         break;
                     case 500:
@@ -197,9 +177,12 @@ export function useLoadFileErrorHandler() {
         const unsubscribe = window.electron.onLoadFileResponse(explain);
         // A refused open that closed the show reloads to the launch page, which explains it.
         let unmounted = false;
-        void window.electron.takeLoadFileRefusal?.().then((resCode) => {
-            if (!unmounted && resCode !== null) explain(resCode);
-        });
+        const bootstrap = getInitialBootstrap();
+        if (!bootstrap?.isNewProfile) {
+            void window.electron.takeLoadFileRefusal?.().then((resCode) => {
+                if (!unmounted && resCode !== null) explain(resCode);
+            });
+        }
 
         return () => {
             unmounted = true;

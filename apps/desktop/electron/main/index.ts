@@ -16,7 +16,11 @@ import {
     Menu,
     dialog,
 } from "electron";
-import Store from "electron-store";
+import { getAppConfigStore } from "./json-store";
+import {
+    BOOTSTRAP_ARG_PREFIX,
+    type DesktopBootstrap,
+} from "../../src/global/bootstrap";
 import { dialogDefaultPath, rememberDialogFolder } from "./dialogFolder";
 import { createLaunchFile } from "./launchFile";
 import * as fs from "fs";
@@ -69,7 +73,6 @@ import { basename, dirname, join, resolve, sep } from "node:path";
 import * as DatabaseServices from "../database/database.services";
 import { VIEW3D_AUTO_OPEN_SETTING } from "../../src/view3d/sync/protocol";
 import { THEME_SYNC_CHANNEL } from "../../src/global/themeSync";
-import { buildApplicationMenu } from "./application-menu";
 import { onMainLanguageChange, setMainLanguage, t } from "./i18n";
 import { checkAudioBytes } from "./audioBytes";
 import { connectDiscordIpc, discordIpcPaths } from "./discord/discordIpc";
@@ -84,47 +87,30 @@ import {
     discordShowNameEnabled,
 } from "../../src/discord/discordPresenceSettings";
 import { textContextMenuTemplate } from "./textContextMenu";
-import { openSettingsWindow } from "./settings-window";
 import { registerReports, rememberDrillFile } from "./reports";
 import { TRAFFIC_LIGHT_POSITION } from "./traffic-lights";
 import { handleWindowOpen } from "./window-open-policy";
-import { PDFExportService } from "./services/export-service";
-import { VideoExportService } from "./services/video-export-service";
 import {
     addRecentFile,
-    getRecentFiles,
+    getRecentFileCount,
+    getRecentFilesAsync,
     removeRecentFile,
     clearRecentFiles,
     updateRecentFileSvgPreview,
     clearMissingRecentFiles,
 } from "./services/recent-files-service";
 import type AudioFile from "../../src/global/classes/AudioFile";
-import {
-    init,
-    captureException,
-    captureMessage,
-    makeElectronOfflineTransport,
-    makeElectronTransport,
-} from "@sentry/electron/main";
 import { scrubUserPaths } from "@/utilities/scrubUserPaths";
 import {
     consentGatedTransport,
     errorReportsAllowedFor,
 } from "./errorReportConsent";
 
-import {
-    automaticUpdatesAreEnabled,
-    createUpdateController,
-    getAutoUpdater,
-    type InstallAttempt,
-    type UpdateController,
-    updateUnsupportedReason,
-} from "./update";
+import type { InstallAttempt, UpdateController } from "./update";
 import {
     UPDATE_IPC_CHANNELS,
     type UpdateState,
 } from "../../src/global/updates";
-import { repairDatabase } from "../database/repair";
 import {
     backupBeforeJournalRecovery,
     hasLeftoverJournal,
@@ -168,7 +154,6 @@ import {
     type OpenShowResult,
     type OpenShowOptions,
 } from "./openShow";
-import { choosePreviousDotsFile } from "./services/previous-dots-import-service";
 import {
     closeView3dWindow,
     getView3dWindow,
@@ -202,8 +187,12 @@ import {
     electronStorageMoveDeps,
     moveRendererStorage,
 } from "./rendererStorageMove";
-import { startAgentsHost, type AgentsHost } from "./agents/agentsHost";
-import { touchesAgentsSettings } from "./agents/agentsSettings";
+import { startLazyAgentsHost } from "./agents/lazyAgentsHost";
+import type { AgentsHost } from "./agents/agentsHost";
+import {
+    readAgentsSettings,
+    touchesAgentsSettings,
+} from "./agents/agentsSettings";
 import {
     initAuthBeforeReady,
     initAuthAfterReady,
@@ -224,7 +213,7 @@ import {
 let isQuitting = false;
 /** Set while the window's close handler runs, so a second close request waits for it. */
 let windowIsClosing = false;
-const store = new Store();
+const store = getAppConfigStore();
 /** No settings yet: a new install, or a test's fresh profile, with no old storage to move */
 const isNewProfile = store.size === 0;
 // Native dialogs follow the saved app language from the start, before the ready callback sets
@@ -253,21 +242,82 @@ const isMacOS = process.platform === "darwin";
 /** Whether error reports may leave the app now (`errorReportsAllowedFor`); read at each send. */
 const errorReportsAllowed = () =>
     errorReportsAllowedFor(process.env.NODE_ENV, store.get("optOutAnalytics"));
-console.log("Sentry error reporting allowed:", errorReportsAllowed());
 
-init({
-    dsn: "https://72e6204c8e527c4cb7a680db2f9a1e0b@o4509010215239680.ingest.us.sentry.io/4509010222579712",
-    // Enabled to catch crashes; nothing is sent until the person opts in. The gate sits under the
-    // offline queue, so reports saved earlier and re-sent at launch are checked too.
-    enabled: process.env.NODE_ENV !== "development",
-    transport: makeElectronOfflineTransport(
-        consentGatedTransport(makeElectronTransport, errorReportsAllowed),
-    ),
-    // The app's own diagnostics go without the console breadcrumbs, which name files, and event
-    // text doesn't name the computer's user (paths under C:\Users\<name>, /Users/<name>,
-    // /home/<name>). Crash dump attachments aren't scrubbed; they too wait for consent.
-    beforeSend: (event) => scrubUserPaths(stripDiagnosticBreadcrumbs(event)),
-});
+type SentryMainModule = typeof import("@sentry/electron/main");
+let sentryModule: SentryMainModule | null = null;
+let sentryInitPromise: Promise<SentryMainModule | null> | null = null;
+const pendingSentryCaptures: Array<() => void> = [];
+
+function ensureSentryInitialized(): Promise<SentryMainModule | null> {
+    if (sentryInitPromise) return sentryInitPromise;
+    sentryInitPromise = import("@sentry/electron/main")
+        .then((sentry) => {
+            sentry.init({
+                dsn: "https://72e6204c8e527c4cb7a680db2f9a1e0b@o4509010215239680.ingest.us.sentry.io/4509010222579712",
+                // Enabled to catch crashes; nothing is sent until the person opts in. The gate sits under the
+                // offline queue, so reports saved earlier and re-sent at launch are checked too.
+                enabled: process.env.NODE_ENV !== "development",
+                // Classic IPC works safely when Sentry initializes after app.whenReady().
+                ipcMode: sentry.IPCMode.Classic,
+                transport: sentry.makeElectronOfflineTransport(
+                    consentGatedTransport(
+                        sentry.makeElectronTransport,
+                        errorReportsAllowed,
+                    ),
+                ),
+                // The app's own diagnostics go without the console breadcrumbs, which name files, and event
+                // text doesn't name the computer's user (paths under C:\Users\<name>, /Users/<name>,
+                // /home/<name>). Crash dump attachments aren't scrubbed; they too wait for consent.
+                beforeSend: (event) =>
+                    scrubUserPaths(stripDiagnosticBreadcrumbs(event)),
+            });
+            sentryModule = sentry;
+            while (pendingSentryCaptures.length > 0) {
+                const replay = pendingSentryCaptures.shift();
+                try {
+                    replay?.();
+                } catch (replayError) {
+                    console.error(
+                        "Failed to replay Sentry event:",
+                        replayError,
+                    );
+                }
+            }
+            return sentry;
+        })
+        .catch((error) => {
+            console.error(
+                "Failed to initialize Sentry in main process:",
+                error,
+            );
+            sentryInitPromise = null;
+            return null;
+        });
+    return sentryInitPromise;
+}
+
+function captureException(error: unknown): void {
+    if (sentryModule) {
+        sentryModule.captureException(error);
+        return;
+    }
+    pendingSentryCaptures.push(() => sentryModule?.captureException(error));
+    void ensureSentryInitialized();
+}
+
+function captureMessage(
+    message: string,
+    captureContext?: Parameters<SentryMainModule["captureMessage"]>[1],
+): void {
+    if (sentryModule) {
+        sentryModule.captureMessage(message, captureContext);
+        return;
+    }
+    pendingSentryCaptures.push(() =>
+        sentryModule?.captureMessage(message, captureContext),
+    );
+    void ensureSentryInitialized();
+}
 
 /**
  * Whether the app may send its own diagnostics now. Read each time: the person can opt out of
@@ -320,7 +370,7 @@ ipcMain.on("settings:set", (event, settings) => {
     // Basic leaves Play On and Loop out of the Playback menu. Save Now follows the open show's
     // working copy, not this setting (see onSessionChange).
     if (Object.prototype.hasOwnProperty.call(settings, "editorMode"))
-        showApplicationMenu();
+        void showApplicationMenu();
 
     // Turning working-copy saves off publishes the open show now. It keeps its working copy
     // until it closes; the next open edits in place. Unpublished changes from earlier sessions
@@ -329,9 +379,7 @@ ipcMain.on("settings:set", (event, settings) => {
         void workingCopies.current?.flush("setting-off");
 
     if (Object.prototype.hasOwnProperty.call(settings, "automaticUpdates"))
-        updates?.setAutomaticDownload(
-            automaticUpdatesAreEnabled(settings.automaticUpdates),
-        );
+        updates?.setAutomaticDownload(settings.automaticUpdates !== false);
 
     if (
         DISCORD_PRESENCE_SETTING in settings ||
@@ -451,6 +499,48 @@ let startingUp = true;
 const preload = join(__dirname, "../preload/index.js");
 const view3dPreload = join(__dirname, "../preload/view3d.js");
 const url = process.env.VITE_DEV_SERVER_URL;
+function buildBootstrapArg(): string {
+    const rawTheme = store.get("theme");
+    const rawLang = store.get("language");
+    const rawMode = store.get("editorMode");
+    const rawOptOut = store.get("optOutAnalytics");
+    const rawDbPath = store.get("databasePath");
+    const rawTolgeeKey = store.get("tolgeeApiKey");
+    const payload: DesktopBootstrap = {
+        theme: typeof rawTheme === "string" ? rawTheme : null,
+        language: typeof rawLang === "string" ? rawLang : null,
+        editorMode: typeof rawMode === "string" ? rawMode : null,
+        optOutAnalytics: typeof rawOptOut === "boolean" ? rawOptOut : null,
+        databasePath:
+            DatabaseServices.getDbPath() ||
+            (typeof rawDbPath === "string" ? rawDbPath : null),
+        databaseIsReady: DatabaseServices.databaseIsReady(),
+        isNewProfile,
+        recentFileCount: getRecentFileCount(),
+        pendingNewShowDialog: store.get("pendingNewShowDialog") === true,
+        agentsEnabled: readAgentsSettings((key) => store.get(key)).enabled,
+        tolgeeDevTools: Boolean(store.get("tolgeeDevTools")),
+        tolgeeApiKey: typeof rawTolgeeKey === "string" ? rawTolgeeKey : null,
+        showMacOS12Notice: shouldShowMacOS12Notice({
+            platform: process.platform,
+            systemVersion: process.getSystemVersion(),
+            osRelease: release(),
+            isPackaged: app.isPackaged,
+            env: process.env,
+        }),
+        env: {
+            isCodegen,
+            isCI: Boolean(process.env.CI),
+            isPlaywrightSession: Boolean(process.env.PLAYWRIGHT_SESSION),
+            isMacOS,
+        },
+    };
+    return (
+        BOOTSTRAP_ARG_PREFIX +
+        Buffer.from(JSON.stringify(payload), "utf8").toString("base64url")
+    );
+}
+
 // eslint-disable-next-line max-lines-per-function
 async function createWindow(title?: string) {
     // Its display, size and maximized state, so it shows once, already in place
@@ -470,6 +560,7 @@ async function createWindow(title?: string) {
         titleBarStyle: "hidden",
         webPreferences: {
             preload,
+            additionalArguments: [buildBootstrapArg()],
             // Warning: Enable nodeIntegration and disable contextIsolation is not secure in production
             // Consider using contextBridge.exposeInMainWorld
             // Read more on https://www.electronjs.org/docs/latest/tutorial/context-isolation
@@ -850,14 +941,16 @@ function initDatabaseIpcHandlers() {
         withOpenLock(discardNewShowDraft),
     );
     ipcMain.handle("newShow:getDraftPath", () => currentNewShowDraftPath);
-    ipcMain.handle("newShow:choosePreviousDotsFile", async () =>
-        choosePreviousDotsFile(
+    ipcMain.handle("newShow:choosePreviousDotsFile", async () => {
+        const { choosePreviousDotsFile } =
+            await import("./services/previous-dots-import-service");
+        return choosePreviousDotsFile(
             win,
             showFileDialogFilters(),
             dialogDefaultPath(),
             rememberDialogFolder,
-        ),
-    );
+        );
+    });
     // A drill from another drill-design app: the renderer reads it (@openmarch/drill-interop)
     ipcMain.handle("newShow:chooseDrillFile", async () => {
         if (!win) return null;
@@ -887,6 +980,7 @@ function initDatabaseIpcHandlers() {
             // Repair reads the show file, so it must hold the latest changes (ADR 0018).
             if (!(await endWorkingCopy("repair"))) return null;
             DatabaseServices.closePersistentConnection();
+            const { repairDatabase } = await import("../database/repair");
             const newPath = await repairDatabase(dbPath);
             const resCode = await setActiveDb(newPath);
             if (resCode === 200) return newPath;
@@ -936,7 +1030,7 @@ function initDatabaseIpcHandlers() {
 }
 
 function initRecentFilesIpcHandlers() {
-    ipcMain.handle("recent-files:get", getRecentFiles);
+    ipcMain.handle("recent-files:get", getRecentFilesAsync);
     ipcMain.handle("recent-files:remove", (_, filePath) =>
         removeRecentFile(filePath),
     );
@@ -956,7 +1050,6 @@ function initIpcHandlers() {
 
 const startup = app.whenReady().then(async () => {
     app.setName("OpenMarch");
-    clearSaveScratch();
     console.log("NODE:", process.versions.node);
 
     if (isCodegen) {
@@ -970,18 +1063,20 @@ const startup = app.whenReady().then(async () => {
 
     // Agents (ADR 0022): off until the person turns it on in Settings. Started before a show
     // opens, so a question at startup doesn't hold up the relay's "turn on Agents" answer
-    agents = startAgentsHost({
+    agents = startLazyAgentsHost({
         userData: app.getPath("userData"),
         version: app.getVersion(),
         getSetting: (key) => store.get(key),
     });
-    showApplicationMenu();
     onMainLanguageChange(showApplicationMenu);
 
-    // Working copies a crash left (ADR 0018). Opening one of their shows offers recovery first.
-    workingCopies.scanAtStartup();
     const pathToOpen = resolveStartupDatabasePath();
-    if (pathToOpen.length > 0) await setActiveDb(pathToOpen);
+    if (pathToOpen.length > 0) {
+        // Strictly ordered before opening a show so scratch/working-copy cleanup never touches it
+        clearSaveScratch();
+        workingCopies.scanAtStartup();
+        await setActiveDb(pathToOpen);
+    }
     DatabaseServices.initHandlers();
 
     console.log(
@@ -1031,7 +1126,31 @@ const startup = app.whenReady().then(async () => {
         startingUp = false;
     }
 
-    updates = startUpdates();
+    // Defer non-critical main startup work until after window creation / first paint so
+    // Sentry, electron-updater, menu building, and scratch cleanup never compete with launch.
+    const schedulePostWindowInit = () => {
+        if (pathToOpen.length === 0) {
+            clearSaveScratch();
+            workingCopies.scanAtStartup();
+        }
+        void showApplicationMenu();
+        void ensureSentryInitialized();
+        void ensureUpdatesStarted();
+    };
+    let postInitRan = false;
+    const runPostInitOnce = (delayMs = 150) => {
+        if (postInitRan) return;
+        postInitRan = true;
+        clearTimeout(postInitFallback);
+        setTimeout(schedulePostWindowInit, delayMs);
+    };
+    // Trigger after ready-to-show (NOT did-finish-load) so main-thread Sentry/updater
+    // requires never stall app:// asset requests while the renderer paints frame 1.
+    // Fallback ensures Sentry and auto-updater still start even if the renderer fails to load.
+    const postInitFallback = setTimeout(() => runPostInitOnce(0), 5000);
+    win?.once("ready-to-show", () => runPostInitOnce(150));
+    win?.webContents.once("did-fail-load", () => runPostInitOnce(0));
+    win?.webContents.once("render-process-gone", () => runPostInitOnce(0));
 });
 // A startup that failed before choosing its show still lets later files open (`launchFile`);
 // after a normal startup this does nothing
@@ -1056,7 +1175,24 @@ app.on("will-quit", () => {
 /** Linux: where the update put the new AppImage, if it named it differently */
 let installedAppImage: string | undefined;
 
-function startUpdates(): UpdateController {
+let updatesPromise: Promise<UpdateController> | null = null;
+
+function ensureUpdatesStarted(): Promise<UpdateController> {
+    if (updatesPromise) return updatesPromise;
+    updatesPromise = startUpdates().then((controller) => {
+        updates = controller;
+        return controller;
+    });
+    return updatesPromise;
+}
+
+async function startUpdates(): Promise<UpdateController> {
+    const {
+        automaticUpdatesAreEnabled,
+        createUpdateController,
+        getAutoUpdater,
+        updateUnsupportedReason,
+    } = await import("./update");
     getAutoUpdater().on("appimage-filename-updated", (path: string) => {
         installedAppImage = path;
     });
@@ -1153,12 +1289,15 @@ async function closeShowForRestart(): Promise<boolean> {
 
 ipcMain.handle(UPDATE_IPC_CHANNELS.getState, () => updates?.getState() ?? null);
 // The renderer asks only when the person does (Check for updates)
-ipcMain.handle(
-    UPDATE_IPC_CHANNELS.check,
-    () => updates?.check({ manual: true }) ?? null,
+ipcMain.handle(UPDATE_IPC_CHANNELS.check, async () =>
+    (await ensureUpdatesStarted()).check({ manual: true }),
 );
-ipcMain.handle(UPDATE_IPC_CHANNELS.download, () => updates?.download());
-ipcMain.handle(UPDATE_IPC_CHANNELS.install, () => updates?.install());
+ipcMain.handle(UPDATE_IPC_CHANNELS.download, async () =>
+    (await ensureUpdatesStarted()).download(),
+);
+ipcMain.handle(UPDATE_IPC_CHANNELS.install, async () =>
+    (await ensureUpdatesStarted()).install(),
+);
 ipcMain.handle(UPDATE_IPC_CHANNELS.moveToApplications, async () => {
     if (!isMacOS || app.isInApplicationsFolder()) return false;
     if (!(await closeShowForRestart())) return false;
@@ -1178,9 +1317,10 @@ ipcMain.handle(UPDATE_IPC_CHANNELS.moveToApplications, async () => {
 });
 
 function initGetters() {
-    // Exports
+    // Exports (lazy-loaded so pdfkit/sanitize-html/svg-to-pdfkit never load at startup)
     ipcMain.handle("export:pdf", async (_, params) => {
         await publishBeforeExport();
+        const { PDFExportService } = await import("./services/export-service");
         return await PDFExportService.export(
             params.sheets,
             params.organizeBySection,
@@ -1193,23 +1333,30 @@ function initGetters() {
         "export:createExportDirectory",
         async (_, defaultName: string) => {
             await publishBeforeExport();
+            const { PDFExportService } =
+                await import("./services/export-service");
             return await PDFExportService.createExportDirectory(defaultName);
         },
     );
 
     // Export SVG pages to PDF
     ipcMain.handle("export:generateDocForMarcher", async (_, args) => {
+        const { PDFExportService } = await import("./services/export-service");
         return await PDFExportService.generateDocForMarcher(args);
     });
 
     // Video export (streamed file writing)
     ipcMain.handle("export:videoStart", async (_, fileExtension: string) => {
         await publishBeforeExport();
+        const { VideoExportService } =
+            await import("./services/video-export-service");
         return await VideoExportService.start(fileExtension);
     });
     ipcMain.handle(
         "export:videoChunk",
         async (_, sessionId: string, data: Uint8Array, position: number) => {
+            const { VideoExportService } =
+                await import("./services/video-export-service");
             return await VideoExportService.writeChunk(
                 sessionId,
                 data,
@@ -1220,27 +1367,26 @@ function initGetters() {
     ipcMain.handle(
         "export:videoEnd",
         async (_, sessionId: string, success: boolean) => {
+            const { VideoExportService } =
+                await import("./services/video-export-service");
             return await VideoExportService.end(sessionId, success);
         },
     );
 
     // Get current filename
     ipcMain.handle("get-current-filename", async () => {
-        return PDFExportService.getCurrentFilename();
+        const focused = BrowserWindow.getFocusedWindow();
+        if (!focused) return "untitled";
+        return focused
+            .getTitle()
+            .replace(/^OpenMarch - /, "")
+            .replace(/\.[^/.]+$/, "");
     });
 
     // Opens the export directory
     ipcMain.handle("open-export-directory", async (_, exportDir: string) => {
-        return PDFExportService.openExportDirectory(exportDir);
+        return await shell.openPath(exportDir);
     });
-
-    // Export Full Charts
-    // ipcMain.handle(
-
-    //    "send:exportCanvas",
-    //   async (_, dataUrl: string) =>
-    //       await exportCanvas(dataUrl)
-    //);
 }
 
 // A conversion running in its worker (P9.8) is stopped, and so rolled back, before the app quits.
@@ -1313,7 +1459,8 @@ ipcMain.on("window:close", (event) => {
     sender?.close();
 });
 
-ipcMain.handle("settings:open", () => {
+ipcMain.handle("settings:open", async () => {
+    const { openSettingsWindow } = await import("./settings-window");
     openSettingsWindow({
         store,
         parent: win,
@@ -1348,7 +1495,12 @@ let menuChecked: Record<string, boolean> = {};
 /** What Undo and Redo would do, as the editor last said (`MENU_HISTORY_CHANNEL`) */
 let menuHistory: MenuHistoryLabels = { undo: null, redo: null };
 
-function showApplicationMenu() {
+let menuBuildToken = 0;
+
+async function showApplicationMenu() {
+    const token = ++menuBuildToken;
+    const { buildApplicationMenu } = await import("./application-menu");
+    if (token !== menuBuildToken) return;
     applicationMenu = buildApplicationMenu({
         basic: store.get("editorMode") === "basic",
         saveNow: showsSaveNow(workingCopies),
@@ -1365,7 +1517,7 @@ ipcMain.on(MENU_HISTORY_CHANNEL, (event, payload: unknown) => {
     if (next.undo === menuHistory.undo && next.redo === menuHistory.redo)
         return;
     menuHistory = next;
-    showApplicationMenu();
+    void showApplicationMenu();
 });
 
 // The editor says which View ▸ Show on field items are on; the menu is built again when one changes
@@ -1373,11 +1525,12 @@ ipcMain.on(MENU_CHECKED_CHANNEL, (_event, payload: unknown) => {
     const next = parseMenuChecked(payload);
     if (JSON.stringify(next) === JSON.stringify(menuChecked)) return;
     menuChecked = next;
-    showApplicationMenu();
+    void showApplicationMenu();
 });
 
-ipcMain.on(`menu:open`, () => {
+ipcMain.on(`menu:open`, async () => {
     if (!isMacOS) {
+        if (!applicationMenu) await showApplicationMenu();
         applicationMenu?.popup();
     }
 });
@@ -2355,7 +2508,7 @@ const workingCopies = createWorkingCopyHost({
             );
         else workingCopyTelemetry.sessionEnded();
         // File ▸ Save Now is there while the open show saves through a working copy
-        showApplicationMenu();
+        void showApplicationMenu();
     },
 });
 

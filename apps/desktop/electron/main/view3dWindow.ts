@@ -11,7 +11,7 @@
  * answers a reloaded editor's `view3d:is-open`.
  */
 import { BrowserWindow, ipcMain, shell } from "electron";
-import type Store from "electron-store";
+import type { JsonStore as Store } from "./json-store";
 import { basename, extname } from "node:path";
 import * as DatabaseServices from "../database/database.services";
 import { isReadOnlySql, isView3dSqlReadMethod } from "./view3dSql";

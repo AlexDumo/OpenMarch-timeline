@@ -4,7 +4,7 @@
  * Handles encrypted storage, retrieval, and automatic refresh of auth tokens.
  */
 
-import Store from "electron-store";
+import JsonStore from "../json-store";
 import { safeStorage } from "electron";
 import type {
     AuthError,
@@ -19,14 +19,14 @@ import { TokenRefreshRejectedError } from "./errors";
 /**
  * Store schema for auth data.
  */
-interface AuthStoreSchema {
+interface AuthStoreSchema extends Record<string, unknown> {
     /** Encrypted token data (base64 string) */
     encryptedTokens?: string;
     /** Pending OAuth flow data */
     pendingAuthFlow?: PendingAuthFlow;
 }
 
-const authStore = new Store<AuthStoreSchema>({
+const authStore = new JsonStore<AuthStoreSchema>({
     name: "auth",
     defaults: {},
 });

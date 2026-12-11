@@ -1,6 +1,6 @@
-import Store from "electron-store";
+import JsonStore from "../json-store";
 import * as path from "path";
-import { existsSync } from "fs";
+import { existsSync, promises as fsPromises } from "fs";
 
 // Define types
 export interface RecentFile {
@@ -12,13 +12,13 @@ export interface RecentFile {
 }
 
 // Create a typed store
-interface StoreSchema {
+interface StoreSchema extends Record<string, unknown> {
     recentFiles: RecentFile[];
     maxRecentFiles?: number;
 }
 
 // Initialize the store
-const store = new Store<StoreSchema>({
+const store = new JsonStore<StoreSchema>({
     name: "recent",
     defaults: {
         recentFiles: [],
@@ -73,6 +73,30 @@ export function getRecentFiles(): RecentFile[] {
         ...file,
         isMissing: !file.path || !existsSync(file.path),
     }));
+}
+
+/**
+ * Gets all recent files without blocking the main thread on filesystem checks.
+ */
+export async function getRecentFilesAsync(): Promise<RecentFile[]> {
+    const recentFiles = store.get("recentFiles", []);
+    return Promise.all(
+        recentFiles.map(async (file) => {
+            if (!file.path) return { ...file, isMissing: true };
+            try {
+                await fsPromises.access(file.path);
+                return { ...file, isMissing: false };
+            } catch {
+                return { ...file, isMissing: true };
+            }
+        }),
+    );
+}
+
+/** Number of stored recent file entries (no per-file filesystem checks). */
+export function getRecentFileCount(): number {
+    const recentFiles = store.get("recentFiles", []);
+    return Array.isArray(recentFiles) ? recentFiles.length : 0;
 }
 
 /**

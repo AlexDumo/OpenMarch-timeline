@@ -47,12 +47,16 @@ vi.mock("electron", () => ({
     ipcMain: {},
     shell: {},
 }));
-vi.mock("electron-store", () => ({
-    default: class {
-        get() {}
-        set() {}
-    },
-}));
+vi.mock("@om-electron/main/json-store", () => {
+    const store = { get() {}, set() {} };
+    return {
+        default: class {
+            get() {}
+            set() {}
+        },
+        getAppConfigStore: () => store,
+    };
+});
 
 const { PDFExportService } =
     await import("@om-electron/main/services/export-service");

@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { getInitialBootstrap } from "@/global/bootstrap";
 
 /**
  * Basic or Expert (UI-19). An app setting, not a file setting: switching it
@@ -90,6 +91,17 @@ export function initEditorModeStore(): void {
         if (EDITOR_MODE_SETTING in change)
             applyExternalChange(change[EDITOR_MODE_SETTING]);
     });
+
+    const bootstrap = getInitialBootstrap();
+    if (bootstrap) {
+        const mode: EditorMode | null = isEditorMode(bootstrap.editorMode)
+            ? bootstrap.editorMode
+            : isAutomatedSession(bootstrap.env)
+              ? "expert"
+              : null;
+        useEditorModeStore.setState({ mode, loaded: true });
+        return;
+    }
 
     const load = async () => {
         let stored: unknown;

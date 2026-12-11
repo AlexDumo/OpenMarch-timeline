@@ -8,6 +8,10 @@ import { parse as parseYaml } from "yaml";
 import { version } from "./package.json";
 import { thirdPartyNotices } from "./vite.notices.mjs";
 import { modelImportWorker, ndarrayAliases } from "./vite.modelImport.mjs";
+import {
+    launchEnTranslationsPlugin,
+    stripUnusedPhosphorWeightsPlugin,
+} from "./vite.plugins.mjs";
 import { WORKER_POLICIES } from "./src/security/appCsp";
 import { DEMOS } from "./web/demos";
 
@@ -398,6 +402,8 @@ export default defineConfig(({ mode, command }) => {
             extensions: [".js", ".ts", ".jsx", ".tsx", ".json"],
         },
         plugins: [
+            launchEnTranslationsPlugin(),
+            stripUnusedPhosphorWeightsPlugin(),
             modelImportWorker(),
             resolveElectron(),
             tailwindcss(),

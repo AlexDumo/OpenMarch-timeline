@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { app } from "electron";
-import Store from "electron-store";
+import JsonStore from "../json-store";
 import { setMainLanguage, t } from "../i18n";
 import { agentsFolderPath, socketPathIn } from "./agentsFolder";
 import { runRelay } from "./relay";
@@ -19,7 +19,7 @@ export async function runRelayFromElectron(): Promise<void> {
     const folder = agentsFolderPath(userData);
     let language: unknown;
     try {
-        language = new Store().get("language");
+        language = new JsonStore().get("language");
     } catch {
         // English, then
     }

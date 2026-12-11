@@ -1,126 +1,142 @@
-import AddDrillDialog from "@/drillImport/AddDrillDialog";
-import { threeZoomControls } from "@/field/three/fieldNavigation";
-import { useRecordPathStore } from "@/pathways/recordPathStore";
-import { reportWindowLoaded } from "@/analytics/usageEvents";
-import {
-    reportExtras,
-    takeDrillImportReportOnLoad,
-} from "@/drillImport/importReport";
-import {
-    checkDrillImport,
-    DrillImportCheckCard,
-    DrillImportFailedDialog,
-} from "@/drillImport/DrillImportNotices";
-import Toolbar, { PreviewToolbar } from "@/components/toolbar/Toolbar";
-import Inspector from "@/components/inspector/Inspector";
-import SidebarModal from "@/components/sidebar/SidebarModal";
-import { SelectedPageProvider } from "@/context/SelectedPageContext";
-import { SelectedMarchersProvider } from "@/context/SelectedMarchersContext";
-import { IsPlayingProvider } from "@/context/IsPlayingContext";
-import StateInitializer from "@/components/singletons/StateInitializer";
-import { View3dPublisher } from "@/view3d/sync/useView3dPublisher";
-import TimelineResolverHost from "@/timeline/TimelineResolverHost";
-import LaunchPage from "@/components/launchpage/LaunchPage";
-import { lazy, Suspense, useCallback, useEffect, useState } from "react";
-import CommandPalette from "@/shortcuts/palette/CommandPalette";
-import LongPressGuard from "@/components/ui/LongPressGuard";
-import ExportCoordinatesModal from "@/components/exporting/ExportCoordinatesModal";
-import ShortcutDispatcher from "@/shortcuts/ShortcutDispatcher";
-import ModelFileDrop from "@/components/items/modelImport/ModelFileDrop";
-import { configureModelImportSession } from "@/showAssets/modelImport/review/modelImportSession";
-import { appModelImportDeps } from "@/showAssets/modelImport/review/modelImportSessionApp";
-import {
-    EditorActionHandlers,
-    FileActionHandlers,
-} from "@/shortcuts/ActionHandlers";
-import TimelineContainer from "@/components/timeline/TimelineContainer";
-import { TimelineSplitter } from "@/components/timeline/TimelineSplitter";
-import clsx from "clsx";
-import { useTempoModeStore } from "@/tempo/tempoModeStore";
-import { SelectedAudioFileProvider } from "@/context/SelectedAudioFileContext";
-import { TooltipProvider } from "@radix-ui/react-tooltip";
-import WorkingCopyConflictDialog from "@/components/workingCopy/WorkingCopyConflictDialog";
-import TitleBar from "@/components/titlebar/TitleBar";
-import { useUiSettingsStore } from "./stores/UiSettingsStore";
-import { useSnapOnWhenFileOpens } from "./hooks/useSnapOnWhenFileOpens";
-import CanvasZoomControls from "@/components/canvas/CanvasZoomControls";
-import FieldDisplayBar from "@/components/canvas/display/FieldDisplayBar";
-import Sidebar from "@/components/sidebar/Sidebar";
-import Toaster from "./components/ui/Toaster";
-import SvgPreviewHandler from "./utilities/SvgPreviewHandler";
-import { useIsPreviewMode } from "./stores/PreviewModeStore";
-import { PreviewModeHost } from "./components/preview/PreviewMode";
-import { useEditorModeStore } from "./stores/EditorModeStore";
-import { useIsFieldEditMode } from "./field/editMode/fieldEditModeStore";
-import ErrorBoundary from "./ErrorBoundary";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { QueryClientProvider } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { reportWindowLoaded } from "@/analytics/usageEvents";
+import LaunchPage from "@/components/launchpage/LaunchPage";
+import CommandPaletteHost from "@/shortcuts/palette/CommandPaletteHost";
+import { FileActionHandlers } from "@/shortcuts/FileActionHandlers";
+import { SelectedAudioFileProvider } from "@/context/SelectedAudioFileContext";
+import { useUiSettingsStore } from "./stores/UiSettingsStore";
+import Toaster from "./components/ui/Toaster";
+import { useEditorModeStore } from "./stores/EditorModeStore";
+import ErrorBoundary from "./ErrorBoundary";
 import { queryClient } from "./global/queryClient";
-import { ReactQueryDevtools } from "@tanstack/react-query-devtools";
-import { createAllUndoTriggers, resetTimelineChangeLog } from "./db-functions";
-import { resetHistorySteps } from "./db-functions/historySteps";
-import { startAgentBridge } from "./agents/agentBridge";
 import {
     nameOpenShow,
     showClosed,
     showNameFromPath,
     showOpened,
 } from "./agents/openShow";
-import { db } from "./global/database/db";
-import {
-    historyKeys,
-    refreshAfterStoredCounts,
-} from "./hooks/queries/useHistory";
-import tolgee from "./global/singletons/Tolgee";
-import { InContextTools } from "@tolgee/web/tools";
-import AlertModal from "./components/AlertModal";
-import ConvertShowDialog from "./components/ConvertShowDialog";
-import ShortcutsDialog from "./components/ShortcutsDialog";
-import HelpDialog from "./components/help/HelpDialog";
-import MusicXmlChecksDialog from "./components/music/MusicXmlChecksDialog";
-import WebWelcomeModal from "./components/WebWelcomeModal";
-import WebSettingsSheet from "./components/WebSettingsSheet";
-import ReportDrawer, { ReportRecordingBar } from "./feedback/ReportDrawer";
-import { canSendReports } from "./feedback/openReport";
-import WebHomeScreenPrompt from "./components/web/WebHomeScreenPrompt";
-import WebVersionsDialog from "./components/web/WebVersionsDialog";
+import tolgee, {
+    enableTolgeeDevTools,
+    ensureFullTranslations,
+} from "./global/singletons/Tolgee";
+import { canSendReports, useReportDrawerStore } from "./feedback/openReport";
 import { isWebBuild } from "./utilities/webBuild";
 import { useLoadFileErrorHandler } from "./hooks/useLoadFileErrorHandler";
-import { toast } from "sonner";
 import { version as currentVersion } from "../package.json";
-import CheckForUpdatesHandler from "@/updates/CheckForUpdatesHandler";
 import { shouldShowUpdateNotification } from "./utilities/updateNotification";
 import { shouldShowWelcomeFlow } from "./components/welcome/welcomeFlowSteps";
-import WelcomeScreen from "./components/welcome/WelcomeScreen";
 import { useAnalyticsQuestionStore } from "./stores/AnalyticsQuestionStore";
-import { useIsTouchMode } from "./stores/InputModeStore";
 import { useOnScreenKeyboard } from "./hooks/useOnScreenKeyboard";
-import { startAudioUnlock } from "./utilities/audioUnlock";
-import { audioContextRef } from "@/components/timeline/audio/AudioPlayer";
-import {
-    inspectorLayout,
-    type InspectorChoices,
-} from "./utilities/inspectorLayout";
-import InspectorDock from "@/components/layout/InspectorDock";
 import WindowTooSmallNotice from "@/components/layout/WindowTooSmallNotice";
 import { useWindowSize } from "./hooks/useWindowSize";
 import { siteUrl } from "@/global/siteUrl";
+import { useAlertModalStore } from "./stores/AlertModalStore";
+import { useHelpDialogStore } from "./stores/HelpDialogStore";
+import { useShortcutsDialogStore } from "./stores/ShortcutsDialogStore";
+import { useMusicXmlChecksStore } from "./stores/MusicXmlChecksStore";
+import { getInitialBootstrap } from "./global/bootstrap";
 
-// The field's own chunk, so the launch page doesn't load three.js
-const ThreeField = lazy(() => import("@/field/three/ThreeField"));
+const EditorWorkspace = lazy(() =>
+    ensureFullTranslations().then(() => import("./EditorWorkspace")),
+);
+const ShortcutDispatcher = lazy(() => import("@/shortcuts/ShortcutDispatcher"));
+const LongPressGuard = lazy(() => import("@/components/ui/LongPressGuard"));
+const CheckForUpdatesHandler = lazy(
+    () => import("@/updates/CheckForUpdatesHandler"),
+);
+const WelcomeScreen = lazy(() => import("./components/welcome/WelcomeScreen"));
+const AlertModal = lazy(() =>
+    ensureFullTranslations().then(() => import("./components/AlertModal")),
+);
+const ConvertShowDialog = lazy(() =>
+    ensureFullTranslations().then(
+        () => import("./components/ConvertShowDialog"),
+    ),
+);
+const ShortcutsDialog = lazy(() =>
+    ensureFullTranslations().then(() => import("./components/ShortcutsDialog")),
+);
+const HelpDialog = lazy(() =>
+    ensureFullTranslations().then(() => import("./components/help/HelpDialog")),
+);
+const MusicXmlChecksDialog = lazy(() =>
+    ensureFullTranslations().then(
+        () => import("./components/music/MusicXmlChecksDialog"),
+    ),
+);
+const DrillImportFailedDialog = lazy(() =>
+    ensureFullTranslations().then((_) =>
+        import("./drillImport/DrillImportNotices").then((m) => ({
+            default: m.DrillImportFailedDialog,
+        })),
+    ),
+);
+const ReportDrawerBundle = lazy(() =>
+    ensureFullTranslations().then(() =>
+        import("./feedback/ReportDrawer").then((m) => ({
+            default: function ReportDrawerAndBar({
+                placement,
+            }: {
+                placement: "overlay" | "sheet";
+            }) {
+                return (
+                    <>
+                        <m.ReportRecordingBar />
+                        <m.default placement={placement} />
+                    </>
+                );
+            },
+        })),
+    ),
+);
+const WebWelcomeModal = lazy(() => import("./components/WebWelcomeModal"));
+const WebSettingsSheet = lazy(() => import("./components/WebSettingsSheet"));
+const WebHomeScreenPrompt = lazy(
+    () => import("./components/web/WebHomeScreenPrompt"),
+);
+const WebVersionsDialog = lazy(
+    () => import("./components/web/WebVersionsDialog"),
+);
+const ReactQueryDevtools = import.meta.env.DEV
+    ? lazy(() =>
+          import("@tanstack/react-query-devtools").then((m) => ({
+              default: m.ReactQueryDevtools,
+          })),
+      )
+    : null;
 
-// The Props panel's model import (fork #999) runs in a worker and saves through this client
-configureModelImportSession(appModelImportDeps(queryClient));
-
+// eslint-disable-next-line max-lines-per-function
 function App() {
     useLoadFileErrorHandler();
-    const [databaseIsReady, setDatabaseIsReady] = useState(false);
+    const initialBootstrap = getInitialBootstrap();
+    const [databaseIsReady, setDatabaseIsReady] = useState(
+        () => initialBootstrap?.databaseIsReady ?? false,
+    );
     /** Whether the window knows if a show is open: agents' calls wait for it (`app_closed`) */
-    const [showStateKnown, setShowStateKnown] = useState(false);
+    const [showStateKnown, setShowStateKnown] = useState(
+        () => initialBootstrap !== null,
+    );
     /** Whether a show was open as this window loaded, rather than opened in it since */
-    const [showOpenAtLoad, setShowOpenAtLoad] = useState(false);
+    const [showOpenAtLoad, setShowOpenAtLoad] = useState(
+        () => initialBootstrap?.databaseIsReady ?? false,
+    );
+    const [drawerShown, setDrawerShown] = useState(false);
+    const [agentsEnabled, setAgentsEnabled] = useState(
+        () => initialBootstrap?.agentsEnabled ?? false,
+    );
+    const [postPaintReady, setPostPaintReady] = useState(false);
+
     const editorModeLoaded = useEditorModeStore((s) => s.loaded);
     const editorMode = useEditorModeStore((s) => s.mode);
     const analyticsQuestion = useAnalyticsQuestionStore((s) => s.status);
+    const alertOpen = useAlertModalStore((s) => s.isOpen);
+    const helpOpen = useHelpDialogStore((s) => s.open);
+    const shortcutsOpen = useShortcutsDialogStore((s) => s.open);
+    const musicXmlOpen = useMusicXmlChecksStore((s) => s.open);
+    const reportActive = useReportDrawerStore((s) => s.open || s.recording);
+
     // Setup isn't finished (no mode, or the analytics question unanswered) but
     // a show opened at launch: the welcome flow comes first (desktop only; the
     // launch page shows it when no show is open).
@@ -133,35 +149,9 @@ function App() {
             analytics: analyticsQuestion,
         });
     const fetchUiSettings = useUiSettingsStore((s) => s.fetchUiSettings);
-    // Preview watches the show: no toolbar, sidebar or inspector
-    const preview = useIsPreviewMode();
-    const isTouchMode = useIsTouchMode();
     const windowSize = useWindowSize();
-    const [inspectorChoices, setInspectorChoices] = useState<InspectorChoices>({
-        side: null,
-        drawer: false,
-    });
-    const inspector = inspectorLayout(
-        windowSize.width,
-        windowSize.height,
-        isTouchMode,
-        inspectorChoices,
-    );
-    const drawerShown = inspector.presentation === "drawer";
-    const setInspectorOpen = useCallback(
-        (open: boolean) =>
-            setInspectorChoices((choices) =>
-                drawerShown
-                    ? { ...choices, drawer: open }
-                    : { ...choices, side: open },
-            ),
-        [drawerShown],
-    );
 
     useOnScreenKeyboard();
-
-    // iPads and phones: audio may only start during a press.
-    useEffect(() => startAudioUnlock(() => [audioContextRef]), []);
 
     // Check if running in codegen mode
     const isCodegen = window.electron.isCodegen;
@@ -170,7 +160,20 @@ function App() {
         console.log("🎭 React app running in Playwright Codegen mode");
     }
 
+    // Mount non-critical listeners and prefetch full translations after first paint.
     useEffect(() => {
+        const timer = setTimeout(() => {
+            setPostPaintReady(true);
+            void ensureFullTranslations().catch(() => undefined);
+        }, 0);
+        return () => clearTimeout(timer);
+    }, []);
+
+    useEffect(() => {
+        if (initialBootstrap) {
+            reportWindowLoaded(initialBootstrap.databaseIsReady);
+            return;
+        }
         // Check if database is ready
         void window.electron.databaseIsReady().then((result: boolean) => {
             setDatabaseIsReady(result);
@@ -180,7 +183,7 @@ function App() {
             // and the page being left must not report the show it hands over
             reportWindowLoaded(result);
         });
-    }, []);
+    }, [initialBootstrap]);
 
     useEffect(() => {
         const previousVersion = localStorage.getItem("openmarch:lastVersion");
@@ -201,65 +204,9 @@ function App() {
     }, []);
 
     useEffect(() => {
+        if (!databaseIsReady && !postPaintReady) return;
         fetchUiSettings();
-    }, [fetchUiSettings]);
-
-    // A show just made from another app's drill: say once which pages to check, in the window
-    // the show loads in (the wizard's own window reloads once the show is saved)
-    useEffect(() => {
-        const report = takeDrillImportReportOnLoad(showOpenAtLoad);
-        if (!report) return;
-        const shown = report.pages.slice(0, 12);
-        const lead =
-            report.notices === 0
-                ? tolgee.t("app.drillImportedClean")
-                : // Every notice is about the whole show: no page to name
-                  report.pages.length === 0
-                  ? tolgee.t("app.drillImportedShow", { count: report.notices })
-                  : tolgee.t("app.drillImported", {
-                        count: report.notices,
-                        pages:
-                            shown.join(", ") +
-                            (report.pages.length > shown.length ? ", …" : ""),
-                    });
-        const extras = reportExtras(report, (key, params) =>
-            tolgee.t(key, params as Record<string, string | number>),
-        );
-        checkDrillImport({ lines: [lead, ...extras], source: "new show" });
-    }, [showOpenAtLoad]);
-
-    // A forgotten Snap toggle doesn't carry into the file just opened or made
-    useSnapOnWhenFileOpens(databaseIsReady);
-
-    /**
-     * Invalidate history queries when a mutation is added.
-     * This is to keep the UI fresh for when an undo/redo is available.
-     */
-    useEffect(() => {
-        const unsubscribe = queryClient
-            .getMutationCache()
-            .subscribe((event) => {
-                if (event?.type === "updated") {
-                    void queryClient.invalidateQueries({
-                        queryKey: historyKeys.all(),
-                    });
-                }
-            });
-        return () => unsubscribe();
-    }, [databaseIsReady]);
-
-    useEffect(() => refreshAfterStoredCounts(queryClient), [databaseIsReady]);
-
-    useEffect(() => {
-        if (databaseIsReady)
-            createAllUndoTriggers(db).catch((error) => {
-                console.error("Error creating undo triggers:", error);
-            });
-    }, [databaseIsReady]);
-
-    // Who made each undo step is kept for the open show only: steps from before an open count as
-    // the person's, and an agent's step ids from another show are unknown (ADR 0022 §5)
-    useEffect(() => resetHistorySteps(), [databaseIsReady]);
+    }, [databaseIsReady, postPaintReady, fetchUiSettings]);
 
     // Each open gives the show a new id for agents (ADR 0022 §4 "Which show")
     useEffect(() => {
@@ -276,66 +223,75 @@ function App() {
             .catch(() => undefined);
     }, [databaseIsReady]);
 
-    // Agents' calls (ADR 0022): the server is in main and off unless turned on in Settings. The
-    // editor says it is ready only once it knows whether a show is open; until then main answers
-    // `app_closed`, not `no_show_open`
-    useEffect(
-        () => (isWebBuild || !showStateKnown ? undefined : startAgentBridge()),
-        [showStateKnown],
-    );
-
+    // Keep agentsEnabled in sync with Settings without eagerly loading agentBridge when off
     useEffect(() => {
-        // A file was just opened (the window reloads on every open): drop change-log rows left by
-        // writes outside the wrapper, such as migrations or repair, and have listeners cold-build
-        if (databaseIsReady)
-            resetTimelineChangeLog(db).catch((error) => {
-                console.error("Error clearing the timeline change log:", error);
-            });
-    }, [databaseIsReady]);
+        if (isWebBuild) return;
+        let active = true;
+        if (!initialBootstrap) {
+            void window.electron
+                ?.invoke("settings:get", "agentsEnabled")
+                .then((val: unknown) => {
+                    if (active && val === true) setAgentsEnabled(true);
+                })
+                .catch(() => undefined);
+        }
+        const unsubscribe = window.electron?.onSettingsChanged?.((change) => {
+            if ("agentsEnabled" in change) {
+                setAgentsEnabled(change.agentsEnabled === true);
+            }
+        });
+        return () => {
+            active = false;
+            unsubscribe?.();
+        };
+    }, [initialBootstrap]);
 
-    // Inject Tolgee API key
+    // Agents' calls (ADR 0022): lazy-load the bridge (and tool catalog) only when Agents is on
+    useEffect(() => {
+        if (isWebBuild || !showStateKnown || !agentsEnabled) return;
+        let cancelled = false;
+        let stop: (() => void) | undefined;
+        void import("./agents/agentBridge")
+            .then(({ startAgentBridge }) => {
+                if (cancelled) return;
+                stop = startAgentBridge();
+            })
+            .catch((error) => {
+                console.error("Failed to start agent bridge:", error);
+            });
+        return () => {
+            cancelled = true;
+            stop?.();
+        };
+    }, [showStateKnown, agentsEnabled]);
+
+    // Inject Tolgee API key only for translators who turned on Tolgee DevTools
     useEffect(() => {
         async function injectTolgeeApiKey() {
-            const tolgeeDevTools = await window.electron.invoke(
-                "settings:get",
-                "tolgeeDevTools",
-            );
-            const tolgeeApiKey = await window.electron.invoke(
-                "settings:get",
-                "tolgeeApiKey",
-            );
-            if (tolgeeDevTools && tolgeeApiKey) {
-                tolgee.updateOptions({
-                    apiKey: tolgeeApiKey,
-                });
-                tolgee.addPlugin(InContextTools());
+            const tolgeeDevTools = initialBootstrap
+                ? initialBootstrap.tolgeeDevTools
+                : await window.electron.invoke(
+                      "settings:get",
+                      "tolgeeDevTools",
+                  );
+            if (!tolgeeDevTools) return;
+            const tolgeeApiKey = initialBootstrap
+                ? initialBootstrap.tolgeeApiKey
+                : await window.electron.invoke("settings:get", "tolgeeApiKey");
+            if (typeof tolgeeApiKey === "string" && tolgeeApiKey) {
+                await enableTolgeeDevTools(tolgeeApiKey);
             }
         }
         void injectTolgeeApiKey();
-    }, []);
-
-    // Tempo mode: the tempo lanes are the only thing in focus; the rest steps back and
-    // takes no input until tempo mode is done
-    const tempoMode = useTempoModeStore((s) => s.on);
-    const fieldEditing = useIsFieldEditMode();
-    const tempoModeClass = clsx(
-        "transition-opacity duration-200",
-        tempoMode && "pointer-events-none opacity-30 select-none",
-    );
-    // Record mode (Record path, owner 2026-12-03): only the field and its Record bar take input;
-    // the rest is shaded and inert until Done, so it's plain takes are still being recorded. The
-    // timeline is shaded less: its red band is where the takes record.
-    const recordMode = useRecordPathStore((s) => s.phase !== "idle");
-    const recordModeClass = clsx(
-        "transition-opacity duration-200",
-        recordMode && "pointer-events-none opacity-30 select-none",
-    );
+    }, [initialBootstrap]);
 
     return (
         <ErrorBoundary>
             <QueryClientProvider client={queryClient}>
-                {process.env.NODE_ENV !== "production" && (
-                    <ReactQueryDevtools initialIsOpen={false} />
+                {ReactQueryDevtools && postPaintReady && (
+                    <Suspense fallback={null}>
+                        <ReactQueryDevtools initialIsOpen={false} />
+                    </Suspense>
                 )}
                 <main className="app-frame bg-bg-1 text-text outline-accent fixed inset-0 flex min-h-0 min-w-0 flex-col overflow-hidden font-sans">
                     {/* Codegen mode indicator */}
@@ -344,28 +300,55 @@ function App() {
                             {tolgee.t("app.codegenBanner")}
                         </div>
                     )}
-                    <AlertModal />
-                    {isWebBuild && <WebWelcomeModal />}
-                    <ConvertShowDialog />
-                    {isWebBuild && <WebSettingsSheet />}
-                    {canSendReports && <ReportRecordingBar />}
-                    {canSendReports && (
-                        <ReportDrawer
-                            placement={drawerShown ? "sheet" : "overlay"}
-                        />
+                    {alertOpen && (
+                        <Suspense fallback={null}>
+                            <AlertModal />
+                        </Suspense>
                     )}
-                    {isWebBuild && <WebHomeScreenPrompt />}
-                    {isWebBuild && <WebVersionsDialog />}
-                    <ShortcutDispatcher />
-                    {!isWebBuild && <CheckForUpdatesHandler />}
-                    <CommandPalette />
-                    <ShortcutsDialog />
-                    <HelpDialog />
-                    {databaseIsReady && <AddDrillDialog />}
-                    <DrillImportFailedDialog />
-                    {databaseIsReady && <DrillImportCheckCard />}
-                    <MusicXmlChecksDialog />
-                    <LongPressGuard />
+                    {isWebBuild && (
+                        <Suspense fallback={null}>
+                            <WebWelcomeModal />
+                            <WebSettingsSheet />
+                            <WebHomeScreenPrompt />
+                            <WebVersionsDialog />
+                        </Suspense>
+                    )}
+                    {postPaintReady && (
+                        <Suspense fallback={null}>
+                            <ConvertShowDialog />
+                            <DrillImportFailedDialog />
+                        </Suspense>
+                    )}
+                    {canSendReports && reportActive && (
+                        <Suspense fallback={null}>
+                            <ReportDrawerBundle
+                                placement={drawerShown ? "sheet" : "overlay"}
+                            />
+                        </Suspense>
+                    )}
+                    {postPaintReady && (
+                        <Suspense fallback={null}>
+                            <ShortcutDispatcher />
+                            {!isWebBuild && <CheckForUpdatesHandler />}
+                            <LongPressGuard />
+                        </Suspense>
+                    )}
+                    <CommandPaletteHost />
+                    {shortcutsOpen && (
+                        <Suspense fallback={null}>
+                            <ShortcutsDialog />
+                        </Suspense>
+                    )}
+                    {helpOpen && (
+                        <Suspense fallback={null}>
+                            <HelpDialog />
+                        </Suspense>
+                    )}
+                    {musicXmlOpen && (
+                        <Suspense fallback={null}>
+                            <MusicXmlChecksDialog />
+                        </Suspense>
+                    )}
                     <WindowTooSmallNotice size={windowSize} />
                     {/* Always show LaunchPage when no file is selected, regardless of database state */}
                     {!databaseIsReady ? (
@@ -376,144 +359,20 @@ function App() {
                             />
                         </SelectedAudioFileProvider>
                     ) : welcomeBeforeShow ? (
-                        <WelcomeScreen />
+                        <Suspense fallback={null}>
+                            <WelcomeScreen />
+                        </Suspense>
                     ) : (
-                        <TooltipProvider
-                            delayDuration={500}
-                            skipDelayDuration={500}
-                        >
-                            <IsPlayingProvider>
-                                <SelectedPageProvider>
-                                    <SelectedMarchersProvider>
-                                        <SelectedAudioFileProvider>
-                                            <StateInitializer />
-                                            <FileActionHandlers />
-                                            <EditorActionHandlers />
-                                            <ModelFileDrop />
-                                            <ExportCoordinatesModal />
-                                            {/* Below SelectedMarchersProvider: its page bridge moves the
-                                                playhead to a page in the same commit before the provider
-                                                drops hidden marchers (fork #1552) */}
-                                            <TimelineResolverHost />
-                                            <View3dPublisher />
-                                            <SvgPreviewHandler />
-                                            <PreviewModeHost />
-                                            <TitleBar showControls />
-                                            <WorkingCopyConflictDialog />
-                                            <>
-                                                <div
-                                                    id="app"
-                                                    className="relative flex h-full min-h-0 w-full gap-8 px-8 pb-8"
-                                                >
-                                                    <div
-                                                        id="workspace"
-                                                        className="relative flex h-full min-h-0 w-full min-w-0 flex-col gap-8"
-                                                    >
-                                                        {preview ? (
-                                                            // Only the workspace switch, to go back, and the 3D View
-                                                            <PreviewToolbar />
-                                                        ) : (
-                                                            <div
-                                                                className={clsx(
-                                                                    tempoModeClass,
-                                                                    recordModeClass,
-                                                                )}
-                                                                inert={
-                                                                    tempoMode ||
-                                                                    recordMode
-                                                                }
-                                                            >
-                                                                <Toolbar
-                                                                    tempoMode={
-                                                                        tempoMode
-                                                                    }
-                                                                    tempoModeClass={
-                                                                        tempoModeClass
-                                                                    }
-                                                                />
-                                                            </div>
-                                                        )}
-                                                        <div
-                                                            className={clsx(
-                                                                "relative flex h-full min-h-0 min-w-0 gap-8",
-                                                                tempoModeClass,
-                                                                // the taller tempo pane can leave the sidebar short
-                                                                tempoMode &&
-                                                                    "overflow-hidden",
-                                                            )}
-                                                            inert={tempoMode}
-                                                        >
-                                                            {!preview && (
-                                                                <div
-                                                                    className={clsx(
-                                                                        "flex h-full min-h-0 shrink-0",
-                                                                        recordModeClass,
-                                                                    )}
-                                                                    inert={
-                                                                        recordMode
-                                                                    }
-                                                                >
-                                                                    <Sidebar />
-                                                                    <SidebarModal />
-                                                                </div>
-                                                            )}
-                                                            <Suspense>
-                                                                <ThreeField />
-                                                            </Suspense>
-                                                            {/* The Edit field mode holds the view still, fitted inside its rulers */}
-                                                            {!fieldEditing && (
-                                                                <>
-                                                                    <CanvasZoomControls
-                                                                        canvas={
-                                                                            threeZoomControls
-                                                                        }
-                                                                    />
-                                                                    <FieldDisplayBar />
-                                                                </>
-                                                            )}
-                                                        </div>
-                                                        <TimelineSplitter>
-                                                            <div
-                                                                className={clsx(
-                                                                    "flex min-h-0 flex-1 flex-col transition-opacity duration-200",
-                                                                    recordMode &&
-                                                                        "pointer-events-none opacity-60 select-none",
-                                                                )}
-                                                                inert={
-                                                                    recordMode
-                                                                }
-                                                            >
-                                                                <TimelineContainer />
-                                                            </div>
-                                                        </TimelineSplitter>
-                                                    </div>
-                                                    {!preview && (
-                                                        <InspectorDock
-                                                            layout={inspector}
-                                                            onOpenChange={
-                                                                setInspectorOpen
-                                                            }
-                                                            className={clsx(
-                                                                tempoModeClass,
-                                                                recordModeClass,
-                                                            )}
-                                                            inert={
-                                                                tempoMode ||
-                                                                recordMode
-                                                            }
-                                                        >
-                                                            <Inspector />
-                                                        </InspectorDock>
-                                                    )}
-                                                </div>
-                                            </>
-                                            <Toaster />
-                                        </SelectedAudioFileProvider>
-                                    </SelectedMarchersProvider>
-                                </SelectedPageProvider>
-                            </IsPlayingProvider>
-                        </TooltipProvider>
+                        <Suspense fallback={null}>
+                            <EditorWorkspace
+                                showOpenAtLoad={showOpenAtLoad}
+                                windowSize={windowSize}
+                                onDrawerPresentationChange={setDrawerShown}
+                            />
+                        </Suspense>
                     )}
+                    {/* Mounted eagerly so early update/error toasts are never dropped */}
+                    <Toaster />
                 </main>
             </QueryClientProvider>
         </ErrorBoundary>

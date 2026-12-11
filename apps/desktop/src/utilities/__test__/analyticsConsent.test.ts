@@ -9,7 +9,7 @@ vi.mock("@sentry/electron/renderer", () => ({ init: vi.fn() }));
 afterEach(() => vi.restoreAllMocks());
 
 describe("applyAnalyticsConsent", () => {
-    it("opts out of PostHog and disables Sentry", () => {
+    it("opts out of PostHog and disables Sentry", async () => {
         const out = vi
             .spyOn(posthog, "opt_out_capturing")
             .mockImplementation(() => {});
@@ -18,7 +18,7 @@ describe("applyAnalyticsConsent", () => {
             .mockImplementation(() => {});
         const init = vi.mocked(Sentry.init);
         init.mockClear();
-        applyAnalyticsConsent(true);
+        await applyAnalyticsConsent(true);
         expect(out).toHaveBeenCalled();
         expect(into).not.toHaveBeenCalled();
         expect(init).toHaveBeenCalledWith(
@@ -26,7 +26,7 @@ describe("applyAnalyticsConsent", () => {
         );
     });
 
-    it("opts in to PostHog and enables Sentry", () => {
+    it("opts in to PostHog and enables Sentry", async () => {
         const out = vi
             .spyOn(posthog, "opt_out_capturing")
             .mockImplementation(() => {});
@@ -35,7 +35,7 @@ describe("applyAnalyticsConsent", () => {
             .mockImplementation(() => {});
         const init = vi.mocked(Sentry.init);
         init.mockClear();
-        applyAnalyticsConsent(false);
+        await applyAnalyticsConsent(false);
         expect(into).toHaveBeenCalled();
         expect(out).not.toHaveBeenCalled();
         expect(init).toHaveBeenCalledWith(

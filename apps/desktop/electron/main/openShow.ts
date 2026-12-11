@@ -15,8 +15,6 @@ import * as fs from "fs";
 import * as path from "path";
 import { DatabaseSync } from "node:sqlite";
 import * as DatabaseServices from "../database/database.services";
-import { getOrm } from "../database/db";
-import { DrizzleMigrationService } from "../database/services/DrizzleMigrationService";
 import {
     applyFileVersionDecision,
     PAGE_MODEL_USER_VERSION,
@@ -196,6 +194,12 @@ async function openWithSuspension(
     let keepOpen = false;
     try {
         if (isNewFile) {
+            const [{ getOrm }, { DrizzleMigrationService }] = await Promise.all(
+                [
+                    import("../database/db"),
+                    import("../database/services/DrizzleMigrationService"),
+                ],
+            );
             const orm = getOrm(db);
             // A new, empty file starts at the timeline version (ADR 0012 §6).
             applyFileVersionDecision(db, true);
@@ -350,6 +354,10 @@ async function migrateTimelineFile(
     db: DatabaseSync,
     deps: OpenShowDeps,
 ): Promise<void> {
+    const [{ getOrm }, { DrizzleMigrationService }] = await Promise.all([
+        import("../database/db"),
+        import("../database/services/DrizzleMigrationService"),
+    ]);
     const migrator = new DrizzleMigrationService(getOrm(db), db);
     // Backed up before anything an older version couldn't open: a migration, or a raised version
     if (

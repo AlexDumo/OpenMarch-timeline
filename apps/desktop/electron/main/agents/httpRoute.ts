@@ -6,6 +6,7 @@ import {
     createMcpHandler,
     type McpServerFactory,
 } from "@modelcontextprotocol/server";
+import { DEFAULT_AGENTS_PORT } from "./agentsSettings";
 
 /**
  * The opt-in URL route (ADR 0022 §2, Implementation notes > URL route): Streamable HTTP at
@@ -14,7 +15,7 @@ import {
  * `Host` check stops DNS rebinding. 2025-era clients are served by the SDK's stateless legacy mode.
  */
 
-export const DEFAULT_AGENTS_PORT = 6272;
+export { DEFAULT_AGENTS_PORT };
 export const MCP_PATH = "/mcp";
 /** The largest request body taken (ADR 0022 §4.1) */
 export const MAX_REQUEST_BYTES = 1024 * 1024;

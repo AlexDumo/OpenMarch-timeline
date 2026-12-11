@@ -5,7 +5,6 @@
  * The text is in the app language (`./i18n`).
  */
 import { BrowserWindow, dialog } from "electron";
-import { captureException } from "@sentry/electron/main";
 import type { ConvertOnOpenDialogs } from "./convertOnOpenFlow";
 import { showConversionProgress, throttleProgress } from "./conversionProgress";
 import {
@@ -75,8 +74,11 @@ export function electronConvertOnOpenDialogs(
         async conversionFailed(fileName, error, backupPath) {
             if (conversionWorkersStopped()) return;
             // A file with no pages to convert is expected, not a bug.
-            if (error.message !== NO_PAGES_TO_CONVERT_MESSAGE)
-                captureException(error);
+            if (error.message !== NO_PAGES_TO_CONVERT_MESSAGE) {
+                void import("@sentry/electron/main")
+                    .then(({ captureException }) => captureException(error))
+                    .catch(() => undefined);
+            }
             await messageBox(win, {
                 type: "error",
                 title: t("convertShow.openFailed.convertTitle"),

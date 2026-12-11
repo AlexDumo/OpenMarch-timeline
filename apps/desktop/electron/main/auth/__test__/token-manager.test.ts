@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthTokens, PendingAuthFlow } from "../types";
 
-// electron-store and safeStorage stand-ins that keep everything in memory.
+// JsonStore and safeStorage stand-ins that keep everything in memory.
 const storeData = new Map<string, unknown>();
-vi.mock("electron-store", () => ({
+vi.mock("../../json-store", () => ({
     default: class {
         get(key: string) {
             return storeData.get(key);

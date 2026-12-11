@@ -9,7 +9,7 @@ const { storeData, documents } = vi.hoisted(() => ({
     documents: { path: "" },
 }));
 
-vi.mock("electron-store", () => ({
+vi.mock("../json-store", () => ({
     default: class {
         get(key: string) {
             return storeData.get(key);

@@ -3,7 +3,7 @@
  * they're left. The "Open on" settings live in Settings › General.
  */
 import { app, screen, type BrowserWindow } from "electron";
-import type Store from "electron-store";
+import type { JsonStore as Store } from "./json-store";
 import {
     listDisplays,
     parseSavedWindowState,

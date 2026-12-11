@@ -5,6 +5,7 @@ import {
     useContext,
     ReactNode,
 } from "react";
+import { getInitialBootstrap } from "@/global/bootstrap";
 
 interface ThemeContextProps {
     theme: string;
@@ -55,6 +56,21 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
     };
 
     useEffect(() => {
+        const bootstrap = getInitialBootstrap();
+        if (bootstrap) {
+            if (bootstrap.theme) {
+                showTheme(bootstrap.theme);
+            } else {
+                const preferredTheme = getSystemTheme();
+                showTheme(preferredTheme);
+                // Defer saving the initial system-theme default until after first paint
+                setTimeout(
+                    () => void window.electron?.setTheme(preferredTheme),
+                    0,
+                );
+            }
+            return;
+        }
         void window.electron?.getTheme().then((storedTheme: string | null) => {
             if (storedTheme) {
                 showTheme(storedTheme);

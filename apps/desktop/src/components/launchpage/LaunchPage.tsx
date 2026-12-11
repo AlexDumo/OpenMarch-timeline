@@ -1,6 +1,5 @@
 import { Button, ListItem } from "@openmarch/ui";
 import TitleBar from "../titlebar/TitleBar";
-import RecoverableShows from "./RecoverableShows";
 import clsx from "clsx";
 import {
     BugIcon,
@@ -14,23 +13,27 @@ import {
     TShirtIcon,
 } from "@phosphor-icons/react";
 import * as Tabs from "@radix-ui/react-tabs";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+    lazy,
+    Suspense,
+    useCallback,
+    useEffect,
+    useRef,
+    useState,
+} from "react";
 import { T, useTranslate } from "@tolgee/react";
 import { runAction } from "@/shortcuts/registry";
-import FilesContent from "./files/FilesContent";
-import WebShowLibrary from "../web/WebShowLibrary";
 import { isWebBuild } from "@/utilities/webBuild";
 import { canSendReports } from "@/feedback/openReport";
-import LearnContent from "./learn/LearnContent";
 import MacOS12Notice from "./MacOS12Notice";
-import Toaster from "../ui/Toaster";
-import NewShowDialog from "./NewShowDialog";
 import { useQueryClient } from "@tanstack/react-query";
 import { databaseReadyQueryOptions } from "@/hooks/useDatabaseReady";
 import WelcomeFlow from "../welcome/WelcomeFlow";
 import { shouldShowWelcomeFlow } from "../welcome/welcomeFlowSteps";
 import { useAnalyticsQuestionStore } from "@/stores/AnalyticsQuestionStore";
 import { useEditorModeStore } from "@/stores/EditorModeStore";
+import { ensureFullTranslations } from "@/global/singletons/Tolgee";
+import { getInitialBootstrap } from "@/global/bootstrap";
 import {
     clearNewShowDialogSessionFlag,
     NEW_SHOW_DIALOG_SESSION_KEY,
@@ -38,6 +41,16 @@ import {
     requestOpenNewShowDialog,
     shouldOpenNewShowDialogFromSession,
 } from "@/utilities/openNewShowDialog";
+
+const FilesContent = lazy(() => import("./files/FilesContent"));
+const WebShowLibrary = lazy(() => import("../web/WebShowLibrary"));
+const LearnContent = lazy(() =>
+    ensureFullTranslations().then(() => import("./learn/LearnContent")),
+);
+const RecoverableShows = lazy(() => import("./RecoverableShows"));
+const NewShowDialog = lazy(() =>
+    ensureFullTranslations().then(() => import("./NewShowDialog")),
+);
 
 interface LaunchPageProps {
     setDatabaseIsReady: (isReady: boolean) => void;
@@ -87,8 +100,10 @@ export default function LaunchPage({ setDatabaseIsReady }: LaunchPageProps) {
 
     useEffect(() => {
         const tryOpenFromPending = async () => {
-            const pendingFromStore =
-                (await window.electron.getPendingNewShowDialog()) === true;
+            const bootstrap = getInitialBootstrap();
+            const pendingFromStore = bootstrap
+                ? bootstrap.pendingNewShowDialog
+                : (await window.electron.getPendingNewShowDialog()) === true;
             const pendingFromSession = shouldOpenNewShowDialogFromSession();
 
             if (pendingFromStore || pendingFromSession) {
@@ -130,7 +145,9 @@ export default function LaunchPage({ setDatabaseIsReady }: LaunchPageProps) {
             <TitleBar />
             {/* Unpublished changes a crash left in working copies (ADR 0018) */}
             {!isWebBuild && !welcomeOpen && (
-                <RecoverableShows onRecovered={handleCreated} />
+                <Suspense fallback={null}>
+                    <RecoverableShows onRecovered={handleCreated} />
+                </Suspense>
             )}
             {/* First launch: the welcome flow is the whole page until it's
                 finished. Nothing shows while the stored mode is being read. */}
@@ -151,17 +168,22 @@ export default function LaunchPage({ setDatabaseIsReady }: LaunchPageProps) {
                             selectedTab={selectedTab}
                         />
                         {/* The web editor lists the shows kept in this browser */}
-                        {isWebBuild ? <WebShowLibrary /> : <FilesContent />}
-                        <LearnContent />
+                        <Suspense fallback={null}>
+                            {isWebBuild ? <WebShowLibrary /> : <FilesContent />}
+                            {selectedTab === "learn" && <LearnContent />}
+                        </Suspense>
                     </Tabs.Root>
                 )
             )}
-            <NewShowDialog
-                open={newShowOpen}
-                onOpenChange={setNewShowOpen}
-                onCreated={handleCreated}
-            />
-            <Toaster />
+            {newShowOpen && (
+                <Suspense fallback={null}>
+                    <NewShowDialog
+                        open={newShowOpen}
+                        onOpenChange={setNewShowOpen}
+                        onCreated={handleCreated}
+                    />
+                </Suspense>
+            )}
         </div>
     );
 }

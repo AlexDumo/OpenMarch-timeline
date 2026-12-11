@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@openmarch/ui";
 import { T, useTolgee, useTranslate } from "@tolgee/react";
 import { useEditorModeStore, type EditorMode } from "@/stores/EditorModeStore";
@@ -18,13 +18,15 @@ import {
     type WelcomeStepId,
 } from "./welcomeFlowSteps";
 import WelcomeStep from "./steps/WelcomeStep";
-import LanguageStep from "./steps/LanguageStep";
-import ThemeStep from "./steps/ThemeStep";
-import ModeStep from "./steps/ModeStep";
-import AnalyticsStep from "./steps/AnalyticsStep";
-import WhatsNewTour from "./steps/WhatsNewTour";
 import WelcomeFrame from "./WelcomeFrame";
 import { markAnalyticsAnswered } from "@/stores/AnalyticsQuestionStore";
+import { getInitialBootstrap } from "@/global/bootstrap";
+
+const LanguageStep = lazy(() => import("./steps/LanguageStep"));
+const ThemeStep = lazy(() => import("./steps/ThemeStep"));
+const ModeStep = lazy(() => import("./steps/ModeStep"));
+const AnalyticsStep = lazy(() => import("./steps/AnalyticsStep"));
+const WhatsNewTour = lazy(() => import("./steps/WhatsNewTour"));
 
 export interface WelcomeFlowProps {
     /**
@@ -118,18 +120,43 @@ export default function WelcomeFlow({
     const { t } = useTranslate();
     const tolgee = useTolgee(["language"]);
     const { theme, setTheme } = useTheme();
-    const [language, setLanguage] = useState<LanguageChoice | null>(null);
+    const initialBootstrap = useMemo(() => getInitialBootstrap(), []);
+    const [language, setLanguage] = useState<LanguageChoice | null>(() => {
+        if (!initialBootstrap) return null;
+        return initialBootstrap.language
+            ? { code: initialBootstrap.language, source: "saved" }
+            : { code: suggestedLanguage(), source: "suggested" };
+    });
     // Languages this flow switched to, so their (possibly late) language
     // events aren't mistaken for a change made elsewhere.
     const switchedTo = useRef(new Set<string>());
     const setMode = useEditorModeStore((state) => state.setMode);
     const [analyticsChoiceMade, setAnalyticsChoiceMade] = useState<
         boolean | null
-    >(null);
+    >(() =>
+        initialBootstrap
+            ? isAnalyticsChoiceMade(initialBootstrap.optOutAnalytics)
+            : null,
+    );
     // undefined while it's read; null for a new person.
     const [returning, setReturning] = useState<
         ReturningUserChoices | null | undefined
-    >(undefined);
+    >(() => {
+        if (!initialBootstrap) return undefined;
+        const isRet = isReturningUser(
+            {
+                optOutAnalytics: initialBootstrap.optOutAnalytics,
+                databasePath: initialBootstrap.databasePath,
+                recentFileCount: initialBootstrap.recentFileCount,
+            },
+            { isWeb: isWebBuild },
+        );
+        if (!isRet) return null;
+        return {
+            languageSaved: isSaved(initialBootstrap.language),
+            themeSaved: isSaved(initialBootstrap.theme),
+        };
+    });
     const [stepIndex, setStepIndex] = useState(0);
     const [chosenMode, setChosenMode] = useState<EditorMode | null>(null);
     // A mode was stored when the flow opened: it opened for the analytics
@@ -146,23 +173,27 @@ export default function WelcomeFlow({
 
     useEffect(() => {
         let active = true;
-        // The raw setting: unset means never chosen. getLanguage() can't
-        // tell, since it answers "en" for both.
-        void Promise.resolve(window.electron.invoke("settings:get", "language"))
-            .catch(() => undefined)
-            .then((saved: unknown) => {
-                if (!active) return;
-                setLanguage(
-                    (prev) =>
-                        prev ??
-                        (typeof saved === "string" && saved
-                            ? { code: saved, source: "saved" }
-                            : {
-                                  code: suggestedLanguage(),
-                                  source: "suggested",
-                              }),
-                );
-            });
+        if (!initialBootstrap) {
+            // The raw setting: unset means never chosen. getLanguage() can't
+            // tell, since it answers "en" for both.
+            void Promise.resolve(
+                window.electron.invoke("settings:get", "language"),
+            )
+                .catch(() => undefined)
+                .then((saved: unknown) => {
+                    if (!active) return;
+                    setLanguage(
+                        (prev) =>
+                            prev ??
+                            (typeof saved === "string" && saved
+                                ? { code: saved, source: "saved" }
+                                : {
+                                      code: suggestedLanguage(),
+                                      source: "suggested",
+                                  }),
+                    );
+                });
+        }
         // The app's language changing to something else was saved elsewhere:
         // main.tsx applying the stored one, or the Settings window.
         const { unsubscribe } = tolgee.on("language", ({ value }) => {
@@ -175,9 +206,10 @@ export default function WelcomeFlow({
             active = false;
             unsubscribe();
         };
-    }, [tolgee]);
+    }, [tolgee, initialBootstrap]);
 
     useEffect(() => {
+        if (initialBootstrap) return;
         let active = true;
         void readReturningUser().then((choices) => {
             if (active) setReturning(choices);
@@ -185,9 +217,10 @@ export default function WelcomeFlow({
         return () => {
             active = false;
         };
-    }, []);
+    }, [initialBootstrap]);
 
     useEffect(() => {
+        if (initialBootstrap) return;
         let active = true;
         void Promise.resolve(
             window.electron.invoke("settings:get", "optOutAnalytics"),
@@ -200,7 +233,7 @@ export default function WelcomeFlow({
         return () => {
             active = false;
         };
-    }, []);
+    }, [initialBootstrap]);
 
     // Until the analytics setting is read, assume the question is asked; the
     // first step is the same either way.
@@ -309,14 +342,16 @@ export default function WelcomeFlow({
 
     if (step === "whatsNew")
         return (
-            <WhatsNewTour
-                onDone={afterTour}
-                onSkip={afterTour}
-                onBack={back}
-                progress={progress}
-                onDevSkip={devSkip}
-                devSkipDisabled={devSkipDisabled}
-            />
+            <Suspense fallback={null}>
+                <WhatsNewTour
+                    onDone={afterTour}
+                    onSkip={afterTour}
+                    onBack={back}
+                    progress={progress}
+                    onDevSkip={devSkip}
+                    devSkipDisabled={devSkipDisabled}
+                />
+            </Suspense>
         );
 
     return (
@@ -371,19 +406,21 @@ export default function WelcomeFlow({
                 )
             }
         >
-            {step === "language" && (
-                <LanguageStep
-                    value={language?.code ?? ""}
-                    onChange={chooseLanguage}
-                />
-            )}
-            {step === "theme" && (
-                <ThemeStep value={theme} onChange={setTheme} />
-            )}
-            {step === "mode" && (
-                <ModeStep value={chosenMode} onChange={setChosenMode} />
-            )}
-            {step === "analytics" && <AnalyticsStep />}
+            <Suspense fallback={null}>
+                {step === "language" && (
+                    <LanguageStep
+                        value={language?.code ?? ""}
+                        onChange={chooseLanguage}
+                    />
+                )}
+                {step === "theme" && (
+                    <ThemeStep value={theme} onChange={setTheme} />
+                )}
+                {step === "mode" && (
+                    <ModeStep value={chosenMode} onChange={setChosenMode} />
+                )}
+                {step === "analytics" && <AnalyticsStep />}
+            </Suspense>
         </WelcomeFrame>
     );
 }

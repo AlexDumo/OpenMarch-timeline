@@ -14,6 +14,7 @@
     files: [
         "dist-electron",
         "dist",
+        "i18n",
         "node_modules",
         "electron/database/migrations",
         "!**/node_modules/canvas/**",

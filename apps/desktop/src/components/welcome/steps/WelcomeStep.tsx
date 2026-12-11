@@ -61,17 +61,25 @@ export default function WelcomeStep({
     const [allLoaded, setAllLoaded] = useState(false);
 
     useEffect(() => {
+        if (returning) return;
         let active = true;
-        tolgee
-            .loadRecords(APP_LANGUAGES.map(({ code }) => ({ language: code })))
-            .then(() => {
-                if (active) setAllLoaded(true);
-            })
-            .catch(() => undefined);
+        // Defer loading all 11 full dictionaries until after first paint; the
+        // greeting does not cycle until CYCLE_INTERVAL_MS (2.8 s).
+        const timer = setTimeout(() => {
+            void tolgee
+                .loadRecords(
+                    APP_LANGUAGES.map(({ code }) => ({ language: code })),
+                )
+                .then(() => {
+                    if (active) setAllLoaded(true);
+                })
+                .catch(() => undefined);
+        }, 500);
         return () => {
             active = false;
+            clearTimeout(timer);
         };
-    }, [tolgee]);
+    }, [tolgee, returning]);
 
     const keys = returning ? RETURNING_KEYS : CYCLED_KEYS;
     const cycling = allLoaded && !returning;

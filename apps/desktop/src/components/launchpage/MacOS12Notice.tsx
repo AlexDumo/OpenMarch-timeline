@@ -4,6 +4,7 @@ import { getButtonClassName } from "@openmarch/ui";
 import { ArrowSquareOutIcon, WarningIcon } from "@phosphor-icons/react";
 import { WEB_EDITOR_URL, siteUrl } from "@/global/siteUrl";
 import { isWebBuild } from "@/utilities/webBuild";
+import { getInitialBootstrap } from "@/global/bootstrap";
 
 /** The guide's section on macOS 12 (apps/website guides/start/install.mdx). */
 const MACOS_12_GUIDE_URL = siteUrl("/guides/start/install/#macos-12-monterey");
@@ -15,10 +16,13 @@ const MACOS_12_GUIDE_URL = siteUrl("/guides/start/install/#macos-12-monterey");
  * shows (`electron/main/macOS12Notice.ts`).
  */
 export default function MacOS12Notice() {
-    const [show, setShow] = useState(false);
+    const initialBootstrap = getInitialBootstrap();
+    const [show, setShow] = useState(
+        () => initialBootstrap?.showMacOS12Notice ?? false,
+    );
 
     useEffect(() => {
-        if (isWebBuild) return;
+        if (isWebBuild || initialBootstrap) return;
         let cancelled = false;
         window.electron
             .showMacOS12Notice()
@@ -29,7 +33,7 @@ export default function MacOS12Notice() {
         return () => {
             cancelled = true;
         };
-    }, []);
+    }, [initialBootstrap]);
 
     if (!show) return null;
 

@@ -11,7 +11,6 @@ import Constants from "../../src/global/Constants";
 import * as fs from "fs";
 import type AudioFile from "../../src/global/classes/AudioFile";
 import type { ModifiedAudioFileArgs } from "../../src/global/classes/AudioFile";
-import { getOrm } from "./db";
 import { handleSqlProxyWithDb, handleSqlReadBatchWithDb } from "./sqlProxy";
 import { parseSqlReadBatch } from "../main/view3dSql";
 import {
@@ -334,9 +333,9 @@ async function handleUnsafeSqlProxyWithDb(db: DatabaseSync, sql: string) {
     };
 }
 
-export const getOrmConnection = () => {
+export const getOpenPersistentConnection = (): DatabaseSync => {
     if (!persistentConnection) throw new Error("Db is not open");
-    return getOrm(persistentConnection);
+    return persistentConnection;
 };
 
 /** The long-lived connection the SQL proxies share, reopened when the show changes. */

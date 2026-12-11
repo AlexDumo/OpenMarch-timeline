@@ -1,7 +1,8 @@
-import { DEFAULT_AGENTS_PORT } from "./httpRoute";
+/** Default localhost port for the opt-in agents URL route. */
+export const DEFAULT_AGENTS_PORT = 6272;
 
 /**
- * The Agents settings, kept with the app's settings (electron-store), so the choice survives
+ * The Agents settings, kept with the app's settings, so the choice survives
  * restarts (ADR 0022 §1). Agents can't change any of them (§7): only the Settings window writes
  * them, through `settings:set`.
  */

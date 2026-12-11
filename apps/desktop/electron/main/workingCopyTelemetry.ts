@@ -8,7 +8,6 @@
  * are opted out. The summary is a diagnostic event (`privateDiagnostics.ts`): it goes without
  * the console breadcrumbs, which name files.
  */
-import { addBreadcrumb, captureMessage } from "@sentry/electron/main";
 import { diagnosticTags } from "./privateDiagnostics";
 import type { PublishMetrics } from "../database/workingCopy/WorkingCopySession";
 
@@ -25,15 +24,29 @@ export interface TelemetrySink {
 }
 
 const sentrySink: TelemetrySink = {
-    breadcrumb: (data) =>
-        addBreadcrumb({
-            category: "working-copy",
-            message: "publish",
-            level: "info",
-            data,
-        }),
-    summary: (tags, extra) =>
-        captureMessage("Working-copy session", { level: "info", tags, extra }),
+    breadcrumb: (data) => {
+        void import("@sentry/electron/main")
+            .then(({ addBreadcrumb }) =>
+                addBreadcrumb({
+                    category: "working-copy",
+                    message: "publish",
+                    level: "info",
+                    data,
+                }),
+            )
+            .catch(() => undefined);
+    },
+    summary: (tags, extra) => {
+        void import("@sentry/electron/main")
+            .then(({ captureMessage }) =>
+                captureMessage("Working-copy session", {
+                    level: "info",
+                    tags,
+                    extra,
+                }),
+            )
+            .catch(() => undefined);
+    },
 };
 
 const round = (n: number) => Math.round(n);
