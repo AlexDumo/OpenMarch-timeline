@@ -146,7 +146,8 @@ const ROTATE_LINE_WIDTH = 1;
  * A shape's rotate knob, center dot and pivot, in CSS px (08-shape-system-ux.md). The knob and
  * the dot sit a couple of handles apart, so they differ in fill as well as color: the knob is
  * the pivot's yellow ringed in black, as the turn guide it starts is drawn; the dot is solid in
- * the shape's color with a white edge, so it reads as the shape's own move grip
+ * the shape's color with a white edge, so it reads as the shape's own move grip. The plain
+ * selection box's rotate knob is drawn the same yellow, so every turn control looks alike
  */
 const KNOB_RADIUS = 5;
 const KNOB_RING = 1.5;
@@ -414,9 +415,9 @@ function SelectionBox({
                         cx={screen.rot.x}
                         cy={screen.rot.y}
                         r={clear ? CLEAR_ROTATE_RADIUS : half}
-                        fill="white"
-                        stroke={SELECTION_COLOR}
-                        strokeWidth={1}
+                        fill={PIVOT_COLOR}
+                        stroke="black"
+                        strokeWidth={KNOB_RING}
                     />
                 ) : (
                     <rect
