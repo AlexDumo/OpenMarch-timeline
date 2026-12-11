@@ -1,33 +1,25 @@
 /**
  * The 3D View scene (P3.1, design.md sections 4 to 6 and 9).
  *
- * Reads the show's venue settings, field properties and field image through
- * the window's query client, and assembles the field surface, the venue kit
- * (from the registry in `view3d/core/kits`), the shared environment and one
- * crowd. Each piece is built in its own effect, keyed only on the inputs it
- * uses, and is removed and disposed when those inputs change:
+ * Progressive launch staging (instant field & playback first):
  *
- * - environment: quality;
- * - kit: kit id, field footprint, venue params, quality, and whether the
- *   show has its own podium item in front of the field (which hides the
- *   venue's);
- * - field surface: field properties, the kit's surface style, venue params,
- *   field image, renderer limits;
- * - crowd: kit, crowd toggle, team colors, quality;
- * - lighting: applied to the environment and the kit, never rebuilds.
+ * 1. **Frame 0 (immediate)**: mounts the sky/lighting environment (with the
+ *    venue's lighting preset applied right away), a clean temporary ground
+ *    apron, a fast 2048 px preview field surface, and the stylized stand-in
+ *    performers + props. The camera frames the field immediately and playback
+ *    starts with zero waiting.
+ * 2. **After first paint**: dynamically imports ONLY the selected venue kit
+ *    (`loadKitBuilder`), builds it, removes the temporary ground apron, and
+ *    attaches the stadium/arena/gym.
+ * 3. **Next frame yield**: builds the crowd (when enabled) so the main thread
+ *    stays responsive.
+ * 4. **Background detail pass**: waits for DM Sans once, upgrades the field
+ *    surface to full resolution (up to 8192 px + turf normal/sheen + grain) in
+ *    a single paint, and builds the PMREM environment map for glossy metals.
  *
  * Quality follows the viewer's choice (`qualityPreference.ts`). In `auto`
  * it starts `high`, and after 3 seconds below 30 fps the scene switches to
  * `low` once and logs it (`qualityFallback.ts`, P5.1).
- *
- * What it built is published in `useView3dSceneStore` (`sceneStore.ts`) for
- * the camera rig and the overlay. The camera rig (`camera/CameraRig.tsx`,
- * P3.2) places and moves the camera. At a seat or floor camera with the
- * Human eye lens, `SeatView.tsx` draws what a person there sees instead of
- * the photo-matched camera, through the same post pipeline as bloom
- * (`PostFx.tsx`). Performers
- * (`performers/`), props (`props/PropBlocks.tsx`) and items with a built-in
- * model (`props/PitModels.tsx`) follow the editor's playback.
  */
 // cspell:ignore frameloop
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -44,9 +36,13 @@ import {
 import {
     ACESFilmicToneMapping,
     AgXToneMapping,
+    Color,
+    Mesh,
+    MeshStandardMaterial,
     NeutralToneMapping,
     PCFShadowMap,
     PerspectiveCamera,
+    PlaneGeometry,
     SRGBColorSpace,
     Vector3,
     WebGLRenderTarget,
@@ -65,8 +61,10 @@ import {
     createEnvironment,
     createEnvironmentMap,
     defaultCrowdPalette,
+    GROUND_LAYER,
     lightingValues,
     includePoints,
+    setGroundLayer,
     shadowRegionForField,
     type Environment,
     type LightingValues,
@@ -74,24 +72,32 @@ import {
 import { supportsPostPipeline } from "@/view3d/core/post";
 import { useCameraStore } from "./camera/cameraStore";
 import { useDirectorStore } from "./cinema/directorStore";
-import { buildFieldSurface, venueFootprint } from "@/view3d/core/field";
+import {
+    buildFieldSurface,
+    venueFootprint,
+    waitForFieldFonts,
+    type FieldSurface,
+} from "@/view3d/core/field";
 import { syncLightPools } from "./fieldLightPools";
+import { KIT_FIELD_ART, KIT_FIELD_TURF } from "@/view3d/core/kits/fieldLook";
+import { kitFieldStyle } from "@/view3d/core/kits/fieldStyle";
 import {
     DEFAULT_CROWD_DENSITY,
-    KIT_BUILDERS,
-    KIT_FIELD_ART,
-    KIT_FIELD_TURF,
     kitFieldProperties,
     placeKitField,
-    kitFieldStyle,
-} from "@/view3d/core/kits";
+} from "@/view3d/core/kits/kitField";
+import { loadKitBuilder } from "@/view3d/core/kits/loadKit";
 import type {
     CameraSeat,
     FieldFootprint,
     KitResult,
     VenueParams,
 } from "@/view3d/core/types";
-import { shownKit, type VenueSettings } from "@/view3d/core/venueSettings";
+import {
+    lightingForKit,
+    shownKit,
+    type VenueSettings,
+} from "@/view3d/core/venueSettings";
 import CameraRig from "./camera/CameraRig";
 import CameraPosePublisher from "./camera/CameraPosePublisher";
 import { DEFAULT_NEAR } from "./camera/rigMath";
@@ -127,6 +133,9 @@ export const CAMERA_NEAR = DEFAULT_NEAR;
  */
 export const SNAP_DT = 1e4;
 
+/** Preview field texture long side (px) for instant Frame 0 paint. */
+const PREVIEW_FIELD_LONG_SIDE = 2048;
+
 /** The tone curve a venue's lighting asks for; ACES unless it says otherwise. */
 const TONE_MAPPING: Record<
     NonNullable<LightingValues["toneMapping"]>,
@@ -143,6 +152,28 @@ function prefersReducedMotion(): boolean {
         typeof window.matchMedia === "function" &&
         window.matchMedia("(prefers-reduced-motion: reduce)").matches
     );
+}
+
+/**
+ * Runs `fn` after the browser paints the current frame plus an optional
+ * breather (`delayMs`) so interactive input and playback stay responsive while
+ * progressive stages stream in.
+ */
+function afterNextPaint(fn: () => void, delayMs = 0): () => void {
+    let raf = 0;
+    let timer = 0;
+    let cancelled = false;
+    raf = window.requestAnimationFrame(() => {
+        if (cancelled) return;
+        timer = window.setTimeout(() => {
+            if (!cancelled) fn();
+        }, delayMs);
+    });
+    return () => {
+        cancelled = true;
+        window.cancelAnimationFrame(raf);
+        window.clearTimeout(timer);
+    };
 }
 
 /** Puts the camera at a seat, looking at its target. No animation. */
@@ -166,6 +197,8 @@ function useStable<T>(value: T, key: string): T {
     return ref.current.value;
 }
 
+const EMPTY_SAVED_CAMERAS: ShowVenueCameras = {};
+
 /** The 3D View canvas, filling its parent. */
 export default function Scene() {
     const venue = useVenueSettings();
@@ -177,10 +210,25 @@ export default function Scene() {
     const quality = useView3dSceneStore((s) => s.quality);
     const onBattery = useView3dSceneStore((s) => s.onBattery);
     const resolution = useView3dSceneStore((s) => s.resolution);
+    const fieldReady = useView3dSceneStore((s) => s.loading.fieldReady);
 
-    // Cameras load first too, so a venue opens on the show's first camera.
-    const ready =
-        venue.data && showCameras.data && field.data && fieldImage.loaded;
+    // Mount as soon as venue & field properties are available: don't block on
+    // decoding large field images or loading saved camera lists.
+    const ready = !!(venue.data && field.data);
+    const previewFootprint = useMemo(() => {
+        if (!venue.data || !field.data) return undefined;
+        const resolvedKit = shownKit(venue.data.kit, field.data);
+        const style = kitFieldStyle(resolvedKit, field.data);
+        return venueFootprint(field.data, style);
+    }, [venue.data, field.data]);
+    const previewKitId = useMemo(
+        () =>
+            venue.data && field.data
+                ? shownKit(venue.data.kit, field.data)
+                : null,
+        [venue.data, field.data],
+    );
+
     return (
         <div
             className="absolute inset-0"
@@ -188,6 +236,7 @@ export default function Scene() {
             data-kit={kitId ?? ""}
             data-lighting={lighting ?? ""}
             data-quality={quality}
+            data-field-ready={fieldReady ? "true" : "false"}
         >
             <Canvas
                 shadows
@@ -215,12 +264,19 @@ export default function Scene() {
                 {ready && (
                     <SceneContents
                         settings={venue.data!}
-                        savedCameras={showCameras.data!.venues}
+                        savedCameras={
+                            showCameras.data?.venues ?? EMPTY_SAVED_CAMERAS
+                        }
                         fieldProperties={field.data!}
                         image={fieldImage.image}
                     />
                 )}
-                {ready && <CameraRig />}
+                {ready && (
+                    <CameraRig
+                        previewFootprint={previewFootprint}
+                        previewKitId={previewKitId}
+                    />
+                )}
                 {ready && <CameraPosePublisher />}
                 <DrawWhenNeeded />
             </Canvas>
@@ -236,7 +292,9 @@ interface SceneContentsProps {
 }
 
 /** How long the scene must add no shaders before the warm-up runs (ms). */
-const WARM_AFTER_MS = 1000;
+const WARM_AFTER_MS = 2500;
+/** Full-resolution field cap at low quality (4x fewer pixels than 8192). */
+const LOW_QUALITY_FIELD_LONG_SIDE = 4096;
 
 // eslint-disable-next-line max-lines-per-function
 function SceneContents({
@@ -249,8 +307,8 @@ function SceneContents({
     const scene = useThree((s) => s.scene);
     const camera = useThree((s) => s.camera);
     // Effects below rebuild parts of the scene outside React's props: draw
-    // the result after any render.
-    useEffect(() => requestDraw(1000));
+    // the result after any render (one frame window, not a 1 s spin).
+    useEffect(() => requestDraw(60));
     const quality = useView3dSceneStore((s) => s.quality);
     const kit = useView3dSceneStore((s) => s.kit);
     const [env, setEnv] = useState<Environment | null>(null);
@@ -292,7 +350,8 @@ function SceneContents({
         gl.shadowMap.needsUpdate = true;
     }, [gl, quality]);
 
-    // Environment: sky, hemisphere light, sun and fog.
+    // Environment: sky, hemisphere light, sun and fog. Built immediately so
+    // the preview field has proper sky and light on Frame 0.
     useEffect(() => {
         const environment = createEnvironment({ quality });
         scene.add(environment.root);
@@ -306,10 +365,46 @@ function SceneContents({
         };
     }, [scene, quality]);
 
-    // The sun's shadow map covers the field and the stands, about 6 cm a
-    // texel where the old map was 12 (fidelity.md §6).
+    // Tasteful temporary ground apron while the venue kit is loading/building,
+    // so the field sits grounded in a serene world instead of floating over a
+    // void. Disposed the instant the real venue kit mounts.
     useEffect(() => {
-        if (!env || !kit) return;
+        if (kit) return;
+        const preset = lightingForKit(kitId, settings.lighting);
+        const v = lightingValues(preset);
+        const fp = JSON.parse(footprintKey) as FieldFootprint;
+        const cx = (fp.minX + fp.maxX) / 2;
+        const cz = (fp.minZ + fp.maxZ) / 2;
+        const geo = new PlaneGeometry(1600, 1600);
+        const mat = new MeshStandardMaterial({
+            color: new Color(v.envGround),
+            roughness: 0.96,
+            metalness: 0,
+        });
+        setGroundLayer(mat, GROUND_LAYER.ground);
+        const mesh = new Mesh(geo, mat);
+        mesh.name = "view3d-loading-ground";
+        mesh.rotation.x = -Math.PI / 2;
+        mesh.position.set(cx, -0.04, cz);
+        mesh.receiveShadow = true;
+        scene.add(mesh);
+        return () => {
+            scene.remove(mesh);
+            geo.dispose();
+            mat.dispose();
+        };
+    }, [scene, kit, kitId, settings.lighting, footprintKey]);
+
+    // The sun's shadow map covers the field and the stands, about 6 cm a
+    // texel where the old map was 12 (fidelity.md §6). Before the kit mounts,
+    // fit to the field alone so preview performers cast crisp sun shadows.
+    useEffect(() => {
+        if (!env) return;
+        const fp = JSON.parse(footprintKey) as FieldFootprint;
+        if (!kit) {
+            env.setShadowRegion(shadowRegionForField(fp));
+            return;
+        }
         kit.root.updateMatrixWorld(true);
         const p = new Vector3();
         const seats = kit.seatRows.flatMap((row) =>
@@ -320,14 +415,7 @@ function SceneContents({
                         .toArray() as Vector3Tuple,
             ),
         );
-        env.setShadowRegion(
-            includePoints(
-                shadowRegionForField(
-                    JSON.parse(footprintKey) as FieldFootprint,
-                ),
-                seats,
-            ),
-        );
+        env.setShadowRegion(includePoints(shadowRegionForField(fp), seats));
     }, [env, kit, footprintKey]);
 
     // The show's camera lists. Set before the kit, so a new kit opens on
@@ -341,6 +429,7 @@ function SceneContents({
     // locked, so its home is where it stands.
     const { data: items } = useQuery(allItemsQueryOptions());
     const { data: rows } = useQuery(allMarcherRowsQueryOptions());
+    const itemsLoaded = items !== undefined && rows !== undefined;
     const hiddenItemIds = useView3dSyncStore((s) => s.hiddenItemIds);
     const venuePodium = useMemo(() => {
         const homes = new Map((rows ?? []).map((m) => [m.id, m]));
@@ -364,29 +453,89 @@ function SceneContents({
         );
     }, [items, rows, hiddenItemIds, fieldProperties]);
 
-    // Kit: rebuilt only for a new kit id, footprint, params, quality or podium.
+    // Stage 2 — Venue Kit: dynamically imported and built AFTER the preview
+    // field and stand-in performers have painted to the screen. Waits for
+    // `itemsLoaded` so we never build the stadium twice if the show has a podium.
+    useEffect(() => {
+        if (!itemsLoaded) return;
+        let cancelled = false;
+        let built: KitResult | null = null;
+        useView3dSceneStore
+            .getState()
+            ._setLoading({ venueReady: false, crowdReady: false });
+
+        const cancelPaint = afterNextPaint(() => {
+            void loadKitBuilder(kitId)
+                .then((builder) => {
+                    if (cancelled) return;
+                    const footprint = JSON.parse(
+                        footprintKey,
+                    ) as FieldFootprint;
+                    built = builder({
+                        footprint,
+                        params,
+                        quality,
+                        venuePodium,
+                        fieldStyle,
+                    });
+                    if (cancelled) {
+                        built.dispose();
+                        built = null;
+                        return;
+                    }
+                    scene.add(built.root);
+                    const store = useView3dSceneStore.getState();
+                    store._setKit(kitId, built);
+                    store._setLoading({ venueReady: true });
+                    requestDraw(100);
+                })
+                .catch((error: unknown) => {
+                    console.error(
+                        `3D View: failed to load venue kit "${kitId}"`,
+                        error,
+                    );
+                });
+        }, 80);
+
+        return () => {
+            cancelled = true;
+            cancelPaint();
+            if (built) {
+                scene.remove(built.root);
+                const store = useView3dSceneStore.getState();
+                if (store.kit === built) store._setKit(null, null);
+                built.dispose();
+                built = null;
+            }
+        };
+    }, [
+        scene,
+        kitId,
+        footprintKey,
+        params,
+        quality,
+        venuePodium,
+        fieldStyle,
+        itemsLoaded,
+    ]);
+
+    // Stage 1 & Stage 4 — Field surface:
+    // Paints a crisp 2048 px preview immediately on Frame 0 (~15 ms), then
+    // once the venue & crowd have mounted and fonts load, upgrades in a single
+    // pass to full resolution (4096 px at low quality, 8192 px at high) with
+    // turf normal/sheen detail and cached grain.
+    const fieldRef = useRef<{
+        surface: FieldSurface;
+        stopPools: () => void;
+    } | null>(null);
+    const crowdReady = useView3dSceneStore((s) => s.loading.crowdReady);
     useEffect(() => {
         const footprint = JSON.parse(footprintKey) as FieldFootprint;
-        const built = KIT_BUILDERS[kitId]({
-            footprint,
-            params,
-            quality,
-            venuePodium,
-            fieldStyle,
-        });
-        scene.add(built.root);
-        useView3dSceneStore.getState()._setKit(kitId, built);
-        return () => {
-            scene.remove(built.root);
-            const store = useView3dSceneStore.getState();
-            if (store.kit === built) store._setKit(null, null);
-            built.dispose();
-        };
-    }, [scene, kitId, footprintKey, params, quality, venuePodium, fieldStyle]);
+        const maxTex = gl.capabilities.maxTextureSize;
+        const anisotropy = gl.capabilities.getMaxAnisotropy();
 
-    // Field surface.
-    useEffect(() => {
-        const surface = buildFieldSurface({
+        // Frame 0 preview: fast 2048 px surface without grain or normal map.
+        const preview: FieldSurface = buildFieldSurface({
             fieldProperties: surfaceField,
             theme: fieldProperties.theme,
             style: fieldStyle,
@@ -394,22 +543,29 @@ function SceneContents({
             turf: KIT_FIELD_TURF[kitId],
             params,
             image,
-            maxTextureSize: gl.capabilities.maxTextureSize,
-            anisotropy: gl.capabilities.getMaxAnisotropy(),
+            maxTextureSize: maxTex,
+            anisotropy,
+            longSide: PREVIEW_FIELD_LONG_SIDE,
+            skipDetail: true,
+            skipGrain: true,
+            waitForFonts: false,
         });
-        placeKitField(
-            surface.mesh,
-            surfaceField,
-            fieldProperties,
-            JSON.parse(footprintKey) as FieldFootprint,
-        );
-        scene.add(surface.mesh);
-        // The kit's lamps paint their pools of light on the field at night.
-        const stopPools = syncLightPools(surface);
+        placeKitField(preview.mesh, surfaceField, fieldProperties, footprint);
+        scene.add(preview.mesh);
+        const stopPools = syncLightPools(preview);
+        fieldRef.current = { surface: preview, stopPools };
+        useView3dSceneStore
+            .getState()
+            ._setLoading({ fieldReady: true, fieldDetailReady: false });
+
         return () => {
-            stopPools();
-            scene.remove(surface.mesh);
-            surface.dispose();
+            const current = fieldRef.current;
+            if (current) {
+                current.stopPools();
+                scene.remove(current.surface.mesh);
+                current.surface.dispose();
+                fieldRef.current = null;
+            }
         };
     }, [
         scene,
@@ -423,30 +579,141 @@ function SceneContents({
         image,
     ]);
 
-    // Crowd: one instanced mesh from the kit's seat rows.
+    // Stage 4 — Deferred full-resolution field upgrade once venue & crowd are
+    // on screen so the large texture paint & upload never blocks initial launch
+    // or venue mount.
     useEffect(() => {
-        if (!kit || !settings.crowd || kit.seatRows.length === 0) return;
-        const crowd = buildCrowd(kit.seatRows, {
-            density: kit.crowdDensity ?? DEFAULT_CROWD_DENSITY,
-            palette: defaultCrowdPalette({ homeColor, awayColor }),
-            quality,
-            ...kit.crowd,
+        if (!kit || !crowdReady) return;
+        let cancelled = false;
+        let cancelUpgrade = () => {};
+        const footprint = JSON.parse(footprintKey) as FieldFootprint;
+        const maxTex = gl.capabilities.maxTextureSize;
+        const anisotropy = gl.capabilities.getMaxAnisotropy();
+
+        void waitForFieldFonts().then(() => {
+            if (cancelled) return;
+            cancelUpgrade = afterNextPaint(() => {
+                if (cancelled || !fieldRef.current) return;
+                const full = buildFieldSurface({
+                    fieldProperties: surfaceField,
+                    theme: fieldProperties.theme,
+                    style: fieldStyle,
+                    centerArt: KIT_FIELD_ART[kitId],
+                    turf: KIT_FIELD_TURF[kitId],
+                    params,
+                    image,
+                    maxTextureSize: maxTex,
+                    anisotropy,
+                    longSide:
+                        quality === "low"
+                            ? LOW_QUALITY_FIELD_LONG_SIDE
+                            : undefined,
+                    // Fonts are already loaded above: no second repaint.
+                    waitForFonts: false,
+                });
+                placeKitField(
+                    full.mesh,
+                    surfaceField,
+                    fieldProperties,
+                    footprint,
+                );
+                const prev = fieldRef.current;
+                prev.stopPools();
+                scene.remove(prev.surface.mesh);
+                prev.surface.dispose();
+                scene.add(full.mesh);
+                fieldRef.current = {
+                    surface: full,
+                    stopPools: syncLightPools(full),
+                };
+                useView3dSceneStore
+                    .getState()
+                    ._setLoading({ fieldDetailReady: true });
+                requestDraw(100);
+            }, 150);
         });
-        // Seat rows are in kit-root space, so the crowd lives under the root.
-        kit.root.add(crowd.object);
-        clearAroundCamera(crowd, kit, camera);
-        useView3dSceneStore.getState()._setCrowd(crowd);
+
         return () => {
-            kit.root.remove(crowd.object);
+            cancelled = true;
+            cancelUpgrade();
+        };
+    }, [
+        scene,
+        gl,
+        kit,
+        crowdReady,
+        quality,
+        fieldProperties,
+        surfaceField,
+        footprintKey,
+        fieldStyle,
+        kitId,
+        params,
+        image,
+    ]);
+
+    // Stage 3 — Crowd: built on the frame AFTER the venue kit mounts so it
+    // never stacks on top of the stadium's build time.
+    useEffect(() => {
+        if (!kit) return;
+        if (!settings.crowd || kit.seatRows.length === 0) {
+            useView3dSceneStore.getState()._setLoading({ crowdReady: true });
+            return;
+        }
+        let cancelled = false;
+        let crowd: ReturnType<typeof buildCrowd> | null = null;
+        useView3dSceneStore.getState()._setLoading({ crowdReady: false });
+        const cancelPaint = afterNextPaint(() => {
+            if (cancelled) return;
+            crowd = buildCrowd(kit.seatRows, {
+                density: kit.crowdDensity ?? DEFAULT_CROWD_DENSITY,
+                palette: defaultCrowdPalette({ homeColor, awayColor }),
+                quality,
+                ...kit.crowd,
+            });
+            // Seat rows are in kit-root space, so the crowd lives under the root.
+            kit.root.add(crowd.object);
+            clearAroundCamera(crowd, kit, camera);
             const store = useView3dSceneStore.getState();
-            if (store.crowd === crowd) store._setCrowd(null);
-            crowd.dispose();
+            store._setCrowd(crowd);
+            store._setLoading({ crowdReady: true });
+            requestDraw(100);
+        }, 80);
+        return () => {
+            cancelled = true;
+            cancelPaint();
+            if (crowd) {
+                kit.root.remove(crowd.object);
+                const store = useView3dSceneStore.getState();
+                if (store.crowd === crowd) store._setCrowd(null);
+                crowd.dispose();
+                crowd = null;
+            }
         };
     }, [camera, kit, settings.crowd, homeColor, awayColor, quality]);
 
-    // Lighting: drives the environment and the kit's own lights.
+    // Lighting: drives the environment immediately (even before the kit
+    // arrives so Frame 0 already matches day/dusk/night/show), and drives the
+    // kit's own lights once the kit mounts.
     useEffect(() => {
-        if (!env || !kit) return;
+        if (!env) return;
+        if (!kit) {
+            const preset = lightingForKit(kitId, settings.lighting);
+            const fp = JSON.parse(footprintKey) as FieldFootprint;
+            const focus: Vector3Tuple = [
+                (fp.minX + fp.maxX) / 2,
+                0,
+                (fp.minZ + fp.maxZ) / 2,
+            ];
+            env.setSurroundings(kitId !== "blank");
+            env.setLandRoads([]);
+            const values = env.setLighting(preset, focus);
+            gl.toneMappingExposure = env.exposure;
+            gl.toneMapping = TONE_MAPPING[values.toneMapping ?? "aces"];
+            const store = useView3dSceneStore.getState();
+            store._setBlobLight(blobLightOf(values, [], env.sun.castShadow));
+            return;
+        }
         const preset = kit.lightingPresets.includes(settings.lighting)
             ? settings.lighting
             : kit.defaultLighting;
@@ -470,7 +737,7 @@ function SceneContents({
         store._setBlobLight(
             blobLightOf(values, collectBlobLamps(kit.root), env.sun.castShadow),
         );
-    }, [gl, env, kit, settings.lighting]);
+    }, [gl, env, kit, kitId, footprintKey, settings.lighting]);
 
     // Shaders for the kit's other lighting presets, compiled in the
     // background once the scene stops adding shaders (`warmLighting.ts`).
@@ -488,9 +755,18 @@ function SceneContents({
         warm.programs = programs;
         window.clearTimeout(warm.timer);
         warm.timer = window.setTimeout(() => {
-            const { kit, lighting } = useView3dSceneStore.getState();
+            const { kit, lighting, loading } = useView3dSceneStore.getState();
             const environment = envRef.current;
-            if (!kit || !environment || !lighting) return;
+            if (
+                !kit ||
+                !environment ||
+                !lighting ||
+                !loading.venueReady ||
+                !loading.crowdReady ||
+                !loading.performersReady ||
+                !loading.fieldDetailReady
+            )
+                return;
             // With the post pass on (bloom, focus or the Human eye lens), the
             // scene draws into its target, and a material compiles
             // differently for a target than for the canvas: each preset
@@ -536,19 +812,24 @@ function SceneContents({
     useEffect(() => () => window.clearTimeout(warmRef.current.timer), []);
 
     // Environment map: what brass and glossy surfaces reflect, in the
-    // preset's sky (instruments.md §4). Rebuilt for a new preset.
+    // preset's sky (instruments.md §4). Built synchronously for the initial
+    // lighting mood so `scene.environment` is already present before marchers,
+    // venue, and crowd compile their shaders — avoiding a costly full-scene
+    // shader recompile when `scene.environment` flips from null to a texture.
     const appliedLighting = useView3dSceneStore((s) => s.lighting);
+    const effectiveLighting =
+        appliedLighting ?? lightingForKit(kitId, settings.lighting);
     const lightingVenue = kit?.lightingVenue;
     useEffect(() => {
-        if (!appliedLighting || !gl.capabilities.isWebGL2) return;
-        const map = createEnvironmentMap(gl, appliedLighting, lightingVenue);
+        if (!gl.capabilities.isWebGL2) return;
+        const map = createEnvironmentMap(gl, effectiveLighting, lightingVenue);
         scene.environment = map.texture;
         scene.environmentIntensity = 0.6;
         return () => {
             if (scene.environment === map.texture) scene.environment = null;
             map.dispose();
         };
-    }, [gl, scene, appliedLighting, lightingVenue]);
+    }, [gl, scene, effectiveLighting, lightingVenue]);
 
     // Bloom and lens ghosts, for a venue whose lighting asks for them and
     // only at high quality (`PostFx.tsx`), and depth of field while the view

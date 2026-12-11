@@ -25,6 +25,7 @@ import { startPrefsSync, useView3dSceneStore } from "./sceneStore";
 import Scene from "./Scene";
 import { useKitShowCredits } from "./useKitShowCredits";
 import { composeChecksUniformPacks } from "@/hooks/queries/useUniformPack";
+import { prefetchBaseMarcherAssets } from "./performers/marchers/marcherAssets";
 
 /**
  * What the viewport shows instead of the scene, as a translation key, or null
@@ -87,6 +88,9 @@ export default function View3dRoot() {
         const stopSync = startView3dSync(window.view3d, queryClient);
         // Graphics choices saved elsewhere on this computer apply at once.
         const stopPrefs = startPrefsSync();
+        // Start fetching base marcher assets (manifest, h100 clips, neutral body)
+        // in parallel with initial SQL queries so real 3D models land sooner.
+        prefetchBaseMarcherAssets();
         return () => {
             stopSync();
             stopPrefs();

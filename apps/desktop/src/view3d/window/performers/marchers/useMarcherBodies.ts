@@ -1,7 +1,7 @@
 /**
  * Loads, bakes and builds the 3D View's marchers for the current show
  * (ADR 0010 D-7). Returns null until they are ready; the caller keeps the
- * cylinders until then.
+ * stand-in figures until then.
  */
 import { prepBase } from "./platformClip";
 import { plainRow } from "@/view3d/core/marchers/planner";
@@ -10,15 +10,18 @@ import type { AnimationClip } from "three";
 import type { Manifest } from "@/view3d/render/step-blend.js";
 import type { ChannelBake } from "@/view3d/render/channelBake";
 import {
+    BODY_TYPES,
     classSuffix,
     type BodyType,
     type HeightClass,
 } from "@/view3d/core/marchers/looks";
+import type { GlbClipPack } from "./glbClipPack";
 import {
+    areClipPacksReady,
     joinManifests,
-    loadBodies,
-    loadClassClips,
-    loadCrabClips,
+    loadBodySet,
+    loadClassClipPack,
+    loadCrabClipPack,
     loadCrabManifest,
     loadManifest,
     type LoadedBody,
@@ -36,17 +39,24 @@ import { hornRowSpec } from "./hornRows";
 import { mirrorClip, shiftLoop, stillClip } from "./mirrorClip";
 
 /**
- * Clips by name, with the ones a manifest marks `mirror_of` or `still_of`
- * made the first time they're asked for: crab right's loops and halts are
- * crab left's mirrored, the loops a count on (`shift`), so they ship once,
- * and a stop-and-go's still count holds its stop's last pose.
+ * Clips by name, backed by eager clips and/or lazy `GlbClipPack`s, with the
+ * ones a manifest marks `mirror_of` or `still_of` made the first time they're
+ * asked for: crab right's loops and halts are crab left's mirrored, the loops
+ * a count on (`shift`), so they ship once, and a stop-and-go's still count
+ * holds its stop's last pose.
  */
 export class ClipSet extends Map<string, AnimationClip> {
     private readonly mirrors = new Map<string, { of: string; shift: number }>();
     private readonly stills = new Map<string, string>();
+    private readonly packs: readonly GlbClipPack[];
 
-    constructor(clips: Iterable<AnimationClip>, manifest: Manifest | null) {
+    constructor(
+        clips: Iterable<AnimationClip>,
+        manifest: Manifest | null,
+        packs: readonly GlbClipPack[] = [],
+    ) {
         super();
+        this.packs = packs;
         for (const c of clips) this.set(c.name, c);
         const entries = manifest
             ? Array.isArray(manifest)
@@ -63,8 +73,21 @@ export class ClipSet extends Map<string, AnimationClip> {
                 this.stills.set(e.name, e.still_of);
     }
 
-    override get(name: string): AnimationClip | undefined {
+    private findRaw(name: string): AnimationClip | undefined {
         const have = super.get(name);
+        if (have) return have;
+        for (const pack of this.packs) {
+            const decoded = pack.get(name);
+            if (decoded) {
+                this.set(name, decoded);
+                return decoded;
+            }
+        }
+        return undefined;
+    }
+
+    override get(name: string): AnimationClip | undefined {
+        const have = this.findRaw(name);
         if (have) return have;
         const still = this.stills.get(name);
         if (still !== undefined) {
@@ -75,7 +98,7 @@ export class ClipSet extends Map<string, AnimationClip> {
             return clip;
         }
         const mirror = this.mirrors.get(name);
-        const source = mirror && super.get(mirror.of);
+        const source = mirror && this.findRaw(mirror.of);
         if (!mirror || !source) return undefined;
         const mirrored = mirrorClip(source, name);
         const clip = mirror.shift ? shiftLoop(mirrored, name) : mirrored;
@@ -90,55 +113,125 @@ export interface MarcherAssets {
     /** Clips by name, for every class loaded so far. */
     clips: Map<string, AnimationClip>;
     classes: ReadonlySet<HeightClass>;
-    /** Which request these assets answer: the classes, and whether the crab clips came too. */
+    /**
+     * True once every requested height class and percussion crab pack has
+     * loaded; false during the fast Stage-1 pass (h100 clips only) so real
+     * 3D marchers appear immediately while extra heights and crab stream in.
+     */
+    isFull?: boolean;
+    /** Which request these assets answer: the classes, bodies and crab flag. */
     key: string;
 }
 
 /**
  * The bodies, the manifest and the clips of `classes`, once loaded. `crab`
  * adds the crab step's clips, for a show with percussion.
+ *
+ * Loads in two stages when extra height classes or percussion crab packs are
+ * needed and not yet cached:
+ * - Stage 1 (`isFull: false`): loads only the needed body types, `manifest.json`
+ *   and `clips-h100.glb` (already prefetched on window open), getting full 3D
+ *   uniformed marchers on screen quickly;
+ * - Stage 2 (`isFull: true`): finishes the remaining height classes and crab
+ *   packs in the background and upgrades seamlessly.
  */
 export function useMarcherAssets(
     classes: readonly HeightClass[],
     crab = false,
+    bodyTypes: readonly BodyType[] = BODY_TYPES,
 ): MarcherAssets | null {
     const classKey = [...new Set(classes)].sort().join(",");
-    const key = `${classKey}|${crab ? "crab" : ""}`;
+    const bodyKey = [...new Set(bodyTypes)].sort().join(",");
+    const key = `${classKey}|${crab ? "crab" : ""}|${bodyKey}`;
     const [assets, setAssets] = useState<MarcherAssets | null>(null);
     useEffect(() => {
+        // Nothing to load before marchers arrive from the database.
+        if (!classKey || !bodyKey) return;
         let live = true;
-        const wanted = classKey
-            ? (classKey.split(",").map(Number) as HeightClass[])
-            : [];
-        Promise.all([
-            loadBodies(),
-            loadManifest(),
-            Promise.all(wanted.map(loadClassClips)),
-            crab ? loadCrabManifest() : null,
-            crab ? Promise.all(wanted.map(loadCrabClips)) : [],
-        ])
-            .then(([bodies, manifest, perClass, crabManifest, crabClips]) => {
-                if (!live) return;
-                const clips = new ClipSet(
-                    [...perClass, ...crabClips].flat(),
-                    crabManifest,
-                );
-                setAssets({
-                    bodies,
-                    manifest: joinManifests(manifest, crabManifest),
-                    clips,
-                    classes: new Set(wanted),
-                    key,
+        const wanted = classKey.split(",").map(Number) as HeightClass[];
+        const wantedBodies = bodyKey.split(",") as BodyType[];
+        const needsStage2 = crab || wanted.some((h) => h !== 1);
+        const alreadyCached = areClipPacksReady(wanted, crab);
+
+        // Always start fetching Stage-1 and Stage-2 in parallel; only emit
+        // Stage-1 first when Stage-2 isn't already in memory.
+        const bodiesP = loadBodySet(wantedBodies);
+        const manifestP = loadManifest();
+        const basePackP = loadClassClipPack(1);
+
+        let fullDone = false;
+        let stageTwoTimer: ReturnType<typeof setTimeout> | null = null;
+        const startFullLoad = () => {
+            if (!live) return;
+            const allClassPacksP = Promise.all(
+                wanted.map((h) => (h === 1 ? basePackP : loadClassClipPack(h))),
+            );
+            const crabManifestP = crab
+                ? loadCrabManifest()
+                : Promise.resolve(null);
+            const crabPacksP = crab
+                ? Promise.all(wanted.map(loadCrabClipPack))
+                : Promise.resolve<GlbClipPack[]>([]);
+
+            Promise.all([
+                bodiesP,
+                manifestP,
+                allClassPacksP,
+                crabManifestP,
+                crabPacksP,
+            ])
+                .then(
+                    ([bodies, manifest, perClass, crabManifest, crabPacks]) => {
+                        fullDone = true;
+                        if (!live) return;
+                        const clips = new ClipSet([], crabManifest, [
+                            ...perClass,
+                            ...crabPacks,
+                        ]);
+                        setAssets({
+                            bodies,
+                            manifest: joinManifests(manifest, crabManifest),
+                            clips,
+                            classes: new Set(wanted),
+                            isFull: true,
+                            key,
+                        });
+                    },
+                )
+                .catch((e: unknown) => {
+                    // eslint-disable-next-line no-console -- the stand-ins stay; say why
+                    console.error("3D View: could not load the marchers", e);
                 });
-            })
-            .catch((e: unknown) => {
-                // eslint-disable-next-line no-console -- the cylinders stay; say why
-                console.error("3D View: could not load the marchers", e);
-            });
+        };
+
+        if (needsStage2 && !alreadyCached) {
+            Promise.all([bodiesP, manifestP, basePackP])
+                .then(([bodies, manifest, basePack]) => {
+                    if (!live || fullDone) return;
+                    setAssets({
+                        bodies,
+                        manifest,
+                        clips: new ClipSet([], null, [basePack]),
+                        classes: new Set<HeightClass>([1]),
+                        isFull: false,
+                        key,
+                    });
+                    // Give Stage 1 models a breather to render before fetching
+                    // & parsing extra height classes and the 10 MB crab manifest.
+                    stageTwoTimer = setTimeout(startFullLoad, 150);
+                })
+                .catch((e: unknown) => {
+                    // eslint-disable-next-line no-console -- the stand-ins stay; say why
+                    console.error("3D View: could not load the marchers", e);
+                });
+        } else {
+            startFullLoad();
+        }
         return () => {
             live = false;
+            if (stageTwoTimer !== null) clearTimeout(stageTwoTimer);
         };
-    }, [key, classKey, crab]);
+    }, [key, classKey, bodyKey, crab]);
     return assets?.key === key ? assets : null;
 }
 

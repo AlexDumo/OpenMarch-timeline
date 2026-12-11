@@ -39,6 +39,7 @@ import { Panel, ToggleButton } from "./Panel";
 import { HELD_PLAYBACK_ACTIONS, playbackActionForKey } from "./playback";
 import type { View3dPlaybackAction } from "@/view3d/sync/protocol";
 import { AutoOpenQuestion } from "./AutoOpenQuestion";
+import { LoadingIndicator } from "./LoadingIndicator";
 import { QualityNotice } from "./QualityNotice";
 import { Readout } from "./Readout";
 import { SettingsPanel } from "./SettingsPanel";
@@ -287,6 +288,7 @@ export default function View3dOverlay() {
                 </div>
                 <Readout large={isFullscreen} />
                 <div className="ml-auto flex flex-col items-end gap-8">
+                    <LoadingIndicator />
                     <AutoOpenQuestion />
                     <QualityNotice />
                 </div>

@@ -166,7 +166,7 @@ const sameArray = (
  * null for a marcher without positions. Boundary by boundary, so the resolver
  * is sampled once per boundary for every marcher.
  */
-function sampleDrill(
+export function sampleDrill(
     ids: readonly number[],
     positions: ShowPositions | null,
     clock: CountClock,
@@ -202,17 +202,15 @@ function sampleDrill(
 
 /**
  * 1 for each count on which any marcher's dot travels (the planner's
- * `REST_EPS`), from drill samples at each count boundary.
+ * `REST_EPS`), from pre-sampled drill boundaries (`sampleDrill`).
  */
-export function bandMovingCounts(
-    ids: readonly number[],
-    positions: ShowPositions | null,
-    clock: CountClock,
-    fieldProperties: FieldProperties,
+export function bandMovingFromSamples(
+    sampled: readonly (Float64Array | null)[],
+    counts: number,
 ): Uint8Array {
-    const K = clock.counts;
+    const K = counts;
     const moving = new Uint8Array(Math.max(K, 0));
-    for (const p of sampleDrill(ids, positions, clock, fieldProperties)) {
+    for (const p of sampled) {
         if (!p) continue;
         for (let k = 0; k < K; k++)
             if (
@@ -225,6 +223,22 @@ export function bandMovingCounts(
                 moving[k] = 1;
     }
     return moving;
+}
+
+/**
+ * 1 for each count on which any marcher's dot travels (the planner's
+ * `REST_EPS`), from drill samples at each count boundary.
+ */
+export function bandMovingCounts(
+    ids: readonly number[],
+    positions: ShowPositions | null,
+    clock: CountClock,
+    fieldProperties: FieldProperties,
+): Uint8Array {
+    return bandMovingFromSamples(
+        sampleDrill(ids, positions, clock, fieldProperties),
+        clock.counts,
+    );
 }
 
 /**
@@ -248,9 +262,12 @@ export function planShow(
     crabs: readonly boolean[] | null = null,
     /** How direction changes go, for the show or per count; null is the default. */
     directionChange: DirectionChange | readonly DirectionChange[] | null = null,
+    /** Optional pre-sampled drill boundaries (`sampleDrill`) to avoid sampling twice. */
+    preSampled?: (Float64Array | null)[],
 ): ShowPlans {
     const t0 = performance.now();
-    const sampled = sampleDrill(ids, positions, clock, fieldProperties);
+    const sampled =
+        preSampled ?? sampleDrill(ids, positions, clock, fieldProperties);
     // A drill edit usually moves a few marchers: reuse every plan whose
     // inputs are unchanged (same marcher, drill samples, class and cues).
     const prev = previous?.inputs;
