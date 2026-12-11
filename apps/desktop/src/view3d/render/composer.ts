@@ -32,6 +32,7 @@ import {
     writeChannelState,
     writeFeetState,
     writeHeadYaw,
+    writeUpperShift,
     type ChannelPlay,
     type FeetPlay,
 } from "./channelState";
@@ -112,8 +113,8 @@ mat4 feetBone(int bone) {
   if (blend) m = (1.0 - bw) * m + bw * sampleBone(bone, sa, sb, fr);
   return m;
 }
-// a bone by its channel, before any turn
-mat4 channelBone(int slot, int bone) {
+// a bone by its channel, before any turn and the upper shift
+mat4 boneBeforeShift(int slot, int bone) {
   int ch = uChannel[bone];
   if (ch == 0) return feetBone(bone);
   ivec2 b0, b1, h0, h1; float bf, hf;
@@ -125,6 +126,12 @@ mat4 channelBone(int slot, int bone) {
   if (bone == uProp && state(slot, 6).z > 0.0) return sampleBone(bone, h0, h1, hf);
   mat4 chest = bodyOn ? spBody * sampleBone(uAnchorHorn, b0, b1, bf) : feetBone(uAnchorHorn);
   return chest * inverse(sampleBone(uAnchorHorn, h0, h1, hf)) * sampleBone(bone, h0, h1, hf);
+}
+// a bone by its channel, before any turn: off the Feet, moved by the upper shift
+mat4 channelBone(int slot, int bone) {
+  mat4 m = boneBeforeShift(slot, bone);
+  if (uChannel[bone] != 0) m[3].xyz += state(slot, 7).yzw;
+  return m;
 }
 void main() {
   ivec2 p = ivec2(gl_FragCoord.xy);
@@ -266,6 +273,12 @@ export class Composer {
         if (writeHeadYaw(this.state, slot, yaw)) this.touch();
     }
 
+    /** Moves slot `slot`'s bones off the Feet by `x`, `y`, `z` metres (`writeUpperShift`). */
+    writeUpperShift(slot: number, x: number, y: number, z: number): void {
+        if (slot >= this.n) return;
+        if (writeUpperShift(this.state, slot, x, y, z)) this.touch();
+    }
+
     private touch() {
         this.stateTexture.needsUpdate = true;
         this.dirty = true;
@@ -362,8 +375,8 @@ export class Composer {
         }
     }
 
-    /** The bake's matrices, for composing on the CPU. */
-    private anim() {
+    /** The bake's matrices, for composing on the CPU and sampling bones (`feetBoneOrigin`). */
+    animSource() {
         const img = this.bake.texture.image as {
             data: Float32Array;
             width: number;
@@ -407,12 +420,20 @@ export class Composer {
      * performer's body is, such as their eyes for the camera.
      */
     composeSlotCpu(slot: number, count: number, out: Float32Array): void {
-        composeSlot(this.anim(), this.setup, this.state, slot, count, out, 0);
+        composeSlot(
+            this.animSource(),
+            this.setup,
+            this.state,
+            slot,
+            count,
+            out,
+            0,
+        );
     }
 
     /** Every slot composed on the CPU into `out`, laid out as the texture is. */
     composeCpu(count: number, out: Float32Array): void {
-        const anim = this.anim();
+        const anim = this.animSource();
         for (let slot = 0; slot < this.n; slot++)
             composeSlot(
                 anim,
