@@ -145,7 +145,11 @@ describe("the shared checks", () => {
                 ok: true,
                 summary: "Done.",
                 step: "st_1",
-                show: { id: show.id, name: "Fall 2027" },
+                show: {
+                    id: show.id,
+                    name: "Fall 2027",
+                    revision: expect.any(Number),
+                },
             });
         },
     );
@@ -282,7 +286,9 @@ describe("the tool list", () => {
                     "get_page_positions",
                     "list_props",
                     "list_section_appearances",
-                    "get_selection",
+                    "get_context",
+                    "get_recent_changes",
+                    "describe_step",
                     "render_page_preview",
                     "configure_field",
                     "undo_my_last_change",
@@ -310,7 +316,9 @@ describe("the tool list", () => {
                 "get_page_positions",
                 "list_props",
                 "list_section_appearances",
-                "get_selection",
+                "get_context",
+                "get_recent_changes",
+                "describe_step",
                 "render_page_preview",
             ]);
         },
@@ -375,7 +383,8 @@ describeDbTests("agent tools on a show", (it) => {
         for (const read of [
             "list_props",
             "list_section_appearances",
-            "get_selection",
+            "get_context",
+            "get_recent_changes",
         ]) {
             const answer = await runAgentCall(
                 call(read, {}),
@@ -416,7 +425,7 @@ describeDbTests("agent tools on a show", (it) => {
             param: "page",
         });
         const missing = await runAgentCall(
-            call("render_page_preview", { page: 987654 }),
+            call("render_page_preview", { page: "pg_987654" }),
             tools(),
             signal(),
         );
@@ -424,6 +433,19 @@ describeDbTests("agent tools on a show", (it) => {
             ok: false,
             code: "not_found",
             param: "page",
+            ids: ["pg_987654"],
+        });
+        // A bare number where a page id belongs is the mix-up typed ids prevent (a page number?)
+        const bare = await runAgentCall(
+            call("render_page_preview", { page: 5 }),
+            tools(),
+            signal(),
+        );
+        expect(bare.result).toMatchObject({
+            ok: false,
+            code: "invalid_params",
+            param: "page",
+            expected: "a page id like pg_31",
         });
         for (const answer of [extra, wrongType, missing]) {
             expect(REFUSAL_CODES).toContain(
@@ -504,6 +526,191 @@ describeDbTests("agent tools on a show", (it) => {
         expect(afterRedo.result).toMatchObject({ ok: true });
         const unknown = await runAgentCall(
             call("undo_my_last_change", { show: show.id, step: "st_never" }),
+            tools(),
+            signal(),
+        );
+        expect(unknown.result).toMatchObject({
+            ok: false,
+            code: "unknown_step",
+        });
+    });
+
+    it("a write naming a stale revision is refused and changes nothing", async ({
+        db,
+        marchersAndPages,
+    }) => {
+        void marchersAndPages;
+        const show = showOpened("Show");
+        const revisionOf = (result: unknown) =>
+            (result as { show: { revision: number } }).show.revision;
+        const read = await runAgentCall(
+            call("get_show_summary", {}),
+            tools(),
+            signal(),
+        );
+        const r0 = revisionOf(read.result);
+        expect(Number.isInteger(r0)).toBe(true);
+
+        // Nothing changed since the read: the write runs, and its result has the new revision
+        const write = await runAgentCall(
+            call("configure_field", {
+                show: show.id,
+                expect_revision: r0,
+                template: "COLLEGE_FOOTBALL_FIELD_WITH_END_ZONES",
+                keep: "none",
+            }),
+            tools(),
+            signal(),
+        );
+        expect(write.result).toMatchObject({ ok: true });
+        // Its own write and nothing else: one more than what it read
+        const r1 = revisionOf(write.result);
+        expect(r1).toBe(r0 + 1);
+
+        // The person edits: a write naming the old revision is refused, and nothing is written
+        await personRename(db, await firstMarcherId(db), "Person's");
+        const group = await getCurrentUndoGroup(db);
+        const stale = await runAgentCall(
+            call("configure_field", {
+                show: show.id,
+                expect_revision: r1,
+                template: "HIGH_SCHOOL_FOOTBALL_FIELD_NO_END_ZONES",
+                keep: "none",
+            }),
+            tools(),
+            signal(),
+        );
+        expect(stale.result).toMatchObject({
+            ok: false,
+            code: "stale_revision",
+        });
+        // The refusal has no revision to copy: the agent has to read again
+        expect((stale.result as { show: unknown }).show).toEqual({
+            name: "Show",
+        });
+        expect(await getCurrentUndoGroup(db)).toBe(group);
+
+        // Reading again gives the current revision, which works
+        const reread = await runAgentCall(
+            call("get_show_summary", {}),
+            tools(),
+            signal(),
+        );
+        expect(revisionOf(reread.result)).toBeGreaterThan(r1);
+        const again = await runAgentCall(
+            call("configure_field", {
+                show: show.id,
+                expect_revision: revisionOf(reread.result),
+                template: "HIGH_SCHOOL_FOOTBALL_FIELD_NO_END_ZONES",
+                keep: "none",
+            }),
+            tools(),
+            signal(),
+        );
+        expect(again.result).toMatchObject({ ok: true });
+        // Left out, there is no check; a wrong type is refused
+        const bad = await runAgentCall(
+            call("undo_my_last_change", {
+                show: show.id,
+                expect_revision: "latest",
+                step: "st_x",
+            }),
+            tools(),
+            signal(),
+        );
+        expect(bad.result).toMatchObject({
+            ok: false,
+            code: "invalid_params",
+            param: "expect_revision",
+        });
+    });
+
+    it("an agent's write says what it changed, and the history tools describe every step", async ({
+        db,
+        marchersAndPages,
+    }) => {
+        void marchersAndPages;
+        const show = showOpened("Show");
+        const write = await runAgentCall(
+            call("configure_field", {
+                show: show.id,
+                template: "COLLEGE_FOOTBALL_FIELD_WITH_END_ZONES",
+                keep: "none",
+            }),
+            tools(),
+            signal(),
+        );
+        const { step, report } = write.result as {
+            step: string;
+            report: Record<string, { changed: number }>;
+        };
+        expect(Object.keys(report).length).toBeGreaterThan(0);
+
+        const described = await runAgentCall(
+            call("describe_step", { step }),
+            tools(),
+            signal(),
+        );
+        expect(described.result).toMatchObject({
+            ok: true,
+            label: "Configure the field",
+            actor: { kind: "agent", name: "Test Agent" },
+            applied: true,
+            can_undo: true,
+            changes: report,
+        });
+
+        // The person renames a marcher after it: the newest step is theirs, one marcher changed
+        await personRename(db, await firstMarcherId(db), "Person's");
+        const recent = await runAgentCall(
+            call("get_recent_changes", {}),
+            tools(),
+            signal(),
+        );
+        const steps = (
+            recent.result as {
+                steps: {
+                    actor: { kind: string };
+                    applied: boolean;
+                    changes: Record<string, unknown>;
+                    label: string | null;
+                }[];
+            }
+        ).steps;
+        expect(steps[0]).toMatchObject({
+            actor: { kind: "person" },
+            applied: true,
+            changes: { marchers: { added: 0, changed: 1, removed: 0 } },
+        });
+        expect(steps[1]).toMatchObject({
+            actor: { kind: "agent" },
+            label: "Configure the field",
+        });
+        // A person's step never carries an id an agent could undo
+        expect(JSON.stringify(steps)).not.toContain("st_");
+        const notNewest = await runAgentCall(
+            call("describe_step", { step }),
+            tools(),
+            signal(),
+        );
+        expect(notNewest.result).toMatchObject({ ok: true, can_undo: false });
+
+        // Both undone: the agent's step is listed as undone, with the same changes
+        await performUndo(db);
+        await performUndo(db);
+        const afterUndo = await runAgentCall(
+            call("describe_step", { step }),
+            tools(),
+            signal(),
+        );
+        expect(afterUndo.result).toMatchObject({
+            ok: true,
+            applied: false,
+            can_undo: false,
+            changes: report,
+        });
+        const unknown = await runAgentCall(
+            call("describe_step", { step: "st_never" }),
             tools(),
             signal(),
         );

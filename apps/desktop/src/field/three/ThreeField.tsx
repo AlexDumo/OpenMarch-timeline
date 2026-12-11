@@ -141,6 +141,8 @@ import BackgroundImageLayer from "./layers/BackgroundImageLayer";
 import VenueUnderlayLayer from "./venueUnderlay/VenueUnderlayLayer";
 import CameraMarkerLayer from "./venueUnderlay/CameraMarkerLayer";
 import CameraHandle from "./venueUnderlay/CameraHandle";
+import CameraSwitcher from "./venueUnderlay/CameraSwitcher";
+import DirectorPanel from "@/cameraLane/DirectorPanel";
 import {
     styleBaseColor,
     venueAround,
@@ -1061,6 +1063,14 @@ function ThreeFieldView() {
                 {fieldProperties && (
                     <AudienceMark fieldProperties={fieldProperties} />
                 )}
+                {/* Director Mode's cameras on the field and its camera list (fork #1519) */}
+                {fieldProperties && (
+                    <CameraSwitcher
+                        fieldProperties={fieldProperties}
+                        showCues={showCues}
+                    />
+                )}
+                <DirectorPanel />
                 {/* A line's order, and Set order's sweep (pathways step 4g) */}
                 {fieldProperties && (
                     <MarcherOrderOverlay
@@ -1122,7 +1132,7 @@ function ThreeFieldView() {
  */
 function useFieldItems(
     items: FieldItems,
-    beats: readonly { id: number; index: number }[],
+    beats: Parameters<typeof useShowFieldItems>[0],
 ): ReadonlyMap<number, string> {
     const { data, labels } = useShowFieldItems(beats);
     useEffect(() => items.set(data), [items, data]);

@@ -12,6 +12,7 @@ import {
     COMMANDS,
 } from "../registry";
 import { runCommand } from "../runCommand";
+import { agentResult } from "@/agents/agentResults";
 import { swapMarchersCommand } from "../swapMarchers";
 
 /** The result schema as an agent is told it, read back, to check results against */
@@ -37,6 +38,38 @@ const EXAMPLES: Record<string, { valid: unknown[]; invalid: unknown[] }> = {
             [],
         ],
     },
+    // Swap and Split need a show with pages and a running timeline: their valid calls are in
+    // swapMarchers.test.ts and pages.test.ts
+    swap_marchers: {
+        valid: [],
+        invalid: [
+            {},
+            { marchers: [1] },
+            { marchers: [1, 2], when: { page: "2" } },
+            { marchers: [1, 2], when: { page: 2, context: "cx_1" } },
+            { marchers: [1, 2], when: {} },
+            { marchers: [1, 2], where: { page: 2 } },
+        ],
+    },
+    add_pages: {
+        valid: [{ counts: [8] }, { counts: [16, 16, 4] }],
+        invalid: [
+            {},
+            { counts: [] },
+            { counts: [0] },
+            { counts: [8.5] },
+            { counts: 8 },
+        ],
+    },
+    split_page: {
+        valid: [],
+        invalid: [
+            {},
+            { page: 2 },
+            { page: 2, at_count: 0 },
+            { page: "2", at_count: 3 },
+        ],
+    },
 };
 
 describe("the command registry", () => {
@@ -55,15 +88,24 @@ describe("the command registry", () => {
         },
     );
 
-    plainIt(
-        "lists only flagged commands: Swap, which writes where the person's timeline is, isn't one yet",
-        () => {
-            expect(agentTools().map((t) => t.name)).toEqual([
-                "configure_field",
-            ]);
-            expect(agentToolOf(swapMarchersCommand)).toBeUndefined();
-        },
-    );
+    plainIt("lists only flagged commands, in registry order", () => {
+        expect(agentTools().map((t) => t.name)).toEqual([
+            "swap_marchers",
+            "configure_field",
+            "add_pages",
+            "split_page",
+        ]);
+        // Swap says where with `when`, a page or the person's time selection as read (#1600)
+        // Ids as agents give them, and `when` required for agents (council plan 2026-12-11)
+        expect(agentToolOf(swapMarchersCommand)!.inputSchema).toMatchObject({
+            properties: {
+                marchers: {
+                    items: { type: "string", pattern: "^m_([1-9][0-9]*)$" },
+                },
+            },
+            required: ["show", "marchers", "when"],
+        });
+    });
 
     plainIt(
         "gives every tool a title, a description, both schemas and its hints",
@@ -141,12 +183,14 @@ describeDbTests("every agent tool's results", (it) => {
                     db,
                     dryRun: true,
                 });
+            // What the agent gets is the result encoded at the agent boundary (`agentResult`)
             for (const params of valid) {
                 const { result, committed } = await run(params);
                 expect(result.ok, JSON.stringify(result)).toBe(true);
                 expect(committed).toBe(false);
-                expect(advertisedResult.safeParse(result).success).toBe(true);
-                expect(JSON.parse(JSON.stringify(result))).toEqual(result);
+                const forAgent = agentResult(result, command.params);
+                expect(advertisedResult.safeParse(forAgent).success).toBe(true);
+                expect(JSON.parse(JSON.stringify(forAgent))).toEqual(forAgent);
             }
             for (const params of invalid) {
                 const { result } = await run(params);
@@ -156,7 +200,11 @@ describeDbTests("every agent tool's results", (it) => {
                 });
                 expect(REFUSAL_CODES).toContain(!result.ok && result.code);
                 expect(!result.ok && result.reason).not.toBe("");
-                expect(advertisedResult.safeParse(result).success).toBe(true);
+                expect(
+                    advertisedResult.safeParse(
+                        agentResult(result, command.params),
+                    ).success,
+                ).toBe(true);
             }
         }
     });

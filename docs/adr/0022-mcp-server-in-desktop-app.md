@@ -154,7 +154,8 @@ Implementation notes at the end, which are part of this decision.
   agents run the same code. Only flagged commands are listed, and a command is flagged only once
   it has typed parameters, returns a result, runs headless and has tests (#1503). There is no
   generic "run commands", script, SQL or action-by-name tool.
-- **Three kinds of tool sit outside the registry**, and only these: the read tools (show
+- **Three kinds of tool sit outside the registry**, and only these (two more kinds since the
+  amendment of 2026-12-10, and `get_selection` became `get_context`): the read tools (show
   summary, marchers and sections, positions on a page, props, uniforms, the person's current
   selection), `render_page_preview`, and `undo_my_last_change` (§5). They live in the same
   renderer layer. Read tools and the preview never open a history step. The selection read tool
@@ -602,3 +603,186 @@ Part of the decision, for #1504 and #1505. One line each where possible.
 - Allowed folders are stored with the app's settings.
 - A tool doesn't take a file's bytes inline: a model can't write out megabytes of base64. The
   built-in assistant will hand over bytes in-process.
+
+## Amendment 2026-12-10: what agents know, and how the tool list grows
+
+Owner decision, 2026-12-10 (fork #1600, part of #357). The owner asked whether agents could simply
+run every action in the action registry. A design council compared three routes: running actions
+by name with the context passed in, typed tools grouped by kind of task, and a scripting API. The
+owner chose typed tools. Running actions by name stays out (§3): action handlers read the
+selection and page off the screen mid-update, can't be awaited, follow which way the field is
+turned on screen, and report failures only as toasts.
+
+### What changes
+
+- **§3, kinds of tool outside the registry.** Two kinds join the read tools, the preview and
+  `undo_my_last_change`:
+  - **Context and history reads.** `get_context` replaces `get_selection`. It returns:
+    - the selected marchers and props, and the selected page;
+    - the time selection (Home, a range of beats or nothing), with the pages and counts it covers;
+    - the playhead as page and count, and any isolated move;
+    - the mode, playing and Preview;
+    - a **context token**.
+
+    `get_recent_changes` lists the newest undo steps from anyone, with what each changed.
+    `describe_step` describes one of the agent's own steps and says whether
+    `undo_my_last_change` can still take it back. None of them opens a history step. Only an
+    agent's own write result carries a step id; the person's steps never get one.
+
+  - **View tools (phase 2).** `set_view`, `select` and `go_to` change what the person sees. They
+    work only on an allowlist of view preferences: labels, facing arrows, figures, field turn,
+    venue, lanes, zoom. App settings (server, folders, mode, privacy and the rest of Settings)
+    stay off limits. A view tool makes no undo step, returns the previous values so the agent can
+    restore them, and is refused while playing.
+
+- **§3, "No implicit selection".** A tool may take the context token instead of ids, to mean "the
+  selection and time selection I read". The token always means that frozen copy, never the live
+  selection. When the person has changed their selection, time selection or isolated move since,
+  the call is refused with `context_changed` and shown the new context. Tokens live in memory in
+  the renderer and are forgotten when a show opens or closes.
+- **§4, the show's revision** (owner, 2026-12-10). Every result carries `show.revision`, a number
+  that goes up with every change that can be undone, and with every undo and redo, from anyone.
+  Playback, the selection, view changes and writes outside the history don't move it. Every write
+  tool takes an optional `expect_revision`. When the show has changed since that revision, the
+  call is refused with `stale_revision` before it runs, nothing changes, and the agent reads
+  again. This is the check code editors and agents use: save only if the file hasn't changed
+  since it was read. The app doesn't add names to the person's own edits for agents: an agent
+  doesn't need them named, only to know its read is stale. (`get_recent_changes` still lists them,
+  with their counts.)
+  - A write's revision is the one its own step committed as, taken inside the history lock, so a
+    change that lands after it isn't counted as seen. A refusal carries no revision, so a stale
+    write reads again rather than retrying with a number copied from the refusal.
+  - The check is coarse on purpose: any change counts, wherever it was. Checking only what an edit
+    touches can come later if refusals get in the way.
+  - It runs just before the tool, so an edit that lands in that moment isn't caught.
+  - A read's revision is taken before it reads, so an edit mid-read makes it stale, never fresh.
+- **§3, one command per tool.** A command may be generated from a table, as long as it is typed,
+  headless and tested. Examples: one move, align and mirror command with a list of operations, or
+  one view-settings allowlist.
+- **§6, results.** A successful agent write carries `report` beside `step`: rows added, changed and
+  removed in each table of the show file, read from the step's undo history. The counts are close,
+  not exact: a row added and then changed in the same step counts as added while the step is
+  applied, and as added and changed once it is undone.
+- **Edits over time take one `when` parameter** (phase 1 onward): one page, a list of pages, counts
+  inside one page, beats (Expert only), or the context token's time selection. The app turns it
+  into its usual edit target. The person's timeline never moves.
+- **Several edits as one undo step (phase 3).** One `edit_show` tool may run a list of flagged
+  commands inside one transaction from the start. Steps are never flattened after the fact. Every
+  command written from now on runs inside the transaction it is handed and reads through it, so
+  `edit_show` is a thin wrapper. The ban on action-by-name, wrapping `runAction`, SQL and free
+  scripts stays.
+
+### Phases
+
+1. `get_context` with its token; `report` on every agent write; `get_recent_changes` and
+   `describe_step`. Then: `create_pages` (append, or split a page at a count); `swap_marchers` and
+   later edits take `when`; field edits on `configure_field`.
+2. `transform_performers` (move with `toward` and `steps`, align, distribute, mirror, copy from a
+   page); `set_view`, `select` and `go_to`; `run_checks`; `place_shape` (circle and box first);
+   `set_cue`.
+3. `edit_show`, and a dry run with Keep or Discard (#612).
+
+### Verification
+
+- The pure tests cover:
+  - the time selection's pages and counts;
+  - the playhead's page and count;
+  - the change report for undo and redo statements;
+  - context tokens (same, changed, unknown).
+- The agent-call tests cover:
+  - an agent write's `report`;
+  - `describe_step` before and after the person's later edit and both undos;
+  - `get_recent_changes` listing the person's step with no step id;
+  - a write naming the current revision runs, one naming a stale revision is refused and writes
+    nothing, and a wrong type is `invalid_params`.
+
+## Amendment 2026-12-11: everything an agent can reach, and how
+
+Owner decisions, 2026-12-11, and the plan of a design council. Its papers are kept outside the
+repository; this records what was decided.
+
+### Scope (owner)
+
+Agents reach essentially everything the app does: show edits, app settings, checking for updates,
+playback and exports.
+
+- **Off limits:** the AI agents settings (an agent can't widen its own access), privacy and
+  analytics choices, the Discord status show name, the show's mobile production link, and the
+  translation tool keys.
+- **The person confirms:**
+  - uploading to OpenMarch Mobile, which publishes to every performer's phone;
+  - removing unused assets, which can't be undone;
+  - opening, creating, closing and saving a copy of a show;
+  - imports;
+  - installing an update and quitting.
+
+  File-writing exports open the app's own dialog with the agent's options filled in, and the
+  person picks where the file goes.
+
+- **Pointer and keyboard gestures get typed equivalents:** points for a drawn path, ids for the
+  lasso or picking by hand, a tempo for tap tempo, a speed for hold-to-change-speed.
+
+This replaces §4's "agents can't change the mode" and §7's "not the app's settings", as follows.
+
+### Decisions
+
+1. **About 40 tools.** A tool is split wherever its MCP hints, its permission class (silent edit,
+   waits for the person, view only), its undo behavior or its parameter shape differ. An `op`
+   enum is used only when every op takes the same parameters. A CI test caps the size of
+   `tools/list`.
+2. **Typed ids at the agent boundary.** Agents see `m_41` for a marcher or prop and `pg_31` for a
+   page, in every read and every result, and give ids the same way. Inside the app they stay
+   integers. One codec (`src/agents/agentIds.ts`, `agentResults.ts`) decodes on the way in and
+   encodes on the way out. A bare number where an id belongs is refused with `invalid_params`
+   and `expected`, so a page number can't be taken for a page id.
+3. **The shared rules go in the server's `instructions`**, sent once, instead of in every tool's
+   description. Tool descriptions are English whatever the app's language, because a model reads
+   them; titles stay in the person's language.
+4. **Refusals** name the parameter by its full path (`when.page`, `marchers.1`) and say what it
+   takes (`expected`). A missing id says which kind of id it takes, never "a number".
+   `context_changed` carries the person's new context (`current`). Suggested fixes in refusals
+   wait until a tool needs them.
+5. **Writes echo their `target`:** the page, or the beats they acted on.
+6. **Schemas say what agents must give.** A parameter the person's surfaces fill in from the
+   timeline but an agent must give is required in the agent's schema and checked before the
+   command runs (`ForAgents.required`).
+7. **`expertOnly` may depend on the parameters.**
+8. **One step per command is enforced.** A second transaction in one command throws in tests, and
+   `runCommand` rethrows it instead of turning it into a result.
+9. **Commands read positions through their own transaction**, so several can later run as one
+   undo step (`edit_show`). This lands with the first position commands.
+10. **Settings.** A closed registry behind `list_settings` and `set_settings`. Main checks the
+    allowlist on its own channel for agent writes. The two editor writers of protected keys get
+    single-purpose channels: turning agents off, and analytics consent.
+11. **Person requests.** A tool that needs the person (`requiresPerson`) never waits inside the
+    call queue, where it would hold up every other agent call:
+    - It returns at once with `status: "waiting_for_person"` and a `request_id`. `wait_for_request`
+      waits up to about 30 seconds outside the queue, and `cancel_request` withdraws the request.
+    - The person sees a request card on the agent indicator. Only a trusted click acts on it, after
+      a 400 ms guard against a click already under way. A declined request starts a short
+      cooldown, and the app checks again after the click that the request still applies.
+    - Basic/Expert goes this way, so `expert_only` keeps its meaning. Working-copy saves go this
+      way too, so an agent can't turn off the copies that survive a crash.
+    - This replaces §7's prompt that held the call for up to two minutes.
+12. **Selection.** Showing marchers on the field highlights them by default. Changing the person's
+    selection is a separate mode: refused while playing or mid-drag, returns the previous
+    selection and a fresh context token, and can be reverted.
+13. **Changes with no undo step** (settings, view, playback, selection) are listed in a Revert
+    drawer on the agent indicator.
+14. **Converting actions.** The person's handlers call the same commands through
+    `runCommand(…, { surface: "person" })`. UI side effects stay in the handler. Each rewired
+    action has a parity test: the same change report and the same app stores after the person's
+    path and the command.
+
+### Verification
+
+- `src/agents/__test__/agentIds.test.ts` covers:
+  - decoding through arrays and unions;
+  - refusing bare numbers and the wrong kind by full path;
+  - the agent schema's string ids;
+  - encoding results;
+  - the server instructions.
+- `src/commands/__test__/runCommand.test.ts` covers nested paths, `expected` and parameter-based
+  Expert-only.
+- `src/commands/__test__/swapMarchers.test.ts` covers `target` and `context_changed`'s `current`.
+- `src/agents/__test__/runAgentCall.test.ts` covers bare numbers refused where a page id belongs.

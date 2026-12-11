@@ -16,6 +16,9 @@
  *   The prop bone is a Horn bone; in body space (a toss) it skips the
  *   re-anchoring and plays its row's own matrix.
  *
+ * Every bone off the Feet then moves by the slot's upper shift (a
+ * drummer's chest gliding over the march's sway, `channelState.ts`).
+ *
  * Then the head turn (eyes front): the neck and head yawed from the chest
  * about a vertical line through the neck's base, the neck by
  * {@link NECK_SHARE} of it so the turn spreads up the neck. Then the leg
@@ -260,6 +263,87 @@ function setYaw(out: Float32Array, t: number) {
     out[15] = 1;
 }
 
+/** Bone `bone` of bake row `row`, `bones` to a row, as an offset into `anim.data`. */
+function boneOffset(
+    anim: AnimSource,
+    bones: number,
+    row: number,
+    bone: number,
+): number {
+    const col = Math.floor(row / anim.rowsPerColumn);
+    return (
+        ((row - col * anim.rowsPerColumn) * anim.width +
+            col * bones * 4 +
+            bone * 4) *
+        4
+    );
+}
+
+/**
+ * Where in its row a Feet clip of `frames` samples over `counts` counts is
+ * at count clock `count`, as a fractional sample: clip time
+ * `count × rate + phase`, looping.
+ */
+function feetSample(
+    frames: number,
+    counts: number,
+    rate: number,
+    phase: number,
+    count: number,
+): number {
+    return frames > 0 && counts > 0
+        ? (glslMod(count * rate + phase, counts) / counts) * frames
+        : 0;
+}
+
+/** What a slot's Feet play, as `writeFeetState` stores it. */
+export interface FeetRows {
+    row: number;
+    frames: number;
+    counts: number;
+    phase: number;
+    rate: number;
+    /** The second size's row, blended in at `weight`, or null. */
+    row2: number | null;
+    weight: number;
+}
+
+/**
+ * Where `play` puts bone `bone`'s origin at count clock `count` (metres, the
+ * skeleton's space), sampled as {@link composeSlot} samples the Feet: before
+ * any Body channel, turn or shift.
+ */
+export function feetBoneOrigin(
+    anim: AnimSource,
+    bones: number,
+    play: FeetRows,
+    count: number,
+    bone: number,
+    out: [number, number, number],
+): [number, number, number] {
+    const u = feetSample(
+        play.frames,
+        play.counts,
+        play.rate,
+        play.phase,
+        count,
+    );
+    const r0 = Math.floor(u),
+        fr = u - r0;
+    const w = play.row2 === null ? 0 : Math.min(Math.max(play.weight, 0), 1);
+    const read = (row: number, k: number) => {
+        const a = boneOffset(anim, bones, row + r0, bone) + 12 + k;
+        const b = boneOffset(anim, bones, row + r0 + 1, bone) + 12 + k;
+        return (1 - fr) * anim.data[a] + fr * anim.data[b];
+    };
+    for (let k = 0; k < 3; k++) {
+        const first = read(w >= 1 ? play.row2! : play.row, k);
+        out[k] =
+            w > 0 && w < 1 ? (1 - w) * first + w * read(play.row2!, k) : first;
+    }
+    return out;
+}
+
 /** Two sample rows and the lerp between them. */
 interface At {
     a: number;
@@ -297,15 +381,10 @@ export function composeSlot(
     out: Float32Array,
     outOffset: number,
 ): void {
-    const { data, width, rowsPerColumn } = anim;
+    const { data } = anim;
     const nb = setup.bones;
     /** Bone `bone` of row `row`, as an offset into `data`. */
-    const at = (row: number, bone: number) => {
-        const col = Math.floor(row / rowsPerColumn);
-        return (
-            ((row - col * rowsPerColumn) * width + col * nb * 4 + bone * 4) * 4
-        );
-    };
+    const at = (row: number, bone: number) => boneOffset(anim, nb, row, bone);
     const sample = (bone: number, p: At, into: Float32Array) => {
         const oa = at(p.a, bone),
             ob = at(p.b, bone),
@@ -323,10 +402,7 @@ export function composeSlot(
     const rate = st[o + 4],
         row2 = st[o + 5],
         bw = st[o + 6];
-    const u =
-        frames > 0 && counts > 0
-            ? (glslMod(count * rate + st[o + 3], counts) / counts) * frames
-            : 0;
+    const u = feetSample(frames, counts, rate, st[o + 3], count);
     const r0 = Math.floor(u),
         fr = u - r0;
     const first = bw >= 1 ? row2 : st[o];
@@ -372,14 +448,29 @@ export function composeSlot(
         invert4(sample(setup.anchorHorn, horn, S.t), S.t2);
         mul4(S.chest, S.t2, S.spHorn);
     }
-    /** A bone by its channel, before any turn. */
-    const channelBone = (bone: number, into: Float32Array) => {
+    /** A bone by its channel, before any turn and the upper shift. */
+    const beforeShift = (bone: number, into: Float32Array) => {
         const ch = setup.channel[bone];
         if (ch === CHANNEL_FEET) return feet(bone, into);
         if (ch === CHANNEL_BODY || !horn) return bodyBone(bone, into);
         if (bone === setup.propBone && propInBody)
             return sample(bone, horn, into);
         return mul4(S.spHorn, sample(bone, horn, S.t), into);
+    };
+    // the upper shift: everything above the Feet glides with it (a drummer's chest)
+    const sx = st[o + 7 * 4 + 1],
+        sy = st[o + 7 * 4 + 2],
+        sz = st[o + 7 * 4 + 3];
+    const shifted = sx !== 0 || sy !== 0 || sz !== 0;
+    /** A bone by its channel, before any turn. */
+    const channelBone = (bone: number, into: Float32Array) => {
+        const m = beforeShift(bone, into);
+        if (shifted && setup.channel[bone] !== CHANNEL_FEET) {
+            m[12] += sx;
+            m[13] += sy;
+            m[14] += sz;
+        }
+        return m;
     };
 
     // the head turn: about the neck's base where the neck is now

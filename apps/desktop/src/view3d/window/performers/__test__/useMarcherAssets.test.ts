@@ -4,6 +4,7 @@ import * as THREE from "three";
 import type { Manifest } from "@/view3d/render/step-blend.js";
 import type { BodyType } from "@/view3d/core/marchers/looks";
 import type { LoadedBody } from "../marchers/marcherAssets";
+import type { GlbClipPack } from "../marchers/glbClipPack";
 
 import { useMarcherAssets } from "../marchers/useMarcherBodies";
 
@@ -35,35 +36,33 @@ const mockTurnsManifest: Manifest = {
     ],
 };
 
-const loadBodies = vi.fn<() => Promise<Map<BodyType, LoadedBody>>>();
+/** A stand-in clip pack: the clips it was made with, by name. */
+const fakePack = (clips: THREE.AnimationClip[]) =>
+    ({
+        get: (name: string) => clips.find((c) => c.name === name),
+    }) as unknown as GlbClipPack;
+
+const loadBodySet = vi.fn<() => Promise<Map<BodyType, LoadedBody>>>();
 const loadManifest = vi.fn<() => Promise<Manifest>>();
-const loadClassClips = vi.fn<() => Promise<THREE.AnimationClip[]>>();
+const loadClassClipPack = vi.fn<() => Promise<GlbClipPack>>();
 const loadCrabManifest = vi.fn<() => Promise<Manifest>>();
-const loadCrabClips = vi.fn<() => Promise<THREE.AnimationClip[]>>();
+const loadCrabClipPack = vi.fn<() => Promise<GlbClipPack>>();
 const loadTurnsManifest = vi.fn<() => Promise<Manifest>>();
-const loadTurnClips = vi.fn<() => Promise<THREE.AnimationClip[]>>();
+const loadTurnClipPack = vi.fn<() => Promise<GlbClipPack>>();
 
 vi.mock("../marchers/marcherAssets", async (importOriginal) => {
     const actual =
         await importOriginal<typeof import("../marchers/marcherAssets")>();
     return {
         ...actual,
-        loadBodies: (...args: Parameters<typeof actual.loadBodies>) =>
-            loadBodies(...args),
-        loadManifest: (...args: Parameters<typeof actual.loadManifest>) =>
-            loadManifest(...args),
-        loadClassClips: (...args: Parameters<typeof actual.loadClassClips>) =>
-            loadClassClips(...args),
-        loadCrabManifest: (
-            ...args: Parameters<typeof actual.loadCrabManifest>
-        ) => loadCrabManifest(...args),
-        loadCrabClips: (...args: Parameters<typeof actual.loadCrabClips>) =>
-            loadCrabClips(...args),
-        loadTurnsManifest: (
-            ...args: Parameters<typeof actual.loadTurnsManifest>
-        ) => loadTurnsManifest(...args),
-        loadTurnClips: (...args: Parameters<typeof actual.loadTurnClips>) =>
-            loadTurnClips(...args),
+        loadBodySet: () => loadBodySet(),
+        loadManifest: () => loadManifest(),
+        loadClassClipPack: () => loadClassClipPack(),
+        loadCrabManifest: () => loadCrabManifest(),
+        loadCrabClipPack: () => loadCrabClipPack(),
+        loadTurnsManifest: () => loadTurnsManifest(),
+        loadTurnClipPack: () => loadTurnClipPack(),
+        areClipPacksReady: () => false,
     };
 });
 
@@ -72,31 +71,33 @@ describe("useMarcherAssets lazy turns pack loading", () => {
         vi.clearAllMocks();
         const scene = new THREE.Group();
         const mesh = new THREE.SkinnedMesh();
-        loadBodies.mockResolvedValue(
+        loadBodySet.mockResolvedValue(
             new Map<BodyType, LoadedBody>([
                 ["neutral-average", { scene, mesh }],
             ]),
         );
         loadManifest.mockResolvedValue(mockManifest);
-        loadClassClips.mockResolvedValue([
-            new THREE.AnimationClip("8to5", 1, []),
-        ]);
+        loadClassClipPack.mockResolvedValue(
+            fakePack([new THREE.AnimationClip("8to5", 1, [])]),
+        );
         loadCrabManifest.mockResolvedValue({ clips: [] });
-        loadCrabClips.mockResolvedValue([]);
+        loadCrabClipPack.mockResolvedValue(fakePack([]));
         loadTurnsManifest.mockResolvedValue(mockTurnsManifest);
-        loadTurnClips.mockResolvedValue([
-            new THREE.AnimationClip("place2_6to5__slideL6to5", 0.5, []),
-        ]);
+        loadTurnClipPack.mockResolvedValue(
+            fakePack([
+                new THREE.AnimationClip("place2_6to5__slideL6to5", 0.5, []),
+            ]),
+        );
     });
 
     it("does not fetch the turns pack when turns is false", async () => {
         const { result } = renderHook(() =>
-            useMarcherAssets([1], false, false),
+            useMarcherAssets([1], false, ["neutral-average"], undefined, false),
         );
         await waitFor(() => expect(result.current).not.toBeNull());
         expect(result.current?.hasTurns).toBe(false);
         expect(loadTurnsManifest).not.toHaveBeenCalled();
-        expect(loadTurnClips).not.toHaveBeenCalled();
+        expect(loadTurnClipPack).not.toHaveBeenCalled();
     });
 
     it("fetches the turns pack lazily when turns flips true without flashing null", async () => {
@@ -109,7 +110,13 @@ describe("useMarcherAssets lazy turns pack loading", () => {
 
         const { result, rerender } = renderHook(
             ({ turns }: { turns: boolean }) =>
-                useMarcherAssets([1], false, turns),
+                useMarcherAssets(
+                    [1],
+                    false,
+                    ["neutral-average"],
+                    undefined,
+                    turns,
+                ),
             { initialProps: { turns: false } },
         );
         await waitFor(() => expect(result.current).not.toBeNull());
@@ -117,11 +124,12 @@ describe("useMarcherAssets lazy turns pack loading", () => {
         expect(initial.hasTurns).toBe(false);
         expect(loadTurnsManifest).not.toHaveBeenCalled();
 
-        // Request the turns pack: existing assets stay mounted while loading
+        // Request the turns pack: marchers stay on screen while it loads
         rerender({ turns: true });
-        expect(result.current).toBe(initial);
-        expect(loadTurnsManifest).toHaveBeenCalledTimes(1);
-        expect(loadTurnClips).toHaveBeenCalledTimes(1);
+        expect(result.current).not.toBeNull();
+        await waitFor(() => expect(loadTurnsManifest).toHaveBeenCalledTimes(1));
+        expect(loadTurnClipPack).toHaveBeenCalledTimes(1);
+        expect(result.current).not.toBeNull();
 
         resolveTurns(mockTurnsManifest);
         await waitFor(() => expect(result.current?.hasTurns).toBe(true));

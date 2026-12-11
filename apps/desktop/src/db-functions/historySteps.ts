@@ -227,6 +227,25 @@ function listSteps(): { undo: HistoryStep[]; redo: HistoryStep[] } {
     return { undo: newestFirst("undo"), redo: newestFirst("redo") };
 }
 
+/** A known step and where it sits now: its stack and group, for reading what it changed. */
+export interface PlacedStep {
+    readonly stack: StepStack;
+    readonly group: number;
+    readonly step: HistoryStep;
+}
+
+/**
+ * Every step this module knows with its stack and group, newest first: the undo stack's steps
+ * (newest first), then the redo stack's (the most recently undone first).
+ */
+export function listPlacedSteps(): PlacedStep[] {
+    const newestFirst = (stack: StepStack) =>
+        [...slots[stack].values()]
+            .sort((a, b) => b.group - a.group)
+            .map((slot) => ({ stack, group: slot.group, step: slot.step }));
+    return [...newestFirst("undo"), ...newestFirst("redo")];
+}
+
 /** The step in undo group `group`, if this module knows it. */
 export function stepInGroup(
     stack: StepStack,

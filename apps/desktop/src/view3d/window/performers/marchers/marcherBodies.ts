@@ -622,6 +622,15 @@ export class MarcherBodies {
         this.composer.writeHeadYaw(slot, yaw);
     }
 
+    /**
+     * Moves slot `slot`'s chest and everything on it (arms, head, instrument)
+     * by `x`, `y`, `z` metres in its own space, over the legs: a drummer's
+     * glide (`upperBodySway.ts`). 0, 0, 0 for none.
+     */
+    setUpperShift(slot: number, x: number, y: number, z: number): void {
+        this.composer.writeUpperShift(slot, x, y, z);
+    }
+
     /** How far slot `slot`'s head is turned from its chest (radians, `setHeadYaw`). */
     headYaw(slot: number): number {
         return this.headYawOf[slot] ?? 0;

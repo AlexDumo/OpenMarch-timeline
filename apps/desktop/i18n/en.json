@@ -529,6 +529,7 @@
         "title": "Command palette",
         "unavailable": "Not available right now",
         "offInPreview": "Not in Preview — exit Preview to edit",
+        "previewUndoCutsOnly": "In Preview, Undo and Redo only take back changes to the Cameras lane",
         "offInEditMusic": "Not while editing music — select Done to go back",
         "shape": "Shape",
         "next": "Next",
@@ -550,28 +551,48 @@
         },
         "refusals": {
             "cancelled": "The call was cancelled before anything changed.",
+            "contextChanged": "The person changed their selection or time selection since you read it, so nothing was changed. Call get_context again and use its new `context` token.",
             "editRefused": "The timeline won't take this edit where it is selected now. Ask the person to select the move or page to edit.",
             "expertOnly": "{command} is only in Expert mode. Ask the person to switch to Expert in Settings.",
             "internalError": "Something went wrong, so nothing was changed. Try again, and tell the person if it keeps happening.",
             "invalidParams": "The “{param}” parameter isn't valid. Check the tool's input schema and try again.",
             "invalidParamsAll": "The parameters aren't valid. Check the tool's input schema and try again.",
             "locked": "A locked item can't be moved. Ask the person to unlock it, or choose another.",
+            "moveIsolated": "The person has a move isolated, so agents can't edit positions right now. Ask them to leave isolation, then try again.",
             "notFound": "Some ids in “{param}” aren't in the open show. Read the show again for the current ids.",
             "playing": "The show is playing. Try again once playback stops.",
-            "readOnlyView": "The show is in Preview, which changes nothing. Ask the person to leave Preview."
+            "readOnlyView": "The show is in Preview, which changes nothing. Ask the person to leave Preview.",
+            "unknownContext": "That `context` token isn't known: it is from before the show was opened, or too old. Call get_context again."
         },
         "results": {
             "applied": "The change was made.",
             "unchanged": "Nothing changed: it was already that way."
         },
         "swapMarchers": {
+            "description": "Swaps the positions of two marchers (or props): each takes the other's spot, as one undo step. Say where with `when`: a page by id (they swap where they stand at the end of that page), or the `context` token from get_context for the person's time selection. Running it again swaps them back.",
             "summary": "Swapped the two marchers' positions.",
-            "summaryDryRun": "Would swap the two marchers' positions."
+            "summaryDryRun": "Would swap the two marchers' positions.",
+            "title": "Swap marchers"
         },
         "warnings": {
             "checkFailed": "The change was made, but a check after it failed. Read the show to see where it stands.",
             "expertMovesHere": "Some of these marchers use Expert moves here, so Basic mode left them where they are.",
             "keptInMove": "Some of these marchers are in a shape or follow the leader, so they kept their move."
+        },
+        "addPages": {
+            "description": "Adds pages after the last page, as one undo step: one page per entry in `counts`, each with that many counts. New pages start with everyone where they stand at the end of the last page. Pages can't be inserted between existing ones yet; to make room inside a page, split it.",
+            "step": "{count, plural, one {Add a page} other {Add # pages}}",
+            "summary": "{count, plural, one {Added page {first}.} other {Added pages {first} to {last}.}}",
+            "summaryDryRun": "{count, plural, one {Would add a page.} other {Would add # pages.}}",
+            "title": "Add pages"
+        },
+        "splitPage": {
+            "description": "Splits a page in two at a count, as one undo step: counts 1 to `at_count` become a new page before it, and the rest stay in the page, which keeps its id. Later pages are numbered one higher. Marchers' motion doesn't change; the new page holds where they are at that count.",
+            "refusedCount": "That count isn't inside the page. Split at a count from 1 to the page's counts minus 1; the first page (Home) can't be split.",
+            "step": "Split a page at count {count}",
+            "summary": "Split the page in two.",
+            "summaryDryRun": "Would split the page in two.",
+            "title": "Split a page"
         }
     },
     "convertShow": {
@@ -616,7 +637,6 @@
         "custom": "Custom",
         "disableOffset": "Disable Offset",
         "enableOffset": "Enable Offset",
-        "groupNotice": "Does not yet work with groups",
         "nearestSteps": "Nearest {axis}-steps",
         "none": "None",
         "offset": "Offset",
@@ -780,6 +800,7 @@
         "videoNoDuration": "The show has no duration to export",
         "videoNoCanvas": "Could not create export canvas",
         "videoNoEncoder": "No supported video encoder is available on this system",
+        "chartPropsFailed": "The show's props couldn't be read, so the drill charts can't show them. Close this window and open it again.",
         "videoPropsFailed": "The show's props couldn't be read, so the video can't show them. Close this window and open it again.",
         "videoNoWebGL": "Video export needs WebGL, which this computer doesn't have right now. Turn on hardware acceleration or update your graphics drivers, then reopen this window.",
         "openVideo": "Open video",
@@ -2534,7 +2555,6 @@
                     "noOrder": "These marchers have no order yet (drill numbers aren't one). Use Set order on them first, or pick by hand.",
                     "notTwoLines": "Needs marchers from two lines, each with an order.",
                     "oneSection": "Everyone here is in one section.",
-                    "placed": "Choose this while drawing the shape, before you place it.",
                     "twoLines": "These marchers come from two lines. Use Zipper, or set one order on them first."
                 },
                 "readout": "Biggest step {biggest} · {crossings, plural, =0 {no paths cross} one {# pair of paths crosses} other {# pairs of paths cross}}",
@@ -3262,6 +3282,7 @@
             "hold": "Hold {key}",
             "holdHeading": "Hold <keys></keys>",
             "holdNoKey": "Hold (no key set)",
+            "toggledHeading": "When toggled on",
             "label": "Start flag positions",
             "level": {
                 "all": "All",
@@ -3272,6 +3293,7 @@
             "stateLine": "Always · Dots: {dots, select, all {All} selected {Selected} other {Off}} · Paths: {paths, select, all {All} selected {Selected} other {Off}}",
             "stateLineHoldText": "Hold {key} · Dots: {dots, select, all {All} selected {Selected} other {Off}} · Paths: {paths, select, all {All} selected {Selected} other {Off}}",
             "stateLineHoldNoKey": "Hold (no key set) · Dots: {dots, select, all {All} selected {Selected} other {Off}} · Paths: {paths, select, all {All} selected {Selected} other {Off}}",
+            "stateLineToggled": "When toggled on · Dots: {dots, select, all {All} selected {Selected} other {Off}} · Paths: {paths, select, all {All} selected {Selected} other {Off}}",
             "partLabel": "{block}: {part}",
             "buttonLabel": "Start flag positions: {state}",
             "stateLineHold": "Hold <keys></keys> · Dots: {dots, select, all {All} selected {Selected} other {Off}} · Paths: {paths, select, all {All} selected {Selected} other {Off}}"
@@ -3925,14 +3947,14 @@
             "humanEyeUnavailable": "Human eye needs graphics acceleration, which this computer doesn't have",
             "venue": "Venue",
             "freeCamera": "Free view",
-            "director": "Director",
             "followPerformer": "Follow a performer",
             "followPerformerTooltip": "Follow a performer: click a performer to follow them",
             "following": "Following {name}",
             "povOf": "{name}'s view",
             "pointOfView": "Point of view",
             "pointOfViewTooltip": "Point of view: see through the performer's eyes",
-            "stopFollowing": "Stop following"
+            "stopFollowing": "Stop following",
+            "cameraLane": "Cameras lane"
         },
         "readout": {
             "count": "Count {count} of {total}",
@@ -3940,6 +3962,14 @@
             "page": "Page {page}",
             "pastEnd": "END +{count}",
             "showTime": "Show time"
+        },
+        "loading": {
+            "field": "Preparing field…",
+            "venueAndPerformers": "Loading venue and performers…",
+            "venue": "Loading venue…",
+            "performers": "Loading performers…",
+            "crowd": "Loading crowd…",
+            "details": "Finishing details…"
         },
         "window": {
             "title": "3D View — {showName}",
@@ -4084,7 +4114,11 @@
             "imported": "Imported {count, plural, one {# camera} other {# cameras}}",
             "importNotCameras": "That file isn't an OpenMarch cameras file.",
             "importInvalid": "That cameras file has a mistake in it, so nothing was imported.",
-            "importUnreadable": "Couldn't read that file."
+            "importUnreadable": "Couldn't read that file.",
+            "usedByLane": "{count, plural, one {Used by # cut in the Cameras lane} other {Used by # cuts in the Cameras lane}}",
+            "removeUsedConfirm": "{count, plural, one {The Cameras lane cuts to {name} once.} other {The Cameras lane cuts to {name} # times.}} Remove it anyway? Those cuts will show Missing camera.",
+            "resetUsedConfirm": "{count, plural, one {# cut in the Cameras lane uses a camera this removes.} other {# cuts in the Cameras lane use cameras this removes.}} Reset anyway? Those cuts will show Missing camera.",
+            "importUsedConfirm": "{count, plural, one {# cut in the Cameras lane uses a camera this file doesn't have.} other {# cuts in the Cameras lane use cameras this file doesn't have.}} Import anyway? Those cuts will show Missing camera."
         },
         "venue": {
             "updateFailed": "Couldn't change the 3D View venue"
@@ -4368,6 +4402,19 @@
             "cantBuild": "Can't be built",
             "noRoom": "No room on this device",
             "snapNote": "Performers snap into the new direction until their change is built, and always when it can't be built or there's no room."
+        },
+        "director": {
+            "following": "Following cameras: {camera}",
+            "looking": "Looking through {camera}",
+            "free": "Free view",
+            "back": "Back to cameras",
+            "update": "Update {camera}",
+            "noCuts": "No cuts yet",
+            "mode": "Director Mode",
+            "modeHint": "Director Mode: follow the Cameras lane's cuts",
+            "backTooltip": "Follow the Cameras lane's cuts again",
+            "noCutsPick": "No cuts yet. Cut between cameras in the editor's Cameras list.",
+            "updateTooltip": "{count, plural, =0 {Save this view as {camera}} one {Save this view as {camera}. Its cut shows the new view.} other {Save this view as {camera}. Its # cuts show the new view.}}"
         }
     },
     "web": {
@@ -6187,6 +6234,51 @@
         "check.somethingWrong": "Something's wrong",
         "check.close": "Close"
     },
+    "cameraLane": {
+        "errors": {
+            "edit": "Couldn't change the Cameras lane"
+        },
+        "name": "Cameras",
+        "empty": "No cuts yet. Click a camera in the Cameras list, then cut to it.",
+        "cutToCamera": "Cut to camera",
+        "atPlayhead": "At the playhead",
+        "changeCamera": "Change camera",
+        "deleteCut": "Delete cut",
+        "missingCamera": "Missing camera",
+        "missingCameraHint": "This camera isn't in the venue's camera list, so the 3D View shows a wide shot here.",
+        "menuHeading": "{camera} · {where}",
+        "reason": {
+            "paused": "Pause to change cuts",
+            "loading": "The venue's cameras are loading",
+            "noCameras": "This venue has no cameras. Add one in the 3D View's Cameras panel.",
+            "noCount": "Move the playhead onto a count",
+            "onAirHere": "{camera} is already on air here"
+        },
+        "field": {
+            "cutTo": "Cut to {camera}",
+            "onAir": "Showing {camera}"
+        },
+        "director": {
+            "mode": "Director Mode",
+            "modeHint": "Camera work: a list of the 3D View's cameras, the cameras on the field and the Cameras lane. The 3D View follows the cuts.",
+            "panel": "Cameras",
+            "fieldCameras": "On field",
+            "showFieldCameras": "Show the cameras on the field",
+            "hideFieldCameras": "Hide the cameras on the field",
+            "showLane": "Show the Cameras lane",
+            "hideLane": "Hide the Cameras lane",
+            "open3d": "Open the 3D View to watch the cameras.",
+            "lookThrough": "Look through {camera} in the 3D View",
+            "stopLooking": "Stop looking through {camera}",
+            "cutHere": "Cut here",
+            "cutCount": "{count, plural, one {# cut} other {# cuts}}",
+            "hintPaused": "Click a camera to look through it, then cut to it here.",
+            "hintPlaying": "Click a camera to cut to it now.",
+            "laneEye": "Cameras lane",
+            "cutToHere": "Cut to {camera} here",
+            "cutHereTooltip": "Add a cut to {camera} at the playhead"
+        }
+    },
     "changeShortcut": {
         "label": "Change shortcut…",
         "ariaLabel": "Change shortcut for {action}"
@@ -6201,6 +6293,7 @@
             "noShowOpen": "No show is open. Ask the person to open the show they want you to work on.",
             "notNewestStep": "The last change wasn't made by you, so yours can't be undone now. Ask the person.",
             "showChanged": "Another show is open now. Read the show summary for its id, then try again.",
+            "staleRevision": "The show changed since you read it, so nothing was changed. Read what this change depends on again; that read gives the new `show.revision` to pass.",
             "unknownStep": "That change can't be undone by you any more: it isn't in the undo history. Read the show to see where it stands."
         },
         "relay": {
@@ -6209,6 +6302,20 @@
             "unsupported": "On Windows, connect by URL: in OpenMarch's Settings > Experimental, turn on AI agents and Also allow connections by URL."
         },
         "tools": {
+            "context": {
+                "description": "Reads what the person is working on now: the marchers and props they have selected, the selected page, the time selection on the timeline (Home, a range of beats, or nothing) with the pages and counts it covers, where the playhead is (page and count), any isolated move, and the mode (Basic or Expert), whether the show is playing and whether it is in Preview. Tools never act on the selection by themselves: pass these ids, or the `context` token, when the person asks you to change what they selected. Call it before acting on “these”, “here” or “the selection”. When the person says “here”, use the pages the time selection covers if it is a range, otherwise the selected page; never the playhead alone. Beats are whole counts from the start of the show: a range from start_beat to end_beat covers the counts that arrive on start_beat + 1 through end_beat. The `context` token freezes what this call read: a tool that takes a `context` parameter acts on exactly that, and is refused if the person has changed their selection since.",
+                "selectionSummary": "{count, plural, =0 {Nothing is selected.} one {# marcher or prop is selected.} other {# marchers and props are selected.}}",
+                "timeHome": "The time selection is Home, the starting positions.",
+                "timeNone": "Nothing is selected on the timeline.",
+                "timeRange": "The time selection covers {count, plural, one {# page} other {# pages}}.",
+                "title": "Read what the person is working on"
+            },
+            "describeStep": {
+                "description": "Describes one of your own changes, named by the `step` id its result gave you: what it is called, its page, whether it is still applied, what it changed (rows added, changed and removed in each table of the show file), and whether `undo_my_last_change` can still take it back, which it can only while the change is applied and the newest one.",
+                "summaryApplied": "This change is applied.",
+                "summaryUndone": "This change was undone.",
+                "title": "Describe one of my changes"
+            },
             "listMarchers": {
                 "description": "Lists every marcher (performer) in the open show with its id, drill number, name, section, year and notes. Props aren't included; list them with the props tool.",
                 "summary": "{count, plural, one {# marcher} other {# marchers}}.",
@@ -6229,15 +6336,15 @@
                 "summary": "The page's picture is attached.",
                 "title": "Preview a page"
             },
+            "recentChanges": {
+                "description": "Lists the newest changes (undo steps) in the open show since it was opened, from the person and from agents, newest first: what each is called, who made it, its page, whether it is still applied or was undone, when it was made, and what it changed. Changes are rows added, changed and removed in each table of the show file: `marchers` holds marchers and props, `pages` and `beats` the pages and counts, and tables starting with `timeline_` the positions and moves. Use it to answer “what did I just do?” or to see what changed since you last looked.",
+                "summary": "{count, plural, =0 {No changes since the show opened.} one {# change, newest first.} other {# changes, newest first.}}",
+                "title": "List recent changes"
+            },
             "sectionAppearances": {
                 "description": "Reads how each section's marchers are drawn on the field: fill color, outline color, shape and whether they are shown.",
                 "summary": "{count, plural, one {# section has its own look} other {# sections have their own look}}.",
                 "title": "Read section colors"
-            },
-            "selection": {
-                "description": "Reads which marchers and props the person has selected now, and the selected page. Tools never act on the selection by themselves: pass these ids if the person asked you to change what they selected.",
-                "summary": "{count, plural, =0 {Nothing is selected.} one {# marcher or prop is selected.} other {# marchers and props are selected.}}",
-                "title": "Read the selection"
             },
             "showSummary": {
                 "description": "Reads the open show: its id (pass it as `show` to every change), the field, the mode (Basic or Expert), how many marchers each section has, the pages with their ids and counts, and the page the person has selected. Read this first.",
