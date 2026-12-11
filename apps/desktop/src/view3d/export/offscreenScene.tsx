@@ -6,8 +6,11 @@
  * `draw(ms)` sets it, runs every frame hook with a delta from the last frame, and renders, so the
  * canvas holds that moment's frame when it returns (`preserveDrawingBuffer`).
  *
- * Draft quality: the scene draws as the live 3D View does, at the viewer's quality setting,
- * without the automatic fallback.
+ * - **Draft**: the scene draws as the live 3D View does, at the viewer's quality setting, without
+ *   the automatic fallback.
+ * - **Full**: everything at full detail (`exportDetail.ts`): high quality whatever the setting,
+ *   heavy props' own models, no distance tiers, more of the crowd as people, smooth edges at
+ *   every size, both pictures of a crossfade in full.
  */
 import { Component, type ReactNode } from "react";
 import {
@@ -15,6 +18,7 @@ import {
     createRoot,
     type ReconcilerRoot,
     type RootState,
+    unmountComponentAtNode,
 } from "@react-three/fiber";
 import {
     QueryClientProvider,
@@ -53,6 +57,11 @@ import {
 } from "../window/performers/liveProgressStore";
 import { setPictureTransition } from "../window/cinema/pictureTransition";
 import ExportCamera, { type ExportShot } from "./ExportCamera";
+import { pitModelLoadsPending } from "../window/props/PitModels";
+import { setFullDetail } from "../core/exportDetail";
+
+/** At the latest, how long after an export the viewer's quality comes back (ms). */
+const RESTORE_FALLBACK_MS = 2000;
 
 /**
  * How long loading may go without getting anywhere before the export gives up (ms). Building
@@ -107,11 +116,15 @@ export interface OffscreenSceneArgs {
     /** The editor's query client: the scene reads the show from its cache */
     queryClient: QueryClient;
     shot: ExportShot;
+    quality: ExportQuality;
     /** Props hidden on the field in the editor, `items.id` */
     hiddenItemIds: ReadonlySet<number>;
     /** Cancel was pressed: loading stops and `ready` rejects with `ExportCancelledError` */
     isCancelled?: () => boolean;
 }
+
+/** How the scene draws: as the live 3D View (Draft) or at full detail (Full). */
+export type ExportQuality = "draft" | "full";
 
 export class ExportCancelledError extends Error {
     constructor() {
@@ -146,7 +159,7 @@ function ExportScene({ shot }: { shot: ExportShot }) {
 function loadingProgress(): string {
     const { loading } = useView3dSceneStore.getState();
     const live = useLiveProgressStore.getState();
-    return JSON.stringify([loading, live]);
+    return JSON.stringify([loading, live, pitModelLoadsPending()]);
 }
 
 /** Whether everything the scene loads in stages has landed. */
@@ -160,7 +173,9 @@ function sceneLoaded(): boolean {
         loading.performersReady &&
         loading.performersFullReady &&
         loading.directionChangesReady &&
-        cameras.length > 0
+        cameras.length > 0 &&
+        // Props shown as models have them, not the stand-in they draw until then
+        pitModelLoadsPending() === 0
     );
 }
 
@@ -195,6 +210,17 @@ export async function createOffscreenScene(
     // An earlier export's scene left these set: this one loads afresh
     scene._setLoading({ ...INITIAL_LOADING_STATE });
     publishLiveProgress(NO_LIVE_PROGRESS);
+    const qualityBefore = {
+        quality: scene.quality,
+        heavyModelsLightened: scene.heavyModelsLightened,
+    };
+    if (args.quality === "full") {
+        setFullDetail(true);
+        useView3dSceneStore.setState({
+            quality: "high",
+            heavyModelsLightened: false,
+        });
+    }
     const syncBefore = useView3dSyncStore.getState();
     useView3dSyncStore.setState({
         selection: { selectedPageId: null, selectedMarcherIds: [] },
@@ -223,6 +249,10 @@ export async function createOffscreenScene(
             hiddenItemIds: syncBefore.hiddenItemIds,
         });
         useView3dSceneStore.getState()._setExporting(false);
+        if (args.quality === "full") {
+            setFullDetail(false);
+            useView3dSceneStore.setState(qualityBefore);
+        }
         setPictureTransition(null);
     };
     try {
@@ -314,10 +344,18 @@ export async function createOffscreenScene(
         },
         dispose() {
             if (!root) return;
-            root.unmount();
             root = null;
             state = null;
-            restore();
+            // The scene goes away first: put the viewer's quality back once it has, or a scene
+            // being torn down would rebuild itself at that quality for nothing
+            let restored = false;
+            const restoreOnce = () => {
+                if (restored) return;
+                restored = true;
+                restore();
+            };
+            unmountComponentAtNode(canvas, restoreOnce);
+            window.setTimeout(restoreOnce, RESTORE_FALLBACK_MS);
         },
     };
 }

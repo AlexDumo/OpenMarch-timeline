@@ -21,7 +21,12 @@ import {
     AgentRequestCardBody,
     AgentRequestNoticeBanner,
 } from "./AgentRequestCard";
-import { clearAgentRequests, useAgentRequestStore } from "./agentRequestStore";
+import { shortAgentName } from "./agentName";
+import {
+    clearAgentRequests,
+    EXPIRED_NOTE_MS,
+    useAgentRequestStore,
+} from "./agentRequestStore";
 import AgentRevertDrawer from "./AgentRevertDrawer";
 import { useAgentRevertStore } from "./agentRevertStore";
 import { agentDisplayName } from "./runAgentCall";
@@ -181,6 +186,8 @@ export default function AgentIndicator() {
     const tuckRequest = useAgentRequestStore((s) => s.tuck);
     const requestNotice = useAgentRequestStore((s) => s.lastNotice);
     const dismissRequestNotice = useAgentRequestStore((s) => s.dismissNotice);
+    const requestExpired = useAgentRequestStore((s) => s.expired);
+    const dismissRequestExpired = useAgentRequestStore((s) => s.dismissExpired);
     const anchorRef = useRef<HTMLButtonElement | null>(null);
     const [floatingPos, setFloatingPos] = useState<{
         readonly left: number;
@@ -271,6 +278,16 @@ export default function AgentIndicator() {
 
     useActionHandler("showRecentChanges", () => setOpen(true));
 
+    // An expired request's card goes away; the pill says so for a moment (fork #1654)
+    useEffect(() => {
+        if (!requestExpired) return;
+        const timer = setTimeout(
+            () => dismissRequestExpired(requestExpired.id),
+            EXPIRED_NOTE_MS,
+        );
+        return () => clearTimeout(timer);
+    }, [requestExpired, dismissRequestExpired]);
+
     const atWork = working.length > 0;
     const hasPendingRequest = activeRequest !== null;
     if (
@@ -281,7 +298,8 @@ export default function AgentIndicator() {
         !agentSteps &&
         !hasActiveRevert &&
         !hasPendingRequest &&
-        !requestNotice
+        !requestNotice &&
+        !requestExpired
     )
         return null;
     const lastAgent = [...steps.undo, ...steps.redo].find(
@@ -306,11 +324,18 @@ export default function AgentIndicator() {
         ),
     ];
     const label = names.join(", ");
+    const showExpired = !hasPendingRequest && requestExpired !== null;
     const pillLabel = hasPendingRequest
-        ? t("agents.indicator.request", { name: activeRequest.agent })
-        : agentPlaying
-          ? t("agents.indicator.playing", { name: playingAgent })
-          : label;
+        ? t("agents.indicator.request", {
+              name: shortAgentName(activeRequest.agent),
+          })
+        : showExpired
+          ? t("agents.indicator.requestExpired", {
+                name: shortAgentName(requestExpired.agent),
+            })
+          : agentPlaying
+            ? t("agents.indicator.playing", { name: playingAgent })
+            : label;
     const heading = atWork
         ? t("agents.indicator.working", { names: label })
         : agentPlaying
@@ -338,6 +363,7 @@ export default function AgentIndicator() {
                         data-working={atWork || undefined}
                         data-playing={agentPlaying || undefined}
                         data-request={activeRequest?.id}
+                        data-expired={showExpired || undefined}
                         data-tucked={
                             hasPendingRequest && requestTucked
                                 ? "true"
@@ -347,9 +373,13 @@ export default function AgentIndicator() {
                             heading ??
                             (hasPendingRequest
                                 ? t("agents.request.regionLabel", {
-                                      agent: activeRequest.agent,
+                                      agent: shortAgentName(
+                                          activeRequest.agent,
+                                      ),
                                   })
-                                : t("agents.history.title"))
+                                : showExpired
+                                  ? pillLabel
+                                  : t("agents.history.title"))
                         }
                         className={clsx(
                             "titlebar-button text-sub touch:size-44 touch:justify-center touch:px-0 text-accent hover:bg-text/10 focus-visible:ring-accent flex cursor-pointer items-center gap-6 rounded-full px-8 py-2 leading-none outline-hidden duration-150 ease-out focus-visible:ring-2",

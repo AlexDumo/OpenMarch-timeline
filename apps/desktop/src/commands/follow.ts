@@ -29,6 +29,7 @@ import {
     settledResolver,
     withPathRefusals,
 } from "./paths";
+import { N_TO_5_HINT } from "./spacing";
 import type { CommandRefusal, CommandResult } from "./result";
 import type { CommandContext, CommandDefinition } from "./types";
 
@@ -71,7 +72,7 @@ const params = z
             .max(100)
             .optional()
             .describe(
-                'Even: every marcher ends this many steps from the next along the trail. Left out: each keeps its distance to the next (Keep spacing). Not used with `ends: "keep"`.',
+                `Even: every marcher ends this many steps from the next along the trail. Left out: each keeps its distance to the next (Keep spacing). Not used with \`ends: "keep"\`. ${N_TO_5_HINT}`,
             ),
         ends: z
             .enum(["trail", "keep"])

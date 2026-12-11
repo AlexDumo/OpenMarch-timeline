@@ -49,6 +49,12 @@ export interface AgentCall {
     readonly args: unknown;
     /** The client's name as it reported it, cleaned (`cleanAgentName`); null when it sent none */
     readonly client: string | null;
+    /**
+     * Who is asking, as main knows it rather than as the agent names itself (fork #1654): one key
+     * per socket connection, one for the whole URL route. Request limits (the decline cooldown)
+     * go by this. Null or missing when main has none.
+     */
+    readonly requester?: string | null;
 }
 
 /** Main to renderer: stop call `callId` if it hasn't committed */

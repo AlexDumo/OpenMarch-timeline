@@ -587,17 +587,17 @@
             "laterHoldsCleared": "Some of these marchers were held on later pages from this page, so those holds went too."
         },
         "addPages": {
-            "description": "Adds pages after the last page, as one undo step: one page per entry in `counts`, each with that many counts. New pages start with everyone where they stand at the end of the last page. Pages can't be inserted between existing ones yet; to make room inside a page, split it.",
+            "description": "Adds pages after the last page, as one undo step: one page per entry in `counts`, each with that many counts. New pages start with everyone where they stand at the end of the last page. Pages can't be inserted between existing ones yet; to make room inside a page, split it. The result's `new_pages` gives each new page's id and name.",
             "step": "{count, plural, one {Add a page} other {Add # pages}}",
             "summary": "{count, plural, one {Added page {first}.} other {Added pages {first} to {last}.}}",
             "summaryDryRun": "{count, plural, one {Would add a page.} other {Would add # pages.}}",
             "title": "Add pages"
         },
         "splitPage": {
-            "description": "Splits a page in two at a count, as one undo step: counts 1 to `at_count` become a new page before it, and the rest stay in the page, which keeps its id. Later pages are numbered one higher. Marchers' motion doesn't change; the new page holds where they are at that count.",
+            "description": "Splits a page in two at a count, as one undo step: counts 1 to `at_count` become a new page before it, and the rest stay in the page, which keeps its id. Later pages are numbered one higher. Marchers' motion doesn't change; the new page holds where they are at that count. The result's `new_pages` gives the new page's id and name.",
             "refusedCount": "That count isn't inside the page. Split at a count from 1 to the page's counts minus 1; the first page (Home) can't be split.",
             "step": "Split a page at count {count}",
-            "summary": "Split the page in two.",
+            "summary": "Split the page in two: new page {made}, then page {kept}.",
             "summaryDryRun": "Would split the page in two.",
             "title": "Split a page"
         },
@@ -672,11 +672,11 @@
             "title": "Place marchers"
         },
         "placeShape": {
-            "description": "Puts marchers and props, or a whole section, in a circle or a box, as one undo step, exactly as the person's Shape tool places one: who goes where is worked out by least travel from where they start the page, and the shape is saved, so the person can select and edit it afterwards like one they placed. Give the shape's center in steps from the field's center front (x toward side 2, y from the front sideline toward the back). A circle takes its radius or the spacing between neighbors; a box takes its columns (the rows follow from the count) and its spacing. Say where with `when`: the marchers arrive on their spots at the end of that page. The result lists who changed and the new shape's id (like sh_7) in `changed.shapes`. Warnings name marchers that would need steps bigger than the field's step size limit, stand closer than a step or off the field, or, in Basic mode, couldn't be moved or kept in the shape. Running it again with the same numbers changes nothing.",
+            "description": "Puts marchers and props, or a whole section, in a circle, box, line or arc, as one undo step, exactly as the person's Shape tool places one: who goes where is worked out by least travel (or kept in order when placing a line or arc on marchers already in one), and the shape is saved, so the person can select and edit it afterwards like one they placed. Give coordinates and sizes in steps from the field's center front (x toward side 2, y from the front sideline toward the back). A circle takes center plus radius or spacing; a box takes center, columns (rows follow from the count) and spacing; a line takes two ends or a start with direction_degrees and spacing_steps; an arc takes start and end with sweep_degrees (default 90) or center, radius_steps, start_angle_degrees and end_angle_degrees, plus optional ends (open, chord or circle). Say where with `when`: the marchers arrive on their spots at the end of that page. The result lists who changed and the new shape's id (like sh_7) in `changed.shapes`. Warnings name marchers that would need steps bigger than the field's step size limit, stand closer than a step or off the field, or, in Basic mode, couldn't be moved or kept in the shape. Running it again with the same numbers changes nothing.",
             "noSuchSection": "No marchers are in that section. Read get_show_summary for the section names.",
-            "step": "{kind, select, circle {Place circle} box {Place box} other {Place shape}}",
-            "summary": "{kind, select, circle {{count, plural, one {Placed # marcher in a circle.} other {Placed # marchers in a circle.}}} box {{count, plural, one {Placed # marcher in a box.} other {Placed # marchers in a box.}}} other {{count, plural, one {Placed # marcher in a shape.} other {Placed # marchers in a shape.}}}}",
-            "summaryDryRun": "{kind, select, circle {{count, plural, one {Would place # marcher in a circle.} other {Would place # marchers in a circle.}}} box {{count, plural, one {Would place # marcher in a box.} other {Would place # marchers in a box.}}} other {{count, plural, one {Would place # marcher in a shape.} other {Would place # marchers in a shape.}}}}",
+            "step": "{kind, select, circle {Place circle} box {Place box} line {Place line} arc {Place arc} other {Place shape}}",
+            "summary": "{kind, select, circle {{count, plural, one {Placed # marcher in a circle.} other {Placed # marchers in a circle.}}} box {{count, plural, one {Placed # marcher in a box.} other {Placed # marchers in a box.}}} line {{count, plural, one {Placed # marcher in a line.} other {Placed # marchers in a line.}}} arc {{count, plural, one {Placed # marcher in an arc.} other {Placed # marchers in an arc.}}} other {{count, plural, one {Placed # marcher in a shape.} other {Placed # marchers in a shape.}}}}",
+            "summaryDryRun": "{kind, select, circle {{count, plural, one {Would place # marcher in a circle.} other {Would place # marchers in a circle.}}} box {{count, plural, one {Would place # marcher in a box.} other {Would place # marchers in a box.}}} line {{count, plural, one {Would place # marcher in a line.} other {Would place # marchers in a line.}}} arc {{count, plural, one {Would place # marcher in an arc.} other {Would place # marchers in an arc.}}} other {{count, plural, one {Would place # marcher in a shape.} other {Would place # marchers in a shape.}}}}",
             "title": "Place shape",
             "unchanged": "These marchers already stand in this shape here, so nothing changed.",
             "warnings": {
@@ -686,6 +686,23 @@
                 "sameSpot": "These marchers would stand on the same spot.",
                 "tooClose": "These marchers would stand closer than one step apart."
             }
+        },
+        "editShape": {
+            "description": "Edits a placed shape's parameters at `when`, as one undo step, matching the person's shape handles, floating editor and Rows menu. Pass the shape's `sh_` id from list_shapes or place_shape and any parameters to change: center (for an arc, its circle/ellipse center, matching list_shapes and place_shape), rotation_degrees, flip, spacing_steps, depth_steps, width_steps, radius_steps, columns, rows, row_counts, row_spacing_steps, row_slant_steps, row_direction, mode, start, end, points, closed, spacing_mode, sweep_degrees, ends or stretch. Moving `start` or `end` uses each kind's end-handle drag (locked spacing keeps the interval and other end; an arc past 180° slides round its circle/ellipse). Members keep their spots in the shape unless a new layout (like columns/rows or fill mode) lays them out again. Editing a shape carried onto a later page gives that page its own copy and leaves the earlier page untouched.",
+            "step": "Edit shape",
+            "summary": "{count, plural, =0 {Updated the {kind} shape.} one {Edited the {kind} shape (# marcher moved).} other {Edited the {kind} shape (# marchers moved).}}",
+            "summaryDryRun": "{count, plural, =0 {Would update the {kind} shape.} one {Would edit the {kind} shape (# marcher would move).} other {Would edit the {kind} shape (# marchers would move).}}",
+            "title": "Edit shape",
+            "unchanged": "That shape already has those settings here, so nothing changed."
+        },
+        "ungroupShape": {
+            "description": "Ungroups a placed shape at `when`, as one undo step, matching the app's Shape: Ungroup action: every marcher stays on its spot and stops being part of the shape. On the shape's own page, the shape is removed (`removed_shapes`); on a later page it was carried onto, earlier pages keep the shape and this page and later ones drop it (`ended_shapes`). In Basic mode, ungrouping a carried shape is refused if any member has an Expert move on that page. Pass the shape's `sh_` id from list_shapes or place_shape.",
+            "step": "Ungroup shape",
+            "summary": "{count, plural, one {Ungrouped the {kind} shape (# marcher stayed on its spot).} other {Ungrouped the {kind} shape (# marchers stayed on their spots).}}",
+            "summaryCarried": "{count, plural, one {Ungrouped the {kind} shape from this page on (# marcher stayed on its spot); earlier pages keep it.} other {Ungrouped the {kind} shape from this page on (# marchers stayed on their spots); earlier pages keep it.}}",
+            "summaryCarriedDryRun": "{count, plural, one {Would ungroup the {kind} shape from this page on (# marcher stays on its spot); earlier pages would keep it.} other {Would ungroup the {kind} shape from this page on (# marchers stay on their spots); earlier pages would keep it.}}",
+            "summaryDryRun": "{count, plural, one {Would ungroup the {kind} shape (# marcher stays on its spot).} other {Would ungroup the {kind} shape (# marchers stay on their spots).}}",
+            "title": "Ungroup shape"
         },
         "setPath": {
             "description": "Gives performers a drawn path for one move, as one undo step, exactly as the person's Path pen draws one: the path runs from where they start the move, through the points you give, to their end spots, which stay where they are. Give the points in steps from the field's center front (x toward side 2, y from the front sideline toward the back), corners or smooth. One performer gets a path of its own. Two or more walk one group path, each keeping its place in the group; it stays linked as one group path only while they are a placed shape, otherwise each gets its own copy, as in the app. A path drawn again replaces the old one. Say where with `when`: the path is for the move that arrives at the end of that page. Marchers following the leader there are refused; take the trail off first with remove_path.",
@@ -1095,6 +1112,11 @@
         "video3dLoading": "Loading the 3D View…",
         "video3dBuildingChanges": "Building direction changes: {built, number} of {total, number}",
         "video3dNoRoom": "{count, number} of {total, number} direction changes didn't fit in this device's graphics memory. Those performers snap to the new direction.",
+        "videoQuality": "Quality",
+        "videoQualityFull": "Full",
+        "videoQualityDraft": "Draft",
+        "videoQualityFullHint": "Every model at full detail, smooth edges at every size. Slower.",
+        "videoQualityDraftHint": "Looks like the 3D View does live. Faster, for checking timing.",
         "videoResolution": "Resolution",
         "exportVideoButton": "Export video",
         "videoWebChecking": "Checking what this browser can make…",
@@ -2512,7 +2534,8 @@
         "privacy.analytics": "Share usage analytics",
         "privacy.analytics.description": "To help us improve OpenMarch, we collect analytics data, error logs, and session recordings. This helps us understand how you use the app and identify bugs. Read our <a>privacy policy</a> to learn more.",
         "privacy.analytics.disabled": "You are not sharing analytics. If you experience issues or bugs, we will not be aware of them. If you have an issue, please <a>submit feedback</a> so that we can address it.",
-        "privacy.analytics.enabled": "You're sharing usage analytics. Thank you for helping us improve OpenMarch for everyone.",
+        "privacy.analytics.enabled.thanks": "Thank you for helping us improve OpenMarch for everyone.",
+        "privacy.analytics.enabled.use": "You're sharing usage analytics. We only use it to improve OpenMarch, never to train AI models that generate drill or other content.",
         "privacy.discord": "Discord status",
         "privacy.discord.about": "While Discord is open on this computer, your Discord status says you're designing a show in OpenMarch, and for how long. Your friends and the people in your servers can see it.",
         "privacy.discord.showName": "Show the show's name",
@@ -6604,6 +6627,7 @@
             "requestAlreadyRunning": "The person already approved this request and it is running now.",
             "requestBusy": "Another request is already waiting for the person. Wait for it or cancel it first.",
             "requestCooldown": "The person just declined a request. Wait a moment before asking again.",
+            "requestRateLimit": "The person has had several requests in the last minute. Wait a minute before asking again.",
             "settingProtected": "Agents can't change this setting. Ask the person to change it in Settings.",
             "settingsEmpty": "Provide at least one setting to change.",
             "showChanged": "Another show is open now. Read the show summary for its id, then try again.",
@@ -6693,6 +6717,12 @@
                 "description": "Lists the show's cues with their ids (like cu_12): what each sets, when (a beat, and the page and count as get_context reports the playhead), lasting or momentary, a Facing cue's turn, and who. Values read as set_equipment, set_facing and set_visible take them. Also lists the equipment you can hand out: the catalog and the show's flags. Filter by type, performers or page.",
                 "summary": "{count, plural, one {# cue} other {# cues}}.",
                 "title": "List the cues"
+            },
+            "listShapes": {
+                "description": "Lists the placed shapes standing at a page (optionally at a `count` inside it), at a `beat`, or at the end of the person's time selection (`context` token from get_context). Each shape includes its `sh_` id, kind (box, circle, line, arc or group), member `m_` ids, spot count, placed beat, and parameters in steps and degrees (matching place_shape and edit_shape; an arc's `center` is its circle/ellipse center). Read only.",
+                "noTimeSelection": "Nothing is selected on the timeline. Pass a page id or beat instead.",
+                "summary": "{count, plural, one {# placed shape.} other {# placed shapes.}}",
+                "title": "List placed shapes"
             },
             "runChecks": {
                 "description": "Runs the show's checks on pages (all pages if `pages` is left out): collisions (performers closer than the collision distance at any moment of the page) and big steps (performers whose step size goes past the show's step size warning). Reports each problem with the performers' ids, as the person sees the warnings. Read only.",
@@ -6848,6 +6878,7 @@
             "playing": "Playing · {name}",
             "playingHeading": "{name} started playback",
             "request": "Request · {name}",
+            "requestExpired": "Request expired · {name}",
             "working": "{names} is working on your show",
             "worked": "{names} just worked on your show",
             "undoNote": "Each change an agent makes is one step you can undo.",
@@ -6857,7 +6888,8 @@
         "request": {
             "applying": "Applying…",
             "applyingHint": "Applying your choice…",
-            "askedBy": "{agent} asks",
+            "askedBySelfNamed": "An agent calling itself “{agent}” asks",
+            "askedByUnnamed": "An agent asks",
             "blocked": {
                 "desktopUnavailable": "This setting is only available in the desktop app.",
                 "mobileNotLinked": "Link this show to an OpenMarch Mobile production first.",

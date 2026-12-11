@@ -64,6 +64,8 @@ import { db } from "@/global/database/db";
 import { cameraLaneAvailable } from "@/cameraLane/available";
 import PictureChoice, {
     FIELD_PICTURE,
+    QualityChoice,
+    type Quality3d,
     type VideoPicture,
 } from "./video/PictureChoice";
 import { exportVideo3d } from "./video/exportVideo3d";
@@ -1249,6 +1251,7 @@ function VideoExport() {
     // The 2D field, or the 3D View filmed (fork #1522; dev and lab builds for now)
     const [picture, setPicture] = useState<VideoPicture>(FIELD_PICTURE);
     const is3d = picture.kind !== "field";
+    const [quality3d, setQuality3d] = useState<Quality3d>("full");
 
     const isTouch = useIsTouchMode();
     const videoOptions = useExportOptionsStore((s) => s.video);
@@ -1558,6 +1561,7 @@ function VideoExport() {
             const result = is3d
                 ? await exportVideo3d({
                       picture,
+                      quality: quality3d,
                       sortedPages: pages,
                       beats,
                       queryClient,
@@ -1691,6 +1695,7 @@ function VideoExport() {
         viewFrom,
         is3d,
         picture,
+        quality3d,
         queryClient,
         beats,
     ]);
@@ -1702,6 +1707,13 @@ function VideoExport() {
                     <PictureChoice
                         value={picture}
                         onChange={setPicture}
+                        className="col-span-2"
+                    />
+                )}
+                {is3d && (
+                    <QualityChoice
+                        value={quality3d}
+                        onChange={setQuality3d}
                         className="col-span-2"
                     />
                 )}

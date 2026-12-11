@@ -294,6 +294,7 @@ const shots = [
                             tool: "get_show_summary",
                             args: {},
                             client: "Claude Desktop",
+                            requester: "socket:docs-media",
                         });
                     }),
             );
@@ -308,6 +309,7 @@ const shots = [
                         view_from: "audience",
                     },
                     client: "Claude Desktop",
+                    requester: "socket:docs-media",
                 });
             }, showId);
             const pill = page.getByTestId("agent-indicator");

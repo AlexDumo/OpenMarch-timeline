@@ -761,6 +761,10 @@ This replaces §4's "agents can't change the mode" and §7's "not the app's sett
     - The person sees a request card on the agent indicator. Only a trusted click acts on it, after
       a 400 ms guard against a click already under way. A declined request starts a short
       cooldown, and the app checks again after the click that the request still applies.
+    - Request limits go by who main says is asking, not the name the agent reports: each socket
+      connection is one requester, and the URL route (no connection, one shared token) is one.
+      The decline cooldown and the cap on concurrent `wait_for_request` calls go by it, and the
+      app shows at most 5 cards a minute in all (fork #1654).
     - Basic/Expert goes this way, so `expert_only` keeps its meaning. Working-copy saves go this
       way too, so an agent can't turn off the copies that survive a crash.
     - This replaces §7's prompt that held the call for up to two minutes.

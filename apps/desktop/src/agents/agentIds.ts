@@ -13,7 +13,8 @@ import { z } from "zod";
  * belongs is refused, which is the mix-up this prevents. Results are encoded on the way out.
  */
 
-export type IdKind = "m" | "pg" | "cu" | "sh";
+export const ID_KINDS = ["m", "pg", "cu", "sh"] as const;
+export type IdKind = (typeof ID_KINDS)[number];
 
 /** What each prefix names, for descriptions */
 export const ID_KIND_NAMES: Record<IdKind, string> = {
