@@ -145,6 +145,31 @@ function buildPagesFromTiming({
     });
 }
 
+/**
+ * Each page's `counts`, the counts in the walk into its set: 0 for the first page, the beats to
+ * the next page for the others, and for the last page the counts OpenMarch walks it in (to
+ * `lastWalkEndTick`), where its `duration` runs to the end of the music. Readers use the last
+ * page's to play the last move and then hold; older phones drop the field. Left out when the
+ * last walk's end isn't known, so a reader times it as before.
+ */
+export function withPageCounts<P extends { startBeatIndex: number }>(
+    pages: P[],
+    lastWalkEndTick: number | undefined,
+): (P & { counts?: number })[] {
+    if (lastWalkEndTick === undefined) return pages;
+    const lastWalkEndBeat = lastWalkEndTick / TICKS_PER_BEAT;
+    return pages.map((page, i) => {
+        const end =
+            i === 0
+                ? page.startBeatIndex
+                : (pages[i + 1]?.startBeatIndex ?? lastWalkEndBeat);
+        return {
+            ...page,
+            counts: Math.max(0, Math.round(end - page.startBeatIndex)),
+        };
+    });
+}
+
 function buildTempoSections(
     timingRows: TimingRow[],
 ): { tempo: number; numberOfBeats: number }[] {
@@ -414,18 +439,18 @@ function buildOpenMarchFromRows(data: DotsData): OpenMarchShowData {
         section: m.section,
     }));
 
-    const pagesById = new Map<number, PageRow>(
-        pagesRows.map((p: PageRow) => [p.id, p]),
-    );
     const measuresById = new Map<number, MeasureRow>(
         measuresRows.map((m: MeasureRow) => [m.id, m]),
     );
 
-    const pages = buildPagesFromTiming({
-        timingRows,
-        pagesById,
-        pageNumberOffset: workspaceSettings?.pageNumberOffset ?? 0,
-    });
+    const pages = withPageCounts(
+        buildPagesFromTiming({
+            timingRows,
+            pagesById: new Map(pagesRows.map((p: PageRow) => [p.id, p])),
+            pageNumberOffset: workspaceSettings?.pageNumberOffset ?? 0,
+        }),
+        data.lastWalkEndTick,
+    );
     const tempoSections = buildTempoSections(timingRows);
     const coordinates = buildCoordinates({ positionRows, axes });
     const { exactPaths } = data;

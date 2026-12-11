@@ -117,8 +117,21 @@ for (const name of ["small", "realistic"]) {
         // No Facing cue turns a performer, so no one faces anywhere but the front (D3)
         expect(facing).toBeUndefined();
         expect(omSchemaVersion).toBe(SCHEMA_VERSION);
+        // Each page's counts (new in 0.4.0; a reader without them drops them): 0 for the first set,
+        // the beats to the next page, and the last move's own counts
+        const { pages } = rest;
+        pages.forEach((page, i) => {
+            const next = pages[i + 1];
+            if (i === 0) expect(page.counts).toBe(0);
+            else if (next)
+                expect(page.counts).toBe(
+                    next.startBeatIndex - page.startBeatIndex,
+                );
+            else expect(page.counts).toBeGreaterThan(0);
+        });
         const withoutExactPaths = {
             ...rest,
+            pages: pages.map(({ counts: _counts, ...page }) => page),
             omSchemaVersion: upstream.omSchemaVersion,
         };
         expect(fork.coordinates).toHaveLength(upstream.coordinates.length);
