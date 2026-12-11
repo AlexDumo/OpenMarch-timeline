@@ -687,6 +687,67 @@
                 "tooClose": "These marchers would stand closer than one step apart."
             }
         },
+        "setPath": {
+            "description": "Gives performers a drawn path for one move, as one undo step, exactly as the person's Path pen draws one: the path runs from where they start the move, through the points you give, to their end spots, which stay where they are. Give the points in steps from the field's center front (x toward side 2, y from the front sideline toward the back), corners or smooth. One performer gets a path of its own. Two or more walk one group path, each keeping its place in the group; it stays linked as one group path only while they are a placed shape, otherwise each gets its own copy, as in the app. A path drawn again replaces the old one. Say where with `when`: the path is for the move that arrives at the end of that page. Marchers following the leader there are refused; take the trail off first with remove_path.",
+            "step": "Set path",
+            "summary": "{count, plural, one {Gave # marcher a path.} other {Gave # marchers a path.}}",
+            "summaryDryRun": "{count, plural, one {Would give # marcher a path.} other {Would give # marchers a path.}}",
+            "summaryGroup": "{count, plural, one {Gave # marcher a group path.} other {Gave # marchers a group path.}}",
+            "title": "Set a path",
+            "twoMoves": "These marchers are in different moves on that page. A group path is for marchers of one move: call it once for each move.",
+            "unchanged": "They already walk this path, so nothing changed.",
+            "warnings": {
+                "keptLive": "Some of these marchers share a spot with another marcher, so the path was kept as one group path rather than a copy for each."
+            }
+        },
+        "removePath": {
+            "description": "Takes performers' drawn path or follow-the-leader trail off one move, as one undo step: the same as Remove path and Remove trail in the app. They walk straight to the same end spots. A group path or a trail goes for everyone who walks it; `changed.marchers` lists them all, and a warning names the ones you didn't. Say where with `when`: the path of the move that arrives at the end of that page goes. Performers with no path there change nothing.",
+            "step": "Remove path",
+            "summary": "{count, plural, one {Removed the path of # marcher.} other {Removed the paths of # marchers.}}",
+            "summaryDryRun": "{count, plural, one {Would remove the path of # marcher.} other {Would remove the paths of # marchers.}}",
+            "title": "Remove a path",
+            "unchanged": "None of them walks a drawn path or a trail there, so nothing changed.",
+            "warnings": {
+                "others": "These marchers walked the same group path or trail, so they lost it too."
+            }
+        },
+        "setFollow": {
+            "description": "Makes a line of marchers follow its leader along a trail (follow the leader) over one page, as one undo step, exactly as the person's Follow tool does: the leader walks the trail you give, and everyone behind walks the same trail, turning at the same corners. The line must stand in a line, curve or arc where the page starts. Give the trail's points in steps from the field's center front, in walking order; the last is where the leader ends. By default where the line stops along the trail becomes its end spots, each keeping its distance to the next (`spacing_steps` spaces them evenly instead); `ends: \"keep\"` walks the trail into the end spots they already have on the page. Choose the leading end with `leader`, or set the line's order first with set_marcher_order. A line that already follows a trail, or walks a drawn path, there is refused: remove it first with remove_path. With `ends: \"trail\"` the result lists the shape the end spots make in `changed.shapes`.",
+            "leaderNotInLine": "The leader must be one of the performers in the line.",
+            "step": "Follow the leader",
+            "summary": "{count, plural, one {# marcher follows the leader.} other {# marchers follow the leader.}}",
+            "summaryDryRun": "{count, plural, one {# marcher would follow the leader.} other {# marchers would follow the leader.}}",
+            "title": "Follow the leader"
+        },
+        "setMarcherOrder": {
+            "description": "Sets, reverses or clears a line's order (who leads and who is last), as one undo step: the same as Set order, Reverse order and Clear order in the app. Follow uses the order to know which end leads, and a new line, curve or arc of those marchers keeps it. Say where with `when`: the order is said about the end of that page, where they stand in the line, and holds until a later shape takes them. `changed.marchers` lists the line in its new order, the leader first.",
+            "noneToClear": "None of these marchers has an order set there, so nothing changed.",
+            "noneToReverse": "These marchers have no order to reverse there, and none can be guessed from where they stand. Set one with action `set`.",
+            "step": "{action, select, set {Set order} reverse {Reverse order} clear {Clear order} other {Set order}}",
+            "summary": "{action, select, set {Set the line's order.} reverse {Reversed the line's order.} clear {Cleared the line's order.} other {Set the line's order.}}",
+            "summaryDryRun": "{action, select, set {Would set the line's order.} reverse {Would reverse the line's order.} clear {Would clear the line's order.} other {Would set the line's order.}}",
+            "title": "Set a line's order",
+            "unchanged": "The line already has this order there, so nothing changed."
+        },
+        "paths": {
+            "refusals": {
+                "alreadyFollows": "Some of these marchers already follow a trail in this move. Remove it with remove_path first.",
+                "evenTooWide": "Even spacing can be at most {limit} steps here, or someone would walk backward.",
+                "followsTheLeader": "Some of these marchers follow the leader in this move, so they can't have a drawn path. Remove the trail with remove_path first.",
+                "hasPath": "Some of these marchers walk a drawn path in this move. Remove it with remove_path first.",
+                "noMove": "Some of these marchers have no move arriving at the end of that page, so there is no path to draw or remove there.",
+                "noSpots": "Keeping end spots needs every marcher in one move with spots on that page. Place them first, or leave `ends` out.",
+                "noWindow": "Home, the starting positions, has no counts to walk. Name a later page.",
+                "notAnEnd": "The leader must be at one end of the line. Leave `leader` out to use the end the app offers.",
+                "notFitted": "These marchers don't stand in a line, curve or arc where the page starts, so the line's order can't be told. Set it with set_marcher_order, or place them in a line first.",
+                "notOneMove": "The line can't end in one move on that page, so nothing was changed.",
+                "partWay": "Some of these marchers are in this move for only some of its counts, so they can't follow a trail here.",
+                "sharedShape": "This move takes these marchers into a shape they share with marchers not named, so they can't follow a trail on their own. Name the whole shape's line.",
+                "spotShared": "Another marcher shares a spot with one of these in this move. Include the marchers who share it.",
+                "takenOver": "Some of these marchers are taken over at the start of this move, so they would never walk a path in it.",
+                "tooShort": "The trail is too short. Give points farther from the leader."
+            }
+        },
         "clearPositions": {
             "description": "Clears marchers' positions on one page, as one undo step: the app's Clear this page. They become Not defined there and follow the page before again. By default the next page keeps where everyone stood; `later_pages: \"follow_back\"` lets later pages that followed this one follow back too. Shape and follow-the-leader members are left as they are and named in a warning. `changed` lists the marchers whose positions were cleared.",
             "firstPage": "The first page (Home) has no page before it, so its positions can't be cleared.",
