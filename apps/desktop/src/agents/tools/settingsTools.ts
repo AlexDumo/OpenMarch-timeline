@@ -1,6 +1,7 @@
 import { z } from "zod";
 import tolgee from "@/global/singletons/Tolgee";
-import { checkParams, refuse } from "@/commands/runCommand";
+import type { AgentRefusal } from "@/commands/result";
+import { refuse } from "@/commands/runCommand";
 import { getIsPlaying } from "@/stores/IsPlayingStore";
 import { useUiSettingsStore } from "@/stores/UiSettingsStore";
 import {
@@ -11,10 +12,13 @@ import {
     writeMainSettingsFromAgent,
     type AgentSettingDefinition,
     type AgentSettingValue,
+    type AllowedValuesDescriptor,
 } from "@/settings/agentSettingsRegistry";
 import type { StartFlagLevels } from "@/timeline/startFlagLevels";
+import { agentRefusal } from "../agentResults";
 import { recordAgentRevertEntry } from "../agentRevertStore";
 import {
+    checkAgentParams,
     jsonSchemaOf,
     listingOf,
     showSchema,
@@ -117,7 +121,7 @@ function listSettingsTool(): AgentToolSpec {
         takesShow: false,
         worksWithoutShow: true,
         run: async (args) => {
-            const parsed = checkParams(listSettingsParams, args);
+            const parsed = checkAgentParams(listSettingsParams, args);
             if ("refusal" in parsed) return { result: parsed.refusal };
             const defs = parsed.data.section
                 ? AGENT_SETTINGS.filter(
@@ -165,6 +169,12 @@ const setSettingsParams = z
     })
     .strict();
 
+const setSettingsEnvelopeParams = z
+    .object({
+        settings: z.record(z.string(), z.unknown()),
+    })
+    .strict();
+
 const setSettingsOutput = z.discriminatedUnion("ok", [
     z
         .object({
@@ -179,103 +189,123 @@ const setSettingsOutput = z.discriminatedUnion("ok", [
     toolRefusalSchema,
 ]);
 
-const isPlainObject = (value: unknown): value is Record<string, unknown> =>
-    typeof value === "object" && value !== null && !Array.isArray(value);
-
 interface ValidatedSettingUpdate {
     readonly def: AgentSettingDefinition;
     readonly value: AgentSettingValue;
 }
 
-function validateSettingEntry(
-    key: string,
-    rawValue: unknown,
-): ValidatedSettingUpdate | { readonly refusal: ReturnType<typeof refuse> } {
-    const def = getAgentSetting(key);
-    if (!def) {
-        const keyRefusal = PROTECTED_SETTING_NAMES.has(key)
-            ? "agents.refusals.settingProtected"
-            : "agents.refusals.unknownSetting";
-        return {
-            refusal: refuse("invalid_params", tolgee.t(keyRefusal), {
-                param: `settings.${key}`,
-            }),
-        };
+/** What a setting takes, in a few English words, for `refusal.expected`. */
+function expectedForAllowedValues(allowed: AllowedValuesDescriptor): string {
+    switch (allowed.kind) {
+        case "boolean":
+            return "a boolean";
+        case "enum":
+            return `one of ${allowed.values.map((v) => JSON.stringify(v)).join(", ")}`;
+        case "number": {
+            const kind = allowed.integer ? "an integer" : "a number";
+            const range = `${kind} from ${allowed.min} to ${allowed.max}`;
+            return allowed.nullable ? `${range}, or null` : range;
+        }
+        case "number_or_enum":
+            return `a number from ${allowed.min} to ${allowed.max} or one of ${allowed.values.map((v) => JSON.stringify(v)).join(", ")}`;
     }
-    const checked = def.schema.safeParse(rawValue);
-    if (!checked.success) {
-        return {
-            refusal: refuse(
-                "invalid_params",
-                tolgee.t("commands.refusals.invalidParams", {
-                    param: `settings.${key}`,
-                }),
-                { param: `settings.${key}` },
+}
+
+function invalidSettingKeyRefusal(key: string): AgentRefusal {
+    const protectedKey = PROTECTED_SETTING_NAMES.has(key);
+    return agentRefusal(
+        refuse(
+            "invalid_params",
+            tolgee.t(
+                protectedKey
+                    ? "agents.refusals.settingProtected"
+                    : "agents.refusals.unknownSetting",
             ),
-        };
-    }
-    return { def, value: checked.data };
+            {
+                param: `settings.${key}`,
+                expected: protectedKey
+                    ? "an allowed setting id from list_settings"
+                    : "a setting id from list_settings",
+            },
+        ),
+    );
 }
 
 /**
- * Validates `args` before any write runs, giving specific refusal reasons for protected keys,
- * unknown keys, empty patches, invalid values and mutually exclusive axis locks.
+ * Validates `args` before any write runs via `checkAgentParams`, giving specific refusal reasons
+ * and `expected` hints for protected keys, unknown keys, empty patches, invalid values and
+ * mutually exclusive axis locks.
  */
 function validateSetSettingsArgs(
     args: Record<string, unknown>,
 ):
     | { readonly entries: readonly ValidatedSettingUpdate[] }
-    | { readonly refusal: ReturnType<typeof refuse> } {
-    const unexpected = Object.keys(args).find((key) => key !== "settings");
-    if (unexpected !== undefined) {
-        return {
-            refusal: refuse(
-                "invalid_params",
-                tolgee.t("commands.refusals.invalidParams", {
-                    param: unexpected,
-                }),
-                { param: unexpected },
-            ),
-        };
-    }
-    const rawSettings = args.settings;
-    if (!isPlainObject(rawSettings)) {
-        return {
-            refusal: refuse(
-                "invalid_params",
-                tolgee.t("commands.refusals.invalidParams", {
-                    param: "settings",
-                }),
-                { param: "settings" },
-            ),
-        };
-    }
-    const keys = Object.keys(rawSettings);
+    | { readonly refusal: AgentRefusal } {
+    const envelope = checkAgentParams(setSettingsEnvelopeParams, args);
+    if ("refusal" in envelope) return { refusal: envelope.refusal };
+
+    const keys = Object.keys(envelope.data.settings);
     if (keys.length === 0) {
         return {
-            refusal: refuse(
-                "invalid_params",
-                tolgee.t("agents.refusals.settingsEmpty"),
-                { param: "settings" },
+            refusal: agentRefusal(
+                refuse(
+                    "invalid_params",
+                    tolgee.t("agents.refusals.settingsEmpty"),
+                    {
+                        param: "settings",
+                        expected: "at least one setting id from list_settings",
+                    },
+                ),
             ),
         };
     }
-    const entries: ValidatedSettingUpdate[] = [];
-    for (const key of keys) {
-        const checked = validateSettingEntry(key, rawSettings[key]);
-        if ("refusal" in checked) return checked;
-        entries.push(checked);
-    }
-    if (rawSettings.lock_x === true && rawSettings.lock_y === true) {
+
+    const unknownKey = keys.find((key) => !getAgentSetting(key));
+    if (unknownKey !== undefined)
+        return { refusal: invalidSettingKeyRefusal(unknownKey) };
+
+    const parsed = checkAgentParams(setSettingsParams, args);
+    if ("refusal" in parsed) {
+        const param = parsed.refusal.param;
+        const settingKey = param?.startsWith("settings.")
+            ? param.slice("settings.".length)
+            : undefined;
+        const def = settingKey ? getAgentSetting(settingKey) : undefined;
         return {
-            refusal: refuse(
-                "invalid_params",
-                tolgee.t("agents.refusals.conflictingLocks"),
-                { param: "settings" },
+            refusal: def
+                ? {
+                      ...parsed.refusal,
+                      expected: expectedForAllowedValues(def.allowedValues),
+                  }
+                : parsed.refusal,
+        };
+    }
+
+    if (
+        parsed.data.settings.lock_x === true &&
+        parsed.data.settings.lock_y === true
+    ) {
+        return {
+            refusal: agentRefusal(
+                refuse(
+                    "invalid_params",
+                    tolgee.t("agents.refusals.conflictingLocks"),
+                    {
+                        param: "settings",
+                        expected:
+                            "at most one of lock_x and lock_y set to true",
+                    },
+                ),
             ),
         };
     }
-    return { entries };
+
+    return {
+        entries: keys.map((key) => ({
+            def: getAgentSetting(key)!,
+            value: parsed.data.settings[key] as AgentSettingValue,
+        })),
+    };
 }
 
 function buildRevertAction({
@@ -431,10 +461,16 @@ async function runSetSettings(
         const mainResult = await writeMainSettingsFromAgent(mainPatch);
         if (!mainResult.ok) {
             return {
-                result: refuse(
-                    "invalid_params",
-                    tolgee.t("agents.refusals.settingProtected"),
-                    { param: "settings" },
+                result: agentRefusal(
+                    refuse(
+                        "invalid_params",
+                        tolgee.t("agents.refusals.settingProtected"),
+                        {
+                            param: "settings",
+                            expected:
+                                "an allowed setting id from list_settings",
+                        },
+                    ),
                 ),
             };
         }

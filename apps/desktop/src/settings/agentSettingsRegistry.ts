@@ -53,8 +53,8 @@ import {
 /**
  * Closed registry of app and view settings AI agents may read (`list_settings`) and write
  * (`set_settings`). Every off-limits setting (AI agents config, privacy/analytics, Discord
- * status, mobile production link, Tolgee developer keys, Basic/Expert mode, working-copy saves,
- * keyboard shortcut overrides) is intentionally absent.
+ * status, mobile production link, Tolgee developer keys, automatic updates, Basic/Expert mode,
+ * working-copy saves, keyboard shortcut overrides) is intentionally absent.
  */
 
 export const AGENT_SETTING_SECTIONS = [
@@ -145,6 +145,8 @@ export const PROTECTED_SETTING_NAMES: ReadonlySet<string> = new Set([
     "editor_mode",
     "workingCopySaves",
     "working_copy_saves",
+    "automaticUpdates",
+    "automatic_updates",
     "shortcutOverrides",
     "shortcut_overrides",
 ]);
@@ -1223,30 +1225,6 @@ export const AGENT_SETTINGS: readonly AgentSettingDefinition[] = [
             useUiSettingsStore.getState().uiSettings.fieldPerformanceMode,
         write: (value) =>
             patchUiSettings({ fieldPerformanceMode: value as boolean }),
-    },
-    {
-        id: "automatic_updates",
-        section: "app",
-        storage: "main",
-        mainKey: "automaticUpdates",
-        affectsPlayback: false,
-        description:
-            "Automatically download OpenMarch updates in the background.",
-        labelKey: "agents.settingNames.automatic_updates",
-        allowedValues: { kind: "boolean" },
-        schema: z.boolean(),
-        read: async (): Promise<boolean> => {
-            if (window.electron?.invoke) {
-                const stored = await window.electron.invoke(
-                    "settings:get",
-                    "automaticUpdates",
-                );
-                return stored !== false;
-            }
-            return true;
-        },
-        write: async (value) =>
-            writeSingleMainSetting("automaticUpdates", value),
     },
     {
         id: "view3d_auto_open",

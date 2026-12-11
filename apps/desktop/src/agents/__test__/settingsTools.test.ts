@@ -67,7 +67,6 @@ function stubElectronMain(initial: Record<string, unknown> = {}) {
         Object.entries({
             theme: "light",
             language: "en",
-            automaticUpdates: true,
             view3dAutoOpen: true,
             ...initial,
         }),
@@ -231,6 +230,7 @@ describe("list_settings", () => {
             ok: false,
             code: "invalid_params",
             param: "section",
+            expected: expect.stringContaining('"field_display"'),
         });
     });
 });
@@ -251,7 +251,7 @@ describe("set_settings", () => {
                     playback_speed: 1.5,
                     metronome_enabled: true,
                     theme: "dark",
-                    automatic_updates: false,
+                    view3d_auto_open: false,
                 },
             }),
             tools(),
@@ -270,7 +270,7 @@ describe("set_settings", () => {
                 playback_speed: 1,
                 metronome_enabled: false,
                 theme: "light",
-                automatic_updates: true,
+                view3d_auto_open: true,
             },
             current: {
                 facing_arrows: true,
@@ -281,7 +281,7 @@ describe("set_settings", () => {
                 playback_speed: 1.5,
                 metronome_enabled: true,
                 theme: "dark",
-                automatic_updates: false,
+                view3d_auto_open: false,
             },
         });
         expect(isJsonSafe(answer.result)).toBe(true);
@@ -289,10 +289,10 @@ describe("set_settings", () => {
         // Main settings went through the single awaited agent channel
         expect(invoke).toHaveBeenCalledWith(SETTINGS_SET_FROM_AGENT_CHANNEL, {
             theme: "dark",
-            automaticUpdates: false,
+            view3dAutoOpen: false,
         });
         expect(mainStore.get("theme")).toBe("dark");
-        expect(mainStore.get("automaticUpdates")).toBe(false);
+        expect(mainStore.get("view3dAutoOpen")).toBe(false);
 
         // Local stores reflect every change
         const ui = useUiSettingsStore.getState().uiSettings;
@@ -323,7 +323,7 @@ describe("set_settings", () => {
         expect(usePlaybackSpeedStore.getState().speed).toBe(1);
         expect(useMetronomeStore.getState().isMetronomeOn).toBe(false);
         expect(mainStore.get("theme")).toBe("light");
-        expect(mainStore.get("automaticUpdates")).toBe(true);
+        expect(mainStore.get("view3dAutoOpen")).toBe(true);
     });
 
     it("refuses playback-affecting settings while playing, while allowing display settings", async () => {
@@ -381,6 +381,8 @@ describe("set_settings", () => {
             { editor_mode: "expert" },
             { workingCopySaves: false },
             { working_copy_saves: false },
+            { automaticUpdates: false },
+            { automatic_updates: false },
         ];
         for (const attempt of protectedAttempts) {
             const answer = await runAgentCall(
@@ -391,6 +393,7 @@ describe("set_settings", () => {
             expect(answer.result).toMatchObject({
                 ok: false,
                 code: "invalid_params",
+                expected: "an allowed setting id from list_settings",
             });
             expect((answer.result as { reason: string }).reason).toContain(
                 "Settings",
@@ -409,6 +412,7 @@ describe("set_settings", () => {
             ok: false,
             code: "invalid_params",
             param: "settings",
+            expected: "at least one setting id from list_settings",
         });
 
         expect(
@@ -423,6 +427,7 @@ describe("set_settings", () => {
             ok: false,
             code: "invalid_params",
             param: "settings.nonexistent",
+            expected: "a setting id from list_settings",
         });
 
         expect(
@@ -437,6 +442,39 @@ describe("set_settings", () => {
             ok: false,
             code: "invalid_params",
             param: "settings.audio_volume",
+            expected: "a number from 0 to 100",
+        });
+
+        expect(
+            (
+                await runAgentCall(
+                    call("set_settings", { settings: { theme: "purple" } }),
+                    tools(),
+                    signal(),
+                )
+            ).result,
+        ).toMatchObject({
+            ok: false,
+            code: "invalid_params",
+            param: "settings.theme",
+            expected: 'one of "light", "dark"',
+        });
+
+        expect(
+            (
+                await runAgentCall(
+                    call("set_settings", {
+                        settings: { round_x_steps: "bogus" },
+                    }),
+                    tools(),
+                    signal(),
+                )
+            ).result,
+        ).toMatchObject({
+            ok: false,
+            code: "invalid_params",
+            param: "settings.round_x_steps",
+            expected: 'a number from 0 to 64 or one of "lines"',
         });
 
         expect(
@@ -449,7 +487,12 @@ describe("set_settings", () => {
                     signal(),
                 )
             ).result,
-        ).toMatchObject({ ok: false, code: "invalid_params" });
+        ).toMatchObject({
+            ok: false,
+            code: "invalid_params",
+            param: "settings",
+            expected: "at most one of lock_x and lock_y set to true",
+        });
 
         expect(useAgentRevertStore.getState().entries).toHaveLength(0);
     });

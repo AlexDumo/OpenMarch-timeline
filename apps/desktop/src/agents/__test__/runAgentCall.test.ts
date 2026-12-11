@@ -289,6 +289,8 @@ describe("the tool list", () => {
                     "get_context",
                     "get_recent_changes",
                     "describe_step",
+                    "list_settings",
+                    "set_settings",
                     "render_page_preview",
                     "configure_field",
                     "undo_my_last_change",

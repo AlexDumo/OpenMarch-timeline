@@ -90,19 +90,19 @@ describe("settingsGate: plain settings:set", () => {
 
     it("rejects a mixed payload atomically when any key is protected from the editor window", () => {
         const { store, gate, broadcastToOthers } = setup({
-            automaticUpdates: true,
+            theme: "light",
             optOutAnalytics: true,
         });
 
         const result = gate.setFromRenderer("editor", {
-            automaticUpdates: false,
+            theme: "dark",
             optOutAnalytics: false,
         });
         expect(result).toEqual({
             ok: false,
             rejectedKeys: ["optOutAnalytics"],
         });
-        expect(store.get("automaticUpdates")).toBe(true);
+        expect(store.get("theme")).toBe("light");
         expect(store.get("optOutAnalytics")).toBe(true);
         expect(broadcastToOthers).not.toHaveBeenCalled();
     });
@@ -113,6 +113,7 @@ describe("settingsGate: plain settings:set", () => {
             gate,
             broadcastToOthers,
             onAgentsSettingsChanged,
+            onAutomaticUpdatesChanged,
             onDiscordSettingsChanged,
             onWorkingCopyDisabled,
         } = setup();
@@ -124,6 +125,7 @@ describe("settingsGate: plain settings:set", () => {
                 discordPresenceShowName: true,
                 tolgeeApiKey: "secret-key",
                 workingCopySaves: false,
+                automaticUpdates: false,
             }),
         ).toEqual({ ok: true });
 
@@ -132,8 +134,10 @@ describe("settingsGate: plain settings:set", () => {
         expect(store.get("discordPresenceShowName")).toBe(true);
         expect(store.get("tolgeeApiKey")).toBe("secret-key");
         expect(store.get("workingCopySaves")).toBe(false);
+        expect(store.get("automaticUpdates")).toBe(false);
         expect(broadcastToOthers).toHaveBeenCalledTimes(1);
         expect(onAgentsSettingsChanged).toHaveBeenCalledTimes(1);
+        expect(onAutomaticUpdatesChanged).toHaveBeenCalledWith(false);
         expect(onDiscordSettingsChanged).toHaveBeenCalledTimes(1);
         expect(onWorkingCopyDisabled).toHaveBeenCalledTimes(1);
     });
@@ -153,18 +157,11 @@ describe("settingsGate: plain settings:set", () => {
 
 describe("settingsGate: settings:setFromAgent", () => {
     it("allows every allowlisted key with valid values and broadcasts to all windows", async () => {
-        const {
-            store,
-            gate,
-            broadcastToAll,
-            onLanguageChanged,
-            onAutomaticUpdatesChanged,
-        } = setup();
+        const { store, gate, broadcastToAll, onLanguageChanged } = setup();
 
         const payload = {
             theme: "dark",
             language: "es",
-            automaticUpdates: false,
             view3dAutoOpen: true,
         };
         expect(new Set(Object.keys(payload))).toEqual(AGENT_MAIN_SETTING_KEYS);
@@ -173,10 +170,8 @@ describe("settingsGate: settings:setFromAgent", () => {
         expect(result).toEqual({ ok: true });
         expect(store.get("theme")).toBe("dark");
         expect(store.get("language")).toBe("es");
-        expect(store.get("automaticUpdates")).toBe(false);
         expect(store.get("view3dAutoOpen")).toBe(true);
         expect(onLanguageChanged).toHaveBeenCalledWith("es");
-        expect(onAutomaticUpdatesChanged).toHaveBeenCalledWith(false);
         expect(broadcastToAll).toHaveBeenCalledWith(payload);
     });
 
@@ -229,11 +224,11 @@ describe("settingsGate: settings:setFromAgent", () => {
             rejectedKeys: ["language"],
         });
         expect(
-            await gate.setFromAgent("editor", { automaticUpdates: "no" }),
+            await gate.setFromAgent("editor", { view3dAutoOpen: "no" }),
         ).toEqual({
             ok: false,
             code: "invalid_params",
-            rejectedKeys: ["automaticUpdates"],
+            rejectedKeys: ["view3dAutoOpen"],
         });
         expect(await gate.setFromAgent("other", { theme: "dark" })).toEqual({
             ok: false,

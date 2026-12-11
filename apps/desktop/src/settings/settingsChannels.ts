@@ -31,6 +31,7 @@ export const PROTECTED_MAIN_SETTINGS: ReadonlySet<string> = new Set([
     "tolgeeDevTools",
     "tolgeeApiKey",
     "workingCopySaves",
+    "automaticUpdates",
 ]);
 
 /** Valid language codes accepted for the `language` setting. */
@@ -49,7 +50,6 @@ export const AGENT_MAIN_SETTINGS_VALIDATORS: Readonly<
     theme: (value) => value === "light" || value === "dark",
     language: (value) =>
         typeof value === "string" && VALID_LANGUAGE_CODES.has(value),
-    automaticUpdates: (value) => typeof value === "boolean",
     [VIEW3D_AUTO_OPEN_SETTING]: (value) => typeof value === "boolean",
 };
 

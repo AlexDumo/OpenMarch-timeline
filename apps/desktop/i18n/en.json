@@ -6340,7 +6340,7 @@
                 "title": "List the props"
             },
             "listSettings": {
-                "description": "Lists the app and view settings agents are allowed to read and change, with each setting's id, section, current value, allowed values, description, and whether it affects playback. Security, privacy, AI agents, Discord, Tolgee developer, Basic/Expert mode, and working-copy save settings are off limits.",
+                "description": "Lists the app and view settings agents are allowed to read and change, with each setting's id, section, current value, allowed values, description, and whether it affects playback. Security, privacy, AI agents, Discord, Tolgee developer, automatic updates, Basic/Expert mode, and working-copy save settings are off limits.",
                 "summary": "{count, plural, one {# setting} other {# settings}}.",
                 "title": "List app settings"
             },
@@ -6510,7 +6510,6 @@
             "language": "Language",
             "show_full_database_path": "Show full file path",
             "field_performance_mode": "Field performance mode",
-            "automatic_updates": "Automatically download updates",
             "view3d_auto_open": "Open 3D View with show"
         }
     }
