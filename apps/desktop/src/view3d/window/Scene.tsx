@@ -113,7 +113,11 @@ import CameraRig from "./camera/CameraRig";
 import CameraPosePublisher from "./camera/CameraPosePublisher";
 import TransitionDraw from "./TransitionDraw";
 import { DEFAULT_NEAR } from "./camera/rigMath";
-import { CROWD_CLEAR_RADIUS, useView3dSceneStore } from "./sceneStore";
+import {
+    CROWD_CLEAR_RADIUS,
+    isSceneSettled,
+    useView3dSceneStore,
+} from "./sceneStore";
 import { useFieldImage } from "./useFieldImage";
 import {
     FALLBACK_LOG_MESSAGE,
@@ -283,13 +287,7 @@ export default function Scene() {
     const onBattery = useView3dSceneStore((s) => s.onBattery);
     const resolution = useView3dSceneStore((s) => s.resolution);
     const loading = useView3dSceneStore((s) => s.loading);
-    const sceneSettled =
-        loading.fieldReady &&
-        loading.venueReady &&
-        loading.crowdReady &&
-        loading.fieldDetailReady &&
-        loading.performersReady &&
-        loading.performersFullReady;
+    const sceneSettled = isSceneSettled(loading);
 
     // Mount as soon as venue & field properties are available: don't block on
     // decoding large field images or loading saved camera lists.
@@ -675,7 +673,11 @@ function SceneContents({
                                     hideObject: live?.kit.root ?? null,
                                     bindTargetFor: () => target.bind(),
                                     isCancelled: () => cancelled,
-                                    softwareGl,
+                                    // A deferred mount compiles on its paused
+                                    // first draw; an explicit change mounts
+                                    // now, so it keeps the async compile and
+                                    // gradual texture upload.
+                                    softwareGl: softwareGl && deferWhilePlaying,
                                 });
                             } finally {
                                 target.dispose();
@@ -726,11 +728,16 @@ function SceneContents({
                         store._setLighting(targetPreset);
                         store._setLoading({ venueReady: true });
                         requestLitDraw(250);
-                        // Force the first draw in the same paused turn as
-                        // `scene.add` so geometry uploads, textures, shadow
-                        // passes, and software shader variants finish before
+                        // Compile every material, including ones outside the
+                        // view that a later camera move would otherwise
+                        // compile mid-playback, then force the first draw in
+                        // the same paused turn as `scene.add` so geometry
+                        // uploads, textures and shadow passes finish before
                         // playback can start.
-                        if (deferWhilePlaying) advance(performance.now());
+                        if (deferWhilePlaying) {
+                            gl.compile(scene, camera);
+                            advance(performance.now());
+                        }
                     })
                     .catch((error: unknown) => {
                         console.error(
@@ -1019,12 +1026,14 @@ function SceneContents({
         image,
     ]);
 
+    const crowdLoadedOnceRef = useRef(false);
     // Stage 3 — Crowd: built on the frame AFTER the venue kit mounts and
     // shader-precompiled off the main thread before attaching so crowd shaders
     // never stall playback or camera interaction.
     useEffect(() => {
         if (!kit) return;
         if (!settings.crowd || kit.seatRows.length === 0) {
+            crowdLoadedOnceRef.current = true;
             useView3dSceneStore.getState()._setLoading({ crowdReady: true });
             return;
         }
@@ -1035,10 +1044,13 @@ function SceneContents({
         const hasParallelExtension = gl.extensions.has(
             "KHR_parallel_shader_compile",
         );
+        // After the first load, a crowd rebuild comes from the viewer (crowd
+        // turned on, team colors, venue edits): it replaces the crowd now
+        // instead of leaving the stands empty until pause.
         const deferWhilePlaying = shouldDeferStageWhilePlaying("crowd", {
             softwareGl,
             hasParallelExtension,
-            isExplicitChange: false,
+            isExplicitChange: crowdLoadedOnceRef.current,
         });
         useView3dSceneStore.getState()._setLoading({ crowdReady: false });
         const cancelPaint = afterNextPaint(
@@ -1086,7 +1098,7 @@ function SceneContents({
                     camera,
                     scene,
                     () => target.bind(),
-                    softwareGl,
+                    softwareGl && deferWhilePlaying,
                 )
                     .finally(() => target.dispose())
                     .then(async () => {
@@ -1103,12 +1115,16 @@ function SceneContents({
                         // Seat rows are in kit-root space, so the crowd lives under the root.
                         kit.root.add(crowd.object);
                         clearAroundCamera(crowd, kit, camera);
+                        crowdLoadedOnceRef.current = true;
                         recordStageMark("crowd-mount");
                         const store = useView3dSceneStore.getState();
                         store._setCrowd(crowd);
                         store._setLoading({ crowdReady: true });
                         requestLitDraw(200);
-                        if (deferWhilePlaying) advance(performance.now());
+                        if (deferWhilePlaying) {
+                            gl.compile(builtCrowd.object, camera, scene);
+                            advance(performance.now());
+                        }
                     })
                     .catch((error: unknown) => {
                         console.error(

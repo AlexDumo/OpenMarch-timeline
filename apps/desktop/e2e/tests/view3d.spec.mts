@@ -23,13 +23,18 @@ import { selectTimelinePage as selectPage } from "../utils/timeline.mjs";
 /** The largest difference allowed between the window's and the editor's show time. */
 const SYNC_TOLERANCE_MS = 50;
 /**
- * Floor for the continuous animation-frame gap budget during playback (ms).
- * Compared against `Math.max(MIN_FRAME_GAP_BUDGET_MS, medianGap * 3)` so normal
- * software-WebGL (`llvmpipe`) rasterization (~90-450 ms/frame depending on CPU
- * load and scene complexity) never flakes, while a mid-playback stage mount
- * stall (1-4 s) fails loudly.
+ * How much longer than the median frame any one animation-frame gap may run
+ * during playback (ms). The budget is
+ * `Math.max(MIN_FRAME_GAP_BUDGET_MS, medianGap + FRAME_GAP_HEADROOM_MS)`, so it
+ * follows slow software-WebGL (`llvmpipe`) frames, whose spread above the median
+ * was under 200 ms in local runs, while a mid-playback stage mount (400 ms to
+ * several seconds on top of a frame) fails.
  */
-const MIN_FRAME_GAP_BUDGET_MS = 500;
+const FRAME_GAP_HEADROOM_MS = 250;
+/** Floor for the frame-gap budget, for fast hardware where the median is tiny. */
+const MIN_FRAME_GAP_BUDGET_MS = 300;
+/** A gap this far above the median prints the stage marks for diagnosis. */
+const STAGE_MARK_GAP_MS = 200;
 /** The editor's timeline clock, `MM:SS.mmm`. */
 const EDITOR_CLOCK_PATTERN = /^\d{2}:\d{2}\.\d{3}$/;
 
@@ -181,7 +186,7 @@ async function view3dStageMarks(view3d: Page): Promise<string> {
  * Samples the 3D View window while playback runs, checking true clock sync
  * (against Readout's own wall timestamp) and continuous animation-frame gaps
  * across the entire playback window separately. Prints stage marks when any
- * frame gap exceeds 200 ms.
+ * frame gap runs more than `STAGE_MARK_GAP_MS` over the median.
  */
 async function expectPlaybackSyncAndSmoothFrames(
     app: ElectronApplication,
@@ -223,7 +228,10 @@ async function expectPlaybackSyncAndSmoothFrames(
             ? Math.round(sortedGaps[Math.floor(sortedGaps.length / 2)] * 10) /
               10
             : 0;
-    const gapBudgetMs = Math.max(MIN_FRAME_GAP_BUDGET_MS, medianGapMs * 3);
+    const gapBudgetMs = Math.max(
+        MIN_FRAME_GAP_BUDGET_MS,
+        medianGapMs + FRAME_GAP_HEADROOM_MS,
+    );
     const topGaps = [...sortedGaps]
         .reverse()
         .slice(0, 5)
@@ -235,7 +243,7 @@ async function expectPlaybackSyncAndSmoothFrames(
     console.log(
         `3D View ${options.label} frame gap (ms): max=${maxGapMs}, median=${medianGapMs}, budget=${Math.round(gapBudgetMs)} (top 5: ${topGaps.join(", ")})`,
     );
-    if (maxGapMs > MIN_FRAME_GAP_BUDGET_MS) {
+    if (maxGapMs > medianGapMs + STAGE_MARK_GAP_MS) {
         console.log("3D View stage marks:", await view3dStageMarks(view3d));
     }
     testInfo.annotations.push(
