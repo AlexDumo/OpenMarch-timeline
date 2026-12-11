@@ -1,4 +1,5 @@
 import tolgee from "@/global/singletons/Tolgee";
+import type Marcher from "@/global/classes/Marcher";
 import { compare as compareMarchers } from "@/global/classes/Marcher";
 import { useUiSettingsStore } from "@/stores/UiSettingsStore";
 import {
@@ -7,7 +8,7 @@ import {
 } from "@/stores/TimelineSelectionStore";
 import { getRoundCoordinates2 } from "@/utilities/CoordinateActions";
 import type { AssignMarcher } from "../assign";
-import type { ShapeContext } from "../types";
+import type { ShapeContext, XY } from "../types";
 import { placedBoxesAt } from "../placed/placedBoxStore";
 import { withPlacedOrder } from "../placed/placedOrder";
 import { moveCounts, moveStart, originsAtStart } from "./previewContext";
@@ -29,7 +30,12 @@ export function shapeContextFor(field: ShapeField, snap = true): ShapeContext {
     // (`canRecalculate`, #455)
     const last = contexts.get(fieldProperties);
     if (last?.uiSettings === uiSettings && last.snap === snap) return last.ctx;
-    const ctx = contextOf(fieldProperties, uiSettings, snap);
+    const ctx = contextOf(
+        fieldProperties,
+        snap ? uiSettings : null,
+        // Worked out when read: the move's counts change while this object is reused
+        moveCounts,
+    );
     contexts.set(fieldProperties, { uiSettings, snap, ctx });
     return ctx;
 }
@@ -39,20 +45,35 @@ const contexts = new WeakMap<
     { uiSettings: unknown; snap: boolean; ctx: ShapeContext }
 >();
 
+/**
+ * The field as shape kinds see it for an edit that isn't the person's open tool (an agent's
+ * `place_shape`): from the field's properties and the move's length in counts (none at Home),
+ * never from the screen or the person's timeline. Points aren't snapped: the caller's numbers are
+ * exact.
+ */
+export function shapeContextAt(
+    fieldProperties: FieldProperties,
+    counts: number | null,
+): ShapeContext {
+    return contextOf(fieldProperties, null, () => counts);
+}
+
 function contextOf(
     fieldProperties: FieldProperties,
-    uiSettings: ReturnType<typeof useUiSettingsStore.getState>["uiSettings"],
-    snap: boolean,
+    /** The View tab's rounding to snap points to; null leaves them where they are */
+    uiSettings:
+        | ReturnType<typeof useUiSettingsStore.getState>["uiSettings"]
+        | null,
+    counts: () => number | null,
 ): ShapeContext {
     return {
         stepPx: fieldProperties.pixelsPerStep,
         field: { width: fieldProperties.width, height: fieldProperties.height },
-        // Worked out when read: the move's counts change while this object is reused
         get steps() {
-            return stepLimit(fieldProperties);
+            return stepLimit(fieldProperties, counts());
         },
         snapPoint: (p) => {
-            if (!snap) return p;
+            if (!uiSettings) return p;
             const rounded = getRoundCoordinates2({
                 coordinate: { xPixels: p.x, yPixels: p.y },
                 fieldProperties,
@@ -74,19 +95,48 @@ export function marchersOnField(
     /** The placed shapes whose Lines give an order: those shown where the marchers stand now */
     lines?: readonly PlacedBox[],
 ): AssignMarcher[] {
-    const drawn = field.drawn(ids);
-    const byId = new Map(field.marchers().map((m) => [m.id, m]));
+    return assignMarchersOf({
+        ids,
+        marchers: field.marchers(),
+        at: field.drawn(ids),
+        from: originsAtStart(ids),
+        lines:
+            lines ??
+            placedBoxesAt(displayedBeat(useTimelineSelectionStore.getState())),
+    });
+}
+
+/**
+ * The marchers with `ids` as who goes where reads them, from what's handed in: where each stands
+ * at the moment being edited (`at`; one missing there is left out), where each starts the move
+ * (`from`), the show's marchers (for drill numbers and sections) and the placed shapes whose Lines
+ * give an order. In `ids` order. The person's open tool reads these from the field
+ * (`marchersOnField`); an agent's placement from the show (`place_shape`).
+ */
+export function assignMarchersOf({
+    ids,
+    marchers,
+    at: where,
+    from: origins,
+    lines,
+}: {
+    ids: readonly number[];
+    marchers: readonly Marcher[];
+    at: ReadonlyMap<number, XY>;
+    from: ReadonlyMap<number, XY>;
+    lines: readonly PlacedBox[];
+}): AssignMarcher[] {
+    const byId = new Map(marchers.map((m) => [m.id, m]));
     const present = ids.flatMap((id) => {
         const marcher = byId.get(id);
-        const at = drawn.get(id);
+        const at = where.get(id);
         return marcher && at ? [{ id, marcher, at }] : [];
     });
     const ranked = [...present].sort((a, b) =>
         compareMarchers(a.marcher, b.marcher),
     );
     const rank = new Map(ranked.map((m, i) => [m.id, i]));
-    const origins = originsAtStart(present.map((m) => m.id));
-    const marchers = present.map((m): AssignMarcher => {
+    const assigned = present.map((m): AssignMarcher => {
         const { at } = m;
         const from = origins.get(m.id);
         return {
@@ -99,11 +149,7 @@ export function marchersOnField(
                 : {}),
         };
     });
-    return withPlacedOrder(
-        marchers,
-        lines ??
-            placedBoxesAt(displayedBeat(useTimelineSelectionStore.getState())),
-    );
+    return withPlacedOrder(assigned, lines);
 }
 
 /**
@@ -128,8 +174,10 @@ export function placedSources(
  * The biggest step the move allows: the field's step size warning over the move's counts.
  * None at Home, with no move, or with the warning off (a threshold of 0).
  */
-function stepLimit(fieldProperties: FieldProperties): ShapeContext["steps"] {
-    const counts = moveCounts();
+function stepLimit(
+    fieldProperties: FieldProperties,
+    counts: number | null,
+): ShapeContext["steps"] {
     const threshold = fieldProperties.stepSizeWarningThresholdInches;
     if (!counts || counts <= 0 || !(threshold > 0)) return undefined;
     return {

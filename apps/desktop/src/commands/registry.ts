@@ -23,6 +23,7 @@ import { agentText } from "@/agents/agentText";
 import { agentCommandResultSchema } from "./result";
 import { swapMarchersCommand } from "./swapMarchers";
 import { CUE_COMMANDS } from "./cues";
+import { placeShapeCommand } from "./placeShape";
 import type { AnyCommand } from "./types";
 
 /**
@@ -49,6 +50,7 @@ export const COMMANDS: readonly AnyCommand[] = [
     setHoldStyleCommand,
     defineAsShownCommand,
     unsetKeyframesCommand,
+    placeShapeCommand,
 ];
 
 /** The commands agents may call: only those flagged `forAgents` */
