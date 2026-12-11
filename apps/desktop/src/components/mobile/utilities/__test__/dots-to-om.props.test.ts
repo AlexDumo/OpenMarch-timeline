@@ -12,7 +12,6 @@ import {
 } from "@openmarch/schema";
 import { describeDbTests, schema, type DbConnection } from "@/test/base";
 import { createCues } from "@/db-functions/cues";
-import { createItems } from "@/db-functions/items";
 import type { DB } from "@/global/database/db";
 import { FieldPropertiesSchema } from "@/components/field/fieldPropertiesSchema";
 import { stopTimelineResolver } from "@/timeline/timelineStore";
@@ -225,7 +224,7 @@ describeDbTests("dots-to-om props, Facing and Visible", (it) => {
         expect(show.visible).toBeUndefined();
     });
 
-    it("a bass drum faces side 2 on phones only once a Facing cue turns a performer", async ({
+    it("a bass drum faces side 2 on phones, cue or no cue, like any other facing", async ({
         db,
         marchersAndPages: _,
     }) => {
@@ -234,50 +233,19 @@ describeDbTests("dots-to-om props, Facing and Visible", (it) => {
             .set({ section: "Bass Drum" })
             .where(eq(schema.marchers.id, 6))
             .run();
-        // No cue at all: no facing, so the show reads as it did before Facing cues (D3)
+        // No cue at all: the bass drum's side 2 is written, and no one else's facing
         const before = await exportOpenMarchShow(db as unknown as DB);
-        expect(before.show.facing).toBeUndefined();
+        expect(before.show.facing).toEqual([
+            { marcherId: "6", keys: [{ tick: 0, easeTicks: 0, degrees: 90 }] },
+        ]);
         stopTimelineResolver();
 
-        // A Facing cue that turns only a prop doesn't count: the prop turns, but no
-        // performer gets a facing entry, the bass drum included
+        // A Facing cue for another performer adds theirs; the bass drum's stays the same
         const beats = await db
             .select({ id: schema.beats.id })
             .from(schema.beats)
             .orderBy(asc(schema.beats.position))
             .all();
-        const [crate] = await createItems({
-            db,
-            newItems: [
-                {
-                    kind: "prop",
-                    name: "Crate",
-                    home: [500, 300],
-                    beatId: beats[1]!.id,
-                    geometry: { outlineType: "rectangle", width: 2, depth: 2 },
-                },
-            ],
-        });
-        await createCues({
-            db,
-            newCues: [
-                {
-                    type: "facing",
-                    beatId: beats[3]!.id,
-                    value: "builtin:facing.back",
-                    marcherIds: [crate!.marcher_id],
-                    transition: null,
-                },
-            ],
-        });
-        const propOnly = await exportOpenMarchShow(db as unknown as DB);
-        expect(propOnly.show.facing).toBeUndefined();
-        expect(propOnly.show.props!.items[0]!.facing!.length).toBeGreaterThan(
-            0,
-        );
-        stopTimelineResolver();
-
-        // One Facing cue for another performer: the bass drum's side 2 is written too
         await createCues({
             db,
             newCues: [

@@ -26,9 +26,8 @@ import { hasMotionBetweenPages } from "../pageLines";
  *
  * This build also writes exact paths (spec Appendix M.7), and Facing, Visible and props (schema
  * 0.4.0), with the schema version that has them. A reader that doesn't know those fields drops
- * them, and then reads the same show as upstream's. A v0.1.7 show has no cues or props, so it has
- * no Facing entries at all: a bass drum's side 2 is written only in a show where a Facing cue
- * turns a performer (owner call D3).
+ * them, and then reads the same show as upstream's. A v0.1.7 show has no cues or props, so its
+ * only Facing entries are sections that start facing a side (bass drums at side 2).
  */
 
 const V017_DIR = path.resolve(
@@ -114,8 +113,12 @@ for (const name of ["small", "realistic"]) {
         expect(exactPaths?.length).toBeGreaterThan(0);
         expect(visible).toBeUndefined();
         expect(props).toBeUndefined();
-        // No Facing cue turns a performer, so no one faces anywhere but the front (D3)
-        expect(facing).toBeUndefined();
+        // No Facing cues: the only facing is a section's start (bass drums at side 2), one key
+        // on tick 0 that holds all show
+        for (const entry of facing ?? [])
+            expect(entry.keys).toEqual([
+                { tick: 0, easeTicks: 0, degrees: entry.keys[0]!.degrees },
+            ]);
         expect(omSchemaVersion).toBe(SCHEMA_VERSION);
         // Each page's counts (new in 0.4.0; a reader without them drops them): 0 for the first set,
         // the beats to the next page, and the last move's own counts

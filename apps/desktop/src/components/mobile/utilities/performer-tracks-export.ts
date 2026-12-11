@@ -4,11 +4,10 @@
  * them (`facingAt` and `visibleAt` on the editor's compile, at the count clock of each beat),
  * written as the keys a reader plays back to the same values at every tick.
  *
- * A performer whose value is the default the whole show (front, shown) gets no entry, so a
- * show without cues exports as before. A section that starts facing a side (bass drums) gets a
- * key on tick 0, as the README asks, but only in a show where at least one Facing cue turns a
- * performer (a prop's Facing cue doesn't count): any other show keeps no performer `facing` at
- * all, so phones draw its performers as they did before Facing cues (owner call D3, 2026-12-10).
+ * A performer whose value is the default the whole show (front, shown) gets no entry. Every
+ * performer's facing is written the same way, whatever turns them: a section that starts facing
+ * a side (bass drums) gets a key on tick 0, as the README asks, cue or no cue (owner,
+ * 2026-12-11: no special case for bass drums).
  */
 import { facingAt, visibleAt, type CompiledCues } from "@openmarch/core";
 import type { OpenMarchShowData } from "@openmarch/schema";
@@ -25,11 +24,6 @@ export interface PerformerTrackSource {
     countOfBeat: ReadonlyMap<number, number>;
     /** Who any Facing or Visible cue names: everyone else keeps one value all show */
     namedBy: { facing: ReadonlySet<number>; visible: ReadonlySet<number> };
-    /**
-     * Whether any Facing cue in the show turns a performer: section defaults need one. A
-     * Facing cue that turns only props doesn't count.
-     */
-    performerFacingCue: boolean;
     /** The last beat position a value can change on */
     lastBeat: number;
     /** The show's end beat (the last page's end): every value holds from there on */
@@ -62,13 +56,9 @@ export async function buildPerformerTracks(
             const degrees = facingAt(compiled, id, clock(beat));
             return [degrees === 0 ? 0 : degrees];
         };
-        // No cue names them: the angle they start with is theirs all show (a section default),
-        // written only once a Facing cue turns some performer
+        // No cue names them: the angle they start with is theirs all show (a section default)
         const named = source.namedBy.facing.has(id);
-        const keys =
-            named || source.performerFacingCue
-                ? linearKeys(angleAt, named ? source.lastBeat : 0, [0])
-                : [];
+        const keys = linearKeys(angleAt, named ? source.lastBeat : 0, [0]);
         if (keys.length > 0)
             facing.push({
                 marcherId: String(id),

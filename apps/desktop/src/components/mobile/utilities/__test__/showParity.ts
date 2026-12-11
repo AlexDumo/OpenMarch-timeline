@@ -126,17 +126,9 @@ export async function compareWithApp({
     });
     const turns = propTurns(beatRows, cues, [...propIds]);
     const clock = (beat: number) => cueClockAtBeat(beatRows, countOfBeat, beat);
-    // A show where no Facing cue turns a performer is written with no performer facing at
-    // all (owner call D3; a prop's Facing cue doesn't count), so phones show every performer
-    // facing the front there, a bass drum's side 2 included
-    const performerIds = new Set(marchers.map((m) => m.id));
-    const performerFacingCue = cues.some(
-        (c) =>
-            c.type === "facing" &&
-            c.marcherIds.some((id) => performerIds.has(id)),
-    );
+    // Every performer faces as the desktop has them, a bass drum's side 2 included
     const facingOf = (id: number, beat: number) =>
-        performerFacingCue ? facingAt(compiled, id, clock(beat)) : 0;
+        facingAt(compiled, id, clock(beat));
 
     const ids = resolver.marcherIds();
     const index = new Map(ids.map((id, i) => [id, i]));
