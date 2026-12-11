@@ -11,6 +11,7 @@
  * Counts are the compile's (`showCues.ts`); `spanBeats` turns them into the timeline's spec beats.
  * Pure, so the lane and its tests read the same answers.
  */
+import { isFollowingCue } from "@/db-functions/cues";
 import {
     cueValueLookup,
     VISIBLE_OFF,
@@ -214,12 +215,21 @@ function cueLane({
         )
         .map(({ ids, pieces }): LaneRow => {
             const set = new Set(ids);
-            const named = equipment.find(
-                (c) =>
-                    c.label &&
-                    c.marcherIds.length === ids.length &&
-                    c.marcherIds.every((id) => set.has(id)),
-            );
+            const named =
+                equipment.find(
+                    (c) =>
+                        c.label &&
+                        c.marcherIds.length === ids.length &&
+                        c.marcherIds.every((id) => set.has(id)),
+                ) ??
+                // A row inside a tag's or section's cue keeps the group's name, though some of
+                // its members split off with cues of their own (#1621)
+                equipment.find(
+                    (c) =>
+                        c.label &&
+                        isFollowingCue(c) &&
+                        ids.every((id) => c.marcherIds.includes(id)),
+                );
             return {
                 key: ids.join(","),
                 marcherIds: ids,

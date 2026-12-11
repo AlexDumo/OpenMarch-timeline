@@ -9,6 +9,7 @@
  * The rules here are pure, so the commands, the field menu, the Facing lane and their tests read
  * the same answers.
  */
+import { isFollowingCue } from "@/db-functions/cues";
 import {
     facingAt,
     facingDegreesAt,
@@ -245,12 +246,21 @@ export function facingLane({
         )
         .map(({ ids, pieces }): FacingRow => {
             const set = new Set(ids);
-            const named = facing.find(
-                (c) =>
-                    c.label &&
-                    c.marcherIds.length === ids.length &&
-                    c.marcherIds.every((id) => set.has(id)),
-            );
+            const named =
+                facing.find(
+                    (c) =>
+                        c.label &&
+                        c.marcherIds.length === ids.length &&
+                        c.marcherIds.every((id) => set.has(id)),
+                ) ??
+                // A row inside a tag's or section's cue keeps the group's name, though some of
+                // its members split off with cues of their own (#1621)
+                facing.find(
+                    (c) =>
+                        c.label &&
+                        isFollowingCue(c) &&
+                        ids.every((id) => c.marcherIds.includes(id)),
+                );
             return {
                 key: ids.join(","),
                 marcherIds: ids,
