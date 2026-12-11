@@ -9,6 +9,7 @@ import {
     toTimelineMoves,
 } from "@/timeline/timelineCoordinateWrites";
 import { toastTimelineError } from "@/timeline/timelineErrorMessages";
+import { selectionLockReason } from "@/shortcuts/workspaceActions";
 
 /**
  * Writes new coordinates for the marchers: the endings in the selected timeline or the homes, as
@@ -27,6 +28,9 @@ export function useUpdateCoordinates() {
             // This plans again after `getSelectedMarcherPages` planned the read. The tools call
             // both synchronously in one action, so the selection can't change in between and
             // both plans agree; passing the plan through would touch every tool's call.
+            // A locked shape selected, faded members included: its controls are greyed out and
+            // say why (`setSelectionLock`), and nothing edits it
+            if (selectionLockReason()) return;
             const plan = planCanvasEdit();
             if (!plan.ok) {
                 if (changes.length > 0 || selectedMarcherCount > 0)

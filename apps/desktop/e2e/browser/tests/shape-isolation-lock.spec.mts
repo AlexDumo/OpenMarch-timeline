@@ -3,6 +3,7 @@ import {
     clickMarcher,
     drawnMarchers,
     goTo,
+    selectedDrillNumbers,
     setUiSettings,
     waitForField,
     waitForIdle,
@@ -20,6 +21,11 @@ import { isolate } from "../timeline.mjs";
 //
 // A locked open Line the same way: right-clicked between two marchers, Split here is greyed out
 // with the reason, and nothing is split.
+//
+// A shape with members in another move (owner, 2026-12-11): T3 and T4 walk onto it in a move of
+// their own over page 2, so isolating page 2's move fades them. A click on faded T3 selects the
+// whole shape, with its editor greyed out and the reason under it; a drag of faded T4 moves nobody
+// and lights the reason up; Escape clears the selection.
 //
 // Pages flag at beats 9, 17 and 25 (measures 3, 5 and 7), four beats a measure.
 const SPOTS: [number, number, number][] = [
@@ -263,5 +269,121 @@ test.describe("a locked open Line", () => {
         expect(
             await show.query("SELECT kind FROM timeline_shape_recipes"),
         ).toEqual([{ kind: "line" }]);
+    });
+});
+
+const SPLIT_START: [number, number, number][] = SPOTS.map(([id], i) => [
+    id,
+    400 + 40 * i,
+    200,
+]);
+/** Page 2's move keeps T1 and T2; T3 and T4 get a move of their own over the same counts */
+const SPLIT_SEED = [
+    ...seedShowSql({
+        beats: 32,
+        measureStarts: [1, 5, 9, 13, 17, 21, 25, 29],
+        pageStarts: [1, 9, 17],
+        marchers: SPOTS.map(([id]) => ({
+            id,
+            section: "Trumpet",
+            prefix: "T",
+            order: id,
+        })),
+        positions: [SPLIT_START, SPLIT_START, SPOTS, SPOTS],
+    }),
+    "DELETE FROM timeline_assignments WHERE transition_id = 2 AND marcher_id IN (3, 4)",
+    "DELETE FROM timeline_slot_destinations WHERE transition_id = 2 AND slot_index IN (2, 3)",
+    "UPDATE timeline_transitions SET slot_count = 2 WHERE id = 2",
+    "INSERT INTO timelines (id, start_beat, end_beat) VALUES (10, 9, 17)",
+    `INSERT INTO timeline_transitions (id, timeline_id, slot_count, start_beat, end_beat)
+     VALUES (10, 10, 2, 9, 17)`,
+    "INSERT INTO timeline_slot_destinations (transition_id, slot_index, x, y) VALUES (10, 0, 600, 340), (10, 1, 640, 340)",
+    `INSERT INTO timeline_assignments (marcher_id, transition_id, slot_index, start_beat, end_beat)
+     VALUES (3, 10, 0, 9, 17), (4, 10, 1, 9, 17)`,
+    // The group placed at page 2's flag
+    `INSERT INTO timeline_shape_recipes (id, beat, shape_key, kind, kind_version, params, order_mode, reverse)
+     VALUES (1, 17, 1, 'group', 1, '${JSON.stringify(GROUP)}', 'nearest', 0)`,
+    `INSERT INTO timeline_shape_recipe_marchers (recipe_id, marcher_id, slot, x, y)
+     VALUES ${SPOTS.map(([id, x, y], i) => `(1, ${id}, ${i}, ${x}, ${y})`).join(", ")}`,
+    "DELETE FROM timeline_change_log",
+];
+
+test.describe("a shape with members in another move", () => {
+    test.use({ seedSql: SPLIT_SEED });
+
+    test("a click on a faded member selects the whole shape, greyed out and saying why; a drag moves nobody", async ({
+        show,
+    }) => {
+        const { page } = show;
+        // The default Shapes setting: no outline is drawn until the shape is selected, so the
+        // click lands on the member itself
+        await waitForField(page);
+        await expect
+            .poll(async () => (await drawnMarchers(page)).length)
+            .toBe(4);
+        // Page 2's move isolated, the playhead at its end, where the shape stands: T3 and T4 fade
+        await isolate(page, 8);
+        await goTo(page, "m5");
+        await waitForIdle(page);
+        await expect
+            .poll(async () =>
+                (await drawnMarchers(page))
+                    .filter((m) => m.dimmed)
+                    .map((m) => m.drillNumber)
+                    .sort(),
+            )
+            .toEqual(["T3", "T4"]);
+
+        // A click on faded T3 selects the whole shape, its editor greyed out with the reason
+        await expect(async () => {
+            await clickMarcher(page, "T3");
+            await expect(page.getByTestId("placed-box-readout")).toBeVisible({
+                timeout: 1000,
+            });
+        }).toPass();
+        expect((await selectedDrillNumbers(page)).sort()).toEqual([
+            "T1",
+            "T2",
+            "T3",
+            "T4",
+        ]);
+        const bar = page.getByTestId("placed-box-readout-bar");
+        await expect(bar).toHaveAttribute("data-locked", "true");
+        const note = page.getByTestId("shape-locked-note");
+        await expect(note).toHaveText(REASON);
+        // The inspector's Arrange tools aren't offered for it
+        await expect(page.getByTestId("arrange-section")).toHaveCount(0);
+        if (SHOTS) {
+            const t3 = (await drawnMarchers(page)).find(
+                (m) => m.drillNumber === "T3",
+            )!;
+            await page.mouse.move(t3.screen.x + 2, t3.screen.y + 2);
+            await page.waitForTimeout(300);
+            await page.screenshot({ path: `${SHOTS}/shape-locked-select.png` });
+        }
+
+        // A drag of faded T4 moves nobody, and lights the reason up
+        const before = await saved(show);
+        const t4 = (await drawnMarchers(page)).find(
+            (m) => m.drillNumber === "T4",
+        )!;
+        await page.mouse.move(t4.screen.x, t4.screen.y);
+        await page.mouse.down();
+        await page.mouse.move(t4.screen.x + 40, t4.screen.y + 40, {
+            steps: 4,
+        });
+        await expect(note).toHaveAttribute("data-flash", "true");
+        await page.mouse.up();
+        await waitForIdle(page);
+        expect(await saved(show)).toEqual(before);
+        // A nudge is off too
+        await page.keyboard.press("ArrowUp");
+        await waitForIdle(page);
+        expect(await saved(show)).toEqual(before);
+
+        // Escape clears the selection
+        await page.keyboard.press("Escape");
+        await expect(page.getByTestId("placed-box-readout")).toBeHidden();
+        expect(await selectedDrillNumbers(page)).toEqual([]);
     });
 });

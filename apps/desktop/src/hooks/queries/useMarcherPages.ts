@@ -6,6 +6,7 @@ import { useSelectedPage } from "@/context/SelectedPageContext";
 import { useSelectedMarchers } from "@/context/SelectedMarchersContext";
 import { FieldProperties } from "@openmarch/core";
 import { fieldPropertiesQueryOptions } from "./useFieldProperties";
+import { selectionLockReason } from "@/shortcuts/workspaceActions";
 import tolgee from "@/global/singletons/Tolgee";
 import { toastTimelineError } from "@/timeline/timelineErrorMessages";
 import {
@@ -146,8 +147,9 @@ export const useUpdateSelectedMarchers = (
         mutationFn: async (transformFunction: MarcherTransformFunction) => {
             if (!fieldPropertiesLoaded)
                 throw new Error("Field properties not loaded");
-            // Nudges are greyed out with nothing selected, and the inspector's fields aren't shown
-            if (selectedMarchers.length === 0) return;
+            // Nudges are greyed out with nothing selected, and the inspector's fields aren't shown.
+            // So with a locked shape selected (`setSelectionLock`): nothing here edits it
+            if (selectedMarchers.length === 0 || selectionLockReason()) return;
             const newCoordinates = await transformMarchersInSelection({
                 db,
                 marcherIds: selectedMarchers.map((marcher) => marcher.id),

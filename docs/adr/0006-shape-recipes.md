@@ -882,11 +882,15 @@ A shape belongs to a count on the timeline, not to a clip.
   reason under them; the handles stay faded and a press on the shape or a refused key lights the
   reason up. Ungroup, Remove from shape and Split stay in the field menu, greyed out with the reason.
   Make shape match previous page keeps its own refusal for any isolated move.
-- Reachable today only for a shape whose members are all in the isolated move, at a count inside
-  it rather than at its end (a move in two legs): marchers outside the isolated move can't be
-  selected, and the playhead can't stand on its first count. Whether a click on a member should
-  select the whole shape, ghosted members included, so the greyed editor shows there too, is open
-  for the owner.
+- **Selecting a locked shape (owner, 2026-12-11):** a click or tap on a locked shape's outline, or
+  on any member, faded ones included, selects the whole shape, so its handles show faded and its
+  floating editor greyed out with the reason, as above. A drag from it moves nobody and lights the
+  reason up; a right-click selects it and opens the field menu with its greyed-out entries.
+  Escape or a click on empty field clears it. Faded marchers in no shape stay unselectable, and a
+  faded member is never picked alone (no reaching inside, no marquee). While a selection holds
+  faded members, every action that acts on the selected marchers (nudges, Align, Clear this page,
+  holds, cues, shapes, pathways, paste) is off with the same reason (`setSelectionLock`), and the
+  inspector's Arrange section is hidden. Before this, a click on a faded member did nothing.
 
 ### 4. Edits and membership
 

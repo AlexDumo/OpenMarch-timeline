@@ -4,6 +4,7 @@ import { CrosshairSimpleIcon } from "@phosphor-icons/react";
 import { Button } from "@openmarch/ui";
 import { Tip } from "@/components/ui/Tip";
 import { isMacPlatform } from "@/shortcuts/platform";
+import { useSelectionLockStore } from "@/shortcuts/workspaceActions";
 import { InspectorCollapsible } from "@/components/inspector/InspectorCollapsible";
 import { useSelectedMarchers } from "@/context/SelectedMarchersContext";
 import { useIsPlaying } from "@/context/IsPlayingContext";
@@ -22,13 +23,16 @@ import MarcherRotationInput from "./marcher/MarcherRotationInput";
  * The tools that act on two or more selected marchers, at the top of the inspector: align and
  * flip, rotate around a pivot, distribute. On the field there are only the handles and the pivot
  * you drag; the commands live here (owner, 2026-11-14: a plain selection has no recipe, so no
- * floating editor; a shape keeps its own). Hidden while the show plays.
+ * floating editor; a shape keeps its own). Hidden while the show plays, and while a locked shape
+ * is selected (`setSelectionLock`), whose floating editor says why it can't be edited.
  */
 export function ArrangeSection() {
     const { selectedMarchers } = useSelectedMarchers()!;
     const { isPlaying } = useIsPlaying()!;
     const editable = useUnlockedOnly(selectedMarchers);
-    if (editable.length < 2 || isPlaying) return null;
+    // A locked shape selected: its greyed-out floating editor says why nothing edits it
+    const locked = useSelectionLockStore((s) => s.reason !== undefined);
+    if (editable.length < 2 || isPlaying || locked) return null;
     return (
         <InspectorCollapsible
             defaultOpen

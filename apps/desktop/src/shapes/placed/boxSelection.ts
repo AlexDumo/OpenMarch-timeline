@@ -3,8 +3,11 @@ import { activeFieldEditor } from "@/field/editor/activeFieldEditor";
 import { useSelectedMarchers } from "@/context/SelectedMarchersContext";
 import { useUiSettingsStore } from "@/stores/UiSettingsStore";
 import { useActionHandler } from "@/shortcuts/useActionHandler";
+import { notifyActionHandlersChanged } from "@/shortcuts/registry";
+import { setSelectionLock } from "@/shortcuts/workspaceActions";
 import {
     displayedBeat,
+    isMarcherDimmed,
     useTimelineSelectionStore,
 } from "@/stores/TimelineSelectionStore";
 import { useTimelineResolverStore } from "@/timeline/timelineStore";
@@ -17,6 +20,8 @@ import {
     useSavingBoxStore,
 } from "./boxSelectionStore";
 import type { PlacedBox } from "./placedBox";
+import { isLockedShapeSelection } from "./lockedShapePress";
+import { isolatedShapeReason } from "./shapeLock";
 import {
     placedBoxesAt,
     usePlacedBoxStore,
@@ -88,9 +93,15 @@ export function canReachInside(hit: number): boolean {
     return box !== undefined && box.recipe.id !== inside;
 }
 
-/** Goes inside the box `marcherId` is in, selecting just that marcher */
+/**
+ * Goes inside the box `marcherId` is in, selecting just that marcher. Not at a marcher faded
+ * outside the isolated move (a locked shape's, owner 2026-12-11): it can't be selected alone, so
+ * the shape stays selected.
+ */
 export function enterBox(marcherId: number): void {
     if (!useBoxSelectionStore.getState().enabled) return;
+    if (isMarcherDimmed(useTimelineSelectionStore.getState(), marcherId))
+        return;
     const box = boxOf(marcherId);
     if (!box) return;
     selectOnField([marcherId]);
@@ -143,6 +154,9 @@ export function useBoxSelection({ isPlaying }: { isPlaying: boolean }): void {
     const version = useTimelineResolverStore((s) => s.version);
     const beat = usePlacedBoxBeat();
     const saving = useSavingBoxStore((s) => savingBoxAt(s, beat));
+    // Who's faded: a locked shape selected whole holds faded members
+    const isolation = useTimelineSelectionStore((s) => s.isolation);
+    const storedTimelines = useTimelineSelectionStore((s) => s.storedTimelines);
     useEffect(() => {
         const ids = new Set((selected ?? []).map((m) => m.id));
         const boxes = enabled ? placedBoxesAt(beat, recipes) : [];
@@ -158,7 +172,13 @@ export function useBoxSelection({ isPlaying }: { isPlaying: boolean }): void {
         // Inside a box until the selection leaves it
         const { inside } = useBoxSelectionStore.getState();
         const insideBox = boxes.find((b) => b.recipe.id === inside);
+        // A locked shape selected whole, faded members included (owner, 2026-12-11): no action
+        // that acts on the selection runs, and each says why. It's never a shape you're inside
+        const locked = box !== null && isLockedShapeSelection([...ids]);
+        if (setSelectionLock(locked ? isolatedShapeReason() : undefined))
+            notifyActionHandlersChanged();
         const stillInside =
+            !locked &&
             insideBox !== undefined &&
             ids.size > 0 &&
             [...ids].every((id) =>
@@ -168,5 +188,21 @@ export function useBoxSelection({ isPlaying }: { isPlaying: boolean }): void {
             selected: box,
             ...(stillInside ? {} : { inside: null }),
         });
-    }, [enabled, selected, recipes, version, beat, saving]);
+    }, [
+        enabled,
+        selected,
+        recipes,
+        version,
+        beat,
+        saving,
+        isolation,
+        storedTimelines,
+    ]);
+    // Unmounted (the file closed), nothing is selected
+    useEffect(
+        () => () => {
+            if (setSelectionLock(undefined)) notifyActionHandlersChanged();
+        },
+        [],
+    );
 }
