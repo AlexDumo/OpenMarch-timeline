@@ -4363,6 +4363,7 @@
             "building": "Building direction changes: {done} of {total}",
             "snapUntilBuilt": "Until a change is built, its performers snap into the new direction",
             "allBuilt": "All built ({count})",
+            "built": "Built: {count}",
             "cantBuild": "Can't be built: {count}. These performers always snap into the new direction.",
             "noRoom": "No room on this device: {count}. These performers snap into the new direction."
         }

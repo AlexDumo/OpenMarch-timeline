@@ -83,9 +83,13 @@ export function DirectionChangeStatus() {
             <p className="text-sub text-text/60">
                 {progress.waiting > 0
                     ? `${t("view3d.directionChanges.building", { done, total })}. ${t("view3d.directionChanges.snapUntilBuilt")}`
-                    : t("view3d.directionChanges.allBuilt", {
-                          count: progress.built,
-                      })}
+                    : progress.failed + progress.noRoom > 0
+                      ? t("view3d.directionChanges.built", {
+                            count: progress.built,
+                        })
+                      : t("view3d.directionChanges.allBuilt", {
+                            count: progress.built,
+                        })}
             </p>
             {progress.waiting > 0 && (
                 <div className="bg-text/10 h-4 overflow-hidden rounded-full">
