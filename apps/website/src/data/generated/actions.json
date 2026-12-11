@@ -2050,6 +2050,11 @@
         "category": "shape",
         "bindings": []
     },
+    "shapeMatchPreviousPage": {
+        "label": "Make shape match previous page",
+        "category": "shape",
+        "bindings": []
+    },
     "shapeCenterPivot": {
         "label": "Shape: Move the pivot back to the center",
         "category": "shape",
