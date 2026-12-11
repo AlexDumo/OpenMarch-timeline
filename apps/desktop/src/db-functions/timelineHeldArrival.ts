@@ -2,6 +2,7 @@ import { and, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import * as schema from "@om-electron/database/migrations/schema";
 import type { DbConnection, DbTransaction } from "./types";
 import { shapeRecipesOnly } from "./shapeRecipes";
+import { buriedAtSql } from "./timelineBuriedRow";
 import { holdStyleOf, type HoldStyle } from "@/timeline/holdStyle";
 
 /**
@@ -79,9 +80,11 @@ export const isInsideHeldMark = (mark: HeldMark, beat: number): boolean =>
 /**
  * **The arrival rule**, as a scalar SQL subquery: the id of the row of the marcher `marcher`
  * arriving at the count `beat`, or NULL. That is the marcher's highest-layer row ending at
- * `beat`, when its move (transition) ends there too. A mark starting at `beat` grows out of it,
- * and a drag inside the mark edits it. One marcher's rows on one layer don't overlap (I-A3), so
- * there is at most one.
+ * `beat`, when its move (transition) ends there too and it isn't buried there (`buriedAtSql`: a
+ * row of the marcher on a higher layer runs across `beat`, so that row plays at `beat` and nothing
+ * arrives; the shape upkeep reads "arrives" the same way, #1572). A mark starting at `beat` grows
+ * out of it, and a drag inside the mark edits it. One marcher's rows on one layer don't overlap
+ * (I-A3), so there is at most one.
  */
 export const arrivalRowSql = (marcher: SQL, beat: SQL): SQL => sql`(
     SELECT a.id FROM timeline_assignments a
@@ -92,6 +95,7 @@ export const arrivalRowSql = (marcher: SQL, beat: SQL): SQL => sql`(
             SELECT MAX(b.layer) FROM timeline_assignments b
              WHERE b.marcher_id = ${marcher} AND b.end_beat = ${beat}
        )
+       AND NOT ${buriedAtSql({ marcher, layer: sql.raw("a.layer"), beat })}
 )`;
 
 /**
