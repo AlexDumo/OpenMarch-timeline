@@ -8,6 +8,7 @@ import {
     movePerformersCommand,
     placePerformersCommand,
 } from "./arrange";
+import { clearPositionsCommand, copyPositionsCommand } from "./neighborPages";
 import { agentIdOverride } from "@/agents/agentIds";
 import { agentText } from "@/agents/agentText";
 import { agentCommandResultSchema } from "./result";
@@ -27,6 +28,8 @@ export const COMMANDS: readonly AnyCommand[] = [
     arrangePerformersCommand,
     movePerformersCommand,
     placePerformersCommand,
+    clearPositionsCommand,
+    copyPositionsCommand,
 ];
 
 /** The commands agents may call: only those flagged `forAgents` */
