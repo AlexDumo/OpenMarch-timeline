@@ -50,7 +50,9 @@ You set an app up once. OpenMarch keeps the switch on after it quits; when OpenM
 An agent works only on the show that's open, through the same actions you use. Today it can:
 
 - Read the show: its field, pages, marchers, props and section colors.
-- Read what you're working on: the marchers and props you have selected, the pages and counts your time selection covers, and where the playhead is.
+- Read what you're working on: the marchers and props you have selected, the pages and counts your time selection covers, where the playhead is, and the playback state (whether it's playing, what's playing, any loop region and speed).
+- Control playback: play (like pressing <Kbd action="playPause" /> in your current mode) or play on to the end, pause or stop, toggle looping (in Expert mode) and set playback speed.
+- Move the playhead and selected page to a page or beat, and point at performers on the field with a short highlight (clears on your next click or after a few seconds without touching your selection) or change your selection.
 - Get a picture of any page: its drill chart, with the marchers and props where they stand at the page's end.
 - See the show's recent changes, yours and agents', and what each one changed.
 - Set the field up from a template, add pages after the last one, and split a page at a count.
@@ -64,15 +66,15 @@ More actions come in later versions.
 - Each change an agent makes to the show is one undo step. <Ui k="menu.edit.undo" plain /> (<Kbd action="performUndo" />) takes back the newest change, whoever made it. An agent can also undo its own last change, but not once you've changed something after it.
 - An agent never acts on your selection by itself: it reads what you selected and names those marchers in its request. When it acts on your time selection as it read it and you've changed your selection since, its change is refused and it reads again.
 - An agent can ask for its change to be refused if the show changed after it read it, so it doesn't build on positions you've since moved. Your timeline and selection never move when an agent makes a change.
-- Basic and Expert mode apply to agents as they do to you. While the show is playing, show edits and playback-affecting settings are refused; in Preview, show edits are refused.
+- Basic and Expert mode apply to agents as they do to you. While the show is playing, show edits, playhead jumps, selection changes and playback-affecting settings are refused; in Preview, show edits are refused. Selection changes are also refused while you are dragging on the field or timeline, and skip hidden or locked performers and props.
 - If you open another show while an agent works, its next change is refused until it reads the new show.
 - An agent can't open, save or close shows, read other files, use the network, or change protected settings: AI agents settings, privacy and analytics, Discord status, the mobile production link, Tolgee developer keys, automatic updates, Basic and Expert mode, or working-copy saves.
 
 ## See what an agent changed
 
-While an agent is working, the title bar shows its name next to the version, and it stays there while the show has any change an agent made or any un-reverted setting change. Select it to see <Ui k="agents.history.title" plain />: the show's changes since it opened, newest first, each with who made it (the agent's name, or <Ui k="agents.you" plain />) and when. Changes you've undone stay in the list, dimmed. Select a change to go to the page it changed. <Ui k="menu.edit.title" plain /> › <Ui k="menu.edit.recentChanges" plain /> opens the same list.
+While an agent is working, the title bar shows its name next to the version (and shows "Playing · Claude Desktop" while playback it started is running), and it stays there while the show has any change an agent made or any un-reverted change outside undo. Select it to see <Ui k="agents.history.title" plain />: the show's changes since it opened, newest first, each with who made it (the agent's name, or <Ui k="agents.you" plain />) and when. Changes you've undone stay in the list, dimmed. Select a change to go to the page it changed. <Ui k="menu.edit.title" plain /> › <Ui k="menu.edit.recentChanges" plain /> opens the same list.
 
-Settings changes don't make an undo step. Instead, they appear in the same popup under <Ui k="agents.revert.title" plain />, newest first, each with a <Ui k="agents.revert.action" plain /> button to put it back in one click, and <Ui k="agents.revert.revertAll" plain /> when more than one is active.
+Changes to settings, playback, playhead position and selection don't make an undo step. Instead, they appear in the same popup under <Ui k="agents.revert.title" plain />, newest first, each with a <Ui k="agents.revert.action" plain /> button to put it back in one click, and <Ui k="agents.revert.revertAll" plain /> when more than one is active. If a change can't be reverted right now (for example, while the show is playing), the row stays active and explains why until you can try again. When an agent points at performers on the field without selecting them, a short highlight and badge appear over them and clear on your next click or after a few seconds.
 
 Undo and Redo name the change they would take back and, for an agent's change, who made it: "Undo Configure the field · Claude Desktop" in the <Ui k="menu.edit.title" plain /> menu, the command palette and the title bar's Undo button. Your own changes show their name alone.
 

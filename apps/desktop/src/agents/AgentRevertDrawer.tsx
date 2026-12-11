@@ -76,6 +76,15 @@ function RevertRow({
                 <span className="text-sub text-text-subtitle truncate">
                     {subtitle}
                 </span>
+                {!entry.reverted && entry.lastError && (
+                    <span
+                        className="text-sub text-red"
+                        role="alert"
+                        data-testid="agent-revert-error"
+                    >
+                        {entry.lastError}
+                    </span>
+                )}
             </span>
             {entry.reverted ? (
                 <RobotIcon

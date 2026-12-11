@@ -10,6 +10,7 @@ import { contextTools } from "./tools/contextTools";
 import { listCuesTool } from "./tools/cueTools";
 import { pagePreviewTool } from "./tools/pagePreview";
 import { readTools } from "./tools/readTools";
+import { sessionTools } from "./tools/sessionTools";
 import { settingsTools } from "./tools/settingsTools";
 import { undoTool } from "./tools/undoTool";
 
@@ -96,6 +97,7 @@ export function allAgentTools(): AgentToolSpec[] {
         listCuesTool(),
         ...contextTools(),
         ...settingsTools(),
+        ...sessionTools(),
         pagePreviewTool(),
         ...agentCommands()
             .map(commandTool)

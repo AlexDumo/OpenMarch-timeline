@@ -8,12 +8,14 @@ import { POPOVER_CLASS } from "@/components/ui/popupClasses";
 import { openSettingsAt } from "@/settings/openSettingsAt";
 import { AGENTS_TURN_OFF_CHANNEL } from "@/settings/settingsChannels";
 import { useActionHandler } from "@/shortcuts/useActionHandler";
+import { useIsPlayingStore } from "@/stores/IsPlayingStore";
 import { selectPage } from "@/stores/SelectedPageStore";
 import {
     MENU_HISTORY_CHANNEL,
     type MenuHistoryLabels,
 } from "@/global/menuActions";
 import type { HistoryStep } from "@/db-functions/historySteps";
+import { useAgentPlaybackStore } from "./agentPlaybackStore";
 import AgentRevertDrawer from "./AgentRevertDrawer";
 import { useAgentRevertStore } from "./agentRevertStore";
 import { agentDisplayName } from "./runAgentCall";
@@ -165,6 +167,9 @@ export default function AgentIndicator() {
     const agentSteps = hasAgentSteps(steps);
     const revertEntries = useAgentRevertStore((s) => s.entries);
     const hasActiveRevert = revertEntries.some((entry) => !entry.reverted);
+    const isPlaying = useIsPlayingStore((s) => s.isPlaying);
+    const playingAgent = useAgentPlaybackStore((s) => s.playingAgent);
+    const agentPlaying = isPlaying && playingAgent !== null;
     const ago = useAgo();
 
     useEffect(() => {
@@ -200,7 +205,14 @@ export default function AgentIndicator() {
     useActionHandler("showRecentChanges", () => setOpen(true));
 
     const atWork = working.length > 0;
-    if (!atWork && !lingering && !open && !agentSteps && !hasActiveRevert)
+    if (
+        !atWork &&
+        !agentPlaying &&
+        !lingering &&
+        !open &&
+        !agentSteps &&
+        !hasActiveRevert
+    )
         return null;
     const lastAgent = [...steps.undo, ...steps.redo].find(
         (step) => step.actor.kind === "agent",
@@ -210,19 +222,26 @@ export default function AgentIndicator() {
         ...new Set(
             atWork || lingering
                 ? (atWork ? working : recent).map(agentDisplayName)
-                : lastAgent?.actor.kind === "agent"
-                  ? [lastAgent.actor.name]
-                  : lastRevertAgent
-                    ? [lastRevertAgent]
-                    : [],
+                : agentPlaying
+                  ? [playingAgent]
+                  : lastAgent?.actor.kind === "agent"
+                    ? [lastAgent.actor.name]
+                    : lastRevertAgent
+                      ? [lastRevertAgent]
+                      : [],
         ),
     ];
     const label = names.join(", ");
+    const pillLabel = agentPlaying
+        ? t("agents.indicator.playing", { name: playingAgent })
+        : label;
     const heading = atWork
         ? t("agents.indicator.working", { names: label })
-        : lingering
-          ? t("agents.indicator.worked", { names: label })
-          : null;
+        : agentPlaying
+          ? t("agents.indicator.playingHeading", { name: playingAgent })
+          : lingering
+            ? t("agents.indicator.worked", { names: label })
+            : null;
 
     return (
         <Popover.Root open={open} onOpenChange={setOpen}>
@@ -231,16 +250,20 @@ export default function AgentIndicator() {
                     type="button"
                     data-testid="agent-indicator"
                     data-working={atWork || undefined}
+                    data-playing={agentPlaying || undefined}
                     aria-label={heading ?? t("agents.history.title")}
                     className={clsx(
                         "titlebar-button text-sub touch:size-44 touch:justify-center touch:px-0 text-accent hover:bg-text/10 focus-visible:ring-accent flex cursor-pointer items-center gap-6 rounded-full px-8 py-2 leading-none outline-hidden duration-150 ease-out focus-visible:ring-2",
-                        atWork && "bg-accent/10",
+                        (atWork || agentPlaying) && "bg-accent/10",
                     )}
                 >
-                    <RobotIcon size={14} weight={atWork ? "fill" : "regular"} />
-                    {label && (
+                    <RobotIcon
+                        size={14}
+                        weight={atWork || agentPlaying ? "fill" : "regular"}
+                    />
+                    {pillLabel && (
                         <span className="touch:hidden max-w-160 truncate">
-                            {label}
+                            {pillLabel}
                         </span>
                     )}
                 </button>

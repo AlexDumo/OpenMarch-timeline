@@ -6423,14 +6423,24 @@
     },
     "agents": {
         "anAgent": "An agent",
+        "field": {
+            "pointedAt": "Pointed at by {agent}"
+        },
         "refusals": {
             "alreadyUndone": "That change has already been undone.",
             "appClosed": "OpenMarch's editor isn't ready: it is loading or a show is opening. Try again in a moment.",
             "busy": "OpenMarch is busy with other requests. Wait a moment and try again.",
             "conflictingLocks": "X lock and Y lock can't both be turned on at the same time.",
             "connectionLost": "The connection to OpenMarch dropped while this request was out, so it may or may not have been applied. Read the show before trying again.",
+            "dragging": "The person is dragging on the field or timeline right now. Try again once they finish.",
+            "goToTargetConflict": "Provide either page or beat, not both.",
+            "goToTargetRequired": "Provide either page or beat to move the playhead.",
+            "loopIsolated": "An isolated move always loops. Exit isolation to turn loop off.",
+            "loopNeedsRange": "Select a page or beat range before turning loop on.",
+            "loopTempoMode": "Looping in Tempo mode follows the selected measures and cannot be toggled here.",
             "noShowOpen": "No show is open. Ask the person to open the show they want you to work on.",
             "notNewestStep": "The last change wasn't made by you, so yours can't be undone now. Ask the person.",
+            "playbackEmpty": "Provide at least one of action, loop, or speed.",
             "settingProtected": "Agents can't change this setting. Ask the person to change it in Settings.",
             "settingsEmpty": "Provide at least one setting to change.",
             "showChanged": "Another show is open now. Read the show summary for its id, then try again.",
@@ -6445,18 +6455,29 @@
         },
         "tools": {
             "context": {
-                "description": "Reads what the person is working on now: the marchers and props they have selected, the selected page, the time selection on the timeline (Home, a range of beats, or nothing) with the pages and counts it covers, where the playhead is (page and count), any isolated move, and the mode (Basic or Expert), whether the show is playing and whether it is in Preview. Tools never act on the selection by themselves: pass these ids, or the `context` token, when the person asks you to change what they selected. Call it before acting on “these”, “here” or “the selection”. When the person says “here”, use the pages the time selection covers if it is a range, otherwise the selected page; never the playhead alone. Beats are whole counts from the start of the show: a range from start_beat to end_beat covers the counts that arrive on start_beat + 1 through end_beat. The `context` token freezes what this call read: a tool that takes a `context` parameter acts on exactly that, and is refused if the person has changed their selection since.",
+                "description": "Reads what the person is working on now: the marchers and props they have selected, the selected page, the time selection on the timeline (Home, a range of beats, or nothing) with the pages and counts it covers, where the playhead is (page and count), any isolated move, the mode (Basic or Expert), whether the show is in Preview, and the playback state (`playing` plus `playback`: what is playing, any loop region, and playback speed). Tools never act on the selection by themselves: pass these ids, or the `context` token, when the person asks you to change what they selected. Call it before acting on “these”, “here” or “the selection”. When the person says “here”, use the pages the time selection covers if it is a range, otherwise the selected page; never the playhead alone. Beats are whole counts from the start of the show: a range from start_beat to end_beat covers the counts that arrive on start_beat + 1 through end_beat. The `context` token freezes what this call read: a tool that takes a `context` parameter acts on exactly that, and is refused if the person has changed their selection since.",
                 "selectionSummary": "{count, plural, =0 {Nothing is selected.} one {# marcher or prop is selected.} other {# marchers and props are selected.}}",
                 "timeHome": "The time selection is Home, the starting positions.",
                 "timeNone": "Nothing is selected on the timeline.",
                 "timeRange": "The time selection covers {count, plural, one {# page} other {# pages}}.",
                 "title": "Read what the person is working on"
             },
+            "controlPlayback": {
+                "description": "Controls playback through the app's transport: trigger Play in the current mode (`play`), play on from the start flag (`play_on`), pause in place (`pause`), stop and return (`stop`), turn looping on or off (`loop`), or set playback speed (`speed`), and returns the playback state before and after. Starting playback is refused while already playing. Makes no undo step; speed, loop, and starting playback are logged in the Revert drawer. Turning loop on requires Expert mode (not Tempo mode) and a selected page or beat range. Show edits are refused while playing, so stop or pause playback first before making edits.",
+                "summaryPlaying": "Playback is running at {speed}× speed.",
+                "summaryStopped": "Playback is stopped ({speed}× speed).",
+                "title": "Control playback"
+            },
             "describeStep": {
                 "description": "Describes one of your own changes, named by the `step` id its result gave you: what it is called, its page, whether it is still applied, what it changed (rows added, changed and removed in each table of the show file), and whether `undo_my_last_change` can still take it back, which it can only while the change is applied and the newest one.",
                 "summaryApplied": "This change is applied.",
                 "summaryUndone": "This change was undone.",
                 "title": "Describe one of my changes"
+            },
+            "goTo": {
+                "description": "Moves the person's playhead and selected page to a page (by `page` id like pg_31) or a whole count (`beat`), the way page navigation does, and returns where it was before and where it is now. Makes no undo step; the move is logged in the Revert drawer. Refused while playing.",
+                "summary": "Moved playhead to beat {beat}.",
+                "title": "Go to a page or beat"
             },
             "listCues": {
                 "description": "Lists the show's cues with their ids (like cu_12): what each sets, when (a beat, and the page and count as get_context reports the playhead), lasting or momentary, a Facing cue's turn, and who. Values read as set_equipment, set_facing and set_visible take them. Also lists the equipment you can hand out: the catalog and the show's flags. Filter by type, performers or page.",
@@ -6502,6 +6523,12 @@
                 "description": "Changes one or more allowed app or view settings at once and returns their previous and current values. Makes no undo step; each changed setting is shown in the agent indicator's Revert drawer so the person can take it back in one click. Refused while playing if any requested setting affects playback. Call `list_settings` first to inspect ids and allowed values.",
                 "summary": "{count, plural, =0 {No settings changed.} one {Updated # setting.} other {Updated # settings.}}",
                 "title": "Change app settings"
+            },
+            "showOnField": {
+                "description": "Points at or selects marchers and props on the 2D field by id (like m_41). Default `highlight` mode draws a short highlight on the field that clears on the person's next click or after a few seconds, without touching their selection. `select` mode replaces the person's selection (refused while playing or mid-drag), prunes hidden and locked ids, returns the previous selection and a fresh `context` token, and logs a one-click Revert entry. Makes no undo step.",
+                "summaryHighlight": "{count, plural, =0 {Cleared the field highlight.} one {Highlighted # performer or prop on the field.} other {Highlighted # performers and props on the field.}}",
+                "summarySelect": "{count, plural, =0 {Cleared the selection.} one {Selected # performer or prop.} other {Selected # performers and props.}}",
+                "title": "Show performers on the field"
             },
             "showSummary": {
                 "description": "Reads the open show: its id (pass it as `show` to every change), the field, the mode (Basic or Expert), how many marchers each section has, the pages with their ids and counts, and the page the person has selected. Read this first.",
@@ -6556,6 +6583,8 @@
             "bundleDescription": "Lets Claude work on the show that's open in OpenMarch."
         },
         "indicator": {
+            "playing": "Playing · {name}",
+            "playingHeading": "{name} started playback",
             "working": "{names} is working on your show",
             "worked": "{names} just worked on your show",
             "undoNote": "Each change an agent makes is one step you can undo.",
@@ -6583,8 +6612,21 @@
             "titleWithCount": "Changes outside undo ({count})",
             "action": "Revert",
             "revertAll": "Revert all",
+            "blocked": {
+                "dragging": "Finish dragging on the field or timeline first.",
+                "editMusic": "Finish editing music to revert the playback loop.",
+                "expertOnly": "Switch to Expert mode to revert the playback loop.",
+                "isolated": "Exit isolation to revert the playback loop.",
+                "playing": "Stop playback first.",
+                "preview": "Exit Preview to revert the playback loop."
+            },
             "changeRow": "{from} → {to} · {who}, {when}",
+            "failed": "Could not revert right now.",
             "revertedRow": "Reverted · {who}, {when}",
+            "goTo": "Moved playhead",
+            "playbackLoop": "Playback loop",
+            "playbackStarted": "Started playback",
+            "selection": "Selected {count, plural, =0 {nothing} one {# performer} other {# performers}}",
             "valueOn": "On",
             "valueOff": "Off",
             "valueNone": "None"

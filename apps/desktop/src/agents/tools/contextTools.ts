@@ -18,7 +18,6 @@ import {
 } from "@/db-functions/historySteps";
 import { getItems } from "@/db-functions/items";
 import { isBasicMode } from "@/stores/EditorModeStore";
-import { getIsPlaying } from "@/stores/IsPlayingStore";
 import { isPreviewMode } from "@/stores/PreviewModeStore";
 import { getSelectedPage } from "@/stores/SelectedPageStore";
 import {
@@ -28,6 +27,7 @@ import {
 import { readShowTiming } from "@/timeline/showTiming";
 import { pageFlags, type PageFlag } from "@/timeline/timelinePlayhead";
 import { currentContextSnapshot, issueContextToken } from "../contextToken";
+import { playbackStateSchema, readPlaybackState } from "./sessionTools";
 import {
     checkAgentParams,
     jsonSchemaOf,
@@ -195,6 +195,7 @@ const contextOutput = readResultSchema({
     context: z.string(),
     mode: z.enum(["basic", "expert"]),
     playing: z.boolean(),
+    playback: playbackStateSchema,
     preview: z.boolean(),
     selection: z
         .object({
@@ -274,6 +275,7 @@ function contextTool(): AgentToolSpec {
                 ),
             };
             const playhead = playheadPlace(timeline.playheadBeat, flags);
+            const playback = readPlaybackState();
             const count = snapshot.marcherIds.length;
             return {
                 result: ok(
@@ -281,7 +283,8 @@ function contextTool(): AgentToolSpec {
                     {
                         context: issueContextToken(snapshot),
                         mode: isBasicMode() ? "basic" : "expert",
-                        playing: getIsPlaying(),
+                        playing: playback.playing,
+                        playback,
                         preview: isPreviewMode(),
                         selection,
                         selected_page: selectedPage
