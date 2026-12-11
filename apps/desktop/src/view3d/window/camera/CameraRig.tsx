@@ -62,8 +62,17 @@ import {
     type Camera,
     type Vector3Tuple,
 } from "three";
-import type { CameraSeat, KitResult } from "@/view3d/core/types";
+import type {
+    CameraSeat,
+    FieldFootprint,
+    KitResult,
+    VenueKitId,
+} from "@/view3d/core/types";
 import { cameraLens, clampEyeWidth } from "@/view3d/core/cameraList";
+import {
+    isEnclosedKit,
+    previewCameraFor,
+} from "@/view3d/core/kits/previewCamera";
 import { CROWD_CLEAR_RADIUS, useView3dSceneStore } from "../sceneStore";
 import { useCameraStore } from "./cameraStore";
 import { RigController } from "./rigController";
@@ -226,14 +235,54 @@ function sitOptions(seat?: CameraSeat): {
     };
 }
 
+export interface CameraRigProps {
+    /** Field footprint for immediate Frame-0 framing before the venue kit builds. */
+    previewFootprint?: FieldFootprint;
+    /** Target venue kit id before the kit finishes loading. */
+    previewKitId?: VenueKitId | null;
+}
+
+/** Elevated press-box vantage computed from the target kit (or footprint fallback). */
+function previewPoseFor(
+    footprint: FieldFootprint,
+    kitId?: VenueKitId | null,
+): {
+    position: Vector3Tuple;
+    target: Vector3Tuple;
+} {
+    if (kitId) return previewCameraFor(kitId, footprint);
+    const cx = (footprint.minX + footprint.maxX) / 2;
+    const cz = (footprint.minZ + footprint.maxZ) / 2;
+    const span = Math.max(
+        footprint.maxX - footprint.minX,
+        footprint.maxZ - footprint.minZ,
+        30,
+    );
+    return {
+        position: [
+            cx,
+            Math.max(18, span * 0.25),
+            footprint.maxZ + Math.max(28, span * 0.48),
+        ],
+        target: [cx, 0, cz],
+    };
+}
+
 // eslint-disable-next-line max-lines-per-function
-export default function CameraRig() {
+export default function CameraRig({
+    previewFootprint,
+    previewKitId,
+}: CameraRigProps = {}) {
     const camera = useThree((s) => s.camera);
     const gl = useThree((s) => s.gl);
     const kit = useView3dSceneStore((s) => s.kit);
     const kitId = useView3dSceneStore((s) => s.kitId);
     const pickMode = useCameraStore((s) => s.pickMode);
     const pickingPerformer = useFollowStore((s) => s.picking);
+    /** True once the viewer has moved the camera manually before the first kit arrived. */
+    const movedBeforeKitRef = useRef(false);
+    /** True once the preview vantage has been placed on Frame 0. */
+    const previewPlacedRef = useRef(false);
 
     const rig = useMemo(() => new RigController(camera), [camera]);
     const follow = useMemo(
@@ -292,7 +341,7 @@ export default function CameraRig() {
 
     /** True while a camera starts following, so the follow doesn't clear the active camera. */
     const cameraFollowRef = useRef(false);
-    const flyToSeat = (seat: CameraSeat, cut = false) => {
+    const flyToSeat = (seat: CameraSeat, instantOverride?: boolean) => {
         // The picture's lens is the camera's type, wherever it is. It blends
         // in over the flight, so the flag and the width are set now.
         const eye = cameraLens(seat) === "eye";
@@ -327,8 +376,7 @@ export default function CameraRig() {
         const aim = seatAim(seat);
         rig.flyTo(aim.position, aim.target, {
             nowMs: performance.now(),
-            // The camera lane cuts: no flight
-            instant: cut || prefersReducedMotion(),
+            instant: instantOverride ?? prefersReducedMotion(),
             fovDeg: seat.fovDeg ?? SEAT_FOV_DEG,
             rollDeg: seat.rollDeg,
             onArrive: (position) => {
@@ -364,7 +412,41 @@ export default function CameraRig() {
      */
     const seatZoomRef = useRef<SeatZoomSaves | null>(null);
 
-    // A new venue opens on its default camera with a fly-in.
+    const savedCameras = useView3dSceneStore((s) => s.savedCameras);
+
+    // Frame the field immediately on Frame 0 before the venue kit finishes
+    // building, starting at the target venue's exact opening seat (or saved
+    // camera) so the stadium materializes cleanly around the view without
+    // clipping through bleachers or upper decks. If a saved `view` camera
+    // arrives before the kit mounts and the user hasn't moved, update to it.
+    useEffect(() => {
+        if (kit || !previewFootprint || movedBeforeKitRef.current) return;
+        const saved = previewKitId
+            ? savedCameras?.[previewKitId]?.list
+            : undefined;
+        const first = saved?.[0];
+        if (first?.kind === "view") {
+            previewPlacedRef.current = true;
+            rig.jumpTo(
+                first.position,
+                first.target,
+                first.fovDeg ?? SEAT_FOV_DEG,
+                first.rollDeg,
+            );
+            requestDraw(250);
+            return;
+        }
+        if (previewPlacedRef.current) return;
+        previewPlacedRef.current = true;
+        const pose = previewPoseFor(previewFootprint, previewKitId);
+        rig.jumpTo(pose.position, pose.target);
+        requestDraw(250);
+    }, [kit, previewFootprint, previewKitId, savedCameras, rig]);
+
+    // A new venue opens on its default camera. On initial launch, the preview
+    // already sits at the opening seat (or keeps the viewer's own view if they
+    // moved before the kit arrived). Enclosed venues settle directly at the
+    // seat instead of flying in through exterior walls/roofs/bleachers.
     useEffect(() => {
         if (!kit || !kitId) return;
         const store = useCameraStore.getState();
@@ -378,7 +460,15 @@ export default function CameraRig() {
                 store._setActive(null);
             return;
         }
+        const firstKit = shownKitIdRef.current === null;
         shownKitIdRef.current = kitId;
+        if (firstKit && movedBeforeKitRef.current) {
+            // The viewer already moved the camera while the venue was loading:
+            // keep their view and just clear the crowd around them.
+            const p = camera.position;
+            clearCrowdAround([p.x, p.y, p.z]);
+            return;
+        }
         store.setPickMode(false);
         useFollowStore.getState().setPicking(false);
         whileLaneCuts(() => endFollowRef.current());
@@ -393,15 +483,26 @@ export default function CameraRig() {
             return;
         }
         const { seat } = opening;
-        const start: Vector3Tuple = [
-            seat.position[0] + FLY_IN_OFFSET[0],
-            seat.position[1] + FLY_IN_OFFSET[1],
-            seat.position[2] + FLY_IN_OFFSET[2],
-        ];
-        rig.jumpTo(start, kit.focus);
-        flyToSeatRef.current(seat);
+        const aim = seatAim(seat);
+        const enclosed = isEnclosedKit(kitId);
+        const alreadyAtSeat =
+            firstKit &&
+            previewPlacedRef.current &&
+            camera.position.distanceTo(scratch.set(...aim.position)) < 2;
+        if (!enclosed && (!firstKit || !previewPlacedRef.current)) {
+            const start: Vector3Tuple = [
+                seat.position[0] + FLY_IN_OFFSET[0],
+                seat.position[1] + FLY_IN_OFFSET[1],
+                seat.position[2] + FLY_IN_OFFSET[2],
+            ];
+            rig.jumpTo(start, kit.focus);
+        }
+        flyToSeatRef.current(
+            seat,
+            alreadyAtSeat || enclosed ? true : undefined,
+        );
         store._setActive(opening.listed ? seat.id : null);
-    }, [kit, kitId, rig]);
+    }, [camera, kit, kitId, rig]);
 
     // An edit to the list that removes the active camera leaves a free view.
     useEffect(
@@ -675,6 +776,8 @@ export default function CameraRig() {
         const raycaster = new Raycaster();
 
         const manualMove = () => {
+            if (shownKitIdRef.current === null)
+                movedBeforeKitRef.current = true;
             requestDraw(INPUT_WAKE_MS);
             // The camera is already where the Director had it, so the move
             // carries on from there.

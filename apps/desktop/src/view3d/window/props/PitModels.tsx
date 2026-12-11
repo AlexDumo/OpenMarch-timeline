@@ -59,7 +59,7 @@ import { useShowPositions } from "@/view3d/positions";
 import { useView3dSyncStore } from "@/view3d/sync/view3dSyncStore";
 import type { WorldPoint } from "@openmarch/core";
 import { useView3dSceneStore } from "../sceneStore";
-import { requestDraw } from "../drawWake";
+import { requestLitDraw } from "../drawWake";
 import {
     loadPitModel,
     logUnknownPitModel,
@@ -217,7 +217,7 @@ export default function PitModels({ fieldProperties }: PitModelsProps) {
                         setLoaded((before) =>
                             new Map(before).set(key(name, detail), parts),
                         );
-                        requestDraw(1000);
+                        requestLitDraw(300);
                     },
                     (error: unknown) => markPitModelFailed(name, error),
                 );
@@ -239,7 +239,7 @@ export default function PitModels({ fieldProperties }: PitModelsProps) {
                     // Still wanted, and this view still mounted
                     if (held.current.get(k) !== hash) return;
                     setLoaded((before) => new Map(before).set(k, parts));
-                    requestDraw(1000);
+                    requestLitDraw(300);
                 },
                 (error: unknown) => {
                     if (error instanceof LibraryModelReleased) return;
@@ -333,7 +333,7 @@ export default function PitModels({ fieldProperties }: PitModelsProps) {
     const dirtyRef = useRef(true);
     useEffect(() => {
         dirtyRef.current = true;
-        requestDraw(1000);
+        requestLitDraw(300);
     }, [groups, positions, fieldProperties, showProps]);
 
     const lastMsRef = useRef(Number.NaN);
