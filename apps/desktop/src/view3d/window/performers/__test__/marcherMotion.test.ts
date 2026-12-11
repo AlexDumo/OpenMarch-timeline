@@ -12,6 +12,7 @@ import FieldPropertiesTemplates from "@/global/classes/FieldProperties.templates
 import { buildCountClock } from "@/view3d/core/marchers/countClock";
 import { eventRows, headingAt } from "@/view3d/core/marchers/planner";
 import {
+    changesSettled,
     bandMovingCounts,
     compileWindowCues,
     MarcherMotion,
@@ -1092,5 +1093,20 @@ describe("eyes front", () => {
         );
         expect(yaws[0]).toEqual([0, 0]);
         expect(yaws[1][1]).toBeCloseTo((-70 * Math.PI) / 180, 6);
+    });
+});
+
+describe("changesSettled (fork #1666)", () => {
+    const plans = { needsTurns: false };
+    it("waits while plans were made with changes still to build", () => {
+        expect(changesSettled(null, true, true)).toBe(false);
+        expect(changesSettled(plans, false, true)).toBe(false);
+    });
+    it("settles on the replan made with nothing left to build", () => {
+        expect(changesSettled(plans, true, false)).toBe(true);
+    });
+    it("waits for the turns pack the plans need", () => {
+        expect(changesSettled({ needsTurns: true }, true, false)).toBe(false);
+        expect(changesSettled({ needsTurns: true }, true, true)).toBe(true);
     });
 });

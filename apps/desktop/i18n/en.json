@@ -1110,6 +1110,8 @@
         "videoPictureNoCuts": "Director cameras (no cuts yet)",
         "videoPictureCamera": "One camera",
         "video3dLoading": "Loading the 3D View…",
+        "video3dBuildingChanges": "Building direction changes: {built, number} of {total, number}",
+        "video3dNoRoom": "{count, number} of {total, number} direction changes didn't fit in this device's graphics memory. Those performers snap to the new direction.",
         "videoQuality": "Quality",
         "videoQualityFull": "Full",
         "videoQualityDraft": "Draft",

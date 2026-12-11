@@ -90,6 +90,21 @@ export interface ShowPlans {
     };
 }
 
+/**
+ * Whether these plans' direction changes are settled, so the picture won't change on its own:
+ * the plans were made with nothing left to build (the replan after
+ * the last build) and the lazy turns pack they need is loaded. Changes that can't be built or
+ * don't fit stay as swaps, which is settled too. A video export waits for this (fork #1666).
+ */
+export function changesSettled(
+    plans: Pick<ShowPlans, "needsTurns"> | null,
+    madeWithNothingWaiting: boolean,
+    hasTurns: boolean,
+): boolean {
+    if (!plans || !madeWithNothingWaiting) return false;
+    return !plans.needsTurns || hasTurns;
+}
+
 /** What the window's compile reads besides the marchers and beats. */
 export interface WindowCueInputs {
     /** The show's stored cues (`useStoredCues`); none when left out. */
