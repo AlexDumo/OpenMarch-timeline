@@ -17,7 +17,7 @@ import {
     type TimelineEditTarget,
 } from "../timelineMoves";
 import { mergeMoves, splitMarchersIntoNewMove } from "../timelineSplitMoves";
-import { shiftTimeline } from "../timelineCommands";
+import { deleteTimeline, shiftTimeline } from "../timelineCommands";
 import { resizeTimeline } from "../timelineResize";
 import { splitTimelineAtBeat } from "../timelineSplitAtBeat";
 import { readPageGrid } from "../timelinePageGrid";
@@ -557,6 +557,31 @@ describeDbTests("Shapes follow re-timed moves", (it) => {
         await expectShapeAt(db, id, all, { from: 17, to: 19 }, () =>
             shiftTimeline({ db, timelineId: move, delta: 2 }),
         );
+    });
+
+    it("deleting a group's move over the page's own moves leaves its shape at its count: its members arrive there by the page's moves (today's delete rule, #1572)", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { a, b, c, d } = await show(db);
+        const all = [a, b, c, d];
+        await moveOnly(db, all, PAGE2);
+        const id = await place(db, all, LAST_FOUR);
+        const group = await topMoveArriving(db, a, PAGE2.end);
+        // The page's own move under the group's, ending at the shape's count too
+        const page = (await rowsOf(db, a)).find(
+            (r) => r.start === PAGE2.start && r.layer === 0,
+        )!.timelineId;
+        expect(page).not.toBe(group);
+        // Pins the step as it stands: whether the shape should go with its deleted move is open
+        await expectShapeAt(db, id, all, { from: 17, to: 17 }, () =>
+            deleteTimeline({ db, timelineId: group }),
+        );
+        for (const marcher of all) {
+            const rows = await rowsOf(db, marcher);
+            expect(rows.some((r) => r.timelineId === group)).toBe(false);
+            expect(await topMoveArriving(db, marcher, PAGE2.end)).toBe(page);
+        }
     });
 
     it("a group's move re-timed for only some members over the page's own moves leaves the shape at its count, everyone listed", async ({

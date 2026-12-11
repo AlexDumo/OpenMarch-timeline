@@ -9,6 +9,7 @@ import {
     sameBeat,
     settleRecipesMetInTransaction,
 } from "./shapeRecipes";
+import { buriedAtSql } from "./timelineBuriedRow";
 
 /**
  * **Keeping shape recipes true after an edit** (ADR 0006 revision of 2026-11-22, §4 as amended by
@@ -144,11 +145,12 @@ async function shapesListedAt(
 
 /**
  * Whether any marcher recipe `id` lists arrives at count `beat` now: it has a row ending there that
- * no row of its own on a higher layer runs across (starts before `beat` and ends after it). A
- * page's own move left ending at the old count under a group's move that was dragged later is
- * buried there, so it doesn't hold the shape back. With `fromLayer`, a member listed in it counts
- * only rows on its layer there or higher: the layer of the move that brought it to the shape, per
- * member, since one move can hold its marchers on different layers (a merge keeps each row's).
+ * isn't buried (`buriedAtSql`: no row of its own on a higher layer runs across `beat`). A page's
+ * own move left ending at the old count under a group's move that was dragged later is buried
+ * there, so it doesn't hold the shape back. Held marks find their arrival by the same rule
+ * (`arrivalRowSql`). With `fromLayer`, a member listed in it counts only rows on its layer there or
+ * higher: the layer of the move that brought it to the shape, per member, since one move can hold
+ * its marchers on different layers (a merge keeps each row's).
  */
 async function anyMemberArrivesAt(
     tx: DbTransaction,
@@ -175,11 +177,11 @@ async function anyMemberArrivesAt(
                           sql` `,
                       )} ELSE ${a.layer} END`
                     : undefined,
-                sql`NOT EXISTS (
-                    SELECT 1 FROM timeline_assignments b
-                     WHERE b.marcher_id = ${a.marcher_id} AND b.layer > ${a.layer}
-                       AND b.start_beat < ${beat} - 1e-9 AND b.end_beat > ${beat} + 1e-9
-                )`,
+                sql`NOT ${buriedAtSql({
+                    marcher: sql`${a.marcher_id}`,
+                    layer: sql`${a.layer}`,
+                    beat: sql`${beat}`,
+                })}`,
             ),
         )
         .limit(1)
