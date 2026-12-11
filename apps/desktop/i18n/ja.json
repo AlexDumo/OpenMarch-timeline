@@ -382,7 +382,6 @@
         "custom": "カスタム",
         "disableOffset": "オフセットを無効化",
         "enableOffset": "オフセットを有効化",
-        "groupNotice": "グループにはまだ対応していません",
         "nearestSteps": "{axis}の丸め単位（歩）",
         "none": "なし",
         "offset": "オフセット",

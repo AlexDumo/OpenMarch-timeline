@@ -18,6 +18,7 @@ import {
 } from "electron";
 import Store from "electron-store";
 import { dialogDefaultPath, rememberDialogFolder } from "./dialogFolder";
+import { createLaunchFile } from "./launchFile";
 import * as fs from "fs";
 import { release } from "node:os";
 import {
@@ -226,9 +227,11 @@ let windowIsClosing = false;
 const store = new Store();
 /** No settings yet: a new install, or a test's fresh profile, with no old storage to move */
 const isNewProfile = store.size === 0;
-// Native dialogs follow the saved app language from the start: on macOS a file can arrive
-// (`open-file`) before the app is ready, and its dialogs would otherwise be in English
+// Native dialogs follow the saved app language from the start, before the ready callback sets
+// it again. A file macOS sends (`open-file`) before startup is held, not opened (`launchFile`)
 setMainLanguage(store.get("language"));
+/** The show a double-click in Finder launched the app with, opened by startup */
+const launchFile = createLaunchFile();
 
 /** Active new-show draft file in userData/new-show-drafts (not in recent files until finalized). */
 let currentNewShowDraftPath: string | null = null;
@@ -607,7 +610,9 @@ async function createWindow(title?: string) {
 
 function resolveStartupDatabasePath(): string {
     let pathToOpen = store.get("databasePath") as string;
-    const pathFromArgs = process.argv.find((arg) => arg.endsWith(".dots"));
+    const pathFromArgs =
+        launchFile.takeAtStartup() ??
+        process.argv.find((arg) => arg.endsWith(".dots"));
     if (pathFromArgs) pathToOpen = pathFromArgs;
     console.log(
         "Show to open at startup:",
@@ -949,7 +954,7 @@ function initIpcHandlers() {
     initRecentFilesIpcHandlers();
 }
 
-void app.whenReady().then(async () => {
+const startup = app.whenReady().then(async () => {
     app.setName("OpenMarch");
     clearSaveScratch();
     console.log("NODE:", process.versions.node);
@@ -1028,6 +1033,9 @@ void app.whenReady().then(async () => {
 
     updates = startUpdates();
 });
+// A startup that failed before choosing its show still lets later files open (`launchFile`);
+// after a normal startup this does nothing
+void startup.finally(() => launchFile.takeAtStartup());
 
 /** Set once the app is ready (fork #404): the updater the title bar and Settings drive */
 let updates: UpdateController | null = null;
@@ -1252,6 +1260,8 @@ app.on("window-all-closed", async () => {
 
 app.on("open-file", async (event, path) => {
     event.preventDefault();
+    // A double-click in Finder that launches the app: startup opens it (`launchFile`)
+    if (launchFile.holdForStartup(path)) return;
     const resCode = await setActiveDb(path);
     sendLoadFileResponse(resCode);
 });

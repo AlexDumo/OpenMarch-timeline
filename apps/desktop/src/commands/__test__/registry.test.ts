@@ -37,6 +37,38 @@ const EXAMPLES: Record<string, { valid: unknown[]; invalid: unknown[] }> = {
             [],
         ],
     },
+    // Swap and Split need a show with pages and a running timeline: their valid calls are in
+    // swapMarchers.test.ts and pages.test.ts
+    swap_marchers: {
+        valid: [],
+        invalid: [
+            {},
+            { marchers: [1] },
+            { marchers: [1, 2], when: { page: "2" } },
+            { marchers: [1, 2], when: { page: 2, context: "cx_1" } },
+            { marchers: [1, 2], when: {} },
+            { marchers: [1, 2], where: { page: 2 } },
+        ],
+    },
+    add_pages: {
+        valid: [{ counts: [8] }, { counts: [16, 16, 4] }],
+        invalid: [
+            {},
+            { counts: [] },
+            { counts: [0] },
+            { counts: [8.5] },
+            { counts: 8 },
+        ],
+    },
+    split_page: {
+        valid: [],
+        invalid: [
+            {},
+            { page: 2 },
+            { page: 2, at_count: 0 },
+            { page: "2", at_count: 3 },
+        ],
+    },
 };
 
 describe("the command registry", () => {
@@ -55,15 +87,18 @@ describe("the command registry", () => {
         },
     );
 
-    plainIt(
-        "lists only flagged commands: Swap, which writes where the person's timeline is, isn't one yet",
-        () => {
-            expect(agentTools().map((t) => t.name)).toEqual([
-                "configure_field",
-            ]);
-            expect(agentToolOf(swapMarchersCommand)).toBeUndefined();
-        },
-    );
+    plainIt("lists only flagged commands, in registry order", () => {
+        expect(agentTools().map((t) => t.name)).toEqual([
+            "swap_marchers",
+            "configure_field",
+            "add_pages",
+            "split_page",
+        ]);
+        // Swap says where with `when`, a page or the person's time selection as read (#1600)
+        expect(agentToolOf(swapMarchersCommand)!.inputSchema).toMatchObject({
+            required: ["show", "marchers"],
+        });
+    });
 
     plainIt(
         "gives every tool a title, a description, both schemas and its hints",

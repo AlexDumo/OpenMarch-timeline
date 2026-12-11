@@ -62,7 +62,7 @@ import {
 import { useShowPositions } from "@/view3d/positions";
 import { useView3dSyncStore } from "@/view3d/sync/view3dSyncStore";
 import { useView3dSceneStore } from "../sceneStore";
-import { requestDraw } from "../drawWake";
+import { requestLitDraw } from "../drawWake";
 import { propSolidsAt } from "./performerLift";
 import { modelsByMarcher } from "@/view3d/core/pit/pitModels";
 import { usePitModelFailures } from "./pitModelAssets";
@@ -239,7 +239,7 @@ export default function PropBlocks({ fieldProperties }: PropBlocksProps) {
     const dirtyRef = useRef(true);
     useEffect(() => {
         dirtyRef.current = true;
-        requestDraw(1000);
+        requestLitDraw(300);
     }, [meshes, tracks, positions, fieldProperties, showProps]);
 
     const lastMsRef = useRef(Number.NaN);

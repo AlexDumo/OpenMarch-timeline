@@ -32,17 +32,8 @@ import {
     allItemsQueryOptions,
     allMarcherRowsQueryOptions,
     fieldPropertiesQueryOptions,
-    itemGeometryQueryOptions,
     moveMarchersInTargetMutationOptions,
 } from "@/hooks/queries";
-import { showAssetsQueryOptions } from "@/hooks/queries/useShowAssets";
-import { libraryModels } from "@/showAssets/libraryModels";
-import {
-    beatIndexesById,
-    itemOutlineChanges,
-} from "@/items/itemOutlineTimeline";
-import { propColorsByMarcher } from "@/items/propColor";
-import { usePropTurns } from "@/items/usePropTurns";
 import { useDatabaseReady } from "@/hooks/useDatabaseReady";
 import { useTimingObjects } from "@/hooks";
 import { useFieldImage } from "@/view3d/window/useFieldImage";
@@ -116,6 +107,7 @@ import {
 import type { FieldRect } from "@/field/editor/selectionArea";
 import { FieldMarchers } from "./fieldMarchers";
 import { FieldItems } from "./fieldItems";
+import { useShowFieldItems } from "@/hooks/useShowFieldItems";
 import FieldOverlay from "./FieldOverlay";
 import TouchModifierButtons from "@/components/canvas/touch/TouchModifierButtons";
 import FieldContextMenu, { useFieldMenu } from "./FieldContextMenu";
@@ -167,7 +159,7 @@ import { useVenueSettings } from "@/hooks/queries/useVenueSettings";
 import { KIT_FIELD_STYLE, kitFieldStyle } from "@/view3d/core/kits/fieldStyle";
 import { shownKit } from "@/view3d/core/venueSettings";
 import MarchersLayer from "./layers/MarchersLayer";
-import ItemsLayer from "./layers/ItemsLayer";
+import ItemsLayer, { ITEMS_RENDER_ORDER } from "./layers/ItemsLayer";
 import LabelsLayer, { type LabelStyle } from "./layers/LabelsLayer";
 import FacingCaretsLayer from "./layers/FacingCaretsLayer";
 import { useEquipmentIcons } from "@/cues/useEquipmentIcons";
@@ -216,8 +208,6 @@ import {
  * labels (1.9) and marchers (2). Collision markers sit over the marchers.
  */
 const FOCUS_ORDER = 1.4;
-/** Props and equipment lie on the field, under everything the timeline draws (C2.1). */
-const ITEMS_ORDER = 1.3;
 const PATHS_ORDER = 1.5;
 const COLLISIONS_ORDER = 4;
 /** Performer figures (fork #1319): over the pathways, under the labels and the dots. */
@@ -978,7 +968,7 @@ function ThreeFieldView() {
                             items={items}
                             dimming={dimming}
                             theme={fieldProperties.theme}
-                            renderOrder={ITEMS_ORDER}
+                            renderOrder={ITEMS_RENDER_ORDER}
                         />
                         <OverlayLayer
                             plan={timeline.focus}
@@ -1136,69 +1126,17 @@ function ThreeFieldView() {
 }
 
 /**
- * Keeps the field's items (C2.1) in step with the show: which marchers rows
- * are items, their Outline changes by beat, and which the user hid. Returns
- * each item's label by marcher id: its name (or drill number) when names are
- * shown, else nothing.
+ * Keeps the field's items (C2.1) in step with the show (`useShowFieldItems`), leaving out the
+ * props the user hid. Returns each item's label by marcher id: its name (or drill number) when
+ * names are shown, else nothing.
  */
 function useFieldItems(
     items: FieldItems,
-    beats: readonly { id: number; index: number }[],
+    beats: Parameters<typeof useShowFieldItems>[0],
 ): ReadonlyMap<number, string> {
-    const { data: itemRows } = useQuery(allItemsQueryOptions());
-    const { data: geometry } = useQuery(itemGeometryQueryOptions());
-    // A prop's turn is its Facing (ADR 0015, 2026-12-05)
-    const turns = usePropTurns(itemRows);
-    const { data: assets } = useQuery(showAssetsQueryOptions());
-    const library = useMemo(() => libraryModels(assets), [assets]);
-    const { hiddenPropIds, showPropNames, propNameOverrides } =
-        useUiSettingsStore(
-            useShallow((s) => ({
-                hiddenPropIds: s.uiSettings.hiddenPropIds,
-                showPropNames: s.uiSettings.showPropNames,
-                propNameOverrides: s.uiSettings.propNameOverrides,
-            })),
-        );
-    useEffect(() => {
-        const rows = itemRows ?? [];
-        items.set({
-            itemIds: new Set(rows.map((item) => item.marcher_id)),
-            changes: itemOutlineChanges({
-                items: rows,
-                geometry: geometry ?? [],
-                beatIndexes: beatIndexesById(beats),
-            }),
-            turns,
-            hidden: new Set(
-                rows
-                    .filter((item) => hiddenPropIds[item.id])
-                    .map((item) => item.marcher_id),
-            ),
-            colors: propColorsByMarcher(rows),
-            locked: new Set(
-                rows.filter((item) => item.locked).map((i) => i.marcher_id),
-            ),
-            models: new Map(
-                rows.flatMap((item) =>
-                    item.model ? [[item.marcher_id, item.model] as const] : [],
-                ),
-            ),
-            library,
-        });
-    }, [items, itemRows, geometry, turns, beats, hiddenPropIds, library]);
-    return useMemo(
-        () =>
-            new Map(
-                (itemRows ?? []).map((item) => [
-                    item.marcher_id,
-                    (propNameOverrides[item.id] ?? showPropNames)
-                        ? item.marcher.name ||
-                          `${item.marcher.drill_prefix}${item.marcher.drill_order}`
-                        : "",
-                ]),
-            ),
-        [itemRows, showPropNames, propNameOverrides],
-    );
+    const { data, labels } = useShowFieldItems(beats);
+    useEffect(() => items.set(data), [items, data]);
+    return labels;
 }
 
 /**

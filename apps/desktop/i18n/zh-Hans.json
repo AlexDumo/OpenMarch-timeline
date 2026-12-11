@@ -374,7 +374,6 @@
         "custom": "自定义",
         "disableOffset": "关闭偏移",
         "enableOffset": "启用偏移",
-        "groupNotice": "暂不支持编组",
         "nearestSteps": "{axis}轴取整步长",
         "none": "无",
         "offset": "偏移",

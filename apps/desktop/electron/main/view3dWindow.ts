@@ -1,8 +1,9 @@
 /* eslint-disable no-console */
 /**
  * The 3D View window (ADR 0010 D-3): at most one, opened from the editor,
- * closed with the editor or the show. It loads the editor's renderer bundle
- * with `?view=3d` and gets its own read-only preload (`preload/view3d.ts`).
+ * closed with the editor or the show. It loads the dedicated `view3d.html`
+ * renderer entry with `?view=3d` and gets its own read-only preload
+ * (`preload/view3d.ts`).
  *
  * Sync (ADR 0010 D-4): main relays the editor's clock, selection and
  * invalidations to the window, and the window's `hello`, venue-change and
@@ -332,7 +333,10 @@ export function openView3dWindow({
     });
     created.webContents.on("will-navigate", (event) => event.preventDefault());
 
-    const url = new URL(config.devServerUrl ?? config.appIndexUrl);
+    const url = new URL(
+        "view3d.html",
+        config.devServerUrl ?? config.appIndexUrl,
+    );
     for (const [key, value] of Object.entries(query)) {
         url.searchParams.set(key, value);
     }

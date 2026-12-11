@@ -2,6 +2,7 @@ import { z } from "zod";
 import tolgee from "@/global/singletons/Tolgee";
 import { getActionDefinition } from "@/shortcuts/definitions";
 import { configureFieldCommand } from "./configureField";
+import { addPagesCommand, splitPageCommand } from "./pages";
 import { commandResultSchema } from "./result";
 import { swapMarchersCommand } from "./swapMarchers";
 import type { AnyCommand } from "./types";
@@ -14,6 +15,8 @@ import type { AnyCommand } from "./types";
 export const COMMANDS: readonly AnyCommand[] = [
     swapMarchersCommand,
     configureFieldCommand,
+    addPagesCommand,
+    splitPageCommand,
 ];
 
 /** The commands agents may call: only those flagged `forAgents` */
@@ -52,7 +55,19 @@ export const SHOW_PARAM_SCHEMA = {
         "The open show's id, from `show.id` in any earlier result (read the show summary first). If another show is open now, the call is refused with `show_changed`.",
 } as const;
 
-/** `schema` (an object's JSON Schema) with the required `show` parameter added */
+/**
+ * The optional `expect_revision` parameter every write tool takes (fork #1600): the show's
+ * revision when the agent read what this change depends on. The renderer refuses the call with
+ * `stale_revision` when the show has changed since.
+ */
+export const REVISION_PARAM = "expect_revision";
+export const REVISION_PARAM_SCHEMA = {
+    type: "integer",
+    description:
+        "Optional. `show.revision` from the result you read before deciding this change. If the show has changed since (the person or another agent edited, undid or redid anything), the call is refused with `stale_revision` and nothing changes: read again, then retry. Leave it out when the change doesn't depend on what you read.",
+} as const;
+
+/** `schema` (an object's JSON Schema) with the required `show` and optional `expect_revision` */
 export function withShowParam(schema: JsonSchema): JsonSchema {
     const properties = (schema.properties ?? {}) as Record<string, unknown>;
     const required = Array.isArray(schema.required)
@@ -60,7 +75,11 @@ export function withShowParam(schema: JsonSchema): JsonSchema {
         : [];
     return {
         ...schema,
-        properties: { [SHOW_PARAM]: SHOW_PARAM_SCHEMA, ...properties },
+        properties: {
+            [SHOW_PARAM]: SHOW_PARAM_SCHEMA,
+            [REVISION_PARAM]: REVISION_PARAM_SCHEMA,
+            ...properties,
+        },
         required: [SHOW_PARAM, ...required.filter((r) => r !== SHOW_PARAM)],
     };
 }

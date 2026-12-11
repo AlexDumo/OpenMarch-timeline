@@ -13,6 +13,7 @@ import {
 import { allMarchersQueryOptions } from "@/hooks/queries/useMarchers";
 import { fieldPropertiesQueryOptions } from "@/hooks/queries/useFieldProperties";
 import { readShowTiming } from "@/timeline/showTiming";
+import { readDrillChartProps } from "@/components/exporting/utils/readDrillChartProps";
 import {
     readTimelinePageSnapshot,
     sampleTimelinePagePositions,
@@ -107,7 +108,7 @@ export function pagePreviewTool(): AgentToolSpec {
         run: async (args) => {
             const parsed = checkParams(params, args);
             if ("refusal" in parsed) return { result: parsed.refusal };
-            const { pages } = await readShowTiming(db);
+            const { pages, beats } = await readShowTiming(db);
             const page = pages.find((p) => p.id === parsed.data.page);
             if (!page)
                 return {
@@ -121,12 +122,12 @@ export function pagePreviewTool(): AgentToolSpec {
                 };
             const [
                 fieldProperties,
-                marchers,
+                { marchers, items, offFieldAt },
                 sectionAppearances,
                 backgroundImage,
             ] = await Promise.all([
                 queryClient.fetchQuery(fieldPropertiesQueryOptions()),
-                queryClient.fetchQuery(allMarchersQueryOptions()),
+                marchersAndProps(beats),
                 getSectionAppearances({ db }),
                 getFieldImageForExport(),
             ]);
@@ -148,6 +149,8 @@ export function pagePreviewTool(): AgentToolSpec {
                 halfLines: true,
                 individualCharts: false,
                 useImagePlaceholder: false,
+                items,
+                offFieldAt,
             });
             const svg = SVGs[0]?.[0];
             if (!svg) throw new Error("The drill chart came out empty");
@@ -164,4 +167,12 @@ export function pagePreviewTool(): AgentToolSpec {
             };
         },
     };
+}
+
+/** The performers, and the props and who's off the field as the drill charts draw them (#1589) */
+async function marchersAndProps(
+    beats: Parameters<typeof readDrillChartProps>[0],
+) {
+    const marchers = await queryClient.fetchQuery(allMarchersQueryOptions());
+    return { marchers, ...(await readDrillChartProps(beats, marchers)) };
 }

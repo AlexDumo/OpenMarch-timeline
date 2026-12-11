@@ -28,6 +28,7 @@ import {
     createVideoRenderContext,
     DEFAULT_FIELD_FRAMING,
     type FieldFraming,
+    type VideoFieldItems,
     renderVideoFrame,
 } from "./videoFrameRenderer";
 
@@ -60,6 +61,8 @@ export interface VideoExportArgs {
     viewFrom?: FieldViewFrom;
     /** Who's off the field (Visible cues, fork #1245): not drawn. Null for nobody. */
     offFieldAt?: OffFieldAt | null;
+    /** The show's props, drawn at their size and turn (#1265) */
+    items?: VideoFieldItems;
     /** When set, an info HUD (set, counts, measure, etc.) is drawn on each frame */
     overlay?: {
         options: OverlayOptions;
@@ -209,6 +212,7 @@ export async function exportVideo(
             height,
             viewFrom: args.viewFrom,
             offFieldAt: args.offFieldAt,
+            items: args.items,
         });
 
         const frameCanvas = document.createElement("canvas");

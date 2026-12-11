@@ -13,7 +13,6 @@ import { fieldPropertiesQueryOptions } from "@/hooks/queries/useFieldProperties"
 import { isBasicMode } from "@/stores/EditorModeStore";
 import { getIsPlaying } from "@/stores/IsPlayingStore";
 import { isPreviewMode } from "@/stores/PreviewModeStore";
-import { getSelectedMarchers } from "@/stores/SelectedMarchersStore";
 import { getSelectedPage } from "@/stores/SelectedPageStore";
 import { readShowTiming } from "@/timeline/showTiming";
 import { pageEndBeat } from "@/timeline/timelineCanvas";
@@ -27,8 +26,9 @@ import {
 } from "../agentTool";
 
 /**
- * The read tools (ADR 0022 §3): the show summary, marchers and sections, positions on a page, props,
- * section colors and the person's current selection. They read only and never open a history step.
+ * The read tools (ADR 0022 §3): the show summary, marchers and sections, positions on a page, props
+ * and section colors. The person's selection and time selection are `get_context`'s
+ * (`contextTools.ts`). They read only and never open a history step.
  * Text the person wrote (names, notes, section names) stays in data fields, never in `summary`.
  */
 
@@ -430,46 +430,6 @@ function sectionAppearancesTool(): AgentToolSpec {
     };
 }
 
-// ---------------------------------------------------------------------------------------------
-// get_selection
-
-const selectionOutput = readResultSchema({
-    marcher_ids: z.array(z.number().int()),
-    page_id: z.number().int().nullable(),
-});
-
-function selectionTool(): AgentToolSpec {
-    return {
-        listing: listingOf({
-            name: "get_selection",
-            titleKey: "agents.tools.selection.title",
-            descriptionKey: "agents.tools.selection.description",
-            input: jsonSchemaOf(noParams, "input"),
-            output: selectionOutput,
-            readOnly: true,
-            idempotent: true,
-        }),
-        output: selectionOutput,
-        takesShow: false,
-        run: async (args) => {
-            const parsed = checkParams(noParams, args);
-            if ("refusal" in parsed) return { result: parsed.refusal };
-            const ids = getSelectedMarchers().map((m) => m.id);
-            return {
-                result: ok(
-                    tolgee.t("agents.tools.selection.summary", {
-                        count: ids.length,
-                    }),
-                    {
-                        marcher_ids: ids,
-                        page_id: getSelectedPage()?.id ?? null,
-                    },
-                ),
-            };
-        },
-    };
-}
-
 /** Every read tool, in the order agents see them */
 export function readTools(): AgentToolSpec[] {
     return [
@@ -478,6 +438,5 @@ export function readTools(): AgentToolSpec[] {
         pagePositionsTool(),
         listPropsTool(),
         sectionAppearancesTool(),
-        selectionTool(),
     ];
 }
