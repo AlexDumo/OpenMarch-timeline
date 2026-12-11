@@ -15,12 +15,16 @@
 import { useSyncExternalStore } from "react";
 import {
     Texture,
+    type Mesh,
     type BufferAttribute,
     type BufferGeometry,
     type InterleavedBufferAttribute,
     type Material,
 } from "three";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import {
+    GLTFLoader,
+    type GLTF,
+} from "three/examples/jsm/loaders/GLTFLoader.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { showAssetBlobCache } from "@/hooks/queries/useShowAssets";
 import { partsOf, type PitPart } from "./pitModelAssets";
@@ -51,11 +55,108 @@ interface Entry {
 
 const entries = new Map<string, Entry>();
 
-async function parse(hash: string): Promise<PitPart[]> {
+/** Between a model's hash and its larger textures' in a key (`withExportTextures`). */
+const TEXTURES_SEPARATOR = "+";
+
+/**
+ * The key a Full-quality video export holds a model by (#1522): its GLB with its larger textures
+ * put on (`LibraryModel.exportTextures`). A load of its own, so the 3D View's copy of the model
+ * keeps its own textures.
+ */
+export function withExportTextures(
+    modelHash: string,
+    textures: ReadonlyMap<number, string>,
+): string {
+    const listed = [...textures]
+        .sort(([a], [b]) => a - b)
+        .map(([index, hash]) => `${index}:${hash}`);
+    return [modelHash, ...listed].join(TEXTURES_SEPARATOR);
+}
+
+function parseKey(key: string): {
+    hash: string;
+    textures: Map<number, string>;
+} {
+    const [hash, ...listed] = key.split(TEXTURES_SEPARATOR);
+    const textures = new Map<number, string>();
+    for (const entry of listed) {
+        const [index, textureHash] = entry.split(":");
+        if (index && textureHash) textures.set(Number(index), textureHash);
+    }
+    return { hash: hash!, textures };
+}
+
+/**
+ * Puts a model's larger textures on it as it loads (#1522): each loaded texture whose glTF index
+ * has one gets its picture. Copies made for another UV set share the picture (`Source`), so they
+ * change with it. A texture that can't be read or decoded keeps its own picture.
+ */
+export async function applyExportTextures(
+    gltf: Pick<GLTF, "scene" | "parser">,
+    textures: ReadonlyMap<number, string>,
+    read: ReadModelBytes,
+    decode: (bytes: Uint8Array) => Promise<ImageBitmap> = decodeTexture,
+): Promise<number> {
+    const byIndex = new Map<number, Set<Texture>>();
+    gltf.scene.traverse((object) => {
+        const material = (object as Mesh).material as
+            | Material
+            | Material[]
+            | undefined;
+        for (const m of Array.isArray(material)
+            ? material
+            : material
+              ? [material]
+              : [])
+            for (const value of Object.values(m)) {
+                if (!(value instanceof Texture)) continue;
+                const index = (
+                    gltf.parser.associations.get(value) as
+                        | { textures?: number }
+                        | undefined
+                )?.textures;
+                if (index === undefined || !textures.has(index)) continue;
+                const list = byIndex.get(index) ?? new Set<Texture>();
+                list.add(value);
+                byIndex.set(index, list);
+            }
+    });
+    let applied = 0;
+    for (const [index, list] of byIndex) {
+        try {
+            const bytes = await read(textures.get(index)!);
+            if (!bytes) continue;
+            const picture = await decode(bytes);
+            const before = new Set<unknown>();
+            for (const texture of list) {
+                before.add(texture.image);
+                texture.image = picture;
+                texture.needsUpdate = true;
+            }
+            for (const image of before)
+                (image as { close?: () => void } | null)?.close?.();
+            applied++;
+        } catch (error) {
+            console.warn(`Kept texture ${index} as stored`, error);
+        }
+    }
+    return applied;
+}
+
+/** A texture's picture, as GLTFLoader decodes one (no premultiplied alpha, not flipped). */
+function decodeTexture(bytes: Uint8Array): Promise<ImageBitmap> {
+    return createImageBitmap(new Blob([bytes.slice()]), {
+        premultiplyAlpha: "none",
+    });
+}
+
+async function parse(key: string): Promise<PitPart[]> {
+    const { hash, textures } = parseKey(key);
     const bytes = await readBytes(hash);
     if (!bytes) throw new Error(`the show has no model part ${hash}`);
     // The cache's array is shared with every reader: parse a copy
     const gltf = await new GLTFLoader().parseAsync(bytes.slice().buffer, "");
+    if (textures.size > 0) await applyExportTextures(gltf, textures, readBytes);
     return mergeByMaterial(
         partsOf(gltf.scene, `model part ${hash.slice(0, 12)}`),
     );

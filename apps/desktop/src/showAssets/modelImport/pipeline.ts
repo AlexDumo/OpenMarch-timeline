@@ -77,18 +77,20 @@ import {
     worldTriangles,
 } from "./sceneTriangles";
 import { renderThumbnail } from "./thumbnail";
-import type {
-    Choice,
-    DetailLevel,
-    Fix,
-    ModelImportChoices,
-    ModelImportReport,
-    ModelImportResult,
-    ModelSidecar,
-    PickedFile,
-    Turn,
-    UnitFix,
-    Vec3,
+import {
+    exportTextureRole,
+    type Choice,
+    type DetailLevel,
+    type ExportTextureRole,
+    type Fix,
+    type ModelImportChoices,
+    type ModelImportReport,
+    type ModelImportResult,
+    type ModelSidecar,
+    type PickedFile,
+    type Turn,
+    type UnitFix,
+    type Vec3,
 } from "./types";
 import { validateModel } from "./validate";
 import { freezeSkins } from "./skins";
@@ -131,20 +133,14 @@ export async function importModel(
         // After simplifying, which can move the lowest point
         placeOnGround(scene, root, report);
         stripExtras(doc);
-        // Original detail keeps a copy with its textures much larger, for a Full video export
-        // (#1522); the 3D View draws the model at the usual cap
-        const full =
-            detail.row &&
-            detail.level === "original" &&
-            hasTextureOver(doc, TEXTURE_CAP)
-                ? cloneDocument(doc)
+        // Original detail keeps its textures larger too, for a Full video export (#1522): each one
+        // past the cap, as it was before shrinking. The 3D View draws the model at the usual cap
+        const larger =
+            detail.row && detail.level === "original"
+                ? texturesOver(doc, TEXTURE_CAP)
                 : null;
         await shrinkTextures(doc, TEXTURE_CAP, env.images, report);
         await tidy(doc);
-        if (full) {
-            await shrinkTextures(full, EXPORT_TEXTURE_CAP, env.images, null);
-            await tidy(full);
-        }
 
         // A level heavier than Light keeps a Light copy beside it, for devices that can't draw it
         const light =
@@ -160,7 +156,10 @@ export async function importModel(
         // Each copy's materials are merged last, once nothing simplifies from it any more
         const model = await writeMerged(io, doc);
         const lightBytes = light ? await writeMerged(io, light.doc) : null;
-        const exportBytes = full ? await writeMerged(io, full) : null;
+        // After the model is written: numbered by each texture's place in it
+        const exportTextures = larger
+            ? await exportTextureParts(doc, larger, env.images)
+            : {};
         const sidecar: ModelSidecar = {
             format: "openmarch-model/1",
             importVersion: MODEL_IMPORT_VERSION,
@@ -190,7 +189,7 @@ export async function importModel(
                     distant: distant.bytes,
                     thumbnail: derived.thumbnail,
                     ...(lightBytes ? { light: lightBytes } : {}),
-                    ...(exportBytes ? { export: exportBytes } : {}),
+                    ...exportTextures,
                 },
                 sidecar,
                 credits: creditsOf(opened.json),
@@ -769,15 +768,51 @@ function stripExtras(doc: Document): void {
         for (const prim of mesh.listPrimitives()) prim.setExtras({});
 }
 
-/** Whether any texture is longer than `cap` on an edge. */
-function hasTextureOver(doc: Document, cap: number): boolean {
-    return doc
-        .getRoot()
-        .listTextures()
-        .some((texture) => {
-            const size = texture.getSize();
-            return !!size && Math.max(size[0], size[1]) > cap;
-        });
+/** Each texture longer than `cap` on an edge, with its image and size as they are now. */
+function texturesOver(
+    doc: Document,
+    cap: number,
+): Map<Texture, { image: Uint8Array; size: [number, number] }> {
+    const out = new Map<
+        Texture,
+        { image: Uint8Array; size: [number, number] }
+    >();
+    for (const texture of doc.getRoot().listTextures()) {
+        const size = texture.getSize();
+        const image = texture.getImage();
+        if (size && image && Math.max(size[0], size[1]) > cap)
+            out.set(texture, { image, size: [size[0], size[1]] });
+    }
+    return out;
+}
+
+/**
+ * The larger textures a Full video export puts on the stored model (#1522): for each texture of
+ * the written model that was past the cap, its image before shrinking, at most
+ * {@link EXPORT_TEXTURE_CAP} on an edge, as the part `export-texture-<its index in the model>`.
+ */
+async function exportTextureParts(
+    doc: Document,
+    larger: ReadonlyMap<Texture, { image: Uint8Array; size: [number, number] }>,
+    images: ImageCodec,
+): Promise<Record<ExportTextureRole, Uint8Array>> {
+    const parts: Record<ExportTextureRole, Uint8Array> = {};
+    for (const [index, texture] of doc.getRoot().listTextures().entries()) {
+        const before = larger.get(texture);
+        if (!before) continue;
+        const [w, h] = before.size;
+        const k = Math.min(1, EXPORT_TEXTURE_CAP / Math.max(w, h));
+        parts[exportTextureRole(index)] =
+            k < 1
+                ? await images.resize(
+                      before.image,
+                      texture.getMimeType(),
+                      Math.max(1, Math.round(w * k)),
+                      Math.max(1, Math.round(h * k)),
+                  )
+                : before.image;
+    }
+    return parts;
 }
 
 /** Shares identical data and drops what nothing uses, after textures are sized. */

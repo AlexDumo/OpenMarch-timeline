@@ -369,11 +369,11 @@ aliases, never shown as labels [owner, 2026-10-12, Q39–Q41, Q44].
   each adds to the show and how many performers one copy draws like, and
   compares them in a 3D view you can turn. Above Light the show also stores a
   Light copy (`parts.light`); the 3D View's automatic fallback draws those
-  copies first, then lowers the scene's quality. At Original, a model whose
-  textures were shrunk also keeps an export copy (`parts.export`) with its
-  textures up to 4096 px, which only a Full-quality video export draws
-  (fork #1522); the 3D View keeps the 1024 px model. The copy is a whole
-  GLB, so it stores the model's geometry a second time. Provisional caps:
+  copies first, then lowers the scene's quality. At Original, each
+  texture that was shrunk is also kept larger, up to 4096 px, as its own part
+  (`parts["export-texture-<its index in the stored model>"]`). Only a
+  Full-quality video export puts them on the model as it loads (fork #1522);
+  the 3D View keeps the 1024 px textures, and the geometry is stored once. Provisional caps:
   Equipment 2k, Garment 3k per body type, Prop 20k, Base floor 5k, Floor
   prop 5k. Garment textures cap at 1024; Uniform part artwork caps at 1024
   on the long edge [owner, 2026-10-11, Q34, Q37].

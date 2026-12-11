@@ -69,6 +69,7 @@ import {
 } from "./pitModelAssets";
 import { propSolidsAt } from "./performerLift";
 import {
+    withExportTextures,
     acquireLibraryModel,
     holdChanges,
     LibraryModelReleased,
@@ -221,9 +222,12 @@ export default function PitModels({ fieldProperties }: PitModelsProps) {
                     needed.set(
                         k,
                         detail === "high"
-                            ? fullDetail() && imported.exportHash
-                                ? // A Full video export: full-size textures (#1522)
-                                  imported.exportHash
+                            ? fullDetail() && imported.exportTextures
+                                ? // A Full video export: its larger textures (#1522)
+                                  withExportTextures(
+                                      imported.modelHash,
+                                      imported.exportTextures,
+                                  )
                                 : lightenHeavy && imported.lightHash
                                   ? imported.lightHash
                                   : imported.modelHash

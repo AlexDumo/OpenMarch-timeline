@@ -19,12 +19,14 @@ import {
     _heldLibraryModelCount,
     _setLibraryModelBytes,
     acquireLibraryModel,
+    applyExportTextures,
     holdChanges,
     mergeByMaterial,
     LibraryModelReleased,
     releaseLibraryModel,
     setDrawnLibraryModels,
     useDrawnLibraryModels,
+    withExportTextures,
 } from "../libraryModelAssets";
 import { renderHook, act } from "@testing-library/react";
 import {
@@ -36,7 +38,9 @@ import {
     InterleavedBufferAttribute,
     Mesh,
     MeshStandardMaterial,
+    Scene,
     SphereGeometry,
+    Texture,
     Triangle,
     Vector3,
 } from "three";
@@ -397,5 +401,89 @@ describe("holdChanges", () => {
             acquire: [],
             release: [],
         });
+    });
+});
+
+describe("applyExportTextures (#1522)", () => {
+    const sceneWith = (...textures: Texture[]) => {
+        const scene = new Scene();
+        for (const map of textures)
+            scene.add(
+                new Mesh(new BoxGeometry(), new MeshStandardMaterial({ map })),
+            );
+        return scene;
+    };
+    const picture = (name: string) =>
+        ({ name, close: vi.fn() }) as unknown as ImageBitmap;
+
+    it("puts each larger texture on the texture its glTF index loaded", async () => {
+        const first = new Texture(picture("stored 0"));
+        const second = new Texture(picture("stored 1"));
+        const stored = second.image as unknown as { close: () => void };
+        const associations = new Map<unknown, { textures: number }>([
+            [first, { textures: 0 }],
+            [second, { textures: 1 }],
+        ]);
+        const larger = picture("larger 1");
+        const applied = await applyExportTextures(
+            {
+                scene: sceneWith(first, second),
+                parser: { associations } as never,
+            },
+            new Map([[1, "h1"]]),
+            async () => new Uint8Array([1]),
+            async () => larger,
+        );
+        expect(applied).toBe(1);
+        expect(second.image).toBe(larger);
+        expect(first.image).toEqual(
+            expect.objectContaining({ name: "stored 0" }),
+        );
+        // The stored picture it replaced is let go
+        expect(stored.close).toHaveBeenCalled();
+    });
+
+    it("keeps a texture's own picture when its larger one can't be read or decoded", async () => {
+        const texture = new Texture(picture("stored"));
+        const associations = new Map([[texture, { textures: 0 }]]);
+        const read = async () => undefined;
+        expect(
+            await applyExportTextures(
+                {
+                    scene: sceneWith(texture),
+                    parser: { associations } as never,
+                },
+                new Map([[0, "missing"]]),
+                read,
+                async () => picture("never"),
+            ),
+        ).toBe(0);
+        expect(texture.image).toEqual(
+            expect.objectContaining({ name: "stored" }),
+        );
+        const failing = await applyExportTextures(
+            { scene: sceneWith(texture), parser: { associations } as never },
+            new Map([[0, "bad"]]),
+            async () => new Uint8Array([1]),
+            async () => {
+                throw new Error("not an image");
+            },
+        );
+        expect(failing).toBe(0);
+        expect(texture.image).toEqual(
+            expect.objectContaining({ name: "stored" }),
+        );
+    });
+
+    it("names a model and its larger textures in one key, in texture order", () => {
+        expect(
+            withExportTextures(
+                "m",
+                new Map([
+                    [3, "c"],
+                    [0, "a"],
+                ]),
+            ),
+        ).toBe("m+0:a+3:c");
     });
 });

@@ -6,6 +6,7 @@
  * Texture shrinking runs on a stand-in codec here; the browser end-to-end test runs the real one
  * in the worker.
  */
+import { exportTextureIndex, exportTextureRole } from "../types";
 import { describe, expect, it } from "vitest";
 import { getBounds } from "@gltf-transform/functions";
 import { validateBytes } from "gltf-validator";
@@ -412,19 +413,26 @@ describe("importModel", () => {
                     detail: "original",
                 }),
             );
-            const longest = async (bytes: Uint8Array) =>
-                Math.max(
-                    ...(await readGlb(bytes))
-                        .getRoot()
-                        .listTextures()
-                        .map((texture) => Math.max(...texture.getSize()!)),
-                );
-            expect(await longest(original.parts.model)).toBe(1024);
-            expect(original.parts.export).toBeInstanceOf(Uint8Array);
-            expect(await longest(original.parts.export!)).toBe(2048);
+            const model = await readGlb(original.parts.model);
+            const textures = model.getRoot().listTextures();
+            // Only the texture that was past the cap, by its index in the stored model
+            const roles = Object.keys(original.parts).filter((role) =>
+                role.startsWith("export-texture-"),
+            );
+            expect(roles).toHaveLength(1);
+            const index = exportTextureIndex(roles[0]!)!;
+            expect(Math.max(...textures[index]!.getSize()!)).toBe(1024);
+            const larger = readImageHeader(
+                original.parts[exportTextureRole(index)]!,
+            );
+            expect([larger?.width, larger?.height]).toEqual([2048, 2048]);
             // Light (the default) keeps none
             const light = imported(await run([picked("chair-2k.glb", glb)]));
-            expect(light.parts.export).toBeUndefined();
+            expect(
+                Object.keys(light.parts).some((role) =>
+                    role.startsWith("export-texture-"),
+                ),
+            ).toBe(false);
         });
 
         it("refuses one past 8192 px from its header, before decoding", async () => {

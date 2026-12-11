@@ -7,7 +7,7 @@
  */
 import type { ShowAsset } from "@/db-functions/showAssets";
 import { MODEL_ASSET_KIND, TRIANGLE_CAP } from "./modelImport/rules";
-import type { ModelSidecar } from "./modelImport/types";
+import { exportTextureIndex, type ModelSidecar } from "./modelImport/types";
 import { showAssetRefValue } from "./ref";
 
 /** At least this many triangles, a model with a Light copy draws it once the view stutters */
@@ -27,10 +27,11 @@ export interface LibraryModel {
      */
     lightHash: string | null;
     /**
-     * Beside an Original-detail model: the copy with full-size textures that a Full-quality video
-     * export draws instead (fork #1522), or null
+     * Beside an Original-detail model: its textures that were shrunk for the 3D View, larger, by
+     * their index in the model, for a Full-quality video export to put on it (fork #1522); null
+     * when it kept none
      */
-    exportHash: string | null;
+    exportTextures: ReadonlyMap<number, string> | null;
     sidecar: ModelSidecar;
 }
 
@@ -52,7 +53,12 @@ export function libraryModels(
     const out = new Map<string, LibraryModel>();
     for (const asset of assets ?? []) {
         if (!isModelAsset(asset)) continue;
-        const { model, distant, light, export: full } = asset.parts;
+        const { model, distant, light } = asset.parts;
+        const exportTextures = new Map<number, string>();
+        for (const [role, hash] of Object.entries(asset.parts)) {
+            const index = exportTextureIndex(role);
+            if (index !== null) exportTextures.set(index, hash);
+        }
         // A Light copy helps only beside a model clearly heavier than it (#1091): an Original of
         // 21k triangles isn't worth the fallback's first step
         const heavy =
@@ -64,7 +70,7 @@ export function libraryModels(
             modelHash: model,
             distantHash: distant,
             lightHash: heavy ? light : null,
-            exportHash: full ?? null,
+            exportTextures: exportTextures.size > 0 ? exportTextures : null,
             sidecar: asset.sidecar,
         });
     }
