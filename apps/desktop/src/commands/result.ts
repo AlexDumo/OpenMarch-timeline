@@ -109,12 +109,10 @@ export const commandRefusalSchema = z
         /** The ids at fault (`not_found`, `locked`) or the ones a refusal names */
         ids: z.array(z.number().int()).optional(),
         /**
-         * The open show, by name and revision only: a refusal never carries its id (ADR 0022 §6)
+         * The open show, by name only: a refusal never carries its id (ADR 0022 §6), nor its
+         * revision (fork #1600), so the agent reads again rather than retrying blind
          */
-        show: z
-            .object({ name: z.string(), revision: z.number().int().optional() })
-            .strict()
-            .optional(),
+        show: z.object({ name: z.string() }).strict().optional(),
     })
     .strict();
 

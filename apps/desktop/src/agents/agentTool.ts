@@ -28,6 +28,8 @@ export type AgentToolResult = { readonly ok: boolean } & Record<
 export interface AgentToolOutput {
     readonly result: AgentToolResult;
     readonly image?: AgentImage;
+    /** A write's revision right after it committed (`runCommand`), for `show.revision` */
+    readonly revision?: number;
 }
 
 export interface AgentToolSpec {

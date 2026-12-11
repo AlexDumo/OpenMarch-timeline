@@ -12,6 +12,10 @@ import type { StepStack } from "./historySteps";
  * undo stack a `DELETE` takes back an insert, an `UPDATE` a change and an `INSERT` a delete. The
  * redo stack holds the statements that put an undone step back, so there the meaning flips:
  * `INSERT` is an add and `DELETE` a removal.
+ *
+ * Counts are per statement and row, so they are close, not exact: a redo stack's `INSERT` names no
+ * rowid, so a row added and changed in one step counts as added and changed once undone (added
+ * only while applied), and a row changed and removed in one step counts as both.
  */
 
 /** One table's changes in a step */

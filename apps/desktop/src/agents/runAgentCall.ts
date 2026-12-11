@@ -33,8 +33,8 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
     typeof value === "object" && value !== null && !Array.isArray(value);
 
 /**
- * `result` with the open show: the id only on a success (ADR 0022 §6), and its revision (fork
- * #1600): `revision` when given, else the revision now
+ * `result` with the open show: the id and revision (fork #1600) only on a success (ADR 0022 §6);
+ * `revision` when given, else the revision now
  */
 function withShow(
     result: AgentToolResult,
@@ -42,9 +42,11 @@ function withShow(
     revision: number = showRevision(),
 ): AgentToolResult {
     if (!show) return result;
+    // A refusal carries no revision: a stale write must read again, not retry with a number
+    // copied from its refusal
     return result.ok
         ? { ...result, show: { id: show.id, name: show.name, revision } }
-        : { ...result, show: { name: show.name, revision } };
+        : { ...result, show: { name: show.name } };
 }
 
 /** A result that may leave: JSON-safe and matching the tool's output schema */
@@ -168,7 +170,8 @@ export async function runAgentCall(
             result: checked(tool, withShow(shared.refusal, show), show),
         };
     // A read's revision is taken before it reads: an edit landing mid-read makes it stale, never
-    // fresh. A write's is taken after, so it includes the write itself
+    // fresh. A write's is taken as it commits (`runCommand`), so it includes the write itself and
+    // nothing that lands after it
     const before = showRevision();
     try {
         const output = await tool.run(shared.args, {
@@ -185,7 +188,7 @@ export async function runAgentCall(
                     show,
                     tool.listing.annotations.readOnlyHint
                         ? before
-                        : showRevision(),
+                        : (output.revision ?? showRevision()),
                 ),
                 show,
             ),

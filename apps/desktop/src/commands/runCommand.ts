@@ -7,6 +7,7 @@ import {
     withTimelineWriteLock,
 } from "@/db-functions/history";
 import { readStepReport, type StepReport } from "@/db-functions/historyReport";
+import { showRevision } from "@/agents/showRevision";
 import { locateStep, PERSON } from "@/db-functions/historySteps";
 import type { DbConnection } from "@/db-functions/types";
 import { getActionDefinition } from "@/shortcuts/definitions";
@@ -41,6 +42,11 @@ export interface CommandOutcome {
     readonly committed: boolean;
     /** The agent step's id, when an agent's write committed (ADR 0022 §5) */
     readonly step?: string;
+    /**
+     * The show's revision right after the write committed (fork #1600), taken inside the history
+     * lock, so a change that lands after it isn't counted as seen
+     */
+    readonly revision?: number;
 }
 
 /** In-process details of results (`withDetail`), kept off the results themselves */
@@ -391,11 +397,13 @@ export async function runCommand<P extends Record<string, unknown>>(
 ): Promise<CommandOutcome> {
     let committed = false;
     let step: string | undefined;
+    let revision: number | undefined;
     const outcome = (result: CommandResult): CommandOutcome => ({
         result,
         detail: details.get(result),
         committed,
         ...(step === undefined ? {} : { step }),
+        ...(revision === undefined ? {} : { revision }),
     });
 
     if (signal?.aborted)
@@ -429,6 +437,8 @@ export async function runCommand<P extends Record<string, unknown>>(
         signal,
         onStep: (recorded) => {
             if (recorded.stepId) step = recorded.stepId;
+            // Called inside the history lock, just before this write's own change notice
+            revision = showRevision() + 1;
         },
     });
     const ctx: CommandContext = {

@@ -628,11 +628,13 @@ turned on screen, and report failures only as toasts.
     `describe_step` describes one of the agent's own steps and says whether
     `undo_my_last_change` can still take it back. None of them opens a history step. Only an
     agent's own write result carries a step id; the person's steps never get one.
+
   - **View tools (phase 2).** `set_view`, `select` and `go_to` change what the person sees. They
     work only on an allowlist of view preferences: labels, facing arrows, figures, field turn,
     venue, lanes, zoom. App settings (server, folders, mode, privacy and the rest of Settings)
     stay off limits. A view tool makes no undo step, returns the previous values so the agent can
     restore them, and is refused while playing.
+
 - **§3, "No implicit selection".** A tool may take the context token instead of ids, to mean "the
   selection and time selection I read". The token always means that frozen copy, never the live
   selection. When the person has changed their selection, time selection or isolated move since,
@@ -644,8 +646,12 @@ turned on screen, and report failures only as toasts.
   tool takes an optional `expect_revision`. When the show has changed since that revision, the
   call is refused with `stale_revision` before it runs, nothing changes, and the agent reads
   again. This is the check code editors and agents use: save only if the file hasn't changed
-  since it was read. The person's own edits are never described to the agent, because it doesn't
-  need them named, only to know its read is stale.
+  since it was read. The app doesn't add names to the person's own edits for agents: an agent
+  doesn't need them named, only to know its read is stale. (`get_recent_changes` still lists them,
+  with their counts.)
+  - A write's revision is the one its own step committed as, taken inside the history lock, so a
+    change that lands after it isn't counted as seen. A refusal carries no revision, so a stale
+    write reads again rather than retrying with a number copied from the refusal.
   - The check is coarse on purpose: any change counts, wherever it was. Checking only what an edit
     touches can come later if refusals get in the way.
   - It runs just before the tool, so an edit that lands in that moment isn't caught.
@@ -654,8 +660,9 @@ turned on screen, and report failures only as toasts.
   headless and tested. Examples: one move, align and mirror command with a list of operations, or
   one view-settings allowlist.
 - **§6, results.** A successful agent write carries `report` beside `step`: rows added, changed and
-  removed in each table of the show file, read from the step's undo history. A row added and then
-  changed in the same step counts as added.
+  removed in each table of the show file, read from the step's undo history. The counts are close,
+  not exact: a row added and then changed in the same step counts as added while the step is
+  applied, and as added and changed once it is undone.
 - **Edits over time take one `when` parameter** (phase 1 onward): one page, a list of pages, counts
   inside one page, beats (Expert only), or the context token's time selection. The app turns it
   into its usual edit target. The person's timeline never moves.

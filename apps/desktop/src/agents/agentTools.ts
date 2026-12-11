@@ -29,7 +29,12 @@ function commandTool(command: AnyCommand): AgentToolSpec | undefined {
                 signal,
                 agent,
             });
-            return { result: outcome.result };
+            return {
+                result: outcome.result,
+                ...(outcome.revision === undefined
+                    ? {}
+                    : { revision: outcome.revision }),
+            };
         },
     };
 }

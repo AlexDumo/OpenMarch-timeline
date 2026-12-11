@@ -550,8 +550,9 @@ describeDbTests("agent tools on a show", (it) => {
             signal(),
         );
         expect(write.result).toMatchObject({ ok: true });
+        // Its own write and nothing else: one more than what it read
         const r1 = revisionOf(write.result);
-        expect(r1).toBeGreaterThan(r0);
+        expect(r1).toBe(r0 + 1);
 
         // The person edits: a write naming the old revision is refused, and nothing is written
         await personRename(db, await firstMarcherId(db), "Person's");
@@ -570,14 +571,23 @@ describeDbTests("agent tools on a show", (it) => {
             ok: false,
             code: "stale_revision",
         });
-        expect(revisionOf(stale.result)).toBeGreaterThan(r1);
+        // The refusal has no revision to copy: the agent has to read again
+        expect((stale.result as { show: unknown }).show).toEqual({
+            name: "Show",
+        });
         expect(await getCurrentUndoGroup(db)).toBe(group);
 
         // Reading again gives the current revision, which works
+        const reread = await runAgentCall(
+            call("get_show_summary", {}),
+            tools(),
+            signal(),
+        );
+        expect(revisionOf(reread.result)).toBeGreaterThan(r1);
         const again = await runAgentCall(
             call("configure_field", {
                 show: show.id,
-                expect_revision: revisionOf(stale.result),
+                expect_revision: revisionOf(reread.result),
                 template: "HIGH_SCHOOL_FOOTBALL_FIELD_NO_END_ZONES",
                 keep: "none",
             }),
