@@ -52,8 +52,8 @@ in vec3 position;
 void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }
 `;
 
-// Mirrors composeSlot (composeMath.ts) line for line.
-const PASS_FRAG = /* glsl */ `
+// Mirrors composeSlot (composeMath.ts) line for line. Exported for the bake parity test.
+export const PASS_FRAG = /* glsl */ `
 precision highp float;
 precision highp int;
 precision highp sampler2D;
