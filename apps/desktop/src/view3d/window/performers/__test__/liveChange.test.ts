@@ -249,6 +249,24 @@ describe("a planning pass out of time", async () => {
     });
 });
 
+describe("live changes built one after another", () => {
+    it("come out the same whatever was built before them", async () => {
+        const tracksOf = (set: ClipSet, name: string) =>
+            set.get(name)!.tracks.map((t) => Array.from(t.values));
+        const later = request("8to5", "crabL090_8to5", 1);
+        const alone = await setup();
+        const a = alone.live.request(later)!;
+        // a turned change first: its leg turn scales the spine
+        const after = await setup();
+        after.live.request(request("8to5", "crabL045_8to5", 1, { yawA: 0.4 }));
+        const b = after.live.request(later)!;
+        expect(b.name).toBe(a.name);
+        expect(tracksOf(after.set, b.name)).toEqual(
+            tracksOf(alone.set, a.name),
+        );
+    });
+});
+
 describe("live change names", () => {
     it("say the request and read back", () => {
         const r = request("8to5", "slideL7to5", 2, {

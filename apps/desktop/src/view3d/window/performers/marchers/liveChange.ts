@@ -76,6 +76,7 @@ class LiveRig {
     readonly index = new Map<THREE.Bone, number>();
     private readonly bindLocal: THREE.Quaternion[];
     private readonly bindPos: THREE.Vector3[];
+    private readonly bindScale: THREE.Vector3[];
     /** The heel in each foot bone's frame. */
     private readonly heel: Record<"L" | "R", THREE.Vector3>;
     /** The ball joint's height when planted: om-pose's floor (y = 0) in skeleton space. */
@@ -96,6 +97,7 @@ class LiveRig {
         bones.forEach((b, i) => this.index.set(b, i));
         this.bindLocal = bones.map((b) => b.quaternion.clone());
         this.bindPos = bones.map((b) => b.position.clone());
+        this.bindScale = bones.map((b) => b.scale.clone());
         this.root.updateMatrixWorld(true);
         const heel = (s: "L" | "R") => {
             const foot = this.byName[`DEF-foot${s}`];
@@ -146,9 +148,13 @@ class LiveRig {
 
     /** Pose the rig at clip time `t` (s), turned `yaw`, and read it. */
     sample(clip: THREE.AnimationClip, t: number, yaw: number): Sampled {
+        // Every bone back to bind, scale too: the leg turn below scales the
+        // spine, and a scale left from the last sample would change this one.
         this.bones.forEach((b, i) => {
             b.position.copy(this.bindPos[i]);
             b.quaternion.copy(this.bindLocal[i]);
+            b.scale.copy(this.bindScale[i]);
+            b.userData.turnSkeleton = null;
         });
         for (const tr of clip.tracks) {
             const dot = tr.name.lastIndexOf(".");
