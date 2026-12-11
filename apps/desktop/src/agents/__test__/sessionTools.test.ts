@@ -59,7 +59,7 @@ import { runAgentCall } from "../runAgentCall";
 
 /**
  * Focused tests for step 2 ("Session and visibility"):
- * - `control_playback`: play_page, play_on, pause, stop, loop on/off, speed, previous/current,
+ * - `control_playback`: play, play_on, pause, stop, loop on/off, speed, previous/current,
  *   agent playback owner tracking, Revert drawer entries, refusals (Basic loop, empty params).
  * - `go_to`: jump by page id or beat, previous/current, Revert drawer, playing refusal, typed ids.
  * - `show_on_field`: default highlight never touches selection, select mode refuses while playing
@@ -147,7 +147,7 @@ describeDbTests("session and visibility agent tools", (it) => {
         const start = await runAgentCall(
             call("control_playback", {
                 show: show.id,
-                action: "play_page",
+                action: "play",
                 loop: true,
                 speed: 0.5,
             }),
@@ -219,6 +219,14 @@ describeDbTests("session and visibility agent tools", (it) => {
             current: { playing: false, what: null, speed: 0.5 },
         });
         expect(useAgentPlaybackStore.getState().playingAgent).toBeNull();
+        // Stopping playback drops the ephemeral "Started playback" Revert row
+        expect(
+            useAgentRevertStore
+                .getState()
+                .entries.some(
+                    (e) => e.labelKey === "agents.revert.playbackStarted",
+                ),
+        ).toBe(false);
 
         // Play on to the end
         const playOn = await runAgentCall(
@@ -246,6 +254,13 @@ describeDbTests("session and visibility agent tools", (it) => {
             current: { playing: false, what: null },
         });
         expect(useAgentPlaybackStore.getState().playingAgent).toBeNull();
+        expect(
+            useAgentRevertStore
+                .getState()
+                .entries.some(
+                    (e) => e.labelKey === "agents.revert.playbackStarted",
+                ),
+        ).toBe(false);
 
         // No undo step was created
         expect(await getCurrentUndoGroup(db)).toBe(groupBefore);
@@ -271,6 +286,17 @@ describeDbTests("session and visibility agent tools", (it) => {
             signal(),
         );
         expect(empty.result).toMatchObject({
+            ok: false,
+            code: "invalid_params",
+        });
+
+        // Old action name "play_page" is rejected (renamed to "play")
+        const oldName = await runAgentCall(
+            call("control_playback", { show: show.id, action: "play_page" }),
+            tools(),
+            signal(),
+        );
+        expect(oldName.result).toMatchObject({
             ok: false,
             code: "invalid_params",
         });
@@ -677,7 +703,7 @@ describeDbTests("session and visibility agent tools", (it) => {
         });
     });
 
-    it("control_playback refuses play_page and play_on while already playing without hijacking person playback", async ({
+    it("control_playback refuses play and play_on while already playing without hijacking person playback", async ({
         db,
         marchersAndPages,
     }) => {
@@ -691,18 +717,18 @@ describeDbTests("session and visibility agent tools", (it) => {
         useIsPlayingStore.setState({ isPlaying: true });
         expect(useAgentPlaybackStore.getState().playingAgent).toBeNull();
 
-        // play_page while person is playing: refused with playing, speed/loop untouched, owner stays null
-        const playPage = await runAgentCall(
+        // play while person is playing: refused with playing, speed/loop untouched, owner stays null
+        const play = await runAgentCall(
             call("control_playback", {
                 show: show.id,
-                action: "play_page",
+                action: "play",
                 speed: 0.5,
                 loop: true,
             }),
             tools(),
             signal(),
         );
-        expect(playPage.result).toMatchObject({
+        expect(play.result).toMatchObject({
             ok: false,
             code: "playing",
         });
@@ -730,7 +756,7 @@ describeDbTests("session and visibility agent tools", (it) => {
         expect(useAgentRevertStore.getState().entries).toHaveLength(0);
     });
 
-    it("control_playback Started playback revert only stops the same agent run and never stops the person's later playback", async ({
+    it("control_playback Started playback revert stops an active run, drops when the run ends, and never stops the person's later playback", async ({
         db,
         marchersAndPages,
     }) => {
@@ -739,7 +765,23 @@ describeDbTests("session and visibility agent tools", (it) => {
         const show = showOpened("Fall 2027");
         useTimelineSelectionStore.getState().selectRange(1, 9);
 
-        // Agent starts playback
+        // Agent starts playback; clicking Revert while running stops it and drops the row
+        const activeStart = await runAgentCall(
+            call("control_playback", { show: show.id, action: "play" }),
+            tools(),
+            signal(),
+        );
+        expect(activeStart.result).toMatchObject({ ok: true });
+        const activeEntry = useAgentRevertStore.getState().entries[0]!;
+        expect(activeEntry.labelKey).toBe("agents.revert.playbackStarted");
+        expect(
+            await useAgentRevertStore.getState().revertEntry(activeEntry.id),
+        ).toBe(true);
+        expect(useIsPlayingStore.getState().isPlaying).toBe(false);
+        expect(useAgentPlaybackStore.getState().playingAgent).toBeNull();
+        expect(useAgentRevertStore.getState().entries).toHaveLength(0);
+
+        // Agent starts playback again; ending the run drops the row immediately
         const started = await runAgentCall(
             call("control_playback", { show: show.id, action: "play_on" }),
             tools(),
@@ -749,17 +791,24 @@ describeDbTests("session and visibility agent tools", (it) => {
         const startEntry = useAgentRevertStore.getState().entries[0]!;
         expect(startEntry.labelKey).toBe("agents.revert.playbackStarted");
 
-        // Person stops playback and later starts their own playback
+        // Person stops playback (or the run ends naturally): row drops instead of staying live
         useIsPlayingStore.setState({ isPlaying: false });
+        expect(
+            useAgentRevertStore
+                .getState()
+                .entries.find((e) => e.id === startEntry.id),
+        ).toBeUndefined();
+
+        // Person later starts their own playback
         useTimelineSelectionStore.getState().setPlayback({ kind: "on" });
         useIsPlayingStore.setState({ isPlaying: true });
         expect(useAgentPlaybackStore.getState().playingAgent).toBeNull();
 
-        // Reverting the old agent entry must NOT stop the person's playback
-        const reverted = await useAgentRevertStore
-            .getState()
-            .revertEntry(startEntry.id);
-        expect(reverted).toBe(true);
+        // Neither reverting the dropped id nor calling the old callback stops the person's playback
+        expect(
+            await useAgentRevertStore.getState().revertEntry(startEntry.id),
+        ).toBe(false);
+        await startEntry.revert();
         expect(useIsPlayingStore.getState().isPlaying).toBe(true);
     });
 
@@ -794,12 +843,12 @@ describeDbTests("session and visibility agent tools", (it) => {
         });
         useTempoModeStore.setState({ on: false, loop: null });
 
-        // Basic mode play_page matches the person's Play (plays on from start flag, not preview)
+        // Basic mode play matches the person's Play (plays on from start flag, not preview)
         useEditorModeStore.setState({ mode: "basic" });
         useTimelineSelectionStore.getState().setStartStays(false);
         useTimelineSelectionStore.getState().selectRange(1, 9);
         const basicPlay = await runAgentCall(
-            call("control_playback", { show: show.id, action: "play_page" }),
+            call("control_playback", { show: show.id, action: "play" }),
             tools(),
             signal(),
         );
@@ -872,7 +921,7 @@ describeDbTests("session and visibility agent tools", (it) => {
             .getState()
             .entries.find((e) => e.id === selEntryId)!;
         expect(selAfterPlay.reverted).toBe(false);
-        expect(selAfterPlay.lastError).toBeTruthy();
+        expect(selAfterPlay.lastError).toBe("Stop playback first.");
         expect(getSelectedMarchers().map((m) => m.id)).toEqual([m2!.id]);
 
         useIsPlayingStore.setState({ isPlaying: false });
@@ -882,11 +931,13 @@ describeDbTests("session and visibility agent tools", (it) => {
         expect(
             await useAgentRevertStore.getState().revertEntry(selEntryId),
         ).toBe(false);
-        expect(
-            useAgentRevertStore
-                .getState()
-                .entries.find((e) => e.id === selEntryId)!.reverted,
-        ).toBe(false);
+        const selAfterDrag = useAgentRevertStore
+            .getState()
+            .entries.find((e) => e.id === selEntryId)!;
+        expect(selAfterDrag.reverted).toBe(false);
+        expect(selAfterDrag.lastError).toBe(
+            "Finish dragging on the field or timeline first.",
+        );
         setActiveFieldEditor(null);
 
         // Once unblocked, Revert succeeds and clears lastError
@@ -928,7 +979,7 @@ describeDbTests("session and visibility agent tools", (it) => {
         ).toBe(true);
         expect(useTimelineSelectionStore.getState().playheadBeat).toBe(0);
 
-        // 3. loop revert blocked in Tempo mode and Basic mode
+        // 3. loop revert blocked in Edit music mode, Basic mode, Preview, and isolated move (all person-facing reasons)
         useTimelineSelectionStore
             .getState()
             .selectRange(page2.range!.start, page2.range!.end);
@@ -945,16 +996,48 @@ describeDbTests("session and visibility agent tools", (it) => {
         expect(
             useAgentRevertStore
                 .getState()
-                .entries.find((e) => e.id === loopEntryId)!.reverted,
-        ).toBe(false);
+                .entries.find((e) => e.id === loopEntryId)!,
+        ).toMatchObject({
+            reverted: false,
+            lastError: "Finish editing music to revert the playback loop.",
+        });
         useTempoModeStore.setState({ on: false });
+
+        useEditorModeStore.setState({ mode: "basic" });
+        expect(
+            await useAgentRevertStore.getState().revertEntry(loopEntryId),
+        ).toBe(false);
+        expect(
+            useAgentRevertStore
+                .getState()
+                .entries.find((e) => e.id === loopEntryId)!,
+        ).toMatchObject({
+            reverted: false,
+            lastError: "Switch to Expert mode to revert the playback loop.",
+        });
+        useEditorModeStore.setState({ mode: "expert" });
+
+        usePreviewModeStore.setState({ isPreview: true });
+        expect(
+            await useAgentRevertStore.getState().revertEntry(loopEntryId),
+        ).toBe(false);
+        expect(
+            useAgentRevertStore
+                .getState()
+                .entries.find((e) => e.id === loopEntryId)!,
+        ).toMatchObject({
+            reverted: false,
+            lastError: "Exit Preview to revert the playback loop.",
+        });
+        usePreviewModeStore.setState({ isPreview: false });
+
         expect(
             await useAgentRevertStore.getState().revertEntry(loopEntryId),
         ).toBe(true);
         expect(useTimelineSelectionStore.getState().loop).toBeNull();
     });
 
-    it("show switch drops show-scoped Revert entries while keeping setting entries", async ({
+    it("show switch drops show-scoped Revert entries while keeping setting entries including playback speed", async ({
         db,
         marchersAndPages,
     }) => {
@@ -965,7 +1048,7 @@ describeDbTests("session and visibility agent tools", (it) => {
         const page2 = flags[1]!;
         const marchers = await sortedMarchers(db);
 
-        // Record a setting entry (app-wide) plus view, selection, and playback entries (show-scoped)
+        // Record a setting entry (app-wide) plus view, selection, show-scoped playback (loop), and app-wide speed
         recordAgentRevertEntry({
             category: "setting",
             agent: "Claude Desktop",
@@ -993,21 +1076,30 @@ describeDbTests("session and visibility agent tools", (it) => {
             signal(),
         );
         await runAgentCall(
+            call("control_playback", { show: show.id, loop: true }),
+            tools(),
+            signal(),
+        );
+        await runAgentCall(
             call("control_playback", { show: show.id, speed: 0.5 }),
             tools(),
             signal(),
         );
         expect(
             useAgentRevertStore.getState().entries.map((e) => e.category),
-        ).toEqual(["playback", "selection", "view", "setting"]);
+        ).toEqual(["setting", "playback", "selection", "view", "setting"]);
 
-        // Opening another show clears playback/selection/view entries and preserves setting entries
+        // Opening another show drops loop/selection/view entries and preserves setting entries (including speed)
         showOpened("Show B");
         expect(
-            useAgentRevertStore.getState().entries.map((e) => e.category),
-        ).toEqual(["setting"]);
+            useAgentRevertStore.getState().entries.map((e) => e.labelKey),
+        ).toEqual([
+            "agents.settingNames.playback_speed",
+            "agents.settingNames.facing_arrows",
+        ]);
+        expect(usePlaybackSpeedStore.getState().speed).toBe(0.5);
 
-        // Closing the show also keeps app-wide setting entries and drops show-scoped ones
+        // Closing the show also keeps app-wide setting entries (including speed) and drops show-scoped ones
         recordAgentRevertEntry({
             category: "view",
             agent: "Claude Desktop",
@@ -1017,8 +1109,18 @@ describeDbTests("session and visibility agent tools", (it) => {
         });
         showClosed();
         expect(
-            useAgentRevertStore.getState().entries.map((e) => e.category),
-        ).toEqual(["setting"]);
+            useAgentRevertStore.getState().entries.map((e) => e.labelKey),
+        ).toEqual([
+            "agents.settingNames.playback_speed",
+            "agents.settingNames.facing_arrows",
+        ]);
+
+        // Reverting the surviving speed entry after show switch restores speed to 1
+        const speedEntry = useAgentRevertStore.getState().entries[0]!;
+        expect(
+            await useAgentRevertStore.getState().revertEntry(speedEntry.id),
+        ).toBe(true);
+        expect(usePlaybackSpeedStore.getState().speed).toBe(1);
     });
 
     it("show_on_field prunes performers hidden by legacy section appearances via buildAppearanceSteps", async ({

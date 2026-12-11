@@ -51,7 +51,7 @@ An agent works only on the show that's open, through the same actions you use. T
 
 - Read the show: its field, pages, marchers, props and section colors.
 - Read what you're working on: the marchers and props you have selected, the pages and counts your time selection covers, where the playhead is, and the playback state (whether it's playing, what's playing, any loop region and speed).
-- Control playback: play a page or play on to the end, pause or stop, toggle looping (in Expert mode) and set playback speed.
+- Control playback: play (like pressing <Kbd action="playPause" /> in your current mode) or play on to the end, pause or stop, toggle looping (in Expert mode) and set playback speed.
 - Move the playhead and selected page to a page or beat, and point at performers on the field with a short highlight (clears on your next click or after a few seconds without touching your selection) or change your selection.
 - Get a picture of any page: its drill chart, with the marchers and props where they stand at the page's end.
 - See the show's recent changes, yours and agents', and what each one changed.
@@ -73,7 +73,7 @@ More actions come in later versions.
 
 While an agent is working, the title bar shows its name next to the version (and shows "Playing · Claude Desktop" while playback it started is running), and it stays there while the show has any change an agent made or any un-reverted change outside undo. Select it to see <Ui k="agents.history.title" plain />: the show's changes since it opened, newest first, each with who made it (the agent's name, or <Ui k="agents.you" plain />) and when. Changes you've undone stay in the list, dimmed. Select a change to go to the page it changed. <Ui k="menu.edit.title" plain /> › <Ui k="menu.edit.recentChanges" plain /> opens the same list.
 
-Changes to settings, playback, playhead position and selection don't make an undo step. Instead, they appear in the same popup under <Ui k="agents.revert.title" plain />, newest first, each with a <Ui k="agents.revert.action" plain /> button to put it back in one click, and <Ui k="agents.revert.revertAll" plain /> when more than one is active. When an agent points at performers on the field without selecting them, a short highlight and badge appear over them and clear on your next click or after a few seconds.
+Changes to settings, playback, playhead position and selection don't make an undo step. Instead, they appear in the same popup under <Ui k="agents.revert.title" plain />, newest first, each with a <Ui k="agents.revert.action" plain /> button to put it back in one click, and <Ui k="agents.revert.revertAll" plain /> when more than one is active. If a change can't be reverted right now (for example, while the show is playing), the row stays active and explains why until you can try again. When an agent points at performers on the field without selecting them, a short highlight and badge appear over them and clear on your next click or after a few seconds.
 
 Undo and Redo name the change they would take back and, for an agent's change, who made it: "Undo Configure the field · Claude Desktop" in the <Ui k="menu.edit.title" plain /> menu, the command palette and the title bar's Undo button. Your own changes show their name alone.
 

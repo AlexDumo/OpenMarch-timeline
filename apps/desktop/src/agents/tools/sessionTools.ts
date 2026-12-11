@@ -63,6 +63,7 @@ import {
 import { agentRefusal } from "../agentResults";
 import {
     recordAgentRevertEntry,
+    removeAgentRevertEntry,
     RevertBlockedError,
 } from "../agentRevertStore";
 import {
@@ -166,10 +167,10 @@ export function readPlaybackState(): AgentPlaybackState {
 const controlPlaybackParams = z
     .object({
         action: z
-            .enum(["play_page", "play_on", "pause", "stop"])
+            .enum(["play", "play_on", "pause", "stop"])
             .optional()
             .describe(
-                'Transport action: "play_page" triggers Play in the current mode (playing the current page/window or loop in Expert mode, or playing on from the start flag in Basic mode), "play_on" triggers Play on from the start flag, "pause" pauses where playback is and moves the playhead there, "stop" stops and returns to where playback started. Starting playback is refused if already playing.',
+                'Transport action: "play" triggers Play in the current mode (like Space: playing the current page/window or loop in Expert mode, or playing on from the start flag in Basic mode), "play_on" triggers Play on from the start flag, "pause" pauses where playback is and moves the playhead there, "stop" stops and returns to where playback started. Starting playback is refused if already playing.',
             ),
         loop: z
             .boolean()
@@ -278,24 +279,37 @@ function restoreLoopFromRevert(
 ): void {
     const state = useTimelineSelectionStore.getState();
     if (state.isolation) {
-        throw new RevertBlockedError(tolgee.t("agents.refusals.loopIsolated"));
+        throw new RevertBlockedError(
+            tolgee.t("agents.revert.blocked.isolated"),
+        );
     }
     if (useTempoModeStore.getState().on) {
-        throw new RevertBlockedError(tolgee.t("agents.refusals.loopTempoMode"));
+        throw new RevertBlockedError(
+            tolgee.t("agents.revert.blocked.editMusic"),
+        );
     }
     if (isPreviewMode()) {
-        throw new RevertBlockedError(
-            tolgee.t("commands.refusals.readOnlyView"),
-        );
+        throw new RevertBlockedError(tolgee.t("agents.revert.blocked.preview"));
     }
     if (isBasicMode()) {
         throw new RevertBlockedError(
-            tolgee.t("commands.refusals.expertOnly", {
-                command: tolgee.t("actions.playback.toggleLoop"),
-            }),
+            tolgee.t("agents.revert.blocked.expertOnly"),
         );
     }
     state.setLoop(prevLoop);
+}
+
+/** Drops the ephemeral "Started playback" Revert row as soon as its playback run ends. */
+function dropWhenPlaybackRunEnds(entryId: string, runId: number): void {
+    const dropIfEnded = (): boolean => {
+        if (useAgentPlaybackStore.getState().runId === runId) return false;
+        removeAgentRevertEntry(entryId);
+        return true;
+    };
+    if (dropIfEnded()) return;
+    const unsubscribe = useAgentPlaybackStore.subscribe(() => {
+        if (dropIfEnded()) unsubscribe();
+    });
 }
 
 function recordPlaybackReverts({
@@ -319,7 +333,7 @@ function recordPlaybackReverts({
 }): void {
     if (prevBaseSpeed !== nextBaseSpeed) {
         recordAgentRevertEntry({
-            category: "playback",
+            category: "setting",
             agent,
             madeAt,
             labelKey: "agents.settingNames.playback_speed",
@@ -344,7 +358,7 @@ function recordPlaybackReverts({
         });
     }
     if (!previous.playing && current.playing && startedRunId !== null) {
-        recordAgentRevertEntry({
+        const entryId = recordAgentRevertEntry({
             category: "playback",
             agent,
             madeAt,
@@ -362,15 +376,16 @@ function recordPlaybackReverts({
                 }
             },
         });
+        dropWhenPlaybackRunEnds(entryId, startedRunId);
     }
 }
 
 function applyPlaybackAction(
-    action: "play_page" | "play_on" | "pause" | "stop" | undefined,
+    action: "play" | "play_on" | "pause" | "stop" | undefined,
     wasPlaying: boolean,
     agent: string,
 ): number | null {
-    if (action === "play_page") {
+    if (action === "play") {
         toggleTimelinePlayback({ isPlaying: false, setIsPlaying });
         return !wasPlaying && getIsPlaying()
             ? setAgentPlaybackOwner(agent)
@@ -409,7 +424,7 @@ async function runControlPlayback(
             ),
         };
     }
-    if ((action === "play_page" || action === "play_on") && getIsPlaying()) {
+    if ((action === "play" || action === "play_on") && getIsPlaying()) {
         return {
             result: refuse("playing", tolgee.t("commands.refusals.playing")),
         };
@@ -661,12 +676,12 @@ function recordGoToRevert({
         revert: () => {
             if (getIsPlaying()) {
                 throw new RevertBlockedError(
-                    tolgee.t("commands.refusals.playing"),
+                    tolgee.t("agents.revert.blocked.playing"),
                 );
             }
             if (isMidDrag()) {
                 throw new RevertBlockedError(
-                    tolgee.t("agents.refusals.dragging"),
+                    tolgee.t("agents.revert.blocked.dragging"),
                 );
             }
             const s = useTimelineSelectionStore.getState();
@@ -1004,12 +1019,12 @@ async function applyAgentSelection({
             revert: () => {
                 if (getIsPlaying()) {
                     throw new RevertBlockedError(
-                        tolgee.t("commands.refusals.playing"),
+                        tolgee.t("agents.revert.blocked.playing"),
                     );
                 }
                 if (isMidDrag()) {
                     throw new RevertBlockedError(
-                        tolgee.t("agents.refusals.dragging"),
+                        tolgee.t("agents.revert.blocked.dragging"),
                     );
                 }
                 setSelectedMarchers(restoreMarchers);

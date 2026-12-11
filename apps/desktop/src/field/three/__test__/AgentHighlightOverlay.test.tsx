@@ -34,13 +34,15 @@ import {
 import { FieldItems } from "../fieldItems";
 import { FieldMarchers } from "../fieldMarchers";
 import { useFieldViewStore } from "../fieldView";
+import { GUIDE_INK } from "../guideInk";
 import { SELECTION_COLOR } from "../selectionRing";
 
 /**
  * Tests the short agent field highlight (`show_on_field` default `"highlight"` mode):
- * draws open-top orange arcs (clear of drill-number labels and distinct from selection blue) and
- * the "Pointed at by <agent>" badge without touching selection, and clears on the person's next
- * pointer press (even when the 2D overlay is unmounted) or after the auto-clear timeout.
+ * draws open-top accent-purple arcs (clear of drill-number labels and distinct from selection blue
+ * and snap-guide orange) and the "Pointed at by <agent>" badge without touching selection, and
+ * clears on the person's next pointer press (even when the 2D overlay is unmounted) or after the
+ * auto-clear timeout.
  */
 
 function makeFieldData() {
@@ -84,7 +86,7 @@ afterEach(() => {
 });
 
 describe("AgentHighlightOverlay", () => {
-    it("draws open-top orange arcs and a badge for highlighted performers and clears on the next click without touching selection", () => {
+    it("draws open-top accent-purple arcs and a badge for highlighted performers and clears on the next click without touching selection", () => {
         const { marchers, items } = makeFieldData();
         const existing = {
             id: 1,
@@ -120,8 +122,10 @@ describe("AgentHighlightOverlay", () => {
         const rings = screen.getAllByTestId("agentFieldHighlightRing");
         expect(rings).toHaveLength(1);
         const arc = rings[0]!.querySelector("path")!;
-        // Uses high-contrast orange (distinct from selection blue) open-top arc path
+        // Uses accent purple (distinct from selection blue and snap-guide orange) open-top arc path
+        expect(AGENT_HIGHLIGHT_INK).toBe("var(--color-accent)");
         expect(AGENT_HIGHLIGHT_INK).not.toBe(SELECTION_COLOR);
+        expect(AGENT_HIGHLIGHT_INK).not.toBe(GUIDE_INK);
         expect(arc.getAttribute("stroke")).toBe(AGENT_HIGHLIGHT_INK);
         expect(arc.getAttribute("d")).toMatch(/^M .+ A .+ 0 1 1 /);
 

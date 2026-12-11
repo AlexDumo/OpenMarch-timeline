@@ -6414,7 +6414,7 @@
                 "title": "Read what the person is working on"
             },
             "controlPlayback": {
-                "description": "Controls playback through the app's transport: trigger Play in the current mode (`play_page`), play on from the start flag (`play_on`), pause in place (`pause`), stop and return (`stop`), turn looping on or off (`loop`), or set playback speed (`speed`), and returns the playback state before and after. Starting playback is refused while already playing. Makes no undo step; speed, loop, and starting playback are logged in the Revert drawer. Turning loop on requires Expert mode (not Tempo mode) and a selected page or beat range. Show edits are refused while playing, so stop or pause playback first before making edits.",
+                "description": "Controls playback through the app's transport: trigger Play in the current mode (`play`), play on from the start flag (`play_on`), pause in place (`pause`), stop and return (`stop`), turn looping on or off (`loop`), or set playback speed (`speed`), and returns the playback state before and after. Starting playback is refused while already playing. Makes no undo step; speed, loop, and starting playback are logged in the Revert drawer. Turning loop on requires Expert mode (not Tempo mode) and a selected page or beat range. Show edits are refused while playing, so stop or pause playback first before making edits.",
                 "summaryPlaying": "Playback is running at {speed}× speed.",
                 "summaryStopped": "Playback is stopped ({speed}× speed).",
                 "title": "Control playback"
@@ -6563,6 +6563,14 @@
             "titleWithCount": "Changes outside undo ({count})",
             "action": "Revert",
             "revertAll": "Revert all",
+            "blocked": {
+                "dragging": "Finish dragging on the field or timeline first.",
+                "editMusic": "Finish editing music to revert the playback loop.",
+                "expertOnly": "Switch to Expert mode to revert the playback loop.",
+                "isolated": "Exit isolation to revert the playback loop.",
+                "playing": "Stop playback first.",
+                "preview": "Exit Preview to revert the playback loop."
+            },
             "changeRow": "{from} → {to} · {who}, {when}",
             "failed": "Could not revert right now.",
             "revertedRow": "Reverted · {who}, {when}",

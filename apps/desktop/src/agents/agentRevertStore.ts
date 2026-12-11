@@ -58,6 +58,7 @@ interface AgentRevertStoreState {
     /** Entry ids currently running their async revert callback */
     readonly revertingIds: readonly string[];
     record: (entry: NewAgentRevertEntry) => string;
+    removeEntry: (id: string) => void;
     revertEntry: (id: string) => Promise<boolean>;
     revertAll: () => Promise<void>;
     /** Drops show-scoped entries (playback, view, selection) on show open/close; keeps settings */
@@ -71,6 +72,19 @@ const patchEntry = (
     patch: Partial<Pick<AgentRevertEntry, "reverted" | "lastError">>,
 ): AgentRevertEntry[] =>
     entries.map((item) => (item.id === id ? { ...item, ...patch } : item));
+
+const keepEntries = (
+    state: AgentRevertStoreState,
+    predicate: (entry: AgentRevertEntry) => boolean,
+): Partial<AgentRevertStoreState> | AgentRevertStoreState => {
+    const entries = state.entries.filter(predicate);
+    if (entries.length === state.entries.length) return state;
+    const kept = new Set(entries.map((item) => item.id));
+    return {
+        entries,
+        revertingIds: state.revertingIds.filter((id) => kept.has(id)),
+    };
+};
 
 export const useAgentRevertStore = create<AgentRevertStoreState>(
     (set, get) => ({
@@ -90,6 +104,9 @@ export const useAgentRevertStore = create<AgentRevertStoreState>(
             }));
             return id;
         },
+
+        removeEntry: (id) =>
+            set((state) => keepEntries(state, (item) => item.id !== id)),
 
         revertEntry: async (id) => {
             const state = get();
@@ -134,22 +151,11 @@ export const useAgentRevertStore = create<AgentRevertStoreState>(
         },
 
         clearShowEntries: () =>
-            set((state) => {
-                const entries = state.entries.filter(
-                    (item) => item.category === "setting",
-                );
-                if (entries.length === state.entries.length) return state;
-                const kept = new Set(entries.map((item) => item.id));
-                return {
-                    entries,
-                    revertingIds: state.revertingIds.filter((id) =>
-                        kept.has(id),
-                    ),
-                };
-            }),
+            set((state) =>
+                keepEntries(state, (item) => item.category === "setting"),
+            ),
 
         reset: () => {
-            nextEntryId = 0;
             set({ entries: [], revertingIds: [] });
         },
     }),
@@ -157,6 +163,9 @@ export const useAgentRevertStore = create<AgentRevertStoreState>(
 
 export const recordAgentRevertEntry = (entry: NewAgentRevertEntry): string =>
     useAgentRevertStore.getState().record(entry);
+
+export const removeAgentRevertEntry = (id: string): void =>
+    useAgentRevertStore.getState().removeEntry(id);
 
 export const clearShowAgentRevertEntries = (): void =>
     useAgentRevertStore.getState().clearShowEntries();

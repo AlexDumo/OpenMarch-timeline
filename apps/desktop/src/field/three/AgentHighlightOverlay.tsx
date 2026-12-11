@@ -5,19 +5,19 @@ import { useAgentHighlightStore } from "@/agents/agentHighlightStore";
 import type { FieldItems } from "./fieldItems";
 import type { FieldMarchers } from "./fieldMarchers";
 import { fieldToElement, useFieldViewStore } from "./fieldView";
-import { GUIDE_INK } from "./guideInk";
 import { ringReach } from "./selectionRing";
 
 /**
  * Temporary agent highlight drawn over the 2D field (`show_on_field` in `"highlight"` mode).
- * Draws an open-top orange arc in screen space around each pointed-at performer so the
- * drill-number label above the dot stays unobstructed and the color is clearly distinct from
- * the blue selection ring, without ever touching `SelectedMarchersStore`. Dismissal (next
- * click/tap anywhere or auto-timeout) is managed by `agentHighlightStore`.
+ * Draws an open-top accent-purple arc in screen space around each pointed-at performer so the
+ * drill-number label above the dot stays unobstructed and the color matches the agent badge and
+ * pill (distinct from the blue selection ring and orange snap guides), without ever touching
+ * `SelectedMarchersStore`. Dismissal (next click/tap anywhere or auto-timeout) is managed by
+ * `agentHighlightStore`.
  */
 
-/** High-contrast orange (`GUIDE_INK`), clearly distinct from the blue selection ring and accent purple. */
-export const AGENT_HIGHLIGHT_INK = GUIDE_INK;
+/** Accent purple (`--color-accent`), matching the agent badge and title-bar pill (purple = agent). */
+export const AGENT_HIGHLIGHT_INK = "var(--color-accent)";
 
 const RING_GAP_PX = 2;
 const RING_STROKE_PX = 2.5;
