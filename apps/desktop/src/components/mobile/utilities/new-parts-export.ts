@@ -21,7 +21,7 @@ import { compileShowCues } from "@/cues/showCues";
 import { libraryModels } from "@/showAssets/libraryModels";
 import { loadPitPlans } from "@/view3d/core/pit/pitPlan";
 import { PIT_MODEL_PREFIX } from "@/view3d/core/pit/pitModels";
-import type { RgbaColor } from "@openmarch/core";
+import { TICKS_PER_BEAT, type RgbaColor } from "@openmarch/core";
 import type { TimelinePagePosition } from "@/timeline/timelinePagePositions";
 import {
     exportExactPaths,
@@ -37,6 +37,12 @@ type Db = DbConnection | DbTransaction;
 type PropsData = NonNullable<OpenMarchShowData["props"]>;
 type FacingEntry = NonNullable<OpenMarchShowData["facing"]>[number];
 type VisibleEntry = NonNullable<OpenMarchShowData["visible"]>[number];
+
+/** The show's end beat on the tick scale, or undefined when it isn't known */
+export const showEndTickOf = (showEndBeat: number | undefined) =>
+    showEndBeat === undefined
+        ? undefined
+        : Math.round(showEndBeat * TICKS_PER_BEAT);
 
 /** Reads a table the file might not have yet as empty, so an older file still exports. */
 async function orEmpty<T>(
@@ -80,6 +86,11 @@ export interface NewPartInput {
     pageIds: readonly string[];
     /** What the walks are read from, when there is one */
     walks: ExactPathSource | undefined;
+    /**
+     * The show's end beat (the last page's end), where exports end: props' walks are cut there
+     * and every track holds from there on. Left out, nothing is cut.
+     */
+    showEndBeat?: number;
     axes: StepAxes;
     /** The field theme's line color, which fills a prop that has no color of its own */
     lineColor?: RgbaColor;
@@ -163,6 +174,7 @@ export async function buildNewParts(input: NewPartInput): Promise<NewParts> {
                     c.marcherIds.some((id) => performerIds.has(id)),
             ),
             lastBeat,
+            showEndBeat: input.showEndBeat,
         });
         if (tracks.facing.length > 0) out.facing = tracks.facing;
         if (tracks.visible.length > 0) out.visible = tracks.visible;
@@ -229,6 +241,7 @@ async function buildProps(
             countOfBeat: compiledShow.countOfBeat,
             library: libraryModels(rows.assets),
             lastBeat: beats.length,
+            showEndBeat: input.showEndBeat,
             lineColor: input.lineColor,
         },
         axes,
@@ -254,7 +267,9 @@ async function buildProps(
         });
     }
     const exactPaths: ExactPathEntry[] = input.walks
-        ? await exportExactPaths(input.walks, [...exported], axes)
+        ? await exportExactPaths(input.walks, [...exported], axes, {
+              showEndTick: showEndTickOf(input.showEndBeat),
+          })
         : [];
     return {
         items: propItems,

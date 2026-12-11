@@ -40,6 +40,7 @@ import {
 import {
     buildNewParts,
     readNewPartRows,
+    showEndTickOf,
     type NewParts,
 } from "./new-parts-export";
 import { fitShowForUpload, type SimplifiedPart } from "./upload-fallback";
@@ -323,7 +324,10 @@ type DotsData = Awaited<ReturnType<typeof readShowRows>> & {
     audioOffsetSeconds: number | undefined;
     /** Props, Facing and Visible (schema 0.4.0) */
     newParts: NewParts;
-    /** Where OpenMarch's walk into the last set ends, in ticks (the last page's counts) */
+    /**
+     * Where OpenMarch's walk into the last set ends, in ticks (the last page's counts): the
+     * show's end, where the export's walks and tracks end
+     */
     lastWalkEndTick: number | undefined;
 };
 
@@ -351,6 +355,11 @@ async function fetchDotsData(db: DB): Promise<DotsData> {
         ? fieldPropertiesOf(rows.fieldPropsRow)
         : undefined;
     const axes = fieldProps ? stepAxesOf(fieldProps) : undefined;
+    // Exports end at the show's end, the last page's (docs/timeline/endless-counts.md rule 9):
+    // moves and cues past it are left out, and those that run across it stop there
+    const lastPage = snapshot.pages[snapshot.pages.length - 1];
+    const showEndBeat = lastPage ? pageEndBeat(lastPage) : undefined;
+    const lastWalkEndTick = showEndTickOf(showEndBeat);
     // Performers only, as the coordinates; a stand-in snapshot without walks has none
     const exactPaths =
         snapshot.walks && axes
@@ -358,6 +367,7 @@ async function fetchDotsData(db: DB): Promise<DotsData> {
                   snapshot.walks,
                   rows.marchersRows.map((m) => m.id),
                   axes,
+                  { showEndTick: lastWalkEndTick },
               )
             : [];
     const newParts = await buildNewParts({
@@ -377,6 +387,7 @@ async function fetchDotsData(db: DB): Promise<DotsData> {
             r.page_id == null ? [] : [String(r.page_id)],
         ),
         walks: snapshot.walks,
+        showEndBeat,
         lineColor: fieldProps?.theme.primaryStroke,
         axes: axes ?? {
             centerXPixels: 0,
@@ -384,15 +395,12 @@ async function fetchDotsData(db: DB): Promise<DotsData> {
             pixelsPerStep: 1,
         },
     });
-    const lastPage = snapshot.pages[snapshot.pages.length - 1];
     return {
         ...rows,
         positionRows,
         exactPaths,
         newParts,
-        lastWalkEndTick: lastPage
-            ? pageEndBeat(lastPage) * TICKS_PER_BEAT
-            : undefined,
+        lastWalkEndTick,
         // The show's own offset, else the workspace setting; none of either leaves it out
         audioOffsetSeconds:
             showAudioOffset ?? rows.workspaceSettings?.audioOffsetSeconds,

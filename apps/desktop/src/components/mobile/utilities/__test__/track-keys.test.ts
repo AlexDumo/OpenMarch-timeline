@@ -1,7 +1,12 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { checkTrack, linearAt } from "@openmarch/schema";
-import { BENT_TOLERANCE, linearKeys, stepKeys } from "../track-keys";
+import {
+    BENT_TOLERANCE,
+    heldFromShowEnd,
+    linearKeys,
+    stepKeys,
+} from "../track-keys";
 
 /** Plays keys back as a reader does, for value 0 */
 const play = (
@@ -173,5 +178,51 @@ describe("stepKeys", () => {
             { tick: 3 * 480, easeTicks: 0, value: false },
             { tick: 7 * 480, easeTicks: 0, value: true },
         ]);
+    });
+});
+
+describe("heldFromShowEnd", () => {
+    /** A turn from 0 to 180 degrees over beats 3 to 7 */
+    const turn = (beat: number) => [
+        180 * Math.min(1, Math.max(0, (beat - 3) / 4)),
+    ];
+
+    it("stops a change across the end where it is at the end", () => {
+        const keys = linearKeys(heldFromShowEnd(turn, 5), 10, [0]);
+        expect(keys).toEqual([
+            { tick: 5 * 480, easeTicks: 2 * 480, value: [90] },
+        ]);
+        expect(checkTrack(keys)).toEqual([]);
+        expect(
+            worstGap((b) => turn(Math.min(b, 5))[0]!, keys, 10, 0),
+        ).toBeLessThan(1e-9);
+    });
+
+    it("writes nothing for a change that starts after the end", () => {
+        expect(linearKeys(heldFromShowEnd(turn, 3), 10, [0])).toEqual([]);
+        expect(
+            stepKeys(
+                heldFromShowEnd((b) => b < 6, 4),
+                10,
+                true,
+            ),
+        ).toEqual([]);
+    });
+
+    it("keeps a change that lands on the end", () => {
+        expect(
+            stepKeys(
+                heldFromShowEnd((b) => b < 4, 4),
+                10,
+                true,
+            ),
+        ).toEqual([{ tick: 4 * 480, easeTicks: 0, value: false }]);
+    });
+
+    it("changes nothing when every change is over by the end", () => {
+        expect(linearKeys(heldFromShowEnd(turn, 7), 10, [0])).toEqual(
+            linearKeys(turn, 10, [0]),
+        );
+        expect(heldFromShowEnd(turn, undefined)).toBe(turn);
     });
 });

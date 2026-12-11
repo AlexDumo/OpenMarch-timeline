@@ -13,7 +13,7 @@
 import { facingAt, visibleAt, type CompiledCues } from "@openmarch/core";
 import type { OpenMarchShowData } from "@openmarch/schema";
 import { cueClockAtBeat } from "@/cues/fieldFacing";
-import { linearKeys, stepKeys } from "./track-keys";
+import { heldFromShowEnd, linearKeys, stepKeys } from "./track-keys";
 
 export interface PerformerTrackSource {
     /** The performers, in the file's order */
@@ -32,6 +32,8 @@ export interface PerformerTrackSource {
     performerFacingCue: boolean;
     /** The last beat position a value can change on */
     lastBeat: number;
+    /** The show's end beat (the last page's end): every value holds from there on */
+    showEndBeat?: number;
 }
 
 type FacingEntry = NonNullable<OpenMarchShowData["facing"]>[number];
@@ -48,7 +50,10 @@ export async function buildPerformerTracks(
     source: PerformerTrackSource,
 ): Promise<{ facing: FacingEntry[]; visible: VisibleEntry[] }> {
     const { compiled, beats, countOfBeat } = source;
-    const clock = (beat: number) => cueClockAtBeat(beats, countOfBeat, beat);
+    const clock = heldFromShowEnd(
+        (beat: number) => cueClockAtBeat(beats, countOfBeat, beat),
+        source.showEndBeat,
+    );
     const facing: FacingEntry[] = [];
     const visible: VisibleEntry[] = [];
     let sliceStart = performance.now();

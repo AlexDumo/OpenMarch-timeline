@@ -41,7 +41,7 @@ import {
     EQUIPMENT_FILL_ALPHA,
     ITEM_FILL_ALPHA,
 } from "@/field/three/itemsPlan";
-import { linearKeys, stepKeys } from "./track-keys";
+import { heldFromShowEnd, linearKeys, stepKeys } from "./track-keys";
 import type { StepAxes } from "./exact-paths-export";
 
 type OmProp = NonNullable<OpenMarchShowData["props"]>["items"][number];
@@ -77,6 +77,8 @@ export interface PropExportSource {
     library: ReadonlyMap<string, LibraryModel>;
     /** The last beat position a value can change on */
     lastBeat: number;
+    /** The show's end beat (the last page's end): every value holds from there on */
+    showEndBeat?: number;
     /**
      * The field theme's line color (`theme.primaryStroke`): a prop with no color of its own is
      * filled with it, faintly, as the field fills it. Left out, such a prop has no `fillRgba`.
@@ -181,6 +183,25 @@ function oneOutline(changes: readonly GeometryChange[]): boolean {
 /** A degree count with no negative zero */
 const plain = (degrees: number) => (degrees === 0 ? 0 : degrees);
 
+/** A prop's Visible keys, held from the show's end; none for equipment, which takes no cue */
+function visibleKeys(source: PropExportSource, marcherId: number) {
+    if (!source.propIds.has(marcherId)) return [];
+    const shownAt = heldFromShowEnd(
+        (beat: number) =>
+            visibleAt(
+                source.compiled,
+                marcherId,
+                cueClockAtBeat(source.beats, source.countOfBeat, beat),
+            ),
+        source.showEndBeat,
+    );
+    return stepKeys(shownAt, source.lastBeat, true).map((k) => ({
+        tick: k.tick,
+        easeTicks: k.easeTicks,
+        visible: k.value,
+    }));
+}
+
 /** What a prop is written as, and anything about it a reader won't see as the field draws it. */
 export interface PropExportResult {
     items: OmProp[];
@@ -205,10 +226,13 @@ export function buildPropItems(
         if (changes.length === 0) continue;
         const sorted = [...changes].sort((a, b) => a.beat - b.beat);
         const turnAt = source.turns.get(item.marcherId);
-        const geometryAt = (beat: number) =>
-            (turnAt
-                ? itemGeometryWithTurn(sorted, beat, turnAt)
-                : itemGeometryAt(sorted, beat))!;
+        const geometryAt = heldFromShowEnd(
+            (beat: number) =>
+                (turnAt
+                    ? itemGeometryWithTurn(sorted, beat, turnAt)
+                    : itemGeometryAt(sorted, beat))!,
+            source.showEndBeat,
+        );
         const model = modelOf(item.model, source.library);
         if (!model && !oneOutline(sorted)) outlineChanges.push(item.marcherId);
 
@@ -235,26 +259,7 @@ export function buildPropItems(
             easeTicks: k.easeTicks,
             degrees: plain(k.value[0]!),
         }));
-        const visible = source.propIds.has(item.marcherId)
-            ? stepKeys(
-                  (beat) =>
-                      visibleAt(
-                          source.compiled,
-                          item.marcherId,
-                          cueClockAtBeat(
-                              source.beats,
-                              source.countOfBeat,
-                              beat,
-                          ),
-                      ),
-                  source.lastBeat,
-                  true,
-              ).map((k) => ({
-                  tick: k.tick,
-                  easeTicks: k.easeTicks,
-                  visible: k.value,
-              }))
-            : [];
+        const visible = visibleKeys(source, item.marcherId);
         const fillRgba = fillOf(item.color, model !== null, source.lineColor);
         items.push({
             id: String(item.marcherId),

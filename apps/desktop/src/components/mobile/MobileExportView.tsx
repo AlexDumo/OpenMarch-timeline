@@ -28,6 +28,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { animated, useTransition } from "@react-spring/web";
 import { MobileExportSettingsDialog } from "./settings/MobileExportSettings";
 import PageLinesNote from "./PageLinesNote";
+import MovesPastEndWarning from "@/components/exporting/MovesPastEndWarning";
 import { simplifiedOnPhonesMessage } from "./utilities/simplifiedMessage";
 import { useSelectedAudioFile } from "@/context/SelectedAudioFileContext";
 import AudioFile, {
@@ -80,6 +81,8 @@ export default function MobileExportView({
                 {ensemble && !ensemble.expired && (
                     <ExpiryNotice ensemble={ensemble} />
                 )}
+                {/* The phone's copy ends at the show's end too (endless counts rule 9) */}
+                <MovesPastEndWarning className="mb-0" />
                 <SubmitRevisionForm
                     isFirstRevision={currentProduction.revisions.length === 0}
                     productionId={currentProduction.id}

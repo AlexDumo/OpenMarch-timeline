@@ -16,6 +16,19 @@
  */
 import { TICKS_PER_BEAT } from "@openmarch/core";
 
+/**
+ * `at` held from `showEndBeat` on: exports end at the show's end (docs/timeline/endless-counts.md
+ * rules 4 and 9), so a cue past it changes nothing, and one that runs across it stops where it is
+ * there, as the last frame of a video export shows it. `at` itself when the end isn't given.
+ */
+export function heldFromShowEnd<T>(
+    at: (beat: number) => T,
+    showEndBeat: number | undefined,
+): (beat: number) => T {
+    if (showEndBeat === undefined) return at;
+    return (beat) => at(Math.min(beat, showEndBeat));
+}
+
 /** A track key before its value fields are named: its value as numbers. */
 export interface NumericKey {
     tick: number;
