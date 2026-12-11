@@ -8,7 +8,8 @@
   it (see the amendment at the end). Amended on 2026-12-05: props get cues,
   starting with Facing for their turn. Amended on 2026-12-08: a cue can
   follow a tag or a section, and Dot style is a 2D-only cue type that
-  replaces tag appearances (changes D-1, D-3, D-4, D-9 and D-10).
+  replaces tag appearances (changes D-1, D-3, D-4, D-9 and D-10; revised
+  2026-12-11 for the v0.1.7 conversion and 3D colors).
 - Date: 2026-11-15
 - Supersedes in part: [ADR 0004](0004-performer-cues.md) D-1 to D-3 and its
   channels, including those of its 2026-10-11 amendment, and the Feet default
@@ -127,7 +128,7 @@ Each type is a lane on the timeline (D-6).
 | --------- | --------- | ------------------------ | -------------------------------------------------------------------------- | ---------------------- |
 | Equipment | Equipment | What the performer holds | The section's instrument, flag, rifle, sabre, nothing                      | The section's usual    |
 | Equipment | Position  | How it is held           | Horn up, down, trail; sticks playing, in, down; set, port, present; tosses | Up, playing or set     |
-| Equipment | Silk      | A held flag's design     | Plain color; artwork later                                                 | The uniform's color    |
+| Equipment | Silk      | A held flag's design     | Plain color; artwork later                                                 | The section's color    |
 | Looks     | Look      | Which uniform look       | A look from #972                                                           | The band or guard look |
 | Facing    | Facing    | Where the performer faces | Front, back, side 1, side 2, direction of travel, an angle, toward a point | Front (bass drums: side 2) |
 | Body      | Posture   | The body's posture       | Neutral, kneel; body visuals later                                         | Neutral                |
@@ -141,8 +142,8 @@ Each type is a lane on the timeline (D-6).
   until its next cue.
 - No take-overs. Which body parts a value moves is the renderer's business.
 - Amended 2026-12-08: Dot style joins Looks, for the 2D field and printed
-  charts only, and Silk's default is the uniform's color, no longer the
-  section's dot color (see the amendment).
+  charts only. Silk's default becomes the uniform's color instead of the
+  section's color above (see the amendment).
 
 ### D-4 Who a cue applies to
 
@@ -155,12 +156,14 @@ Each type is a lane on the timeline (D-6).
   rifle at the playhead, whatever their section (#377's `#rifles`). Core
   answers "who holds what on count N" from the compiled cues.
 - For each performer and type, the latest cue at or before a count wins. There
-  are no precedence rules between groups.
+  are no precedence rules between groups. Amended 2026-12-08: same-count
+  ties are ranked hand-picked, tag, section (see the amendment).
 - A cue keeps a display-only **label** of how its performers were picked, such
   as "Trumpets".
 - Accepted costs: a marcher added to a section later doesn't inherit that
   section's earlier cues, and fixing them is by hand. A group that follows the
-  show can be added later without changing stored cues.
+  show can be added later without changing stored cues. Amended 2026-12-08:
+  a cue that follows a tag or section is that group (see the amendment).
 
 ### D-5 Mark time
 
@@ -263,7 +266,8 @@ public types change:
   and choreography as an authoring format;
 - take-overs;
 - the `feet`, `horn_equipment` and `body` channels;
-- live targets and group precedence;
+- live targets and group precedence (amended 2026-12-08: a cue can follow a
+  tag or section; see the amendment);
 - Visuals mode as a separate workspace.
 
 ### Build order
@@ -292,7 +296,8 @@ Worked through one at a time on 2026-11-15.
    noted that equipment is almost always lasting but the option doesn't hurt.
 3. **Who:** a cue stores the selected performers; groups only select. The
    owner rejected the proposed live groups: adding a cue by section means the
-   section was selected at that moment.
+   section was selected at that moment. Revisited 2026-12-08: the owner
+   chose to let a cue follow a tag or section (see the amendment).
 4. **Equipment:** performer-first, logistics later through an optional item
    link. Agreed.
 5. **Look and Lights:** separate types. Agreed; Lights can come later.
@@ -319,7 +324,8 @@ Worked through one at a time on 2026-11-15.
 - Shows need no conversion: no file on fork main holds cues. Shows that never
   changed the hold setting switch from mark time to stand.
 - A marcher added to a section later doesn't pick up that section's earlier
-  cues.
+  cues. Amended 2026-12-08: unless the cue follows the section (see the
+  amendment).
 - Tosses and choreography have no authoring format until momentary values are
   built.
 
@@ -411,7 +417,8 @@ showing who holds which.
   on the floor, where a performer picks up another pole.
 - **The Silk type stays for colors.** D-3's Silk row (a plain silk in the
   section's color) is unchanged; a show's flag carries its own design, so it
-  needs no Silk cue.
+  needs no Silk cue. Amended 2026-12-08: the plain silk's default becomes the
+  uniform's color (see the next-but-one amendment).
 - **Where it shows.** The field menu's Equipment › Guard equipment lists the
   show's flags after the catalog's, with their pictures; the 2D field's
   equipment icon for a show's flag is its picture in its own colors; the
@@ -531,9 +538,10 @@ faint. Coordinate sheets list every page.
 ## Amendment 2026-12-08: a cue can follow a tag or a section, and Dot style is a cue
 
 Settled with the owner on 2026-12-07 and 2026-12-08, one rule at a time,
-after a three-agent critique of moving tag styles into cues. It changes D-4
-(who a cue applies to) and D-1 (only show events are cues) for one new type,
-and replaces `tag_appearances`.
+after a three-agent critique of moving tag styles into cues, and revised on
+2026-12-11 (the v0.1.7 conversion method and 3D colors). It changes D-1, D-3,
+D-4, D-9 and D-10, and replaces `tag_appearances`. Status: proposed in fork
+PR #1573; accepted when it merges.
 
 ### Context
 
@@ -600,8 +608,9 @@ and then adding a cue stays a fixed list.
   OpenMarch purple (`0x6442ff`) for now, whatever the preset; custom drum
   wraps come later as their own thing. Silks already have their own path: a
   show's flag is an Equipment value carrying its own design (the 2026-11-25
-  amendment), and a plain silk's color is the Silk type's value, defaulting to
-  the uniform's color.
+  amendment). A plain silk is the Silk type's `silk.plain`, which no screen
+  places yet; its default color becomes the uniform's color instead of the
+  section's.
 - **Hiding is a Visible cue** (fork #1245, PR #1534, merged). A new hide
   can follow a tag or a section like any other cue. Hides in older files were
   already turned into hand-picked Visible cues when the file was raised to
@@ -609,8 +618,9 @@ and then adding a cue stays a fixed list.
 - **Deleting a tag that has cues asks first:** Cancel, "Delete tag and its
   cues" (the default button), or "Delete tag, keep cues on marchers". Keeping
   hands each cue to the tag's current members as a hand-picked cue, without
-  changing how anything looks. A member or field where a higher tag's
-  same-count cue was already winning is left out of the handed-off cue, and a
+  changing how anything looks. A member or field where any other same-count
+  cue (hand-picked or a higher tag's) was already winning is left out of the
+  handed-off cue, so the hand-off never creates a new tie, and a
   Dot style cue is split only when it won some fields and lost others. A tag
   without cues deletes as it does today. Undo restores either choice.
 
@@ -638,6 +648,9 @@ and then adding a cue stays a fixed list.
 - Each cue gets a rank for same-count ties (the rule above). Core's tie-break
   reads that rank before the newest id. This is a public API change in
   `@openmarch/core`'s cue module.
+- Core's Silk default changes source from the section's color
+  (`source: "section_color"` in `cues/compile.ts`) to the uniform's color,
+  a second change to that module.
 - The 2D field (`field/three/marcherLooks.ts`) and printed charts resolve a
   marcher's dot from section style plus Dot style cues and Visible cues at the
   beat shown, replacing `resolveMarcherLook`'s per-page tag layers.
@@ -676,6 +689,14 @@ priority), an empty field that fell through in v0.1.7 but keeps its earlier
 value here, and per-page orders that disagree. Shows that layer tag looks get
 more fix-ups; how many depends on the show.
 
+The conversion runs in one transaction with the history triggers dropped, so
+it is no undo step, and it empties the undo and redo stacks, as the Visible
+conversion does (`hiddenAppearancesToVisible.ts`): a step there could write a
+tag look back. `tag_appearances` leaves the history tables
+(`db-functions/historyTriggers.ts`), and page and page-flag delete
+(`db-functions/page.ts`, `pageFlags.ts`) stop calling
+`moveTagAppearancesOffPagesInTransaction`.
+
 The open backs the file up first, as every version raise does, and the file
 version rises, taking the next free number when it merges. An older build
 refuses the raised file, so the backup is the way back.
@@ -713,7 +734,8 @@ refuses the raised file, so the backup is the way back.
 
 Not asked one by one; proposed in this record for review: the storage
 columns, the rank in core's tie-break, Dot style cues lasting by default,
-and printed charts drawing Dot style.
+printed charts drawing Dot style, a plain silk defaulting to the uniform's
+color, and non-empty tag-look equipment columns going to the loss report.
 
 ### Consequences
 
@@ -738,11 +760,13 @@ and printed charts drawing Dot style.
   style Keep fields fall through.
 - Tag delete: for each choice, the show compiled before and after matches
   except for the deleted cues. "Keep" must match exactly, including clashes
-  with a higher tag.
+  with a higher tag and with a same-count hand-picked cue.
 - v0.1.7 conversion: for fixture files, each marcher's resolved dot (fill,
   outline, shape, label) on every page matches v0.1.7's resolution before and
   after conversion. Fixtures include a higher tag's look from an earlier page
   under a lower tag's later look, an empty field that falls through, and
-  disagreeing per-page priorities.
+  disagreeing per-page priorities. The reference is v0.1.7's own stacking
+  (`db-functions/tag.ts`), kept frozen for the test, not the new resolution.
+  Undo right after the conversion can't bring a tag look back.
 - The 3D View's drum and silk colors don't change when a section's fill
   changes.
