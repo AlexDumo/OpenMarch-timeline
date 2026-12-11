@@ -50,22 +50,35 @@ export function DirectionChangeRing({ onOpen }: { onOpen: () => void }) {
     const total = liveTotal(progress);
     const done = total - progress.waiting;
     const label = t("view3d.directionChanges.building", {
-        done,
-        total,
+        done: done.toLocaleString(),
+        total: total.toLocaleString(),
     });
     return (
         <ToggleButton
             onClick={onOpen}
             icon={<Ring part={total > 0 ? done / total : 0} />}
             label={label}
-            tooltip={`${label}. ${t("view3d.directionChanges.snapUntilBuilt")}`}
+            tooltip={label}
+            hint={t("view3d.directionChanges.snapUntilBuilt")}
             iconOnly
             testId="view3d-direction-change-ring"
         />
     );
 }
 
-/** Settings › Performers: how many are built, and how many snap for good. */
+/** One line of the status: what it counts, and how many. */
+function Count({ label, value }: { label: string; value: number }) {
+    return (
+        <>
+            <dt className="text-text/60">{label}</dt>
+            <dd className="text-right tabular-nums">
+                {value.toLocaleString()}
+            </dd>
+        </>
+    );
+}
+
+/** Settings › Performers: how many are built, and how many snap. */
 export function DirectionChangeStatus() {
     const { t } = useTranslate();
     const progress = useLiveProgressStore();
@@ -74,23 +87,22 @@ export function DirectionChangeStatus() {
     const done = total - progress.waiting;
     return (
         <div
-            className="flex flex-col gap-6"
+            className="flex flex-col gap-8"
             data-testid="view3d-direction-change-status"
         >
-            <span className="text-body">
-                {t("view3d.directionChanges.title")}
-            </span>
-            <p className="text-sub text-text/60">
-                {progress.waiting > 0
-                    ? `${t("view3d.directionChanges.building", { done, total })}. ${t("view3d.directionChanges.snapUntilBuilt")}`
-                    : progress.failed + progress.noRoom > 0
-                      ? t("view3d.directionChanges.built", {
-                            count: progress.built,
-                        })
-                      : t("view3d.directionChanges.allBuilt", {
-                            count: progress.built,
+            <div className="flex items-baseline justify-between gap-12">
+                <span className="text-body">
+                    {t("view3d.directionChanges.title")}
+                </span>
+                {progress.waiting > 0 && (
+                    <span className="text-sub text-text/60 tabular-nums">
+                        {t("view3d.directionChanges.progress", {
+                            done: done.toLocaleString(),
+                            total: total.toLocaleString(),
                         })}
-            </p>
+                    </span>
+                )}
+            </div>
             {progress.waiting > 0 && (
                 <div className="bg-text/10 h-4 overflow-hidden rounded-full">
                     <div
@@ -99,18 +111,33 @@ export function DirectionChangeStatus() {
                     />
                 </div>
             )}
-            {progress.failed > 0 && (
+            <dl className="text-sub grid grid-cols-[1fr_auto] gap-x-12 gap-y-2">
+                <Count
+                    label={t("view3d.directionChanges.built")}
+                    value={progress.built}
+                />
+                {progress.waiting > 0 && (
+                    <Count
+                        label={t("view3d.directionChanges.toBuild")}
+                        value={progress.waiting}
+                    />
+                )}
+                {progress.failed > 0 && (
+                    <Count
+                        label={t("view3d.directionChanges.cantBuild")}
+                        value={progress.failed}
+                    />
+                )}
+                {progress.noRoom > 0 && (
+                    <Count
+                        label={t("view3d.directionChanges.noRoom")}
+                        value={progress.noRoom}
+                    />
+                )}
+            </dl>
+            {progress.waiting + progress.failed + progress.noRoom > 0 && (
                 <p className="text-sub text-text/60">
-                    {t("view3d.directionChanges.cantBuild", {
-                        count: progress.failed,
-                    })}
-                </p>
-            )}
-            {progress.noRoom > 0 && (
-                <p className="text-sub text-text/60">
-                    {t("view3d.directionChanges.noRoom", {
-                        count: progress.noRoom,
-                    })}
+                    {t("view3d.directionChanges.snapNote")}
                 </p>
             )}
         </div>
