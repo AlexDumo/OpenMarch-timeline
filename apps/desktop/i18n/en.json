@@ -2496,7 +2496,6 @@
             "groupError": "Couldn't group the marchers",
             "groupNeedsTwo": "Select 2 or more marchers to group them",
             "ungroupError": "Couldn't ungroup the shape",
-            "ungroupIsolated": "Ungroup this shape outside isolation: it comes from an earlier page",
             "selectWholeShape": "Select {shape, select, block {box} circle {circle} other {shape}}",
             "matchPrevious": {
                 "error": "Couldn't make the shape match the previous page",

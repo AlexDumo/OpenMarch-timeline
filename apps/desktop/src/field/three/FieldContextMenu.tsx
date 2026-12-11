@@ -71,6 +71,7 @@ import { elementToField, fieldToElement, useFieldViewStore } from "./fieldView";
 import { useFieldMenuPointStore } from "./fieldMenuPoint";
 import type { PointerKind } from "@/field/editor/pointerThresholds";
 import { useBoxSelectionStore } from "@/shapes/placed/boxSelectionStore";
+import { isolatedShapeReason } from "@/shapes/placed/shapeLock";
 import {
     MENU_CONTENT_CLASS,
     POINT_MENU_PLACEMENT,
@@ -353,7 +354,10 @@ const ORDER: ReadonlySet<ActionId> = new Set([
     "clearMarcherOrder",
 ]);
 
-/** Shown only while available, as Group is: Hold over the window in Expert with a window (#476) */
+/**
+ * Shown only while available, as Group is: Hold over the window in Expert with a window (#476).
+ * A shape locked in isolation (ADR 0006 §3) still shows its entries, greyed with why
+ */
 const WHILE_AVAILABLE: ReadonlySet<ActionId> = new Set([
     "editSelectedItem",
     "resizeSelectedItem",
@@ -509,7 +513,8 @@ export default function FieldContextMenu({
                     : HOLD_STYLES.has(id)
                       ? holdStyles
                       : WHILE_AVAILABLE.has(id)
-                        ? isActionEnabled(id)
+                        ? isActionEnabled(id) ||
+                          actionDisabledReason(id) === isolatedShapeReason()
                         : HOLDS.has(id)
                           ? timelineMode
                           : MOVES.has(id)

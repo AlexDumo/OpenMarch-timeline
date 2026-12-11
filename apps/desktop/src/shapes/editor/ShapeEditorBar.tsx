@@ -119,6 +119,7 @@ import {
 import { useShapeHidden, useShapeToolStore } from "../tool/shapeToolStore";
 import { ShapeAwayChip } from "./ShapeAwayChip";
 import { PasteFitNotice } from "../clipboard/PasteFitNotice";
+import { ShapeLockedNote } from "./ShapeLockedNote";
 import { GlyphText } from "./GlyphText";
 import { useShapePointerOver } from "../tool/shapeToolMode";
 import "./ShapeEditorSurface.css";
@@ -508,24 +509,32 @@ function ShapeEditorBar({
     // The keys act on this shape while its editor shows (#429): mounted after the app's own
     // handlers, the flips sit on top of the marchers' flips and go back when it closes. A held
     // key doesn't repeat them (review)
+    // A shape locked while a move is isolated (`ShapeEditTarget.locked`) takes no key, saying why
+    const { locked } = target;
+    const lockedReason = () => locked;
     useActionHandler("flipHorizontal", () => flip("across"), {
+        enabled: !locked,
+        disabledReason: lockedReason,
         ignoreRepeat: true,
     });
     useActionHandler("flipVertical", () => flip("deep"), {
+        enabled: !locked,
+        disabledReason: lockedReason,
         ignoreRepeat: true,
     });
     // A mirrored paste only mirrors (owner on Paste mirrored): its keys and palette entries for
     // turning and resizing are off, saying why, and its Mirror choice is on
     const mirrored = target.mirror !== undefined;
     const mirrorOnly = () =>
-        mirrored
+        locked ??
+        (mirrored
             ? tolgee.t(
                   "actions.shape.mirrorOnlyReason",
                   "A mirrored paste only mirrors. Place it, then turn or resize it",
               )
-            : undefined;
+            : undefined);
     useActionHandler("shapeQuarterTurn", () => turnQuarter(live), {
-        enabled: !mirrored,
+        enabled: !mirrored && !locked,
         disabledReason: mirrorOnly,
         ignoreRepeat: true,
     });
@@ -562,7 +571,7 @@ function ShapeEditorBar({
         "shapeCenterPivot",
         () => pickPivotOf(live, DEFAULT_PIVOT),
         {
-            enabled: !mirrored && pivotOf(params) !== DEFAULT_PIVOT,
+            enabled: !mirrored && !locked && pivotOf(params) !== DEFAULT_PIVOT,
             disabledReason: mirrorOnly,
             ignoreRepeat: true,
         },
@@ -573,21 +582,22 @@ function ShapeEditorBar({
     const canExpand =
         env !== null && scaledOnce(target, params, 1, env) !== null;
     useActionHandler("shapeShrink", () => scaleOnce(live, -1, envFor), {
-        enabled: !mirrored && canShrink,
+        enabled: !mirrored && !locked && canShrink,
         disabledReason: mirrorOnly,
     });
     useActionHandler("shapeExpand", () => scaleOnce(live, 1, envFor), {
-        enabled: !mirrored && canExpand,
+        enabled: !mirrored && !locked && canExpand,
         disabledReason: mirrorOnly,
     });
     useActionHandler("shapeRecalculate", () => target.recalculate?.(), {
         enabled: target.recalculate !== null,
+        disabledReason: lockedReason,
         ignoreRepeat: true,
     });
     // An outline evened out in its frame (owner on #459): none where it doesn't apply
     const evenState = evenStateOf(kind, params, spots);
     useActionHandler("shapeEvenOut", () => evenOut(live), {
-        enabled: !mirrored && evenState === "uneven",
+        enabled: !mirrored && !locked && evenState === "uneven",
         disabledReason: mirrorOnly,
         ignoreRepeat: true,
     });
@@ -650,7 +660,12 @@ function ShapeEditorBar({
                     EDITOR_BAR,
                     target.mirror ? "gap-6" : "flex-col items-start gap-4",
                     picking && "hidden",
+                    // Greyed out, with the reason under it (`ShapeLockedNote`)
+                    locked && "opacity-50",
                 )}
+                inert={locked !== undefined}
+                aria-disabled={locked !== undefined || undefined}
+                data-locked={locked !== undefined || undefined}
                 data-testid={`${testId}-bar`}
                 data-fold={fold}
                 data-editor-surface
@@ -884,6 +899,8 @@ function ShapeEditorBar({
             {/* Picking who goes where by hand, in place of the rows above: the option, which
                 shape, what waits, Done (09-who-goes-where.md) */}
             {picking && <PickBar />}
+            {/* Why it can't be edited now, under its greyed-out controls */}
+            {locked && <ShapeLockedNote reason={locked} />}
             {/* An open paste that doesn't fit says so here, beside Place (#961) */}
             {testId === "shape-tool-readout" && <PasteFitNotice />}
         </animated.div>

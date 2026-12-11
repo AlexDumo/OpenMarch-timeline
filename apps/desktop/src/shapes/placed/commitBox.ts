@@ -21,6 +21,8 @@ import type { PlacedBox } from "./placedBox";
 import { placedOrderChoice } from "./placedOrder";
 import { useSavingBoxStore } from "./boxSelectionStore";
 import { placedBoxesAt, placedBoxesRead } from "./placedBoxStore";
+import { shapeEditPlan } from "./shapeEditPlan";
+import { recipeCount } from "./recipeCount";
 import {
     historyStepsPending,
     queueHistoryStep,
@@ -113,7 +115,8 @@ export function commitBox(
         order,
     );
     const at: SaveAt = {
-        plan: planCanvasEdit(),
+        // At the shape's own count in Expert, each member's own arrival there (the count target)
+        plan: shapeEditPlan(recipeCount(box.recipe), planCanvasEdit()),
         beat: displayedBeat(useTimelineSelectionStore.getState()),
         waits: unsaved > 0 || historyStepsPending(),
     };

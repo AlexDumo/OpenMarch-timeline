@@ -59,6 +59,9 @@ import {
 } from "./ringSplit";
 import { carriedOnto, storedBox } from "./commitBox";
 import { shapeInIsolatedMove } from "./isolatedShape";
+import { shapeLockReason } from "./shapeLock";
+import { recipeCount } from "./recipeCount";
+import { shapeEditPlan } from "./shapeEditPlan";
 import { isPlacedBox, UNGROUPED_KIND, type PlacedBox } from "./placedBox";
 import { placedBoxesRead } from "./placedBoxStore";
 
@@ -168,9 +171,13 @@ const spreadCircleReason = () =>
 
 /**
  * Why placed shape `box` can't be split anywhere, whatever the place (#1358): a group, a line with
- * rows, a filled closed line, a box or circle in Spread. Null for a shape that may split somewhere.
+ * rows, a filled closed line, a box or circle in Spread, or a shape locked while a move is isolated
+ * (`shapeLock`). Null for a shape that may split somewhere.
  */
 export function shapeSplitRefusal(box: PlacedBox): string | null {
+    // Isolating a move the shape has marchers outside of (ADR 0006 §3, "Isolates")
+    const locked = shapeLockReason(box);
+    if (locked) return locked;
     if (isBoxKind(box))
         return boxDistribution(box.params).mode === "spread"
             ? spreadBoxReason()
@@ -779,7 +786,7 @@ export function splitShape(
     cut: SplitCut,
     queryClient: QueryClient,
 ): Promise<void> {
-    const plan = planCanvasEdit();
+    const plan = shapeEditPlan(recipeCount(box.recipe), planCanvasEdit());
     const beat = displayedBeat(useTimelineSelectionStore.getState());
     const isolated = isolatedTimeline(useTimelineSelectionStore.getState());
     return queueHistoryStep(async () => {

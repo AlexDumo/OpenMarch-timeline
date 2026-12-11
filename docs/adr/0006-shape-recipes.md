@@ -869,6 +869,25 @@ A shape belongs to a count on the timeline, not to a clip.
 - **Carries:** a shape is shown at later counts while its members stand on their spots
   (revision of 2026-10-14), unchanged.
 
+**As built (step 5, 2026-12-11).** What the build settled:
+
+- The count target is used only at the shape's own count: the edit window when it ends there
+  (with its move, if one is selected), or with nothing selected the page that holds the count. A
+  Not defined member's move runs over that window. At a later count the shape is only carried
+  onto, the edit keeps the window target and saves a new mark, as before.
+- A Held member still refuses the edit (`shapePartlyHeld`). "Moves its hold" waits on #1460.
+- Split, Remove from shape and Make shape match previous page use the same target as the floating
+  editor and drags (`shapeEditPlan`).
+- Locked (`shapeLock`): the floating editor's controls are greyed out and take no input, with the
+  reason under them; the handles stay faded and a press on the shape or a refused key lights the
+  reason up. Ungroup, Remove from shape and Split stay in the field menu, greyed out with the reason.
+  Make shape match previous page keeps its own refusal for any isolated move.
+- Reachable today only for a shape whose members are all in the isolated move, at a count inside
+  it rather than at its end (a move in two legs): marchers outside the isolated move can't be
+  selected, and the playhead can't stand on its first count. Whether a click on a member should
+  select the whole shape, ghosted members included, so the greyed editor shows there too, is open
+  for the owner.
+
 ### 4. Edits and membership
 
 Membership changes only by editing the shape (§9.1), so most edits need no recipe rule: what

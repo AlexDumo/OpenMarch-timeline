@@ -104,15 +104,27 @@ export function partlyHeldAt(
 ): boolean {
     if (!plan.ok || memberIds.length < 2) return false;
     const { target } = plan;
-    if (target.kind !== "range" && target.kind !== "point") return false;
+    if (
+        target.kind !== "range" &&
+        target.kind !== "point" &&
+        target.kind !== "count"
+    )
+        return false;
     const beat = target.kind === "range" ? target.end : target.beat;
+    // An Expert window (a shape's count target's too) starting inside a hold wins over it
+    const windowStart =
+        target.kind === "range"
+            ? target.start
+            : target.kind === "count"
+              ? target.window.start
+              : null;
     const heldIds = new Set(
         marks
             .filter(
                 (m) =>
                     isInsideHeldMark(m, beat) &&
-                    (target.kind !== "range" ||
-                        !windowWinsOverHold(target.start, m)),
+                    (windowStart === null ||
+                        !windowWinsOverHold(windowStart, m)),
             )
             .map((m) => m.marcherId),
     );

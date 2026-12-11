@@ -15,6 +15,7 @@ import { originsAtStart } from "../field/previewContext";
 import { commitBox } from "../placed/commitBox";
 import { recalculatedTargets } from "../placed/liveBox";
 import { placedOrderChoice } from "../placed/placedOrder";
+import { useShapeLockReason } from "../placed/shapeLock";
 import {
     canCloseUp,
     closedUpParams,
@@ -69,6 +70,12 @@ export interface ShapeEditTarget {
     readonly placeLoose?: () => void;
     /** "Page 3", when a placed shape was drawn on an earlier page than the one shown */
     readonly drawnOn: string | null;
+    /**
+     * Why the shape can't be edited now (a placed shape with marchers in other moves while one
+     * move is isolated, `shapeLock`): the editor greys its controls out and says this, and every
+     * change below does nothing. Absent while it can be edited.
+     */
+    readonly locked?: string;
     /** A number's drag starts, moves and ends: one change when it's kept */
     begin(): void;
     preview(params: unknown): void;
@@ -313,6 +320,7 @@ export function usePlacedEditTarget(): ShapeEditTarget | null {
     const box = useBoxSelectionStore((s) => s.selected);
     const queryClient = useQueryClient();
     const drawnOn = useDrawnOnPage(box);
+    const locked = useShapeLockReason(box);
     const resolverVersion = useTimelineResolverStore((s) => s.version);
     /** The box a write started from, until a newer one is read back */
     const writing = useRef<PlacedBox | null>(null);
@@ -328,6 +336,7 @@ export function usePlacedEditTarget(): ShapeEditTarget | null {
     );
     const target = useMemo((): ShapeEditTarget | null => {
         if (!box) return null;
+        if (locked) return lockedTarget(box, drawnOn, locked);
         const write = oneWriteAtATime(writing, queued, box);
         const save = (params: unknown) =>
             write(() =>
@@ -399,10 +408,33 @@ export function usePlacedEditTarget(): ShapeEditTarget | null {
         // `resolverVersion` changes whenever the resolver's answers may have: where members come
         // from moves with an undo or redo at the start flag too (review)
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [box, queryClient, drawnOn, startFlag, resolverVersion]);
+    }, [box, queryClient, drawnOn, startFlag, resolverVersion, locked]);
     useWaitingChanges(target, queued);
     return target;
 }
+
+/**
+ * A placed shape that can't be edited now (`ShapeEditTarget.locked`): it shows as it is, and no
+ * change does anything
+ */
+const lockedTarget = (
+    box: PlacedBox,
+    drawnOn: string | null,
+    locked: string,
+): ShapeEditTarget => ({
+    kind: box.kind,
+    params: box.params,
+    spots: box.spots,
+    empty: box.spots - box.recipe.members.length,
+    drawnOn,
+    locked,
+    begin: () => {},
+    preview: () => {},
+    end: () => previewPlacedBox(null),
+    apply: () => {},
+    update: () => {},
+    recalculate: null,
+});
 
 /**
  * Close up (#392): the members left laid out again by least travel from where they stand, whatever
