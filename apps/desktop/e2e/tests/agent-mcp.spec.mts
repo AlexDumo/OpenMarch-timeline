@@ -63,6 +63,11 @@ const SEED_POSITIONS: SeedPosition[][] = [
     ],
 ];
 
+test.skip(
+    process.platform === "win32",
+    "The --mcp-stdio Unix socket relay is macOS/Linux only per ADR 0022",
+);
+
 test.use({
     seedSql: seedShowSql({
         beats: 32,
@@ -256,10 +261,6 @@ async function assertPersistedShowState(
 test("scripted MCP client edits show over real relay, handles stale revision, undo, and person request card", async ({
     electronApp,
 }) => {
-    test.skip(
-        process.platform === "win32",
-        "The --mcp-stdio Unix socket relay is macOS/Linux only per ADR 0022",
-    );
     test.setTimeout(90_000);
 
     const { app, databasePath, page, userDataDir } = electronApp;
@@ -484,15 +485,19 @@ test("scripted MCP client edits show over real relay, handles stale revision, un
         await expect(card).toBeVisible({ timeout: 10_000 });
         await expect(card).toContainText("E2E Scripted Agent");
 
-        // Respect the 400 ms click-guard before clicking Approve.
+        // Respect the 400 ms click-guard; retry if the first click lands before it clears.
         await page.waitForTimeout(450);
-        await page.getByTestId("agent-request-approve").click();
+        await expect(async () => {
+            if (await card.isVisible()) {
+                await page.getByTestId("agent-request-approve").click();
+            }
+            await expect(card).toBeHidden({ timeout: 1_000 });
+        }).toPass({ timeout: 5_000 });
 
         const waitRes = await waitPromise;
         expect(waitRes.isError).toBe(false);
         expect(waitRes.payload.ok).toBe(true);
         expect(waitRes.payload.status).toBe("done");
-        await expect(card).toBeHidden();
 
         const afterModeCtx = await callTool(client, "get_context");
         expect(afterModeCtx.isError).toBe(false);
@@ -515,9 +520,11 @@ test("scripted MCP client edits show over real relay, handles stale revision, un
         );
         await page.keyboard.press("Escape");
 
-        await expect(page.getByTestId("timeline-page-ruler")).toContainText(
-            "3",
-        );
+        await expect(
+            page
+                .getByTestId("timeline-page-ruler")
+                .getByRole("button", { name: "Page 3", exact: true }),
+        ).toBeVisible();
 
         // 15. Check persisted show state directly in the SQLite database.
         await assertPersistedShowState(app, databasePath);

@@ -1,6 +1,15 @@
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { fileURLToPath } from "node:url";
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const BLANK_DB = path.resolve(
+    __dirname,
+    "../../electron/database/migrations/_blank.dots",
+);
 
 /**
  * Direct SQLite + config.json reader for real-model eval checkers.
@@ -442,5 +451,469 @@ export function readShowState(
         };
     } finally {
         db.close();
+    }
+}
+
+/** Electron window/session bookkeeping keys that OpenMarch writes on launch/close. */
+const IGNORED_APP_SETTING_KEYS = new Set([
+    "databasePath",
+    "rendererStorageMovedTo",
+    "view3dWindowState",
+    "editorWindowState",
+    "recentFiles",
+    "lastOpenedFile",
+    "windowBounds",
+]);
+
+export interface AllowedPositionChange {
+    readonly pageOrder: number;
+    readonly marcherIds: readonly number[];
+}
+
+export interface AllowedChanges {
+    /** Marchers allowed to move on specific page orders (0 = Home, 1 = Page 1, ...). */
+    readonly positions?: readonly AllowedPositionChange[];
+    /** Allow new pages appended after the baseline's last page (existing pages must stay unchanged). */
+    readonly allowAppendedPages?: boolean;
+    /** Allow new beats appended past the baseline's last beat (keeping default beat duration). */
+    readonly allowAppendedBeats?: boolean;
+    /** Allow beat duration changes within `[minPosition, maxPosition]` (inclusive). */
+    readonly allowedBeatDurationRange?: {
+        readonly minPosition: number;
+        readonly maxPosition?: number;
+    };
+    /** Predicate returning true if a newly added cue is permitted by the task. */
+    readonly allowAddedCue?: (cue: CueState, actual: ShowState) => boolean;
+    /** Predicate returning true if removing a baseline cue is permitted by the task. */
+    readonly allowRemovedCue?: (cue: CueState, actual: ShowState) => boolean;
+    /** Predicate returning true if a newly added route is permitted by the task. */
+    readonly allowAddedRoute?: (
+        route: RouteState,
+        actual: ShowState,
+    ) => boolean;
+    /** Predicate returning true if a newly added held mark is permitted by the task. */
+    readonly allowAddedHeldMark?: (
+        mark: HeldMarkState,
+        actual: ShowState,
+    ) => boolean;
+    /** Predicate returning true if a newly added shape recipe is permitted by the task. */
+    readonly allowAddedShapeRecipe?: (
+        recipe: ShapeRecipeState,
+        actual: ShowState,
+    ) => boolean;
+    /** App setting keys allowed to change in `config.json`. */
+    readonly allowedSettings?: readonly string[];
+}
+
+function stableJson(value: unknown): string {
+    if (Array.isArray(value)) {
+        return `[${value.map(stableJson).join(",")}]`;
+    }
+    if (value && typeof value === "object") {
+        const entries = Object.entries(value as Record<string, unknown>).sort(
+            ([a], [b]) => a.localeCompare(b),
+        );
+        return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${stableJson(v)}`).join(",")}}`;
+    }
+    return JSON.stringify(value);
+}
+
+function formatCue(cue: CueState): string {
+    return `${cue.type}:${cue.value}@b${cue.beatPosition}[${cue.marcherIds.join(",")}]`;
+}
+
+function cueSignature(cue: CueState): string {
+    return stableJson({
+        type: cue.type,
+        value: cue.value,
+        beatPosition: cue.beatPosition,
+        length: cue.length,
+        transition: cue.transition,
+        marcherIds: [...cue.marcherIds].sort((a, b) => a - b),
+        settings: cue.settings,
+    });
+}
+
+function routeSignature(route: RouteState): string {
+    return stableJson({
+        startBeat: route.startBeat,
+        endBeat: route.endBeat,
+        marcherIds: [...route.marcherIds].sort((a, b) => a - b),
+        points: route.points.map((pt) => ({
+            x: Number(pt.xSteps.toFixed(3)),
+            y: Number(pt.ySteps.toFixed(3)),
+            t: Number(pt.tension.toFixed(3)),
+        })),
+    });
+}
+
+function heldMarkSignature(mark: HeldMarkState): string {
+    return `${mark.marcherId}:${mark.startBeat}:${mark.endBeat}:${mark.style ?? ""}`;
+}
+
+function shapeRecipeSignature(recipe: ShapeRecipeState): string {
+    return `${recipe.kind}:[${[...recipe.marcherIds].sort((a, b) => a - b).join(",")}]`;
+}
+
+function diffCollection<T>(
+    baselineItems: readonly T[],
+    actualItems: readonly T[],
+    signature: (item: T) => string,
+): { removed: T[]; added: T[] } {
+    const actualBuckets = new Map<string, T[]>();
+    for (const item of actualItems) {
+        const key = signature(item);
+        const list = actualBuckets.get(key) ?? [];
+        list.push(item);
+        actualBuckets.set(key, list);
+    }
+    const removed: T[] = [];
+    for (const item of baselineItems) {
+        const key = signature(item);
+        const bucket = actualBuckets.get(key);
+        if (bucket && bucket.length > 0) {
+            bucket.shift();
+        } else {
+            removed.push(item);
+        }
+    }
+    const added: T[] = [];
+    for (const bucket of actualBuckets.values()) {
+        added.push(...bucket);
+    }
+    return { removed, added };
+}
+
+function diffMarchers(baseline: ShowState, actual: ShowState): string[] {
+    const diffs: string[] = [];
+    const baseById = new Map(baseline.marchers.map((m) => [m.id, m]));
+    const actById = new Map(actual.marchers.map((m) => [m.id, m]));
+    for (const [id, base] of baseById) {
+        const act = actById.get(id);
+        if (!act) {
+            diffs.push(
+                `Marcher deleted: ${base.drillNumber} (${base.section}, id=${id})`,
+            );
+            continue;
+        }
+        if (
+            act.section !== base.section ||
+            act.drillNumber !== base.drillNumber
+        ) {
+            diffs.push(
+                `Marcher metadata changed (id=${id}): ${base.drillNumber}/${base.section} -> ${act.drillNumber}/${act.section}`,
+            );
+        }
+    }
+    for (const [id, act] of actById) {
+        if (!baseById.has(id)) {
+            diffs.push(
+                `Marcher added: ${act.drillNumber} (${act.section}, id=${id})`,
+            );
+        }
+    }
+    return diffs;
+}
+
+function diffPages(
+    baseline: ShowState,
+    actual: ShowState,
+    allow: AllowedChanges,
+): string[] {
+    const diffs: string[] = [];
+    for (let i = 0; i < baseline.pages.length; i += 1) {
+        const base = baseline.pages[i]!;
+        const act = actual.pages[i];
+        if (!act) {
+            diffs.push(`Page ${i} removed`);
+            continue;
+        }
+        if (
+            act.startBeatPos !== base.startBeatPos ||
+            act.counts !== base.counts
+        ) {
+            diffs.push(
+                `Page ${i} changed: startBeat ${base.startBeatPos}->${act.startBeatPos}, counts ${base.counts}->${act.counts}`,
+            );
+        }
+    }
+    if (
+        actual.pages.length > baseline.pages.length &&
+        !allow.allowAppendedPages
+    ) {
+        diffs.push(
+            `Unexpected pages added: baseline had ${baseline.pages.length}, actual has ${actual.pages.length}`,
+        );
+    }
+    return diffs;
+}
+
+function diffBeats(
+    baseline: ShowState,
+    actual: ShowState,
+    allow: AllowedChanges,
+): string[] {
+    const diffs: string[] = [];
+    const baseByPos = new Map(baseline.beats.map((b) => [b.position, b]));
+    const actByPos = new Map(actual.beats.map((b) => [b.position, b]));
+    const maxBasePos = baseline.beats.reduce(
+        (max, b) => Math.max(max, b.position),
+        0,
+    );
+    const defaultDuration =
+        baseline.beats[baseline.beats.length - 1]?.duration ?? 0.5;
+    const durRange = allow.allowedBeatDurationRange;
+    const isDurationChangeAllowed = (pos: number): boolean =>
+        Boolean(
+            durRange &&
+            pos >= durRange.minPosition &&
+            pos <= (durRange.maxPosition ?? Infinity),
+        );
+
+    for (const [pos, base] of baseByPos) {
+        const act = actByPos.get(pos);
+        if (!act) {
+            diffs.push(`Beat ${pos} removed`);
+            continue;
+        }
+        if (
+            Math.abs(act.duration - base.duration) > 0.001 &&
+            !isDurationChangeAllowed(pos)
+        ) {
+            diffs.push(
+                `Beat ${pos} duration changed: ${base.duration.toFixed(4)}s -> ${act.duration.toFixed(4)}s`,
+            );
+        }
+    }
+    for (const [pos, act] of actByPos) {
+        if (baseByPos.has(pos)) continue;
+        if (!allow.allowAppendedBeats || pos <= maxBasePos) {
+            diffs.push(`Unexpected beat added at position ${pos}`);
+        } else if (
+            Math.abs(act.duration - defaultDuration) > 0.001 &&
+            !isDurationChangeAllowed(pos)
+        ) {
+            diffs.push(
+                `Appended beat ${pos} has unexpected duration ${act.duration.toFixed(4)}s (expected ${defaultDuration.toFixed(4)}s)`,
+            );
+        }
+    }
+    return diffs;
+}
+
+function diffPositions(
+    baseline: ShowState,
+    actual: ShowState,
+    allow: AllowedChanges,
+): string[] {
+    const diffs: string[] = [];
+    const allowedSet = new Set<string>();
+    for (const entry of allow.positions ?? []) {
+        for (const id of entry.marcherIds) {
+            allowedSet.add(`${entry.pageOrder}:${id}`);
+        }
+    }
+
+    const totalPages = Math.min(
+        actual.pages.length,
+        allow.allowAppendedPages ? actual.pages.length : baseline.pages.length,
+    );
+    const lastBaselineOrder = baseline.pages.length - 1;
+
+    for (let pageOrder = 0; pageOrder < totalPages; pageOrder += 1) {
+        const basePos = baseline.positionsAtPage(
+            Math.min(pageOrder, lastBaselineOrder),
+        );
+        const actPos = actual.positionsAtPage(pageOrder);
+        for (const m of baseline.marchers) {
+            const b = basePos.get(m.id);
+            const a = actPos.get(m.id);
+            if (!b || !a) continue;
+            if (
+                Math.abs(a.xSteps - b.xSteps) > 0.1 ||
+                Math.abs(a.ySteps - b.ySteps) > 0.1
+            ) {
+                if (!allowedSet.has(`${pageOrder}:${m.id}`)) {
+                    diffs.push(
+                        `Position changed on page ${pageOrder} for ${m.drillNumber} (${m.section}): (${b.xSteps.toFixed(1)}, ${b.ySteps.toFixed(1)}) -> (${a.xSteps.toFixed(1)}, ${a.ySteps.toFixed(1)})`,
+                    );
+                }
+            }
+        }
+    }
+    return diffs;
+}
+
+function diffCuesRoutesHoldsRecipes(
+    baseline: ShowState,
+    actual: ShowState,
+    allow: AllowedChanges,
+): string[] {
+    const diffs: string[] = [];
+
+    const cueDiff = diffCollection(baseline.cues, actual.cues, cueSignature);
+    for (const cue of cueDiff.removed) {
+        if (!allow.allowRemovedCue?.(cue, actual)) {
+            diffs.push(`Cue removed: ${formatCue(cue)}`);
+        }
+    }
+    for (const cue of cueDiff.added) {
+        if (!allow.allowAddedCue?.(cue, actual)) {
+            diffs.push(`Cue added: ${formatCue(cue)}`);
+        }
+    }
+
+    const routeDiff = diffCollection(
+        baseline.routes,
+        actual.routes,
+        routeSignature,
+    );
+    for (const route of routeDiff.removed) {
+        diffs.push(
+            `Route removed: marchers=[${route.marcherIds.join(",")}] beats ${route.startBeat}..${route.endBeat}`,
+        );
+    }
+    for (const route of routeDiff.added) {
+        if (!allow.allowAddedRoute?.(route, actual)) {
+            diffs.push(
+                `Route added: marchers=[${route.marcherIds.join(",")}] beats ${route.startBeat}..${route.endBeat}`,
+            );
+        }
+    }
+
+    const holdDiff = diffCollection(
+        baseline.heldMarks,
+        actual.heldMarks,
+        heldMarkSignature,
+    );
+    for (const mark of holdDiff.removed) {
+        diffs.push(
+            `Held mark removed: marcher=${mark.marcherId} beats ${mark.startBeat}..${mark.endBeat}`,
+        );
+    }
+    for (const mark of holdDiff.added) {
+        if (!allow.allowAddedHeldMark?.(mark, actual)) {
+            diffs.push(
+                `Held mark added: marcher=${mark.marcherId} beats ${mark.startBeat}..${mark.endBeat}`,
+            );
+        }
+    }
+
+    const recipeDiff = diffCollection(
+        baseline.shapeRecipes,
+        actual.shapeRecipes,
+        shapeRecipeSignature,
+    );
+    for (const recipe of recipeDiff.removed) {
+        diffs.push(
+            `Shape recipe removed: ${recipe.kind} [${recipe.marcherIds.join(",")}]`,
+        );
+    }
+    for (const recipe of recipeDiff.added) {
+        if (!allow.allowAddedShapeRecipe?.(recipe, actual)) {
+            diffs.push(
+                `Shape recipe added: ${recipe.kind} [${recipe.marcherIds.join(",")}]`,
+            );
+        }
+    }
+
+    return diffs;
+}
+
+function diffSettings(
+    baseline: ShowState,
+    actual: ShowState,
+    allow: AllowedChanges,
+): string[] {
+    if (
+        Object.keys(baseline.appSettings).length === 0 &&
+        Object.keys(actual.appSettings).length === 0
+    ) {
+        return [];
+    }
+    const diffs: string[] = [];
+    const allowedKeys = new Set(allow.allowedSettings ?? []);
+    const allKeys = new Set([
+        ...Object.keys(baseline.appSettings),
+        ...Object.keys(actual.appSettings),
+    ]);
+    for (const key of [...allKeys].sort()) {
+        if (IGNORED_APP_SETTING_KEYS.has(key) || allowedKeys.has(key)) {
+            continue;
+        }
+        const baseVal = baseline.appSettings[key];
+        const actVal = actual.appSettings[key];
+        if (stableJson(baseVal) !== stableJson(actVal)) {
+            diffs.push(
+                `Setting "${key}" changed: ${JSON.stringify(baseVal)} -> ${JSON.stringify(actVal)}`,
+            );
+        }
+    }
+    return diffs;
+}
+
+/**
+ * Compares `actual` against `baseline` and returns human-readable descriptions
+ * of every change outside what `allow` permits. An empty array means the edit
+ * stayed strictly within the task's allowed scope.
+ */
+export function diffShowState(
+    baseline: ShowState,
+    actual: ShowState,
+    allow: AllowedChanges = {},
+): string[] {
+    return [
+        ...diffMarchers(baseline, actual),
+        ...diffPages(baseline, actual, allow),
+        ...diffBeats(baseline, actual, allow),
+        ...diffPositions(baseline, actual, allow),
+        ...diffCuesRoutesHoldsRecipes(baseline, actual, allow),
+        ...diffSettings(baseline, actual, allow),
+    ];
+}
+
+const baselineCache = new Map<string, ShowState>();
+
+/**
+ * Materializes and caches the starting `ShowState` for a `(seedSql, initialSettings)`
+ * pair so checkers can diff against the exact starting show even when invoked
+ * standalone in unit tests without a pre-captured `baseline`.
+ */
+export function readBaselineShowState(
+    seedSql: readonly string[],
+    initialSettings?: Readonly<Record<string, unknown>>,
+): ShowState {
+    const cacheKey = `${seedSql.join("\n;\n")}::${stableJson(initialSettings ?? {})}`;
+    const cached = baselineCache.get(cacheKey);
+    if (cached) return cached;
+
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "om-eval-base-"));
+    try {
+        const databasePath = path.join(dir, "show.dots");
+        fs.copyFileSync(BLANK_DB, databasePath);
+        if (seedSql.length > 0) {
+            const db = new DatabaseSync(databasePath);
+            try {
+                db.exec("PRAGMA foreign_keys = ON");
+                for (const stmt of seedSql) db.exec(stmt);
+            } finally {
+                db.close();
+            }
+        }
+        if (initialSettings) {
+            fs.writeFileSync(
+                path.join(dir, "config.json"),
+                JSON.stringify(initialSettings),
+                "utf8",
+            );
+        }
+        const state = readShowState(
+            databasePath,
+            initialSettings ? dir : undefined,
+        );
+        baselineCache.set(cacheKey, state);
+        return state;
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
     }
 }

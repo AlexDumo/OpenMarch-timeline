@@ -1,3 +1,4 @@
+// cspell:words ESRCH
 import { spawn, type ChildProcess } from "node:child_process";
 import * as fs from "node:fs";
 import { createRequire } from "node:module";
@@ -7,6 +8,7 @@ import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
+import { readShowState, type ShowState } from "./showState";
 import type { McpServerConfig } from "./types";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -47,7 +49,13 @@ export interface RunningAppHandle {
     readonly userDataDir: string;
     readonly socketPath: string;
     readonly mcpServer: McpServerConfig;
+    readonly baseline: ShowState;
     close(): Promise<void>;
+}
+
+export interface SpawnedAppCleanup {
+    readonly close: () => Promise<void>;
+    readonly userDataDir: string;
 }
 
 /**
@@ -89,10 +97,14 @@ function seedDatabase(databasePath: string, seedSql: readonly string[]): void {
 async function waitForShowReady(
     mcpServer: McpServerConfig,
     timeoutMs: number,
+    signal?: AbortSignal,
 ): Promise<void> {
     const deadline = Date.now() + timeoutMs;
     let lastError = "timed out waiting for OpenMarch MCP server";
     while (Date.now() < deadline) {
+        if (signal?.aborted) {
+            throw new Error("Aborted while waiting for OpenMarch MCP server");
+        }
         const transport = new StdioClientTransport({
             command: mcpServer.command,
             args: [...mcpServer.args],
@@ -137,8 +149,12 @@ async function waitForSocketFile(
     child: ChildProcess,
     logs: readonly string[],
     deadline: number,
+    signal?: AbortSignal,
 ): Promise<void> {
     while (!fs.existsSync(socketPath)) {
+        if (signal?.aborted) {
+            throw new Error("Aborted while waiting for agents socket");
+        }
         if (child.exitCode !== null) {
             throw new Error(
                 `Electron exited early (code ${child.exitCode}) before creating ${socketPath}.\n${logs.slice(-20).join("")}`,
@@ -162,25 +178,157 @@ function signalChildTree(child: ChildProcess, signal: NodeJS.Signals): void {
             // Fall through to direct child kill if the process group already exited.
         }
     }
-    child.kill(signal);
+    try {
+        child.kill(signal);
+    } catch {
+        // Ignore if child already exited.
+    }
 }
 
-async function terminateProcess(child: ChildProcess): Promise<void> {
-    if (child.exitCode !== null || child.signalCode !== null || child.killed) {
+function hasLiveLinuxProcessInGroup(groupId: number): boolean | null {
+    if (process.platform !== "linux") return null;
+    try {
+        const entries = fs.readdirSync("/proc");
+        for (const entry of entries) {
+            if (!/^\d+$/.test(entry)) continue;
+            let stat: string;
+            try {
+                stat = fs.readFileSync(`/proc/${entry}/stat`, "utf8");
+            } catch {
+                continue;
+            }
+            const closeParen = stat.lastIndexOf(")");
+            if (closeParen < 0) continue;
+            // After ") ": state, parent pid, process group id ...
+            const fields = stat.slice(closeParen + 2).split(" ");
+            const state = fields[0];
+            const procGroupId = Number(fields[2]);
+            if (procGroupId === groupId && state !== "Z" && state !== "X") {
+                return true;
+            }
+        }
+        return false;
+    } catch {
+        return null;
+    }
+}
+
+export function isProcessGroupAlive(groupId: number): boolean {
+    try {
+        process.kill(-groupId, 0);
+    } catch (err) {
+        const code = (err as NodeJS.ErrnoException).code;
+        return code === "EPERM";
+    }
+    // On Linux (especially in containers/sandboxes without a reaping PID 1),
+    // kill(-groupId, 0) succeeds for dead zombies (state Z). Confirm at least one
+    // non-zombie process still belongs to the group.
+    const liveInProc = hasLiveLinuxProcessInGroup(groupId);
+    return liveInProc ?? true;
+}
+
+async function waitForProcessGroupExit(
+    child: ChildProcess,
+    timeoutMs: number,
+): Promise<boolean> {
+    const deadline = Date.now() + timeoutMs;
+    const groupId = process.platform !== "win32" ? child.pid : undefined;
+
+    while (Date.now() < deadline) {
+        const childExited =
+            child.exitCode !== null || child.signalCode !== null;
+        const groupAlive = groupId
+            ? isProcessGroupAlive(groupId)
+            : !childExited;
+        if (childExited && !groupAlive) {
+            return true;
+        }
+        await new Promise((r) => setTimeout(r, 50));
+    }
+
+    const childExited = child.exitCode !== null || child.signalCode !== null;
+    const groupAlive = groupId ? isProcessGroupAlive(groupId) : !childExited;
+    return childExited && !groupAlive;
+}
+
+/**
+ * Terminates a detached child and its entire process group (e.g. `xvfb-run`, `Xvfb`,
+ * Electron main, and Chromium helper processes), polling `process.kill(-groupId, 0)` until
+ * `ESRCH` so callers never race dying helpers when deleting temp directories.
+ */
+export async function terminateProcessGroup(
+    child: ChildProcess,
+    graceMs = 5_000,
+): Promise<void> {
+    const groupId = process.platform !== "win32" ? child.pid : undefined;
+    const alreadyExited =
+        (child.exitCode !== null || child.signalCode !== null) &&
+        (!groupId || !isProcessGroupAlive(groupId));
+    if (alreadyExited) {
         return;
     }
-    await new Promise<void>((resolve) => {
-        const done = () => {
-            clearTimeout(force);
-            resolve();
-        };
-        const force = setTimeout(() => {
-            signalChildTree(child, "SIGKILL");
-            resolve();
-        }, 5_000);
-        child.once("exit", done);
-        signalChildTree(child, "SIGTERM");
-    });
+
+    signalChildTree(child, "SIGTERM");
+    const exitedCleanly = await waitForProcessGroupExit(child, graceMs);
+    if (exitedCleanly) {
+        return;
+    }
+
+    signalChildTree(child, "SIGKILL");
+    await waitForProcessGroupExit(child, 3_000);
+}
+
+function buildAppLaunchCommand(
+    databasePath: string,
+    userDataDir: string,
+): { command: string; args: string[] } {
+    const electronBin = getElectronExecutable();
+    const electronArgs = [
+        ...(process.platform === "linux" ? ["--no-sandbox"] : []),
+        MAIN_FILE,
+        databasePath,
+        "--no-audio",
+        "--disable-audio-output",
+        "--disable-audio-input",
+        `--user-data-dir=${userDataDir}`,
+    ];
+    const useXvfb = process.platform === "linux" && !process.env.DISPLAY;
+    return useXvfb
+        ? {
+              command: "xvfb-run",
+              args: [
+                  "-a",
+                  "--server-args=-screen 0 1600x1000x24",
+                  electronBin,
+                  ...electronArgs,
+              ],
+          }
+        : { command: electronBin, args: electronArgs };
+}
+
+function prepareSeededAppDir(
+    seedSql: readonly string[],
+    initialSettings?: Readonly<Record<string, unknown>>,
+): { userDataDir: string; databasePath: string; baseline: ShowState } {
+    const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "om-eval-"));
+    const databasePath = path.join(userDataDir, "show.dots");
+    seedDatabase(databasePath, seedSql);
+
+    // Pre-seed electron-store settings so AI agents are enabled from startup
+    // and the task's starting mode / privacy flags are deterministic.
+    const initialConfig: Record<string, unknown> = {
+        agentsEnabled: true,
+        editorMode: "basic",
+        optOutAnalytics: true,
+        ...(initialSettings ?? {}),
+    };
+    fs.writeFileSync(
+        path.join(userDataDir, "config.json"),
+        JSON.stringify(initialConfig, null, 2),
+        "utf8",
+    );
+    const baseline = readShowState(databasePath, userDataDir);
+    return { userDataDir, databasePath, baseline };
 }
 
 /**
@@ -194,6 +342,8 @@ export async function launchEvalApp(options: {
     readonly seedSql: readonly string[];
     readonly initialSettings?: Readonly<Record<string, unknown>>;
     readonly readyTimeoutMs?: number;
+    readonly signal?: AbortSignal;
+    readonly onSpawn?: (cleanup: SpawnedAppCleanup) => void;
 }): Promise<RunningAppHandle> {
     if (!fs.existsSync(MAIN_FILE)) {
         throw new Error(
@@ -201,45 +351,11 @@ export async function launchEvalApp(options: {
         );
     }
 
-    const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "om-eval-"));
-    const databasePath = path.join(userDataDir, "show.dots");
-    seedDatabase(databasePath, options.seedSql);
-
-    // Pre-seed electron-store settings so AI agents are enabled from startup
-    // and the task's starting mode / privacy flags are deterministic.
-    const initialConfig: Record<string, unknown> = {
-        agentsEnabled: true,
-        editorMode: "basic",
-        optOutAnalytics: true,
-        ...(options.initialSettings ?? {}),
-    };
-    fs.writeFileSync(
-        path.join(userDataDir, "config.json"),
-        JSON.stringify(initialConfig, null, 2),
-        "utf8",
+    const { userDataDir, databasePath, baseline } = prepareSeededAppDir(
+        options.seedSql,
+        options.initialSettings,
     );
-
-    const electronBin = getElectronExecutable();
-    const electronArgs = [
-        ...(process.platform === "linux" ? ["--no-sandbox"] : []),
-        MAIN_FILE,
-        databasePath,
-        "--no-audio",
-        "--disable-audio-output",
-        "--disable-audio-input",
-        `--user-data-dir=${userDataDir}`,
-    ];
-
-    const useXvfb = process.platform === "linux" && !process.env.DISPLAY;
-    const command = useXvfb ? "xvfb-run" : electronBin;
-    const args = useXvfb
-        ? [
-              "-a",
-              "--server-args=-screen 0 1600x1000x24",
-              electronBin,
-              ...electronArgs,
-          ]
-        : electronArgs;
+    const { command, args } = buildAppLaunchCommand(databasePath, userDataDir);
 
     const child: ChildProcess = spawn(command, args, {
         cwd: DESKTOP_DIR,
@@ -257,16 +373,38 @@ export async function launchEvalApp(options: {
 
     const socketPath = path.join(userDataDir, "agents", "mcp.sock");
     const deadline = Date.now() + (options.readyTimeoutMs ?? 30_000);
-    const close = () => terminateProcess(child);
+    let closePromise: Promise<void> | null = null;
+    const close = (): Promise<void> => {
+        if (!closePromise) {
+            closePromise = terminateProcessGroup(child);
+        }
+        return closePromise;
+    };
+
+    options.onSpawn?.({ close, userDataDir });
 
     try {
-        await waitForSocketFile(socketPath, child, logs, deadline);
+        await waitForSocketFile(
+            socketPath,
+            child,
+            logs,
+            deadline,
+            options.signal,
+        );
         const mcpServer = buildRelayMcpConfig(socketPath);
         await waitForShowReady(
             mcpServer,
             Math.max(5_000, deadline - Date.now()),
+            options.signal,
         );
-        return { databasePath, userDataDir, socketPath, mcpServer, close };
+        return {
+            databasePath,
+            userDataDir,
+            socketPath,
+            mcpServer,
+            baseline,
+            close,
+        };
     } catch (error) {
         await close();
         fs.rmSync(userDataDir, { recursive: true, force: true });

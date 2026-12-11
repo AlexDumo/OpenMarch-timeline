@@ -1,3 +1,5 @@
+import type { ShowState } from "./showState";
+
 export interface McpServerConfig {
     readonly name: string;
     readonly command: string;
@@ -19,6 +21,8 @@ export interface DriverRunOptions {
     readonly workDir: string;
     readonly timeoutMs: number;
     readonly model?: string;
+    readonly signal?: AbortSignal;
+    readonly onSpawn?: (close: () => Promise<void>) => void;
 }
 
 export interface DriverResult {
@@ -48,6 +52,8 @@ export interface CheckResult {
 export interface CheckContext {
     readonly databasePath: string;
     readonly userDataDir?: string;
+    /** Baseline show state captured before the model ran; computed from `seedSql` if omitted. */
+    readonly baseline?: ShowState;
 }
 
 export interface EvalTask {
@@ -63,17 +69,20 @@ export interface EvalTask {
     readonly check: (ctx: CheckContext) => CheckResult;
 }
 
+export type TaskStatus = "pass" | "fail" | "error";
+
 export interface TaskReport {
     readonly id: string;
     readonly title: string;
     readonly prompt: string;
+    readonly status: TaskStatus;
     readonly pass: boolean;
     readonly checkDetails: readonly string[];
     readonly durationMs: number;
     readonly exitCode: number | null;
     readonly toolCalls: readonly ToolCallRecord[];
     readonly finalText: string;
-    readonly driverError?: string;
+    readonly error?: string;
 }
 
 export interface EvalReport {
@@ -81,6 +90,8 @@ export interface EvalReport {
     readonly driver: string;
     readonly model?: string;
     readonly passed: number;
+    readonly failed: number;
+    readonly errored: number;
     readonly total: number;
     readonly tasks: readonly TaskReport[];
 }
