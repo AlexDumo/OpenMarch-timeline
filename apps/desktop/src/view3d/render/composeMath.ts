@@ -30,11 +30,11 @@ import {
     boneElement,
     lerpBone,
     readTurnData,
-    type BakeImage,
+    type BakeSource,
 } from "./bakeFormat";
 
-/** The bake's matrices on the CPU, read through `bakeFormat.ts`. */
-export type AnimSource = BakeImage;
+/** The bake's matrices on the CPU, all or an excerpt, read through `bakeFormat.ts`. */
+export type AnimSource = BakeSource;
 
 export const CHANNEL_FEET = 0;
 export const CHANNEL_BODY = 1;
@@ -355,6 +355,9 @@ const S = {
 /**
  * Composes slot `slot`'s bones at count clock `count` into `out` from
  * `outOffset`: `setup.bones` column-major matrices, one after another.
+ * With `only`, just those bones are written (each where it goes), and only
+ * what they need is read: an excerpt holding {@link excerptBones} composes
+ * the neck and head.
  */
 // eslint-disable-next-line max-lines-per-function -- mirrors the GPU pass's one function
 export function composeSlot(
@@ -365,6 +368,7 @@ export function composeSlot(
     count: number,
     out: Float32Array,
     outOffset: number,
+    only?: readonly number[],
 ): void {
     const nb = setup.bones;
     const sample = (bone: number, p: At, into: Float32Array) =>
@@ -507,7 +511,8 @@ export function composeSlot(
         setYaw(S.tw, waistT);
     }
 
-    for (let bone = 0; bone < nb; bone++) {
+    for (let i = 0, n = only ? only.length : nb; i < n; i++) {
+        const bone = only ? only[i] : i;
         let res: Float32Array = channelBone(bone, S.m);
         if (
             head &&
@@ -540,6 +545,27 @@ export function composeSlot(
         }
         out.set(res, outOffset + bone * 16);
     }
+}
+
+/**
+ * The bones a bake keeps on the CPU when the GPU composes (`bakeExcerpt`),
+ * from its bone names (dots dropped): all {@link composeSlot} reads to
+ * compose the neck and head (the performer's-eye camera, `eyeInto`), which
+ * are the neck and head themselves, the chest (also the upper body's sway,
+ * `feetBoneOrigin`), the waist when the bake has Body rows, and the bone
+ * carrying the leg turn's data. Names a skeleton lacks are skipped.
+ */
+export function excerptBones(
+    boneNames: readonly string[],
+    turnRoot: number | null,
+    withBody: boolean,
+): number[] {
+    const names = [...HEAD_BONES, "DEF-spine003"];
+    if (withBody) names.push("DEF-spine002");
+    const keep = new Set(names.map((n) => boneNames.indexOf(n)));
+    if (turnRoot !== null) keep.add(turnRoot);
+    keep.delete(-1);
+    return [...keep].sort((a, b) => a - b);
 }
 
 /**

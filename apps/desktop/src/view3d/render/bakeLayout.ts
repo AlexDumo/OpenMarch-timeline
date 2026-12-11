@@ -7,8 +7,8 @@
  * A row is one sample of every bone's skinning matrix, stored as
  * `bakeFormat.ts` says. An entry of `frames` samples takes `frames + 1` rows:
  * the closing sample lets playback blend across a loop's seam. Rows wrap
- * into columns of `maxRows` (WebGL2 guarantees 2048), each column a row of
- * bones wide. Pure: no three.js.
+ * into columns of `maxRows` (2048 to 4096, as tall as the device allows:
+ * `bakeLimits`), each column a row of bones wide. Pure: no three.js.
  */
 import { MAX_ROWS_PER_COLUMN, MAX_TEXTURE, rowTexels } from "./bakeFormat";
 

@@ -138,6 +138,47 @@ exports[`the bake and its composition, bit for bit > composes the same bones 2`]
 
 exports[`the bake and its composition, bit for bit > composes the same bones from a Body row on a wrapped bake 1`] = `"e23479f1b87850a4fccdfa4cf781aab8619cd9b768e97dac2abcbb5f024ed9a4"`;
 
+exports[`the bake and its composition, bit for bit > composes the same bones from taller columns 1`] = `
+{
+  "bones": 24,
+  "bytes": 414720,
+  "columns": 3,
+  "height": 90,
+  "rows": {
+    "8to5": [
+      0,
+      60,
+      "feet",
+    ],
+    "crabL090_8to5": [
+      61,
+      60,
+      "feet",
+    ],
+    "hold:trumpet:carry": [
+      122,
+      1,
+      "horn",
+    ],
+    "marktime": [
+      155,
+      60,
+      "body",
+    ],
+    "trans:trumpet:carry>up": [
+      124,
+      30,
+      "horn",
+    ],
+  },
+  "rowsPerColumn": 90,
+  "total": 216,
+  "width": 288,
+}
+`;
+
+exports[`the bake and its composition, bit for bit > composes the same bones from taller columns 2`] = `"ec047ab14c9f09351703ddb7b520f50dc8df550f3e1490e90246427036d65cec"`;
+
 exports[`the bake and its composition, bit for bit > runs the same GPU compose pass 1`] = `"99996e7c1dc5733de7289549c44b8949ae9cfc1fdace2c042a49edada695cdcb"`;
 
 exports[`the bake and its composition, bit for bit > samples the same bone origins for the upper body's sway 1`] = `"8953e50c2560fed8318b9f0214a1eb5f40ca958a79ebbdc58125baf1c0093dc0"`;

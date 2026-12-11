@@ -18,19 +18,29 @@
  * The leg turn's per-row data sits in the bottom row of `root`'s matrix, as
  * om-pose stores it (LEG TURN in `instanced-marchers.js`). How rows, bones
  * and that data are stored is `bakeFormat.ts`'s alone.
+ *
+ * On the CPU a bake keeps all its texels only when asked (`cpuCopy:
+ * "full"`, for composing on the CPU); otherwise the few bones CPU readers
+ * need (`excerptBones`), and the texture's copy goes once it's uploaded.
  */
 import * as THREE from "three";
 import { cloneRig, legTurnSetup, type LegTurn } from "./instanced-marchers.js";
 import {
     BAKE_FORMAT,
+    BASE_LIMITS,
+    bakeExcerpt,
     bakeTexture,
     newBakeData,
     readBone,
+    releaseAfterUpload,
     writeBone,
     writeTurnData,
     type BakeFormat,
     type BakeImage,
+    type BakeLimits,
+    type BakeSource,
 } from "./bakeFormat";
+import { excerptBones } from "./composeMath";
 import {
     bakeLayout,
     SAMPLES_PER_COUNT,
@@ -75,10 +85,31 @@ export interface ChannelBakeSpec {
     body?: Readonly<Record<string, THREE.AnimationClip>>;
 }
 
+/**
+ * What a bake keeps on the CPU: `full`, every texel (the CPU compose
+ * fallback needs them); `excerpt`, a few bones (`excerptBones`), the
+ * texture's own copy released once uploaded.
+ */
+export type CpuCopy = "full" | "excerpt";
+
+export interface ChannelBakeOptions {
+    /** The device's limits (`bakeLimits`); WebGL2's own when omitted. */
+    limits?: Partial<BakeLimits>;
+    /** What the CPU keeps; `full` when omitted. */
+    cpuCopy?: CpuCopy;
+}
+
 export interface ChannelBake {
     /** How the texture stores its rows (`bakeFormat.ts`). */
     format: BakeFormat;
     texture: THREE.DataTexture;
+    /** The limits the bake was laid out under, its memory budget included. */
+    limits: BakeLimits;
+    /** What CPU readers read (`Composer.animSource()`): all the texels, or an excerpt. */
+    cpu: BakeSource;
+    cpuCopy: CpuCopy;
+    /** Bytes the CPU keeps once the texture is uploaded. */
+    cpuBytes: number;
     layout: BakeLayout;
     rows: Record<string, ChannelRow>;
     /** Bones per row: the skeleton's plus the prop bone. */
@@ -86,6 +117,7 @@ export interface ChannelBake {
     /** The prop bone's index in a row (the skeleton's bone count). */
     propBone: number;
     rowsPerColumn: number;
+    /** Bytes of the texture. */
     bytes: number;
     turn: LegTurn | null;
     /** Bone names per index (dots dropped), the prop bone last as "prop". */
@@ -101,8 +133,10 @@ const framesOf = (clip: THREE.AnimationClip) =>
 export function bakeChannels(
     root: THREE.Object3D,
     spec: ChannelBakeSpec,
-    opts: { maxRows?: number } = {},
+    opts: ChannelBakeOptions = {},
 ): ChannelBake {
+    const limits: BakeLimits = { ...BASE_LIMITS, ...opts.limits };
+    const cpuCopy = opts.cpuCopy ?? "full";
     const rig = cloneRig(THREE, root);
     let mesh: THREE.SkinnedMesh | undefined;
     rig.traverse((o) => {
@@ -139,7 +173,8 @@ export function bakeChannels(
     ];
     const layout = bakeLayout(entries, {
         bones: stride,
-        maxRows: opts.maxRows,
+        maxRows: limits.rowsPerColumn,
+        maxWidth: limits.maxWidth,
     });
     const { width } = layout;
     const data = newBakeData(width, layout.rowsPerColumn);
@@ -246,9 +281,28 @@ export function bakeChannels(
     if (turn) writeTurnRows(img, layout, turn);
 
     const texture = bakeTexture(THREE, data, width, layout.rowsPerColumn);
+    const boneNames = [...bones.map((b) => b.name.replace(/\./g, "")), "prop"];
+    let cpu: BakeSource = img;
+    if (cpuCopy === "excerpt") {
+        cpu = bakeExcerpt(
+            img,
+            stride,
+            layout.total,
+            excerptBones(
+                boneNames,
+                turn?.root ?? null,
+                layout.channels.body.rows > 0,
+            ),
+        );
+        releaseAfterUpload(texture);
+    }
     return {
         format: BAKE_FORMAT,
         texture,
+        limits,
+        cpu,
+        cpuCopy,
+        cpuBytes: cpu.data.byteLength,
         layout,
         rows: layout.rows,
         bones: stride,
@@ -256,7 +310,7 @@ export function bakeChannels(
         rowsPerColumn: layout.rowsPerColumn,
         bytes: data.byteLength,
         turn,
-        boneNames: [...bones.map((b) => b.name.replace(/\./g, "")), "prop"],
+        boneNames,
     };
 }
 
