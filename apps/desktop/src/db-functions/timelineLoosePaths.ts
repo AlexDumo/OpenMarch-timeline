@@ -165,6 +165,8 @@ export interface GroupWrite<R> {
      * members whose spot is shared and whoever shares it, by drill number. Empty otherwise.
      */
     shared: string[];
+    /** The same marchers as `shared`, by id, ascending. Empty otherwise. */
+    sharedIds: number[];
 }
 
 /** The edit a group path write makes: on the members' route, or a new group path (`draw`) */
@@ -182,17 +184,18 @@ export type GroupEdit<R> =
       };
 
 /**
- * The drill numbers of the members whose spot on group path `routeId` another marcher shares
- * (D-22), with whoever shares it; empty when nobody's is shared
+ * The members whose spot on group path `routeId` another marcher shares (D-22), with whoever
+ * shares it: by drill number and by id; empty when nobody's is shared
  */
-async function sharedSpotNames(
+async function sharedSpots(
     tx: DbTransaction,
     timelineId: number,
     marcherIds: readonly number[],
     routeId: number,
-): Promise<string[]> {
+): Promise<{ names: string[]; ids: number[] }> {
     const A = schema.timeline_assignments;
     const names = new Set<string>();
+    const ids = new Set<number>();
     for (const id of [...new Set(marcherIds)].sort((a, b) => a - b)) {
         const row = (await groupLanedRows(tx, timelineId, id)).find(
             (r) => r.lane.route_id === routeId,
@@ -211,9 +214,13 @@ async function sharedSpotNames(
             .all();
         if (others.length === 0) continue;
         names.add(await marcherName(tx, id));
-        for (const o of others) names.add(await marcherName(tx, o.marcher));
+        ids.add(id);
+        for (const o of others) {
+            names.add(await marcherName(tx, o.marcher));
+            ids.add(o.marcher);
+        }
     }
-    return [...names];
+    return { names: [...names], ids: [...ids].sort((a, b) => a - b) };
 }
 
 /** Whether `error` is Detach's refusal of a shared spot (D-22), the one a loose write keeps live for */
@@ -269,9 +276,10 @@ export async function writeGroupPathInTransaction<R>(
     const fromCopies = found?.fromCopies ?? false;
     const live = { result, baked: false, fromCopies, routes: {} };
     if (keepLive || new Set(marcherIds).size < 2)
-        return { ...live, shared: [] };
-    const shared = await sharedSpotNames(tx, timelineId, marcherIds, routeId);
-    if (shared.length > 0) return { ...live, shared };
+        return { ...live, shared: [], sharedIds: [] };
+    const shared = await sharedSpots(tx, timelineId, marcherIds, routeId);
+    if (shared.names.length > 0)
+        return { ...live, shared: shared.names, sharedIds: shared.ids };
     try {
         const { routes } = await detachInTransaction({
             tx,
@@ -280,9 +288,17 @@ export async function writeGroupPathInTransaction<R>(
             routeId,
         });
         // Copies made together carry no link to a group path that's gone (AP-H3 swept it)
-        return { result, baked: true, fromCopies, routes, shared: [] };
+        return {
+            result,
+            baked: true,
+            fromCopies,
+            routes,
+            shared: [],
+            sharedIds: [],
+        };
     } catch (error) {
-        if (isSharedSpotRefusal(error)) return { ...live, shared: [] };
+        if (isSharedSpotRefusal(error))
+            return { ...live, shared: [], sharedIds: [] };
         throw error;
     }
 }

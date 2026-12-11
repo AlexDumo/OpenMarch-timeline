@@ -197,44 +197,81 @@ export async function settledResolver(): Promise<
 }
 
 /**
- * The person's refusal texts that name no marcher, said to an agent in its own words; the rest
- * stay the timeline's generic refusal (ADR 0022 §6: show text stays out of reasons)
+ * The person's refusal texts that name no marcher, said to an agent in its own words, each with
+ * the parameter it comes from; the rest stay the timeline's generic refusal (ADR 0022 §6: show
+ * text stays out of reasons). The marchers a refusal is about come in by `performers`; the trail's
+ * own refusals by the parameter that shapes them (`leader`, `trail`, `ends`, `when`).
  */
-const AGENT_REASONS: Record<string, string> = {
-    "timeline.refusals.route.followsTheLeader":
-        "commands.paths.refusals.followsTheLeader",
-    "timeline.refusals.route.takenOverAtStart":
-        "commands.paths.refusals.takenOver",
-    "timeline.refusals.route.notInMove": "commands.paths.refusals.noMove",
-    "timeline.refusals.route.spotShared": "commands.paths.refusals.spotShared",
-    "timeline.refusals.trail.hasPath": "commands.paths.refusals.hasPath",
-    "timeline.refusals.trail.alreadyFollows":
-        "commands.paths.refusals.alreadyFollows",
-    "timeline.refusals.trail.partWay": "commands.paths.refusals.partWay",
-    "timeline.refusals.trail.sharedShape":
-        "commands.paths.refusals.sharedShape",
-    "timeline.refusals.trail.notFitted": "commands.paths.refusals.notFitted",
-    "timeline.refusals.trail.notAnEnd": "commands.paths.refusals.notAnEnd",
-    "timeline.refusals.trail.tooShort": "commands.paths.refusals.tooShort",
-    "timeline.refusals.trail.noSpots": "commands.paths.refusals.noSpots",
-    "timeline.refusals.trail.notOneMove": "commands.paths.refusals.notOneMove",
-    "timeline.refusals.trail.noWindow": "commands.paths.refusals.noWindow",
+const AGENT_REASONS: Record<string, { reason: string; param: string }> = {
+    "timeline.refusals.route.followsTheLeader": {
+        reason: "commands.paths.refusals.followsTheLeader",
+        param: "performers",
+    },
+    "timeline.refusals.route.takenOverAtStart": {
+        reason: "commands.paths.refusals.takenOver",
+        param: "performers",
+    },
+    "timeline.refusals.route.notInMove": {
+        reason: "commands.paths.refusals.noMove",
+        param: "performers",
+    },
+    "timeline.refusals.route.spotShared": {
+        reason: "commands.paths.refusals.spotShared",
+        param: "performers",
+    },
+    "timeline.refusals.trail.hasPath": {
+        reason: "commands.paths.refusals.hasPath",
+        param: "performers",
+    },
+    "timeline.refusals.trail.alreadyFollows": {
+        reason: "commands.paths.refusals.alreadyFollows",
+        param: "performers",
+    },
+    "timeline.refusals.trail.partWay": {
+        reason: "commands.paths.refusals.partWay",
+        param: "performers",
+    },
+    "timeline.refusals.trail.sharedShape": {
+        reason: "commands.paths.refusals.sharedShape",
+        param: "performers",
+    },
+    "timeline.refusals.trail.notFitted": {
+        reason: "commands.paths.refusals.notFitted",
+        param: "performers",
+    },
+    "timeline.refusals.trail.notAnEnd": {
+        reason: "commands.paths.refusals.notAnEnd",
+        param: "leader",
+    },
+    "timeline.refusals.trail.tooShort": {
+        reason: "commands.paths.refusals.tooShort",
+        param: "trail",
+    },
+    "timeline.refusals.trail.noSpots": {
+        reason: "commands.paths.refusals.noSpots",
+        param: "ends",
+    },
+    "timeline.refusals.trail.notOneMove": {
+        reason: "commands.paths.refusals.notOneMove",
+        param: "performers",
+    },
+    "timeline.refusals.trail.noWindow": {
+        reason: "commands.paths.refusals.noWindow",
+        param: "when",
+    },
 };
 
 /** The refusal for a path write's own refusal (`E-ARGS` with the person's text), or undefined */
-export function pathRefusalOf(
-    error: unknown,
-    param?: string,
-): CommandRefusal | undefined {
+export function pathRefusalOf(error: unknown): CommandRefusal | undefined {
     if (!(error instanceof TimelineWriteError) || !error.text) return undefined;
-    return pathRefusalOfText(error.text, param);
+    return pathRefusalOfText(error.text);
 }
 
 /** `pathRefusalOf` for the person's refusal text itself (a check asked before writing) */
-export function pathRefusalOfText(
-    { key, params }: TimelineText,
-    param?: string,
-): CommandRefusal | undefined {
+export function pathRefusalOfText({
+    key,
+    params,
+}: TimelineText): CommandRefusal | undefined {
     // Even spacing's limit is a number, said as the person reads it
     if (key === "timeline.refusals.trail.evenTooWide")
         return refuse(
@@ -244,21 +281,21 @@ export function pathRefusalOfText(
             }),
             { param: "spacing_steps" },
         );
-    const reason = AGENT_REASONS[key];
-    if (!reason) return undefined;
-    return refuse("edit_refused", tolgee.t(reason), {
-        ...(param ? { param } : {}),
+    const known = AGENT_REASONS[key];
+    if (!known) return undefined;
+    return refuse("edit_refused", tolgee.t(known.reason), {
+        param: known.param,
     });
 }
 
 /** Runs `write`, turning the path write's own refusals into the agent's ones (rolled back) */
 export const withPathRefusals =
-    <R>(write: (tx: DbTransaction) => Promise<R>, param?: string) =>
+    <R>(write: (tx: DbTransaction) => Promise<R>) =>
     async (tx: DbTransaction): Promise<R> => {
         try {
             return await write(tx);
         } catch (error) {
-            const refusal = pathRefusalOf(error, param);
+            const refusal = pathRefusalOf(error);
             if (refusal) throw new RefusedInWrite(refusal);
             throw error;
         }
@@ -296,6 +333,77 @@ const alreadyWalks = (
     near(target.ends.from, target.from) &&
     near(target.ends.to, target.to) &&
     samePoints(target.points, points);
+
+/**
+ * Whether a loose group `target` (each member on its own identical copy, as the pen leaves a group
+ * path that isn't a placed shape) already walks `points`: drawing it again would write the same
+ * copies, so it changes nothing. Each member's copy is alone on its route, the copies are the same
+ * geometry, drawn between the group's ends now, through `points`, with each member's offset now.
+ */
+async function looseCopiesWalk(
+    target: PathTarget,
+    points: readonly RoutePointInput[],
+    reads: PathReads,
+): Promise<boolean> {
+    const group = target.group;
+    if (!group || group.members.length < 2) return false;
+    const routes = await reads.routes(target.timelineId);
+    const lanes = group.members.map((m) =>
+        routes.find(
+            (r) =>
+                r.marcherId === m.marcherId &&
+                r.transitionId === m.transitionId &&
+                r.offset !== null,
+        ),
+    );
+    if (lanes.some((l) => l === undefined)) return false;
+    const copies = lanes as NonNullable<(typeof lanes)[number]>[];
+    if (new Set(copies.map((l) => l.routeId)).size !== copies.length)
+        return false;
+    if (copies.some((l) => l.laneCount !== 1 || l.exact)) return false;
+    const geometry = copies[0]!.geometry;
+    const text = JSON.stringify(geometry);
+    if (copies.some((l) => JSON.stringify(l.geometry) !== text)) return false;
+    const xy = ([x, y]: readonly [number, number]): XY => ({ x, y });
+    return (
+        geometry.toBulge === undefined &&
+        near(xy(geometry.from), target.from) &&
+        near(xy(geometry.to), target.to) &&
+        samePoints(geometry.points, points) &&
+        group.members.every((m, i) => near(xy(copies[i]!.offset!), m.offset))
+    );
+}
+
+/**
+ * The walkers whose span at their move's start is a join (taken over there), who would never walk
+ * a path drawn for that move: the write refuses them (`takenOverAtStart`), so a dry run does too
+ */
+async function takenOverRefusal(
+    ids: readonly number[],
+    resolver: Resolver,
+    reads: PathReads,
+): Promise<CommandRefusal | undefined> {
+    const moves = await reads.movesAt(ids);
+    const taken = ids.filter((id) => {
+        const move = moves.get(id);
+        if (!move) return false;
+        return !resolver
+            .spanInfos(id)
+            .some(
+                (s) =>
+                    s.assignmentId === move.row.id &&
+                    s.start === move.transition.start_beat &&
+                    s.kind === "founding",
+            );
+    });
+    return taken.length > 0
+        ? refuse(
+              "edit_refused",
+              tolgee.t("commands.paths.refusals.takenOver"),
+              { param: "performers", ids: taken },
+          )
+        : undefined;
+}
 
 /**
  * Whether `ids` are exactly one placed shape's members at any of `beats` (the pen's `formsShape`),
@@ -397,9 +505,11 @@ async function setPathTarget(
     beat: number,
     resolver: Resolver,
     ctx: CommandContext,
+    reads: PathReads,
 ): Promise<PathTarget | CommandRefusal> {
-    const reads = new PathReads(ctx.db, beat);
-    const refused = await noMoveRefusal(reads, ids);
+    const refused =
+        (await noMoveRefusal(reads, ids)) ??
+        (await takenOverRefusal(ids, resolver, reads));
     if (refused) return refused;
     if (ids.length === 1) {
         const target = await findPathTarget(
@@ -450,7 +560,8 @@ async function runSetPath(
     const settled = await settledResolver();
     if ("refusal" in settled) return settled.refusal;
     const { resolver } = settled;
-    const target = await setPathTarget(ids, beat, resolver, ctx);
+    const reads = new PathReads(ctx.db, beat);
+    const target = await setPathTarget(ids, beat, resolver, ctx, reads);
     if ("ok" in target) return target;
     const walkers = [...ids].sort((a, b) => a - b);
     const group = target.group;
@@ -469,8 +580,11 @@ async function runSetPath(
             changed: { marchers: [] },
             ...(ctx.dryRun ? { dryRun: true } : {}),
         });
-    // Drawn again exactly as it is: nothing to write. A group path counts only while it stays live
+    // Drawn again exactly as it is: nothing to write. A live group path is the route itself; a
+    // loose one is the members' identical copies, which drawing again would write the same
     if ((!group || keepLive) && alreadyWalks(target, stored))
+        return unchanged();
+    if (group && !keepLive && (await looseCopiesWalk(target, stored, reads)))
         return unchanged();
     if (ctx.dryRun)
         return succeed(
@@ -491,7 +605,7 @@ async function runSetPath(
                     marcherId: target.marcherId,
                     points: stored,
                 });
-                return { shared: [] as string[] };
+                return { sharedIds: [] as number[] };
             }
             const memberIds = group.members.map((m) => m.marcherId);
             return await writeGroupPathInTransaction(tx, {
@@ -509,20 +623,17 @@ async function runSetPath(
                     }),
                 routeOf: (r) => r.routeId,
             });
-        }, "points"),
+        }),
         { marcherParam: "performers" },
     );
     if ("refusal" in written) return written.refusal;
     if (!written.committed) return unchanged();
-    const warnings: CommandWarning[] =
-        written.result.shared.length > 0
-            ? [
-                  {
-                      code: "kept_as_group_path",
-                      message: tolgee.t("commands.setPath.warnings.keptLive"),
-                  },
-              ]
-            : [];
+    // Left one live group path (D-22): who shares a spot, as the pen's toast names them
+    const warnings = warningFor(
+        "kept_as_group_path",
+        "commands.setPath.warnings.keptLive",
+        written.result.sharedIds,
+    );
     return succeed(
         tolgee.t(
             group

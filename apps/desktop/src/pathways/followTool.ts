@@ -175,6 +175,39 @@ async function followFormOf(
 }
 
 /**
+ * The trail the Follow tool draws while its ends pulse: the line `order` (tail first) standing
+ * `at` its starts in `window`, with nothing drawn yet, led by its last
+ */
+function followTarget(
+    window: TrailWindow,
+    order: readonly number[],
+    at: ReadonlyMap<number, XY>,
+    drills: ReadonlyMap<number, string>,
+): PathTarget {
+    const members = order.map((m) => ({
+        marcherId: m,
+        drill: drills.get(m) ?? `${m}`,
+        from: at.get(m)!,
+        to: at.get(m)!,
+    }));
+    const leader = members.at(-1)!;
+    return {
+        timelineId: -1,
+        transitionId: -1,
+        marcherId: leader.marcherId,
+        start: window.start,
+        end: window.end,
+        from: leader.from,
+        to: leader.from,
+        routeId: null,
+        points: [],
+        ends: null,
+        group: null,
+        trail: { members, leaderId: leader.marcherId, reverse: false },
+    };
+}
+
+/**
  * Opens the Follow tool on the selected marchers `ids`: their ends pulse, ready to drag a trail
  * out of one. `beat` is the playhead, whose move Keep end spots follows into. Resolves to why not
  * (translated), or null when it opened.
@@ -229,31 +262,10 @@ export async function openFollowTool(
         formWhy,
         step: field.fieldProperties.pixelsPerStep,
     };
-    const members = order.map((m) => ({
-        marcherId: m,
-        drill: drills.get(m) ?? `${m}`,
-        from: at.get(m)!,
-        to: at.get(m)!,
-    }));
-    const leader = members.at(-1)!;
-    const target: PathTarget = {
-        timelineId: -1,
-        transitionId: -1,
-        marcherId: leader.marcherId,
-        start: window.start,
-        end: window.end,
-        from: leader.from,
-        to: leader.from,
-        routeId: null,
-        points: [],
-        ends: null,
-        group: null,
-        trail: { members, leaderId: leader.marcherId, reverse: false },
-    };
     usePathPenStore.setState({
         session: {
             phase: "drawing",
-            target,
+            target: followTarget(window, order, at, drills),
             drill: `${sorted.length}`,
             points: [],
             pointer: null,

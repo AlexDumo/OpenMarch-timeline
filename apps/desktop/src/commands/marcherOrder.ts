@@ -12,9 +12,14 @@ import {
 import type { XY } from "@/pathways/orderSweep";
 import { editingPositionAt } from "@/timeline/timelineIsolationPlan";
 import { refuse, succeed } from "./runCommand";
-import { resolveWhen, targetOf, whenSchema } from "./when";
+import { whenSchema } from "./when";
 import { writeStep } from "./writeStep";
-import { performerIds, performersRefusal, settledResolver } from "./paths";
+import {
+    performerIds,
+    performersRefusal,
+    resolvePathWhen,
+    settledResolver,
+} from "./paths";
 import type { CommandResult } from "./result";
 import type { CommandContext, CommandDefinition } from "./types";
 
@@ -60,14 +65,13 @@ async function runSetMarcherOrder(
     { action, performers: ids, when }: SetMarcherOrderParams,
     ctx: CommandContext,
 ): Promise<CommandResult> {
-    const resolved = await resolveWhen(when, ctx.db);
-    if ("refusal" in resolved) return resolved.refusal;
-    const target = targetOf(resolved);
+    // The beat the order is said about: where the person's playhead stands on that page, its end
+    // (Home's is 0; with nothing selected there's no page, refused as the other path tools refuse)
+    const where = await resolvePathWhen(when, ctx);
+    if ("refusal" in where) return where.refusal;
+    const { beat, target } = where;
     const named = await performersRefusal(ids, ctx);
     if (named) return named;
-    // The beat the order is said about: where the person's playhead stands on that page, its end
-    const { selection } = resolved.state;
-    const beat = selection.kind === "range" ? selection.end : 0;
     const settled = await settledResolver();
     if ("refusal" in settled) return settled.refusal;
     const sorted = [...ids].sort((a, b) => a - b);
