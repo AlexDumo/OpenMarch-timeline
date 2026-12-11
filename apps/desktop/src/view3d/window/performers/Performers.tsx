@@ -611,6 +611,7 @@ export default function Performers({ fieldProperties }: PerformersProps) {
                           clipName(PODIUM_CLIP, l.body.heightClass),
                       ),
                       eyesFront,
+                      crabs ?? [],
                   )
                 : null,
         [
@@ -620,6 +621,7 @@ export default function Performers({ fieldProperties }: PerformersProps) {
             hornSlots,
             marcherLooks,
             eyesFront,
+            crabs,
         ],
     );
     const silkMotion = useMemo(
