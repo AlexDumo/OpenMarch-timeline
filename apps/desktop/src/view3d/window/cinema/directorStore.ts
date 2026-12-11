@@ -24,9 +24,15 @@ import {
     type CinemaShot,
 } from "@openmarch/core";
 import { cameraLaneAvailable } from "@/cameraLane/available";
-import type { TimedCut } from "@/cameraLane/cameraLaneModel";
+import {
+    transitionAt,
+    type TimedCut,
+    type TransitionNow,
+} from "@/cameraLane/cameraLaneModel";
 import { useCameraStore } from "../camera/cameraStore";
 import { useView3dSyncStore } from "@/view3d/sync/view3dSyncStore";
+import { cutTransitionOf, type CutTransition } from "@/db-functions/cameraCuts";
+import { previewT, type TransitionPreview } from "@/cameraLane/previewLoop";
 
 export interface DirectorState {
     /** Whether the cameras have the view: Director Mode is on, not free, with a camera to show. */
@@ -39,6 +45,8 @@ export interface DirectorState {
     look: string | null;
     /** The lane's cuts in show time, in order. */
     cuts: readonly TimedCut[];
+    /** The transition pointed at in Preview's cut menu, and when its loop started (ms) */
+    preview: (TransitionPreview & { startedAt: number }) | null;
     /**
      * Off: the viewer took the view (Free view while Director Mode is on). On: back to the
      * cameras. Turning it on leaves no camera selected and ends pick-a-seat.
@@ -70,6 +78,7 @@ export const useDirectorStore = create<DirectorState>()((set, get) => ({
     free: false,
     look: null,
     cuts: [],
+    preview: null,
     setDirecting: (on) => {
         const state = get();
         if (!on) {
@@ -143,14 +152,51 @@ useCameraStore.subscribe((state, prev) => {
 
 // Preview's Director Mode, as the editor sends it
 useView3dSyncStore.subscribe((state, prev) => {
-    if (state.director !== prev.director)
-        useDirectorStore
-            .getState()
-            .setMode(
-                state.director.on && directorAvailable(),
-                state.director.look,
-            );
+    if (state.director === prev.director) return;
+    const on = state.director.on && directorAvailable();
+    useDirectorStore.getState().setMode(on, state.director.look);
+    const sent = on ? (state.director.preview ?? null) : null;
+    const was = useDirectorStore.getState().preview;
+    if (
+        sent?.cutId !== was?.cutId ||
+        sent?.transition !== was?.transition ||
+        sent?.durationMs !== was?.durationMs
+    )
+        useDirectorStore.setState({
+            preview: sent && {
+                cutId: sent.cutId,
+                transition: cutTransitionOf(sent.transition),
+                durationMs: sent.durationMs,
+                startedAt: performance.now(),
+            },
+        });
 });
+
+/** A transition previewed into a cut, or a cut previewed as a cut: where it is in its loop. */
+export interface PreviewNow {
+    readonly transition: CutTransition;
+    readonly from: TimedCut;
+    readonly to: TimedCut;
+    readonly t: number;
+}
+
+/**
+ * The transition Preview's cut menu is pointing at, played on a loop (`previewLoop.ts`), at
+ * `nowMs` (performance time); null while there is none, or the cameras don't have the view. The
+ * lane's first cut has no camera to come from, so it has none.
+ */
+export function previewTransitionAt(nowMs: number): PreviewNow | null {
+    const { directing, cuts, preview } = useDirectorStore.getState();
+    if (!directing || !preview) return null;
+    const i = cuts.findIndex((cut) => cut.cutId === preview.cutId);
+    if (i <= 0) return null;
+    return {
+        transition: preview.transition,
+        from: cuts[i - 1]!,
+        to: { ...cuts[i]!, transition: preview.transition },
+        t: previewT(nowMs - preview.startedAt, preview.durationMs),
+    };
+}
 
 /** Whether Director Mode is offered: where the camera lane is (dev and lab builds). */
 export const directorAvailable = cameraLaneAvailable;
@@ -171,6 +217,13 @@ export function laneCutAt(ms: number): TimedCut | null {
     if (look !== null)
         return { cutId: LOOK_CUT_ID, startMs: ms, cameraId: look };
     return cutAt(ms, cuts);
+}
+
+/** The transition the cameras play at show time `ms`, or null (none, or not following the lane). */
+export function laneTransitionAt(ms: number): TransitionNow | null {
+    const { directing, cuts, look } = useDirectorStore.getState();
+    if (!directing || look !== null) return null;
+    return transitionAt(cuts, ms);
 }
 
 /** The camera the lane has on air at show time `ms` (whatever the view shows), or null. */

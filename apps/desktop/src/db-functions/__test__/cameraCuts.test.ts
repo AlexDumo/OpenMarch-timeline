@@ -10,6 +10,7 @@ import {
     planCameraCutCarry,
     remapCameraCutsOntoReplacementBeatsInTransaction,
     setCameraCutCamera,
+    setCameraCutTransition,
     topStepIsCameraLaneOnly,
 } from "../cameraCuts";
 import { deleteBeats } from "../beat";
@@ -193,6 +194,54 @@ describeDbTests("camera lane cuts", (it) => {
                 // A cut that isn't there: no undo step
                 await deleteCameraCut({ db, cutId: a! });
                 await expectNumberOfChanges.test(db, 3);
+            },
+        );
+    });
+
+    describe("setCameraCutTransition", () => {
+        testWithHistory(
+            "sets a cut's transition and length, each one undo step; a cut stores no length",
+            async ({ db, marchersAndPages, expectNumberOfChanges }) => {
+                void marchersAndPages;
+                const b = await beatIds(db);
+                const a = await addCameraCut({
+                    db,
+                    beatId: b[2]!,
+                    cameraId: "a",
+                });
+                const read = async () =>
+                    (await getCameraCuts({ db })).map((c) => [
+                        c.transition,
+                        c.transitionCounts,
+                    ]);
+                expect(await read()).toEqual([["cut", null]]);
+                await setCameraCutTransition({
+                    db,
+                    cutId: a!,
+                    transition: "crossfade",
+                });
+                expect(await read()).toEqual([["crossfade", 2]]);
+                await setCameraCutTransition({
+                    db,
+                    cutId: a!,
+                    transition: "crossfade",
+                    counts: 4,
+                });
+                expect(await read()).toEqual([["crossfade", 4]]);
+                // The same again: no undo step
+                await setCameraCutTransition({
+                    db,
+                    cutId: a!,
+                    transition: "crossfade",
+                    counts: 4,
+                });
+                await setCameraCutTransition({
+                    db,
+                    cutId: a!,
+                    transition: "cut",
+                });
+                expect(await read()).toEqual([["cut", null]]);
+                await expectNumberOfChanges.test(db, 4);
             },
         );
     });

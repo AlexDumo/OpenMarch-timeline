@@ -424,6 +424,12 @@ export function isView3dCameraWanted(
 export interface View3dDirector {
     on: boolean;
     look: string | null;
+    /** The transition pointed at in a cut's menu, played on a loop (`previewLoop.ts`) */
+    preview?: {
+        cutId: number;
+        transition: string;
+        durationMs: number;
+    } | null;
     /**
      * Why a cut can't go in at the playhead now (null when it can): `playhead` for any camera,
      * `look` for the camera looked through (it may already be on air there). The 3D View's
@@ -437,18 +443,28 @@ const isReason = (value: unknown) =>
 
 export function isView3dDirector(value: unknown): value is View3dDirector {
     if (typeof value !== "object" || value === null) return false;
-    const { on, look, cutBlocked } = value as {
+    const { on, look, preview, cutBlocked } = value as {
         on?: unknown;
         look?: unknown;
+        preview?: unknown;
         cutBlocked?: { playhead?: unknown; look?: unknown } | null;
     };
+    const p = preview as
+        | { cutId?: unknown; transition?: unknown; durationMs?: unknown }
+        | null
+        | undefined;
     return (
         typeof on === "boolean" &&
         isReason(look) &&
         typeof cutBlocked === "object" &&
         cutBlocked !== null &&
         isReason(cutBlocked.playhead) &&
-        isReason(cutBlocked.look)
+        isReason(cutBlocked.look) &&
+        (p === undefined ||
+            p === null ||
+            (typeof p.cutId === "number" &&
+                typeof p.transition === "string" &&
+                typeof p.durationMs === "number"))
     );
 }
 

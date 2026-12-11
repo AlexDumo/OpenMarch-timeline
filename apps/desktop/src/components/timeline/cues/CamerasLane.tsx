@@ -61,7 +61,12 @@ import {
     editCameraCutsMutationOptions,
     type CameraCutEdit,
 } from "@/hooks/queries/useCameraCuts";
-import type { CameraCut } from "@/db-functions/cameraCuts";
+import {
+    CUT_TRANSITIONS,
+    DEFAULT_TRANSITION_COUNTS,
+    type CameraCut,
+    type CutTransition,
+} from "@/db-functions/cameraCuts";
 import { createTimelineBeatAxis } from "@/timeline/timelineViewModel";
 import { useTimelineSelectionStore } from "@/stores/TimelineSelectionStore";
 import { beatWhere } from "@/timeline/timelineRangeWords";
@@ -89,6 +94,14 @@ import {
     ROW,
     useLongPressMenu,
 } from "./cueLaneParts";
+
+/** Each transition's name. */
+const TRANSITION_NAME = {
+    cut: "cameraLane.transition.cut",
+    smooth: "cameraLane.transition.smooth",
+    crossfade: "cameraLane.transition.crossfade",
+    dip: "cameraLane.transition.dip",
+} as const satisfies Record<CutTransition, string>;
 
 /** The lane's height: its header, then its row of cuts or the empty hint. */
 export function camerasLaneHeight(cutCount: number): number {
@@ -160,6 +173,10 @@ export function CamerasLaneView({
     };
     const [menu, setMenu] = useState<CutMenu | null>(null);
     const [drag, setDrag] = useState<CutDrag | null>(null);
+    const [lengthDragState, setLengthDrag] = useState<{
+        cutId: number;
+        counts: number;
+    } | null>(null);
     const rootRef = useRef<HTMLDivElement>(null);
     const ppb = geometry.pixelsPerBeat;
     const { axis, specOf } = useMemo(
@@ -187,6 +204,152 @@ export function CamerasLaneView({
     const pausedReason = isPlaying ? t("cameraLane.reason.paused") : null;
 
     const run = (change: CameraCutEdit) => edit(change);
+
+    /** A transition's length being dragged, in counts */
+    const lengthDrag = lengthDragState;
+    /**
+     * Bar `i`'s transition on the lane, in spec beats: a fade before its count (never before the
+     * cut before it), a move after (ending where the next cut's fade starts, as `timedCuts`), how
+     * many counts it takes and the most it can. Null for a cut, or the first cut.
+     */
+    const spanOf = (i: number) => {
+        const bar = bars[i]!;
+        const cut = shownCuts.find((c) => c.id === bar.cutId);
+        const kind = cut?.transition ?? "cut";
+        const counts =
+            lengthDrag?.cutId === bar.cutId
+                ? lengthDrag.counts
+                : (cut?.transitionCounts ?? 0);
+        if (i === 0 || kind === "cut" || counts <= 0) return null;
+        const fadeStart = (j: number) => {
+            const into = shownCuts.find((c) => c.id === bars[j]!.cutId);
+            const fades =
+                into?.transition === "crossfade" || into?.transition === "dip";
+            const intoCounts =
+                lengthDrag?.cutId === bars[j]!.cutId
+                    ? lengthDrag.counts
+                    : (into?.transitionCounts ?? 0);
+            return fades
+                ? Math.max(bars[j - 1]!.from, bars[j]!.from - intoCounts)
+                : bars[j]!.from;
+        };
+        if (kind === "smooth") {
+            const end = Math.min(
+                bar.to,
+                i + 1 < bars.length ? fadeStart(i + 1) : Infinity,
+            );
+            return {
+                kind,
+                counts,
+                from: bar.from,
+                to: Math.min(end, bar.from + counts),
+                max: Math.max(1, end - bar.from),
+            };
+        }
+        return {
+            kind,
+            counts,
+            from: fadeStart(i),
+            to: bar.from,
+            max: Math.max(1, bar.from - bars[i - 1]!.from),
+        };
+    };
+
+    /**
+     * Dragging a transition's far edge: whole counts, from 1 to as far as the next cut (a move) or
+     * back to the cut before (a fade). The 3D View previews it at each length; letting go sets it,
+     * one undo step.
+     */
+    const startLengthDrag = (
+        e: ReactPointerEvent<HTMLElement>,
+        bar: CameraLaneBar,
+        span: NonNullable<ReturnType<typeof spanOf>>,
+    ) => {
+        if (isPlaying || e.button !== 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const startX = e.clientX;
+        const start = span.counts;
+        const sign = span.kind === "smooth" ? 1 : -1;
+        let counts = start;
+        const show = (next: number) => {
+            counts = next;
+            setLengthDrag({ cutId: bar.cutId, counts });
+            useDirectorModeStore.getState().setPreview({
+                cutId: bar.cutId,
+                transition: span.kind,
+                durationMs: transitionMs(beats, bar.beatId, span.kind, counts),
+            });
+        };
+        show(start);
+        const onMove = (ev: PointerEvent) =>
+            show(
+                Math.min(
+                    span.max,
+                    Math.max(
+                        1,
+                        Math.round(
+                            start + (sign * (ev.clientX - startX)) / ppb,
+                        ),
+                    ),
+                ),
+            );
+        const onUp = () => {
+            window.removeEventListener("pointermove", onMove);
+            window.removeEventListener("pointerup", onUp);
+            window.removeEventListener("pointercancel", onUp);
+            setLengthDrag(null);
+            useDirectorModeStore.getState().setPreview(null);
+            if (counts !== start)
+                run({
+                    kind: "setTransition",
+                    cutId: bar.cutId,
+                    transition: span.kind,
+                    counts,
+                });
+        };
+        window.addEventListener("pointermove", onMove);
+        window.addEventListener("pointerup", onUp);
+        window.addEventListener("pointercancel", onUp);
+    };
+
+    /**
+     * The keys on a transition's edge, as on a slider: arrows add or take a count (right and up
+     * add), Page Up and Down four, Home and End the shortest and longest. Each press is one undo
+     * step. Returns whether the key was one of these.
+     */
+    const lengthKey = (
+        key: string,
+        bar: CameraLaneBar,
+        span: NonNullable<ReturnType<typeof spanOf>>,
+    ): boolean => {
+        const steps: Record<string, number> = {
+            ArrowRight: 1,
+            ArrowUp: 1,
+            ArrowLeft: -1,
+            ArrowDown: -1,
+            PageUp: 4,
+            PageDown: -4,
+        };
+        const wanted =
+            key === "Home"
+                ? 1
+                : key === "End"
+                  ? span.max
+                  : steps[key] !== undefined
+                    ? span.counts + steps[key]
+                    : null;
+        if (wanted === null) return false;
+        const counts = Math.min(span.max, Math.max(1, wanted));
+        if (counts !== span.counts)
+            run({
+                kind: "setTransition",
+                cutId: bar.cutId,
+                transition: span.kind,
+                counts,
+            });
+        return true;
+    };
 
     const openMenu = (cutId: number, clientX: number, clientY: number) => {
         const rect = rootRef.current?.getBoundingClientRect();
@@ -343,6 +506,27 @@ export function CamerasLaneView({
                 </div>
             ) : (
                 <div className="relative" style={{ height: ROW }}>
+                    {bars.map((bar, i) => {
+                        // A transition into the cut, hatched: a fade before its count, a move after
+                        const span = spanOf(i);
+                        if (!span) return null;
+                        return (
+                            <div
+                                key={`transition-${bar.cutId}`}
+                                aria-hidden
+                                data-testid="cameras-lane-transition"
+                                data-transition={span.kind}
+                                className="border-accent/60 pointer-events-none absolute top-0 bottom-0 border-x bg-[repeating-linear-gradient(135deg,var(--color-accent)_0_2px,transparent_2px_6px)] opacity-50"
+                                style={{
+                                    left: xOf(span.from),
+                                    width: Math.max(
+                                        2,
+                                        xOf(span.to) - xOf(span.from),
+                                    ),
+                                }}
+                            />
+                        );
+                    })}
                     {bars.map((bar) => (
                         <CutBar
                             key={bar.cutId}
@@ -360,6 +544,70 @@ export function CamerasLaneView({
                             onMenu={(x, y) => openMenu(bar.cutId, x, y)}
                         />
                     ))}
+                    {/* A transition's far edge: drag it to change how many counts it takes */}
+                    {!isPlaying &&
+                        bars.map((bar, i) => {
+                            const span = spanOf(i);
+                            if (!span) return null;
+                            const edge =
+                                span.kind === "smooth" ? span.to : span.from;
+                            const dragging = lengthDrag?.cutId === bar.cutId;
+                            const label = t("cameraLane.transition.length");
+                            const valueText = t("cameraLane.transition.label", {
+                                transition: t(TRANSITION_NAME[span.kind]),
+                                counts: t("cameraLane.transition.counts", {
+                                    count: span.counts,
+                                }),
+                            });
+                            return (
+                                <div
+                                    key={`transition-edge-${bar.cutId}`}
+                                    data-testid="cameras-lane-transition-edge"
+                                    data-cut-id={bar.cutId}
+                                    data-timeline-interactive=""
+                                    // A slider for keys and screen readers: how many counts it takes
+                                    role="slider"
+                                    tabIndex={0}
+                                    aria-label={label}
+                                    aria-orientation="horizontal"
+                                    aria-valuemin={1}
+                                    aria-valuemax={span.max}
+                                    aria-valuenow={span.counts}
+                                    aria-valuetext={valueText}
+                                    onPointerDown={(e) =>
+                                        startLengthDrag(e, bar, span)
+                                    }
+                                    onKeyDown={(e) => {
+                                        if (lengthKey(e.key, bar, span)) {
+                                            e.preventDefault();
+                                            e.stopPropagation();
+                                        }
+                                    }}
+                                    className="group touch:before:absolute touch:before:-inset-x-8 touch:before:inset-y-0 touch:before:content-[''] focus-visible:outline-accent rounded-4 absolute top-0 bottom-0 z-10 w-12 -translate-x-1/2 cursor-ew-resize touch-none outline-hidden focus-visible:outline-2"
+                                    style={{ left: xOf(edge) }}
+                                >
+                                    <span
+                                        className={clsx(
+                                            "bg-accent absolute inset-y-4 left-1/2 w-2 -translate-x-1/2 rounded-full",
+                                            dragging
+                                                ? "opacity-100"
+                                                : "opacity-60 group-hover:opacity-100 group-focus-visible:opacity-100",
+                                        )}
+                                    />
+                                    {/* Which transition and how long: pointing at the edge, and while dragging */}
+                                    <span
+                                        data-testid="cameras-lane-transition-counts"
+                                        className={clsx(
+                                            "rounded-6 bg-bg-1 text-text text-sub shadow-modal pointer-events-none absolute bottom-full left-1/2 mb-2 -translate-x-1/2 px-6 py-2 whitespace-nowrap",
+                                            !dragging &&
+                                                "hidden group-hover:block group-focus-visible:block",
+                                        )}
+                                    >
+                                        {valueText}
+                                    </span>
+                                </div>
+                            );
+                        })}
                 </div>
             )}
             {menu && (
@@ -374,15 +622,80 @@ export function CamerasLaneView({
                     onChangeCamera={(cameraId) =>
                         run({ kind: "setCamera", cutId: menu.cutId, cameraId })
                     }
+                    transition={
+                        cuts.find((c) => c.id === menu.cutId)?.transition ??
+                        "cut"
+                    }
+                    transitionReason={
+                        pausedReason ??
+                        (bars[0]?.cutId === menu.cutId
+                            ? t("cameraLane.transition.firstCut")
+                            : null)
+                    }
+                    onPreview={(transition, counts) => {
+                        const cut = cuts.find((c) => c.id === menu.cutId);
+                        useDirectorModeStore.getState().setPreview(
+                            cut && transition
+                                ? {
+                                      cutId: cut.id,
+                                      transition,
+                                      durationMs: transitionMs(
+                                          beats,
+                                          cut.beatId,
+                                          transition,
+                                          counts ??
+                                              (transition === cut.transition
+                                                  ? cut.transitionCounts
+                                                  : null) ??
+                                              (transition === "cut"
+                                                  ? 0
+                                                  : DEFAULT_TRANSITION_COUNTS[
+                                                        transition
+                                                    ]),
+                                      ),
+                                  }
+                                : null,
+                        );
+                    }}
+                    onSetTransition={(transition, counts) =>
+                        run({
+                            kind: "setTransition",
+                            cutId: menu.cutId,
+                            transition,
+                            counts,
+                        })
+                    }
                     onDelete={() => {
                         run({ kind: "delete", cutId: menu.cutId });
                         setPicked(null);
                     }}
-                    onClose={() => setMenu(null)}
+                    onClose={() => {
+                        useDirectorModeStore.getState().setPreview(null);
+                        setMenu(null);
+                    }}
                 />
             )}
         </div>
     );
+}
+
+/**
+ * How long a transition of `counts` into the cut on `beatId` takes, in ms: the counts before it
+ * for a fade, after it for a move, none for a cut. For the menu's preview (`previewLoop.ts`).
+ */
+function transitionMs(
+    beats: readonly { id: number; duration: number }[],
+    beatId: number,
+    transition: CutTransition,
+    counts: number,
+): number {
+    const at = beats.findIndex((b) => b.id === beatId);
+    if (at < 0 || transition === "cut" || counts <= 0) return 0;
+    const span =
+        transition === "smooth"
+            ? beats.slice(at, at + counts)
+            : beats.slice(Math.max(0, at - counts), at);
+    return span.reduce((ms, b) => ms + b.duration * 1000, 0);
 }
 
 /** Why the cameras can't be listed: they load, or the venue has none; null when they can. */
@@ -581,6 +894,10 @@ function CutMenuView({
     cameras,
     pausedReason,
     onChangeCamera,
+    transition,
+    transitionReason,
+    onPreview,
+    onSetTransition,
     onDelete,
     onClose,
 }: {
@@ -590,6 +907,12 @@ function CutMenuView({
     cameras: readonly LaneCamera[] | null;
     pausedReason: string | null;
     onChangeCamera: (cameraId: string) => void;
+    transition: CutTransition;
+    /** Why the transition can't change: paused, or the first cut has no camera before it */
+    transitionReason: string | null;
+    /** The pointer or keys are on a transition or length choice (to preview it), or left it */
+    onPreview: (transition: CutTransition | null, counts?: number) => void;
+    onSetTransition: (transition: CutTransition, counts?: number) => void;
     onDelete: () => void;
     onClose: () => void;
 }) {
@@ -652,6 +975,49 @@ function CutMenuView({
                                         {listReason}
                                     </div>
                                 )}
+                            </DropdownMenu.SubContent>
+                        </DropdownMenu.Portal>
+                    </DropdownMenu.Sub>
+                    <DropdownMenu.Sub>
+                        <DropdownMenu.SubTrigger
+                            data-testid="cut-menu-transition"
+                            {...SUBMENU_TRIGGER_EVENTS}
+                            className={MENU_ITEM_CLASS}
+                        >
+                            {t("cameraLane.transition.menu")}
+                            <span className="text-text-subtitle ml-auto pl-12">
+                                {t(TRANSITION_NAME[transition])}
+                            </span>
+                            <CaretRightIcon size={12} />
+                        </DropdownMenu.SubTrigger>
+                        <DropdownMenu.Portal>
+                            <DropdownMenu.SubContent
+                                sideOffset={4}
+                                collisionPadding={8}
+                                {...KEEP_MENU_EVENTS}
+                                className={TIMELINE_MENU_CONTENT_CLASS}
+                            >
+                                {CUT_TRANSITIONS.map((kind) => (
+                                    <MenuItemWithReason
+                                        key={kind}
+                                        testId={`cut-menu-transition-${kind}`}
+                                        reason={transitionReason}
+                                        onHighlight={(on) =>
+                                            transitionReason === null &&
+                                            onPreview(on ? kind : null)
+                                        }
+                                        reasonTestId={`cut-menu-transition-${kind}-reason`}
+                                        checked={
+                                            kind === transition || undefined
+                                        }
+                                        onSelect={() =>
+                                            kind !== transition &&
+                                            onSetTransition(kind)
+                                        }
+                                    >
+                                        {t(TRANSITION_NAME[kind])}
+                                    </MenuItemWithReason>
+                                ))}
                             </DropdownMenu.SubContent>
                         </DropdownMenu.Portal>
                     </DropdownMenu.Sub>

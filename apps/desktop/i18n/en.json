@@ -4445,6 +4445,7 @@
             "back": "Back to cameras",
             "update": "Update {camera}",
             "noCuts": "No cuts yet",
+            "previewing": "Previewing {transition} into {camera}",
             "mode": "Director Mode",
             "modeHint": "Director Mode: follow the Cameras lane's cuts",
             "backTooltip": "Follow the Cameras lane's cuts again",
@@ -6312,6 +6313,17 @@
             "laneEye": "Cameras lane",
             "cutToHere": "Cut to {camera} here",
             "cutHereTooltip": "Add a cut to {camera} at the playhead"
+        },
+        "transition": {
+            "menu": "Transition",
+            "cut": "Cut",
+            "smooth": "Smooth move",
+            "crossfade": "Crossfade",
+            "dip": "Dip to black",
+            "counts": "{count, plural, one {# count} other {# counts}}",
+            "label": "{transition} · {counts}",
+            "firstCut": "The first cut has no camera before it, so it is always a cut",
+            "length": "Transition length"
         }
     },
     "changeShortcut": {

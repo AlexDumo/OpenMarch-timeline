@@ -1194,7 +1194,7 @@ export const cinema_shots = sqliteTable(
             .references(() => beats.id, { onDelete: "cascade" }),
         /** A camera's id in the venue's 3D View camera list; not a foreign key (the list is JSON) */
         camera_id: text(),
-        /** cut, crossfade, dipBlack, smooth, whip, craneThrough; checked in code (a later build's plays a cut) */
+        /** cut, smooth, crossfade, dip; later whip, craneThrough; checked in code (a later build's plays a cut) */
         transition: text().notNull().default("cut"),
         /** Whole counts, at least 1; `NULL` for the transition's default */
         transition_counts: integer(),
