@@ -484,6 +484,108 @@ describeDbTests("Shapes follow re-timed moves", (it) => {
         );
     });
 
+    it("a group's move dragged to start exactly at its shape's count takes the shape to its new end, 17 → 21, and one undo puts back both (#1572)", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { a, b, c, d } = await show(db);
+        const all = [a, b, c, d];
+        await moveOnly(db, all, PAGE2);
+        const id = await place(db, all, LAST_FOUR);
+        const group = await topMoveArriving(db, a, PAGE2.end);
+        const rowsBefore = await Promise.all(all.map((m) => rowsOf(db, m)));
+        // +4: the group's move now runs 17–21. It starts at the shape's count, so it doesn't run
+        // across it: the page's own moves arrive at 17 again, unburied. The shape still goes
+        // with the move that brought it, as at +3 (no jump between the two)
+        await shiftTimeline({ db, timelineId: group, delta: 4 });
+        expect(await recipe(db, id)).toEqual({
+            beat: 21,
+            members: [...all].sort(),
+        });
+        for (const marcher of all) {
+            expect(await rowsOf(db, marcher)).toEqual([
+                { start: 1, end: 9, layer: 0, timelineId: expect.any(Number) },
+                { start: 9, end: 17, layer: 0, timelineId: expect.any(Number) },
+                { start: 17, end: 21, layer: 1, timelineId: group },
+            ]);
+            expect(await topMoveArriving(db, marcher, PAGE2.end)).not.toBe(
+                group,
+            );
+        }
+        await performUndo(db);
+        expect(await recipe(db, id)).toEqual({
+            beat: 17,
+            members: [...all].sort(),
+        });
+        expect(await Promise.all(all.map((m) => rowsOf(db, m)))).toEqual(
+            rowsBefore,
+        );
+        await performRedo(db);
+        expect((await recipe(db, id))?.beat).toBe(21);
+    });
+
+    it("a group's move dragged 2 counts earlier over the page's own moves takes its shape along, 17 → 15 (#1572)", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { a, b, c, d } = await show(db);
+        const all = [a, b, c, d];
+        await moveOnly(db, all, PAGE2);
+        const id = await place(db, all, LAST_FOUR);
+        const group = await topMoveArriving(db, a, PAGE2.end);
+        const rowsBefore = await Promise.all(all.map((m) => rowsOf(db, m)));
+        // Every member's playing arrival at 17 (the group's) moves to 15. The page's own moves
+        // play at 17 again, below the group's layer, so they don't hold the shape back
+        await expectShapeAt(db, id, all, { from: 17, to: 15 }, () =>
+            shiftTimeline({ db, timelineId: group, delta: -2 }),
+        );
+        for (const marcher of all) {
+            expect(await rowsOf(db, marcher)).toEqual([
+                { start: 1, end: 9, layer: 0, timelineId: expect.any(Number) },
+                { start: 9, end: 17, layer: 0, timelineId: expect.any(Number) },
+                { start: 11, end: 15, layer: 1, timelineId: group },
+            ]);
+        }
+        await performUndo(db);
+        expect(await recipe(db, id)).toEqual({
+            beat: 17,
+            members: [...all].sort(),
+        });
+        expect(await Promise.all(all.map((m) => rowsOf(db, m)))).toEqual(
+            rowsBefore,
+        );
+    });
+
+    it("a group's move dragged earlier with only some members over the page's own moves leaves the shape at its count, everyone listed (#1572)", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { a, b, c, d } = await show(db);
+        const all = [a, b, c, d];
+        await moveOnly(db, all, PAGE2);
+        const id = await place(db, all, LAST_FOUR);
+        const group = await topMoveArriving(db, a, PAGE2.end);
+        // c and d leave for a move of their own, still arriving at 17
+        const split = await splitMarchersIntoNewMove({
+            db,
+            timelineId: group,
+            marcherIds: [c, d],
+        });
+        await timelineResolverSettled();
+        // Only a and b's arrival moves to 15: the shape stays at 17, a and b off their spots
+        await expectShapeAt(db, id, all, { from: 17, to: 17 }, () =>
+            shiftTimeline({ db, timelineId: group, delta: -2 }),
+        );
+        expect(await topMoveArriving(db, a, 15)).toBe(group);
+        expect(await topMoveArriving(db, c, 17)).toBe(split.timeline.id);
+        await performUndo(db);
+        expect(await recipe(db, id)).toEqual({
+            beat: 17,
+            members: [...all].sort(),
+        });
+        expect(await topMoveArriving(db, a, 17)).toBe(group);
+    });
+
     it("a group's move holding its marchers on two layers still takes the shape past the page's own moves, 17 → 21 (#1572)", async ({
         db,
         marchersAndPages: _,
@@ -657,6 +759,31 @@ describeDbTests("Shapes follow re-timed moves", (it) => {
             beat: 17,
             members: [...all].sort(),
         });
+    });
+
+    it("deleting a move whose row was buried at the shape's count keeps the shape: that arrival never played (#1572)", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { a, b, c, d } = await show(db);
+        const all = [a, b, c, d];
+        const id = await place(db, all, PAGE2);
+        const page = await topMoveArriving(db, a, PAGE2.end);
+        // A move on top running across the shape's count: the page's move ending at 17 is buried
+        await moveOnly(db, all, { start: 15, end: 19 }, 60);
+        const over = (await rowsOf(db, a)).find((r) => r.start === 15)!;
+        expect(over.layer).toBeGreaterThan(0);
+        expect(await recipe(db, id)).toEqual({
+            beat: 17,
+            members: [...all].sort(),
+        });
+        await expectShapeAt(db, id, all, { from: 17, to: 17 }, () =>
+            deleteTimeline({ db, timelineId: page }),
+        );
+        for (const marcher of all)
+            expect(
+                (await rowsOf(db, marcher)).some((r) => r.timelineId === page),
+            ).toBe(false);
     });
 
     it("an edit that writes new rows in place of the group's, ending at the same count, keeps the shape (a re-cut)", async ({
