@@ -265,16 +265,24 @@ function winnersByCount(
     flags: FlagCollector<CueFlagKind>,
 ): PlacedCue[] {
     const winners: PlacedCue[] = [];
-    for (const placed of cues) {
-        const last = winners[winners.length - 1];
-        if (!last || last.count !== placed.count) {
-            winners.push(placed);
-            continue;
-        }
-        if (rankOf(placed.cue) === rankOf(last.cue))
-            flags.add("clash", [last.cue.id, placed.cue.id], marcherId);
-        if (byRankThenId(placed.cue, last.cue) > 0)
-            winners[winners.length - 1] = placed;
+    // Sorted by count, rank and id: each count's run ends with its winner, and only the cues
+    // tied with it at its rank clash (two that lose to a higher rank don't)
+    for (let i = 0; i < cues.length; ) {
+        let end = i;
+        while (end + 1 < cues.length && cues[end + 1]!.count === cues[i]!.count)
+            end++;
+        const winner = cues[end]!;
+        let tied = end;
+        while (tied > i && rankOf(cues[tied - 1]!.cue) === rankOf(winner.cue))
+            tied--;
+        for (let k = tied; k < end; k++)
+            flags.add(
+                "clash",
+                [cues[k]!.cue.id, cues[k + 1]!.cue.id],
+                marcherId,
+            );
+        winners.push(winner);
+        i = end + 1;
     }
     return winners;
 }

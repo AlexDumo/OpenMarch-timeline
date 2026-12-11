@@ -23,7 +23,7 @@ export const groupName = (group: CueGroup): string =>
 export const followsGroup = (cue: DatabaseCue, group: CueGroup): boolean =>
     group.kind === "tag"
         ? cue.tagId === group.tagId
-        : cue.tagId === null && cue.section === group.section;
+        : cue.tagId == null && cue.section === group.section;
 
 /** The hand-picked cues: the ones a selection's edits join, split and replace. */
 export const handPickedCues = (
@@ -40,10 +40,10 @@ export const rivalsOf = (
     cue: Pick<DatabaseCue, "tagId" | "section">,
 ): readonly DatabaseCue[] =>
     cues.filter((c) =>
-        cue.tagId !== null
+        cue.tagId != null
             ? c.tagId === cue.tagId
-            : cue.section !== null
-              ? c.tagId === null && c.section === cue.section
+            : cue.section != null
+              ? c.tagId == null && c.section === cue.section
               : !isFollowingCue(c),
     );
 

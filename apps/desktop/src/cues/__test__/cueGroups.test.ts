@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { DatabaseCue } from "@/db-functions/cues";
 import { HAND_PICKED_RANK, SECTION_RANK, tagRank } from "@/db-functions/cues";
 import { planEquipmentSet } from "../equipment";
+import { planFacingEdit } from "../facingSplit";
+import { planCueCarry } from "@/db-functions/cues";
 import { planForGroup, rivalsOf, wholeGroupsIn } from "../cueGroups";
 
 const cue = (
@@ -120,5 +122,81 @@ describe("rivalsOf", () => {
         expect(rivalsOf(cues, cues[0]!).map((c) => c.id)).toEqual([1]);
         expect(rivalsOf(cues, cues[1]!).map((c) => c.id)).toEqual([2]);
         expect(rivalsOf(cues, cues[3]!).map((c) => c.id)).toEqual([4]);
+    });
+});
+
+describe("edits keep hand-picked and following cues apart (review of #1629)", () => {
+    const facing = (
+        id: number,
+        value: string,
+        marcherIds: number[],
+        group: { tagId?: number } = {},
+    ): DatabaseCue => ({
+        ...cue(id, value, marcherIds, group),
+        type: "facing",
+    });
+    const relabelFor = () => "relabelled";
+
+    it("a hand-picked Facing cue turned to match a tag's cue on its count doesn't join it", () => {
+        const tagCue = facing(1, "builtin:facing.front", [1, 2], { tagId: 10 });
+        const own = facing(2, "builtin:facing.back", [3]);
+        const plan = planFacingEdit({
+            cues: [tagCue, own],
+            cueId: 2,
+            set: { value: "builtin:facing.front", settings: {} },
+            relabelFor,
+        });
+        expect(plan?.deletedCueIds ?? []).not.toContain(2);
+        expect(plan?.modifiedCues.some((m) => m.id === 1)).toBe(false);
+    });
+
+    it("a tag's Facing cue turned to match a hand-picked cue stays the tag's", () => {
+        const tagCue = facing(1, "builtin:facing.front", [1, 2], { tagId: 10 });
+        const own = facing(2, "builtin:facing.back", [3]);
+        const plan = planFacingEdit({
+            cues: [tagCue, own],
+            cueId: 1,
+            set: { value: "builtin:facing.back", settings: {} },
+            relabelFor,
+        });
+        expect(plan?.deletedCueIds ?? []).not.toContain(1);
+        expect(plan?.modifiedCues.some((m) => m.id === 2)).toBe(false);
+    });
+});
+
+describe("planCueCarry with following cues", () => {
+    const carry = (
+        id: number,
+        beatId: number,
+        group: string | null,
+        marcherIds: number[] = [],
+    ) => ({ id, type: "look", beatId, length: null, marcherIds, group });
+
+    it("keeps one cue per group on the landing beat: the existing one, then the last in time", () => {
+        // Beats 3 and 4 go; their cues land on 5, where the tag already has one
+        const result = planCueCarry(
+            [
+                carry(1, 4, "tag:10"),
+                carry(2, 3, "tag:10"),
+                carry(3, 5, "tag:10"),
+                carry(4, 3, "tag:11"),
+                carry(5, 4, "tag:11"),
+            ],
+            new Set([3, 4]),
+            (c) => ({ to: 5, at: c.beatId }),
+        );
+        // Tag 10 keeps its cue on beat 5; tag 11 keeps its later one (beat 4)
+        expect(result.dropped).toEqual([1, 2, 4]);
+        expect(result.moved.map((m) => m.cueId)).toEqual([5]);
+    });
+
+    it("never takes a hand-picked cue's performers for a group's cue, or the other way", () => {
+        const result = planCueCarry(
+            [carry(1, 3, null, [7]), carry(2, 3, "section:Snare")],
+            new Set([3]),
+            () => ({ to: 5, at: 0 }),
+        );
+        expect(result.dropped).toEqual([]);
+        expect(result.moved.map((m) => m.cueId).sort()).toEqual([1, 2]);
     });
 });

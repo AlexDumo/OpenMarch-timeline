@@ -1,5 +1,6 @@
 import { equipmentCatalog, EQUIPMENT_NONE } from "@openmarch/core";
 import { showPropsPanel } from "@/components/items/openProps";
+import { isFollowingCue } from "@/db-functions/cues";
 import { parseShowAssetRef } from "@/showAssets/ref";
 import { publishCueCommands } from "@/cues/latestCueCommands";
 import { useIsPlaying } from "@/context/IsPlayingContext";
@@ -418,6 +419,13 @@ export function useCueActionHandlers() {
 
     const editable = !isPlaying && commands.cue !== null;
     const visibleCue = commands.cue?.type === "visible";
+    // A cue that follows a tag or section takes its performers from the group (#1621)
+    const followsWhy =
+        commands.cue && isFollowingCue(commands.cue)
+            ? tolgee.t("cues.reason.followsGroup", {
+                  name: commands.cue.label ?? "",
+              })
+            : undefined;
     // Who the picked cue's Add/Remove selected reaches: Facing and Visible cues take props too
     const reachedIds =
         facingCue || visibleCue ? commands.facingIds : commands.selectedIds;
@@ -425,6 +433,7 @@ export function useCueActionHandlers() {
         enabled: editable && commands.edited("add") !== null,
         disabledReason:
             cueWhy ??
+            followsWhy ??
             (reachedIds.length === 0
                 ? tolgee.t("actions.shape.noMarchersSelected")
                 : commands.edited("add") === null
@@ -438,6 +447,7 @@ export function useCueActionHandlers() {
             enabled: editable && commands.edited("remove") !== null,
             disabledReason:
                 cueWhy ??
+                followsWhy ??
                 (reachedIds.length === 0
                     ? tolgee.t("actions.shape.noMarchersSelected")
                     : commands.edited("remove") === null

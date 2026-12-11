@@ -774,18 +774,33 @@ export default function FieldContextMenu({
         const commands = latestCueCommands();
         if (!equipment || !commands || commands.wholeGroups.length === 0)
             return null;
-        const ready = commands.canSet("usual");
-        const item = (testId: string, label: string, onSelect: () => void) => (
-            <DropdownMenu.Item
-                key={testId}
-                data-testid={testId}
-                disabled={!ready}
-                onSelect={onSelect}
-                className={MENU_ITEM_CLASS}
-            >
-                {label}
-            </DropdownMenu.Item>
-        );
+        // Ready as the menu's own Equipment entries are: paused, at a count. When not, each
+        // entry says why, as theirs do
+        const blocked = !enabled(USUAL) && !isActionChecked(USUAL);
+        const reason = blocked ? actionDisabledReason(USUAL) : undefined;
+        const item = (testId: string, label: string, onSelect: () => void) =>
+            reason ? (
+                <MenuItemWithReason
+                    key={testId}
+                    testId={testId}
+                    reason={reason}
+                    reasonTestId={`${testId}-reason`}
+                    onSelect={onSelect}
+                    className={MENU_ITEM_CLASS}
+                >
+                    {label}
+                </MenuItemWithReason>
+            ) : (
+                <DropdownMenu.Item
+                    key={testId}
+                    data-testid={testId}
+                    disabled={blocked}
+                    onSelect={onSelect}
+                    className={MENU_ITEM_CLASS}
+                >
+                    {label}
+                </DropdownMenu.Item>
+            );
         return commands.wholeGroups.map((group) => {
             const key =
                 group.kind === "tag"

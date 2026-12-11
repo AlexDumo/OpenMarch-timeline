@@ -5073,6 +5073,7 @@
             "noCue": "Pick a cue in the Equipment lane first",
             "allIn": "The selected performers are already in this cue",
             "noneIn": "None of the selected performers is in this cue",
+            "followsGroup": "This cue follows {name}: add or remove performers there",
             "atPlayhead": "The cue is already on the playhead's count",
             "endBeforeStart": "Move the playhead after the cue's start first.",
             "endsAtPlayhead": "The cue already ends at the playhead.",

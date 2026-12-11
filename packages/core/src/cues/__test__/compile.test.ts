@@ -304,6 +304,18 @@ describe("the latest cue per performer wins", () => {
         expect(compiled.flags).toEqual([]);
     });
 
+    it("flags no clash between two cues that both lose to a higher rank", () => {
+        const compiled = compile([
+            { ...cue(10, "look", 4, "builtin:look.guard", [1]), rank: 2 },
+            { ...cue(11, "look", 4, "builtin:look.guard", [1]), rank: 2 },
+            { ...cue(12, "look", 4, "builtin:look.band", [1]), rank: 3 },
+        ]);
+        expect(valueAt(compiled.segments(1, "look"), 6)).toBe(
+            "builtin:look.band",
+        );
+        expect(compiled.flags).toEqual([]);
+    });
+
     it("still lets a later count beat a higher rank", () => {
         const compiled = compile([
             { ...cue(10, "look", 4, "builtin:look.band", [1]), rank: 3 },

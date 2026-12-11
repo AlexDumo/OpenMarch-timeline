@@ -482,7 +482,9 @@ export function useCueCommands(): CueCommands {
                 if (!cue || !next) return;
                 if (change === "add" && show) {
                     const plan = planAddToCue({
-                        cues: show.cues,
+                        // A selection joining a cue leaves only hand-picked ones: a group's
+                        // cue keeps its members, and the hand-picked cue wins by rank
+                        cues: handPickedCues(show.cues),
                         cueId: cue.id,
                         marcherIds: idsFor(cue),
                         countOf: (beatId) => show.countOfBeat.get(beatId),
