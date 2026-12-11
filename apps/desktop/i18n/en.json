@@ -688,7 +688,7 @@
             }
         },
         "editShape": {
-            "description": "Edits a placed shape's parameters at `when`, as one undo step, matching the person's shape handles, floating editor and Rows menu. Pass the shape's `sh_` id from list_shapes or place_shape and any parameters to change: center, rotation_degrees, flip, spacing_steps, depth_steps, width_steps, radius_steps, columns, rows, row_counts, row_spacing_steps, row_slant_steps, row_direction, mode, start, end, points, closed, spacing_mode, sweep_degrees, ends or stretch. Members keep their spots in the shape unless a new layout (like columns/rows or fill mode) lays them out again. Editing a shape carried onto a later page gives that page its own copy and leaves the earlier page untouched.",
+            "description": "Edits a placed shape's parameters at `when`, as one undo step, matching the person's shape handles, floating editor and Rows menu. Pass the shape's `sh_` id from list_shapes or place_shape and any parameters to change: center (for an arc, its circle/ellipse center, matching list_shapes and place_shape), rotation_degrees, flip, spacing_steps, depth_steps, width_steps, radius_steps, columns, rows, row_counts, row_spacing_steps, row_slant_steps, row_direction, mode, start, end, points, closed, spacing_mode, sweep_degrees, ends or stretch. Moving `start` or `end` uses each kind's end-handle drag (locked spacing keeps the interval and other end; an arc past 180° slides round its circle/ellipse). Members keep their spots in the shape unless a new layout (like columns/rows or fill mode) lays them out again. Editing a shape carried onto a later page gives that page its own copy and leaves the earlier page untouched.",
             "step": "Edit shape",
             "summary": "{count, plural, =0 {Updated the {kind} shape.} one {Edited the {kind} shape (# marcher moved).} other {Edited the {kind} shape (# marchers moved).}}",
             "summaryDryRun": "{count, plural, =0 {Would update the {kind} shape.} one {Would edit the {kind} shape (# marcher would move).} other {Would edit the {kind} shape (# marchers would move).}}",
@@ -696,9 +696,11 @@
             "unchanged": "That shape already has those settings here, so nothing changed."
         },
         "ungroupShape": {
-            "description": "Ungroups a placed shape at `when`, as one undo step, matching the app's Shape: Ungroup action: every marcher stays on its spot and stops being part of the shape. On the shape's own page, the shape is dropped from there on; on a later page it was carried onto, earlier pages keep the shape and this page and later ones drop it. Pass the shape's `sh_` id from list_shapes or place_shape.",
+            "description": "Ungroups a placed shape at `when`, as one undo step, matching the app's Shape: Ungroup action: every marcher stays on its spot and stops being part of the shape. On the shape's own page, the shape is removed (`removed_shapes`); on a later page it was carried onto, earlier pages keep the shape and this page and later ones drop it (`ended_shapes`). In Basic mode, ungrouping a carried shape is refused if any member has an Expert move on that page. Pass the shape's `sh_` id from list_shapes or place_shape.",
             "step": "Ungroup shape",
             "summary": "{count, plural, one {Ungrouped the {kind} shape (# marcher stayed on its spot).} other {Ungrouped the {kind} shape (# marchers stayed on their spots).}}",
+            "summaryCarried": "{count, plural, one {Ungrouped the {kind} shape from this page on (# marcher stayed on its spot); earlier pages keep it.} other {Ungrouped the {kind} shape from this page on (# marchers stayed on their spots); earlier pages keep it.}}",
+            "summaryCarriedDryRun": "{count, plural, one {Would ungroup the {kind} shape from this page on (# marcher stays on its spot); earlier pages would keep it.} other {Would ungroup the {kind} shape from this page on (# marchers stay on their spots); earlier pages would keep it.}}",
             "summaryDryRun": "{count, plural, one {Would ungroup the {kind} shape (# marcher stays on its spot).} other {Would ungroup the {kind} shape (# marchers stay on their spots).}}",
             "title": "Ungroup shape"
         },
@@ -6708,7 +6710,7 @@
                 "title": "List the cues"
             },
             "listShapes": {
-                "description": "Lists the placed shapes standing at a page (optionally at a `count` inside it), at a `beat`, or at the end of the person's time selection (`context` token from get_context). Each shape includes its `sh_` id, kind (box, circle, line, arc or group), member `m_` ids, spot count, placed beat, and parameters in steps and degrees (matching place_shape and edit_shape). Read only.",
+                "description": "Lists the placed shapes standing at a page (optionally at a `count` inside it), at a `beat`, or at the end of the person's time selection (`context` token from get_context). Each shape includes its `sh_` id, kind (box, circle, line, arc or group), member `m_` ids, spot count, placed beat, and parameters in steps and degrees (matching place_shape and edit_shape; an arc's `center` is its circle/ellipse center). Read only.",
                 "noTimeSelection": "Nothing is selected on the timeline. Pass a page id or beat instead.",
                 "summary": "{count, plural, one {# placed shape.} other {# placed shapes.}}",
                 "title": "List placed shapes"

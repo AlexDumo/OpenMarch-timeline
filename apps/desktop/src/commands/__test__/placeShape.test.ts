@@ -48,6 +48,7 @@ import {
     shapeContextFor,
 } from "@/shapes/field/shapeFieldContext";
 import { currentShapeField, setShapeField } from "@/shapes/field/shapeField";
+import { toolEnvFor } from "@/shapes/tool/toolEnv";
 import type { AnyToolKind, ToolEnv } from "@/shapes/tool/toolKind";
 import {
     openTool,
@@ -1085,6 +1086,66 @@ describeDbTests("place_shape", (it) => {
             expect(y).toBeCloseTo(byPerson[i]![1], 6);
         });
         expect(comparable(await readAllShapeRecipes(db))).toEqual(personRecipe);
+    });
+
+    it("diagonal line between yard lines keeps measured: x matching the person's draw", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        await startTimelineResolver(db);
+        const page2 = await page2Of(db);
+        const field = await registerField(db);
+        const everyone = useTimelineResolverStore
+            .getState()
+            .resolver!.marcherIds();
+        const step = field.pixelsPerStep;
+        const centerFront = field.centerFrontPoint;
+        // -8 steps (45 yard line) to 0 steps (50 yard line), diagonal in y
+        const from = {
+            x: centerFront.xPixels - 8 * step,
+            y: centerFront.yPixels - 20 * step,
+        };
+        const to = {
+            x: centerFront.xPixels,
+            y: centerFront.yPixels - 30 * step,
+        };
+
+        useTimelineSelectionStore.getState().selectRange(9, 17);
+        const shapeField = currentShapeField()!;
+        const personEnv = toolEnvFor(shapeField, undefined, { snapOn: false });
+        let tool = openTool(lineTool, marchersOnField(shapeField, IDS));
+        tool = press(tool, from, personEnv);
+        tool = pointerMove(tool, to, personEnv);
+        tool = release(tool, shapeContextFor(shapeField, false));
+        expect(tool.params).not.toBeNull();
+        expect((tool.params as LineParams).measured).toBe("x");
+        expect(await placeShape(tool, new QueryClient())).toBe(true);
+        await timelineResolverSettled();
+        const byPerson = spotsAt17(everyone);
+        const personRecipe = comparable(await readAllShapeRecipes(db));
+        await performUndo(db);
+        await timelineResolverSettled();
+
+        useTimelineSelectionStore.getState().reset();
+        const result = await agentPlaces({
+            performers: IDS.map((id) => `m_${id}`),
+            when: { page: `pg_${page2}` },
+            shape: {
+                kind: "line",
+                start: { x_steps: -8, y_steps: 20 },
+                end: { x_steps: 0, y_steps: 30 },
+            },
+        });
+        expect(result).toMatchObject({ ok: true });
+        await timelineResolverSettled();
+        const byAgent = spotsAt17(everyone);
+        byAgent.forEach(([x, y], i) => {
+            expect(x).toBeCloseTo(byPerson[i]![0], 6);
+            expect(y).toBeCloseTo(byPerson[i]![1], 6);
+        });
+        const recipes = await readAllShapeRecipes(db);
+        expect((recipes[0]!.params as LineParams).measured).toBe("x");
+        expect(comparable(recipes)).toEqual(personRecipe);
     });
 
     it("places a line from start, direction and spacing, and keeps order along an existing line", async ({

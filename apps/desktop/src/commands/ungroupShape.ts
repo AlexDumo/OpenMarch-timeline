@@ -21,7 +21,9 @@ import { refuse, succeed } from "./runCommand";
 import {
     agentKindOf,
     ChangedSinceRead,
+    partlyHeldRefusal,
     readPlacedShapesAt,
+    shapeMemberRefusal,
 } from "./shapeHelpers";
 import { timelineRefusal } from "./timelineRefusals";
 import { resolveWhen, targetOf, whenSchema } from "./when";
@@ -86,22 +88,29 @@ async function runUngroupShape(
             plan.target,
             memberIds.map((marcherId) => ({ marcherId })),
         ).locked;
-        if (basicLocked.length > 0) {
-            const { ids: _ids, ...refusal } = timelineRefusal(
-                basicLockedRefusal(basicLocked),
+        if (basicLocked.length > 0)
+            return shapeMemberRefusal(
+                timelineRefusal(basicLockedRefusal(basicLocked)),
             );
-            return { ...refusal, param: "shape" };
-        }
+        const heldRefusal = await partlyHeldRefusal(ctx.db, memberIds, plan);
+        if (heldRefusal) return heldRefusal;
     }
 
     const kind = agentKindOf(box);
     const count = box.recipe.members.length;
     if (ctx.dryRun)
         return succeed(
-            tolgee.t("commands.ungroupShape.summaryDryRun", { kind, count }),
+            tolgee.t(
+                carried
+                    ? "commands.ungroupShape.summaryCarriedDryRun"
+                    : "commands.ungroupShape.summaryDryRun",
+                { kind, count },
+            ),
             {
                 target,
-                changed: { removed_shapes: [box.recipe.id] },
+                changed: carried
+                    ? { ended_shapes: [box.recipe.id] }
+                    : { removed_shapes: [box.recipe.id] },
                 dryRun: true,
             },
         );
@@ -132,13 +141,12 @@ async function runUngroupShape(
                     "stale_revision",
                     tolgee.t("commands.refusals.changedWhilePlanning"),
                 );
-            const { ids: _ids, ...refusal } = timelineRefusal(error);
-            return { ...refusal, param: "shape" };
+            return shapeMemberRefusal(timelineRefusal(error));
         }
         if (!ctx.committed())
             return succeed(tolgee.t("commands.results.unchanged"), {
                 target,
-                changed: { removed_shapes: [] },
+                changed: { ended_shapes: [] },
             });
         await timelineResolverSettled();
     } else {
@@ -155,10 +163,20 @@ async function runUngroupShape(
         invalidatePlacedBoxes();
     }
 
-    return succeed(tolgee.t("commands.ungroupShape.summary", { kind, count }), {
-        target,
-        changed: { removed_shapes: [box.recipe.id] },
-    });
+    return succeed(
+        tolgee.t(
+            carried
+                ? "commands.ungroupShape.summaryCarried"
+                : "commands.ungroupShape.summary",
+            { kind, count },
+        ),
+        {
+            target,
+            changed: carried
+                ? { ended_shapes: [box.recipe.id] }
+                : { removed_shapes: [box.recipe.id] },
+        },
+    );
 }
 
 export const ungroupShapeCommand: CommandDefinition<UngroupShapeParams> = {

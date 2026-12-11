@@ -20,53 +20,50 @@ import {
     useTimelineResolverStore,
 } from "@/timeline/timelineStore";
 import {
+    arcEnds,
+    arcFootprint,
+    arcGuide,
+    arcStretch,
     bendOf,
+    END_KEYS,
     flippedArc,
+    isWide,
     MAX_BEND,
     MIN_BEND,
     withArcRadius,
-    withDegrees,
-    withEnds,
-    withEndsAt,
-    withFootprint,
     withStretch,
 } from "@/shapes/arc/arcGeometry";
 import {
-    boxDistribution,
+    acrossOf,
     isSpread,
     ranksOf,
     type BoxParams,
 } from "@/shapes/box/boxGeometry";
-import {
-    radiusOf,
-    withInterval as withCircleInterval,
-    grownFromPivot as circleGrownFromPivot,
-    type CircleParams,
-} from "@/shapes/circle/circleGeometry";
+import { radiusOf, type CircleParams } from "@/shapes/circle/circleGeometry";
 import { closedOf } from "@/shapes/distribute/modes";
 import {
     withFiles,
     withRanks,
     withSpacing as withBoxSpacing,
 } from "@/shapes/editor/boxEdits";
-import { DEGREE } from "@/shapes/frame/frame";
-import { flipShape, turnShape } from "@/shapes/frame/gestures";
+import { DEGREE, rotationDegrees } from "@/shapes/frame/frame";
+import { flipShape, shapeTurn, turnShape } from "@/shapes/frame/gestures";
 import { carryPivot, pivotOf } from "@/shapes/frame/pivot";
 import {
+    groupInterval,
     withGroupInterval,
     type GroupParams,
 } from "@/shapes/group/groupGeometry";
 import {
-    closeLine,
     isClosed,
-    openLine,
+    lineInterval,
     SMOOTH,
-    withSpacing as withLineSpacing,
     type LineParams,
     type LinePoint,
 } from "@/shapes/line/lineGeometry";
 import {
     drawnSpots,
+    layRows,
     LINE_ROWS,
     rowFrame,
     withRowsSet,
@@ -74,11 +71,7 @@ import {
 import { keptInterval } from "@/shapes/line/lineTool";
 import { MAX_ROWS, rowsOf } from "@/shapes/line/rowsParams";
 import { shapeContextAt } from "@/shapes/field/shapeFieldContext";
-import {
-    carriedOnto,
-    recipeOrderFields,
-    sameParams,
-} from "@/shapes/placed/commitBox";
+import { carriedOnto, recipeOrderFields } from "@/shapes/placed/commitBox";
 import { liveTargets } from "@/shapes/placed/liveBox";
 import type { PlacedBox } from "@/shapes/placed/placedBox";
 import { invalidatePlacedBoxes } from "@/shapes/placed/placedBoxStore";
@@ -98,8 +91,13 @@ import {
     ChangedSinceRead,
     changedMarchers,
     exactToolEnv,
+    partlyHeldRefusal,
     readPlacedShapesAt,
+    sameAngleDegrees,
+    sameRounded,
+    sameStepPoint,
     SHAPE_ISSUE_KEYS,
+    shapeMemberRefusal,
     stepPointSchema,
     toFieldPoint,
     type AgentShapeKind,
@@ -155,7 +153,7 @@ const params = z
         center: stepPointSchema
             .optional()
             .describe(
-                "Move the shape so its center stands here, in steps from the center front. Works on any shape; refused with start, end or points.",
+                "Move the shape so its center stands here, in steps from the center front (for an arc, the center of its circle/ellipse, matching place_shape and list_shapes). Works on any shape; refused with start, end or points.",
             ),
         rotation_degrees: z
             .number()
@@ -260,12 +258,12 @@ const params = z
         start: stepPointSchema
             .optional()
             .describe(
-                "For a line or arc: move the first end point here. Refused with points or center.",
+                "For a line or arc: move the first end point here using the shape's end handle drag (with locked spacing, the other end and spacing stay put; on an arc past 180°, slides round its circle/ellipse). Refused with points or center.",
             ),
         end: stepPointSchema
             .optional()
             .describe(
-                "For a line or arc: move the last end point here. Refused with points or center.",
+                "For a line or arc: move the last end point here using the shape's end handle drag (with locked spacing, the other end and spacing stay put; on an arc past 180°, slides round its circle/ellipse). Refused with points or center.",
             ),
         points: z
             .array(lineEditPointSchema)
@@ -456,6 +454,221 @@ function setRowCount(
     return next;
 }
 
+/** Whether two recipe params match, allowing tiny float noise on numbers */
+function sameParamsApprox(a: unknown, b: unknown): boolean {
+    if (a === b) return true;
+    if (typeof a === "number" && typeof b === "number")
+        return Math.abs(a - b) < 1e-9;
+    if (typeof a !== "object" || typeof b !== "object" || !a || !b)
+        return false;
+    if (Array.isArray(a) !== Array.isArray(b)) return false;
+    const entries = (o: object) =>
+        Object.entries(o).filter(([, v]) => v !== undefined);
+    const ea = entries(a);
+    const eb = new Map(entries(b));
+    return (
+        ea.length === eb.size &&
+        ea.every(([k, v]) => eb.has(k) && sameParamsApprox(v, eb.get(k)))
+    );
+}
+
+/** Pick a named `ToolChoice` value on `kind`, carrying the pivot */
+function pickChoice<P>(
+    kind: PlacedBox["kind"],
+    p: P,
+    spots: number,
+    key: string,
+    value: string,
+    env: ReturnType<typeof exactToolEnv>,
+): P {
+    const choice = kind.choices?.find((c) => c.key === key);
+    if (!choice) return p;
+    return carryPivot(p, choice.pick(p, spots, value, env)) as P;
+}
+
+/** Set a named `ToolParam` numeric value on `kind`, carrying the pivot */
+function setKindParam<P>(
+    kind: PlacedBox["kind"],
+    p: P,
+    spots: number,
+    key: string,
+    value: number,
+    env: ReturnType<typeof exactToolEnv>,
+): P | null {
+    const param = kind.params.find((item) => item.key === key);
+    const next = param?.set?.(p, spots, value, env);
+    return next ? (carryPivot(p, next) as P) : null;
+}
+
+/**
+ * Drag two ends in an order that never collapses a segment onto itself when one target is near
+ * the other end's starting spot (or when swapping both ends directly).
+ */
+function dragTwoEnds(
+    lp: LineParams,
+    firstKey: string,
+    secondKey: string,
+    a: XY,
+    b: XY,
+    step: number,
+    allowSwapDetour: boolean,
+    drag: (cur: LineParams, key: string, to: XY) => LineParams,
+): LineParams {
+    const curA = lp.points[0]!;
+    const curB = lp.points[lp.points.length - 1]!;
+    const aNearOldB =
+        allowSwapDetour && Math.hypot(a.x - curB.x, a.y - curB.y) < step / 2;
+    const bNearOldA =
+        allowSwapDetour && Math.hypot(b.x - curA.x, b.y - curA.y) < step / 2;
+    if (aNearOldB && bNearOldA && lp.spacing.mode !== "keep") {
+        const dx = curB.x - curA.x;
+        const dy = curB.y - curA.y;
+        const len = Math.hypot(dx, dy) || 1;
+        let next = drag(lp, firstKey, {
+            x: curA.x - (dy / len) * step,
+            y: curA.y + (dx / len) * step,
+        });
+        next = drag(next, secondKey, b);
+        return drag(next, firstKey, a);
+    }
+    if (aNearOldB) return drag(drag(lp, secondKey, b), firstKey, a);
+    return drag(drag(lp, firstKey, a), secondKey, b);
+}
+
+/** Move a Line's `start` and/or `end` through `lineTool.dragHandle` (matching the person's handle drag) */
+// eslint-disable-next-line complexity
+function dragLineEnds(
+    lp: LineParams,
+    spots: number,
+    input: Pick<EditShapeParams, "start" | "end">,
+    field: FieldProperties,
+    env: ReturnType<typeof exactToolEnv>,
+    kind: PlacedBox["kind"],
+): { params: LineParams } | { refusal: CommandRefusal } {
+    const lastIdx = lp.points.length - 1;
+    const curA = lp.points[0]!;
+    const curB = lp.points[lastIdx]!;
+    const startChanged =
+        input.start !== undefined && !sameStepPoint(field, curA, input.start);
+    const endChanged =
+        input.end !== undefined && !sameStepPoint(field, curB, input.end);
+    if (!startChanged && !endChanged) return { params: lp };
+
+    const a = startChanged
+        ? toFieldPoint(field, input.start!)
+        : { x: curA.x, y: curA.y };
+    const b = endChanged
+        ? toFieldPoint(field, input.end!)
+        : { x: curB.x, y: curB.y };
+    const step = field.pixelsPerStep;
+    const endParam = input.end !== undefined ? "end" : "start";
+    if (lp.points.length === 2) {
+        const minGap = lp.spacing.mode === "keep" ? 1e-6 : step / 2 - 1e-9;
+        if (Math.hypot(b.x - a.x, b.y - a.y) < minGap)
+            return {
+                refusal: invalid(
+                    endParam,
+                    "at least 0.5 steps from the other end",
+                ),
+            };
+    }
+
+    // Never auto-close an open multi-point line while moving an end handle
+    const dragEnv = { ...env, hitRadius: -1 };
+    const drag = (cur: LineParams, key: string, to: XY): LineParams =>
+        carryPivot(
+            cur,
+            kind.dragHandle(cur, spots, key, to, dragEnv) as LineParams,
+        );
+    const lastKey = `p${lastIdx}`;
+    const next =
+        startChanged && endChanged
+            ? dragTwoEnds(lp, "p0", lastKey, a, b, step, true, drag)
+            : startChanged
+              ? drag(lp, "p0", a)
+              : drag(lp, lastKey, b);
+    return { params: next };
+}
+
+/** Move an Arc's `start` and/or `end` through `arcTool.dragHandle` (matching narrow, wide and keep drags) */
+// eslint-disable-next-line complexity
+function dragArcEnds(
+    ap: LineParams,
+    spots: number,
+    input: Pick<EditShapeParams, "start" | "end">,
+    field: FieldProperties,
+    env: ReturnType<typeof exactToolEnv>,
+    kind: PlacedBox["kind"],
+): { params: LineParams } | { refusal: CommandRefusal } {
+    const curA = ap.points[0]!;
+    const curB = ap.points[1]!;
+    const startChanged =
+        input.start !== undefined && !sameStepPoint(field, curA, input.start);
+    const endChanged =
+        input.end !== undefined && !sameStepPoint(field, curB, input.end);
+    if (!startChanged && !endChanged) return { params: ap };
+
+    const a = startChanged
+        ? toFieldPoint(field, input.start!)
+        : { x: curA.x, y: curA.y };
+    const b = endChanged
+        ? toFieldPoint(field, input.end!)
+        : { x: curB.x, y: curB.y };
+    const step = field.pixelsPerStep;
+    const endParam = input.end !== undefined ? "end" : "start";
+    if (isWide(ap)) {
+        const g = arcGuide(ap);
+        if (g) {
+            if (
+                startChanged &&
+                Math.hypot(a.x - g.center.x, a.y - g.center.y) < 1e-6
+            )
+                return {
+                    refusal: invalid(
+                        "start",
+                        "away from the arc's circle center",
+                    ),
+                };
+            if (
+                endChanged &&
+                Math.hypot(b.x - g.center.x, b.y - g.center.y) < 1e-6
+            )
+                return {
+                    refusal: invalid(
+                        "end",
+                        "away from the arc's circle center",
+                    ),
+                };
+        }
+    } else if (Math.hypot(b.x - a.x, b.y - a.y) < step / 2 - 1e-9) {
+        return {
+            refusal: invalid(endParam, "at least 0.5 steps from the other end"),
+        };
+    }
+
+    const drag = (cur: LineParams, key: string, to: XY): LineParams =>
+        carryPivot(
+            cur,
+            kind.dragHandle(cur, spots, key, to, env) as LineParams,
+        );
+    const next =
+        startChanged && endChanged
+            ? dragTwoEnds(
+                  ap,
+                  END_KEYS[0],
+                  END_KEYS[1],
+                  a,
+                  b,
+                  step,
+                  !isWide(ap),
+                  drag,
+              )
+            : startChanged
+              ? drag(ap, END_KEYS[0], a)
+              : drag(ap, END_KEYS[1], b);
+    return { params: next };
+}
+
 /** Apply Rows menu edits to an open Line or Arc */
 // eslint-disable-next-line complexity, max-lines-per-function
 function applyLineRows(
@@ -485,6 +698,7 @@ function applyLineRows(
         return { refusal: invalid(param, "only on an open line or arc") };
     }
     const env = exactToolEnv(field);
+    const step = field.pixelsPerStep;
     const maxRows = Math.min(MAX_ROWS, spots);
     let next = p;
 
@@ -504,61 +718,95 @@ function applyLineRows(
                     `${input.row_counts.length} to match row_counts`,
                 ),
             };
-        const resized = setRowCount(next, spots, input.row_counts.length, env);
-        if (!resized)
-            return {
-                refusal: invalid("row_counts", `between 1 and ${maxRows} rows`),
-            };
-        next = resized;
-        const cur = rowsOf(next);
-        if (cur && input.row_counts.length > 1) {
-            const { sign } = rowFrame(next);
-            const order = cur.list.map((_, i) => i);
-            if (sign === -1) order.reverse();
-            const list = cur.list.map((r) => ({ ...r }));
-            order.forEach((rowIdx, pos) => {
-                list[rowIdx] = {
-                    ...list[rowIdx]!,
-                    count: input.row_counts![pos]!,
+        const curRows = rowsOf(next);
+        const curOrdered = curRows
+            ? (() => {
+                  const laid = layRows(next, spots);
+                  const { sign } = rowFrame(next);
+                  return (sign === 1 ? laid : [...laid].reverse()).map(
+                      (r) => r.count,
+                  );
+              })()
+            : [spots];
+        const sameCounts =
+            curOrdered.length === input.row_counts.length &&
+            curOrdered.every((c, i) => c === input.row_counts![i]);
+        if (!sameCounts) {
+            const resized = setRowCount(
+                next,
+                spots,
+                input.row_counts.length,
+                env,
+            );
+            if (!resized)
+                return {
+                    refusal: invalid(
+                        "row_counts",
+                        `between 1 and ${maxRows} rows`,
+                    ),
                 };
-            });
-            next = withRowsSet(next, { ...cur, list });
+            next = resized;
+            const cur = rowsOf(next);
+            if (cur && input.row_counts.length > 1) {
+                const { sign } = rowFrame(next);
+                const order = cur.list.map((_, i) => i);
+                if (sign === -1) order.reverse();
+                const list = cur.list.map((r) => ({ ...r }));
+                order.forEach((rowIdx, pos) => {
+                    list[rowIdx] = {
+                        ...list[rowIdx]!,
+                        count: input.row_counts![pos]!,
+                    };
+                });
+                next = withRowsSet(next, { ...cur, list });
+            }
         }
     } else if (input.rows !== undefined) {
         if (input.rows > maxRows)
             return { refusal: invalid("rows", `between 1 and ${maxRows}`) };
-        const resized = setRowCount(next, spots, input.rows, env);
-        if (!resized)
-            return { refusal: invalid("rows", `between 1 and ${maxRows}`) };
-        next = resized;
+        if (input.rows !== (rowsOf(next)?.list.length ?? 1)) {
+            const resized = setRowCount(next, spots, input.rows, env);
+            if (!resized)
+                return { refusal: invalid("rows", `between 1 and ${maxRows}`) };
+            next = resized;
+        }
     }
 
     if (input.row_spacing_steps !== undefined) {
-        if (!rowsOf(next))
+        const cur = rowsOf(next);
+        if (!cur)
             return {
                 refusal: invalid(
                     "row_spacing_steps",
                     "requires rows > 1 on the line or arc",
                 ),
             };
-        next =
-            LINE_ROWS.apart.set!(next, spots, input.row_spacing_steps, env) ??
-            next;
+        if (!sameRounded(cur.apart / step, input.row_spacing_steps))
+            next =
+                LINE_ROWS.apart.set!(
+                    next,
+                    spots,
+                    input.row_spacing_steps,
+                    env,
+                ) ?? next;
     }
     if (input.row_slant_steps !== undefined) {
-        if (!rowsOf(next))
+        const cur = rowsOf(next);
+        if (!cur)
             return {
                 refusal: invalid(
                     "row_slant_steps",
                     "requires rows > 1 on the line or arc",
                 ),
             };
-        next =
-            LINE_ROWS.slant.set!(next, spots, input.row_slant_steps, env) ??
-            next;
+        if (!sameRounded((cur.slant ?? 0) / step, input.row_slant_steps))
+            next =
+                LINE_ROWS.slant.set!(next, spots, input.row_slant_steps, env) ??
+                next;
     }
     if (input.row_direction !== undefined) {
-        if (!rowsOf(next))
+        const cur = rowsOf(next);
+        if (!cur)
             return {
                 refusal: invalid(
                     "row_direction",
@@ -573,10 +821,11 @@ function applyLineRows(
                     `one of ${offered.join(", ")}`,
                 ),
             };
-        next = LINE_ROWS.go.pick(next, spots, input.row_direction, env);
+        if ((cur.go ?? "slide") !== input.row_direction)
+            next = LINE_ROWS.go.pick(next, spots, input.row_direction, env);
     }
 
-    return { params: next };
+    return { params: carryPivot(p, next) };
 }
 
 /** Apply all requested edits to `box.params` using the shape tool's own functions */
@@ -595,41 +844,73 @@ function applyEdits(
     const env = exactToolEnv(field);
     let next: unknown = box.params;
 
+    // 0. If unlocking spacing to "fit", unlock before end drags so the end can stretch freely
+    if (
+        (kind === "line" || kind === "arc") &&
+        input.spacing_mode === "fit" &&
+        (next as LineParams).spacing.mode !== "fit"
+    ) {
+        next = pickChoice(
+            box.kind,
+            next as LineParams,
+            spots,
+            "spacing",
+            "fit",
+            env,
+        );
+    }
+
     // 1. Line / Arc points, ends, closing
     if (kind === "line") {
         let lp = next as LineParams;
         if (input.points !== undefined) {
-            const pts: LinePoint[] = input.points.map((q) => ({
-                ...toFieldPoint(field, q),
-                tension: q.smooth ? SMOOTH : 0,
-            }));
-            if (isClosed(lp) && pts.length < 3 && input.closed !== false)
-                return {
-                    refusal: invalid(
-                        "points",
-                        "at least 3 points for a closed line",
-                    ),
-                };
-            lp = { ...lp, points: pts };
+            const samePoints =
+                input.points.length === lp.points.length &&
+                input.points.every((q, i) => {
+                    const isSmooth = lp.points[i]!.tension > 0;
+                    return (
+                        sameStepPoint(field, lp.points[i]!, q) &&
+                        Boolean(q.smooth) === isSmooth
+                    );
+                });
+            if (!samePoints) {
+                const pts: LinePoint[] = input.points.map((q) => ({
+                    ...toFieldPoint(field, q),
+                    tension: q.smooth ? SMOOTH : 0,
+                }));
+                if (isClosed(lp) && pts.length < 3 && input.closed !== false)
+                    return {
+                        refusal: invalid(
+                            "points",
+                            "at least 3 points for a closed line",
+                        ),
+                    };
+                const updated: LineParams = { ...lp, points: pts };
+                lp =
+                    updated.spacing.mode === "keep" &&
+                    !(input.closed === true && !isClosed(updated))
+                        ? carryPivot(
+                              lp,
+                              keptInterval(
+                                  updated,
+                                  drawnSpots(updated, spots),
+                                  env,
+                              ),
+                          )
+                        : carryPivot(lp, updated);
+            }
         }
         if (input.start !== undefined || input.end !== undefined) {
-            const pts = [...lp.points];
-            if (input.start !== undefined)
-                pts[0] = { ...pts[0]!, ...toFieldPoint(field, input.start) };
-            if (input.end !== undefined)
-                pts[pts.length - 1] = {
-                    ...pts[pts.length - 1]!,
-                    ...toFieldPoint(field, input.end),
-                };
-            if (
-                pts.length === 2 &&
-                Math.hypot(pts[1]!.x - pts[0]!.x, pts[1]!.y - pts[0]!.y) <
-                    step / 2 - 1e-9
-            )
-                return {
-                    refusal: invalid("end", "at least 0.5 steps from start"),
-                };
-            lp = { ...lp, points: pts };
+            const dragged = dragLineEnds(
+                lp,
+                spots,
+                input,
+                field,
+                env,
+                box.kind,
+            );
+            if ("refusal" in dragged) return dragged;
+            lp = dragged.params;
         }
         if (input.closed !== undefined) {
             if (input.closed && !isClosed(lp)) {
@@ -640,71 +921,89 @@ function applyEdits(
                             "closing a line requires at least 3 points",
                         ),
                     };
-                lp = closeLine(lp, spots, env);
+                lp = pickChoice(box.kind, lp, spots, "ends", "closed", env);
             } else if (!input.closed && isClosed(lp)) {
-                lp = openLine(lp, spots);
+                lp = pickChoice(box.kind, lp, spots, "ends", "open", env);
             }
         }
         next = lp;
     } else if (kind === "arc") {
         let ap = next as LineParams;
         if (input.start !== undefined || input.end !== undefined) {
-            const a = input.start
-                ? toFieldPoint(field, input.start)
-                : { x: ap.points[0]!.x, y: ap.points[0]!.y };
-            const b = input.end
-                ? toFieldPoint(field, input.end)
-                : { x: ap.points[1]!.x, y: ap.points[1]!.y };
-            if (Math.hypot(b.x - a.x, b.y - a.y) < step / 2 - 1e-9)
-                return {
-                    refusal: invalid("end", "at least 0.5 steps from start"),
-                };
-            ap = keptInterval(withEndsAt(ap, a, b), drawnSpots(ap, spots), env);
+            const dragged = dragArcEnds(ap, spots, input, field, env, box.kind);
+            if ("refusal" in dragged) return dragged;
+            ap = dragged.params;
         }
-        if (input.sweep_degrees !== undefined) {
+        if (
+            input.sweep_degrees !== undefined &&
+            !sameRounded(bendOf(ap), input.sweep_degrees)
+        ) {
             const wantSign = Math.sign(input.sweep_degrees) || 1;
             const curSign = Math.sign(bendOf(ap)) || 1;
-            if (wantSign !== curSign) ap = flippedArc(ap);
-            ap = keptInterval(
-                withDegrees(ap, Math.abs(input.sweep_degrees)),
-                drawnSpots(ap, spots),
-                env,
-            );
+            if (wantSign !== curSign) ap = carryPivot(ap, flippedArc(ap));
+            ap =
+                setKindParam(
+                    box.kind,
+                    ap,
+                    spots,
+                    "bend",
+                    Math.abs(input.sweep_degrees),
+                    env,
+                ) ?? ap;
         }
-        if (input.stretch !== undefined) {
-            ap = keptInterval(
-                withStretch(ap, input.stretch),
-                drawnSpots(ap, spots),
-                env,
+        if (
+            input.stretch !== undefined &&
+            !sameRounded(arcStretch(ap) ?? 1, input.stretch)
+        ) {
+            ap = carryPivot(
+                ap,
+                keptInterval(
+                    withStretch(ap, input.stretch),
+                    drawnSpots(ap, spots),
+                    env,
+                ),
             );
         }
         if (input.radius_steps !== undefined) {
-            ap = keptInterval(
-                withArcRadius(ap, input.radius_steps * step),
-                drawnSpots(ap, spots),
-                env,
-            );
+            const g = arcGuide(ap);
+            if (!g || !sameRounded(g.rx / step, input.radius_steps))
+                ap = carryPivot(
+                    ap,
+                    keptInterval(
+                        withArcRadius(ap, input.radius_steps * step),
+                        drawnSpots(ap, spots),
+                        env,
+                    ),
+                );
         }
         if (input.width_steps !== undefined) {
-            ap = keptInterval(
-                withFootprint(ap, true, input.width_steps * step, false, null),
-                drawnSpots(ap, spots),
-                env,
-            );
+            const fp = arcFootprint(ap);
+            if (!fp || !sameRounded(fp.width / step, input.width_steps))
+                ap =
+                    setKindParam(
+                        box.kind,
+                        ap,
+                        spots,
+                        "width",
+                        input.width_steps,
+                        env,
+                    ) ?? ap;
         }
         if (input.depth_steps !== undefined) {
-            ap = keptInterval(
-                withFootprint(ap, false, input.depth_steps * step, false, null),
-                drawnSpots(ap, spots),
-                env,
-            );
+            const fp = arcFootprint(ap);
+            if (!fp || !sameRounded(fp.depth / step, input.depth_steps))
+                ap =
+                    setKindParam(
+                        box.kind,
+                        ap,
+                        spots,
+                        "depth",
+                        input.depth_steps,
+                        env,
+                    ) ?? ap;
         }
-        if (input.ends !== undefined) {
-            ap = keptInterval(
-                withEnds(ap, input.ends),
-                drawnSpots(ap, spots),
-                env,
-            );
+        if (input.ends !== undefined && arcEnds(ap) !== input.ends) {
+            ap = pickChoice(box.kind, ap, spots, "ends", input.ends, env);
         }
         next = ap;
     }
@@ -754,7 +1053,11 @@ function applyEdits(
                             `at most ${spots}, the shape's spot count`,
                         ),
                     };
-                bp = withFiles(bp, spots, input.columns, env);
+                if (input.columns !== acrossOf(bp, spots))
+                    bp = carryPivot(
+                        bp,
+                        withFiles(bp, spots, input.columns, env),
+                    );
                 if (input.rows !== undefined) {
                     const actualRows = ranksOf(bp, spots);
                     if (actualRows !== input.rows)
@@ -773,11 +1076,8 @@ function applyEdits(
                             `at most ${spots}, the shape's spot count`,
                         ),
                     };
-                if (boxDistribution(bp).mode === "outline") {
-                    bp = withRanks(bp, spots, input.rows, env);
-                } else {
-                    const cols = Math.ceil(spots / input.rows);
-                    const candidate = withFiles(bp, spots, cols, env);
+                if (input.rows !== ranksOf(bp, spots)) {
+                    const candidate = withRanks(bp, spots, input.rows, env);
                     if (ranksOf(candidate, spots) !== input.rows)
                         return {
                             refusal: invalid(
@@ -785,7 +1085,7 @@ function applyEdits(
                                 `rows that ${spots} spots fill, front to back`,
                             ),
                         };
-                    bp = candidate;
+                    bp = carryPivot(bp, candidate);
                 }
             }
         }
@@ -807,21 +1107,31 @@ function applyEdits(
     // 5. Spacing, depth (box), radius (circle), spacing_mode (line/arc)
     if (kind === "line" || kind === "arc") {
         let lp = next as LineParams;
-        if (input.spacing_mode !== undefined) {
-            lp = withLineSpacing(
+        if (
+            input.spacing_mode !== undefined &&
+            lp.spacing.mode !== input.spacing_mode
+        ) {
+            lp = pickChoice(
+                box.kind,
                 lp,
-                drawnSpots(lp, spots),
+                spots,
+                "spacing",
                 input.spacing_mode,
                 env,
             );
         }
-        if (input.spacing_steps !== undefined) {
-            const intervalParam = box.kind.params.find(
-                (param) => param.key === "interval",
-            );
-            const spaced = intervalParam?.set?.(
+        if (
+            input.spacing_steps !== undefined &&
+            !sameRounded(
+                lineInterval(lp, drawnSpots(lp, spots)) / step,
+                input.spacing_steps,
+            )
+        ) {
+            const spaced = setKindParam(
+                box.kind,
                 lp,
                 spots,
+                "interval",
                 input.spacing_steps,
                 env,
             );
@@ -829,63 +1139,80 @@ function applyEdits(
                 return {
                     refusal: invalid("spacing_steps", "at least 0.5 steps"),
                 };
-            lp = spaced as LineParams;
+            lp = spaced;
         }
         next = lp;
     } else if (kind === "circle") {
         let cp = next as CircleParams;
-        if (input.radius_steps !== undefined) {
+        if (
+            input.radius_steps !== undefined &&
+            !sameRounded(radiusOf(cp, spots) / step, input.radius_steps)
+        ) {
             const rPx = input.radius_steps * step;
             const unitR = radiusOf({ ...cp, interval: 1 }, spots);
             const interval = unitR > 0 ? rPx / unitR : 2 * rPx;
-            cp = circleGrownFromPivot(cp, { ...cp, interval }, spots, env);
-        } else if (input.spacing_steps !== undefined) {
-            cp = withCircleInterval(
-                cp,
-                spots,
-                input.spacing_steps * step,
-                env,
-                true,
-            );
+            // Keep the circle's center fixed, matching dragRadius
+            cp = carryPivot(cp, { ...cp, interval });
+        } else if (
+            input.spacing_steps !== undefined &&
+            !sameRounded(cp.interval / step, input.spacing_steps)
+        ) {
+            cp =
+                setKindParam(
+                    box.kind,
+                    cp,
+                    spots,
+                    "interval",
+                    input.spacing_steps,
+                    env,
+                ) ?? cp;
         }
         next = cp;
     } else if (kind === "box") {
         let bp = next as BoxParams;
-        if (input.spacing_steps !== undefined)
-            bp = withBoxSpacing(
+        if (
+            input.spacing_steps !== undefined &&
+            !sameRounded(bp.across / step, input.spacing_steps)
+        )
+            bp = carryPivot(
                 bp,
-                "across",
-                input.spacing_steps,
-                spots,
-                env,
-                true,
+                withBoxSpacing(
+                    bp,
+                    "across",
+                    input.spacing_steps,
+                    spots,
+                    env,
+                    true,
+                ),
             );
-        if (input.depth_steps !== undefined)
-            bp = withBoxSpacing(
+        if (
+            input.depth_steps !== undefined &&
+            !sameRounded(bp.deep / step, input.depth_steps)
+        )
+            bp = carryPivot(
                 bp,
-                "deep",
-                input.depth_steps,
-                spots,
-                env,
-                true,
+                withBoxSpacing(bp, "deep", input.depth_steps, spots, env, true),
             );
         next = bp;
     } else if (kind === "group") {
         let gp = next as GroupParams;
         if (input.spacing_steps !== undefined) {
-            const scaled = withGroupInterval(
-                gp,
-                input.spacing_steps * step,
-                env,
-            );
-            if (!scaled)
-                return {
-                    refusal: invalid(
-                        "spacing_steps",
-                        "group has fewer than 2 distinct spots to scale",
-                    ),
-                };
-            gp = scaled;
+            const cur = groupInterval(gp);
+            if (cur === null || !sameRounded(cur / step, input.spacing_steps)) {
+                const scaled = withGroupInterval(
+                    gp,
+                    input.spacing_steps * step,
+                    env,
+                );
+                if (!scaled)
+                    return {
+                        refusal: invalid(
+                            "spacing_steps",
+                            "group has fewer than 2 distinct spots to scale",
+                        ),
+                    };
+                gp = carryPivot(gp, scaled);
+            }
         }
         next = gp;
     }
@@ -902,24 +1229,34 @@ function applyEdits(
         );
     }
     if (input.rotation_degrees !== undefined) {
-        next = turnShape(
-            box.kind,
-            next,
-            spots,
-            input.rotation_degrees * DEGREE,
-            pivotOf(next),
-            env,
-        );
+        const curDegrees = rotationDegrees(shapeTurn(box.kind, next, spots));
+        if (!sameAngleDegrees(curDegrees, input.rotation_degrees)) {
+            next = turnShape(
+                box.kind,
+                next,
+                spots,
+                input.rotation_degrees * DEGREE,
+                pivotOf(next),
+                env,
+            );
+        }
     }
     if (input.center !== undefined) {
-        const want = toFieldPoint(field, input.center);
-        const frame = box.kind.frameOf(next, spots);
-        const delta: XY = {
-            x: want.x - frame.center.x,
-            y: want.y - frame.center.y,
-        };
-        if (Math.hypot(delta.x, delta.y) > 1e-9) {
-            next = carryPivot(next, box.kind.move(next, spots, delta, env));
+        // For an arc, `center` is its circle/ellipse center, matching `place_shape` and `list_shapes`
+        const currentCenter =
+            kind === "arc"
+                ? (arcGuide(next as LineParams)?.center ??
+                  box.kind.frameOf(next, spots).center)
+                : box.kind.frameOf(next, spots).center;
+        if (!sameStepPoint(field, currentCenter, input.center)) {
+            const want = toFieldPoint(field, input.center);
+            const delta: XY = {
+                x: want.x - currentCenter.x,
+                y: want.y - currentCenter.y,
+            };
+            if (Math.hypot(delta.x, delta.y) > 1e-9) {
+                next = carryPivot(next, box.kind.move(next, spots, delta, env));
+            }
         }
     }
 
@@ -971,18 +1308,12 @@ async function runEditShape(
     );
 
     const memberIds = targets.map((m) => m.marcherId);
-    const lockedItems = await lockedItemMarcherIdsInTransaction(
-        ctx.db as unknown as DbTransaction,
-        memberIds,
-    );
-    if (lockedItems.size > 0)
-        return refuse("locked", tolgee.t("commands.refusals.locked"), {
-            param: "shape",
-        });
-
     const nextStoredParams = { ...(edited.params as object), spots };
     const carried = carriedOnto(plan, box);
-    const paramsChanged = !sameParams(nextStoredParams, box.recipe.params);
+    const paramsChanged = !sameParamsApprox(
+        nextStoredParams,
+        box.recipe.params,
+    );
     const placement: ShapePlacement = {
         recipe: {
             ...box.recipe,
@@ -1002,32 +1333,44 @@ async function runEditShape(
             return undefined;
         }
     };
-    const basicLocked = withoutLockedMarchers(
-        plan.target,
-        memberIds.map((marcherId) => ({ marcherId })),
-    ).locked;
-    if (basicLocked.length === memberIds.length) {
-        const { ids: _ids, ...refusal } = timelineRefusal(
-            basicLockedRefusal(basicLocked),
-        );
-        return { ...refusal, param: "shape" };
-    }
-    const editing = memberIds.filter((id) => !basicLocked.includes(id));
-    const nobodyMoves = nobodyMovesIn(placement, atNow, editing);
 
-    if (!paramsChanged && nobodyMoves)
+    // Unchanged edit writes nothing, even if a member is locked or partly Held
+    if (!paramsChanged && nobodyMovesIn(placement, atNow, memberIds))
         return succeed(tolgee.t("commands.editShape.unchanged"), {
             target,
             changed: { marchers: [], shapes: [] },
             ...(ctx.dryRun ? { dryRun: true } : {}),
         });
 
-    if (carried && nobodyMoves && basicLocked.length > 0) {
-        const { ids: _ids, ...refusal } = timelineRefusal(
-            basicLockedRefusal(basicLocked),
+    const lockedItems = await lockedItemMarcherIdsInTransaction(
+        ctx.db as unknown as DbTransaction,
+        memberIds,
+    );
+    if (lockedItems.size > 0)
+        return refuse("locked", tolgee.t("commands.refusals.locked"), {
+            param: "shape",
+            ids: [...lockedItems].sort((a, b) => a - b),
+            idsKind: "m",
+        });
+
+    const basicLocked = withoutLockedMarchers(
+        plan.target,
+        memberIds.map((marcherId) => ({ marcherId })),
+    ).locked;
+    if (basicLocked.length === memberIds.length)
+        return shapeMemberRefusal(
+            timelineRefusal(basicLockedRefusal(basicLocked)),
         );
-        return { ...refusal, param: "shape" };
-    }
+    const editing = memberIds.filter((id) => !basicLocked.includes(id));
+    const nobodyMoves = nobodyMovesIn(placement, atNow, editing);
+
+    if (carried && nobodyMoves && basicLocked.length > 0)
+        return shapeMemberRefusal(
+            timelineRefusal(basicLockedRefusal(basicLocked)),
+        );
+
+    const heldRefusal = await partlyHeldRefusal(ctx.db, memberIds, plan);
+    if (heldRefusal) return heldRefusal;
 
     // Validate resulting spots & step sizes, matching `place_shape`
     const start = selection.kind === "range" ? selection.start : null;
@@ -1109,7 +1452,10 @@ async function runEditShape(
                 target,
                 changed: {
                     marchers: nobodyMoves ? [] : editing,
-                    shapes: [box.recipe.id],
+                    // A carried edit writes a new copy whose shape id isn't assigned yet
+                    ...(carried && paramsChanged
+                        ? {}
+                        : { shapes: [box.recipe.id] }),
                 },
                 dryRun: true,
                 ...withWarnings(planWarnings),
@@ -1161,8 +1507,7 @@ async function runEditShape(
                 "stale_revision",
                 tolgee.t("commands.refusals.changedWhilePlanning"),
             );
-        const { ids: _ids, ...refusal } = timelineRefusal(error);
-        return { ...refusal, param: "shape" };
+        return shapeMemberRefusal(timelineRefusal(error));
     }
     if (!ctx.committed())
         return succeed(tolgee.t("commands.editShape.unchanged"), {

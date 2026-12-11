@@ -205,8 +205,88 @@ describe("decoding an agent's ids", () => {
         ).toThrow(/id kind/);
         // Placed shapes have their own prefix (fork #1600 plan, step "Shapes")
         expect(
-            agentResult({ ok: true, summary: "S.", changed: { shapes: [7] } }),
-        ).toMatchObject({ changed: { shapes: ["sh_7"] } });
+            agentResult({
+                ok: true,
+                summary: "S.",
+                changed: {
+                    shapes: [7],
+                    removed_shapes: [8],
+                    ended_shapes: [9],
+                },
+            }),
+        ).toMatchObject({
+            changed: {
+                shapes: ["sh_7"],
+                removed_shapes: ["sh_8"],
+                ended_shapes: ["sh_9"],
+            },
+        });
+        // A refusal can state its own id kind when its ids are a different kind than `param`
+        const shapeParams = z.object({ shape: idSchema("sh") }).strict();
+        const memberRefusal = agentRefusal(
+            {
+                ok: false,
+                code: "locked",
+                reason: "Locked.",
+                param: "shape",
+                ids: [3, 5],
+                idsKind: "m",
+            },
+            shapeParams,
+        );
+        expect(memberRefusal).toEqual({
+            ok: false,
+            code: "locked",
+            reason: "Locked.",
+            param: "shape",
+            ids: ["m_3", "m_5"],
+        });
+        expect("idsKind" in memberRefusal).toBe(false);
+        // Without idsKind, `param: "shape"` still encodes as `sh_`
+        expect(
+            agentRefusal(
+                {
+                    ok: false,
+                    code: "not_found",
+                    reason: "Missing.",
+                    param: "shape",
+                    ids: [7],
+                },
+                shapeParams,
+            ),
+        ).toMatchObject({ ids: ["sh_7"] });
+        // `expected` still uses `param`'s own kind even when `idsKind` is given
+        expect(
+            agentRefusal(
+                {
+                    ok: false,
+                    code: "invalid_params",
+                    reason: "Bad.",
+                    param: "shape",
+                    expected: "a number",
+                    ids: [3],
+                    idsKind: "m",
+                },
+                shapeParams,
+            ),
+        ).toMatchObject({
+            expected: "a placed shape id like sh_41",
+            ids: ["m_3"],
+        });
+        // Explicit `idsKind` also works when `param` is not an id parameter
+        expect(
+            agentRefusal(
+                {
+                    ok: false,
+                    code: "edit_refused",
+                    reason: "Refused.",
+                    param: "note",
+                    ids: [4],
+                    idsKind: "m",
+                },
+                params,
+            ),
+        ).toMatchObject({ ids: ["m_4"] });
         // Cues have their own prefix (fork #1600 plan, step "Cues")
         expect(
             agentResult({

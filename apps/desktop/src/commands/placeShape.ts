@@ -11,6 +11,7 @@ import { readTimelineEndBeats } from "@/db-functions/timelines";
 import { lockedItemMarcherIdsInTransaction } from "@/db-functions/lockedItems";
 import type { DbTransaction } from "@/db-functions/types";
 import { fieldPropertiesQueryOptions } from "@/hooks/queries/useFieldProperties";
+import { fieldReferenceLines } from "@/field/fieldPlan";
 import { withoutLockedMarchers } from "@/timeline/basicLocks";
 import { basicLockedRefusal } from "@/timeline/timelineEditRefusals";
 import { editingPositionAt } from "@/timeline/timelineIsolationPlan";
@@ -56,6 +57,7 @@ import { refuse, succeed } from "./runCommand";
 import {
     ChangedSinceRead,
     changedMarchers,
+    exactToolEnv,
     readPlacedShapesAt,
     SHAPE_ISSUE_KEYS,
     stepPointSchema,
@@ -351,13 +353,19 @@ function lineShapeOf(
             y: a.y + Math.sin(rad) * len,
         };
     }
-    const built = pivoted({
-        points: [
-            { x: a.x, y: a.y, tension: 0 },
-            { x: b.x, y: b.y, tension: 0 },
-        ],
-        spacing: { mode: "fit" },
-    });
+    // Drawing between two ends uses the Line tool's own draw with the field's reference lines so
+    // a diagonal line between two yard lines keeps `measured: "x"` just like the person's draw.
+    const env = hasEnd
+        ? { ...exactToolEnv(field), fieldLines: fieldReferenceLines(field) }
+        : exactToolEnv(field);
+    const built = lineTool.draw(a, b, n, env);
+    if (!built)
+        return {
+            refusal: invalid(
+                shapeParam(hasEnd ? "end" : "spacing_steps"),
+                "at least 0.5 steps from start",
+            ),
+        };
     return { kind: lineTool, params: built };
 }
 

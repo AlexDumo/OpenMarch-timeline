@@ -7,6 +7,7 @@ import {
     withTimelineWriteLock,
 } from "@/db-functions/history";
 import { readStepReport, type StepReport } from "@/db-functions/historyReport";
+import type { IdKind } from "@/agents/agentIds";
 import { showRevision } from "@/agents/showRevision";
 import { locateStep, PERSON } from "@/db-functions/historySteps";
 import type { DbConnection } from "@/db-functions/types";
@@ -72,6 +73,7 @@ export function refuse(
     extra: {
         param?: string;
         ids?: number[];
+        idsKind?: IdKind;
         expected?: string;
         current?: Record<string, unknown>;
     } = {},
@@ -87,6 +89,7 @@ export function refuse(
                 ? {}
                 : { expected: extra.expected }),
             ...(extra.ids === undefined ? {} : { ids: extra.ids }),
+            ...(extra.idsKind === undefined ? {} : { idsKind: extra.idsKind }),
             ...(extra.current === undefined ? {} : { current: extra.current }),
         },
         detail,

@@ -1,14 +1,17 @@
 /* eslint-disable max-lines-per-function */
 import { afterEach, expect } from "vitest";
 import { QueryClient } from "@tanstack/react-query";
-import { describeDbTests, type DbConnection } from "@/test/base";
+import { eq } from "drizzle-orm";
+import { describeDbTests, schema, type DbConnection } from "@/test/base";
 import { getCurrentUndoGroup, performUndo } from "@/db-functions/history";
 import { resetHistorySteps } from "@/db-functions/historySteps";
+import { createItems } from "@/db-functions/items";
 import { getMarcherRowsIncludingItems } from "@/db-functions/marcher";
 import {
     readAllShapeRecipes,
     type StoredShapeRecipe,
 } from "@/db-functions/shapeRecipes";
+import { holdFromPreviousPage } from "@/db-functions/timelineHoldFromPrevious";
 import { dbMarcherToMarcher } from "@/global/classes/Marcher";
 import { queryClient } from "@/global/queryClient";
 import { fieldPropertiesQueryOptions } from "@/hooks/queries/useFieldProperties";
@@ -29,17 +32,29 @@ import {
     timelineResolverSettled,
     useTimelineResolverStore,
 } from "@/timeline/timelineStore";
+import { refreshHeldMarks, useHeldMarksStore } from "@/timeline/useHeldMarks";
 import type { PageBox } from "@/stores/TimelineSelectionStore";
 import { useEditorModeStore } from "@/stores/EditorModeStore";
 import { useIsPlayingStore } from "@/stores/IsPlayingStore";
 import { usePreviewModeStore } from "@/stores/PreviewModeStore";
 import { useTimelineSelectionStore } from "@/stores/TimelineSelectionStore";
-import { withDegrees, withEnds } from "@/shapes/arc/arcGeometry";
-import type { BoxParams } from "@/shapes/box/boxGeometry";
-import { withFiles } from "@/shapes/editor/boxEdits";
+import { arcGuide, END_KEYS } from "@/shapes/arc/arcGeometry";
+import { arcTool } from "@/shapes/arc/arcTool";
+import { boxTool } from "@/shapes/box/boxTool";
+import { RADIUS_HANDLE } from "@/shapes/circle/circleGeometry";
+import { circleTool } from "@/shapes/circle/circleTool";
+import { DEGREE } from "@/shapes/frame/frame";
+import { dragShape, flipShape, turnShape } from "@/shapes/frame/gestures";
+import { carryPivot, pivotOf } from "@/shapes/frame/pivot";
+import { groupTool } from "@/shapes/group/groupTool";
 import { setShapeField } from "@/shapes/field/shapeField";
-import type { LineParams } from "@/shapes/line/lineGeometry";
+import {
+    lineInterval,
+    SMOOTH,
+    type LineParams,
+} from "@/shapes/line/lineGeometry";
 import { LINE_ROWS } from "@/shapes/line/lineRows";
+import { keptInterval } from "@/shapes/line/lineTool";
 import { commitBox } from "@/shapes/placed/commitBox";
 import { groupMarchers } from "@/shapes/placed/groupMarchers";
 import {
@@ -50,7 +65,11 @@ import {
 import { ungroupShape } from "@/shapes/placed/ungroupShape";
 import { editShapeCommand } from "../editShape";
 import { runCommand } from "../runCommand";
-import { exactToolEnv, readPlacedShapesAt } from "../shapeHelpers";
+import {
+    exactToolEnv,
+    readPlacedShapesAt,
+    toFieldPoint,
+} from "../shapeHelpers";
 import { ungroupShapeCommand } from "../ungroupShape";
 
 /**
@@ -68,6 +87,7 @@ afterEach(() => {
     useIsPlayingStore.setState({ isPlaying: false });
     usePreviewModeStore.setState({ isPreview: false });
     usePlacedBoxStore.setState({ recipes: [], ends: new Map() });
+    useHeldMarksStore.setState({ marks: [], version: null });
 });
 
 const IDS = [1, 2, 3, 4, 5, 6];
@@ -366,11 +386,15 @@ describeDbTests("list_shapes, edit_shape and ungroup_shape", (it) => {
             useTimelineResolverStore.getState().resolver!,
         );
         useTimelineSelectionStore.getState().selectRange(9, 17);
-        const personBoxParams = withFiles(
-            liveBox!.params as BoxParams,
-            liveBox!.spots,
-            2,
-            env,
+        const sizeParam = boxTool.params.find((p) => p.key === "size")!;
+        const personBoxParams = carryPivot(
+            liveBox!.params,
+            sizeParam.type!(
+                liveBox!.params as never,
+                liveBox!.spots,
+                "2",
+                env,
+            )!,
         );
         await commitBox(liveBox!, personBoxParams, new QueryClient());
         await timelineResolverSettled();
@@ -429,9 +453,20 @@ describeDbTests("list_shapes, edit_shape and ungroup_shape", (it) => {
             )
         ).find((s) => `sh_${s.recipe.id}` === arcId)!;
         useTimelineSelectionStore.getState().selectRange(9, 17);
-        const personArcParams = withEnds(
-            withDegrees(liveArc.params as LineParams, 150),
-            "chord",
+        const bendParam = arcTool.params.find((p) => p.key === "bend")!;
+        const endsChoice = arcTool.choices!.find((c) => c.key === "ends")!;
+        let personArcParams = carryPivot(
+            liveArc.params,
+            bendParam.set!(liveArc.params as never, liveArc.spots, 150, env)!,
+        );
+        personArcParams = carryPivot(
+            personArcParams,
+            endsChoice.pick(
+                personArcParams as never,
+                liveArc.spots,
+                "chord",
+                env,
+            ),
         );
         await commitBox(liveArc, personArcParams, new QueryClient());
         await timelineResolverSettled();
@@ -489,7 +524,10 @@ describeDbTests("list_shapes, edit_shape and ungroup_shape", (it) => {
         )!;
         personLine = LINE_ROWS.apart.set!(personLine, liveLine.spots, 3, env)!;
         personLine = LINE_ROWS.slant.set!(personLine, liveLine.spots, 1, env)!;
-        personLine = LINE_ROWS.go.pick(personLine, liveLine.spots, "back", env);
+        personLine = carryPivot(
+            liveLine.params,
+            LINE_ROWS.go.pick(personLine, liveLine.spots, "back", env),
+        ) as LineParams;
         await commitBox(liveLine, personLine, new QueryClient());
         await timelineResolverSettled();
         const personLineSpots = spotsAt(everyone, 17);
@@ -537,6 +575,34 @@ describeDbTests("list_shapes, edit_shape and ungroup_shape", (it) => {
             direction: "back",
         });
 
+        // Verify row_counts parity against the person's LINE_ROWS.count editor param
+        invalidatePlacedBoxes();
+        await placedBoxesRead();
+        const liveLineRows = (
+            await readPlacedShapesAt(
+                db,
+                17,
+                useTimelineResolverStore.getState().resolver!,
+            )
+        ).find((s) => `sh_${s.recipe.id}` === lineId)!;
+        useTimelineSelectionStore.getState().selectRange(9, 17);
+        const personRowCounts = carryPivot(
+            liveLineRows.params,
+            LINE_ROWS.count(0).set!(
+                liveLineRows.params as LineParams,
+                liveLineRows.spots,
+                4,
+                env,
+            )!,
+        );
+        await commitBox(liveLineRows, personRowCounts, new QueryClient());
+        await timelineResolverSettled();
+        const personRowCountSpots = spotsAt(everyone, 17);
+        const personRowCountRecipe = comparable(await readAllShapeRecipes(db));
+        await performUndo(db);
+        await timelineResolverSettled();
+        useTimelineSelectionStore.getState().reset();
+
         expect(
             await callAgent("edit_shape", {
                 shape: lineId,
@@ -544,6 +610,14 @@ describeDbTests("list_shapes, edit_shape and ungroup_shape", (it) => {
                 row_counts: [4, 2],
             }),
         ).toMatchObject({ ok: true });
+        await timelineResolverSettled();
+        spotsAt(everyone, 17).forEach(([x, y], i) => {
+            expect(x).toBeCloseTo(personRowCountSpots[i]![0], 6);
+            expect(y).toBeCloseTo(personRowCountSpots[i]![1], 6);
+        });
+        expect(comparable(await readAllShapeRecipes(db))).toEqual(
+            personRowCountRecipe,
+        );
         const afterCounts = await callAgent(
             "list_shapes",
             { page: `pg_${page2}` },
@@ -654,6 +728,28 @@ describeDbTests("list_shapes, edit_shape and ungroup_shape", (it) => {
             page: `pg_${page3}`,
         });
         await timelineResolverSettled();
+        // Carried-page dry run omits `shapes` because the new copy's id isn't assigned yet
+        const carriedDry = await runCommand(
+            editShapeCommand,
+            {
+                shape: Number(lineId.replace("sh_", "")),
+                when: { page: page3 },
+                center: { x_steps: 0, y_steps: 35 },
+            },
+            { surface: "agent", db, dryRun: true },
+        );
+        expect(carriedDry.committed).toBe(false);
+        expect(carriedDry.result).toMatchObject({
+            ok: true,
+            dryRun: true,
+            changed: { marchers: IDS },
+        });
+        expect(
+            "shapes" in
+                (carriedDry.result as { changed: Record<string, unknown> })
+                    .changed,
+        ).toBe(false);
+
         const page2SpotsBefore = spotsAt(IDS, 17);
         const onPage3 = await callAgent("edit_shape", {
             shape: lineId,
@@ -956,14 +1052,43 @@ describeDbTests("list_shapes, edit_shape and ungroup_shape", (it) => {
         await timelineResolverSettled();
         useTimelineSelectionStore.getState().reset();
 
+        // Carried-page dry run reports ended_shapes (not removed_shapes) and "from this page on"
+        const dryCarried = await runCommand(
+            ungroupShapeCommand,
+            {
+                shape: Number(shapeId.replace("sh_", "")),
+                when: { page: page3 },
+            },
+            { surface: "agent", db, dryRun: true },
+        );
+        expect(dryCarried.committed).toBe(false);
+        expect(dryCarried.result).toMatchObject({
+            ok: true,
+            dryRun: true,
+            changed: { ended_shapes: [Number(shapeId.replace("sh_", ""))] },
+        });
+        expect((dryCarried.result as { summary: string }).summary).toContain(
+            "from this page on",
+        );
+        expect(
+            "removed_shapes" in
+                (dryCarried.result as { changed: Record<string, unknown> })
+                    .changed,
+        ).toBe(false);
+
         const ungroupedOn3 = await callAgent("ungroup_shape", {
             shape: shapeId,
             when: { page: `pg_${page3}` },
         });
         expect(ungroupedOn3).toMatchObject({
             ok: true,
-            changed: { removed_shapes: [shapeId] },
+            changed: { ended_shapes: [shapeId] },
         });
+        expect(ungroupedOn3.summary as string).toContain("from this page on");
+        expect(
+            "removed_shapes" in
+                (ungroupedOn3.changed as Record<string, unknown>),
+        ).toBe(false);
         await timelineResolverSettled();
         expect(spotsAt(IDS, 25)).toEqual(spotsBefore);
         expect(comparable(await readAllShapeRecipes(db))).toEqual(
@@ -980,7 +1105,7 @@ describeDbTests("list_shapes, edit_shape and ungroup_shape", (it) => {
                 .shapes,
         ).toEqual([]);
 
-        // Basic lock refusal on carried-onto page
+        // Basic lock refusal on carried-onto page preserves m_ ids under param: "shape"
         await performUndo(db);
         await timelineResolverSettled();
         useEditorModeStore.setState({ mode: "basic" });
@@ -993,7 +1118,12 @@ describeDbTests("list_shapes, edit_shape and ungroup_shape", (it) => {
                 shape: shapeId,
                 when: { page: `pg_${page3}` },
             }),
-        ).toMatchObject({ ok: false, code: "edit_refused", param: "shape" });
+        ).toMatchObject({
+            ok: false,
+            code: "edit_refused",
+            param: "shape",
+            ids: ["m_1"],
+        });
     });
 
     it("edit_shape covers multi-point/closed line, arc radius/stretch/negative sweep, group scaling/flip, and Basic partial locks", async ({
@@ -1147,6 +1277,875 @@ describeDbTests("list_shapes, edit_shape and ungroup_shape", (it) => {
             ok: false,
             code: "context_changed",
             param: "context",
+        });
+    });
+
+    it("arc center agrees across place_shape, list_shapes and edit_shape, and round-tripping list_shapes into edit_shape moves nothing", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        await startTimelineResolver(db);
+        const page2 = await page2Of(db);
+        const field = await registerField(db, 17);
+        const everyone = useTimelineResolverStore
+            .getState()
+            .resolver!.marcherIds();
+        const env = exactToolEnv(field);
+
+        // Place all 5 kinds, including a 90° arc and an irrational-center 120° arc
+        await callAgent("place_shape", {
+            performers: ["m_1", "m_2", "m_3", "m_4"],
+            when: { page: `pg_${page2}` },
+            shape: {
+                kind: "arc",
+                start: { x_steps: -8, y_steps: 20 },
+                end: { x_steps: 8, y_steps: 20 },
+                sweep_degrees: 90,
+            },
+        });
+        await callAgent("place_shape", {
+            performers: ["m_5", "m_6", "m_7", "m_8"],
+            when: { page: `pg_${page2}` },
+            shape: {
+                kind: "arc",
+                start: { x_steps: -28, y_steps: 20 },
+                end: { x_steps: -12, y_steps: 20 },
+                sweep_degrees: 120,
+            },
+        });
+        await callAgent("place_shape", {
+            performers: ["m_9", "m_10", "m_11", "m_12", "m_13", "m_14"],
+            when: { page: `pg_${page2}` },
+            shape: {
+                kind: "box",
+                center: { x_steps: 20, y_steps: 30 },
+                columns: 3,
+                rotation_degrees: 30,
+            },
+        });
+        await callAgent("place_shape", {
+            performers: ["m_15", "m_16", "m_17", "m_18"],
+            when: { page: `pg_${page2}` },
+            shape: {
+                kind: "circle",
+                center: { x_steps: -20, y_steps: 40 },
+                radius_steps: 4,
+                rotation_degrees: 45,
+            },
+        });
+        await callAgent("place_shape", {
+            performers: ["m_19", "m_20", "m_21", "m_22"],
+            when: { page: `pg_${page2}` },
+            shape: {
+                kind: "line",
+                start: { x_steps: 10, y_steps: 40 },
+                end: { x_steps: 22, y_steps: 44 },
+            },
+        });
+        await timelineResolverSettled();
+        useTimelineSelectionStore.getState().selectRange(9, 17);
+        await groupMarchers([23, 24, 25], new QueryClient());
+        await timelineResolverSettled();
+        useTimelineSelectionStore.getState().reset();
+
+        const listed = await callAgent(
+            "list_shapes",
+            { page: `pg_${page2}` },
+            false,
+        );
+        const shapes = listed.shapes as Array<{
+            id: string;
+            kind: string;
+            params: Record<string, unknown>;
+        }>;
+        expect(shapes).toHaveLength(6);
+
+        const groupBefore = await getCurrentUndoGroup(db);
+        const spotsBefore = spotsAt(everyone, 17);
+
+        // Pass every shape's listed params back unchanged: expect unchanged and 0 undo steps
+        for (const s of shapes) {
+            const p = s.params;
+            let echo: Record<string, unknown>;
+            if (s.kind === "arc") {
+                echo = {
+                    center: p.center,
+                    sweep_degrees: p.sweep_degrees,
+                    ends: p.ends,
+                    radius_steps: p.radius_steps,
+                    width_steps: p.width_steps,
+                    depth_steps: p.depth_steps,
+                    stretch: p.stretch,
+                    spacing_steps: p.spacing_steps,
+                    spacing_mode: p.spacing_mode,
+                    rotation_degrees: p.rotation_degrees,
+                };
+            } else if (s.kind === "box") {
+                echo = {
+                    center: p.center,
+                    columns: p.columns,
+                    rows: p.rows,
+                    spacing_steps: p.spacing_steps,
+                    depth_steps: p.depth_steps,
+                    rotation_degrees: p.rotation_degrees,
+                    mode: p.mode,
+                };
+            } else if (s.kind === "circle") {
+                echo = {
+                    center: p.center,
+                    radius_steps: p.radius_steps,
+                    rotation_degrees: p.rotation_degrees,
+                    mode: p.mode,
+                };
+            } else if (s.kind === "line") {
+                echo = {
+                    start: p.start,
+                    end: p.end,
+                    spacing_steps: p.spacing_steps,
+                    spacing_mode: p.spacing_mode,
+                    closed: p.closed,
+                    rotation_degrees: p.rotation_degrees,
+                };
+            } else {
+                echo = {
+                    center: p.center,
+                    spacing_steps: p.spacing_steps,
+                    rotation_degrees: p.rotation_degrees,
+                };
+            }
+            const res = await callAgent("edit_shape", {
+                shape: s.id,
+                when: { page: `pg_${page2}` },
+                ...echo,
+            });
+            expect(res).toMatchObject({
+                ok: true,
+                summary:
+                    "That shape already has those settings here, so nothing changed.",
+                changed: { marchers: [], shapes: [] },
+            });
+        }
+        expect(await getCurrentUndoGroup(db)).toBe(groupBefore);
+        expect(spotsAt(everyone, 17)).toEqual(spotsBefore);
+
+        // Moving the 90° arc by an offset from its listed center moves it by that exact offset
+        // and matches the person's move gesture
+        const arc90 = shapes.find(
+            (s) => s.kind === "arc" && s.params.sweep_degrees === 90,
+        )!;
+        const origCenter = arc90.params.center as {
+            x_steps: number;
+            y_steps: number;
+        };
+        const movedCenter = {
+            x_steps: origCenter.x_steps + 4,
+            y_steps: origCenter.y_steps + 3,
+        };
+        invalidatePlacedBoxes();
+        await placedBoxesRead();
+        const liveArc = (
+            await readPlacedShapesAt(
+                db,
+                17,
+                useTimelineResolverStore.getState().resolver!,
+            )
+        ).find((b) => `sh_${b.recipe.id}` === arc90.id)!;
+        const grab = { x: 100, y: 100 };
+        const movedByPerson = dragShape(
+            arcTool,
+            liveArc.spots,
+            { type: "move", base: liveArc.params, grab },
+            {
+                x: grab.x + 4 * field.pixelsPerStep,
+                y: grab.y - 3 * field.pixelsPerStep,
+            },
+            env,
+        );
+        useTimelineSelectionStore.getState().selectRange(9, 17);
+        await commitBox(liveArc, movedByPerson, new QueryClient());
+        await timelineResolverSettled();
+        const personSpots = spotsAt(everyone, 17);
+        const personRecipe = comparable(await readAllShapeRecipes(db));
+        await performUndo(db);
+        await timelineResolverSettled();
+        useTimelineSelectionStore.getState().reset();
+
+        expect(
+            await callAgent("edit_shape", {
+                shape: arc90.id,
+                when: { page: `pg_${page2}` },
+                center: movedCenter,
+            }),
+        ).toMatchObject({ ok: true });
+        await timelineResolverSettled();
+        spotsAt(everyone, 17).forEach(([x, y], i) => {
+            expect(x).toBeCloseTo(personSpots[i]![0], 6);
+            expect(y).toBeCloseTo(personSpots[i]![1], 6);
+        });
+        expect(comparable(await readAllShapeRecipes(db))).toEqual(personRecipe);
+        const afterMove = (
+            (await callAgent("list_shapes", { page: `pg_${page2}` }, false))
+                .shapes as Array<{
+                id: string;
+                params: Record<string, unknown>;
+            }>
+        ).find((s) => s.id === arc90.id)!;
+        expect(afterMove.params.center).toEqual(movedCenter);
+    });
+
+    it("line and arc end edits match the person's handle drags for fit, keep, narrow and wide arcs, and keep line points", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        await startTimelineResolver(db);
+        const page2 = await page2Of(db);
+        const field = await registerField(db, 17);
+        const everyone = useTimelineResolverStore
+            .getState()
+            .resolver!.marcherIds();
+        const env = exactToolEnv(field);
+
+        const assertHandleParity = async (
+            shapeId: string,
+            key: string,
+            toStep: { x_steps: number; y_steps: number },
+            agentEdit: Record<string, unknown>,
+        ) => {
+            invalidatePlacedBoxes();
+            await placedBoxesRead();
+            const live = (
+                await readPlacedShapesAt(
+                    db,
+                    17,
+                    useTimelineResolverStore.getState().resolver!,
+                )
+            ).find((b) => `sh_${b.recipe.id}` === shapeId)!;
+            const toPx = toFieldPoint(field, toStep);
+            const personNext = dragShape(
+                live.kind,
+                live.spots,
+                { type: "handle", key, base: live.params },
+                toPx,
+                env,
+            );
+            useTimelineSelectionStore.getState().selectRange(9, 17);
+            await commitBox(live, personNext, new QueryClient());
+            await timelineResolverSettled();
+            const personSpots = spotsAt(everyone, 17);
+            const personRecipe = comparable(await readAllShapeRecipes(db));
+            await performUndo(db);
+            await timelineResolverSettled();
+            useTimelineSelectionStore.getState().reset();
+
+            const res = await callAgent("edit_shape", {
+                shape: shapeId,
+                when: { page: `pg_${page2}` },
+                ...agentEdit,
+            });
+            expect(res).toMatchObject({ ok: true });
+            await timelineResolverSettled();
+            spotsAt(everyone, 17).forEach(([x, y], i) => {
+                expect(x).toBeCloseTo(personSpots[i]![0], 6);
+                expect(y).toBeCloseTo(personSpots[i]![1], 6);
+            });
+            expect(comparable(await readAllShapeRecipes(db))).toEqual(
+                personRecipe,
+            );
+            return (
+                await readPlacedShapesAt(
+                    db,
+                    17,
+                    useTimelineResolverStore.getState().resolver!,
+                )
+            ).find((b) => `sh_${b.recipe.id}` === shapeId)!;
+        };
+
+        // 1. Line fit end drag
+        const placedLine = await callAgent("place_shape", {
+            performers: ["m_1", "m_2", "m_3", "m_4", "m_5"],
+            when: { page: `pg_${page2}` },
+            shape: {
+                kind: "line",
+                start: { x_steps: -10, y_steps: 20 },
+                end: { x_steps: 6, y_steps: 20 },
+            },
+        });
+        const lineId = (placedLine.changed as { shapes: string[] }).shapes[0]!;
+        await assertHandleParity(
+            lineId,
+            "p1",
+            { x_steps: 10, y_steps: 26 },
+            { end: { x_steps: 10, y_steps: 26 } },
+        );
+
+        // 2. Line keep end drag: swings around start, keeps locked length/interval
+        await callAgent("edit_shape", {
+            shape: lineId,
+            when: { page: `pg_${page2}` },
+            spacing_mode: "keep",
+        });
+        const keepLineBefore = (
+            await readPlacedShapesAt(
+                db,
+                17,
+                useTimelineResolverStore.getState().resolver!,
+            )
+        ).find((b) => `sh_${b.recipe.id}` === lineId)!;
+        const keepLenBefore = Math.hypot(
+            (keepLineBefore.params as LineParams).points[1]!.x -
+                (keepLineBefore.params as LineParams).points[0]!.x,
+            (keepLineBefore.params as LineParams).points[1]!.y -
+                (keepLineBefore.params as LineParams).points[0]!.y,
+        );
+        const keepLineAfter = await assertHandleParity(
+            lineId,
+            "p1",
+            { x_steps: 30, y_steps: 35 },
+            { end: { x_steps: 30, y_steps: 35 } },
+        );
+        const keepLenAfter = Math.hypot(
+            (keepLineAfter.params as LineParams).points[1]!.x -
+                (keepLineAfter.params as LineParams).points[0]!.x,
+            (keepLineAfter.params as LineParams).points[1]!.y -
+                (keepLineAfter.params as LineParams).points[0]!.y,
+        );
+        expect(keepLenAfter).toBeCloseTo(keepLenBefore, 6);
+
+        // 3. Replacing `points` on a keep line keeps its locked interval (via keptInterval)
+        invalidatePlacedBoxes();
+        await placedBoxesRead();
+        const newPtsSteps = [
+            { x_steps: -10, y_steps: 20 },
+            { x_steps: 0, y_steps: 28, smooth: true },
+            { x_steps: 14, y_steps: 20 },
+        ];
+        const liveKeepLine = (
+            await readPlacedShapesAt(
+                db,
+                17,
+                useTimelineResolverStore.getState().resolver!,
+            )
+        ).find((b) => `sh_${b.recipe.id}` === lineId)!;
+        const lockedIntervalBefore = lineInterval(
+            liveKeepLine.params as LineParams,
+            liveKeepLine.spots,
+        );
+        const personPts = carryPivot(
+            liveKeepLine.params,
+            keptInterval(
+                {
+                    ...(liveKeepLine.params as LineParams),
+                    points: newPtsSteps.map((q) => ({
+                        ...toFieldPoint(field, q),
+                        tension: q.smooth ? SMOOTH : 0,
+                    })),
+                },
+                liveKeepLine.spots,
+                env,
+            ),
+        );
+        useTimelineSelectionStore.getState().selectRange(9, 17);
+        await commitBox(liveKeepLine, personPts, new QueryClient());
+        await timelineResolverSettled();
+        const personPtsSpots = spotsAt(everyone, 17);
+        const personPtsRecipe = comparable(await readAllShapeRecipes(db));
+        await performUndo(db);
+        await timelineResolverSettled();
+        useTimelineSelectionStore.getState().reset();
+
+        expect(
+            await callAgent("edit_shape", {
+                shape: lineId,
+                when: { page: `pg_${page2}` },
+                points: newPtsSteps,
+            }),
+        ).toMatchObject({ ok: true });
+        await timelineResolverSettled();
+        spotsAt(everyone, 17).forEach(([x, y], i) => {
+            expect(x).toBeCloseTo(personPtsSpots[i]![0], 6);
+            expect(y).toBeCloseTo(personPtsSpots[i]![1], 6);
+        });
+        expect(comparable(await readAllShapeRecipes(db))).toEqual(
+            personPtsRecipe,
+        );
+        const keepPtsAfter = (
+            await readPlacedShapesAt(
+                db,
+                17,
+                useTimelineResolverStore.getState().resolver!,
+            )
+        ).find((b) => `sh_${b.recipe.id}` === lineId)!;
+        expect(
+            lineInterval(keepPtsAfter.params as LineParams, keepPtsAfter.spots),
+        ).toBeCloseTo(lockedIntervalBefore, 6);
+
+        // 4. Narrow arc (90°), fit end drag
+        const placedArc = await callAgent("place_shape", {
+            performers: ["m_6", "m_7", "m_8", "m_9", "m_10"],
+            when: { page: `pg_${page2}` },
+            shape: {
+                kind: "arc",
+                start: { x_steps: -8, y_steps: 30 },
+                end: { x_steps: 8, y_steps: 30 },
+                sweep_degrees: 90,
+            },
+        });
+        const arcId = (placedArc.changed as { shapes: string[] }).shapes[0]!;
+        await assertHandleParity(
+            arcId,
+            END_KEYS[1],
+            { x_steps: 12, y_steps: 34 },
+            { end: { x_steps: 12, y_steps: 34 } },
+        );
+
+        // 5. Narrow arc with spacing_mode: "keep": start stays put via heldBy
+        await callAgent("edit_shape", {
+            shape: arcId,
+            when: { page: `pg_${page2}` },
+            spacing_mode: "keep",
+        });
+        const keepArcBefore = (
+            await readPlacedShapesAt(
+                db,
+                17,
+                useTimelineResolverStore.getState().resolver!,
+            )
+        ).find((b) => `sh_${b.recipe.id}` === arcId)!;
+        const startBefore = (keepArcBefore.params as LineParams).points[0]!;
+        const keepArcAfter = await assertHandleParity(
+            arcId,
+            END_KEYS[1],
+            { x_steps: 20, y_steps: 38 },
+            { end: { x_steps: 20, y_steps: 38 } },
+        );
+        expect((keepArcAfter.params as LineParams).points[0]!.x).toBeCloseTo(
+            startBefore.x,
+            6,
+        );
+        expect((keepArcAfter.params as LineParams).points[0]!.y).toBeCloseTo(
+            startBefore.y,
+            6,
+        );
+
+        // 6. Wide arc (270°, past a half turn), fit end drag: slides round existing circle
+        const placedWide = await callAgent("place_shape", {
+            performers: ["m_11", "m_12", "m_13", "m_14", "m_15"],
+            when: { page: `pg_${page2}` },
+            shape: {
+                kind: "arc",
+                start: { x_steps: -8, y_steps: 45 },
+                end: { x_steps: 8, y_steps: 45 },
+                sweep_degrees: 270,
+            },
+        });
+        const wideId = (placedWide.changed as { shapes: string[] }).shapes[0]!;
+        const wideBefore = (
+            await readPlacedShapesAt(
+                db,
+                17,
+                useTimelineResolverStore.getState().resolver!,
+            )
+        ).find((b) => `sh_${b.recipe.id}` === wideId)!;
+        const guideBefore = arcGuide(wideBefore.params as LineParams)!;
+        const wideAfter = await assertHandleParity(
+            wideId,
+            END_KEYS[1],
+            { x_steps: 14, y_steps: 52 },
+            { end: { x_steps: 14, y_steps: 52 } },
+        );
+        const guideAfter = arcGuide(wideAfter.params as LineParams)!;
+        expect(guideAfter.center.x).toBeCloseTo(guideBefore.center.x, 6);
+        expect(guideAfter.center.y).toBeCloseTo(guideBefore.center.y, 6);
+        expect(guideAfter.rx).toBeCloseTo(guideBefore.rx, 6);
+
+        // 7. Wide arc with spacing_mode: "keep"
+        await callAgent("edit_shape", {
+            shape: wideId,
+            when: { page: `pg_${page2}` },
+            spacing_mode: "keep",
+        });
+        await assertHandleParity(
+            wideId,
+            END_KEYS[0],
+            { x_steps: -14, y_steps: 50 },
+            { start: { x_steps: -14, y_steps: 50 } },
+        );
+
+        // Refusal when only `start` is given too close to `end` names `param: "start"`
+        const startTooClose = await callAgent("edit_shape", {
+            shape: arcId,
+            when: { page: `pg_${page2}` },
+            spacing_mode: "fit",
+            start: {
+                x_steps:
+                    ((keepArcAfter.params as LineParams).points[1]!.x -
+                        field.centerFrontPoint.xPixels) /
+                    field.pixelsPerStep,
+                y_steps:
+                    (field.centerFrontPoint.yPixels -
+                        (keepArcAfter.params as LineParams).points[1]!.y) /
+                    field.pixelsPerStep,
+            },
+        });
+        expect(startTooClose).toMatchObject({
+            ok: false,
+            code: "invalid_params",
+            param: "start",
+        });
+    });
+
+    it("edit_shape matches the person's editor functions for center, rotation, flip, circle radius and group spacing", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        await startTimelineResolver(db);
+        const page2 = await page2Of(db);
+        const field = await registerField(db, 17);
+        const everyone = useTimelineResolverStore
+            .getState()
+            .resolver!.marcherIds();
+        const env = exactToolEnv(field);
+
+        const assertEditorParity = async (
+            shapeId: string,
+            personBuild: (
+                live: Awaited<ReturnType<typeof readPlacedShapesAt>>[number],
+            ) => unknown,
+            agentEdit: Record<string, unknown>,
+        ) => {
+            invalidatePlacedBoxes();
+            await placedBoxesRead();
+            const live = (
+                await readPlacedShapesAt(
+                    db,
+                    17,
+                    useTimelineResolverStore.getState().resolver!,
+                )
+            ).find((b) => `sh_${b.recipe.id}` === shapeId)!;
+            const personNext = personBuild(live);
+            useTimelineSelectionStore.getState().selectRange(9, 17);
+            await commitBox(live, personNext, new QueryClient());
+            await timelineResolverSettled();
+            const personSpots = spotsAt(everyone, 17);
+            const personRecipe = comparable(await readAllShapeRecipes(db));
+            await performUndo(db);
+            await timelineResolverSettled();
+            useTimelineSelectionStore.getState().reset();
+
+            expect(
+                await callAgent("edit_shape", {
+                    shape: shapeId,
+                    when: { page: `pg_${page2}` },
+                    ...agentEdit,
+                }),
+            ).toMatchObject({ ok: true });
+            await timelineResolverSettled();
+            spotsAt(everyone, 17).forEach(([x, y], i) => {
+                expect(x).toBeCloseTo(personSpots[i]![0], 6);
+                expect(y).toBeCloseTo(personSpots[i]![1], 6);
+            });
+            expect(comparable(await readAllShapeRecipes(db))).toEqual(
+                personRecipe,
+            );
+        };
+
+        // Box: center move, rotation, flip
+        const placedBox = await callAgent("place_shape", {
+            performers: ["m_1", "m_2", "m_3", "m_4", "m_5", "m_6"],
+            when: { page: `pg_${page2}` },
+            shape: {
+                kind: "box",
+                center: { x_steps: 0, y_steps: 25 },
+                columns: 3,
+            },
+        });
+        const boxId = (placedBox.changed as { shapes: string[] }).shapes[0]!;
+        await assertEditorParity(
+            boxId,
+            (live) => {
+                const grab = { x: 100, y: 100 };
+                let p = flipShape(
+                    boxTool,
+                    live.params,
+                    live.spots,
+                    "across",
+                    pivotOf(live.params),
+                    env,
+                );
+                p = turnShape(
+                    boxTool,
+                    p,
+                    live.spots,
+                    30 * DEGREE,
+                    pivotOf(p),
+                    env,
+                );
+                const cur = boxTool.frameOf(p as never, live.spots).center;
+                const want = toFieldPoint(field, { x_steps: 6, y_steps: 32 });
+                return dragShape(
+                    boxTool,
+                    live.spots,
+                    { type: "move", base: p, grab },
+                    { x: grab.x + want.x - cur.x, y: grab.y + want.y - cur.y },
+                    env,
+                );
+            },
+            {
+                flip: "horizontal",
+                rotation_degrees: 30,
+                center: { x_steps: 6, y_steps: 32 },
+            },
+        );
+
+        // Circle: radius_steps via dragHandle(RADIUS_HANDLE)
+        const placedCircle = await callAgent("place_shape", {
+            performers: ["m_7", "m_8", "m_9", "m_10", "m_11", "m_12"],
+            when: { page: `pg_${page2}` },
+            shape: {
+                kind: "circle",
+                center: { x_steps: -16, y_steps: 30 },
+                radius_steps: 4,
+            },
+        });
+        const circleId = (placedCircle.changed as { shapes: string[] })
+            .shapes[0]!;
+        await assertEditorParity(
+            circleId,
+            (live) => {
+                const frame = circleTool.frameOf(
+                    live.params as never,
+                    live.spots,
+                );
+                return dragShape(
+                    circleTool,
+                    live.spots,
+                    { type: "handle", key: RADIUS_HANDLE, base: live.params },
+                    {
+                        x: frame.center.x + 7 * field.pixelsPerStep,
+                        y: frame.center.y,
+                    },
+                    env,
+                );
+            },
+            { radius_steps: 7 },
+        );
+
+        // Group: spacing_steps via groupTool.params[0].set
+        useTimelineSelectionStore.getState().selectRange(9, 17);
+        await groupMarchers([13, 14, 15], new QueryClient());
+        await timelineResolverSettled();
+        useTimelineSelectionStore.getState().reset();
+        const groupId = (
+            (await callAgent("list_shapes", { page: `pg_${page2}` }, false))
+                .shapes as Array<{ id: string; kind: string }>
+        ).find((s) => s.kind === "group")!.id;
+        await assertEditorParity(
+            groupId,
+            (live) =>
+                carryPivot(
+                    live.params,
+                    groupTool.params.find((p) => p.key === "interval")!.set!(
+                        live.params as never,
+                        live.spots,
+                        4,
+                        env,
+                    )!,
+                ),
+            { spacing_steps: 4 },
+        );
+    });
+
+    it("refuses partly Held shapes (including recipe-only edits and dry runs) and preserves m_ ids on member refusals", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        await startTimelineResolver(db);
+        const page2 = await page2Of(db);
+        const page3 = await page3Of(db);
+        await registerField(db, 25);
+
+        const placed = await callAgent("place_shape", {
+            performers: ["m_1", "m_2", "m_3", "m_4"],
+            when: { page: `pg_${page2}` },
+            shape: {
+                kind: "line",
+                start: { x_steps: -6, y_steps: 20 },
+                end: { x_steps: 6, y_steps: 20 },
+            },
+        });
+        const lineId = (placed.changed as { shapes: string[] }).shapes[0]!;
+        const lineNum = Number(lineId.replace("sh_", ""));
+        await timelineResolverSettled();
+
+        // Clear page 3 so the line carries onto page 3, then Hold m_1 and m_2 through page 3
+        await callAgent("clear_positions", {
+            performers: ["m_1", "m_2", "m_3", "m_4"],
+            page: `pg_${page3}`,
+        });
+        await holdFromPreviousPage({
+            db,
+            pageBox: { start: 17, end: 25 },
+            marcherIds: [1, 2],
+        });
+        await timelineResolverSettled();
+        await refreshHeldMarks(db);
+        invalidatePlacedBoxes();
+        await placedBoxesRead();
+
+        // Person's commitBox refuses up front and opens no undo step
+        const groupBefore = await getCurrentUndoGroup(db);
+        const [liveOn3] = await readPlacedShapesAt(
+            db,
+            25,
+            useTimelineResolverStore.getState().resolver!,
+        );
+        useTimelineSelectionStore.getState().selectRange(17, 25);
+        await commitBox(
+            liveOn3!,
+            {
+                ...(liveOn3!.params as LineParams),
+                spacing: { mode: "keep", groups: [{ interval: 40 }] },
+            },
+            new QueryClient(),
+        );
+        expect(await getCurrentUndoGroup(db)).toBe(groupBefore);
+        useTimelineSelectionStore.getState().reset();
+
+        const expectedHeldRefusal = {
+            ok: false,
+            code: "edit_refused",
+            param: "shape",
+            ids: ["m_1", "m_2", "m_3", "m_4"],
+        };
+
+        // Recipe-only edit (nobody moves): refused, matching person's commitBox
+        expect(
+            await callAgent("edit_shape", {
+                shape: lineId,
+                when: { page: `pg_${page3}` },
+                spacing_mode: "keep",
+            }),
+        ).toMatchObject(expectedHeldRefusal);
+        expect(await getCurrentUndoGroup(db)).toBe(groupBefore);
+
+        // Dry runs of both recipe-only and moving edits agree and refuse with the same m_ ids
+        for (const edit of [
+            { spacing_mode: "keep" as const },
+            { spacing_steps: 5 },
+        ]) {
+            const dry = await runCommand(
+                editShapeCommand,
+                { shape: lineNum, when: { page: page3 }, ...edit },
+                { surface: "agent", db, dryRun: true },
+            );
+            expect(dry.committed).toBe(false);
+            expect(dry.result).toMatchObject({
+                ok: false,
+                code: "edit_refused",
+                param: "shape",
+                ids: [1, 2, 3, 4],
+                idsKind: "m",
+            });
+        }
+
+        // Moving edit also refuses with m_ ids
+        expect(
+            await callAgent("edit_shape", {
+                shape: lineId,
+                when: { page: `pg_${page3}` },
+                spacing_steps: 5,
+            }),
+        ).toMatchObject(expectedHeldRefusal);
+
+        // Ungroup on carried page when partly Held: both dry run and real call refuse with m_ ids
+        const dryUngroup = await runCommand(
+            ungroupShapeCommand,
+            { shape: lineNum, when: { page: page3 } },
+            { surface: "agent", db, dryRun: true },
+        );
+        expect(dryUngroup.committed).toBe(false);
+        expect(dryUngroup.result).toMatchObject({
+            ok: false,
+            code: "edit_refused",
+            param: "shape",
+            ids: [1, 2, 3, 4],
+            idsKind: "m",
+        });
+        expect(
+            await callAgent("ungroup_shape", {
+                shape: lineId,
+                when: { page: `pg_${page3}` },
+            }),
+        ).toMatchObject(expectedHeldRefusal);
+        expect(await getCurrentUndoGroup(db)).toBe(groupBefore);
+
+        // Locked item in a shape: edit refuses with m_ id, while an unchanged edit returns unchanged
+        const firstBeat = await db
+            .select({ id: schema.beats.id })
+            .from(schema.beats)
+            .orderBy(schema.beats.position)
+            .get();
+        const [item] = await createItems({
+            db,
+            newItems: [
+                {
+                    kind: "equipment",
+                    home: [100, 100],
+                    beatId: firstBeat!.id,
+                    geometry: { outlineType: "rectangle", width: 2, depth: 1 },
+                },
+            ],
+        });
+        await db
+            .update(schema.items)
+            .set({ locked: 0 })
+            .where(eq(schema.items.marcher_id, item!.marcher_id));
+        await timelineResolverSettled();
+
+        const itemShape = await callAgent("place_shape", {
+            performers: ["m_5", `m_${item!.marcher_id}`],
+            when: { page: `pg_${page2}` },
+            shape: {
+                kind: "line",
+                start: { x_steps: 0, y_steps: 35 },
+                end: { x_steps: 4, y_steps: 35 },
+            },
+        });
+        expect(itemShape).toMatchObject({ ok: true });
+        const itemShapeId = (itemShape.changed as { shapes: string[] })
+            .shapes[0]!;
+
+        // Now lock the item
+        await db
+            .update(schema.items)
+            .set({ locked: 1 })
+            .where(eq(schema.items.marcher_id, item!.marcher_id));
+
+        // Unchanged edit returns unchanged even with a locked member
+        expect(
+            await callAgent("edit_shape", {
+                shape: itemShapeId,
+                when: { page: `pg_${page2}` },
+                spacing_mode: "fit",
+            }),
+        ).toMatchObject({
+            ok: true,
+            summary:
+                "That shape already has those settings here, so nothing changed.",
+        });
+
+        // Real edit refuses with `locked`, `param: "shape"`, and the item's `m_` id
+        expect(
+            await callAgent("edit_shape", {
+                shape: itemShapeId,
+                when: { page: `pg_${page2}` },
+                rotation_degrees: 45,
+            }),
+        ).toMatchObject({
+            ok: false,
+            code: "locked",
+            param: "shape",
+            ids: [`m_${item!.marcher_id}`],
         });
     });
 });

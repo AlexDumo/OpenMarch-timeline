@@ -4,11 +4,13 @@ import tolgee from "@/global/singletons/Tolgee";
 import { db } from "@/global/database/db";
 import { queryClient } from "@/global/queryClient";
 import { withTimelineWriteLock } from "@/db-functions/history";
+import { readAllShapeRecipes } from "@/db-functions/shapeRecipes";
+import { readTimelineEndBeats } from "@/db-functions/timelines";
 import { fieldPropertiesQueryOptions } from "@/hooks/queries/useFieldProperties";
 import { refuse } from "@/commands/runCommand";
 import {
     describePlacedShape,
-    readPlacedShapesAt,
+    placedShapesFromSnapshot,
 } from "@/commands/shapeHelpers";
 import { contextRefusal } from "@/commands/when";
 import { readShowTiming } from "@/timeline/showTiming";
@@ -190,69 +192,77 @@ async function runListShapes(args: Record<string, unknown>) {
     }
 
     const field = await queryClient.fetchQuery(fieldPropertiesQueryOptions());
+    // Hold the write lock only for the consistent DB reads; build the resolver and describe
+    // shapes afterwards so the person's writes wait less on big shows.
     const snapshot = await withTimelineWriteLock(async () => {
-        const [{ pages }, { snapshot: host }] = await Promise.all([
+        const [{ pages }, { snapshot: host }, recipes] = await Promise.all([
             readShowTiming(db),
             readTimelineTablesSnapshot(db),
+            readAllShapeRecipes(db),
         ]);
-        const flags = pageFlags(pages);
-        if (page !== undefined) {
-            const flag = flags.find((f) => f.page.id === page);
-            if (!flag)
-                return {
-                    refusal: agentRefusal(
-                        refuse(
-                            "not_found",
-                            tolgee.t("commands.refusals.notFound", {
-                                param: "page",
-                            }),
-                            { param: "page", ids: [page] },
-                        ),
-                        listShapesParams,
-                    ),
-                };
-            if (!flag.range) {
-                if (count !== undefined && count !== 0)
-                    return {
-                        refusal: invalid(
-                            "count",
-                            "0 for the starting page (Home)",
-                        ),
-                    };
-                targetBeat = 0;
-            } else {
-                const pageCounts = flag.range.end - flag.range.start;
-                if (count !== undefined && (count < 1 || count > pageCounts))
-                    return {
-                        refusal: invalid(
-                            "count",
-                            `between 1 and ${pageCounts} for this page`,
-                        ),
-                    };
-                targetBeat =
-                    count !== undefined
-                        ? flag.range.start + count
-                        : flag.range.end;
-            }
-        }
-        const resolver = createResolver(host);
-        const boxes = await readPlacedShapesAt(db, targetBeat!, resolver);
-        return {
-            at: momentForBeat(targetBeat!, flags),
-            shapes: boxes.map((box) => describePlacedShape(box, field)),
-        };
+        const ends =
+            recipes.length === 0
+                ? new Map<number, number>()
+                : await readTimelineEndBeats(
+                      db,
+                      recipes.flatMap((r) =>
+                          r.timelineId === null ? [] : [r.timelineId],
+                      ),
+                  );
+        return { pages, host, recipes, ends };
     });
 
-    if ("refusal" in snapshot && snapshot.refusal)
-        return { result: snapshot.refusal };
+    const flags = pageFlags(snapshot.pages);
+    if (page !== undefined) {
+        const flag = flags.find((f) => f.page.id === page);
+        if (!flag)
+            return {
+                result: agentRefusal(
+                    refuse(
+                        "not_found",
+                        tolgee.t("commands.refusals.notFound", {
+                            param: "page",
+                        }),
+                        { param: "page", ids: [page] },
+                    ),
+                    listShapesParams,
+                ),
+            };
+        if (!flag.range) {
+            if (count !== undefined && count !== 0)
+                return {
+                    result: invalid("count", "0 for the starting page (Home)"),
+                };
+            targetBeat = 0;
+        } else {
+            const pageCounts = flag.range.end - flag.range.start;
+            if (count !== undefined && (count < 1 || count > pageCounts))
+                return {
+                    result: invalid(
+                        "count",
+                        `between 1 and ${pageCounts} for this page`,
+                    ),
+                };
+            targetBeat =
+                count !== undefined ? flag.range.start + count : flag.range.end;
+        }
+    }
+    const resolver = createResolver(snapshot.host);
+    const boxes = placedShapesFromSnapshot(
+        snapshot.recipes,
+        snapshot.ends,
+        targetBeat!,
+        resolver,
+    );
+    const shapes = boxes.map((box) => describePlacedShape(box, field));
     return {
         result: {
             ok: true,
             summary: tolgee.t("agents.tools.listShapes.summary", {
-                count: snapshot.shapes.length,
+                count: shapes.length,
             }),
-            at: snapshot.at,
-            shapes: snapshot.shapes,
+            at: momentForBeat(targetBeat!, flags),
+            shapes,
         },
     };
 }

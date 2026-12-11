@@ -1,10 +1,19 @@
 import { z } from "zod";
 import type { FieldProperties, Resolver } from "@openmarch/core";
 import { encodeId, encodeIds } from "@/agents/agentIds";
-import { readAllShapeRecipes } from "@/db-functions/shapeRecipes";
+import {
+    readAllShapeRecipes,
+    type StoredShapeRecipe,
+} from "@/db-functions/shapeRecipes";
 import { readTimelineEndBeats } from "@/db-functions/timelines";
+import {
+    hasHeldMarksTable,
+    readHeldMarks,
+} from "@/db-functions/timelineHeldArrival";
 import type { TimelineMoveResult } from "@/db-functions/timelineMoves";
 import type { DbConnection, DbTransaction } from "@/db-functions/types";
+import type { CanvasEditPlan } from "@/timeline/timelineCoordinateWrites";
+import { TimelineEditRefusedError } from "@/timeline/timelineEditRefusals";
 import { editingPositionAt } from "@/timeline/timelineIsolationPlan";
 import { arcTool } from "@/shapes/arc/arcTool";
 import {
@@ -43,8 +52,11 @@ import {
 import { drawnSpots, layRows, rowFrame } from "@/shapes/line/lineRows";
 import { rowsOf } from "@/shapes/line/rowsParams";
 import { boxesAt, type PlacedBox } from "@/shapes/placed/placedBox";
+import { partlyHeldAt } from "@/shapes/tool/shapePlacement";
 import type { ToolEnv } from "@/shapes/tool/toolKind";
 import type { XY } from "@/shapes/types";
+import type { CommandRefusal } from "./result";
+import { timelineRefusal } from "./timelineRefusals";
 
 /**
  * Shared helpers for the agent shape tools (`place_shape`, `list_shapes`, `edit_shape`,
@@ -80,6 +92,26 @@ export type StepPoint = z.infer<typeof stepPointSchema>;
 export const roundSteps = (value: number): number =>
     Math.round(value * 1000) / 1000 || 0;
 
+/** Whether `given` matches `actual`, either exact or equal to `roundSteps(actual)` as `list_shapes` reports it */
+export const sameRounded = (actual: number, given: number): boolean =>
+    Math.abs(actual - given) < 1e-9 || roundSteps(actual) === given;
+
+const wrapDeg360 = (deg: number): number => ((deg % 360) + 360) % 360;
+
+/** Whether `givenDeg` matches `actualDeg` modulo 360°, either exact or as `roundSteps` reports it */
+export const sameAngleDegrees = (
+    actualDeg: number,
+    givenDeg: number,
+): boolean => {
+    const a = wrapDeg360(actualDeg);
+    const g = wrapDeg360(givenDeg);
+    const diff = Math.abs(a - g);
+    return (
+        Math.min(diff, 360 - diff) < 1e-6 ||
+        wrapDeg360(roundSteps(a)) === wrapDeg360(g)
+    );
+};
+
 /** A point in steps converted to field pixels */
 export const toFieldPoint = (field: FieldProperties, pt: StepPoint): XY => ({
     x: field.centerFrontPoint.xPixels + pt.x_steps * field.pixelsPerStep,
@@ -95,6 +127,21 @@ export const toStepPoint = (field: FieldProperties, pt: XY): StepPoint => ({
         (field.centerFrontPoint.yPixels - pt.y) / field.pixelsPerStep,
     ),
 });
+
+/** Whether `given` matches `actual` in field pixels, either exact or as `toStepPoint` reports it */
+export const sameStepPoint = (
+    field: FieldProperties,
+    actual: XY,
+    given: StepPoint,
+): boolean => {
+    const xSteps =
+        (actual.x - field.centerFrontPoint.xPixels) / field.pixelsPerStep;
+    const ySteps =
+        (field.centerFrontPoint.yPixels - actual.y) / field.pixelsPerStep;
+    return (
+        sameRounded(xSteps, given.x_steps) && sameRounded(ySteps, given.y_steps)
+    );
+};
 
 /** The exact headless `ToolEnv` for agent shape edits (no UI grid-snap or field-line pull) */
 export const exactToolEnv = (field: FieldProperties): ToolEnv => ({
@@ -146,6 +193,63 @@ export function agentKindOf(box: PlacedBox): AgentShapeKind {
 }
 
 /**
+ * Attach `param: "shape"` to a member-level refusal (whose `ids`, if any, are marcher ids), so
+ * `agentRefusal` encodes those ids as `m_` rather than `sh_`.
+ */
+export function shapeMemberRefusal(refusal: CommandRefusal): CommandRefusal {
+    return {
+        ...refusal,
+        param: "shape",
+        ...(refusal.ids === undefined ? {} : { idsKind: "m" as const }),
+    };
+}
+
+/**
+ * Refusal when `memberIds` are only partly Held at `plan`, matching `commitBox`'s up-front
+ * `partlyHeldAt` check so edits and dry runs agree with the person's tool.
+ */
+export async function partlyHeldRefusal(
+    db: DbConnection | DbTransaction,
+    memberIds: readonly number[],
+    plan: CanvasEditPlan,
+): Promise<CommandRefusal | undefined> {
+    if (memberIds.length < 2 || !(await hasHeldMarksTable(db)))
+        return undefined;
+    const marks = await readHeldMarks(db, memberIds);
+    if (!partlyHeldAt(memberIds, plan, marks)) return undefined;
+    return shapeMemberRefusal(
+        timelineRefusal(
+            new TimelineEditRefusedError("shapePartlyHeld", {
+                marcherIds: [...memberIds].sort((a, b) => a - b),
+            }),
+        ),
+    );
+}
+
+/** Pure reconstruction of placed shapes standing at `beat` from already-read DB snapshots */
+export function placedShapesFromSnapshot(
+    recipes: readonly StoredShapeRecipe[],
+    ends: ReadonlyMap<number, number>,
+    beat: number,
+    resolver: Pick<Resolver, "positionAt">,
+): PlacedBox[] {
+    if (recipes.length === 0) return [];
+    return boxesAt({
+        recipes,
+        endBeatOf: (id) => (id === null ? 0 : ends.get(id)),
+        beat,
+        positionOf: (id) => {
+            try {
+                const [x, y] = editingPositionAt(resolver, id, beat);
+                return { x, y };
+            } catch {
+                return undefined;
+            }
+        },
+    });
+}
+
+/**
  * Every placed shape standing at `beat`, read directly from `db` and `resolver` (never from the
  * UI's `usePlacedBoxStore`).
  */
@@ -160,19 +264,7 @@ export async function readPlacedShapesAt(
         db,
         recipes.flatMap((r) => (r.timelineId === null ? [] : [r.timelineId])),
     );
-    return boxesAt({
-        recipes,
-        endBeatOf: (id) => (id === null ? 0 : ends.get(id)),
-        beat,
-        positionOf: (id) => {
-            try {
-                const [x, y] = editingPositionAt(resolver, id, beat);
-                return { x, y };
-            } catch {
-                return undefined;
-            }
-        },
-    });
+    return placedShapesFromSnapshot(recipes, ends, beat, resolver);
 }
 
 /** Rows metadata in steps for a Line or Arc that has rows, or undefined for a single line */
