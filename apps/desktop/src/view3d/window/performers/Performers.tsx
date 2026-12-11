@@ -170,11 +170,10 @@ const CYLINDER_SEGMENTS = 20;
 /**
  * A planning pass may spend this long building live changes (ms); the rest
  * are built between frames, this long at a time, and the marchers waiting on
- * them are planned again when they're all built, or this often on the way.
+ * them are planned again once all put-off changes finish building.
  */
 const LIVE_PASS_MS = 150;
 const LIVE_SLICE_MS = 8;
-const LIVE_REPLAN_MS = 4000;
 const RING_SEGMENTS = 32;
 
 interface PerformersProps {
@@ -536,20 +535,18 @@ export default function Performers({ fieldProperties }: PerformersProps) {
         crabs,
         liveBuilt,
     ]);
-    // The changes that pass had no time for are built between frames; the
-    // marchers waiting on them are planned again as they come, and until
-    // then they fade.
+    // The changes that pass had no time for are built between frames in short
+    // slices; waiting marchers replan (and bake) once when all of them finish,
+    // avoiding repeated mid-build replans and texture bakes.
     useEffect(() => {
         const live = marcherAssets?.live;
         if (!live || !showPlans?.waiting.some(Boolean)) return;
         let timer = 0;
-        let since = performance.now();
         const work = () => {
             const left = live.buildWaiting(LIVE_SLICE_MS);
-            if (left === 0 || performance.now() - since > LIVE_REPLAN_MS) {
-                since = performance.now();
+            if (left === 0) {
                 setLiveBuilt((n) => n + 1);
-                if (left === 0) return;
+                return;
             }
             timer = window.setTimeout(work, 0);
         };

@@ -74,6 +74,10 @@ export interface ShowPlans {
     /** What each plan was made from, so the next call can reuse it. */
     inputs: {
         positions: (Float64Array | null)[];
+        positionsSource: ShowPositions | null;
+        clock: CountClock;
+        fieldProperties: FieldProperties;
+        manifest: Manifest;
         heightClasses: readonly HeightClass[];
         bpm: Float64Array;
         ids: readonly number[];
@@ -259,12 +263,24 @@ export function planShow(
     putOff: (() => number) | null = null,
 ): ShowPlans {
     const t0 = performance.now();
-    const sampled = sampleDrill(ids, positions, clock, fieldProperties);
-    // A drill edit usually moves a few marchers: reuse every plan whose
-    // inputs are unchanged (same marcher, drill samples, class and cues).
+    // A drill edit usually moves a few marchers; a live-change replan or cue
+    // change keeps the exact same ShowPositions, clock and field, so skip
+    // re-sampling the resolver altogether when those references match.
     const prev = previous?.inputs;
+    const reuseSampled =
+        !!prev &&
+        prev.positionsSource === positions &&
+        prev.clock === clock &&
+        prev.fieldProperties === fieldProperties &&
+        sameArray(prev.ids, ids);
+    const sampled = reuseSampled
+        ? prev.positions
+        : sampleDrill(ids, positions, clock, fieldProperties);
+    // Reuse every plan whose inputs are unchanged (same marcher, drill
+    // samples, class, manifest and cues).
     const reuseAll =
         !!prev &&
+        prev.manifest === manifest &&
         prev.cues === cues &&
         prev.dotMode === dotMode &&
         prev.directionChange === directionChange &&
@@ -324,6 +340,10 @@ export function planShow(
         replanned,
         inputs: {
             positions: sampled,
+            positionsSource: positions,
+            clock,
+            fieldProperties,
+            manifest,
             heightClasses,
             bpm: clock.bpm,
             ids,

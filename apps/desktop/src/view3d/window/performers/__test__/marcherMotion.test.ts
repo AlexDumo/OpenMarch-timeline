@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
     pixelsToWorld,
     type CueInput,
@@ -137,6 +137,57 @@ describe("planning the show", () => {
             first,
         );
         expect(next.replanned).toBe(3);
+    });
+
+    it("skips re-sampling drill when positions, clock and field are unchanged", () => {
+        const positions = show(lines);
+        const spy = vi.spyOn(positions, "positionInto");
+        const initial = planShow(
+            ids,
+            positions,
+            [1, 1, 1],
+            clock,
+            fp,
+            manifest,
+            null,
+        );
+        expect(spy).toHaveBeenCalled();
+        spy.mockClear();
+
+        // Simulate one waiting marcher replanning after live changes finish
+        const prev = { ...initial, waiting: [false, true, false] };
+        const replanned = planShow(
+            ids,
+            positions,
+            [1, 1, 1],
+            clock,
+            fp,
+            manifest,
+            null,
+            prev,
+        );
+        expect(spy).not.toHaveBeenCalled();
+        expect(replanned.replanned).toBe(1);
+        expect(replanned.plans[0]).toBe(initial.plans[0]);
+        expect(replanned.plans[1]).not.toBe(initial.plans[1]);
+        expect(replanned.plans[2]).toBe(initial.plans[2]);
+
+        // A new manifest instance invalidates cached plans without re-sampling drill
+        const nextManifest: Manifest = Array.isArray(manifest)
+            ? [...manifest]
+            : { ...manifest, clips: [...manifest.clips] };
+        const withNewManifest = planShow(
+            ids,
+            positions,
+            [1, 1, 1],
+            clock,
+            fp,
+            nextManifest,
+            null,
+            replanned,
+        );
+        expect(spy).not.toHaveBeenCalled();
+        expect(withNewManifest.replanned).toBe(3);
     });
 });
 
