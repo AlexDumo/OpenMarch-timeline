@@ -544,9 +544,11 @@
             "expertOnlyNote": "Only in Expert mode: in Basic mode the call is refused."
         },
         "configureField": {
-            "description": "Sets the field up from a template (a football field, a grid) as one undo step. Running it again with the same template changes nothing.",
+            "description": "Sets up the show's field as the Field panel does, as one undo step: base it on a template (a football field, a grid), change its settings (name, step size, half lines, hashes, edge labels, side names, background image), and add, remove, move or rename its lines. The outermost lines are the field's size; get_show_summary lists the lines by where they are. When the field's size or center changes, the result warns, as the panel does: performers keep their spots on the canvas, so check them afterwards. Running it again with the same parameters changes nothing.",
             "summary": "The field now uses the {template} template.",
             "summaryDryRun": "The field would use the {template} template.",
+            "summaryEdit": "{resized, select, yes {Changed the field, and its size.} other {Changed the field.}}",
+            "summaryEditDryRun": "{resized, select, yes {Would change the field, and its size.} other {Would change the field.}}",
             "title": "Configure the field"
         },
         "refusals": {
@@ -639,6 +641,15 @@
             "summaryDryRun": "{gradual, select, yes {Would set {count, plural, one {# count} other {# counts}} to change from {bpm} to {to} BPM.} other {Would set {count, plural, one {# count} other {# counts}} to {bpm} BPM.}}",
             "summaryUnchanged": "The range already plays at that tempo; nothing changed.",
             "title": "Set the tempo"
+        },
+        "setTimeSignature": {
+            "description": "Sets the time signature from a measure on, as Edit music's time signature menu does, as one undo step: from that measure until the next written time signature (which never moves; a measure before it may be left short), or for that measure only, when the measures after it move to follow. The quarter-note tempo stays, so a 7/8 bar at 176 still reads 176; held counts keep their length. A grouping says how the measure is counted in eighth notes (7/8 as 2+2+3). Setting a measure back to the time signature before it clears it. Measures are named by the numbers Edit music shows.",
+            "shiftNote": "{direction, select, earlier {The measures after it moved {count, plural, one {# count} other {# counts}} earlier.} other {The measures after it moved {count, plural, one {# count} other {# counts}} later.}}",
+            "shortNote": "The measure before the next time signature is short: {count, plural, one {# count} other {# counts}}.",
+            "step": "Set the time signature",
+            "summary": "{only, select, yes {Set measure {measure} to {meter}.} other {Set {meter} from measure {measure}.}}",
+            "summaryDryRun": "{only, select, yes {Would set measure {measure} to {meter}.} other {Would set {meter} from measure {measure}.}}",
+            "title": "Set the time signature"
         },
         "arrangePerformers": {
             "description": "Lines up, spaces out, mirrors or rounds marchers and props, as one undo step: the same as the app's Align, Distribute, Flip and Round tools. Say where with `when`. Locked items are refused; leave them out. Read the positions first with get_page_positions if the result depends on where they stand.",
@@ -737,6 +748,18 @@
             "summary": "{count, plural, one {Unset # marcher's position at that count.} other {Unset # marchers' positions at that count.}}",
             "summaryDryRun": "{count, plural, one {Would unset # marcher's position at that count.} other {Would unset # marchers' positions at that count.}}",
             "title": "Unset keyframes"
+        },
+        "editProps": {
+            "description": "Changes props or front ensemble equipment as the Inspector does, as one undo step: their name, their lock, a prop's color and surface (floor, platform or obstacle), and their Outline from a moment on: width, depth and height in meters, how many counts the change takes, and a Floor prop's roll-out. Give the props by id (list_props). A prop's turn is its facing: use set_facing. Adding or removing props isn't something agents can do yet. Running it again with the same parameters changes nothing.",
+            "keepsProportions": "That prop's imported model keeps its proportions: give one of width_m, depth_m or height_m, and the others follow.",
+            "noOutline": "That prop isn't on the field then, so it has no Outline to change. Pick a moment where it stands on the field.",
+            "notProps": "Those ids aren't props or equipment in this show. list_props gives the props.",
+            "propsOnly": "Only props have a color and a surface; front ensemble equipment doesn't.",
+            "rollOutFloorOnly": "Only a Floor prop rolls out. Make it a floor first, or leave rolls_out_from out.",
+            "step": "Edit props",
+            "summary": "{count, plural, one {Changed # prop.} other {Changed # props.}}",
+            "summaryDryRun": "{count, plural, one {Would change # prop.} other {Would change # props.}}",
+            "title": "Edit props"
         },
         "holds": {
             "beatsOutside": "Those beats aren't in the show. Give an end beat after the start beat and after beat {start} (the show's first count), at most {end}.",
@@ -6572,6 +6595,11 @@
                 "summary": "{count, plural, =0 {No settings changed.} one {Updated # setting.} other {Updated # settings.}}",
                 "title": "Change app settings"
             },
+            "configureShowSettings": {
+                "description": "Changes the open show's own settings, as the Show settings dialog does: its name, designer and client, the defaults new pages, measures and tempos start from, the page and measure number offsets, and how performers move by default in the 3D View. Returns the previous and current values. Makes no undo step, as the dialog doesn't; each change is listed in the agent indicator's Revert drawer so the person can take it back in one click. Refused while playing. The field is configure_field; the mobile production link and uploads to OpenMarch Mobile are the person's own.",
+                "summary": "{count, plural, =0 {No show settings changed.} one {Changed # show setting.} other {Changed # show settings.}}",
+                "title": "Change show settings"
+            },
             "showOnField": {
                 "description": "Points at or selects marchers and props on the 2D field by id (like m_41). Default `highlight` mode draws a short highlight on the field that clears on the person's next click or after a few seconds, without touching their selection. `select` mode replaces the person's selection (refused while playing or mid-drag), prunes hidden and locked ids, returns the previous selection and a fresh `context` token, and logs a one-click Revert entry. Makes no undo step.",
                 "summaryHighlight": "{count, plural, =0 {Cleared the field highlight.} one {Highlighted # performer or prop on the field.} other {Highlighted # performers and props on the field.}}",
@@ -6579,7 +6607,7 @@
                 "title": "Show performers on the field"
             },
             "showSummary": {
-                "description": "Reads the open show: its id (pass it as `show` to every change), the field, the mode (Basic or Expert), how many marchers each section has, the pages with their ids and counts, and the page the person has selected. Read this first.",
+                "description": "Reads the open show: its id (pass it as `show` to every change), the field with its lines (where configure_field finds them), the mode (Basic or Expert), how many marchers each section has, the pages with their ids and counts, and the page the person has selected. Read this first.",
                 "summary": "The show has {marchers, plural, one {# marcher} other {# marchers}} on {pages, plural, one {# page} other {# pages}}.",
                 "title": "Read the show summary"
             },
