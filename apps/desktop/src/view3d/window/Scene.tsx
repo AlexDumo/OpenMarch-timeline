@@ -111,6 +111,7 @@ import {
 } from "@/view3d/core/venueSettings";
 import CameraRig from "./camera/CameraRig";
 import CameraPosePublisher from "./camera/CameraPosePublisher";
+import TransitionDraw from "./TransitionDraw";
 import { DEFAULT_NEAR } from "./camera/rigMath";
 import { CROWD_CLEAR_RADIUS, useView3dSceneStore } from "./sceneStore";
 import { useFieldImage } from "./useFieldImage";
@@ -362,6 +363,7 @@ export default function Scene() {
                     />
                 )}
                 {ready && <CameraPosePublisher />}
+                {ready && <TransitionDraw />}
                 <DrawWhenNeeded />
             </Canvas>
         </div>

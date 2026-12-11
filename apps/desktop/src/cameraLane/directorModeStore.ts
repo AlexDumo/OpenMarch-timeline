@@ -9,6 +9,7 @@
 import { create } from "zustand";
 import { usePreviewModeStore } from "@/stores/PreviewModeStore";
 import { cameraLaneAvailable } from "./available";
+import type { TransitionPreview } from "./previewLoop";
 
 const SHOWN_KEY = "director.shown";
 
@@ -47,6 +48,10 @@ interface DirectorModeState {
     readonly look: string | null;
     /** The camera the pointer is over, in the list or on the field: its view shows on the field */
     readonly hover: string | null;
+    /** The transition pointed at in a cut's menu, playing on a loop, and when it started */
+    readonly preview:
+        | (TransitionPreview & { readonly startedAt: number })
+        | null;
     readonly shown: Shown;
     /**
      * Why Cut here can't add a cut now, as the camera list works it out, for the 3D View's banner:
@@ -64,6 +69,7 @@ interface DirectorModeState {
     readonly toggle: () => void;
     readonly setLook: (cameraId: string | null) => void;
     readonly setHover: (cameraId: string | null) => void;
+    readonly setPreview: (preview: TransitionPreview | null) => void;
     readonly setShown: (part: keyof Shown, shown: boolean) => void;
     readonly setCutBlocked: (blocked: {
         playhead: string | null;
@@ -76,14 +82,28 @@ export const useDirectorModeStore = create<DirectorModeState>((set) => ({
     on: false,
     look: null,
     hover: null,
+    preview: null,
     shown: readShown(),
     cutBlocked: { playhead: null, look: null },
     cutRequest: null,
     returnToEditor: false,
-    setOn: (on) => set({ on, look: null, hover: null }),
-    toggle: () => set((s) => ({ on: !s.on, look: null, hover: null })),
+    setOn: (on) => set({ on, look: null, hover: null, preview: null }),
+    toggle: () =>
+        set((s) => ({ on: !s.on, look: null, hover: null, preview: null })),
     setLook: (look) => set({ look }),
     setHover: (hover) => set({ hover }),
+    setPreview: (preview) =>
+        set((s) =>
+            !preview
+                ? s.preview
+                    ? { preview: null }
+                    : s
+                : s.preview?.cutId === preview.cutId &&
+                    s.preview.transition === preview.transition &&
+                    s.preview.durationMs === preview.durationMs
+                  ? s
+                  : { preview: { ...preview, startedAt: performance.now() } },
+        ),
     setShown: (part, value) =>
         set((s) => {
             const shown = { ...s.shown, [part]: value };
@@ -138,6 +158,7 @@ usePreviewModeStore.subscribe((state, prev) => {
         useDirectorModeStore.setState({
             look: null,
             hover: null,
+            preview: null,
             returnToEditor: false,
         });
 });

@@ -190,7 +190,23 @@ describe("view3dSyncStore", () => {
             cutBlocked,
             on: true,
             look: "podium",
+            preview: null,
         });
+        const preview = { cutId: 4, transition: "crossfade", durationMs: 1000 };
+        listeners.get("view3d:director")?.({
+            on: true,
+            look: null,
+            preview,
+            cutBlocked,
+        });
+        expect(useView3dSyncStore.getState().director.preview).toEqual(preview);
+        listeners.get("view3d:director")?.({
+            on: true,
+            look: null,
+            preview: { cutId: "x" },
+            cutBlocked,
+        });
+        expect(useView3dSyncStore.getState().director.preview).toEqual(preview);
 
         stop();
         expect(listeners.size).toBe(0);

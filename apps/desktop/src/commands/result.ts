@@ -73,13 +73,18 @@ function resultSchemasWith<Id extends z.ZodType>(id: Id) {
              */
             status: z.enum(["done", "waiting_for_person"]).optional(),
             request_id: z.string().optional(),
-            /** Where the edit acted (council plan 2026-12-11): the page, or the beats */
+            /**
+             * Where the edit acted (council plan 2026-12-11): the page, or the beats; a cue's
+             * moment as a beat and the count in its page
+             */
             target: z
                 .object({
                     page: id.nullable().optional(),
                     pages: z.array(id).optional(),
                     start_beat: z.number().optional(),
                     end_beat: z.number().optional(),
+                    beat: z.number().optional(),
+                    count: z.number().optional(),
                 })
                 .strict()
                 .optional(),

@@ -8,6 +8,7 @@ import { useTranslate } from "@tolgee/react";
 import clsx from "clsx";
 import { useEffect, useRef } from "react";
 import View3dButton from "@/components/toolbar/View3dButton";
+import { Tip } from "@/components/ui/Tip";
 import { useView3dWindowStore } from "@/stores/View3dWindowStore";
 import { useDirectorMode, useDirectorModeStore } from "./directorModeStore";
 import { useDirectorCameras, useLookEndsOnMove } from "./useDirectorCameras";
@@ -75,27 +76,27 @@ function Panel() {
         hideLabel: string,
     ) => {
         const on = shown[part];
-        const label = on ? hideLabel : showLabel;
+        // The tooltip says what a click does; the name stays the visible text, pressed or not
         return (
-            <button
-                type="button"
-                aria-label={label}
-                title={label}
-                aria-pressed={on}
-                data-testid={`director-show-${part}`}
-                onClick={() => setShown(part, !on)}
-                className={clsx(
-                    "hover:bg-text/10 focus-visible:outline-accent flex items-center gap-4 rounded-full px-6 py-2 outline-hidden focus-visible:outline-2",
-                    on ? "text-text" : "text-text-subtitle",
-                )}
-            >
-                {on ? <EyeIcon size={14} /> : <EyeSlashIcon size={14} />}
-                <span className="text-sub">
-                    {part === "fieldCameras"
-                        ? t("cameraLane.director.fieldCameras")
-                        : t("cameraLane.director.laneEye")}
-                </span>
-            </button>
+            <Tip label={on ? hideLabel : showLabel} side="bottom">
+                <button
+                    type="button"
+                    aria-pressed={on}
+                    data-testid={`director-show-${part}`}
+                    onClick={() => setShown(part, !on)}
+                    className={clsx(
+                        "hover:bg-text/10 focus-visible:outline-accent flex items-center gap-4 rounded-full px-6 py-2 outline-hidden focus-visible:outline-2",
+                        on ? "text-text" : "text-text-subtitle",
+                    )}
+                >
+                    {on ? <EyeIcon size={14} /> : <EyeSlashIcon size={14} />}
+                    <span className="text-sub">
+                        {part === "fieldCameras"
+                            ? t("cameraLane.director.fieldCameras")
+                            : t("cameraLane.director.laneEye")}
+                    </span>
+                </button>
+            </Tip>
         );
     };
 
@@ -175,41 +176,53 @@ function Panel() {
                                     looking && "bg-accent/15",
                                 )}
                             >
-                                <button
-                                    type="button"
-                                    title={label}
-                                    aria-label={label}
-                                    aria-pressed={looking}
-                                    onClick={() => pick(camera.id)}
-                                    className="hover:bg-text/10 rounded-4 focus-visible:outline-accent flex min-w-0 flex-1 items-center gap-6 px-6 py-4 text-left outline-hidden focus-visible:outline-2"
-                                >
-                                    <span
-                                        aria-hidden
-                                        className={clsx(
-                                            "size-8 shrink-0 rounded-full",
-                                            on ? "bg-red" : "bg-stroke",
-                                        )}
-                                    />
-                                    <VideoCameraIcon
-                                        size={14}
-                                        className={clsx(
-                                            "shrink-0",
-                                            looking
-                                                ? "text-accent"
-                                                : "text-text-subtitle",
-                                        )}
-                                    />
-                                    <span className="text-body truncate">
-                                        {camera.name}
-                                    </span>
-                                    {count > 0 && (
-                                        <span className="text-sub text-text-subtitle ml-auto shrink-0">
-                                            {t("cameraLane.director.cutCount", {
-                                                count,
-                                            })}
+                                <Tip label={label} side="right">
+                                    <button
+                                        type="button"
+                                        // Named by the camera; pressed while looked through. Playing, a
+                                        // click cuts instead, so it isn't a toggle then
+                                        aria-pressed={
+                                            isPlaying ? undefined : looking
+                                        }
+                                        onClick={() => pick(camera.id)}
+                                        className="hover:bg-text/10 rounded-4 focus-visible:outline-accent flex min-w-0 flex-1 items-center gap-6 px-6 py-4 text-left outline-hidden focus-visible:outline-2"
+                                    >
+                                        <span
+                                            aria-hidden
+                                            className={clsx(
+                                                "size-8 shrink-0 rounded-full",
+                                                on ? "bg-red" : "bg-stroke",
+                                            )}
+                                        />
+                                        <VideoCameraIcon
+                                            size={14}
+                                            className={clsx(
+                                                "shrink-0",
+                                                looking
+                                                    ? "text-accent"
+                                                    : "text-text-subtitle",
+                                            )}
+                                        />
+                                        <span className="text-body truncate">
+                                            {camera.name}
                                         </span>
-                                    )}
-                                </button>
+                                        {on && (
+                                            <span className="sr-only">
+                                                {t("cameraLane.director.onAir")}
+                                            </span>
+                                        )}
+                                        {count > 0 && (
+                                            <span className="text-sub text-text-subtitle ml-auto shrink-0">
+                                                {t(
+                                                    "cameraLane.director.cutCount",
+                                                    {
+                                                        count,
+                                                    },
+                                                )}
+                                            </span>
+                                        )}
+                                    </button>
+                                </Tip>
                             </li>
                         );
                     })}
@@ -218,23 +231,25 @@ function Panel() {
             {!isPlaying && lookCamera ? (
                 // Looking through a camera stages it; the cut goes in only from here (or the 3D View)
                 <div className="flex flex-col gap-4 px-4 pt-6 pb-4">
-                    <button
-                        type="button"
-                        data-testid="director-cut-here"
-                        onClick={() => cutTo(lookCamera.id)}
-                        disabled={lookReason !== null}
-                        title={
-                            lookReason ??
-                            t("cameraLane.director.cutHereTooltip", {
-                                camera: lookCamera.name,
-                            })
-                        }
-                        className="bg-accent text-text-invert text-body hover:bg-accent/90 rounded-full px-10 py-4 disabled:opacity-50"
-                    >
-                        {t("cameraLane.director.cutToHere", {
+                    <Tip
+                        label={t("cameraLane.director.cutHereTooltip", {
                             camera: lookCamera.name,
                         })}
-                    </button>
+                        side="bottom"
+                        disabled={lookReason !== null}
+                    >
+                        <button
+                            type="button"
+                            data-testid="director-cut-here"
+                            onClick={() => cutTo(lookCamera.id)}
+                            disabled={lookReason !== null}
+                            className="bg-accent text-text-invert text-body hover:bg-accent/90 rounded-full px-10 py-4 disabled:opacity-50"
+                        >
+                            {t("cameraLane.director.cutToHere", {
+                                camera: lookCamera.name,
+                            })}
+                        </button>
+                    </Tip>
                     {lookReason !== null && (
                         <p
                             data-testid="director-cut-here-reason"

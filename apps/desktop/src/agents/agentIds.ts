@@ -3,8 +3,8 @@ import { z } from "zod";
 
 /**
  * Typed ids at the agent boundary (council plan 2026-12-11, ADR 0022 second amendment). Inside the
- * app, marchers and pages are plain integers. An agent sees them with a kind prefix, `m_41` for a
- * marcher or prop and `pg_31` for a page, so a page id can't be mistaken for a page number (page
+ * app, marchers, pages and cues are plain integers. An agent sees them with a kind prefix, `m_41`
+ * for a marcher or prop, `pg_31` for a page, `cu_12` for a cue and `sh_7` for a placed shape, so a page id can't be mistaken for a page number (page
  * 31 by id may be the show's 5th page) or a marcher id for a page id.
  *
  * Commands keep integer parameters; an id parameter is marked with `idSchema(kind)`. The agent's
@@ -13,17 +13,21 @@ import { z } from "zod";
  * belongs is refused, which is the mix-up this prevents. Results are encoded on the way out.
  */
 
-export type IdKind = "m" | "pg";
+export type IdKind = "m" | "pg" | "cu" | "sh";
 
 /** What each prefix names, for descriptions */
 export const ID_KIND_NAMES: Record<IdKind, string> = {
     m: "marcher or prop",
     pg: "page",
+    cu: "cue",
+    sh: "placed shape",
 };
 
 const PATTERN: Record<IdKind, RegExp> = {
     m: /^m_([1-9][0-9]*)$/,
     pg: /^pg_(0|[1-9][0-9]*)$/,
+    cu: /^cu_([1-9][0-9]*)$/,
+    sh: /^sh_([1-9][0-9]*)$/,
 };
 
 /** An id parameter of `kind`: an integer inside the app, a prefixed string for agents */
@@ -325,8 +329,10 @@ export function idKindAt(
     schema: z.ZodType,
     path: readonly string[],
 ): IdKind | undefined {
+    // An id names the parameter only when the path ends at it: a path that goes on past it (a
+    // union's other option, `performers.section`, walked into a list of ids) isn't an id
     const kind = idKindOf(schema);
-    if (kind) return kind;
+    if (kind) return path.length === 0 ? kind : undefined;
     const def = defOf(schema);
     if (WRAPPERS.has(def.type))
         return def.innerType ? idKindAt(def.innerType, path) : undefined;

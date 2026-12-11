@@ -75,6 +75,27 @@ const pageSchema = z
     })
     .strict();
 
+const fieldLineSchema = z
+    .object({ steps: z.number(), name: z.string(), visible: z.boolean() })
+    .strict();
+
+/** A field's lines on one axis, front to back or side 1 to side 2, as agents place them */
+function fieldLines(field: FieldProperties, axis: "x" | "y") {
+    return (axis === "x" ? field.xCheckpoints : field.yCheckpoints)
+        .map((c) => ({
+            // y lines are stored from the front, negative toward the back
+            steps:
+                Math.round(
+                    (axis === "y"
+                        ? -c.stepsFromCenterFront
+                        : c.stepsFromCenterFront) * 1000,
+                ) / 1000 || 0,
+            name: c.name,
+            visible: c.visible !== false,
+        }))
+        .sort((a, b) => a.steps - b.steps);
+}
+
 const summaryOutput = readResultSchema({
     mode: z.enum(["basic", "expert"]),
     playing: z.boolean(),
@@ -85,6 +106,16 @@ const summaryOutput = readResultSchema({
             width_steps: z.number(),
             height_steps: z.number(),
             step_size_inches: z.number(),
+            /**
+             * The field's lines, by where they are (configure_field names them so): x in steps from
+             * the center toward side 2, y in steps from the front sideline toward the back
+             */
+            lines: z
+                .object({
+                    x: z.array(fieldLineSchema),
+                    y: z.array(fieldLineSchema),
+                })
+                .strict(),
         })
         .strict(),
     marcher_count: z.number().int(),
@@ -137,6 +168,10 @@ function showSummaryTool(): AgentToolSpec {
                             width_steps: field.width / field.pixelsPerStep,
                             height_steps: field.height / field.pixelsPerStep,
                             step_size_inches: field.stepSizeInches,
+                            lines: {
+                                x: fieldLines(field, "x"),
+                                y: fieldLines(field, "y"),
+                            },
                         },
                         marcher_count: performers.length,
                         prop_count: rows.length - performers.length,

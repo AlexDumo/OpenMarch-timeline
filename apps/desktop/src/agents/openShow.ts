@@ -1,3 +1,6 @@
+import { clearAgentHighlight } from "./agentHighlightStore";
+import { clearAgentPlaybackOwner } from "./agentPlaybackStore";
+import { clearShowAgentRevertEntries } from "./agentRevertStore";
 import { resetContextTokens } from "./contextToken";
 
 /**
@@ -36,6 +39,9 @@ export function showNameFromPath(path: string | null | undefined): string {
 export function showOpened(name = ""): OpenShow {
     open = { id: newShowId(), name };
     resetContextTokens();
+    clearAgentHighlight();
+    clearAgentPlaybackOwner();
+    clearShowAgentRevertEntries();
     return { ...open };
 }
 
@@ -48,6 +54,9 @@ export function nameOpenShow(id: string, name: string): void {
 export function showClosed(): void {
     open = null;
     resetContextTokens();
+    clearAgentHighlight();
+    clearAgentPlaybackOwner();
+    clearShowAgentRevertEntries();
 }
 
 /** The open show, or null when none is */

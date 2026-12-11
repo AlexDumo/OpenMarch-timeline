@@ -14,6 +14,11 @@
  *
  * A change to the format itself (a new layout, half floats) changes these
  * hashes on purpose: update the snapshot in that change, and say so.
+ *
+ * Columns as tall as the device allows (`bakeLimits`) move rows to new
+ * texels but compose the same bones; and a bake that keeps only an excerpt
+ * on the CPU composes the neck and head, and samples the chest, float for
+ * float as one that keeps every texel.
  */
 import { describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
@@ -42,6 +47,7 @@ import {
 import { bakeChannels, type ChannelBake } from "../channelBake";
 import { Composer, PASS_FRAG } from "../composer";
 import { feetBoneOrigin } from "../composeMath";
+import { bakeLimits, lerpBone } from "../bakeFormat";
 
 const ASSETS = path.resolve(__dirname, "../../assets/om-pose");
 
@@ -152,34 +158,63 @@ async function setup() {
         ["neutral-average", { scene: body.scene, mesh: skinned }],
     ]) as Map<BodyType, LoadedBody>;
     const bake = bakeForBodies(bodies, clips, "left", horn);
+    // the same, as the 3D View bakes it on a 4096 GPU: taller columns, and
+    // only an excerpt kept on the CPU
+    const device = bakeForBodies(bodies, clips, "left", horn, undefined, {
+        limits: bakeLimits(4096, "desktop"),
+        cpuCopy: "excerpt",
+    });
 
     // a second bake with a Body row, its rows wrapping into many columns
-    const wrapped = bakeChannels(
-        body.scene,
-        {
-            feet: { "8to5": clips["8to5"], crabL090_8to5: clips.crabL090_8to5 },
-            horn: [horn[0], horn[2]],
-            body: { marktime: clips.marktime },
-        },
-        { maxRows: 37 },
-    );
-    return { bake, wrapped, liveRow };
+    const wrappedSpec = {
+        feet: { "8to5": clips["8to5"], crabL090_8to5: clips.crabL090_8to5 },
+        horn: [horn[0], horn[2]],
+        body: { marktime: clips.marktime },
+    };
+    const wrapped = bakeChannels(body.scene, wrappedSpec, {
+        limits: { rowsPerColumn: 37 },
+    });
+    // and in taller columns, keeping only an excerpt
+    const tall = bakeChannels(body.scene, wrappedSpec, {
+        limits: { rowsPerColumn: 90 },
+        cpuCopy: "excerpt",
+    });
+    const tallFull = bakeChannels(body.scene, wrappedSpec, {
+        limits: { rowsPerColumn: 90 },
+    });
+    return { bake, device, wrapped, tall, tallFull, liveRow };
 }
 
 const COUNTS = [0, 0.37, 1, 1.5, 2.25, 3.99, 7.125, 13.6];
 const NECK_AT = [0, 1.46, 0.015] as const;
 
-/** Every slot of `composer` composed at each count, one after another. */
-function composeAll(composer: Composer) {
+/**
+ * Every slot of `composer` composed at each count, one after another; with
+ * `only`, just those bones (the rest stay 0).
+ */
+function composeAll(composer: Composer, only?: readonly number[]) {
     const per = composer.setup.bones * 16;
     const out = new Float32Array(per * composer.n * COUNTS.length);
     COUNTS.forEach((count, c) => {
         const one = new Float32Array(per);
         for (let slot = 0; slot < composer.n; slot++) {
-            composer.composeSlotCpu(slot, count, one);
+            composer.composeSlotCpu(slot, count, one, only);
             out.set(one, (c * composer.n + slot) * per);
         }
     });
+    return out;
+}
+
+/** `all` with every bone but `bones` zeroed, as `composeAll(…, bones)` leaves it. */
+function onlyBones(
+    all: Float32Array,
+    perSlot: number,
+    bones: readonly number[],
+) {
+    const out = new Float32Array(all.length);
+    for (let s = 0; s < all.length; s += perSlot)
+        for (const b of bones)
+            out.set(all.subarray(s + b * 16, s + b * 16 + 16), s + b * 16);
     return out;
 }
 
@@ -202,7 +237,7 @@ function shape(bake: ChannelBake) {
 }
 
 describe("the bake and its composition, bit for bit", async () => {
-    const { bake, wrapped, liveRow } = await setup();
+    const { bake, device, wrapped, tall, tallFull, liveRow } = await setup();
     const r = bake.rows;
     const play = (name: string) => ({
         row: r[name].row,
@@ -233,8 +268,9 @@ describe("the bake and its composition, bit for bit", async () => {
         ).toMatchSnapshot();
     });
 
-    it("composes the same bones", () => {
-        const composer = new Composer(bake, 12, NECK_AT);
+    /** The 12 slots the main bake's composition is pinned on. */
+    const mainComposer = (b: ChannelBake) => {
+        const composer = new Composer(b, 12, NECK_AT);
         // loops, a blend, a crab turned, a backward march, a mirrored row, a live change
         composer.writeFeet(0, { row: play("8to5") });
         composer.writeFeet(1, {
@@ -277,6 +313,11 @@ describe("the bake and its composition, bit for bit", async () => {
         composer.writeFeet(11, { row: play("stepoff_8to5"), phase: 1.25 });
         composer.writeChannel(11, "horn", horn(HORN[1]));
         composer.writeUpperShift(11, -0.03, 0, 0.02);
+        return composer;
+    };
+
+    it("composes the same bones", () => {
+        const composer = mainComposer(bake);
         expect(hash(composeAll(composer))).toMatchSnapshot();
 
         // the whole composed texture, laid out as the GPU pass writes it
@@ -285,9 +326,10 @@ describe("the bake and its composition, bit for bit", async () => {
         expect(hash(all)).toMatchSnapshot();
     });
 
-    it("composes the same bones from a Body row on a wrapped bake", () => {
-        const w = wrapped.rows;
-        const composer = new Composer(wrapped, 3, NECK_AT);
+    /** The 3 slots the wrapped bake's composition is pinned on. */
+    const wrappedComposer = (b: ChannelBake) => {
+        const w = b.rows;
+        const composer = new Composer(b, 3, NECK_AT);
         const p = (n: string) => ({
             row: w[n].row,
             frames: w[n].frames,
@@ -317,6 +359,11 @@ describe("the bake and its composition, bit for bit", async () => {
             once: true,
         });
         composer.writeHeadYaw(2, 0.25);
+        return composer;
+    };
+
+    it("composes the same bones from a Body row on a wrapped bake", () => {
+        const composer = wrappedComposer(wrapped);
         expect(hash(composeAll(composer))).toMatchSnapshot();
     });
 
@@ -356,6 +403,87 @@ describe("the bake and its composition, bit for bit", async () => {
                         ),
                     );
         expect(hash(new Float64Array(got))).toMatchSnapshot();
+    });
+
+    it("composes the same bones from taller columns", () => {
+        // the rows sit at new texels: the bytes differ, on purpose
+        expect(tall.rowsPerColumn).toBe(90);
+        expect(tall.layout.columns).toBeLessThan(wrapped.layout.columns);
+        expect(tall.layout.total).toBe(wrapped.layout.total);
+        expect(shape(tallFull)).toMatchSnapshot();
+        expect(
+            hash(tallFull.texture.image.data as Float32Array),
+        ).toMatchSnapshot();
+        // every row's bones, float for float, wherever they sit
+        const per = wrapped.bones * 16;
+        const short = wrappedComposer(wrapped).animSource();
+        const taller = wrappedComposer(tallFull).animSource();
+        const a = new Float32Array(16),
+            b = new Float32Array(16);
+        for (let row = 0; row < wrapped.layout.total - 1; row++)
+            for (let bone = 0; bone < wrapped.bones; bone += 5) {
+                lerpBone(short, wrapped.bones, row, row + 1, 0, bone, a);
+                lerpBone(taller, wrapped.bones, row, row + 1, 0, bone, b);
+                expect(b).toEqual(a);
+            }
+        const want = composeAll(wrappedComposer(wrapped));
+        expect(composeAll(wrappedComposer(tallFull))).toEqual(want);
+        // and the neck and head, from the taller bake's excerpt
+        const fromExcerpt = wrappedComposer(tall);
+        const heads = fromExcerpt.cpuBones!;
+        expect(heads).toHaveLength(2);
+        expect(composeAll(fromExcerpt, heads)).toEqual(
+            onlyBones(want, per, heads),
+        );
+    });
+
+    it("composes the neck and head, and samples the chest, from the excerpt", () => {
+        expect(device.cpuCopy).toBe("excerpt");
+        expect(device.limits.rowsPerColumn).toBe(4096);
+        // the texture holds the same bytes until it's uploaded
+        expect(hash(device.texture.image.data as Float32Array)).toBe(
+            hash(bake.texture.image.data as Float32Array),
+        );
+        // what the CPU keeps: the neck, head, chest and turn data's bone
+        expect(device.cpuBytes).toBeLessThan(device.bytes / 5);
+        const full = mainComposer(bake);
+        const ex = mainComposer(device);
+        const heads = ex.cpuBones!;
+        expect(heads.map((b) => device.boneNames[b])).toEqual([
+            "DEF-spine004",
+            "DEF-spine006",
+        ]);
+        expect(composeAll(ex, heads)).toEqual(
+            onlyBones(composeAll(full), bake.bones * 16, heads),
+        );
+        // the bones the CPU didn't keep can't be read
+        expect(() => composeAll(ex)).toThrow(/isn't kept/);
+        // the chest, as the upper body's sway samples it
+        const chest = full.setup.anchorHorn;
+        const out: [number, number, number] = [0, 0, 0];
+        const at = (anim: ReturnType<Composer["animSource"]>) => {
+            const got: number[] = [];
+            for (const name of ["8to5", "crabL090_8to5", liveRow])
+                for (const count of COUNTS)
+                    got.push(
+                        ...feetBoneOrigin(
+                            anim,
+                            bake.bones,
+                            {
+                                ...play(name),
+                                phase: 0.25,
+                                rate: 1.1,
+                                row2: r["6to5"].row,
+                                weight: 0.4,
+                            },
+                            count,
+                            chest,
+                            out,
+                        ),
+                    );
+            return got;
+        };
+        expect(at(ex.animSource())).toEqual(at(full.animSource()));
     });
 
     it("runs the same GPU compose pass", () => {

@@ -89,7 +89,7 @@ function boxesOf(
  * While the person has a move isolated, positions are read from its plan, which an agent's edit
  * would read stale or for the wrong page: agents wait until isolation ends
  */
-function isolationRefusal(): CommandRefusal | undefined {
+export function isolationRefusal(): CommandRefusal | undefined {
     if (
         !useTimelineSelectionStore.getState().isolation &&
         !useIsolationPlanStore.getState().current
@@ -98,6 +98,27 @@ function isolationRefusal(): CommandRefusal | undefined {
     return refuse("edit_refused", tolgee.t("commands.refusals.moveIsolated"), {
         param: "when",
     });
+}
+
+/** Why a `context` token can't be used: unknown, or the person's context changed since */
+export function contextRefusal(
+    resolved: Exclude<ReturnType<typeof resolveContextToken>, { ok: true }>,
+): CommandRefusal {
+    return refuse(
+        resolved.code,
+        tolgee.t(
+            resolved.code === "context_changed"
+                ? "commands.refusals.contextChanged"
+                : "commands.refusals.unknownContext",
+        ),
+        {
+            param: "when",
+            // What the person has now, so the agent can decide without another read
+            ...(resolved.code === "context_changed"
+                ? { current: contextForAgents(resolved.current) }
+                : {}),
+        },
+    );
 }
 
 /** `when` as the timeline's edit state, or the refusal saying why it can't be */
@@ -136,24 +157,7 @@ export async function resolveWhen(
         };
     }
     const resolved = resolveContextToken(when.context);
-    if (!resolved.ok)
-        return {
-            refusal: refuse(
-                resolved.code,
-                tolgee.t(
-                    resolved.code === "context_changed"
-                        ? "commands.refusals.contextChanged"
-                        : "commands.refusals.unknownContext",
-                ),
-                {
-                    param: "when",
-                    // What the person has now, so the agent can decide without another read
-                    ...(resolved.code === "context_changed"
-                        ? { current: contextForAgents(resolved.current) }
-                        : {}),
-                },
-            ),
-        };
+    if (!resolved.ok) return { refusal: contextRefusal(resolved) };
     // The person's context is still the one the token froze, the selected move included
     const selection = resolved.snapshot.time;
     const page =

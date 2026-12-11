@@ -26,9 +26,15 @@ import {
     type HistoryActor,
 } from "@/db-functions/historySteps";
 import { AGENTS_TURN_OFF_CHANNEL } from "@/settings/settingsChannels";
+import { useIsPlayingStore } from "@/stores/IsPlayingStore";
+import {
+    clearAgentPlaybackOwner,
+    setAgentPlaybackOwner,
+} from "../agentPlaybackStore";
 import {
     recordAgentRevertEntry,
     resetAgentRevertEntries,
+    RevertBlockedError,
 } from "../agentRevertStore";
 import { historyActionLabel, historyDoneMessage } from "../historyLabels";
 import { agentDisplayName } from "../runAgentCall";
@@ -75,6 +81,8 @@ beforeAll(async () => {
 beforeEach(() => {
     resetHistorySteps();
     resetAgentRevertEntries();
+    clearAgentPlaybackOwner();
+    useIsPlayingStore.setState({ isPlaying: false });
     group = 0;
 });
 afterEach(cleanup);
@@ -281,5 +289,64 @@ describe("the recent changes list", () => {
                 "venue->off",
             ]);
         });
+    });
+
+    it('shows "Playing · <agent>" in the pill while agent-started playback is running and clears when stopped', () => {
+        act(() => {
+            setAgentPlaybackOwner("Claude Desktop");
+            useIsPlayingStore.setState({ isPlaying: true });
+        });
+        renderIndicator();
+        const pill = screen.getByTestId("agent-indicator");
+        expect(pill.textContent).toBe("Playing · Claude Desktop");
+        expect(pill).toHaveAttribute("data-playing", "true");
+
+        act(() => {
+            useIsPlayingStore.setState({ isPlaying: false });
+        });
+        expect(screen.queryByTestId("agent-indicator")).toBeNull();
+    });
+
+    it("keeps a Revert row live with its reason when reverting is blocked, then succeeds once unblocked", async () => {
+        let blocked = true;
+        recordAgentRevertEntry({
+            category: "selection",
+            agent: "Claude Desktop",
+            madeAt: Date.now(),
+            labelKey: "agents.revert.selection",
+            labelParams: { count: 3 },
+            revert: () => {
+                if (blocked) {
+                    throw new RevertBlockedError("Stop playback first.");
+                }
+            },
+        });
+
+        renderIndicator();
+        fireEvent.click(screen.getByTestId("agent-indicator"));
+        fireEvent.click(screen.getByTestId("agent-revert-button"));
+
+        await waitFor(() => {
+            expect(screen.getByTestId("agent-revert-error").textContent).toBe(
+                "Stop playback first.",
+            );
+        });
+        // Row stays live (not greyed out / reverted) and button remains clickable
+        expect(screen.getByTestId("agent-revert-row")).not.toHaveAttribute(
+            "data-reverted",
+            "true",
+        );
+        expect(screen.getByTestId("agent-revert-button")).toBeEnabled();
+
+        // Once unblocked, clicking Revert again succeeds and clears the error
+        blocked = false;
+        fireEvent.click(screen.getByTestId("agent-revert-button"));
+        await waitFor(() => {
+            expect(screen.getByTestId("agent-revert-row")).toHaveAttribute(
+                "data-reverted",
+                "true",
+            );
+        });
+        expect(screen.queryByTestId("agent-revert-error")).toBeNull();
     });
 });

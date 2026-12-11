@@ -47,6 +47,8 @@ export interface DirectorCameras {
     readonly pick: (cameraId: string) => void;
     /** Adds a cut to the camera at the playhead (paused) or the count playing */
     readonly cutTo: (cameraId: string) => void;
+    /** The lane's cuts in show time */
+    readonly timed: readonly TimedCut[];
 }
 
 /**
@@ -167,6 +169,7 @@ export function useDirectorCameras(): DirectorCameras {
     };
 
     return {
+        timed,
         cameras: venue.cameras,
         onAir,
         look: isPlaying ? null : look,

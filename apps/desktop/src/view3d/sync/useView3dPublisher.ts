@@ -293,12 +293,20 @@ export function useView3dPublisher() {
 
     // Preview's Director Mode: the window follows the Cameras lane (fork #1519)
     const sendDirector = useCallback(() => {
-        const active = directorModeActive();
-        const { look, cutBlocked } = useDirectorModeStore.getState();
+        const on = directorModeActive();
+        const { look, preview, cutBlocked } = useDirectorModeStore.getState();
         window.electron.publishToView3d(VIEW3D_DIRECTOR_CHANNEL, {
-            on: active,
-            look: active ? look : null,
+            on,
+            look: on ? look : null,
             cutBlocked,
+            preview:
+                on && preview
+                    ? {
+                          cutId: preview.cutId,
+                          transition: preview.transition,
+                          durationMs: preview.durationMs,
+                      }
+                    : null,
         });
     }, []);
 
@@ -479,10 +487,18 @@ export function useView3dPublisher() {
 
     const directorOn = useDirectorMode();
     const directorLook = useDirectorModeStore((s) => s.look);
+    const directorPreview = useDirectorModeStore((s) => s.preview);
     const cutBlocked = useDirectorModeStore((s) => s.cutBlocked);
     useEffect(() => {
         if (windowOpen) sendDirector();
-    }, [windowOpen, directorOn, directorLook, cutBlocked, sendDirector]);
+    }, [
+        windowOpen,
+        directorOn,
+        directorLook,
+        directorPreview,
+        cutBlocked,
+        sendDirector,
+    ]);
 
     const cameraWanted = useUiSettingsStore(
         (s) => s.uiSettings.view3dCameraOnField === true,

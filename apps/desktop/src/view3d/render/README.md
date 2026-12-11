@@ -56,16 +56,40 @@ of the bake, was removed on 2026-12-11 because nothing used it.
   RGBA32F texels, a column each: 24 bones (23 and the prop bone), 96 texels.
 - The root bone's fourth matrix row carries the leg turn's per-row data: the
   upper body's column (x, z) and the hip line's yaw.
-- Rows wrap into columns of 2,048 (`MAX_ROWS_PER_COLUMN`), and the texture is
-  at most 4,096 texels wide (`MAX_TEXTURE`). `bakeCapacity` is the most rows
-  that fit.
+- Rows wrap into columns as tall as the device allows, and the texture is
+  as wide: `bakeLimits` takes `renderer.capabilities.maxTextureSize` and
+  clamps it from 2,048 to 4,096 (`MAX_TEXTURE`). At 4,096 a bake holds 42
+  columns, 172,032 rows (252 MiB). Without a renderer (tests, the 2D
+  figures' bake, scripts) columns are 2,048 rows (`MAX_ROWS_PER_COLUMN`).
+- Built direction changes may only fill the bake up to the platform's
+  memory budget (`BAKE_MEMORY_BUDGET`: 256 MiB on desktop, 160 MiB in the
+  web build that iPads use) and the texture's size, less a column to spare:
+  `roomForBuiltChanges`, from `bakeCapacity`. The rows a show plays anyway
+  (its clips and holds) are baked whatever the budget says.
 
 Nothing else may hard-code texel offsets or the Float32 layout. Writers use
 `writeBone` and `writeTurnData`. CPU readers (`composeMath.ts`, and through
 it the performer's-eye camera and the upper body's sway) use `lerpBone`,
-`boneElement` and `readTurnData` on `bakeImage(bake)`. The GPU pass splices
-in `BAKE_GLSL`, which is generated from the same constants. The room budget
-for built direction changes (`Performers.tsx`) uses `bakeCapacity`.
+`boneElement` and `readTurnData` on the bake's CPU copy (`ChannelBake.cpu`,
+`Composer.animSource()`). The GPU pass splices in `BAKE_GLSL`, which is
+generated from the same constants. The room budget for built direction
+changes (`Performers.tsx`) uses `roomForBuiltChanges`.
+
+### What the CPU keeps
+
+The texture's texels go to the GPU and the CPU lets them go
+(`releaseAfterUpload`), unless the CPU composes (`composeModeFor`: no
+float render targets). Then the bake keeps them all (`cpuCopy: "full"`).
+Otherwise it keeps an excerpt (`bakeExcerpt`) of the bones the CPU readers
+need, `excerptBones`: the neck and head (the performer's-eye camera composes
+only the head, `eyeInto`), the chest (also the upper body's sway), the waist
+when there are Body rows, and the bone carrying the leg turn's data. That is
+4 of 24 bones, a sixth of the texture. Composing from the excerpt is float
+for float what composing from every texel gives (`bakeParity.test.ts`).
+
+A restored WebGL context gets a blank texture, since its texels are gone, so
+`Performers.tsx` bakes again from the clips (`useContextRestores`). Bakes
+made without a renderer keep every texel, as before.
 
 The bake is a per-session cache: it is never saved, and it is rebuilt from
 the GLB clips each time the 3D View opens. So a format change needs no
@@ -73,7 +97,7 @@ migration, only `bakeFormat.ts` and an updated `bakeParity.test.ts`
 snapshot. That test pins the bake's bytes, the composed bones and the GPU
 pass's shader text for shipped clips.
 
-Planned steps: taller columns, then half-float 3×4 rows (the turn data
+Planned steps: taller columns (done, 2026-12-11), then half-float 3×4 rows (the turn data
 needs a new home, and float32 stays switchable), then a separate region for
 live direction changes.
 

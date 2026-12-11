@@ -7,9 +7,13 @@ import { agentText } from "./agentText";
 import { decodeAgentIds } from "./agentIds";
 import { agentRefusal, agentResult, idRefusal } from "./agentResults";
 import { contextTools } from "./tools/contextTools";
+import { runChecksTool } from "./tools/checkTools";
+import { listCuesTool } from "./tools/cueTools";
 import { pagePreviewTool } from "./tools/pagePreview";
 import { readTools } from "./tools/readTools";
+import { sessionTools } from "./tools/sessionTools";
 import { settingsTools } from "./tools/settingsTools";
+import { configureShowSettingsTool } from "./tools/showSettingsTools";
 import { undoTool } from "./tools/undoTool";
 
 /**
@@ -92,8 +96,12 @@ function commandTool(command: AnyCommand): AgentToolSpec | undefined {
 export function allAgentTools(): AgentToolSpec[] {
     return [
         ...readTools(),
+        listCuesTool(),
+        runChecksTool(),
         ...contextTools(),
         ...settingsTools(),
+        configureShowSettingsTool(),
+        ...sessionTools(),
         pagePreviewTool(),
         ...agentCommands()
             .map(commandTool)

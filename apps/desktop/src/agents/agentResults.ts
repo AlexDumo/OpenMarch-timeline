@@ -30,6 +30,10 @@ const CHANGED_KINDS: Record<string, IdKind> = {
     marchers: "m",
     props: "m",
     pages: "pg",
+    removed_pages: "pg",
+    cues: "cu",
+    removed_cues: "cu",
+    shapes: "sh",
 };
 
 /** A kind that can't be told: loud in tests, logged in the app (and encoded as a marcher's) */

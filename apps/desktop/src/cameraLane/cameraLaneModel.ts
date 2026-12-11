@@ -2,7 +2,7 @@
  * What the camera lane shows and plays (fork #1519), from the stored cuts: pure functions shared by
  * the timeline's Cameras lane, Director Mode and the 3D View following it.
  */
-import type { CameraCut } from "@/db-functions/cameraCuts";
+import type { CameraCut, CutTransition } from "@/db-functions/cameraCuts";
 import type { LaneCamera } from "./useVenueCameraNames";
 import { beatAtTime, type BeatTiming } from "@/timeline/timeMap";
 
@@ -70,27 +70,105 @@ export function withCutMoved(
         .map((c) => (c.id === cutId ? { ...c, beatId } : c));
 }
 
-/** A cut as the 3D View plays it: its show time and camera. */
+/** A cut as the 3D View plays it: its show time, camera, and how it changes camera. */
 export interface TimedCut {
     readonly cutId: number;
     readonly startMs: number;
     readonly cameraId: string | null;
+    /** How it changes camera; a plain cut when left out */
+    readonly transition?: CutTransition;
+    /**
+     * The show time its transition runs over: before `startMs` for a fade (it is fully on the new
+     * camera on its count), from `startMs` for a smooth move (it starts on its count). Equal for a
+     * plain cut.
+     */
+    readonly fromMs?: number;
+    readonly toMs?: number;
 }
 
-/** The cuts in show time, in order, from each beat's time (seconds). Cuts on unknown beats drop. */
+/**
+ * The cuts in show time, in order, from each beat's time (seconds). Cuts on unknown beats drop.
+ * `beats` in show order. A transition's counts are measured from its cut's beat; one never
+ * reaches past the cut before (a fade) or the cut after (a move), and a move ends where the next
+ * cut's fade starts.
+ */
 export function timedCuts(
     cuts: readonly CameraCut[],
     beats: readonly { id: number; timestamp: number }[],
 ): TimedCut[] {
-    const timeOf = new Map(beats.map((b) => [b.id, b.timestamp * 1000]));
-    return cuts
+    const indexOf = new Map(beats.map((b, i) => [b.id, i]));
+    const msAt = (i: number) =>
+        (beats[Math.min(beats.length - 1, Math.max(0, i))]?.timestamp ?? 0) *
+        1000;
+    const placed = cuts
         .flatMap((cut) => {
-            const startMs = timeOf.get(cut.beatId);
-            return startMs === undefined
+            const index = indexOf.get(cut.beatId);
+            return index === undefined
                 ? []
-                : [{ cutId: cut.id, startMs, cameraId: cut.cameraId }];
+                : [{ cut, index, startMs: msAt(index) }];
         })
-        .sort((a, b) => a.startMs - b.startMs || a.cutId - b.cutId);
+        .sort((a, b) => a.startMs - b.startMs || a.cut.id - b.cut.id);
+    const timed = placed.map(({ cut, index, startMs }, i) => {
+        const transition = cut.transition ?? "cut";
+        const counts = cut.transitionCounts ?? 0;
+        const previous = placed[i - 1]?.startMs;
+        const next = placed[i + 1]?.startMs;
+        let fromMs = startMs;
+        let toMs = startMs;
+        if (transition === "smooth" && counts > 0)
+            toMs = Math.min(msAt(index + counts), next ?? Infinity);
+        else if (transition !== "cut" && counts > 0)
+            fromMs = Math.max(msAt(index - counts), previous ?? -Infinity);
+        return {
+            cutId: cut.id,
+            startMs,
+            cameraId: cut.cameraId,
+            transition,
+            fromMs,
+            toMs,
+        };
+    });
+    // A move and the next cut's fade never overlap: the move ends where the fade starts
+    return timed.map((cut, i) => {
+        const next = timed[i + 1];
+        return cut.transition === "smooth" && next && next.fromMs < cut.toMs
+            ? { ...cut, toMs: Math.max(cut.startMs, next.fromMs) }
+            : cut;
+    });
+}
+
+/** A transition running at a show time: from one cut's camera to the next, `t` of the way. */
+export interface TransitionNow {
+    readonly transition: Exclude<CutTransition, "cut">;
+    readonly from: TimedCut;
+    readonly to: TimedCut;
+    /** 0 to 1 */
+    readonly t: number;
+}
+
+/**
+ * The transition running at show time `ms`, or null. Only between two cuts: the first cut has no
+ * camera to come from, so it plays as a plain cut.
+ */
+export function transitionAt(
+    cuts: readonly TimedCut[],
+    ms: number,
+): TransitionNow | null {
+    for (let i = 1; i < cuts.length; i++) {
+        const to = cuts[i]!;
+        const transition = to.transition ?? "cut";
+        if (transition === "cut") continue;
+        const fromMs = to.fromMs ?? to.startMs;
+        const toMs = to.toMs ?? to.startMs;
+        if (toMs <= fromMs || ms < fromMs || ms >= toMs) continue;
+        return {
+            transition,
+            from: cuts[i - 1]!,
+            to,
+            t: (ms - fromMs) / (toMs - fromMs),
+        };
+    }
+    return null;
 }
 
 /** How many cuts show each camera, by camera id. */
