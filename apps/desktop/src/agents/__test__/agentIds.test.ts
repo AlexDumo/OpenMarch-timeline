@@ -189,8 +189,18 @@ describe("decoding an agent's ids", () => {
             ),
         ).toThrow(/id kind/);
         expect(() =>
-            agentResult({ ok: true, summary: "S.", changed: { cues: [1] } }),
+            agentResult({ ok: true, summary: "S.", changed: { shapes: [1] } }),
         ).toThrow(/id kind/);
+        // Cues have their own prefix (fork #1600 plan, step "Cues")
+        expect(
+            agentResult({
+                ok: true,
+                summary: "S.",
+                changed: { cues: [3], removed_cues: [4] },
+            }),
+        ).toMatchObject({
+            changed: { cues: ["cu_3"], removed_cues: ["cu_4"] },
+        });
     });
 
     it("leaves what it doesn't know for the command's own parsing", () => {

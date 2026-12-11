@@ -628,6 +628,48 @@
             "lastPage": "The last page has no page after it to copy spots from.",
             "summary": "{count, plural, =0 {Everyone already stood there.} one {Moved # marcher to its spot on the next page.} other {Moved # marchers to their spots on the next page.}}",
             "title": "Copy positions from another page"
+        },
+        "cues": {
+            "changedSinceCall": "The show changed after this call arrived, so nothing was changed. Read the show again, then retry.",
+            "noCounts": "The show has no counts yet, so there is nowhere to put a cue.",
+            "noEquipmentItems": "Equipment items take no Facing or Visible cues. Leave them out.",
+            "performersOnly": "Equipment cues are for performers only. Leave props and equipment items out.",
+            "unknownFlag": "That flag isn't in the open show. list_cues lists the show's flags."
+        },
+        "deleteCues": {
+            "description": "Deletes cues by their ids from list_cues, as one undo step. Their performers go back to what they had before each cue.",
+            "summary": "{count, plural, one {Deleted # cue.} other {Deleted # cues.}}",
+            "summaryDryRun": "{count, plural, one {Would delete # cue.} other {Would delete # cues.}}",
+            "title": "Delete cues"
+        },
+        "editCue": {
+            "addAndRemove": "The same performer can't be added to the cue and removed from it at once.",
+            "description": "Changes one cue, by its id from list_cues, as one undo step: move it (`at`), make an Equipment cue momentary or lasting (`length`), change a Facing cue's turn (`turn_counts`), change what it sets (`equipment`, `facing` or `visible`, by its type), or add and remove performers. Give only what changes. Its performers' other cues of that type on its count give way to it, and a cue there that sets the same thing merges into it: `changed.removed_cues` lists any cue it replaced.",
+            "removesEveryone": "That would leave the cue with nobody in it. Use delete_cues to delete it.",
+            "summary": "Changed the cue.",
+            "summaryDryRun": "Would change the cue.",
+            "title": "Edit a cue",
+            "wrongField": "“{param}” doesn't fit this type of cue. list_cues gives each cue's type."
+        },
+        "setEquipment": {
+            "description": "Sets what marchers hold from a moment on, as one undo step, such as the guard switching to rifles on count 1 of page 7. It replaces what they had on that count and lasts until their next Equipment cue, unless `length` makes it momentary. Performers only, not props. Say when with `at`: a page and the count in it, or a beat. list_cues lists the cues and the show's flags.",
+            "summary": "{count, plural, one {Set equipment for # marcher.} other {Set equipment for # marchers.}}",
+            "summaryDryRun": "{count, plural, one {Would set equipment for # marcher.} other {Would set equipment for # marchers.}}",
+            "title": "Set equipment"
+        },
+        "setFacing": {
+            "description": "Sets where marchers and props face from a moment on, as one undo step, such as everyone facing side 2 from page 3. A prop's facing is its turn. It replaces their facing on that count and lasts until their next Facing cue. They face the new way on `at`: a snap, or a turn over the `turn_counts` counts before it. Say when with `at`: a page and the count in it, or a beat.",
+            "summary": "{count, plural, one {Set the facing of # marcher or prop.} other {Set the facing of # marchers and props.}}",
+            "summaryDryRun": "{count, plural, one {Would set the facing of # marcher or prop.} other {Would set the facing of # marchers and props.}}",
+            "title": "Set facing"
+        },
+        "setVisible": {
+            "description": "Takes marchers and props off the field, or puts them back on, from a moment on, as one undo step, such as hiding marchers 12 to 15 on page 9. It lasts until their next Visible cue; everyone is on the field before their first one. Say when with `at`: a page and the count in it, or a beat.",
+            "summaryHidden": "{count, plural, one {Took # marcher or prop off the field.} other {Took # marchers and props off the field.}}",
+            "summaryHiddenDryRun": "{count, plural, one {Would take # marcher or prop off the field.} other {Would take # marchers and props off the field.}}",
+            "summaryShown": "{count, plural, one {Put # marcher or prop on the field.} other {Put # marchers and props on the field.}}",
+            "summaryShownDryRun": "{count, plural, one {Would put # marcher or prop on the field.} other {Would put # marchers and props on the field.}}",
+            "title": "Show or hide"
         }
     },
     "convertShow": {
@@ -6366,6 +6408,11 @@
                 "summaryApplied": "This change is applied.",
                 "summaryUndone": "This change was undone.",
                 "title": "Describe one of my changes"
+            },
+            "listCues": {
+                "description": "Lists the show's cues with their ids (like cu_12): what each sets, when (a beat, and the page and count as get_context reports the playhead), lasting or momentary, a Facing cue's turn, and who. Values read as set_equipment, set_facing and set_visible take them. Also lists the equipment you can hand out: the catalog and the show's flags. Filter by type, performers or page.",
+                "summary": "{count, plural, one {# cue} other {# cues}}.",
+                "title": "List the cues"
             },
             "listMarchers": {
                 "description": "Lists every marcher (performer) in the open show with its id, drill number, name, section, year and notes. Props aren't included; list them with the props tool.",

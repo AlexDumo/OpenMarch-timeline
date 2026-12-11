@@ -120,6 +120,57 @@ const EXAMPLES: Record<string, { valid: unknown[]; invalid: unknown[] }> = {
             { page: "2", at_count: 3 },
         ],
     },
+    // Cue edits need a show with pages: their valid calls are in cues.test.ts
+    set_equipment: {
+        valid: [],
+        invalid: [
+            {},
+            { performers: [1], equipment: "rifle" },
+            { performers: [1], equipment: "banjo", at: { beat: 3 } },
+            { performers: [], equipment: "rifle", at: { beat: 3 } },
+            { performers: [1, 1], equipment: "rifle", at: { beat: 3 } },
+            { performers: [1], equipment: "rifle", at: { page: 2 } },
+            { performers: [1], equipment: "rifle", at: { beat: -1 } },
+            { performers: [1], equipment: "rifle", at: { beat: 3 }, length: 0 },
+        ],
+    },
+    set_facing: {
+        valid: [],
+        invalid: [
+            {},
+            { performers: [1], facing: "north", at: { beat: 3 } },
+            { performers: [1], facing: "back", at: { beat: 3, page: 2 } },
+            {
+                performers: [1],
+                facing: "back",
+                at: { beat: 3 },
+                turn_counts: -1,
+            },
+        ],
+    },
+    set_visible: {
+        valid: [],
+        invalid: [
+            {},
+            { performers: [1], visible: "no", at: { beat: 3 } },
+            { performers: [1], at: { beat: 3 } },
+        ],
+    },
+    edit_cue: {
+        valid: [],
+        invalid: [
+            {},
+            { cue: 1 },
+            { cue: 1, length: 0 },
+            { cue: 1, facing: "north" },
+            { cue: 1, add_performers: [] },
+            { cue: 1, color: "red" },
+        ],
+    },
+    delete_cues: {
+        valid: [],
+        invalid: [{}, { cues: [] }, { cues: [1, 1] }, { cues: ["1"] }],
+    },
 };
 
 describe("the command registry", () => {
@@ -149,6 +200,11 @@ describe("the command registry", () => {
             "place_performers",
             "clear_positions",
             "copy_positions",
+            "set_equipment",
+            "set_facing",
+            "set_visible",
+            "edit_cue",
+            "delete_cues",
         ]);
         // Swap says where with `when`, a page or the person's time selection as read (#1600)
         // Ids as agents give them, and `when` required for agents (council plan 2026-12-11)
