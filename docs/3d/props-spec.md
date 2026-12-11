@@ -372,7 +372,8 @@ aliases, never shown as labels [owner, 2026-10-12, Q39–Q41, Q44].
   copies first, then lowers the scene's quality. At Original, a model whose
   textures were shrunk also keeps an export copy (`parts.export`) with its
   textures up to 4096 px, which only a Full-quality video export draws
-  (fork #1522); the 3D View keeps the 1024 px model. Provisional caps:
+  (fork #1522); the 3D View keeps the 1024 px model. The copy is a whole
+  GLB, so it stores the model's geometry a second time. Provisional caps:
   Equipment 2k, Garment 3k per body type, Prop 20k, Base floor 5k, Floor
   prop 5k. Garment textures cap at 1024; Uniform part artwork caps at 1024
   on the long edge [owner, 2026-10-11, Q34, Q37].
