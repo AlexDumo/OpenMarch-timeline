@@ -43,7 +43,6 @@ import { mirrorName } from "./mirrorClip";
 const SPC = 30;
 /** One count of clip time (s): clips are keyed on a 120 bpm clock. */
 const COUNT_S = 0.5;
-/** Leg turns round to this for a live change's key (radians); the rest turns at runtime. */
 /**
  * How far toward the straight line a live change's body goes when all the
  * way doesn't hold up, tried in turn (1 is the line, 0 the two moves' own
