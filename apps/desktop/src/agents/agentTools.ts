@@ -7,6 +7,7 @@ import { agentText } from "./agentText";
 import { decodeAgentIds } from "./agentIds";
 import { agentRefusal, agentResult, idRefusal } from "./agentResults";
 import { contextTools } from "./tools/contextTools";
+import { runChecksTool } from "./tools/checkTools";
 import { listCuesTool } from "./tools/cueTools";
 import { pagePreviewTool } from "./tools/pagePreview";
 import { readTools } from "./tools/readTools";
@@ -95,6 +96,7 @@ export function allAgentTools(): AgentToolSpec[] {
     return [
         ...readTools(),
         listCuesTool(),
+        runChecksTool(),
         ...contextTools(),
         ...settingsTools(),
         ...sessionTools(),

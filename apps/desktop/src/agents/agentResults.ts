@@ -30,6 +30,7 @@ const CHANGED_KINDS: Record<string, IdKind> = {
     marchers: "m",
     props: "m",
     pages: "pg",
+    removed_pages: "pg",
     cues: "cu",
     removed_cues: "cu",
 };

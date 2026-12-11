@@ -64,7 +64,6 @@ import type {
     TimelineBandGeometry,
 } from "@/components/timeline/TimelineBand";
 import {
-    rampLengths,
     keepInPlaceLengths,
     newCountLength,
     retime,
@@ -73,7 +72,6 @@ import {
     type TempoSegment,
 } from "./tempoMath";
 import {
-    changesFrom,
     curveAt,
     curveThrough,
     endTempo,
@@ -83,7 +81,6 @@ import {
     shapeOf,
     stretchesOf,
     temposOf,
-    typedChanges,
 } from "./tempoShape";
 import {
     deleteCounts,
@@ -106,6 +103,7 @@ import {
     type MeasureMeter,
 } from "./meters";
 import { meterScope, planMeter, writeMeter } from "./meterWrites";
+import { laneChangesOf, planSetTempo, unitsOf } from "./setTempoPlan";
 import { createLabelPlacer, textWidth, type LabelBox } from "./bandLayout";
 import { useTempoModeStore } from "./tempoModeStore";
 import { dialogHasKeys } from "./tempoShortcuts";
@@ -279,13 +277,10 @@ function TempoLanes({ geometry }: { geometry: TimelineBandGeometry }) {
             meters[data.measures.indexOf(m)]!,
         [data.measures, meters],
     );
-    const units = useMemo(() => {
-        const out: number[] = [];
-        data.measures.forEach((m, i) =>
-            meters[i]!.units.forEach((u, j) => (out[m.start + j] = u)),
-        );
-        return out;
-    }, [data.measures, meters]);
+    const units = useMemo(
+        () => unitsOf(data.measures, meters),
+        [data.measures, meters],
+    );
     /** Count `b`'s tempo, in quarter notes per minute */
     const qBpm = useCallback(
         (b: number, d: readonly number[] = durations) =>
@@ -302,13 +297,7 @@ function TempoLanes({ geometry }: { geometry: TimelineBandGeometry }) {
      * Where tempo changes start: the lane's points. A show with none stored yet gets them read
      * from its counts; the first edit stores them, so they stay put from then on.
      */
-    const changes = useMemo(
-        () =>
-            data.changes.size
-                ? data.changes
-                : changesFrom(laneBpms(data.durations)),
-        [data.changes, data.durations, laneBpms],
-    );
+    const changes = useMemo(() => laneChangesOf(data, units), [data, units]);
     // The stretches between the points, each with the shape its counts make. Read against the
     // points as stored, so a stretch keeps its ends while it's dragged.
     const segmentsOf = useCallback(
@@ -1031,22 +1020,21 @@ function TempoLanes({ geometry }: { geometry: TimelineBandGeometry }) {
         bpmFrom: number,
         bpmTo: number,
     ) => {
-        const result = retime(
-            data.durations,
-            from,
-            to,
-            // quarter-note tempos; a count of a grouping is as long as its eighths
-            rampLengths(to - from, bpmFrom, bpmTo).map(
-                (l, i) => (l * (units[from + i] ?? 2)) / 2,
-            ),
-            { fixed: data.holds },
+        // The same plan as an agent's set_tempo: the counts typed for are a stretch of their
+        // own (the points inside go, one at each end), and holds keep their length
+        commit(
+            t("tempoMode.band.action.tempo"),
+            planSetTempo({
+                durations: data.durations,
+                holds: data.holds,
+                units,
+                changes,
+                from,
+                to,
+                bpmFrom,
+                bpmTo,
+            }),
         );
-        // the counts typed for are a stretch of their own: the points inside go, one at each end
-        const typed = typedChanges(changes, from, to, data.durations.length);
-        commit(t("tempoMode.band.action.tempo"), {
-            ...result,
-            changes: typed,
-        });
     };
     /** "120" or "120-90" as tempos, or why it isn't one (priya: say the range) */
     const parseTempo = (
