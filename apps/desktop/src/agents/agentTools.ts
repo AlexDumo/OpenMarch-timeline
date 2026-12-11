@@ -11,6 +11,7 @@ import { contextTools } from "./tools/contextTools";
 import { runChecksTool } from "./tools/checkTools";
 import { listCuesTool } from "./tools/cueTools";
 import { exportTools } from "./tools/exportTools";
+import { listShapesTool } from "./tools/shapeTools";
 import { pagePreviewTool } from "./tools/pagePreview";
 import { readTools } from "./tools/readTools";
 import { requestLifecycleTools } from "./tools/requestTools";
@@ -100,6 +101,7 @@ export function allAgentTools(): AgentToolSpec[] {
     return [
         ...readTools(),
         listCuesTool(),
+        listShapesTool(),
         runChecksTool(),
         ...contextTools(),
         ...settingsTools(),

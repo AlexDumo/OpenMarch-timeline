@@ -72,6 +72,52 @@ const EXAMPLES: Record<string, { valid: unknown[]; invalid: unknown[] }> = {
                     columns: 1.5,
                 },
             },
+            {
+                performers: [1, 2],
+                when: { page: 2 },
+                shape: {
+                    kind: "line",
+                    start: { x_steps: 0 },
+                    end: { x_steps: 4, y_steps: 30 },
+                },
+            },
+            {
+                performers: [1, 2],
+                when: { page: 2 },
+                shape: {
+                    kind: "arc",
+                    start: { x_steps: -4, y_steps: 30 },
+                    end: { x_steps: 4, y_steps: 30 },
+                    ends: "square",
+                },
+            },
+        ],
+    },
+    edit_shape: {
+        valid: [],
+        invalid: [
+            {},
+            { shape: 1 },
+            { shape: 0, when: { page: 2 }, rotation_degrees: 45 },
+            { shape: 1, when: { page: 2 }, flip: "diagonal" },
+            { shape: 1, when: { page: 2 }, ends: "square" },
+            { shape: 1, when: { page: 2 }, row_counts: [] },
+            {
+                shape: 1,
+                when: { page: 2 },
+                points: [{ x_steps: 0, y_steps: 10 }],
+            },
+            { shape: 1, when: { page: 2 }, extra: true },
+        ],
+    },
+    ungroup_shape: {
+        valid: [],
+        invalid: [
+            {},
+            { shape: 1 },
+            { shape: 0, when: { page: 2 } },
+            { shape: 1, when: {} },
+            { shape: 1, when: { page: 2 }, extra: true },
         ],
     },
     // The path tools need a show with moves and a running timeline: their valid calls are in
@@ -474,6 +520,8 @@ describe("the command registry", () => {
             "unset_keyframes",
             "edit_props",
             "place_shape",
+            "edit_shape",
+            "ungroup_shape",
             "set_path",
             "remove_path",
             "set_follow",

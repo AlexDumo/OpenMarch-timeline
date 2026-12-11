@@ -9,9 +9,9 @@ import { getMarcherRowsIncludingItems } from "@/db-functions/marcher";
 import { readShapeRecipesOf } from "@/db-functions/shapeRecipes";
 import { readTimelineEndBeats } from "@/db-functions/timelines";
 import { lockedItemMarcherIdsInTransaction } from "@/db-functions/lockedItems";
-import type { TimelineMoveResult } from "@/db-functions/timelineMoves";
 import type { DbTransaction } from "@/db-functions/types";
 import { fieldPropertiesQueryOptions } from "@/hooks/queries/useFieldProperties";
+import { fieldReferenceLines } from "@/field/fieldPlan";
 import { withoutLockedMarchers } from "@/timeline/basicLocks";
 import { basicLockedRefusal } from "@/timeline/timelineEditRefusals";
 import { editingPositionAt } from "@/timeline/timelineIsolationPlan";
@@ -23,10 +23,20 @@ import {
     timelineResolverSettled,
     useTimelineResolverStore,
 } from "@/timeline/timelineStore";
+import {
+    DRAWN_BEND,
+    MAX_BEND,
+    MIN_BEND,
+    withBend,
+    withEnds,
+} from "@/shapes/arc/arcGeometry";
+import { arcTool } from "@/shapes/arc/arcTool";
 import { boxTool } from "@/shapes/box/boxTool";
 import { filesBox, ranksOf } from "@/shapes/box/boxGeometry";
 import { circleTool } from "@/shapes/circle/circleTool";
 import { intervalFor, outlineCircle } from "@/shapes/circle/circleGeometry";
+import type { LineParams } from "@/shapes/line/lineGeometry";
+import { lineTool, pivoted } from "@/shapes/line/lineTool";
 import {
     assignMarchersOf,
     shapeContextAt,
@@ -44,6 +54,15 @@ import type { AnyToolKind } from "@/shapes/tool/toolKind";
 import type { XY } from "@/shapes/types";
 import { warningFor } from "./positionEdit";
 import { refuse, succeed } from "./runCommand";
+import {
+    ChangedSinceRead,
+    changedMarchers,
+    exactToolEnv,
+    readPlacedShapesAt,
+    SHAPE_ISSUE_KEYS,
+    stepPointSchema,
+    toFieldPoint,
+} from "./shapeHelpers";
 import { timelineRefusal } from "./timelineRefusals";
 import { resolveWhen, targetOf, whenSchema } from "./when";
 import { N_TO_5_HINT } from "./spacing";
@@ -51,38 +70,18 @@ import type { CommandRefusal, CommandResult, CommandWarning } from "./result";
 import type { CommandContext, CommandDefinition } from "./types";
 
 /**
- * **Place a shape** for agents (fork #1600, shapes step 1): a circle or a box on the marchers an
- * agent names, written exactly as the person's Shape tool writes it when they press Place. The
- * shape opens already drawn from the agent's numbers (`planShape`), so who goes where (least
- * travel) and the recipe are the tool's own; `writePlacementIn` then writes the members' spots and
- * saves the recipe (ADR 0006) in one undo step, so the person can select and edit the shape like
- * one they placed.
+ * **Place a shape** for agents (fork #1600): a circle, box, line or arc on the marchers an agent
+ * names, written exactly as the person's Shape tool writes it when they press Place. The shape
+ * opens already drawn from the agent's numbers (`planShape`), so who goes where (least travel, or
+ * keeping order along a placed line) and the recipe are the tool's own; `writePlacementIn` then
+ * writes the members' spots and saves the recipe (ADR 0006) in one undo step, so the person can
+ * select and edit the shape like one they placed.
  *
  * Nothing is read from the screen or the person's timeline: the field from its properties, where
- * the marchers stand from the resolver at the `when` the agent names, the marchers from the show.
- * The write is quiet and checked against the show's revision from when the call arrived, as every
- * agent position edit is (`positionEdit.ts`).
+ * the marchers stand from the resolver at the `when` the agent names, placed shapes from `ctx.db`,
+ * the marchers from the show. The write is quiet and checked against the show's revision from when
+ * the call arrived, as every agent position edit is (`positionEdit.ts`).
  */
-
-/** A point in steps from the center front, as agents give positions */
-const point = z
-    .object({
-        x_steps: z
-            .number()
-            .min(-500)
-            .max(500)
-            .describe(
-                "Steps from the center (the 50 yard line) toward side 2.",
-            ),
-        y_steps: z
-            .number()
-            .min(-500)
-            .max(500)
-            .describe(
-                "Steps from the front sideline toward the back (the front sideline is 0).",
-            ),
-    })
-    .strict();
 
 const rotation = z
     .number()
@@ -96,7 +95,7 @@ const rotation = z
 const circle = z
     .object({
         kind: z.literal("circle"),
-        center: point.describe("The circle's center."),
+        center: stepPointSchema.describe("The circle's center."),
         radius_steps: z
             .number()
             .min(0.25)
@@ -123,7 +122,7 @@ const circle = z
 const box = z
     .object({
         kind: z.literal("box"),
-        center: point.describe("The box's center."),
+        center: stepPointSchema.describe("The box's center."),
         columns: z
             .number()
             .int()
@@ -163,6 +162,97 @@ const box = z
     .strict()
     .describe("A block of marchers in files and ranks (the Box shape).");
 
+const line = z
+    .object({
+        kind: z.literal("line"),
+        start: stepPointSchema.describe("The first end of the line."),
+        end: stepPointSchema
+            .optional()
+            .describe(
+                "The other end of the line. Give this, or direction_degrees (with optional spacing_steps), not both.",
+            ),
+        direction_degrees: z
+            .number()
+            .min(-360)
+            .max(360)
+            .optional()
+            .describe(
+                "Direction from start to the far end, in degrees clockwise as seen from above with the front sideline at the bottom (0 toward side 2, 90 toward the front sideline, 180 or -180 toward side 1, -90 or 270 toward the back sideline). Give this or end, not both.",
+            ),
+        spacing_steps: z
+            .number()
+            .min(0.5)
+            .max(100)
+            .optional()
+            .describe(
+                "Steps between neighbors along the line when direction_degrees is given (2 by default). Refused with end.",
+            ),
+    })
+    .strict()
+    .describe(
+        "A straight line of marchers, given by its two ends (spaced evenly between them) or by a start, direction and spacing.",
+    );
+
+const arc = z
+    .object({
+        kind: z.literal("arc"),
+        start: stepPointSchema
+            .optional()
+            .describe(
+                "The first end of the arc, as drawn with the Arc tool. Give start and end (with optional sweep_degrees), or center, radius_steps, start_angle_degrees and end_angle_degrees.",
+            ),
+        end: stepPointSchema
+            .optional()
+            .describe("The second end of the arc. Used with start."),
+        sweep_degrees: z
+            .number()
+            .min(-MAX_BEND)
+            .max(MAX_BEND)
+            .optional()
+            .describe(
+                "How far the arc turns from start to end, in degrees (1 to 359 bows left of start to end; -359 to -1 bows right). 90 by default. Used with start and end.",
+            ),
+        center: stepPointSchema
+            .optional()
+            .describe(
+                "Center of the arc's circle. Used with radius_steps, start_angle_degrees and end_angle_degrees.",
+            ),
+        radius_steps: z
+            .number()
+            .min(0.25)
+            .max(500)
+            .optional()
+            .describe(
+                "Radius of the arc's circle in steps. Used with center, start_angle_degrees and end_angle_degrees.",
+            ),
+        start_angle_degrees: z
+            .number()
+            .min(-360)
+            .max(360)
+            .optional()
+            .describe(
+                "Angle of the first end from center, in degrees clockwise from side 2 (0 side 2, 90 front, 180 or -180 side 1, -90 or 270 back). Used with center.",
+            ),
+        end_angle_degrees: z
+            .number()
+            .min(-360)
+            .max(360)
+            .optional()
+            .describe(
+                "Angle of the second end from center, in degrees clockwise from side 2; end_angle_degrees - start_angle_degrees is the signed sweep (1 to 359 degrees in either direction). Used with center.",
+            ),
+        ends: z
+            .enum(["open", "chord", "circle"])
+            .optional()
+            .describe(
+                "How the arc's ends close: open (default), chord (closed by a straight line between the ends), or circle (closed all the way around).",
+            ),
+    })
+    .strict()
+    .describe(
+        "A circular arc of marchers, given by its two ends and sweep (as the Arc tool draws it) or by center, radius and start/end angles.",
+    );
+
 const params = z
     .object({
         performers: z
@@ -193,7 +283,7 @@ const params = z
             "Where: a page (by id), or the person's time selection as you read it with get_context (its `context` token). The marchers arrive on their spots at the end of that page.",
         ),
         shape: z
-            .discriminatedUnion("kind", [circle, box])
+            .discriminatedUnion("kind", [circle, box, line, arc])
             .describe(
                 "The shape and where it goes. Positions and sizes are in steps (8 to 5), from the field's center front.",
             ),
@@ -202,25 +292,6 @@ const params = z
 
 export type PlaceShapeParams = z.infer<typeof params>;
 type ShapeSpec = PlaceShapeParams["shape"];
-
-/** The write found the show changed since the read */
-class ChangedSinceRead extends Error {
-    constructor() {
-        super("The show changed between reading positions and writing them");
-        this.name = "ChangedSinceRead";
-    }
-}
-
-/** The marchers a timeline write changed: homes and slots set */
-const changedMarchers = (written: TimelineMoveResult | undefined): number[] =>
-    written
-        ? [
-              ...new Set([
-                  ...written.homes,
-                  ...written.slots.map((s) => s.marcherId),
-              ]),
-          ].sort((a, b) => a - b)
-        : [];
 
 const shapeParam = (key: string) => `shape.${key}`;
 
@@ -231,17 +302,208 @@ const invalid = (param: string, expected: string): CommandRefusal =>
         { param, expected },
     );
 
+/** Build a Line's `LineParams` in field units from the agent's spec */
+function lineShapeOf(
+    spec: Extract<ShapeSpec, { kind: "line" }>,
+    n: number,
+    field: FieldProperties,
+): { kind: AnyToolKind; params: LineParams } | { refusal: CommandRefusal } {
+    const step = field.pixelsPerStep;
+    const hasEnd = spec.end !== undefined;
+    const hasDir = spec.direction_degrees !== undefined;
+    if (hasEnd && hasDir)
+        return {
+            refusal: invalid(
+                shapeParam("end"),
+                "end or direction_degrees, not both",
+            ),
+        };
+    if (!hasEnd && !hasDir)
+        return {
+            refusal: invalid(shapeParam("end"), "end or direction_degrees"),
+        };
+    if (hasEnd && spec.spacing_steps !== undefined)
+        return {
+            refusal: invalid(
+                shapeParam("spacing_steps"),
+                "spacing_steps only with direction_degrees",
+            ),
+        };
+    const a = toFieldPoint(field, spec.start);
+    let b: XY;
+    if (spec.end !== undefined) {
+        b = toFieldPoint(field, spec.end);
+        if (Math.hypot(b.x - a.x, b.y - a.y) < step / 2 - 1e-9)
+            return {
+                refusal: invalid(
+                    shapeParam("end"),
+                    "at least 0.5 steps from start",
+                ),
+            };
+    } else {
+        if (n < 2)
+            return {
+                refusal: invalid(
+                    "performers",
+                    "at least 2 performers for a line from direction and spacing",
+                ),
+            };
+        const interval = (spec.spacing_steps ?? 2) * step;
+        const rad = (spec.direction_degrees! * Math.PI) / 180;
+        const len = (n - 1) * interval;
+        b = {
+            x: a.x + Math.cos(rad) * len,
+            y: a.y + Math.sin(rad) * len,
+        };
+    }
+    // Drawing between two ends uses the Line tool's own draw with the field's reference lines so
+    // a diagonal line between two yard lines keeps `measured: "x"` just like the person's draw.
+    const env = hasEnd
+        ? { ...exactToolEnv(field), fieldLines: fieldReferenceLines(field) }
+        : exactToolEnv(field);
+    const built = lineTool.draw(a, b, n, env);
+    if (!built)
+        return {
+            refusal: invalid(
+                shapeParam(hasEnd ? "end" : "spacing_steps"),
+                "at least 0.5 steps from start",
+            ),
+        };
+    return { kind: lineTool, params: built };
+}
+
+/** Build an Arc's `LineParams` in field units from the agent's spec */
+// eslint-disable-next-line complexity, max-lines-per-function
+function arcShapeOf(
+    spec: Extract<ShapeSpec, { kind: "arc" }>,
+    field: FieldProperties,
+): { kind: AnyToolKind; params: LineParams } | { refusal: CommandRefusal } {
+    const step = field.pixelsPerStep;
+    const hasEndsForm =
+        spec.start !== undefined ||
+        spec.end !== undefined ||
+        spec.sweep_degrees !== undefined;
+    const hasCenterForm =
+        spec.center !== undefined ||
+        spec.radius_steps !== undefined ||
+        spec.start_angle_degrees !== undefined ||
+        spec.end_angle_degrees !== undefined;
+    if (hasEndsForm && hasCenterForm)
+        return {
+            refusal: invalid(
+                shapeParam("center"),
+                "start and end, or center with radius_steps and angles, not both",
+            ),
+        };
+    if (!hasEndsForm && !hasCenterForm)
+        return {
+            refusal: invalid(
+                shapeParam("start"),
+                "start and end, or center, radius_steps, start_angle_degrees and end_angle_degrees",
+            ),
+        };
+    let a: XY;
+    let b: XY;
+    let sweep: number;
+    if (hasEndsForm) {
+        if (spec.start === undefined)
+            return {
+                refusal: invalid(shapeParam("start"), "a point in steps"),
+            };
+        if (spec.end === undefined)
+            return {
+                refusal: invalid(shapeParam("end"), "a point in steps"),
+            };
+        sweep = spec.sweep_degrees ?? DRAWN_BEND;
+        if (Math.abs(sweep) < MIN_BEND || Math.abs(sweep) > MAX_BEND)
+            return {
+                refusal: invalid(
+                    shapeParam("sweep_degrees"),
+                    "between 1 and 359 degrees, positive or negative",
+                ),
+            };
+        a = toFieldPoint(field, spec.start);
+        b = toFieldPoint(field, spec.end);
+        if (Math.hypot(b.x - a.x, b.y - a.y) < step / 2 - 1e-9)
+            return {
+                refusal: invalid(
+                    shapeParam("end"),
+                    "at least 0.5 steps from start",
+                ),
+            };
+    } else {
+        if (spec.center === undefined)
+            return {
+                refusal: invalid(shapeParam("center"), "a point in steps"),
+            };
+        if (spec.radius_steps === undefined)
+            return {
+                refusal: invalid(
+                    shapeParam("radius_steps"),
+                    "a radius in steps (0.25 to 500)",
+                ),
+            };
+        if (spec.start_angle_degrees === undefined)
+            return {
+                refusal: invalid(
+                    shapeParam("start_angle_degrees"),
+                    "an angle in degrees",
+                ),
+            };
+        if (spec.end_angle_degrees === undefined)
+            return {
+                refusal: invalid(
+                    shapeParam("end_angle_degrees"),
+                    "an angle in degrees",
+                ),
+            };
+        sweep = spec.end_angle_degrees - spec.start_angle_degrees;
+        if (Math.abs(sweep) < MIN_BEND || Math.abs(sweep) > MAX_BEND)
+            return {
+                refusal: invalid(
+                    shapeParam("end_angle_degrees"),
+                    "within 1 to 359 degrees of start_angle_degrees",
+                ),
+            };
+        const c = toFieldPoint(field, spec.center);
+        const r = spec.radius_steps * step;
+        const startRad = (spec.start_angle_degrees * Math.PI) / 180;
+        const endRad = (spec.end_angle_degrees * Math.PI) / 180;
+        a = {
+            x: c.x + r * Math.cos(startRad),
+            y: c.y + r * Math.sin(startRad),
+        };
+        b = {
+            x: c.x + r * Math.cos(endRad),
+            y: c.y + r * Math.sin(endRad),
+        };
+    }
+    let built: LineParams = pivoted(
+        withBend(
+            {
+                points: [
+                    { x: a.x, y: a.y, tension: 0 },
+                    { x: b.x, y: b.y, tension: 0 },
+                ],
+                spacing: { mode: "fit" },
+            },
+            sweep,
+        ),
+    );
+    if (spec.ends && spec.ends !== "open") built = withEnds(built, spec.ends);
+    return { kind: arcTool, params: built };
+}
+
 /** The kind and its params in field units for `n` marchers, or why the numbers don't make one */
 function shapeOf(
     spec: ShapeSpec,
     n: number,
     field: FieldProperties,
 ): { kind: AnyToolKind; params: unknown } | { refusal: CommandRefusal } {
+    if (spec.kind === "line") return lineShapeOf(spec, n, field);
+    if (spec.kind === "arc") return arcShapeOf(spec, field);
     const step = field.pixelsPerStep;
-    const center: XY = {
-        x: field.centerFrontPoint.xPixels + spec.center.x_steps * step,
-        y: field.centerFrontPoint.yPixels - spec.center.y_steps * step,
-    };
+    const center = toFieldPoint(field, spec.center);
     const turn = ((spec.rotation_degrees ?? 0) * Math.PI) / 180;
     if (spec.kind === "circle") {
         if (spec.radius_steps !== undefined && spec.spacing_steps !== undefined)
@@ -393,14 +655,6 @@ async function placesNothingFor(
     );
 }
 
-/** The shape tool's checks as warnings naming marchers */
-const ISSUE_KEYS: Record<string, string> = {
-    same_spot: "commands.placeShape.warnings.sameSpot",
-    too_close: "commands.placeShape.warnings.tooClose",
-    off_field: "commands.placeShape.warnings.offField",
-    big_steps: "commands.placeShape.warnings.bigSteps",
-};
-
 /** Builds the shape, checks it, and writes it as one undo step */
 // eslint-disable-next-line max-lines-per-function, complexity
 async function runPlaceShape(
@@ -447,14 +701,17 @@ async function runPlaceShape(
             tolgee.t("commands.refusals.notFound", { param: "performers" }),
             { param: "performers", ids: missing },
         );
+    // An ordered kind (a Line or Arc) reads placed Lines from ctx.db, so marchers already in one
+    // keep their order along it just as the person's Line and Arc tools do
+    const lines = made.kind.ordered
+        ? await readPlacedShapesAt(ctx.db, plan.beat, resolver)
+        : [];
     const marchers = assignMarchersOf({
         ids,
         marchers: rows.map(dbMarcherToMarcher),
         at,
         from,
-        // Only a kind with an order along it (a Line) reads placed Lines; a circle and a box
-        // place by least travel
-        lines: [],
+        lines,
     });
     const counts =
         selection.kind === "range" ? selection.end - selection.start : null;
@@ -489,10 +746,10 @@ async function runPlaceShape(
         ),
         // About the marchers that go to their spots: Basic's locked ones stay where they are
         ...planned.issues.flatMap((issue) =>
-            ISSUE_KEYS[issue.code]
+            SHAPE_ISSUE_KEYS[issue.code]
                 ? warningFor(
                       issue.code,
-                      ISSUE_KEYS[issue.code]!,
+                      SHAPE_ISSUE_KEYS[issue.code]!,
                       issue.marcherIds.filter(
                           (id) => !basicLocked.includes(id),
                       ),
