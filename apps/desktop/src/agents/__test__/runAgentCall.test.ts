@@ -282,7 +282,9 @@ describe("the tool list", () => {
                     "get_page_positions",
                     "list_props",
                     "list_section_appearances",
-                    "get_selection",
+                    "get_context",
+                    "get_recent_changes",
+                    "describe_step",
                     "render_page_preview",
                     "configure_field",
                     "undo_my_last_change",
@@ -310,7 +312,9 @@ describe("the tool list", () => {
                 "get_page_positions",
                 "list_props",
                 "list_section_appearances",
-                "get_selection",
+                "get_context",
+                "get_recent_changes",
+                "describe_step",
                 "render_page_preview",
             ]);
         },
@@ -375,7 +379,8 @@ describeDbTests("agent tools on a show", (it) => {
         for (const read of [
             "list_props",
             "list_section_appearances",
-            "get_selection",
+            "get_context",
+            "get_recent_changes",
         ]) {
             const answer = await runAgentCall(
                 call(read, {}),
@@ -504,6 +509,101 @@ describeDbTests("agent tools on a show", (it) => {
         expect(afterRedo.result).toMatchObject({ ok: true });
         const unknown = await runAgentCall(
             call("undo_my_last_change", { show: show.id, step: "st_never" }),
+            tools(),
+            signal(),
+        );
+        expect(unknown.result).toMatchObject({
+            ok: false,
+            code: "unknown_step",
+        });
+    });
+
+    it("an agent's write says what it changed, and the history tools describe every step", async ({
+        db,
+        marchersAndPages,
+    }) => {
+        void marchersAndPages;
+        const show = showOpened("Show");
+        const write = await runAgentCall(
+            call("configure_field", {
+                show: show.id,
+                template: "COLLEGE_FOOTBALL_FIELD_WITH_END_ZONES",
+                keep: "none",
+            }),
+            tools(),
+            signal(),
+        );
+        const { step, report } = write.result as {
+            step: string;
+            report: Record<string, { changed: number }>;
+        };
+        expect(Object.keys(report).length).toBeGreaterThan(0);
+
+        const described = await runAgentCall(
+            call("describe_step", { step }),
+            tools(),
+            signal(),
+        );
+        expect(described.result).toMatchObject({
+            ok: true,
+            label: "Configure the field",
+            actor: { kind: "agent", name: "Test Agent" },
+            applied: true,
+            can_undo: true,
+            changes: report,
+        });
+
+        // The person renames a marcher after it: the newest step is theirs, one marcher changed
+        await personRename(db, await firstMarcherId(db), "Person's");
+        const recent = await runAgentCall(
+            call("get_recent_changes", {}),
+            tools(),
+            signal(),
+        );
+        const steps = (
+            recent.result as {
+                steps: {
+                    actor: { kind: string };
+                    applied: boolean;
+                    changes: Record<string, unknown>;
+                    label: string | null;
+                }[];
+            }
+        ).steps;
+        expect(steps[0]).toMatchObject({
+            actor: { kind: "person" },
+            applied: true,
+            changes: { marchers: { added: 0, changed: 1, removed: 0 } },
+        });
+        expect(steps[1]).toMatchObject({
+            actor: { kind: "agent" },
+            label: "Configure the field",
+        });
+        // A person's step never carries an id an agent could undo
+        expect(JSON.stringify(steps)).not.toContain("st_");
+        const notNewest = await runAgentCall(
+            call("describe_step", { step }),
+            tools(),
+            signal(),
+        );
+        expect(notNewest.result).toMatchObject({ ok: true, can_undo: false });
+
+        // Both undone: the agent's step is listed as undone, with the same changes
+        await performUndo(db);
+        await performUndo(db);
+        const afterUndo = await runAgentCall(
+            call("describe_step", { step }),
+            tools(),
+            signal(),
+        );
+        expect(afterUndo.result).toMatchObject({
+            ok: true,
+            applied: false,
+            can_undo: false,
+            changes: report,
+        });
+        const unknown = await runAgentCall(
+            call("describe_step", { step: "st_never" }),
             tools(),
             signal(),
         );

@@ -68,6 +68,22 @@ export const commandSuccessSchema = z
         dryRun: z.literal(true).optional(),
         /** The undo step's id (#1502 issues it); only an agent's write gets one */
         step: z.string().optional(),
+        /**
+         * What the step changed, by table of the show file: rows added, changed and removed
+         * (fork #1600). Only an agent's write gets one, beside its `step`.
+         */
+        report: z
+            .record(
+                z.string(),
+                z
+                    .object({
+                        added: z.number().int(),
+                        changed: z.number().int(),
+                        removed: z.number().int(),
+                    })
+                    .strict(),
+            )
+            .optional(),
         /** The open show (ADR 0022 §4 "Which show"); agents' results carry it */
         show: z
             .object({ id: z.string(), name: z.string() })

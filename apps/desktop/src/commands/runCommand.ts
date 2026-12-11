@@ -1,8 +1,13 @@
 import type { z } from "zod";
 import { db as appDb } from "@/global/database/db";
 import tolgee from "@/global/singletons/Tolgee";
-import { afterHistoryCommit, setStepDefaults } from "@/db-functions/history";
-import { PERSON } from "@/db-functions/historySteps";
+import {
+    afterHistoryCommit,
+    setStepDefaults,
+    withTimelineWriteLock,
+} from "@/db-functions/history";
+import { readStepReport, type StepReport } from "@/db-functions/historyReport";
+import { locateStep, PERSON } from "@/db-functions/historySteps";
 import type { DbConnection } from "@/db-functions/types";
 import { getActionDefinition } from "@/shortcuts/definitions";
 import { isBasicMode } from "@/stores/EditorModeStore";
@@ -453,13 +458,46 @@ export async function runCommand<P extends Record<string, unknown>>(
             );
         }
         result = await withValidatorWarnings(command, parsed.data, result, ctx);
-        // The step's id goes only to the agent that made it
+        // The step's id goes only to the agent that made it, with what the step changed
         if (committed && step !== undefined && result.ok)
-            result = withDetail({ ...result, step }, details.get(result));
+            result = await withStep(result, step, db);
         return outcome(checkedResult(command.id, result, committed, step));
     } finally {
         // Later writes through it (a toast's follow-up) are the person's own
         watched.close();
+    }
+}
+
+/** `result` with its agent step's id and what the step changed (fork #1600) */
+async function withStep(
+    result: CommandSuccess,
+    step: string,
+    db: DbConnection,
+): Promise<CommandSuccess> {
+    const report = await reportOfStep(db, step);
+    return withDetail(
+        { ...result, step, ...(report ? { report } : {}) },
+        details.get(result),
+    );
+}
+
+/**
+ * What agent step `stepId` changed (fork #1600), read under the history lock so no write is half
+ * done; undefined when it can't be read, which never fails the call
+ */
+async function reportOfStep(
+    db: DbConnection,
+    stepId: string,
+): Promise<StepReport | undefined> {
+    try {
+        return await withTimelineWriteLock(async () => {
+            const location = locateStep(stepId);
+            if (location.where === "unknown") return undefined;
+            return await readStepReport(db, location.where, location.group);
+        });
+    } catch (error) {
+        console.error("Reading a step's changes failed", error);
+        return undefined;
     }
 }
 

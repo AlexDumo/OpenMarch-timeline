@@ -154,7 +154,8 @@ Implementation notes at the end, which are part of this decision.
   agents run the same code. Only flagged commands are listed, and a command is flagged only once
   it has typed parameters, returns a result, runs headless and has tests (#1503). There is no
   generic "run commands", script, SQL or action-by-name tool.
-- **Three kinds of tool sit outside the registry**, and only these: the read tools (show
+- **Three kinds of tool sit outside the registry**, and only these (two more kinds since the
+  amendment of 2026-12-10, and `get_selection` became `get_context`): the read tools (show
   summary, marchers and sections, positions on a page, props, uniforms, the person's current
   selection), `render_page_preview`, and `undo_my_last_change` (§5). They live in the same
   renderer layer. Read tools and the preview never open a history step. The selection read tool
@@ -602,3 +603,74 @@ Part of the decision, for #1504 and #1505. One line each where possible.
 - Allowed folders are stored with the app's settings.
 - A tool doesn't take a file's bytes inline: a model can't write out megabytes of base64. The
   built-in assistant will hand over bytes in-process.
+
+## Amendment 2026-12-10: what agents know, and how the tool list grows
+
+Owner decision, 2026-12-10 (fork #1600, part of #357). The owner asked whether agents could simply
+run every action in the action registry. A design council compared three routes: running actions
+by name with the context passed in, typed tools grouped by kind of task, and a scripting API. The
+owner chose typed tools. Running actions by name stays out (§3): action handlers read the
+selection and page off the screen mid-update, can't be awaited, follow which way the field is
+turned on screen, and report failures only as toasts.
+
+### What changes
+
+- **§3, kinds of tool outside the registry.** Two kinds join the read tools, the preview and
+  `undo_my_last_change`:
+  - **Context and history reads.** `get_context` replaces `get_selection`. It returns:
+    - the selected marchers and props, and the selected page;
+    - the time selection (Home, a range of beats or nothing), with the pages and counts it covers;
+    - the playhead as page and count, and any isolated move;
+    - the mode, playing and Preview;
+    - a **context token**.
+
+    `get_recent_changes` lists the newest undo steps from anyone, with what each changed.
+    `describe_step` describes one of the agent's own steps and says whether
+    `undo_my_last_change` can still take it back. None of them opens a history step. Only an
+    agent's own write result carries a step id; the person's steps never get one.
+  - **View tools (phase 2).** `set_view`, `select` and `go_to` change what the person sees. They
+    work only on an allowlist of view preferences: labels, facing arrows, figures, field turn,
+    venue, lanes, zoom. App settings (server, folders, mode, privacy and the rest of Settings)
+    stay off limits. A view tool makes no undo step, returns the previous values so the agent can
+    restore them, and is refused while playing.
+- **§3, "No implicit selection".** A tool may take the context token instead of ids, to mean "the
+  selection and time selection I read". The token always means that frozen copy, never the live
+  selection. When the person has changed their selection, time selection or isolated move since,
+  the call is refused with `context_changed` and shown the new context. Tokens live in memory in
+  the renderer and are forgotten when a show opens or closes.
+- **§3, one command per tool.** A command may be generated from a table, as long as it is typed,
+  headless and tested. Examples: one move, align and mirror command with a list of operations, or
+  one view-settings allowlist.
+- **§6, results.** A successful agent write carries `report` beside `step`: rows added, changed and
+  removed in each table of the show file, read from the step's undo history. A row added and then
+  changed in the same step counts as added.
+- **Edits over time take one `when` parameter** (phase 1 onward): one page, a list of pages, counts
+  inside one page, beats (Expert only), or the context token's time selection. The app turns it
+  into its usual edit target. The person's timeline never moves.
+- **Several edits as one undo step (phase 3).** One `edit_show` tool may run a list of flagged
+  commands inside one transaction from the start. Steps are never flattened after the fact. Every
+  command written from now on runs inside the transaction it is handed and reads through it, so
+  `edit_show` is a thin wrapper. The ban on action-by-name, wrapping `runAction`, SQL and free
+  scripts stays.
+
+### Phases
+
+1. `get_context` with its token; `report` on every agent write; `get_recent_changes` and
+   `describe_step`. Then: `create_pages` (append, or split a page at a count); `swap_marchers` and
+   later edits take `when`; field edits on `configure_field`.
+2. `transform_performers` (move with `toward` and `steps`, align, distribute, mirror, copy from a
+   page); `set_view`, `select` and `go_to`; `run_checks`; `place_shape` (circle and box first);
+   `set_cue`.
+3. `edit_show`, and a dry run with Keep or Discard (#612).
+
+### Verification
+
+- The pure tests cover:
+  - the time selection's pages and counts;
+  - the playhead's page and count;
+  - the change report for undo and redo statements;
+  - context tokens (same, changed, unknown).
+- The agent-call tests cover:
+  - an agent write's `report`;
+  - `describe_step` before and after the person's later edit and both undos;
+  - `get_recent_changes` listing the person's step with no step id.
