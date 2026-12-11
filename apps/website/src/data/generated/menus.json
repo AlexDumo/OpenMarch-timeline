@@ -56,7 +56,8 @@
                     "keys": [
                         "⌘",
                         "O"
-                    ]
+                    ],
+                    "action": "launchLoadFileDialogue"
                 },
                 {
                     "separator": true
@@ -66,10 +67,12 @@
                     "keys": [
                         "⌘",
                         "N"
-                    ]
+                    ],
+                    "action": "launchNewFileDialogue"
                 },
                 {
-                    "label": "Add a Drill from Another App…"
+                    "label": "Add a Drill from Another App…",
+                    "action": "importDrillIntoShow"
                 },
                 {
                     "label": "Save As Copy"
@@ -83,13 +86,25 @@
             "label": "Edit",
             "items": [
                 {
-                    "label": "Undo  (⌘Z)"
+                    "label": "Undo",
+                    "keys": [
+                        "⌘",
+                        "Z"
+                    ],
+                    "action": "performUndo"
                 },
                 {
-                    "label": "Redo  (⇧⌘Z)"
+                    "label": "Redo",
+                    "keys": [
+                        "⇧",
+                        "⌘",
+                        "Z"
+                    ],
+                    "action": "performRedo"
                 },
                 {
-                    "label": "Recent Changes"
+                    "label": "Recent Changes",
+                    "action": "showRecentChanges"
                 },
                 {
                     "separator": true
@@ -163,49 +178,67 @@
                     "label": "Show on field"
                 },
                 {
-                    "label": "Drill numbers"
+                    "label": "Drill numbers",
+                    "action": "toggleMarcherLabels"
                 },
                 {
-                    "label": "Equipment icons"
+                    "label": "Equipment icons",
+                    "action": "toggleEquipmentIcons"
                 },
                 {
-                    "label": "Facing"
+                    "label": "Facing",
+                    "action": "toggleFacingArrows"
                 },
                 {
-                    "label": "Hidden"
+                    "label": "Hidden",
+                    "action": "toggleHiddenOnField"
                 },
                 {
-                    "label": "Figures"
+                    "label": "Figures",
+                    "action": "togglePerformerFigures"
                 },
                 {
-                    "label": "Shape outlines"
+                    "label": "Shape outlines",
+                    "action": "toggleShapeOutlines"
                 },
                 {
-                    "label": "Line order"
+                    "label": "Line order",
+                    "keys": [
+                        "⌥",
+                        "O"
+                    ],
+                    "action": "toggleMarcherOrder"
                 },
                 {
-                    "label": "Venue"
+                    "label": "Venue",
+                    "action": "toggleFieldVenue"
                 },
                 {
                     "separator": true
                 },
                 {
-                    "label": "View from performers"
+                    "label": "View from performers",
+                    "action": "toggleFieldViewFrom"
                 },
                 {
-                    "label": "Rotate field view clockwise"
+                    "label": "Rotate field view clockwise",
+                    "action": "rotateFieldViewClockwise"
                 },
                 {
-                    "label": "Rotate field view counterclockwise"
+                    "label": "Rotate field view counterclockwise",
+                    "action": "rotateFieldViewCounterclockwise"
                 },
                 {
                     "separator": true
                 },
                 {
-                    "label": "Show or Hide Moves Lane"
+                    "label": "Show or Hide Moves Lane",
+                    "action": "toggleMovesLane",
+                    "expertOnly": true
                 },
                 {
-                    "label": "Show or Hide Equipment Lane"
+                    "label": "Show or Hide Equipment Lane",
+                    "action": "toggleEquipmentLane"
                 },
                 {
                     "separator": true
@@ -386,7 +419,8 @@
                     "keys": [
                         "Ctrl",
                         "O"
-                    ]
+                    ],
+                    "action": "launchLoadFileDialogue"
                 },
                 {
                     "separator": true
@@ -396,10 +430,12 @@
                     "keys": [
                         "Ctrl",
                         "N"
-                    ]
+                    ],
+                    "action": "launchNewFileDialogue"
                 },
                 {
-                    "label": "Add a Drill from Another App…"
+                    "label": "Add a Drill from Another App…",
+                    "action": "importDrillIntoShow"
                 },
                 {
                     "label": "Save As Copy"
@@ -417,7 +453,8 @@
                     "keys": [
                         "Ctrl",
                         "Z"
-                    ]
+                    ],
+                    "action": "performUndo"
                 },
                 {
                     "label": "Redo",
@@ -425,10 +462,12 @@
                         "Ctrl",
                         "Shift",
                         "Z"
-                    ]
+                    ],
+                    "action": "performRedo"
                 },
                 {
-                    "label": "Recent Changes"
+                    "label": "Recent Changes",
+                    "action": "showRecentChanges"
                 },
                 {
                     "separator": true
@@ -482,49 +521,67 @@
                     "label": "Show on field"
                 },
                 {
-                    "label": "Drill numbers"
+                    "label": "Drill numbers",
+                    "action": "toggleMarcherLabels"
                 },
                 {
-                    "label": "Equipment icons"
+                    "label": "Equipment icons",
+                    "action": "toggleEquipmentIcons"
                 },
                 {
-                    "label": "Facing"
+                    "label": "Facing",
+                    "action": "toggleFacingArrows"
                 },
                 {
-                    "label": "Hidden"
+                    "label": "Hidden",
+                    "action": "toggleHiddenOnField"
                 },
                 {
-                    "label": "Figures"
+                    "label": "Figures",
+                    "action": "togglePerformerFigures"
                 },
                 {
-                    "label": "Shape outlines"
+                    "label": "Shape outlines",
+                    "action": "toggleShapeOutlines"
                 },
                 {
-                    "label": "Line order"
+                    "label": "Line order",
+                    "keys": [
+                        "Alt",
+                        "O"
+                    ],
+                    "action": "toggleMarcherOrder"
                 },
                 {
-                    "label": "Venue"
+                    "label": "Venue",
+                    "action": "toggleFieldVenue"
                 },
                 {
                     "separator": true
                 },
                 {
-                    "label": "View from performers"
+                    "label": "View from performers",
+                    "action": "toggleFieldViewFrom"
                 },
                 {
-                    "label": "Rotate field view clockwise"
+                    "label": "Rotate field view clockwise",
+                    "action": "rotateFieldViewClockwise"
                 },
                 {
-                    "label": "Rotate field view counterclockwise"
+                    "label": "Rotate field view counterclockwise",
+                    "action": "rotateFieldViewCounterclockwise"
                 },
                 {
                     "separator": true
                 },
                 {
-                    "label": "Show or Hide Moves Lane"
+                    "label": "Show or Hide Moves Lane",
+                    "action": "toggleMovesLane",
+                    "expertOnly": true
                 },
                 {
-                    "label": "Show or Hide Equipment Lane"
+                    "label": "Show or Hide Equipment Lane",
+                    "action": "toggleEquipmentLane"
                 },
                 {
                     "separator": true
