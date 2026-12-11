@@ -18,6 +18,9 @@ import type { FieldMarchers } from "../fieldMarchers";
 import { planItems, type FillPlan } from "../itemsPlan";
 import { StrokeBatch } from "../overlayBatches";
 
+/** Props and equipment lie on the field, under everything the timeline draws (C2.1). */
+export const ITEMS_RENDER_ORDER = 1.3;
+
 /**
  * Props and equipment on the field (C2.1): each item's Outline at the beat
  * drawn, filled and outlined, in two draws whatever the count. Under the

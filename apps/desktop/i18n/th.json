@@ -382,7 +382,6 @@
         "custom": "กำหนดเอง",
         "disableOffset": "ปิดออฟเซ็ต",
         "enableOffset": "เปิดออฟเซ็ต",
-        "groupNotice": "ยังใช้กับกลุ่มไม่ได้",
         "nearestSteps": "ก้าว {axis} ที่ใกล้ที่สุด",
         "none": "ไม่มี",
         "offset": "ออฟเซ็ต",

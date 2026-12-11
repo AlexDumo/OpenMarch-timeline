@@ -27,8 +27,21 @@ import {
     useDrawnLibraryModels,
 } from "../libraryModelAssets";
 import { renderHook, act } from "@testing-library/react";
-import { BoxGeometry, MeshStandardMaterial, SphereGeometry } from "three";
+import {
+    BoxGeometry,
+    BufferGeometry,
+    Float32BufferAttribute,
+    Group,
+    InterleavedBuffer,
+    InterleavedBufferAttribute,
+    Mesh,
+    MeshStandardMaterial,
+    SphereGeometry,
+    Triangle,
+    Vector3,
+} from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { partsOf } from "../pitModelAssets";
 
 /**
  * Imported models in the 3D View (fork #1000): each stored GLB, read by hash and parsed once for
@@ -244,6 +257,117 @@ describe("an imported model's parts (#1201)", () => {
             expect(counts[1]).toBe(counts[0] * 12);
             releaseLibraryModel(hash);
         }
+    });
+
+    it("keeps mirrored and rotated faces wound with their normals", async () => {
+        const result = await importModel(
+            [picked("cubes.glb", await partsWithCopiedMaterials())],
+            {},
+            env,
+        );
+        if (!result.ok) throw new Error("the cubes should import");
+        const { model, distant } = result.model.parts;
+        _setLibraryModelBytes(async (hash) =>
+            hash === "model" ? model : distant,
+        );
+        for (const hash of ["model", "distant"]) {
+            const parts = await acquireLibraryModel(hash);
+            try {
+                for (const { geometry } of parts) {
+                    const position = geometry.getAttribute("position");
+                    const normal = geometry.getAttribute("normal");
+                    const index = geometry.getIndex()!;
+                    const face = new Triangle();
+                    const faceNormal = new Vector3();
+                    const vertexNormal = new Vector3();
+                    for (let i = 0; i < index.count; i += 3) {
+                        const a = index.getX(i);
+                        face.a.fromBufferAttribute(position, a);
+                        face.b.fromBufferAttribute(position, index.getX(i + 1));
+                        face.c.fromBufferAttribute(position, index.getX(i + 2));
+                        face.getNormal(faceNormal);
+                        vertexNormal.fromBufferAttribute(normal, a);
+                        expect(faceNormal.dot(vertexNormal)).toBeGreaterThan(0);
+                    }
+                }
+            } finally {
+                releaseLibraryModel(hash);
+            }
+        }
+    });
+});
+
+describe("partsOf", () => {
+    it("reorders non-indexed vertex attributes together under a mirrored parent", () => {
+        const geometry = new BufferGeometry();
+        geometry.setAttribute(
+            "position",
+            new Float32BufferAttribute(
+                [0, 0, 0, 1, 0, 0, 0, 1, 0, 2, 0, 0, 3, 0, 0, 2, 1, 0],
+                3,
+            ),
+        );
+        const texCoords = new InterleavedBuffer(
+            new Uint8Array([
+                0, 0, 10, 255, 0, 20, 0, 255, 30, 0, 0, 40, 255, 0, 50, 0, 255,
+                60,
+            ]),
+            3,
+        );
+        geometry.setAttribute(
+            "uv",
+            new InterleavedBufferAttribute(texCoords, 2, 0, true),
+        );
+        geometry.setAttribute(
+            "vertexTag",
+            new InterleavedBufferAttribute(texCoords, 1, 2, true),
+        );
+        geometry.morphTargetsRelative = true;
+        geometry.morphAttributes.position = [
+            new Float32BufferAttribute(
+                [0, 0, 1, 0, 0, 2, 0, 0, 3, 0, 0, 4, 0, 0, 5, 0, 0, 6],
+                3,
+            ),
+        ];
+        geometry.addGroup(0, 3, 0);
+        geometry.addGroup(3, 3, 1);
+        geometry.setDrawRange(3, 3);
+        const materials = [
+            new MeshStandardMaterial(),
+            new MeshStandardMaterial(),
+        ];
+        const parent = new Group();
+        parent.scale.x = -1;
+        parent.add(new Mesh(geometry, materials));
+
+        const [part] = partsOf(parent, "non-indexed triangles");
+
+        expect(part.material).toBe(materials);
+        expect(part.geometry.getIndex()).toBeNull();
+        expect(part.geometry.groups).toEqual(geometry.groups);
+        expect(part.geometry.drawRange).toEqual({ start: 3, count: 3 });
+        const positions = part.geometry.getAttribute("position");
+        expect(Array.from(positions.array)).toEqual([
+            0, 0, 0, 0, 1, 0, -1, 0, 0, -2, 0, 0, -2, 1, 0, -3, 0, 0,
+        ]);
+        const morph = part.geometry.morphAttributes.position![0];
+        expect(
+            Array.from({ length: morph.count }, (_, i) => morph.getZ(i)),
+        ).toEqual([1, 3, 2, 4, 6, 5]);
+        const uv = part.geometry.getAttribute(
+            "uv",
+        ) as InterleavedBufferAttribute;
+        const tag = part.geometry.getAttribute(
+            "vertexTag",
+        ) as InterleavedBufferAttribute;
+        expect(uv.normalized).toBe(true);
+        expect(tag.data).toBe(uv.data);
+        expect(Array.from(uv.data.array)).toEqual([
+            0, 0, 10, 0, 255, 30, 255, 0, 20, 0, 0, 40, 0, 255, 60, 255, 0, 50,
+        ]);
+        expect(Array.from(texCoords.array)).toEqual([
+            0, 0, 10, 255, 0, 20, 0, 255, 30, 0, 0, 40, 255, 0, 50, 0, 255, 60,
+        ]);
     });
 });
 

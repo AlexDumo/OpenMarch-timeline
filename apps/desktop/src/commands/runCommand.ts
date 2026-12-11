@@ -1,8 +1,14 @@
 import type { z } from "zod";
 import { db as appDb } from "@/global/database/db";
 import tolgee from "@/global/singletons/Tolgee";
-import { afterHistoryCommit, setStepDefaults } from "@/db-functions/history";
-import { PERSON } from "@/db-functions/historySteps";
+import {
+    afterHistoryCommit,
+    setStepDefaults,
+    withTimelineWriteLock,
+} from "@/db-functions/history";
+import { readStepReport, type StepReport } from "@/db-functions/historyReport";
+import { showRevision } from "@/agents/showRevision";
+import { locateStep, PERSON } from "@/db-functions/historySteps";
 import type { DbConnection } from "@/db-functions/types";
 import { getActionDefinition } from "@/shortcuts/definitions";
 import { isBasicMode } from "@/stores/EditorModeStore";
@@ -36,6 +42,11 @@ export interface CommandOutcome {
     readonly committed: boolean;
     /** The agent step's id, when an agent's write committed (ADR 0022 §5) */
     readonly step?: string;
+    /**
+     * The show's revision right after the write committed (fork #1600), taken inside the history
+     * lock, so a change that lands after it isn't counted as seen
+     */
+    readonly revision?: number;
 }
 
 /** In-process details of results (`withDetail`), kept off the results themselves */
@@ -386,11 +397,13 @@ export async function runCommand<P extends Record<string, unknown>>(
 ): Promise<CommandOutcome> {
     let committed = false;
     let step: string | undefined;
+    let revision: number | undefined;
     const outcome = (result: CommandResult): CommandOutcome => ({
         result,
         detail: details.get(result),
         committed,
         ...(step === undefined ? {} : { step }),
+        ...(revision === undefined ? {} : { revision }),
     });
 
     if (signal?.aborted)
@@ -424,6 +437,8 @@ export async function runCommand<P extends Record<string, unknown>>(
         signal,
         onStep: (recorded) => {
             if (recorded.stepId) step = recorded.stepId;
+            // Called inside the history lock, just before this write's own change notice
+            revision = showRevision() + 1;
         },
     });
     const ctx: CommandContext = {
@@ -453,13 +468,46 @@ export async function runCommand<P extends Record<string, unknown>>(
             );
         }
         result = await withValidatorWarnings(command, parsed.data, result, ctx);
-        // The step's id goes only to the agent that made it
+        // The step's id goes only to the agent that made it, with what the step changed
         if (committed && step !== undefined && result.ok)
-            result = withDetail({ ...result, step }, details.get(result));
+            result = await withStep(result, step, db);
         return outcome(checkedResult(command.id, result, committed, step));
     } finally {
         // Later writes through it (a toast's follow-up) are the person's own
         watched.close();
+    }
+}
+
+/** `result` with its agent step's id and what the step changed (fork #1600) */
+async function withStep(
+    result: CommandSuccess,
+    step: string,
+    db: DbConnection,
+): Promise<CommandSuccess> {
+    const report = await reportOfStep(db, step);
+    return withDetail(
+        { ...result, step, ...(report ? { report } : {}) },
+        details.get(result),
+    );
+}
+
+/**
+ * What agent step `stepId` changed (fork #1600), read under the history lock so no write is half
+ * done; undefined when it can't be read, which never fails the call
+ */
+async function reportOfStep(
+    db: DbConnection,
+    stepId: string,
+): Promise<StepReport | undefined> {
+    try {
+        return await withTimelineWriteLock(async () => {
+            const location = locateStep(stepId);
+            if (location.where === "unknown") return undefined;
+            return await readStepReport(db, location.where, location.group);
+        });
+    } catch (error) {
+        console.error("Reading a step's changes failed", error);
+        return undefined;
     }
 }
 

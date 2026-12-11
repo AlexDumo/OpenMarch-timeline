@@ -6,6 +6,7 @@ import type { OffFieldAt } from "@/cues/offField";
 import type { FieldView } from "@/field/three/fieldView";
 import type { OffscreenField } from "@/field/three/offscreenField";
 import type { FieldViewFrom } from "@/field/fieldViewFrom";
+import type { ShowFieldItems } from "@/hooks/useShowFieldItems";
 import { audienceMarkReach } from "@/field/fieldPlan";
 import {
     drawBranding,
@@ -116,6 +117,7 @@ export interface VideoRenderContext {
 
 export interface CreateVideoRenderContextArgs {
     fieldProperties: FieldProperties;
+    /** The performers (props come in `items`) */
     marchers: Marcher[];
     /** Samples the resolver for each frame's positions */
     frameSampler: ResolverFrameSampler;
@@ -130,7 +132,12 @@ export interface CreateVideoRenderContextArgs {
     viewFrom?: FieldViewFrom;
     /** Who's off the field (Visible cues, fork #1245): not drawn. Null for nobody. */
     offFieldAt?: OffFieldAt | null;
+    /** The show's props, drawn at their size and turn and labelled as on the field (#1265) */
+    items?: VideoFieldItems;
 }
+
+/** The show's props for the video: what the field draws, and their labels. */
+export type VideoFieldItems = Pick<ShowFieldItems, "data" | "labels">;
 
 /**
  * Starts the new field off screen for the export or its preview. Rejects with
@@ -146,14 +153,20 @@ export async function createVideoRenderContext(
         fieldProperties: args.fieldProperties,
         source: args.frameSampler.source,
         appearanceSteps: args.appearanceSteps,
-        labels: new Map(
-            args.marchers.map((marcher) => [marcher.id, marcher.drill_number]),
-        ),
+        // The performers by drill number; the props (not in `marchers`) as on the field: their
+        // name when names are shown, else nothing
+        labels: new Map([
+            ...args.marchers.map(
+                (marcher) => [marcher.id, marcher.drill_number] as const,
+            ),
+            ...(args.items?.labels ?? []),
+        ]),
         image: args.backgroundImage,
         width: args.width,
         height: args.height,
         viewFrom: args.viewFrom,
         offFieldAt: args.offFieldAt,
+        items: args.items?.data,
     });
     return {
         field,

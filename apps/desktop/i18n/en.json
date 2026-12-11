@@ -617,7 +617,6 @@
         "custom": "Custom",
         "disableOffset": "Disable Offset",
         "enableOffset": "Enable Offset",
-        "groupNotice": "Does not yet work with groups",
         "nearestSteps": "Nearest {axis}-steps",
         "none": "None",
         "offset": "Offset",
@@ -781,6 +780,8 @@
         "videoNoDuration": "The show has no duration to export",
         "videoNoCanvas": "Could not create export canvas",
         "videoNoEncoder": "No supported video encoder is available on this system",
+        "chartPropsFailed": "The show's props couldn't be read, so the drill charts can't show them. Close this window and open it again.",
+        "videoPropsFailed": "The show's props couldn't be read, so the video can't show them. Close this window and open it again.",
         "videoNoWebGL": "Video export needs WebGL, which this computer doesn't have right now. Turn on hardware acceleration or update your graphics drivers, then reopen this window.",
         "openVideo": "Open video",
         "videoOverlay": "On-screen info",
@@ -3262,6 +3263,7 @@
             "hold": "Hold {key}",
             "holdHeading": "Hold <keys></keys>",
             "holdNoKey": "Hold (no key set)",
+            "toggledHeading": "When toggled on",
             "label": "Start flag positions",
             "level": {
                 "all": "All",
@@ -3272,6 +3274,7 @@
             "stateLine": "Always · Dots: {dots, select, all {All} selected {Selected} other {Off}} · Paths: {paths, select, all {All} selected {Selected} other {Off}}",
             "stateLineHoldText": "Hold {key} · Dots: {dots, select, all {All} selected {Selected} other {Off}} · Paths: {paths, select, all {All} selected {Selected} other {Off}}",
             "stateLineHoldNoKey": "Hold (no key set) · Dots: {dots, select, all {All} selected {Selected} other {Off}} · Paths: {paths, select, all {All} selected {Selected} other {Off}}",
+            "stateLineToggled": "When toggled on · Dots: {dots, select, all {All} selected {Selected} other {Off}} · Paths: {paths, select, all {All} selected {Selected} other {Off}}",
             "partLabel": "{block}: {part}",
             "buttonLabel": "Start flag positions: {state}",
             "stateLineHold": "Hold <keys></keys> · Dots: {dots, select, all {All} selected {Selected} other {Off}} · Paths: {paths, select, all {All} selected {Selected} other {Off}}"
@@ -6252,6 +6255,7 @@
             "noShowOpen": "No show is open. Ask the person to open the show they want you to work on.",
             "notNewestStep": "The last change wasn't made by you, so yours can't be undone now. Ask the person.",
             "showChanged": "Another show is open now. Read the show summary for its id, then try again.",
+            "staleRevision": "The show changed since you read it, so nothing was changed. Read what this change depends on again; that read gives the new `show.revision` to pass.",
             "unknownStep": "That change can't be undone by you any more: it isn't in the undo history. Read the show to see where it stands."
         },
         "relay": {
@@ -6260,6 +6264,20 @@
             "unsupported": "On Windows, connect by URL: in OpenMarch's Settings > Experimental, turn on AI agents and Also allow connections by URL."
         },
         "tools": {
+            "context": {
+                "description": "Reads what the person is working on now: the marchers and props they have selected, the selected page, the time selection on the timeline (Home, a range of beats, or nothing) with the pages and counts it covers, where the playhead is (page and count), any isolated move, and the mode (Basic or Expert), whether the show is playing and whether it is in Preview. Tools never act on the selection by themselves: pass these ids, or the `context` token, when the person asks you to change what they selected. Call it before acting on “these”, “here” or “the selection”. When the person says “here”, use the pages the time selection covers if it is a range, otherwise the selected page; never the playhead alone. Beats are whole counts from the start of the show: a range from start_beat to end_beat covers the counts that arrive on start_beat + 1 through end_beat. The `context` token freezes what this call read: a tool that takes a `context` parameter acts on exactly that, and is refused if the person has changed their selection since.",
+                "selectionSummary": "{count, plural, =0 {Nothing is selected.} one {# marcher or prop is selected.} other {# marchers and props are selected.}}",
+                "timeHome": "The time selection is Home, the starting positions.",
+                "timeNone": "Nothing is selected on the timeline.",
+                "timeRange": "The time selection covers {count, plural, one {# page} other {# pages}}.",
+                "title": "Read what the person is working on"
+            },
+            "describeStep": {
+                "description": "Describes one of your own changes, named by the `step` id its result gave you: what it is called, its page, whether it is still applied, what it changed (rows added, changed and removed in each table of the show file), and whether `undo_my_last_change` can still take it back, which it can only while the change is applied and the newest one.",
+                "summaryApplied": "This change is applied.",
+                "summaryUndone": "This change was undone.",
+                "title": "Describe one of my changes"
+            },
             "listMarchers": {
                 "description": "Lists every marcher (performer) in the open show with its id, drill number, name, section, year and notes. Props aren't included; list them with the props tool.",
                 "summary": "{count, plural, one {# marcher} other {# marchers}}.",
@@ -6280,15 +6298,15 @@
                 "summary": "The page's picture is attached.",
                 "title": "Preview a page"
             },
+            "recentChanges": {
+                "description": "Lists the newest changes (undo steps) in the open show since it was opened, from the person and from agents, newest first: what each is called, who made it, its page, whether it is still applied or was undone, when it was made, and what it changed. Changes are rows added, changed and removed in each table of the show file: `marchers` holds marchers and props, `pages` and `beats` the pages and counts, and tables starting with `timeline_` the positions and moves. Use it to answer “what did I just do?” or to see what changed since you last looked.",
+                "summary": "{count, plural, =0 {No changes since the show opened.} one {# change, newest first.} other {# changes, newest first.}}",
+                "title": "List recent changes"
+            },
             "sectionAppearances": {
                 "description": "Reads how each section's marchers are drawn on the field: fill color, outline color, shape and whether they are shown.",
                 "summary": "{count, plural, one {# section has its own look} other {# sections have their own look}}.",
                 "title": "Read section colors"
-            },
-            "selection": {
-                "description": "Reads which marchers and props the person has selected now, and the selected page. Tools never act on the selection by themselves: pass these ids if the person asked you to change what they selected.",
-                "summary": "{count, plural, =0 {Nothing is selected.} one {# marcher or prop is selected.} other {# marchers and props are selected.}}",
-                "title": "Read the selection"
             },
             "showSummary": {
                 "description": "Reads the open show: its id (pass it as `show` to every change), the field, the mode (Basic or Expert), how many marchers each section has, the pages with their ids and counts, and the page the person has selected. Read this first.",

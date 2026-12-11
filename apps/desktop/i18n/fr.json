@@ -382,7 +382,6 @@
         "custom": "Personnalisé",
         "disableOffset": "Désactiver le décalage",
         "enableOffset": "Activer le décalage",
-        "groupNotice": "Ne fonctionne pas encore avec les groupes",
         "nearestSteps": "Pas {axis} les plus proches",
         "none": "Aucun",
         "offset": "Décalage",

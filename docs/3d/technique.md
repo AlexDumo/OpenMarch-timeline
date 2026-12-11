@@ -228,7 +228,14 @@ crab keeps the hips and shoulders square to the facing at every travel angle.
 - **Hips never turn**, at any angle. The legs carry the direction, so each angle
   has its own clips: every 15 degrees from 30 to 150, and 10, 20, 160 and 170.
   The planner plays the nearest (`crabDirection`). Straight forward and back are
-  the plain march.
+  the plain march, whose hips sway a centimeter or two each step; percussion's
+  upper body glides over it instead (owner, 2026-12-10: a bass drum facing side
+  2 traveling side to side wiggled with the shoulders). The composer moves the
+  chest, arms, head and drum by the chest's average over one march cycle (two
+  steps) minus where it is (`upperBodySway.ts`), so a steady march holds them
+  still and a step off, halt or fade follows the chest's path, smoothed. The
+  drum rides the chest, not the waist: the march also twists the waist about
+  5 degrees each step, which swung a waist-carried drum 3.5 cm side to side.
 - **The crossing.** The feet cross, the thighs don't: sideways the crossing
   foot lands at most 16 cm past the other, so the legs cross below the knee and
   the open step makes up the distance (up to 70 cm between the feet). The
