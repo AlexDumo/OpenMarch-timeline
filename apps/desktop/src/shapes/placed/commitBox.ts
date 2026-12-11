@@ -1,8 +1,17 @@
 import tolgee from "@/global/singletons/Tolgee";
 import type { QueryClient } from "@tanstack/react-query";
-import { orderFields, type OrderChoice, type OrderMode } from "../assign";
+import {
+    orderFields,
+    type AssignMarcher,
+    type OrderChoice,
+    type OrderMode,
+} from "../assign";
 import type { XY } from "../types";
-import { currentShapeField, shapeContextFor } from "../field/shapeFieldContext";
+import {
+    currentShapeField,
+    placedSources,
+    shapeContextFor,
+} from "../field/shapeFieldContext";
 import {
     planCanvasEdit,
     timelinePositionsSettled,
@@ -104,6 +113,10 @@ export function commitBox(
 ): Promise<void> {
     const field = currentShapeField();
     if (!field) return Promise.resolve();
+    // Laid out again from where they come from (an order picked, Recalculate): read as the open
+    // shape reads them, the Line each stood on at the start flag included (09-who-goes-where.md)
+    const sources =
+        layOutAgain && origins ? placedSources(field, box) : undefined;
     const shown = liveTargets(
         withSlots(box, slots),
         params,
@@ -111,6 +124,7 @@ export function commitBox(
         layOutAgain,
         origins,
         order,
+        sources,
     );
     const at: SaveAt = {
         plan: planCanvasEdit(),
@@ -148,6 +162,7 @@ export function commitBox(
                 layOutAgain,
                 origins,
                 order,
+                sources,
             );
         } catch (e) {
             console.error("Couldn't save the shape", e);
@@ -236,6 +251,7 @@ async function saveBox(
     layOutAgain?: boolean,
     origins?: ReadonlyMap<number, XY>,
     order: OrderChoice = placedOrderChoice(box),
+    sources?: readonly AssignMarcher[],
 ): Promise<void> {
     const field = currentShapeField();
     if (!field) return;
@@ -246,6 +262,7 @@ async function saveBox(
         layOutAgain,
         origins,
         order,
+        sources,
     );
     const next = { ...(params as object), spots };
     await writePlacement(

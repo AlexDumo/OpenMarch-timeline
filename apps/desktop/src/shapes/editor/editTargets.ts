@@ -1,10 +1,19 @@
 import { useEffect, useMemo, useRef } from "react";
 import { useTimelineResolverStore } from "@/timeline/timelineStore";
 import { useQueryClient } from "@tanstack/react-query";
-import { crossings, ORDER_CHOICES, type OrderChoice } from "../assign";
+import {
+    crossings,
+    ORDER_CHOICES,
+    type AssignMarcher,
+    type OrderChoice,
+} from "../assign";
 import type { FlipAxis, Pivot } from "../frame/frame";
 import { carryPivot } from "../frame/pivot";
-import { currentShapeField, shapeContextFor } from "../field/shapeFieldContext";
+import {
+    currentShapeField,
+    placedSources,
+    shapeContextFor,
+} from "../field/shapeFieldContext";
 import {
     clearReleasedPreview,
     previewPlacedBox,
@@ -216,8 +225,8 @@ export function useToolEditTarget(): ShapeEditTarget | null {
     }, [tool, away, place]);
 }
 
-/** Why a choice can't be picked: the open shape's reasons, or a placed shape's */
-export type OrderWhy = OrderRefusal | "placed";
+/** Why a choice can't be picked, on an open shape or a placed one alike */
+export type OrderWhy = OrderRefusal;
 
 /** Who goes where on the open shape, with why each choice fits or not and what it gives */
 function toolOrder(tool: ToolState): NonNullable<ShapeEditTarget["order"]> {
@@ -442,18 +451,27 @@ const placedOrder = (
     box: PlacedBox,
     queryClient: ReturnType<typeof useQueryClient>,
     write: ReturnType<typeof oneWriteAtATime>,
-): ShapeEditTarget["order"] =>
-    box.kind.ordered
+): ShapeEditTarget["order"] => {
+    // Read once, when the menu first asks
+    let sources: readonly AssignMarcher[] | null | undefined;
+    const sourcesOf = () => {
+        if (sources === undefined) {
+            const field = currentShapeField();
+            sources = field ? placedSources(field, box) : null;
+        }
+        return sources;
+    };
+    return box.kind.ordered
         ? {
               current: placedOrderChoice(box),
-              // Inside out, Zipper and Within sections are worked out from where the marchers come
-              // from while the shape is open; a placed one keeps its members' order (`liveTargets`)
-              why: (choice) =>
-                  choice === "inside" ||
-                  choice === "zipper" ||
-                  choice === "sections"
-                      ? "placed"
-                      : null,
+              // The same choices as on the open shape, worked out from where the members come
+              // from (`placedSources`): Inside out, Zipper and Within sections say why when they
+              // don't fit them. Keep order and Reverse fall back to the order the shape keeps.
+              why: (choice) => {
+                  if (choice === "keep" || choice === "reverse") return null;
+                  const from = sourcesOf();
+                  return from ? orderRefusal(from, choice) : null;
+              },
               key: placedOrderChoice(box),
               pick: (choice) =>
                   write(() =>
@@ -468,6 +486,7 @@ const placedOrder = (
                   ),
           }
         : undefined;
+};
 
 const toolCanRecalculate = (tool: Parameters<typeof canRecalculate>[0]) => {
     const field = currentShapeField();
@@ -484,7 +503,11 @@ const placedCanRecalculate = (box: PlacedBox) => {
         !!field &&
         // A group's marchers stand where they were grouped, each on their own spot (#603)
         !box.kind.asIs &&
-        recalculatedTargets(box, shapeContextFor(field), originsOf(box)) !==
-            null
+        recalculatedTargets(
+            box,
+            shapeContextFor(field),
+            originsOf(box),
+            placedSources(field, box),
+        ) !== null
     );
 };
