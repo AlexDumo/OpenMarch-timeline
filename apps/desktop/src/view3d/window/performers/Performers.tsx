@@ -705,13 +705,15 @@ export default function Performers({ fieldProperties }: PerformersProps) {
         setFlatsBodies([...bodies].sort().join(","));
     }, [marcherLooks, renderQuality]);
     // Columns as tall as the device allows, the platform's memory budget,
-    // and a full CPU copy of the bake only where the CPU composes; a bake
-    // that let its texels go is made again on a restored context.
+    // and a full CPU copy of the bake only where the CPU composes. A
+    // restored context is a new device (it may have fallen back to
+    // software), so the limits are read again and the bake made again.
     const gl = useThree((s) => s.gl);
-    const deviceBake = useMemo(() => bakeOptionsFor(gl), [gl]);
-    const restores = useContextRestores(
-        gl.domElement,
-        deviceBake.cpuCopy === "excerpt",
+    const restores = useContextRestores(gl.domElement, true);
+    const deviceBake = useMemo(
+        () => bakeOptionsFor(gl),
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- a restore changes gl's capabilities in place
+        [gl, restores],
     );
     const bakeOptions = useMemo(
         () => ({ ...deviceBake, restores }),
