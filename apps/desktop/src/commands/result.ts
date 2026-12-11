@@ -15,6 +15,8 @@ export const REFUSAL_CODES = [
     "no_show_open",
     "show_changed",
     "stale_revision",
+    "context_changed",
+    "unknown_context",
     "expert_only",
     "read_only_view",
     "playing",

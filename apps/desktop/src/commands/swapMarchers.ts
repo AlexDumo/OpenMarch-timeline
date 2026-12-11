@@ -21,6 +21,7 @@ import { basicLockedRefusal } from "@/timeline/timelineEditRefusals";
 import { timelineResolverSettled } from "@/timeline/timelineStore";
 import { refuse, succeed } from "./runCommand";
 import { timelineRefusal } from "./timelineRefusals";
+import { resolveWhen, whenSchema, type WhenState } from "./when";
 import type { CommandRefusal, CommandWarning } from "./result";
 import type { CommandContext, CommandDefinition } from "./types";
 
@@ -36,6 +37,11 @@ const params = z
             })
             .describe(
                 "The two marchers (or props) to swap, by id. Each takes the other's position.",
+            ),
+        when: whenSchema
+            .optional()
+            .describe(
+                "Required for agents. Where to swap them: a page (by id), or the person's time selection as you read it with get_context (its `context` token). On a page, they swap their positions at the end of that page.",
             ),
     })
     .strict();
@@ -75,8 +81,9 @@ interface PlannedSwap {
 async function planSwap(
     marchers: readonly number[],
     ctx: CommandContext,
+    state?: WhenState,
 ): Promise<PlannedSwap | { refusal: CommandRefusal }> {
-    const plan = planCanvasEdit();
+    const plan = state ? planCanvasEdit(state) : planCanvasEdit();
     if (!plan.ok) return { refusal: timelineRefusal(plan.error) };
     let records;
     try {
@@ -142,18 +149,39 @@ async function planSwap(
  * the timeline's selection edits (UI-9 Editing: the selected move's end, or the homes), as one
  * undo step. The person's surfaces swap the two selected.
  *
- * Not flagged for agents yet: where it writes still comes from the person's timeline selection,
- * which ADR 0022 §3 says can't steer an agent's call. It needs a target parameter (a page, a
- * count, or the homes) first; drill editing for agents comes after show setup anyway.
+ * For agents (fork #1600) it takes `when`: a page, or the person's time selection as the agent
+ * read it (`get_context`'s token), so the person's own timeline never steers an agent's call (ADR
+ * 0022 §3). The person's surfaces leave `when` out and swap where their timeline edits.
  */
 export const swapMarchersCommand: CommandDefinition<SwapMarchersParams> = {
     id: "swapMarchers",
     actionId: "swapMarchers",
     params,
     writes: true,
+    forAgents: {
+        name: "swap_marchers",
+        titleKey: "commands.swapMarchers.title",
+        descriptionKey: "commands.swapMarchers.description",
+        destructive: true,
+        idempotent: false,
+    },
     fromSelection: () => ({ marchers: unlockedSelection() }),
-    run: async ({ marchers }, ctx) => {
-        const swap = await planSwap(marchers, ctx);
+    stepPage: ({ when }) => (when && "page" in when ? when.page : null),
+    run: async ({ marchers, when }, ctx) => {
+        // An agent always says where (ADR 0022 §3: never the person's timeline by itself)
+        if (ctx.surface === "agent" && !when)
+            return refuse(
+                "invalid_params",
+                tolgee.t("commands.refusals.invalidParams", { param: "when" }),
+                { param: "when" },
+            );
+        let state: WhenState | undefined;
+        if (when) {
+            const resolved = await resolveWhen(when, ctx.db);
+            if ("refusal" in resolved) return resolved.refusal;
+            state = resolved.state;
+        }
+        const swap = await planSwap(marchers, ctx, state);
         if ("refusal" in swap) return swap.refusal;
         if (ctx.dryRun)
             return succeed(tolgee.t("commands.swapMarchers.summaryDryRun"), {

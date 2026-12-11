@@ -11,9 +11,15 @@ import {
     timelineResolverSettled,
     useTimelineResolverStore,
 } from "@/timeline/timelineStore";
+import { readShowTiming } from "@/timeline/showTiming";
+import { pageFlags } from "@/timeline/timelinePlayhead";
 import { runCommand } from "../runCommand";
 import { isValidResult } from "../result";
 import { swapMarchersCommand } from "../swapMarchers";
+import {
+    currentContextSnapshot,
+    issueContextToken,
+} from "@/agents/contextToken";
 
 /**
  * Swap marchers run headless, as an agent would call it (fork #1503): explicit ids, a result, no
@@ -30,8 +36,26 @@ afterEach(() => {
 const positionAt = (marcherId: number, beat: number) =>
     useTimelineResolverStore.getState().resolver!.positionAt(marcherId, beat);
 
+/**
+ * An agent's swap where the person's timeline selects now: `when` is the `context` token an agent
+ * would get from `get_context` (fork #1600), unless the call names its own
+ */
 const swap = (db: DbConnection, params: unknown, dryRun = false) =>
-    runCommand(swapMarchersCommand, params, { surface: "agent", db, dryRun });
+    runCommand(
+        swapMarchersCommand,
+        typeof params === "object" &&
+            params !== null &&
+            Object.keys(params).length > 0 &&
+            !("when" in params)
+            ? {
+                  ...params,
+                  when: {
+                      context: issueContextToken(currentContextSnapshot()),
+                  },
+              }
+            : params,
+        { surface: "agent", db, dryRun },
+    );
 
 describeDbTests("swapMarchers command", (it) => {
     it("swaps two marchers at the selected move's end, as one undo step", async ({
@@ -224,6 +248,69 @@ describeDbTests("swapMarchers command", (it) => {
         expect(isValidResult(outcome.result)).toBe(true);
         // The person's surface gets the error to toast, as before
         expect((outcome.detail as Error).name).toBe("TimelineEditRefusedError");
+    });
+
+    it("an agent names the page with `when`, whatever the person's timeline selects", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        await startTimelineResolver(db);
+        // The person is on Home; the agent swaps at the end of page 2 (beats 9 to 17)
+        useTimelineSelectionStore.getState().selectHome();
+        const page2 = pageFlags((await readShowTiming(db)).pages).find(
+            (f) => f.range?.start === 9 && f.range.end === 17,
+        )!.page;
+        const a = positionAt(8, 17);
+        const b = positionAt(9, 17);
+        const outcome = await swap(db, {
+            marchers: [8, 9],
+            when: { page: page2.id },
+        });
+        expect(outcome.result).toMatchObject({ ok: true });
+        await timelineResolverSettled();
+        expect(positionAt(8, 17)).toEqual(b);
+        expect(positionAt(9, 17)).toEqual(a);
+        expect(useTimelineSelectionStore.getState().selection).toEqual({
+            kind: "home",
+        });
+        // A page that isn't in the show
+        expect(
+            (await swap(db, { marchers: [8, 9], when: { page: 9999 } })).result,
+        ).toMatchObject({ ok: false, code: "not_found", param: "when" });
+        // An agent must say where
+        expect(
+            (
+                await runCommand(
+                    swapMarchersCommand,
+                    { marchers: [8, 9] },
+                    { surface: "agent", db },
+                )
+            ).result,
+        ).toMatchObject({ ok: false, code: "invalid_params", param: "when" });
+    });
+
+    it("a context token whose time selection the person changed is refused", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        await startTimelineResolver(db);
+        useTimelineSelectionStore.getState().selectRange(9, 17);
+        const token = issueContextToken(currentContextSnapshot());
+        useTimelineSelectionStore.getState().selectHome();
+        const group = await getCurrentUndoGroup(db);
+        expect(
+            (await swap(db, { marchers: [8, 9], when: { context: token } }))
+                .result,
+        ).toMatchObject({ ok: false, code: "context_changed", param: "when" });
+        expect(
+            (
+                await swap(db, {
+                    marchers: [8, 9],
+                    when: { context: "cx_never" },
+                })
+            ).result,
+        ).toMatchObject({ ok: false, code: "unknown_context" });
+        expect(await getCurrentUndoGroup(db)).toBe(group);
     });
 
     it("refuses while the timeline is still loading", async ({
