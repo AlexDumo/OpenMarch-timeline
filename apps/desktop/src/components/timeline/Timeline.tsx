@@ -31,6 +31,10 @@ import type {
     TimelineKeyframe,
     TimelineKeyframeMenu,
 } from "./TimelineKeyframes";
+import type {
+    TimelineShapeMarkMenu,
+    TimelineShapeMarks,
+} from "./TimelineShapeMarks";
 import type { SelectionHolds } from "@/timeline/timelineHoldBars";
 import type {
     TimelineHoldEdgesInput,
@@ -277,6 +281,10 @@ export interface TimelineProps {
     readonly keyframes?: readonly TimelineKeyframe[];
     /** #306: a keyframe diamond's right-click Unset actions, by spec beat; without it, no menu */
     readonly keyframeMenu?: TimelineKeyframeMenu;
+    /** ADR 0006 §8.7: the shapes' marks as diamonds on the page row, spec beats */
+    readonly shapeMarks?: TimelineShapeMarks;
+    /** ADR 0006 §8.5: a shape diamond's right-click, by spec beat; without it, no menu */
+    readonly shapeMarkMenu?: TimelineShapeMarkMenu;
     /** #472, #477: the selected marchers' hold bars and departures, spec beats */
     readonly holds?: SelectionHolds;
     /** #475: the draggable ends of their Held bars, spec beats; without it, none */
@@ -474,6 +482,7 @@ const READ_ONLY_EDITS = {
     basicPoints: undefined,
     onRemoveBasicPoint: undefined,
     expertMarks: undefined,
+    shapeMarkMenu: undefined,
 } as const;
 
 /** Where a read-only timeline draws the start flag: the window's start, or the flag left behind */
@@ -984,6 +993,29 @@ export function Timeline(props: TimelineProps) {
             })),
         [axis, keyframes],
     );
+    // ADR 0006 §8.7: the shape marks on the view axis, and their menu back in spec beats
+    const { shapeMarks, shapeMarkMenu } = props;
+    const viewShapeMarks = useMemo<TimelineShapeMarks | undefined>(
+        () =>
+            shapeMarks && {
+                ...shapeMarks,
+                marks: shapeMarks.marks.map((mark) => ({
+                    ...mark,
+                    beat: axis.toView(mark.beat),
+                })),
+            },
+        [axis, shapeMarks],
+    );
+    const viewShapeMarkMenu = useMemo<TimelineShapeMarkMenu | undefined>(
+        () =>
+            shapeMarkMenu && {
+                reasonFor: (shapeKey, beat) =>
+                    shapeMarkMenu.reasonFor(shapeKey, axis.toSpec(beat)),
+                run: (shapeKey, beat) =>
+                    shapeMarkMenu.run(shapeKey, axis.toSpec(beat)),
+            },
+        [axis, shapeMarkMenu],
+    );
     // #472, #477: the selection's hold bars and departures on the view axis
     const { holds } = props;
     const viewHolds = useMemo<SelectionHolds | undefined>(
@@ -1094,6 +1126,8 @@ export function Timeline(props: TimelineProps) {
         transportAccessories: props.transportAccessories,
         keyframes: viewKeyframes,
         keyframeMenu: viewKeyframeMenu,
+        shapeMarks: viewShapeMarks,
+        shapeMarkMenu: viewShapeMarkMenu,
         holds: viewHolds,
         holdEdges: viewHoldEdges,
         pageMoves: props.pageMoves,

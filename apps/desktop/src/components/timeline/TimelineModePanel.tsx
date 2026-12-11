@@ -91,6 +91,8 @@ import { marcherNamesText } from "@/timeline/timelineKeepLater";
 import tolgee from "@/global/singletons/Tolgee";
 import type { TimelineKeyframe } from "./TimelineKeyframes";
 import { useKeyframeUnsetMenu } from "@/timeline/timelineUnset";
+import { useShapeMarks } from "@/shapes/placed/useShapeMarks";
+import { useMatchPreviousPageMenu } from "@/shapes/placed/useMatchPreviousPage";
 import { useMarcherNameOf } from "@/timeline/useKeepLaterPages";
 import { useHoldCommands } from "@/timeline/useHoldCommands";
 import { clearPageMenu } from "@/timeline/timelineClearPage";
@@ -318,6 +320,9 @@ export default function TimelineModePanel() {
     );
     // #306: a diamond's right-click Unset actions at its count
     const keyframeMenu = useKeyframeUnsetMenu(selectedIdList, isPlaying);
+    // ADR 0006 §8: the shapes' marks as diamonds, with Make shape match previous page on each
+    const shapeMarks = useShapeMarks();
+    const shapeMarkMenu = useMatchPreviousPageMenu();
     // Holds: Define as shown (#466) and Hold from last keyframe (#472) on a page box, the same
     // commands the timelineDefineAsShown and timelineHoldFromPrevious actions run on the current page
     const {
@@ -633,6 +638,8 @@ export default function TimelineModePanel() {
                     }
                     keyframes={keyframes}
                     keyframeMenu={keyframeMenu}
+                    shapeMarks={tempoMode ? undefined : shapeMarks}
+                    shapeMarkMenu={shapeMarkMenu}
                     holds={holds}
                     holdEdges={holdEdges}
                     splitHold={splitHold}

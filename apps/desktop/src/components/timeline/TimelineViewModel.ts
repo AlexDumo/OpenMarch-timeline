@@ -5,6 +5,10 @@ import type {
     TimelineKeyframeMenu,
 } from "./TimelineKeyframes";
 import type { TimelineClipPeel } from "./TimelineClipPeel";
+import type {
+    TimelineShapeMarkMenu,
+    TimelineShapeMarks,
+} from "./TimelineShapeMarks";
 import type { SelectionHolds } from "@/timeline/timelineHoldBars";
 import type { TimelineHoldEdges } from "./TimelineHoldEdges";
 import type { ReactNode } from "react";
@@ -368,6 +372,10 @@ export interface TimelineCommonProps
     readonly keyframes?: readonly TimelineKeyframe[];
     /** #306: a keyframe diamond's right-click Unset actions, by view beat; without it, no menu */
     readonly keyframeMenu?: TimelineKeyframeMenu;
+    /** ADR 0006 §8.7: the shapes' marks as diamonds on the page row, view beats */
+    readonly shapeMarks?: TimelineShapeMarks;
+    /** ADR 0006 §8.5: a shape diamond's right-click, by view beat; without it, no menu */
+    readonly shapeMarkMenu?: TimelineShapeMarkMenu;
     /** #472, #477: the selected marchers' hold bars and departures, view beats */
     readonly holds?: SelectionHolds;
     /** #475: the draggable ends of their Held bars, view beats; none without */

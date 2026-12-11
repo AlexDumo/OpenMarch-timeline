@@ -70,6 +70,7 @@ import { selectByLabelKey } from "@/selection/selectBy";
 import { elementToField, fieldToElement, useFieldViewStore } from "./fieldView";
 import { useFieldMenuPointStore } from "./fieldMenuPoint";
 import type { PointerKind } from "@/field/editor/pointerThresholds";
+import { useBoxSelectionStore } from "@/shapes/placed/boxSelectionStore";
 import {
     MENU_CONTENT_CLASS,
     POINT_MENU_PLACEMENT,
@@ -212,6 +213,7 @@ const GROUPS: readonly (readonly MenuEntry[])[] = [
         "shapeUngroup",
         "shapeEnterBox",
         "shapeRemoveFromShape",
+        "shapeMatchPreviousPage",
         "shapeSplitHere",
         "shapeSplitFromHere",
         "shapeSplit",
@@ -378,6 +380,12 @@ const AT_A_PLACE: ReadonlySet<ActionId> = new Set([
  */
 const AWAY_FROM_A_PLACE: ReadonlySet<ActionId> = new Set(["shapeSplit"]);
 
+/**
+ * Entries about the placed shape selected whole: shown only while one is (greyed with why when it
+ * can't run there), not for every selection
+ */
+const ON_A_SHAPE: ReadonlySet<ActionId> = new Set(["shapeMatchPreviousPage"]);
+
 /** Entries about the marcher the menu was opened on: shown only when it was opened on one */
 const ON_A_MARCHER: ReadonlySet<ActionId> = new Set(["shapeEnterBox"]);
 
@@ -490,24 +498,27 @@ export default function FieldContextMenu({
             ? pathShown(id)
             : ON_A_MARCHER.has(id) && marcher === null
               ? false
-              : AWAY_FROM_A_PLACE.has(id)
-                ? useFieldMenuPointStore.getState().at === null
-                : AT_A_PLACE.has(id)
-                  ? isActionEnabled(id) ||
-                    actionDisabledReason(id) !== undefined
-                  : HOLD_STYLES.has(id)
-                    ? holdStyles
-                    : WHILE_AVAILABLE.has(id)
-                      ? isActionEnabled(id)
-                      : HOLDS.has(id)
-                        ? timelineMode
-                        : MOVES.has(id)
-                          ? timelineMode && hasActionHandler(id)
-                          : ORDER.has(id)
-                            ? timelineMode &&
-                              selectedCount >= 2 &&
-                              hasActionHandler(id)
-                            : true;
+              : ON_A_SHAPE.has(id) &&
+                  useBoxSelectionStore.getState().selected === null
+                ? false
+                : AWAY_FROM_A_PLACE.has(id)
+                  ? useFieldMenuPointStore.getState().at === null
+                  : AT_A_PLACE.has(id)
+                    ? isActionEnabled(id) ||
+                      actionDisabledReason(id) !== undefined
+                    : HOLD_STYLES.has(id)
+                      ? holdStyles
+                      : WHILE_AVAILABLE.has(id)
+                        ? isActionEnabled(id)
+                        : HOLDS.has(id)
+                          ? timelineMode
+                          : MOVES.has(id)
+                            ? timelineMode && hasActionHandler(id)
+                            : ORDER.has(id)
+                              ? timelineMode &&
+                                selectedCount >= 2 &&
+                                hasActionHandler(id)
+                              : true;
     // Swap's handler counts the marchers (props aren't swapped), so its own state is the answer
     const enabled = (id: ActionId) => isActionEnabled(id);
     // An entry that can't run and can't say why isn't shown: with nobody selected, that's every

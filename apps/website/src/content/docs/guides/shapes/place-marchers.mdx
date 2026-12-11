@@ -16,6 +16,8 @@ covers:
   - action:shapeSplitFromHere
   - action:shapeSplit
   - action:shapeRemoveFromShape
+  - action:shapeMatchPreviousPage
+  - i18n:timeline.shapeMarks
   - i18n:shapes.placed
   - i18n:shapes.edit
 sidebar:
@@ -45,6 +47,23 @@ Selecting a placed shape brings back its outline, handles and <Term id="floating
 Drag inside the shape, or press the arrow keys, to move it. Its handles and numbers work as they did before you placed it; see [Draw a box](/guides/shapes/draw-a-box/#change-the-boxs-numbers) and the other draw pages.
 
 The editor's second row has <Ui k="shapes.edit.order.label" plain />, <Ui k="shapes.edit.recalculate.label" plain /> and <Ui k="shapes.edit.preview.label" plain />, as it had before you placed it. On a placed line, <Ui k="shapes.edit.order.inside" plain />, <Ui k="shapes.edit.order.zipper" plain /> and <Ui k="shapes.edit.order.sections" plain /> are greyed out, because they work from where the marchers came from: choose them before you place the line. To choose each marcher's spot yourself, see [Pick who goes where by hand](/guides/shapes/pick-who-goes-where/#on-a-placed-shape).
+
+## See where a shape changes
+
+A placed shape has a diamond on the timeline, on the top edge of the page row, at the page or count where it was placed. The diamond shows the shape's kind: a square for a box, a ring for a circle or arc, a line for a line or curve. When you change a shape on a later page, that page gets a diamond of its own, so one diamond means the shape stays the same, and two or more mean it changes between them. A later page with no diamond shows the shape as the page before it has it.
+
+Diamonds show for the selected marchers or shape: select a shape, or some of its marchers, to see its diamonds. A marcher in several shapes shows the diamonds of each. With nothing selected, there are none. Select a shape and its diamonds light up, joined by a line. When several shapes change on the same page, they share one diamond with a number on it. Click a diamond to move the playhead to it; the selection stays.
+
+<Media
+  id="shapes-diamonds"
+  alt="The timeline with a box of trumpets selected on Page 4. Two diamonds with a square inside, on Page 2's and Page 4's flags, are lit and joined by a line along the top of the page row. The line of baritones placed on Page 2 has no diamond, because none of its marchers is selected."
+/>
+
+### Undo a shape's change on one page
+
+To take back a shape's change on a page, so the page shows the shape as the previous page has it, go to that page, select the shape and right-click it, then choose <Ui k="actions.shape.matchPreviousPage" />. You can also right-click the page's diamond on the timeline (long press it on a tablet), or find the command in the command palette. On a diamond with a number, the menu lists each shape there by its kind, such as "Make box match previous page". The page's diamond goes, and its marchers go back to the shape's spots from the page before. It's one step you can undo.
+
+It's greyed out, and says why, on a page where the shape has no diamond, which already matches, and on the shape's first page, which has no previous page to match.
 
 ## Select one marcher in a shape
 
@@ -177,7 +196,7 @@ Select the marchers, right-click one of them and choose <Ui k="actions.shape.gro
 
 ## Shapes on later pages
 
-On the pages after, the shape is there too while at least one of its marchers is on their spot, but they're Not defined there until you hold them. You can select it on those pages. Changing it on a page where it isn't held gives that page its own copy of the shape; the earlier page keeps the one it had.
+On the pages after, the shape is there too while at least one of its marchers is on their spot, but they're Not defined there until you hold them. You can select it on those pages. Changing it on a page where it isn't held gives that page its own copy of the shape, with a diamond on the timeline; the earlier page keeps the one it had. To undo that page's copy, see [Undo a shape's change on one page](#undo-a-shapes-change-on-one-page).
 
 To keep the shape the same over several pages, hold it there with <Ui k="timeline.terms.holdFromPrevious" />: changing it on any of those pages then changes it on the page it was placed or last changed on, and every Held page follows. Select the whole shape first: only the marchers you select are held. See [Make marchers stand still](/guides/timeline/holds/#hold-marchers-on-a-page).
 

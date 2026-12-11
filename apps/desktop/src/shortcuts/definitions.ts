@@ -1794,6 +1794,19 @@ const STATIC_ACTIONS = {
         ignoreRepeat: true,
     },
 
+    // Delete the selected shape's mark at the playhead's count, so the page carries the shape's
+    // previous mark again and its members go back to those spots (ADR 0006 §8.5), one undo step.
+    // The field's menu on a shape, a timeline diamond's right-click (which passes its own shape
+    // and count) and the palette. No keys
+    shapeMatchPreviousPage: {
+        labelKey: "actions.shape.matchPreviousPage",
+        keywordsKey: "actions.shape.matchPreviousPageKeywords",
+        category: "shape",
+        scope: "canvas",
+        defaultBindings: [],
+        ignoreRepeat: true,
+    },
+
     // The open shape's pivot back to the center: what a double-click on the pivot does, as an
     // entry in the floating editor's pivot menu for a tablet (tablet 1.5)
     shapeCenterPivot: {

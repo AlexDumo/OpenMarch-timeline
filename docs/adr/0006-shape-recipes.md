@@ -984,17 +984,51 @@ which builds on this revision.
 3. **An edit where the shape has a mark changes that mark.** A later count without a mark keeps
    carrying it, so the edit shows there too.
 4. **An edit where the shape has no mark adds one there.** This is rule 4 of 2026-10-29 (a
-   later-count copy), unchanged. The first such edit shows a toast: "Page 15 now has its own
-   shape. It changes during the move." with Undo and "Match page 14". The second sentence appears
-   only when a follow move links the two counts.
+   later-count copy), unchanged. There is no toast (owner, 2026-12-11): the first edit on a
+   carried page just adds its diamond (7). The toast first proposed here ("Page 15 now has its
+   own shape. It changes during the move.", with Undo and "Match page 14") is dropped; item 5's
+   command does what its Match did.
 5. **"Make shape match previous page"** deletes the mark at the playhead's count, in one undo
-   step. The page carries the shape from the mark before it again, and its members go back to
-   the carried spots. Greyed out, with its reason, on a count with no mark of its own.
+   step. The page carries the shape from the mark before it (the previous mark with the same
+   `shape_key`, §9.2) again, and its members go back to the carried spots. Greyed out, with its
+   reason, on a count with no mark of its own, and on the shape's first mark. As built
+   (`shapeMatchPreviousPage`, `shapes/placed/matchPreviousPage.ts`): the members both marks list
+   are moved, through the canvas drag's path at the mark's count, to where they stand at the
+   previous mark's count, and the mark is deleted in the same edit; a member only the later mark
+   lists stays where it is. In Basic, members that end where the page started follow from
+   before again (a drag back), so the page truly carries the earlier mark. It is in the field's
+   menu on a selected shape, the command palette and a diamond's right-click (long press on a
+   tablet), and also greyed out while playing, while the Shape tool is open and inside
+   isolation.
 6. **Basic puts marks only on pages:** an edit there is always at a page's count. Expert can add a
    mark at any count, as §3 says.
 7. **Shown:**
    - **Timeline:** a diamond with the shape's glyph at each mark's count, on the page row in Basic
      and as in §3 in Expert. One diamond: the shape doesn't change. Two: it changes between them.
+     As built (2026-12-11, `components/timeline/TimelineShapeMarks.tsx`): one diamond about 14 px
+     across per shape mark (ungroup and order marks have none), with the kind's glyph: a square
+     for boxes and groups, a ring for circles and arcs, a line for lines and curves. It sits on
+     the page row's top edge, its middle 4 px below it, so the playhead's head and the start
+     flag's pennant in the headroom stay clear, and a page's name, which ends 8 px before its
+     flag, is never reached. Expert draws them in the same place: §3's "on the page row" says
+     no more. **Diamonds follow the selection (owner, 2026-12-11):** the timeline shows the marks
+     of every shape that lists at least one selected marcher, on any page, read from the members
+     each mark stores (not from positions), plus every mark of the selected placed shape; with
+     nothing selected it shows none. A marcher → shapes lookup is rebuilt when the recipes are
+     read back, and a selection change only unions its marchers' shapes. The selected shape's
+     marks are lit (accent) and joined by a line through their middles. With no shape selected
+     and exactly one shape shown (some of its marchers are selected), that shape's marks are
+     joined too, at normal strength. Other shapes shown are drawn at normal strength and
+     unjoined; none dim, since the filter already leaves out the rest. Marks of several shapes at
+     one count draw as one diamond with a small number (no side-by-side offset), with the first
+     shape's glyph, or the selected shape's, lit, when it is among them. A click moves the
+     playhead to the count and keeps the selection; a right-click, a long press, the context-menu
+     key or Shift+F10 offers "Make shape match previous page" there, or on a numbered diamond one
+     "Make <kind> match previous page" entry per shape (such as "Make box match previous page"),
+     each greyed out with its own reason when it can't run. Diamonds sit over the playhead, so
+     one the playhead stands on still takes its right-click. Hidden while the View tab's Shapes
+     setting is Off and in tempo mode. The keyframe diamonds stay on the row's bottom edge, for
+     the selection only. Clicking a mark only seeks: §3's "selects its members" is not built.
    - **Field:** on a count with a mark, the shape draws solid with its handles. On a count that
      carries one, its outline stays solid (owner, 2026-12-03: no dashed, dotted or faded outline
      for members that are Not defined). Selecting it shows the handles; the first drag adds the
@@ -1044,7 +1078,9 @@ the same shape, so "Make shape match previous page" had to guess, and only a Fol
 marks together. Every mark now carries `shape_key` (1.5):
 
 - "Previous mark" in §8 means the previous mark with the same key.
-- Selecting a shape lights its marks on the timeline and joins them; other shapes' marks dim.
+- Selecting a shape lights its marks on the timeline and joins them. The timeline shows only the
+  marks of the selected shape and of the shapes that list a selected marcher; other shapes' marks
+  are hidden rather than dimmed (owner, 2026-12-11; §8 item 7).
 - A shape can grow or shrink between marks: each mark lists its own members.
 - A shape built over several counts is one mark, with members arriving at different counts; they
   show **on the way** until they arrive.

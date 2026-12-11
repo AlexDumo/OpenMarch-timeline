@@ -113,6 +113,11 @@ import {
     type TimelineKeyframe,
     type TimelineKeyframeMenu,
 } from "./TimelineKeyframes";
+import {
+    TimelineShapeMarkLayer,
+    type TimelineShapeMarkMenu,
+    type TimelineShapeMarks,
+} from "./TimelineShapeMarks";
 import { TimelineHoldBars } from "./TimelineHoldBars";
 import {
     TimelineHoldEdgeHandles,
@@ -869,6 +874,8 @@ export const TimelineRuler = memo(function TimelineRuler({
     positionBeat,
     keyframes,
     keyframeMenu,
+    shapeMarks,
+    shapeMarkMenu,
     holds,
     holdEdges,
     scrubLine,
@@ -918,6 +925,10 @@ export const TimelineRuler = memo(function TimelineRuler({
     keyframes?: readonly TimelineKeyframe[];
     /** A diamond's right-click Unset actions (#306), by view beat; without it, no menu */
     keyframeMenu?: TimelineKeyframeMenu;
+    /** The shapes' marks (ADR 0006 §8.7), view beats; none without */
+    shapeMarks?: TimelineShapeMarks;
+    /** A shape diamond's right-click (ADR 0006 §8.5), by view beat; without it, no menu */
+    shapeMarkMenu?: TimelineShapeMarkMenu;
     /** The selected marchers' hold bars and departures (#472, #477), view beats */
     holds?: SelectionHolds;
     /** The draggable ends of their Held bars (#475), view beats; without it, none */
@@ -1103,6 +1114,15 @@ export const TimelineRuler = memo(function TimelineRuler({
                     pageBeats={flagBeats}
                     downbeats={flagDownbeats}
                     snapPlayhead={flagSnapPlayhead}
+                />
+            )}
+            {shapeMarks && (
+                <TimelineShapeMarkLayer
+                    shapeMarks={shapeMarks}
+                    pages={pages}
+                    pixelsPerBeat={pixelsPerBeat}
+                    onSeek={onSeek}
+                    menu={shapeMarkMenu}
                 />
             )}
             {keyframes && (
