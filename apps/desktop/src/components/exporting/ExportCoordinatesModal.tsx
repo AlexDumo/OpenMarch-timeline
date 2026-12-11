@@ -1313,6 +1313,8 @@ function VideoExport() {
     const [currentStep, setCurrentStep] = useState("");
     // A 3D export is loading its scene: the step shows direction changes built so far
     const [loading3d, setLoading3d] = useState(false);
+    // A 3D export filmed with some direction changes that didn't fit: they snap
+    const [noRoomNote, setNoRoomNote] = useState<string | null>(null);
     const liveProgress = useLiveProgressStore();
     const progressRef = useRef<HTMLDivElement>(null);
     const isCancelled = useRef(false);
@@ -1527,7 +1529,9 @@ function VideoExport() {
         setProgress(0);
         setCurrentStep(t("exportCoordinates.videoRendering"));
         setFinishedVideo(null);
+        setNoRoomNote(null);
         let finishedOnWeb = false;
+        let noRoom: string | null = null;
         // Tablets dim and lock the screen, which stops the export
         const wakeLock = isWebBuild ? keepScreenAwake() : null;
 
@@ -1566,6 +1570,15 @@ function VideoExport() {
                       onProgress: (fraction) => setProgress(fraction * 100),
                       onLoading: (loading) => {
                           setLoading3d(loading);
+                          // Ready: what's built is final; the rest snap in this video
+                          const live = useLiveProgressStore.getState();
+                          if (!loading && live.noRoom > 0) {
+                              noRoom = t("exportCoordinates.video3dNoRoom", {
+                                  count: live.noRoom,
+                                  total: liveTotal(live),
+                              });
+                              setNoRoomNote(noRoom);
+                          }
                           setCurrentStep(
                               t(
                                   loading
@@ -1622,6 +1635,7 @@ function VideoExport() {
                 return;
             }
             toast.success(t("exportCoordinates.videoExported"), {
+                description: noRoom ?? undefined,
                 duration: ACTION_TOAST_DURATION_MS,
                 action: {
                     label: t("exportCoordinates.openVideo"),
@@ -2047,6 +2061,7 @@ function VideoExport() {
             {isWebBuild && finishedVideo && (
                 <WebFinishedVideo
                     video={finishedVideo}
+                    note={noRoomNote}
                     saving={savingVideo}
                     setSaving={setSavingVideo}
                 />
@@ -2102,6 +2117,9 @@ function VideoExport() {
                             }}
                         />
                     </div>
+                    {noRoomNote && (
+                        <p className="text-sub text-text/75">{noRoomNote}</p>
+                    )}
                 </div>
             )}
         </div>
@@ -2139,10 +2157,13 @@ function WebVideoNotes({ support }: { support: EncodingSupport }) {
  */
 function WebFinishedVideo({
     video,
+    note,
     saving,
     setSaving,
 }: {
     video: { path: string; hasAudio: boolean };
+    /** Direction changes that didn't fit and snap in this video */
+    note: string | null;
     saving: boolean;
     setSaving: (saving: boolean) => void;
 }) {
@@ -2179,6 +2200,7 @@ function WebFinishedVideo({
                     {t("exportCoordinates.videoWebReadySilent")}
                 </p>
             )}
+            {note && <p className="text-sub text-text/75">{note}</p>}
             {isAppleTouchDevice() && (
                 <p className="text-sub text-text/75">
                     {t("exportCoordinates.videoWebSaveHintApple")}

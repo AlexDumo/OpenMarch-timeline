@@ -1094,6 +1094,7 @@
         "videoPictureCamera": "One camera",
         "video3dLoading": "Loading the 3D View…",
         "video3dBuildingChanges": "Building direction changes: {built} of {total}",
+        "video3dNoRoom": "{count} of {total} direction changes didn't fit in this device's graphics memory. Those performers snap to the new direction.",
         "videoResolution": "Resolution",
         "exportVideoButton": "Export video",
         "videoWebChecking": "Checking what this browser can make…",
