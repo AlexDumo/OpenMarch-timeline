@@ -76,6 +76,7 @@ import { liveTargets } from "@/shapes/placed/liveBox";
 import type { PlacedBox } from "@/shapes/placed/placedBox";
 import { invalidatePlacedBoxes } from "@/shapes/placed/placedBoxStore";
 import { placedOrderChoice } from "@/shapes/placed/placedOrder";
+import { recipeCount } from "@/shapes/placed/recipeCount";
 import {
     nobodyMovesIn,
     writePlacementIn,
@@ -104,6 +105,7 @@ import {
 } from "./shapeHelpers";
 import { timelineRefusal } from "./timelineRefusals";
 import { resolveWhen, targetOf, whenSchema } from "./when";
+import { N_TO_5_HINT } from "./spacing";
 import { writeStep } from "./writeStep";
 import type { CommandRefusal, CommandResult, CommandWarning } from "./result";
 import type { CommandContext, CommandDefinition } from "./types";
@@ -175,7 +177,7 @@ const params = z
             .max(100)
             .optional()
             .describe(
-                "Steps between neighbors (side to side for a box; along the curve for a line or arc; chord for a circle; smallest gap for a group). Refused with radius_steps on a circle.",
+                `Steps between neighbors (side to side for a box; along the curve for a line or arc; chord for a circle; smallest gap for a group). Refused with radius_steps on a circle. ${N_TO_5_HINT}`,
             ),
         depth_steps: z
             .number()
@@ -183,7 +185,7 @@ const params = z
             .max(500)
             .optional()
             .describe(
-                "For a box: steps between ranks front to back (0.5 to 100). For an arc: depth of the arc from its ends' line to its far edge, in steps.",
+                `For a box: steps between ranks front to back (0.5 to 100). For an arc: depth of the arc from its ends' line to its far edge, in steps. ${N_TO_5_HINT}`,
             ),
         width_steps: z
             .number()
@@ -1468,7 +1470,7 @@ async function runEditShape(
         const outcome = await writeStep(ctx, "editShapeRecipe", async (tx) =>
             saveShapeRecipeInTransaction({
                 tx,
-                timelineId: box.recipe.timelineId,
+                beat: recipeCount(box.recipe),
                 recipe: placement.recipe,
                 members: placement.members,
                 replaces: box.recipe.id,
@@ -1520,11 +1522,6 @@ async function runEditShape(
     const warnings = [
         ...planWarnings,
         ...warningFor("kept_in_move", "commands.warnings.keptInMove", skipped),
-        ...warningFor(
-            "not_in_shape",
-            "commands.placeShape.warnings.notInShape",
-            written.leftOut,
-        ),
     ];
     return succeed(
         tolgee.t("commands.editShape.summary", {
