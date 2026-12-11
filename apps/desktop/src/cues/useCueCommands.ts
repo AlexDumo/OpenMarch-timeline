@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslate } from "@tolgee/react";
 import { equipmentCatalog, whoHasValue } from "@openmarch/core";
 import type { DatabaseCue } from "@/db-functions/cues";
@@ -44,6 +44,17 @@ import {
     type FacingChoice,
 } from "./facing";
 import { partOf, planFacingEdit, useFacingSplitStore } from "./facingSplit";
+import {
+    handPickedCues,
+    planForGroup,
+    wholeGroupsIn,
+    type CueGroup,
+} from "./cueGroups";
+import { isFollowingCue, tagsInListOrder } from "@/db-functions/cues";
+import {
+    allTagsQueryOptions,
+    marcherIdsForAllTagIdsQueryOptions,
+} from "@/hooks/queries/tags/queries";
 
 /**
  * The beat a cue made at the paused playhead sits on: the beat whose click is the playhead, by its
@@ -113,8 +124,16 @@ export interface CueCommands {
     readonly holdsAlready: (choice: EquipmentChoice) => boolean;
     /** Whether `choice` can be set now: a selection, and a count at the playhead. */
     readonly canSet: (choice: EquipmentChoice) => boolean;
-    /** Sets `choice` for the selection at the playhead, as one undo step, and remembers it. */
-    readonly setEquipment: (choice: EquipmentChoice) => void;
+    /**
+     * Sets `choice` for the selection at the playhead, as one undo step, and remembers it. With
+     * `group`, the cue follows that tag or section instead (#1621).
+     */
+    readonly setEquipment: (choice: EquipmentChoice, group?: CueGroup) => void;
+    /**
+     * The tags and sections whose members are all selected, which the field menu offers cues
+     * that follow (ADR 0015, amendment 2026-12-08).
+     */
+    readonly wholeGroups: readonly CueGroup[];
     /** Who holds any of the Equipment `values` at the playhead. */
     readonly holders: (values: readonly string[]) => readonly number[];
     /** Selects whoever holds one of `values`; with `add`, keeps the selection and adds them */
@@ -168,7 +187,7 @@ export interface CueCommands {
     /** Whether every selected performer already faces what `choice` gives at the playhead. */
     readonly facingAlready: (choice: FacingChoice) => boolean;
     /** Turns the selection from the paused playhead (one instant, lasting cue), as one undo step. */
-    readonly setFacing: (choice: FacingChoice) => void;
+    readonly setFacing: (choice: FacingChoice, group?: CueGroup) => void;
     /**
      * Whether every selected performer and prop is already on the field (`on`), or off it, at the
      * playhead (fork #1245).
@@ -178,7 +197,7 @@ export interface CueCommands {
      * Puts the selected performers and props on the field (`on`) or off it from the paused
      * playhead (one instant, lasting Visible cue), as one undo step (fork #1245).
      */
-    readonly setVisible: (on: boolean) => void;
+    readonly setVisible: (on: boolean, group?: CueGroup) => void;
     /**
      * Changes the picked Facing cue's turn, as one undo step: where it turns to (`choice`) and how
      * many counts it takes (`transition`, null for instant). Fields left out are kept. With only
@@ -231,6 +250,8 @@ export function useCueCommands(): CueCommands {
     const pickedId = useCueSelectionStore((s) => s.cueId);
     const pickedAt = useCueSelectionStore((s) => s.createdAt);
     const { mutate: edit } = useMutation(editCuesMutationOptions(queryClient));
+    const { data: tagRows } = useQuery(allTagsQueryOptions());
+    const { data: tagMembers } = useQuery(marcherIdsForAllTagIdsQueryOptions());
     // A pick that names no cue here (deleted, undone, or from another file: ids are per file) is
     // dropped, so a command never acts on a cue nobody picked
     const stalePick =
@@ -308,8 +329,27 @@ export function useCueCommands(): CueCommands {
             ? pickedCueIn(show.cues, { cueId: pickedId, createdAt: pickedAt })
             : null;
         const cue = picked ?? (onBeat.length === 1 ? onBeat[0] : null);
+        // A following cue's performers are its group's: the selection can't join or leave it
         const edited = (edit: "add" | "remove") =>
-            cue ? editedPerformers(cue, idsFor(cue), edit) : null;
+            cue && !isFollowingCue(cue)
+                ? editedPerformers(cue, idsFor(cue), edit)
+                : null;
+        const tagList = tagsInListOrder(tagRows ?? []).map((tag) => ({
+            id: tag.id,
+            name: tag.name ?? "",
+            marcherIds: tagMembers?.get(tag.id) ?? [],
+        }));
+        const membersOf = (group: CueGroup): number[] =>
+            group.kind === "tag"
+                ? [...(tagMembers?.get(group.tagId) ?? [])]
+                : (show?.marchers ?? [])
+                      .filter((m) => m.section === group.section)
+                      .map((m) => m.id);
+        const wholeGroups = wholeGroupsIn({
+            selectedIds: facingIds,
+            tags: tagList,
+            marchers: show?.marchers ?? [],
+        }).map((g) => g.group);
         const endToPlayhead = () => {
             if (!cue || !show) return null;
             if (count === null) return { refused: "noCount" as const };
@@ -384,6 +424,7 @@ export function useCueCommands(): CueCommands {
             show,
             selectedIds,
             facingIds,
+            wholeGroups,
             canSetFacing: () =>
                 beat !== null && count !== null && facingIds.length > 0,
             beatId: beat?.id ?? null,
@@ -391,24 +432,35 @@ export function useCueCommands(): CueCommands {
             holdsAlready,
             canSet: () =>
                 beat !== null && count !== null && selectedIds.length > 0,
-            setEquipment: (choice) => {
+            setEquipment: (choice, group) => {
                 if (!beat || !show) return;
                 // Setting replaces: the selection leaves the beat's other cues and joins the
-                // cue of that value, or a new one is made, in one undo step (#992)
-                const plan = planEquipmentSet({
-                    cues: show.cues,
-                    choice,
-                    marcherIds: selectedIds,
-                    beatId: beat.id,
-                    labelFor: (ids) =>
-                        describePerformers({
-                            ids,
-                            marchers: show.marchers,
-                            words,
-                            holders: labelHolders(),
-                        }),
-                    relabelFor: relabelIn(show, words),
-                });
+                // cue of that value, or a new one is made, in one undo step (#992). For a group,
+                // its cue on the count is replaced the same way (`planForGroup`)
+                const plan = group
+                    ? planForGroup(show.cues, group, ({ cues, labelFor }) =>
+                          planEquipmentSet({
+                              cues,
+                              choice,
+                              marcherIds: membersOf(group),
+                              beatId: beat.id,
+                              labelFor,
+                          }),
+                      )
+                    : planEquipmentSet({
+                          cues: handPickedCues(show.cues),
+                          choice,
+                          marcherIds: selectedIds,
+                          beatId: beat.id,
+                          labelFor: (ids) =>
+                              describePerformers({
+                                  ids,
+                                  marchers: show.marchers,
+                                  words,
+                                  holders: labelHolders(),
+                              }),
+                          relabelFor: relabelIn(show, words),
+                      });
                 if (equipmentSetIsEmpty(plan)) return;
                 rememberChoice(choice);
                 // A first Equipment cue makes its lane appear, even one hidden before (#992)
@@ -502,21 +554,31 @@ export function useCueCommands(): CueCommands {
                     marcherIds: facingIds,
                     count,
                 }),
-            setFacing: (choice) => {
+            setFacing: (choice, group) => {
                 if (!beat || !show) return;
-                const plan = planFacingSet({
-                    cues: show.cues,
-                    choice,
-                    marcherIds: facingIds,
-                    beatId: beat.id,
-                    labelFor: (ids) =>
-                        describePerformers({
-                            ids,
-                            marchers: show.marchers,
-                            words,
-                        }),
-                    relabelFor: relabelIn(show, words),
-                });
+                const plan = group
+                    ? planForGroup(show.cues, group, ({ cues, labelFor }) =>
+                          planFacingSet({
+                              cues,
+                              choice,
+                              marcherIds: membersOf(group),
+                              beatId: beat.id,
+                              labelFor,
+                          }),
+                      )
+                    : planFacingSet({
+                          cues: handPickedCues(show.cues),
+                          choice,
+                          marcherIds: facingIds,
+                          beatId: beat.id,
+                          labelFor: (ids) =>
+                              describePerformers({
+                                  ids,
+                                  marchers: show.marchers,
+                                  words,
+                              }),
+                          relabelFor: relabelIn(show, words),
+                      });
                 if (equipmentSetIsEmpty(plan)) return;
                 // A first Facing cue makes its lane appear, even one hidden before
                 if (!show.cues.some((c) => c.type === "facing"))
@@ -532,21 +594,31 @@ export function useCueCommands(): CueCommands {
                     marcherIds: facingIds,
                     count,
                 }),
-            setVisible: (on) => {
+            setVisible: (on, group) => {
                 if (!beat || !show) return;
-                const plan = planVisibleSet({
-                    cues: show.cues,
-                    on,
-                    marcherIds: facingIds,
-                    beatId: beat.id,
-                    labelFor: (ids) =>
-                        describePerformers({
-                            ids,
-                            marchers: show.marchers,
-                            words,
-                        }),
-                    relabelFor: relabelIn(show, words),
-                });
+                const plan = group
+                    ? planForGroup(show.cues, group, ({ cues, labelFor }) =>
+                          planVisibleSet({
+                              cues,
+                              on,
+                              marcherIds: membersOf(group),
+                              beatId: beat.id,
+                              labelFor,
+                          }),
+                      )
+                    : planVisibleSet({
+                          cues: handPickedCues(show.cues),
+                          on,
+                          marcherIds: facingIds,
+                          beatId: beat.id,
+                          labelFor: (ids) =>
+                              describePerformers({
+                                  ids,
+                                  marchers: show.marchers,
+                                  words,
+                              }),
+                          relabelFor: relabelIn(show, words),
+                      });
                 if (equipmentSetIsEmpty(plan)) return;
                 // A first Visible cue makes its lane appear, even one hidden before
                 if (!show.cues.some((c) => c.type === "visible"))
@@ -582,6 +654,8 @@ export function useCueCommands(): CueCommands {
         pickedAt,
         edit,
         t,
+        tagRows,
+        tagMembers,
     ]);
 }
 

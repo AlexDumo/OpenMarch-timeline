@@ -26,9 +26,12 @@ import {
  * selected), else null
  */
 export function partOf(
-    cue: Pick<DatabaseCue, "marcherIds">,
+    cue: Pick<DatabaseCue, "marcherIds"> &
+        Partial<Pick<DatabaseCue, "tagId" | "section">>,
     selectedIds: readonly number[],
 ): number[] | null {
+    // A cue that follows a tag or section is never split: it's the group's (#1621)
+    if (cue.tagId != null || cue.section != null) return null;
     const selected = new Set(selectedIds);
     const part = cue.marcherIds.filter((id) => selected.has(id));
     return part.length > 0 && part.length < cue.marcherIds.length ? part : null;

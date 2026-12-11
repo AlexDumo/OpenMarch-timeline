@@ -79,9 +79,17 @@ export interface CueInput {
     transition?: number | null;
     /**
      * The performers the cue applies to: the ones selected when it was made
-     * (ADR 0015 D-4). The list is fixed; it follows no section or tag.
+     * (ADR 0015 D-4), or, for a cue that follows a tag or section, whoever is
+     * in it now (the caller expands it; amendment 2026-12-08).
      */
     marcherIds: readonly number[];
+    /**
+     * Breaks a tie between cues of one type on one count for a performer:
+     * the higher rank wins, and only cues of equal rank clash, the newer
+     * winning (amendment 2026-12-08: hand-picked over tag over section).
+     * Omitted, 0.
+     */
+    rank?: number;
 }
 
 /** A `marchers` row's type: a performer, or an item (ADR 0010 D-10). */

@@ -3959,6 +3959,8 @@
     "actions.cues.toggleEquipmentLane": "Name of an action in the command palette. The Equipment lane is a row in the timeline showing what performers hold over the show.",
     "actions.cues.laneKeywords": "Extra search words for showing the Equipment lane in the command palette, space-separated. Translate each word.",
     "cues.label.performers": "A cue's name when its performers can't be named more simply: how many there are. ICU plural.",
+    "field.menu.tagGroup": "A submenu in the field's right-click menu, shown when every member of a tag is selected: its cues (Equipment, Facing, Hide, Show) follow the tag, so they apply to whoever is in the tag at the time, including marchers added to it later. {name} is the tag's name, such as 'Rifles'.",
+    "field.menu.sectionGroup": "A submenu in the field's right-click menu, shown when every member of a section is selected: its cues (Equipment, Facing, Hide, Show) follow the section, so they apply to whoever is in it at the time, including marchers added later. {name} is the section's name, such as 'Trumpet'.",
     "field.menu.equipment": "A submenu in the field's right-click menu that sets what the selected performers hold (instrument, flag, rifle, sabre, nothing).",
     "cues.carry.movedTo": "A notice after deleting counts. Cues (what performers hold, from a count on) on the deleted counts move forward to the next count left. {where} is a place on the timeline such as 'Page 3 count 4'. ICU plural.",
     "cues.carry.moved": "A notice after deleting counts, when the cues on them moved forward to several different counts. Cues set what performers hold from a count on. ICU plural.",

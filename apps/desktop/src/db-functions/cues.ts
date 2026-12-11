@@ -15,6 +15,7 @@ import { afterHistoryCommit, transactionWithHistory } from "./history";
 import { nearestSurvivingBeatByTime } from "./itemBeatRemap";
 import { storedBeatIdInTransaction } from "./endlessCounts";
 import {
+    markFollowingCuesInTransaction,
     markPropFacingModelInTransaction,
     markVisibleModelInTransaction,
 } from "./timelineLanes";
@@ -31,8 +32,17 @@ export interface DatabaseCue {
     length: number | null;
     /** Counts the change takes, at least 1; null is the value's default. */
     transition: number | null;
-    /** The performers it applies to, in marcher id order. */
+    /**
+     * The performers it applies to, in marcher id order: the stored ones for a hand-picked cue,
+     * or whoever is in its tag or section now for a cue that follows one.
+     */
     marcherIds: number[];
+    /** The tag the cue follows, or null (ADR 0015, amendment 2026-12-08). */
+    tagId: number | null;
+    /** The section the cue follows, or null. At most one of `tagId` and `section` is set. */
+    section: string | null;
+    /** Same-count rank (`CueInput.rank`): hand-picked over tags, in Tags list order, over sections. */
+    rank: number;
     /** Display only: how the performers were picked, such as "Trumpets". */
     label: string | null;
     notes: string | null;
@@ -40,12 +50,35 @@ export interface DatabaseCue {
     updatedAt: string;
 }
 
+/** Whether a cue follows a tag or section rather than storing its performers. */
+export const isFollowingCue = (cue: {
+    tagId: number | null;
+    section: string | null;
+}): boolean => cue.tagId !== null || cue.section !== null;
+
+/**
+ * Same-count ranks (ADR 0015, amendment 2026-12-08): a hand-picked cue beats a tag cue, a tag
+ * earlier in the Tags list beats a later one, and a tag cue beats a section cue.
+ */
+export const HAND_PICKED_RANK = 3_000_000;
+export const SECTION_RANK = 1_000_000;
+/** A tag's rank: below hand-picked, above sections, higher the earlier it is in the Tags list. */
+export const tagRank = (place: number): number =>
+    2_000_000 + Math.max(0, 999_999 - place);
+
 export interface NewCueArgs {
     type: string;
     beatId: number;
     value: string;
-    /** At least one marcher. */
+    /**
+     * At least one marcher for a hand-picked cue. Ignored for a cue that follows a tag or section,
+     * which stores no performers.
+     */
     marcherIds: readonly number[];
+    /** The tag the cue follows. At most one of `tagId` and `section`. */
+    tagId?: number | null;
+    /** The section the cue follows. */
+    section?: string | null;
     settings?: Record<string, unknown>;
     length?: number | null;
     transition?: number | null;
@@ -99,23 +132,58 @@ const serializeSettings = (settings: Record<string, unknown> | undefined) => {
     return JSON.stringify(settings);
 };
 
+/** What a cue's performers and rank are read from. */
+export interface CueMembers {
+    /** Hand-picked cues' stored performers, by cue id. */
+    performers: ReadonlyMap<number, number[]>;
+    /** Each tag's members, in marcher id order. */
+    tagMembers?: ReadonlyMap<number, number[]>;
+    /** Each section's members, in marcher id order. */
+    sectionMembers?: ReadonlyMap<string, number[]>;
+    /** Each tag's place in the Tags list, from 0. */
+    tagPlaces?: ReadonlyMap<number, number>;
+}
+
 export const realDatabaseCueToDatabaseCue = (
     row: RealDatabaseCue,
-    performers: ReadonlyMap<number, number[]> = new Map(),
-): DatabaseCue => ({
-    id: row.id,
-    type: row.type,
-    beatId: row.beat_id,
-    value: row.value,
-    settings: parseSettings(row.settings_json),
-    length: row.length,
-    transition: row.transition,
-    marcherIds: performers.get(row.id) ?? [],
-    label: row.label,
-    notes: row.notes,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-});
+    members: CueMembers | ReadonlyMap<number, number[]> = new Map(),
+): DatabaseCue => {
+    const m: CueMembers =
+        members instanceof Map
+            ? { performers: members }
+            : (members as CueMembers);
+    const tagId = row.tag_id ?? null;
+    const section = tagId === null ? (row.section ?? null) : null;
+    const marcherIds =
+        tagId !== null
+            ? [...(m.tagMembers?.get(tagId) ?? [])]
+            : section !== null
+              ? [...(m.sectionMembers?.get(section) ?? [])]
+              : (m.performers.get(row.id) ?? []);
+    const rank =
+        tagId !== null
+            ? tagRank(m.tagPlaces?.get(tagId) ?? 999_999)
+            : section !== null
+              ? SECTION_RANK
+              : HAND_PICKED_RANK;
+    return {
+        id: row.id,
+        type: row.type,
+        beatId: row.beat_id,
+        value: row.value,
+        settings: parseSettings(row.settings_json),
+        length: row.length,
+        transition: row.transition,
+        marcherIds,
+        tagId,
+        section,
+        rank,
+        label: row.label,
+        notes: row.notes,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+    };
+};
 
 const newCueArgsToRealNewCue = (args: NewCueArgs): RealNewCue => ({
     type: args.type,
@@ -126,7 +194,48 @@ const newCueArgsToRealNewCue = (args: NewCueArgs): RealNewCue => ({
     transition: args.transition ?? null,
     label: args.label ?? null,
     notes: args.notes ?? null,
+    tag_id: args.tagId ?? null,
+    section: args.tagId != null ? null : (args.section ?? null),
 });
+
+/**
+ * A new cue as the lanes and compile read it before it is written (a drag's preview), under a
+ * stand-in `id`. A following cue's `marcherIds` are its group's members, as the plan gave them.
+ */
+export const previewOfNewCue = (args: NewCueArgs, id: number): DatabaseCue => {
+    const tagId = args.tagId ?? null;
+    const section = tagId === null ? (args.section ?? null) : null;
+    return {
+        id,
+        type: args.type,
+        beatId: args.beatId,
+        value: args.value,
+        settings: args.settings ?? {},
+        length: args.length ?? null,
+        transition: args.transition ?? null,
+        marcherIds: [...args.marcherIds],
+        tagId,
+        section,
+        rank:
+            tagId !== null
+                ? tagRank(999_999)
+                : section !== null
+                  ? SECTION_RANK
+                  : HAND_PICKED_RANK,
+        label: args.label ?? null,
+        notes: args.notes ?? null,
+        createdAt: "",
+        updatedAt: "",
+    };
+};
+
+const assertOneGroup = (args: {
+    tagId?: number | null;
+    section?: string | null;
+}) => {
+    if (args.tagId != null && args.section != null)
+        throw new Error("A cue follows a tag or a section, not both");
+};
 
 const assertHasPerformers = (marcherIds: readonly number[]) => {
     if (new Set(marcherIds).size === 0)
@@ -163,6 +272,65 @@ const performersByCue = async (
     return performers;
 };
 
+/**
+ * Everything a cue's performers and rank come from: the stored performers of `cueIds` (every
+ * cue when omitted), each tag's and section's members, and the Tags list order.
+ */
+const cueMembers = async (
+    db: DbConnection | DbTransaction,
+    cueIds?: readonly number[],
+): Promise<CueMembers> => {
+    const performers = await performersByCue(db, cueIds);
+    const tagRows = await db
+        .select({
+            marcher_id: schema.marcher_tags.marcher_id,
+            tag_id: schema.marcher_tags.tag_id,
+        })
+        .from(schema.marcher_tags)
+        .orderBy(
+            asc(schema.marcher_tags.tag_id),
+            asc(schema.marcher_tags.marcher_id),
+        )
+        .all();
+    const tagMembers = new Map<number, number[]>();
+    for (const { tag_id, marcher_id } of tagRows) {
+        const list = tagMembers.get(tag_id);
+        if (list) list.push(marcher_id);
+        else tagMembers.set(tag_id, [marcher_id]);
+    }
+    const sectionRows = await db
+        .select({ id: schema.marchers.id, section: schema.marchers.section })
+        .from(schema.marchers)
+        .orderBy(asc(schema.marchers.id))
+        .all();
+    const sectionMembers = new Map<string, number[]>();
+    for (const { id, section } of sectionRows) {
+        const list = sectionMembers.get(section);
+        if (list) list.push(id);
+        else sectionMembers.set(section, [id]);
+    }
+    const tags = await db
+        .select({ id: schema.tags.id, sort_order: schema.tags.sort_order })
+        .from(schema.tags)
+        .all();
+    const tagPlaces = new Map(
+        tagsInListOrder(tags).map((tag, place) => [tag.id, place]),
+    );
+    return { performers, tagMembers, sectionMembers, tagPlaces };
+};
+
+/** Tags in the Tags list order: by `sort_order` (unset last), then by id. */
+export const tagsInListOrder = <
+    T extends { id: number; sort_order: number | null },
+>(
+    tags: readonly T[],
+): T[] =>
+    [...tags].sort(
+        (a, b) =>
+            (a.sort_order ?? Infinity) - (b.sort_order ?? Infinity) ||
+            a.id - b.id,
+    );
+
 /** Every cue, in id order (newest last), with its performers. */
 export async function getCues({
     db,
@@ -174,8 +342,8 @@ export async function getCues({
         .from(schema.cues)
         .orderBy(asc(schema.cues.id))
         .all();
-    const performers = await performersByCue(db);
-    return rows.map((row) => realDatabaseCueToDatabaseCue(row, performers));
+    const members = await cueMembers(db);
+    return rows.map((row) => realDatabaseCueToDatabaseCue(row, members));
 }
 
 /** One cue with its performers, or undefined. */
@@ -192,7 +360,7 @@ export async function getCueById({
         .where(eq(schema.cues.id, id))
         .get();
     if (!row) return undefined;
-    return realDatabaseCueToDatabaseCue(row, await performersByCue(db, [id]));
+    return realDatabaseCueToDatabaseCue(row, await cueMembers(db, [id]));
 }
 
 const insertPerformersInTransaction = async (
@@ -237,7 +405,9 @@ export const createCuesInTransaction = async ({
 }): Promise<DatabaseCue[]> => {
     const created: DatabaseCue[] = [];
     for (const args of newCues) {
-        assertHasPerformers(args.marcherIds);
+        assertOneGroup(args);
+        const following = args.tagId != null || args.section != null;
+        if (!following) assertHasPerformers(args.marcherIds);
         const beatId = await storedBeatIdInTransaction({
             tx,
             beatId: args.beatId,
@@ -247,14 +417,13 @@ export const createCuesInTransaction = async ({
             .values(newCueArgsToRealNewCue({ ...args, beatId }))
             .returning()
             .get();
-        await insertPerformersInTransaction(tx, row.id, args.marcherIds);
+        // A following cue stores no performers: it applies to whoever is in its group
+        if (following) await markFollowingCuesInTransaction(tx);
+        else await insertPerformersInTransaction(tx, row.id, args.marcherIds);
         // Read only by builds that know Visible cues (file version 24)
         if (args.type === "visible") await markVisibleModelInTransaction(tx);
         created.push(
-            realDatabaseCueToDatabaseCue(
-                row,
-                await performersByCue(tx, [row.id]),
-            ),
+            realDatabaseCueToDatabaseCue(row, await cueMembers(tx, [row.id])),
         );
     }
     return created;
@@ -273,7 +442,8 @@ export const updateCuesInTransaction = async ({
     modifiedCues: readonly ModifiedCueArgs[];
 }): Promise<DatabaseCue[]> => {
     const updated: DatabaseCue[] = [];
-    for (const { id, marcherIds, ...args } of modifiedCues) {
+    for (const { id, ...args } of modifiedCues) {
+        let marcherIds = args.marcherIds;
         const set: Partial<RealNewCue> = {};
         if (args.type !== undefined) set.type = args.type;
         if (args.beatId !== undefined)
@@ -288,7 +458,6 @@ export const updateCuesInTransaction = async ({
         if (args.transition !== undefined) set.transition = args.transition;
         if (args.label !== undefined) set.label = args.label;
         if (args.notes !== undefined) set.notes = args.notes;
-        if (marcherIds !== undefined) assertHasPerformers(marcherIds);
 
         const row =
             Object.keys(set).length > 0
@@ -305,6 +474,9 @@ export const updateCuesInTransaction = async ({
                       .get();
         if (!row) throw new Error(`Cue ${id} not found`);
 
+        // A following cue's performers are its group's; it has none of its own to change
+        if (row.tag_id !== null || row.section !== null) marcherIds = undefined;
+        if (marcherIds !== undefined) assertHasPerformers(marcherIds);
         if (marcherIds !== undefined) {
             const wanted = new Set(marcherIds);
             const current = (await performersByCue(tx, [id])).get(id) ?? [];
@@ -321,7 +493,7 @@ export const updateCuesInTransaction = async ({
             );
         }
         updated.push(
-            realDatabaseCueToDatabaseCue(row, await performersByCue(tx, [id])),
+            realDatabaseCueToDatabaseCue(row, await cueMembers(tx, [id])),
         );
     }
     return updated;
@@ -354,12 +526,12 @@ export const deleteCuesInTransaction = async ({
 }): Promise<DatabaseCue[]> => {
     if (cueIds.size === 0) return [];
     const ids = [...cueIds];
-    const performers = await performersByCue(tx, ids);
+    const members = await cueMembers(tx, ids);
     const deleted = await tx
         .delete(schema.cues)
         .where(inArray(schema.cues.id, ids))
         .returning();
-    return deleted.map((row) => realDatabaseCueToDatabaseCue(row, performers));
+    return deleted.map((row) => realDatabaseCueToDatabaseCue(row, members));
 };
 
 /** Whether the file has the cue tables. A page-era file gets them only when it converts. */

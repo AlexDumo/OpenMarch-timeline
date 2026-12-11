@@ -274,6 +274,14 @@ const ROLLBACKS: Record<number, (db: DatabaseSync) => void> = {
         `),
     // Performer figures (ADR 0019): a new table only.
     30: (db) => dropTables(db, ["performer_figures"]),
+    // Cues that follow a tag or section (#1621): the Tags list order goes (with the triggers that
+    // name it; the migration service recreates them). `cues.tag_id` is a foreign key, which
+    // SQLite can't drop in place, so the cue columns stay: re-running 0031 skips a column a file
+    // already has (`addColumnGuard`), and rolling back past 0022 drops the table.
+    31: (db) => {
+        dropTriggers(db);
+        db.exec("ALTER TABLE tags DROP COLUMN sort_order");
+    },
 };
 
 /**

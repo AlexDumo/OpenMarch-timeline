@@ -119,6 +119,8 @@ export const createMarchersMutationOptions = (qc: QueryClient) => {
             await qc.invalidateQueries({
                 queryKey: [KEY_BASE],
             });
+            // A new marcher joins the cues that follow its section
+            void qc.invalidateQueries({ queryKey: cueKeys.all() });
         },
         onError: (e, variables) => {
             toastTimelineError(
@@ -143,6 +145,8 @@ export const updateMarchersMutationOptions = (qc: QueryClient) => {
             void qc.invalidateQueries({
                 queryKey: [KEY_BASE],
             });
+            // A marcher whose section changed leaves and joins the cues that follow sections
+            void qc.invalidateQueries({ queryKey: cueKeys.all() });
         },
         onError: (e, variables) => {
             conToastError(tolgee.t("marchers.errors.update"), e, variables);

@@ -904,6 +904,8 @@
         },
         "menu": {
             "equipment": "Equipment",
+            "tagGroup": "{name} tag",
+            "sectionGroup": "{name} section",
             "select": "Select",
             "holding": "Holding",
             "facing": "Facing"

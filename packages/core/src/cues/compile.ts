@@ -248,9 +248,16 @@ class FlagCollector<K extends string> {
     }
 }
 
+const rankOf = (cue: CueInput): number => cue.rank ?? 0;
+
+/** Orders two cues on one count: the lower rank first, then the older. */
+const byRankThenId = (a: CueInput, b: CueInput): number =>
+    rankOf(a) - rankOf(b) || a.id - b.id;
+
 /**
- * Of one performer's cues of a type and kind, sorted by count, the one that
- * wins each count: the newest (highest id), flagging the tie.
+ * Of one performer's cues of a type and kind, sorted by count, rank and id,
+ * the one that wins each count: the highest rank, then the newest (highest
+ * id), flagging a tie of equal rank.
  */
 function winnersByCount(
     cues: readonly PlacedCue[],
@@ -264,8 +271,10 @@ function winnersByCount(
             winners.push(placed);
             continue;
         }
-        flags.add("clash", [last.cue.id, placed.cue.id], marcherId);
-        if (placed.cue.id > last.cue.id) winners[winners.length - 1] = placed;
+        if (rankOf(placed.cue) === rankOf(last.cue))
+            flags.add("clash", [last.cue.id, placed.cue.id], marcherId);
+        if (byRankThenId(placed.cue, last.cue) > 0)
+            winners[winners.length - 1] = placed;
     }
     return winners;
 }
@@ -519,7 +528,7 @@ export function traceCue(
             if (at > count) return false;
             return length === null || count < at + length;
         })
-        .sort((a, b) => b.count - a.count || b.cue.id - a.cue.id)
+        .sort((a, b) => b.count - a.count || byRankThenId(b.cue, a.cue))
         .map((p) => p.cue.id);
     return { winner, ...why, ...hidden, beaten };
 }
@@ -1008,7 +1017,7 @@ function resolveType(
  *   cue of the type. A momentary cue sits over that for its length, then the
  *   lasting value shows again.
  * - For a performer and type, the latest cue wins; of two on one count, the
- *   newer (and the tie is flagged).
+ *   higher rank, then the newer (and a tie of equal rank is flagged).
  * - Equipment resolves first: what it gives decides the Position default and
  *   the Position and Silk cues that fit.
  *
@@ -1116,7 +1125,9 @@ function placeAll(
             length: momentary ? Math.max(1, cue.length!) : null,
         });
     }
-    return placed.sort((a, b) => a.count - b.count || a.cue.id - b.cue.id);
+    return placed.sort(
+        (a, b) => a.count - b.count || byRankThenId(a.cue, b.cue),
+    );
 }
 
 /**

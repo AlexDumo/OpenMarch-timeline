@@ -44,6 +44,8 @@ import {
 import { equipmentCatalog } from "@openmarch/core";
 import { itemKeyOf } from "@/cues/equipmentItems";
 import { latestCueCommands } from "@/cues/latestCueCommands";
+import type { EquipmentChoice } from "@/cues/equipment";
+import type { FacingPick } from "@/cues/facing";
 import type { ShowFlag } from "@/showAssets/flags";
 import { FlagPicture } from "@/components/assets/FlagPicture";
 import { useSideNamesStore } from "@/cues/turnPopoverStore";
@@ -294,6 +296,13 @@ const FACING_DIRECTIONS: readonly ActionId[] = [
     "facingSide1",
     "facingSide2",
 ];
+/** The Facing pick each direction entry sets */
+const FACING_KIND_OF: Readonly<Record<string, FacingPick>> = {
+    facingFront: "front",
+    facingBack: "back",
+    facingSide1: "side1",
+    facingSide2: "side2",
+};
 const FACING_TURNS: readonly ActionId[] = [
     "facingTurnLeft",
     "facingTurnRight",
@@ -757,6 +766,133 @@ export default function FieldContextMenu({
         </>
     );
     /**
+     * A tag's or section's cues (ADR 0015, amendment 2026-12-08; #1621): "Rifles tag ▸" lists
+     * the same cues as the menu's own, but each follows the tag, so whoever is in it at the time
+     * gets it. Only tags and sections whose members are all selected are listed.
+     */
+    const groupMenus = (() => {
+        const commands = latestCueCommands();
+        if (!equipment || !commands || commands.wholeGroups.length === 0)
+            return null;
+        const ready = commands.canSet("usual");
+        const item = (testId: string, label: string, onSelect: () => void) => (
+            <DropdownMenu.Item
+                key={testId}
+                data-testid={testId}
+                disabled={!ready}
+                onSelect={onSelect}
+                className={MENU_ITEM_CLASS}
+            >
+                {label}
+            </DropdownMenu.Item>
+        );
+        return commands.wholeGroups.map((group) => {
+            const key =
+                group.kind === "tag"
+                    ? `tag-${group.tagId}`
+                    : `section-${group.section}`;
+            const base = `field-menu-group-${key}`;
+            const set = (choice: EquipmentChoice) => () =>
+                latestCueCommands()?.setEquipment(choice, group);
+            const face = (kind: FacingPick) => () =>
+                latestCueCommands()?.setFacing({ kind }, group);
+            return (
+                <SubMenu
+                    key={base}
+                    testId={base}
+                    label={
+                        group.kind === "tag"
+                            ? t("field.menu.tagGroup", { name: group.name })
+                            : t("field.menu.sectionGroup", {
+                                  name: group.section,
+                              })
+                    }
+                >
+                    <SubMenu
+                        testId={`${base}-equipment`}
+                        label={t("field.menu.equipment")}
+                    >
+                        {item(
+                            `${base}-usual`,
+                            t("cues.value.usual"),
+                            set("usual"),
+                        )}
+                        <DropdownMenu.Separator
+                            className={MENU_SEPARATOR_CLASS}
+                        />
+                        {FAMILY_MENUS.map((m) => (
+                            <SubMenu
+                                key={m.family}
+                                testId={`${base}-equipment-${m.family}`}
+                                label={t(`cues.family.${m.family}`)}
+                            >
+                                {m.keys.map((k) =>
+                                    item(
+                                        `${base}-item-${k}`,
+                                        t(`cues.item.${k}`),
+                                        set(k),
+                                    ),
+                                )}
+                                {m.family === "guard" &&
+                                    flags.map((flag) =>
+                                        item(
+                                            `${base}-flag-${flag.id}`,
+                                            flag.name,
+                                            set(flag.value),
+                                        ),
+                                    )}
+                            </SubMenu>
+                        ))}
+                        <DropdownMenu.Separator
+                            className={MENU_SEPARATOR_CLASS}
+                        />
+                        {item(
+                            `${base}-none`,
+                            t("cues.value.none"),
+                            set("none"),
+                        )}
+                    </SubMenu>
+                    <SubMenu
+                        testId={`${base}-facing`}
+                        label={t("field.menu.facing")}
+                    >
+                        {FACING_DIRECTIONS.map((id) =>
+                            item(
+                                `${base}-${id}`,
+                                facingName(id),
+                                face(FACING_KIND_OF[id]),
+                            ),
+                        )}
+                        <DropdownMenu.Separator
+                            className={MENU_SEPARATOR_CLASS}
+                        />
+                        {item(
+                            `${base}-facingTurnLeft`,
+                            t("cues.facing.turnLeft"),
+                            face("turnLeft"),
+                        )}
+                        {item(
+                            `${base}-facingTurnRight`,
+                            t("cues.facing.turnRight"),
+                            face("turnRight"),
+                        )}
+                    </SubMenu>
+                    {VISIBLE_ACTIONS.map((id) =>
+                        item(
+                            `${base}-${id}`,
+                            getActionLabel(id, (k, p) => t(k, p as never)),
+                            () =>
+                                latestCueCommands()?.setVisible(
+                                    id === "showFromPlayhead",
+                                    group,
+                                ),
+                        ),
+                    )}
+                </SubMenu>
+            );
+        });
+    })();
+    /**
      * Select ›: a group at once. Same section (and same equipment in timeline mode), the Select
      * tab's lists (each mounted only while open), then who holds what at the playhead in timeline
      * mode
@@ -940,6 +1076,12 @@ export default function FieldContextMenu({
                                     )}
                                 </SubMenu>
                                 {VISIBLE_ACTIONS.map((id) => entry(id))}
+                                {groupMenus && (
+                                    <DropdownMenu.Separator
+                                        className={MENU_SEPARATOR_CLASS}
+                                    />
+                                )}
+                                {groupMenus}
                                 {cueEdits.map((id) => entry(id))}
                             </>
                         )}

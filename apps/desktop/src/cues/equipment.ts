@@ -15,6 +15,7 @@ import type {
     NewCueArgs,
 } from "@/db-functions/cues";
 import { itemValueId } from "./equipmentItems";
+import { rivalsOf } from "./cueGroups";
 import { SHOW_ASSET_REF_PREFIX } from "@/showAssets/ref";
 
 /**
@@ -326,7 +327,8 @@ export function planCueChange({
     // A Facing cue joins one that sets the same angle and turn (#993)
     const moved = { ...cue, transition };
     const target = landOn({
-        cues,
+        // A following cue lands among its own group's cues only (`rivalsOf`)
+        cues: rivalsOf(cues, cue),
         type: cue.type,
         beatId,
         length,
