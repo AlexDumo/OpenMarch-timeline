@@ -30,7 +30,10 @@ import { AgentsController } from "../agentsController";
 import type { AgentsSettings } from "../agentsSettings";
 import { CallQueue } from "../callQueue";
 import { CONNECTION_FILE, readToken } from "../connectionFile";
-import { createAgentServerFactory } from "../mcpServer";
+import {
+    createAgentServerFactory,
+    MAX_CONCURRENT_WAITS_PER_CLIENT,
+} from "../mcpServer";
 import { runRelay } from "../relay";
 import { RendererBridge } from "../rendererBridge";
 
@@ -66,6 +69,9 @@ const TOOLS = [
     listing("get_show_summary", true),
     listing("render_page_preview", true, { page: { type: "integer" } }),
     listing("slow_write", false, { show: { type: "string" } }),
+    listing("ask_person", false),
+    listing("cancel_request", false, { request_id: { type: "string" } }),
+    listing("wait_for_request", true, { request_id: { type: "string" } }),
     listing("long_names", true),
 ];
 
@@ -125,10 +131,42 @@ class FakeEditor {
                 show: SHOW,
                 names: LONG_NAMES,
             });
-        else if (call.tool === "slow_write")
+        else if (call.tool === "ask_person")
+            reply({
+                ok: true,
+                status: "waiting_for_person",
+                request_id: "rq_disconnect_1",
+                summary: "Waiting for the person.",
+            });
+        else if (call.tool === "cancel_request")
+            reply({
+                ok: true,
+                request_id: (call.args as { request_id?: string }).request_id,
+                status: "cancelled",
+                cancelled: true,
+                summary: "Cancelled.",
+            });
+        else if (call.tool === "slow_write" || call.tool === "wait_for_request")
             this.held.set(call.callId, () => {
                 this.held.delete(call.callId);
                 const cancelled = this.cancels.includes(call.callId);
+                if (call.tool === "wait_for_request") {
+                    reply(
+                        cancelled
+                            ? {
+                                  ok: false,
+                                  code: "cancelled",
+                                  reason: "Cancelled.",
+                              }
+                            : {
+                                  ok: true,
+                                  request_id: "rq_1",
+                                  status: "done",
+                                  summary: "Done.",
+                              },
+                    );
+                    return;
+                }
                 reply(
                     cancelled
                         ? { ok: false, code: "cancelled", reason: "Cancelled." }
@@ -618,6 +656,163 @@ describe("the queue", () => {
             step: "st_1",
         });
         expect((await second).structuredContent).toMatchObject({ ok: true });
+    });
+
+    it("runs wait_for_request outside the call queue so other calls proceed while waiting", async () => {
+        await controller.apply(settings);
+        const { client } = await urlClient("modern", readToken(folder)!);
+        const waiting = client.callTool({
+            name: "wait_for_request",
+            arguments: { request_id: "rq_1" },
+        });
+        await expect.poll(() => editor.calls.length).toBe(1);
+        expect(editor.calls[0]!.tool).toBe("wait_for_request");
+
+        // While wait_for_request is still waiting, normal calls run immediately without blocking.
+        const summary = await client.callTool({
+            name: "get_show_summary",
+            arguments: {},
+        });
+        expect(summary.structuredContent).toMatchObject({
+            ok: true,
+            show: SHOW,
+        });
+
+        editor.releaseAll();
+        expect((await waiting).structuredContent).toMatchObject({
+            ok: true,
+            request_id: "rq_1",
+            status: "done",
+        });
+    });
+
+    it("caps concurrent wait_for_request calls per client and frees slots when they settle", async () => {
+        await controller.apply(settings);
+        const { client: clientA } = await urlClient(
+            "modern",
+            readToken(folder)!,
+        );
+        const otherTransport = new StreamableHTTPClientTransport(
+            new URL(`http://127.0.0.1:${port}/mcp`),
+            {
+                requestInit: {
+                    headers: {
+                        authorization: `Bearer ${readToken(folder)!}`,
+                    },
+                },
+            },
+        );
+        const clientB = new Client({ name: "Cursor", version: "1.0" });
+        await clientB.connect(otherTransport);
+        try {
+            const waits = Array.from(
+                { length: MAX_CONCURRENT_WAITS_PER_CLIENT },
+                (_, i) =>
+                    clientA.callTool({
+                        name: "wait_for_request",
+                        arguments: { request_id: `rq_${i}` },
+                    }),
+            );
+            await expect
+                .poll(() => editor.calls.length)
+                .toBe(MAX_CONCURRENT_WAITS_PER_CLIENT);
+
+            // One more from the same client is refused with busy
+            const overflow = await clientA.callTool({
+                name: "wait_for_request",
+                arguments: { request_id: "rq_overflow" },
+            });
+            expect(overflow.structuredContent).toMatchObject({
+                ok: false,
+                code: "busy",
+            });
+
+            // A different client is not blocked by clientA's waits
+            const otherWait = clientB.callTool({
+                name: "wait_for_request",
+                arguments: { request_id: "rq_other" },
+            });
+            await expect
+                .poll(() => editor.calls.length)
+                .toBe(MAX_CONCURRENT_WAITS_PER_CLIENT + 1);
+
+            editor.releaseAll();
+            for (const w of waits) {
+                expect((await w).structuredContent).toMatchObject({
+                    ok: true,
+                    status: "done",
+                });
+            }
+            expect((await otherWait).structuredContent).toMatchObject({
+                ok: true,
+                status: "done",
+            });
+
+            // After settling, clientA can wait again
+            const after = clientA.callTool({
+                name: "wait_for_request",
+                arguments: { request_id: "rq_again" },
+            });
+            await expect
+                .poll(() => editor.calls.length)
+                .toBe(MAX_CONCURRENT_WAITS_PER_CLIENT + 2);
+            editor.releaseAll();
+            expect((await after).structuredContent).toMatchObject({
+                ok: true,
+                status: "done",
+            });
+        } finally {
+            await clientB.close().catch(() => undefined);
+        }
+    });
+
+    it("withdraws pending person requests when a persistent socket client disconnects, but not after a stateless HTTP call", async () => {
+        if (process.platform === "win32") return;
+        await controller.apply(settings);
+
+        // Stateless HTTP call returns waiting_for_person; closing the per-request server must NOT cancel it
+        const { client: httpClient } = await urlClient(
+            "modern",
+            readToken(folder)!,
+        );
+        const httpRes = await httpClient.callTool({
+            name: "ask_person",
+            arguments: {},
+        });
+        expect(httpRes.structuredContent).toMatchObject({
+            ok: true,
+            status: "waiting_for_person",
+            request_id: "rq_disconnect_1",
+        });
+        await new Promise((r) => setTimeout(r, 40));
+        expect(
+            editor.calls.some((call) => call.tool === "cancel_request"),
+        ).toBe(false);
+
+        // Persistent socket client opens a pending request, then disconnects -> cancel_request is sent
+        const { client: sockClient, done } = await relayClient("modern");
+        const sockRes = await sockClient.callTool({
+            name: "ask_person",
+            arguments: {},
+        });
+        expect(sockRes.structuredContent).toMatchObject({
+            ok: true,
+            status: "waiting_for_person",
+            request_id: "rq_disconnect_1",
+        });
+        await sockClient.close();
+        await done;
+
+        await expect
+            .poll(() =>
+                editor.calls.find(
+                    (call) =>
+                        call.tool === "cancel_request" &&
+                        (call.args as { request_id?: string }).request_id ===
+                            "rq_disconnect_1",
+                ),
+            )
+            .toBeDefined();
     });
 
     it("after a window reload, calls get app_closed until the window is back", async () => {

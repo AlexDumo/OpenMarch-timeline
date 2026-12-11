@@ -13,6 +13,17 @@ export const AGENTS_RESULT_CHANNEL = "agents:result";
 /** Renderer to main: the window has loaded and lists its tools; calls may come */
 export const AGENTS_READY_CHANNEL = "agents:ready";
 
+/**
+ * Tools that run outside the main process's serial call queue (ADR 0022, 2026-12-11 amendment,
+ * decision 11): `wait_for_request` waits up to ~30 s for the person to answer a request card, so
+ * queueing it would block every other agent call.
+ */
+export const WAIT_FOR_REQUEST_TOOL = "wait_for_request";
+
+export function isUnqueuedAgentTool(name: string): boolean {
+    return name === WAIT_FOR_REQUEST_TOOL;
+}
+
 /** A JSON Schema object, as the tool list advertises it */
 export type AgentJsonSchema = Record<string, unknown>;
 
