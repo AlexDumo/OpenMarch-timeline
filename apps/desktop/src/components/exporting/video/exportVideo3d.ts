@@ -1,0 +1,126 @@
+import type { QueryClient } from "@tanstack/react-query";
+import Page from "@/global/classes/Page";
+import { cameraCutsQueryOptions } from "@/hooks/queries/useCameraCuts";
+import { timedCuts } from "@/cameraLane/cameraLaneModel";
+import { useUiSettingsStore } from "@/stores/UiSettingsStore";
+import { hiddenPropsOf } from "@/view3d/sync/protocol";
+import type { ExportShot } from "@/view3d/export/ExportCamera";
+import type { OffscreenScene } from "@/view3d/export/offscreenScene";
+import { encodeVideo, type VideoExportResult } from "./encodeVideo";
+import { showDurationSeconds } from "./videoRenderer";
+import { drawBranding, loadBrandingLogo } from "./videoOverlay";
+import type { VideoTheme } from "./videoTheme";
+
+/** What a 3D export films (fork #1522). */
+export type Picture3d =
+    | { readonly kind: "director" }
+    | { readonly kind: "camera"; readonly cameraId: string };
+
+export interface Video3dExportArgs {
+    picture: Picture3d;
+    /** All pages of the show, sorted by order */
+    sortedPages: Page[];
+    /** The show's counts, which the cuts are placed on */
+    beats: readonly { id: number; timestamp: number }[];
+    /** The editor's: the scene reads the show from its cache */
+    queryClient: QueryClient;
+    /** Raw bytes of the selected audio file */
+    audioData: ArrayBuffer;
+    audioOffsetSeconds: number;
+    width: number;
+    height: number;
+    fps: number;
+    /** For the corner branding, as on the 2D export */
+    videoTheme: VideoTheme;
+    onProgress?: (fraction: number) => void;
+    /** The scene starts loading (true), then is ready and frames are drawn (false) */
+    onLoading?: (loading: boolean) => void;
+    isCancelled?: () => boolean;
+}
+
+/** The lane's cuts with their show times. */
+async function directorShot(
+    queryClient: QueryClient,
+    beats: Video3dExportArgs["beats"],
+): Promise<ExportShot> {
+    const cuts = await queryClient.fetchQuery(cameraCutsQueryOptions());
+    return { kind: "cuts", cuts: timedCuts(cuts, beats) };
+}
+
+/**
+ * Renders the show as the 3D View films it to a video file (fork #1522): the Director cameras
+ * lane's cuts and transitions, or one camera throughout. The scene is drawn off screen inside the
+ * editor (`offscreenScene.tsx`), one frame per video frame at its show time, then copied onto the
+ * export's 2D canvas with the corner branding; `encodeVideo` adds the audio and saves it.
+ */
+export async function exportVideo3d(
+    args: Video3dExportArgs,
+): Promise<VideoExportResult> {
+    const { width, height, fps, queryClient } = args;
+    const durationSeconds = showDurationSeconds(args.sortedPages);
+    let scene: OffscreenScene | null = null;
+    let brandingLogo: HTMLImageElement | null = null;
+    // How long loading and drawing took, for the log line at the end
+    const timing = { started: 0, ready: 0, drawMs: 0, frames: 0 };
+
+    return encodeVideo({
+        durationSeconds,
+        width,
+        height,
+        fps,
+        audioData: args.audioData,
+        audioOffsetSeconds: args.audioOffsetSeconds,
+        onProgress: args.onProgress,
+        isCancelled: args.isCancelled,
+        source: {
+            prepare: async () => {
+                args.onLoading?.(true);
+                timing.started = performance.now();
+                const shot: ExportShot =
+                    args.picture.kind === "director"
+                        ? await directorShot(queryClient, args.beats)
+                        : { kind: "camera", cameraId: args.picture.cameraId };
+                // The 3D View's code loads only when a 3D export starts
+                const { createOffscreenScene } =
+                    await import("@/view3d/export/offscreenScene");
+                scene = await createOffscreenScene({
+                    width,
+                    height,
+                    queryClient,
+                    shot,
+                    hiddenItemIds: new Set(
+                        hiddenPropsOf(
+                            useUiSettingsStore.getState().uiSettings
+                                .hiddenPropIds,
+                        ).hiddenItemIds,
+                    ),
+                });
+                await scene.ready;
+                brandingLogo = await loadBrandingLogo(args.videoTheme);
+                args.onLoading?.(false);
+                timing.ready = performance.now();
+            },
+            renderFrame: (ctx, timeSeconds) => {
+                if (!scene) return;
+                const start = performance.now();
+                scene.draw(timeSeconds * 1000);
+                ctx.drawImage(scene.canvas, 0, 0, width, height);
+                timing.drawMs += performance.now() - start;
+                timing.frames++;
+                drawBranding(ctx, brandingLogo, width, height, args.videoTheme);
+            },
+            dispose: () => {
+                scene?.dispose();
+                if (timing.frames === 0) return;
+                const total =
+                    (performance.now() - timing.ready) / timing.frames;
+                // eslint-disable-next-line no-console -- how long a 3D export takes, for reports
+                console.info(
+                    `3D video export: scene ready in ${Math.round((timing.ready - timing.started) / 1000)} s; ` +
+                        `${timing.frames} frames, ${Math.round(timing.drawMs / timing.frames)} ms drawing and ` +
+                        `${Math.round(total)} ms in all per frame`,
+                );
+            },
+        },
+    });
+}
