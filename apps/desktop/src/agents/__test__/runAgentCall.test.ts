@@ -320,6 +320,7 @@ describe("the tool list", () => {
                 "get_page_positions",
                 "list_props",
                 "list_section_appearances",
+                "list_cues",
                 "get_context",
                 "get_recent_changes",
                 "describe_step",

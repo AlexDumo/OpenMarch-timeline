@@ -7,6 +7,7 @@ import { agentText } from "./agentText";
 import { decodeAgentIds } from "./agentIds";
 import { agentRefusal, agentResult, idRefusal } from "./agentResults";
 import { contextTools } from "./tools/contextTools";
+import { listCuesTool } from "./tools/cueTools";
 import { pagePreviewTool } from "./tools/pagePreview";
 import { readTools } from "./tools/readTools";
 import { settingsTools } from "./tools/settingsTools";
@@ -92,6 +93,7 @@ function commandTool(command: AnyCommand): AgentToolSpec | undefined {
 export function allAgentTools(): AgentToolSpec[] {
     return [
         ...readTools(),
+        listCuesTool(),
         ...contextTools(),
         ...settingsTools(),
         pagePreviewTool(),
