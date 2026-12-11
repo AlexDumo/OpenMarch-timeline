@@ -81,12 +81,20 @@ async function sampleEditor(editor: Page): Promise<EditorSample> {
     return { showMs: parseEditorClock(sample.text), wallMs: sample.wallMs };
 }
 
+interface WindowSample extends EditorSample {
+    /** When the spec read the sample, after `wallMs`. */
+    readMs: number;
+}
+
 /**
- * The window's show time and the wall time it was read at. The readout writes
- * `data-show-ms` in an animation frame callback registered before this one,
- * so in the same frame it is current.
+ * The window's show time and the wall time the window worked it out for. The
+ * readout writes both (`data-show-ms`, `data-wall-ms`) in each animation frame,
+ * so the pair is exact however late the spec reads it. The wall time the spec
+ * reads it at isn't: other callbacks in the same frame, such as drawing the
+ * scene, can run between the two, and software WebGL took up to 2.6 s for one
+ * frame right after Play (#1679).
  */
-async function sampleWindow(view3d: Page): Promise<EditorSample> {
+async function sampleWindow(view3d: Page): Promise<WindowSample> {
     return view3d.evaluate(async () => {
         await new Promise<void>((resolve) =>
             requestAnimationFrame(() => resolve()),
@@ -96,7 +104,8 @@ async function sampleWindow(view3d: Page): Promise<EditorSample> {
         );
         return {
             showMs: Number(el?.dataset.showMs ?? NaN),
-            wallMs: performance.timeOrigin + performance.now(),
+            wallMs: Number(el?.dataset.wallMs ?? NaN),
+            readMs: performance.timeOrigin + performance.now(),
         };
     });
 }
@@ -410,11 +419,20 @@ test("3D View follows the editor and saves the venue", async ({
     // it. The editor's on-screen clock isn't the reference while playing: it
     // re-renders through React and lagged its own audio position by up to
     // ~160 ms on a loaded headless box.
-    const samples: EditorSample[] = [];
+    const samples: WindowSample[] = [];
     for (let i = 0; i < 24; i++) {
         samples.push(await sampleWindow(view3d));
         await editor.waitForTimeout(150);
     }
+    for (const sample of samples) expect(sample.wallMs).toBeGreaterThan(0);
+    // How long after working the show time out the frame let the spec read it:
+    // slow frames, not sync errors, so logged only.
+    const frameLag = samples.map((s) => Math.round(s.readMs - s.wallMs));
+    console.log("3D View frame lag while playing (ms):", frameLag.join(", "));
+    testInfo.annotations.push({
+        type: "frame lag while playing (ms)",
+        description: frameLag.join(", "),
+    });
     // The next heartbeat brackets the last samples.
     await editor.waitForTimeout(1200);
     const clocks = await editorClocks(app);
