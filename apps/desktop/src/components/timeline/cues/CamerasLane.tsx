@@ -521,7 +521,6 @@ export function CamerasLaneView({
                                     data-testid="cameras-lane-transition-edge"
                                     data-cut-id={bar.cutId}
                                     data-timeline-interactive=""
-                                    title={label}
                                     aria-label={label}
                                     onPointerDown={(e) =>
                                         startLengthDrag(e, bar, span)
@@ -537,16 +536,25 @@ export function CamerasLaneView({
                                                 : "opacity-60 group-hover:opacity-100",
                                         )}
                                     />
-                                    {dragging && (
-                                        <span
-                                            data-testid="cameras-lane-transition-counts"
-                                            className="rounded-6 bg-bg-1 text-text text-sub shadow-modal absolute bottom-full left-1/2 mb-2 -translate-x-1/2 px-6 py-2 whitespace-nowrap"
-                                        >
-                                            {t("cameraLane.transition.counts", {
-                                                count: span.counts,
-                                            })}
-                                        </span>
-                                    )}
+                                    {/* Which transition and how long: pointing at the edge, and while dragging */}
+                                    <span
+                                        data-testid="cameras-lane-transition-counts"
+                                        className={clsx(
+                                            "rounded-6 bg-bg-1 text-text text-sub shadow-modal pointer-events-none absolute bottom-full left-1/2 mb-2 -translate-x-1/2 px-6 py-2 whitespace-nowrap",
+                                            !dragging &&
+                                                "hidden group-hover:block",
+                                        )}
+                                    >
+                                        {t("cameraLane.transition.label", {
+                                            transition: t(
+                                                TRANSITION_NAME[span.kind],
+                                            ),
+                                            counts: t(
+                                                "cameraLane.transition.counts",
+                                                { count: span.counts },
+                                            ),
+                                        })}
+                                    </span>
                                 </div>
                             );
                         })}

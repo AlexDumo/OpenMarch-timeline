@@ -6245,6 +6245,7 @@
             "crossfade": "Crossfade",
             "dip": "Dip to black",
             "counts": "{count, plural, one {# count} other {# counts}}",
+            "label": "{transition} · {counts}",
             "firstCut": "The first cut has no camera before it, so it is always a cut",
             "dragLength": "Drag to change how many counts the transition takes"
         }
