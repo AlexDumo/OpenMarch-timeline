@@ -4412,6 +4412,17 @@
             "missingUnavailable": "The band's custom uniform isn't in this show anymore, so the band wears its preset.",
             "unreadableUnavailable": "The band's custom uniform is in this show, but its file can't be read, so the band wears its preset. Pick another uniform."
         },
+        "directionChanges": {
+            "title": "Direction changes",
+            "building": "Building direction changes: {done} of {total}",
+            "snapUntilBuilt": "Until a change is built, its performers snap into the new direction.",
+            "progress": "{done} of {total}",
+            "built": "Built",
+            "toBuild": "Still building",
+            "cantBuild": "Can't be built",
+            "noRoom": "No room on this device",
+            "snapNote": "Performers snap into the new direction until their change is built, and always when it can't be built or there's no room."
+        },
         "director": {
             "following": "Following cameras: {camera}",
             "looking": "Looking through {camera}",

@@ -85,7 +85,14 @@ import {
     countAt,
     msAtCount,
 } from "@/view3d/core/marchers/countClock";
-import { plannedClips, eventRows } from "@/view3d/core/marchers/planner";
+import {
+    plannedClips,
+    eventRows,
+    plainRow,
+} from "@/view3d/core/marchers/planner";
+import { bakeCapacity, MAX_ROWS_PER_COLUMN } from "@/view3d/render/bakeLayout";
+import { isLiveName } from "./marchers/liveChange";
+import { NO_LIVE_PROGRESS, publishLiveProgress } from "./liveProgressStore";
 import {
     CLASS_HEIGHT_M,
     defaultPerformerBody,
@@ -171,6 +178,15 @@ import {
     probeRecording,
 } from "./playbackProbe";
 
+/**
+ * A planning pass may spend this long building live changes (ms); the rest
+ * are built between frames, this long at a time, and the marchers waiting on
+ * them are planned again once all put-off changes finish building.
+ */
+const LIVE_PASS_MS = 150;
+const LIVE_SLICE_MS = 8;
+/** How often the build progress is published while building (ms). */
+const LIVE_PROGRESS_MS = 250;
 const RING_SEGMENTS = 32;
 
 interface PerformersProps {
@@ -346,6 +362,9 @@ export default function Performers({ fieldProperties }: PerformersProps) {
                 : [],
         [looksKey],
     );
+    // The non-8-to-5 wind direction-change pack (`turns/`) loads lazily only
+    // once a plan asks for a clip from it.
+    const [wantsTurns, setWantsTurns] = useState(false);
     const wantsCrab = crabs?.includes(true) ?? false;
     const assetRequestKey = `${heightClasses.join(",")}|${wantsCrab ? "1" : "0"}|${neededBodies.join(",")}`;
     const [assetError, setAssetError] = useState<"stage1" | "stage2" | null>(
@@ -359,6 +378,7 @@ export default function Performers({ fieldProperties }: PerformersProps) {
         wantsCrab,
         neededBodies,
         (stage) => setAssetError(stage),
+        wantsTurns,
     );
     // Clear prior error once assets resolve.
     useEffect(() => {
@@ -535,8 +555,11 @@ export default function Performers({ fieldProperties }: PerformersProps) {
         });
     }, [marcherLooks, uniformOf, dressKey]);
     const previousPlans = useRef<ShowPlans | null>(null);
+    // counts up when live changes put off by a planning pass have been built
+    const [liveBuilt, setLiveBuilt] = useState(0);
     const showPlans = useMemo(() => {
         if (!marcherAssets || !marcherLooks || !cues) return null;
+        marcherAssets.live.beginPass(LIVE_PASS_MS);
         const planHeights: HeightClass[] = assetsFull
             ? marcherLooks.map((l) => l.body.heightClass)
             : marcherLooks.map(() => 1);
@@ -552,6 +575,9 @@ export default function Performers({ fieldProperties }: PerformersProps) {
             dotMode,
             activeCrabs,
             directionChange,
+            marcherAssets.live.request,
+            () => marcherAssets.live.putOff,
+            !marcherAssets.hasTurns,
             sampledDrill,
         );
         previousPlans.current = planned;
@@ -574,7 +600,50 @@ export default function Performers({ fieldProperties }: PerformersProps) {
         directionChange,
         activeCrabs,
         sampledDrill,
+        liveBuilt,
     ]);
+    useEffect(() => {
+        if (showPlans?.needsTurns && !wantsTurns) setWantsTurns(true);
+    }, [showPlans?.needsTurns, wantsTurns]);
+    // The changes that pass had no time for are built between frames in short
+    // slices; waiting marchers replan (and bake) once when all of them finish,
+    // avoiding repeated mid-build replans and texture bakes.
+    useEffect(() => {
+        const live = marcherAssets?.live;
+        if (
+            !live ||
+            !showPlans ||
+            live.waitingCount === 0 ||
+            (showPlans.needsTurns && !marcherAssets?.hasTurns)
+        )
+            return;
+        let timer = 0;
+        let shown = 0;
+        const work = () => {
+            const left = live.buildWaiting(LIVE_SLICE_MS);
+            if (left === 0) {
+                publishLiveProgress(live.progress());
+                setLiveBuilt((n) => n + 1);
+                return;
+            }
+            // the overlay's ring: a few times a second is plenty
+            if (performance.now() - shown > LIVE_PROGRESS_MS) {
+                shown = performance.now();
+                publishLiveProgress(live.progress());
+            }
+            timer = window.setTimeout(work, 0);
+        };
+        timer = window.setTimeout(work, 0);
+        return () => window.clearTimeout(timer);
+    }, [marcherAssets, showPlans]);
+    // What each plan left to build, or couldn't build, for the overlay;
+    // nothing once the marchers are gone
+    useEffect(() => {
+        if (marcherAssets && showPlans)
+            publishLiveProgress(marcherAssets.live.progress());
+        else publishLiveProgress(NO_LIVE_PROGRESS);
+    }, [marcherAssets, showPlans]);
+    useEffect(() => () => publishLiveProgress(NO_LIVE_PROGRESS), []);
     const clipNames = useMemo(() => {
         const names = plannedClips(
             (showPlans?.plans ?? []).filter((p) => p !== null),
@@ -644,6 +713,26 @@ export default function Performers({ fieldProperties }: PerformersProps) {
         marcherFlats,
         flagTiles,
     );
+    // Room for built changes: what the bake texture holds less the rows
+    // everything else takes, and a column to spare for edits. Past it a
+    // change isn't built and its performers swap on the count.
+    useEffect(() => {
+        const live = marcherAssets?.live;
+        const bake = marcherBodies?.bake;
+        if (!live || !bake) return;
+        let liveBaked = 0;
+        for (const [name, r] of Object.entries(bake.rows))
+            if (isLiveName(plainRow(name).row.split("~")[0]))
+                liveBaked += r.frames + 1;
+        const others = bake.layout.total - liveBaked;
+        live.setRowBudget(
+            Math.max(
+                0,
+                bakeCapacity(bake.bones) - others - MAX_ROWS_PER_COLUMN,
+            ),
+            liveBaked,
+        );
+    }, [marcherAssets, marcherBodies]);
     // Report performer loading milestones to the overlay's loading indicator.
     // On asset load failure, mark the failed stage settled so the loading pill
     // and auto quality fallback never get stuck indefinitely.
