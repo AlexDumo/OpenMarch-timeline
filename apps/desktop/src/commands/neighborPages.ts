@@ -3,6 +3,7 @@ import tolgee from "@/global/singletons/Tolgee";
 import { idSchema } from "@/agents/agentIds";
 import { showRevision } from "@/agents/showRevision";
 import { getMarcherRowsIncludingItems } from "@/db-functions/marcher";
+import type Page from "@/global/classes/Page";
 import { readShowTiming } from "@/timeline/showTiming";
 import { moveMarchersAndOfferFollowUp } from "@/timeline/timelineMoveThemToo";
 import { timelineResolverSettled } from "@/timeline/timelineStore";
@@ -44,6 +45,45 @@ const page = idSchema(
 class ChangedSinceRead extends Error {}
 
 /**
+ * The page and the show's pages, once the page exists, no move is isolated (positions would be
+ * read from its plan) and it has the neighbor the action copies from; else the result to give
+ */
+async function neighborPageOf(
+    ctx: CommandContext,
+    pageId: number,
+    direction: "previous" | "next",
+): Promise<{ selectedPage: Page; pages: Page[] } | { result: CommandResult }> {
+    const where = await resolveWhen({ page: pageId }, ctx.db);
+    if ("refusal" in where) return { result: where.refusal };
+    const { pages } = await readShowTiming(ctx.db);
+    const selectedPage = pages.find((p) => p.id === pageId)!;
+    const neighbor =
+        direction === "previous"
+            ? selectedPage.previousPageId
+            : selectedPage.nextPageId;
+    if (neighbor === null)
+        return {
+            result: refuse(
+                "edit_refused",
+                tolgee.t(
+                    direction === "previous"
+                        ? "commands.clearPositions.firstPage"
+                        : "commands.copyPositions.lastPage",
+                ),
+                { param: "page" },
+            ),
+        };
+    if (ctx.dryRun)
+        return {
+            result: succeed(tolgee.t("commands.results.wouldApply"), {
+                target: { page: pageId },
+                dryRun: true,
+            }),
+        };
+    return { selectedPage, pages };
+}
+
+/**
  * Runs one of the neighbor-page actions on `pageId` for `marcherIds`. What would have been
  * toasted to the person comes back as warnings; a refusal as the command's refusal.
  */
@@ -63,30 +103,9 @@ async function runNeighborPage(
         summaryKey: string;
     },
 ): Promise<CommandResult> {
-    // The page exists, and no move is isolated (positions would be read from its plan)
-    const where = await resolveWhen({ page: pageId }, ctx.db);
-    if ("refusal" in where) return where.refusal;
-    const { pages } = await readShowTiming(ctx.db);
-    const selectedPage = pages.find((p) => p.id === pageId)!;
-    const neighbor =
-        direction === "previous"
-            ? selectedPage.previousPageId
-            : selectedPage.nextPageId;
-    if (neighbor === null)
-        return refuse(
-            "edit_refused",
-            tolgee.t(
-                direction === "previous"
-                    ? "commands.clearPositions.firstPage"
-                    : "commands.copyPositions.lastPage",
-            ),
-            { param: "page" },
-        );
-    if (ctx.dryRun)
-        return succeed(tolgee.t("commands.results.wouldApply"), {
-            target: { page: pageId },
-            dryRun: true,
-        });
+    const ready = await neighborPageOf(ctx, pageId, direction);
+    if ("result" in ready) return ready.result;
+    const { selectedPage, pages } = ready;
 
     const performerIds = (await getMarcherRowsIncludingItems({ db: ctx.db }))
         .filter((row) => row.type !== "item")
