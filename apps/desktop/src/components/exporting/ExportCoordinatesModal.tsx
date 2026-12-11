@@ -595,9 +595,23 @@ function CoordinateSheetExport() {
 
 // eslint-disable-next-line max-lines-per-function
 function DrillChartExport() {
-    const { pages } = useTimingObjects()!;
+    const { pages, beats } = useTimingObjects()!;
     // Who's off the field on each page (Visible cues), left out of the charts
     const offFieldAt = useOffFieldAt();
+    // The props, drawn at their size and turn as on the field (#1589)
+    const showItems = useShowFieldItems(beats);
+    const chartItems = useMemo(
+        () =>
+            !showItems.isLoading && !showItems.hasError
+                ? { data: showItems.data, labels: showItems.labels }
+                : undefined,
+        [
+            showItems.isLoading,
+            showItems.hasError,
+            showItems.data,
+            showItems.labels,
+        ],
+    );
     const { data: fieldProperties } = useQuery(fieldPropertiesQueryOptions());
     const { data: marchers, isSuccess: marchersLoaded } = useQuery(
         allMarchersQueryOptions(),
@@ -788,7 +802,9 @@ function DrillChartExport() {
         fieldProperties &&
         pages.length > 1 &&
         marchers &&
-        marchers.length > 0
+        marchers.length > 0 &&
+        // Without the props rather than leave them off unannounced
+        !showItems.hasError
     );
 
     /**
@@ -836,6 +852,7 @@ function DrillChartExport() {
                 individualCharts: individualCharts,
                 viewFrom,
                 offFieldAt,
+                items: chartItems,
             }));
         } catch (error) {
             toast.error(
@@ -933,6 +950,7 @@ function DrillChartExport() {
         individualCharts,
         viewFrom,
         offFieldAt,
+        chartItems,
         exportMarcherSVGs,
     ]);
 
@@ -1039,6 +1057,7 @@ function DrillChartExport() {
                                 individualCharts={individualCharts}
                                 viewFrom={viewFrom}
                                 offFieldAt={offFieldAt}
+                                items={chartItems}
                             />
                         </div>
                     </div>
@@ -1048,7 +1067,11 @@ function DrillChartExport() {
                             <T keyName="exportCoordinates.exportNotAvailable" />
                         </h4>
                         <p className="text-body max-w-md text-center text-gray-600">
-                            <T keyName="exportCoordinates.exportNotAvailableDescription" />
+                            {showItems.hasError ? (
+                                <T keyName="exportCoordinates.chartPropsFailed" />
+                            ) : (
+                                <T keyName="exportCoordinates.exportNotAvailableDescription" />
+                            )}
                         </p>
                         <div className="text-sub text-center text-gray-500">
                             <div>
@@ -1079,9 +1102,13 @@ function DrillChartExport() {
                 <Button
                     size="compact"
                     onClick={handleExport}
-                    // Waits for the cues, so the charts leave out who's off the field
+                    // Waits for the cues and the props, so the charts leave out who's off the
+                    // field and draw the props
                     disabled={
-                        isLoading || !canExport || offFieldAt === undefined
+                        isLoading ||
+                        !canExport ||
+                        offFieldAt === undefined ||
+                        !chartItems
                     }
                 >
                     {isLoading

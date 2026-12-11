@@ -1122,7 +1122,7 @@ function ThreeFieldView() {
  */
 function useFieldItems(
     items: FieldItems,
-    beats: readonly { id: number; index: number }[],
+    beats: Parameters<typeof useShowFieldItems>[0],
 ): ReadonlyMap<number, string> {
     const { data, labels } = useShowFieldItems(beats);
     useEffect(() => items.set(data), [items, data]);

@@ -16,6 +16,8 @@ import {
     type DrillChartWalk,
 } from "./drillChartSvg";
 import type { OffFieldAt } from "@/cues/offField";
+import { drillChartProps, type DrillChartItems } from "./drillChartProps";
+import { loadPitPlans } from "@/view3d/core/pit/pitPlan";
 import { pageEndBeat } from "@/timeline/pageEndBeat";
 import {
     pointSeenFrom,
@@ -96,6 +98,11 @@ export const generateDrillChartExportSVGs = async (args: {
      * show has no Visible cue.
      */
     offFieldAt?: OffFieldAt | null;
+    /**
+     * The show's props (`useShowFieldItems`): each page's charts draw them as the field does, at
+     * their size, shape and turn (#1589). Left out, the charts have no props.
+     */
+    items?: DrillChartItems;
     /** Write the field image as a placeholder the PDF export fills in (main process) */
     useImagePlaceholder?: boolean;
     /** Space around the field for the checkpoint labels, in field pixels */
@@ -116,8 +123,12 @@ export const generateDrillChartExportSVGs = async (args: {
         viewFrom = "audience",
         onlyMarcherIds,
         offFieldAt,
+        items,
     } = args;
     ReadableCoords.setFieldProperties(fieldProperties);
+    // A built-in model is drawn from its plan once the plans have loaded (a failed load draws
+    // its footprint)
+    if (items?.data.models?.size) await loadPitPlans();
 
     const field = fieldSvg(fieldProperties, {
         gridLines,
@@ -133,12 +144,14 @@ export const generateDrillChartExportSVGs = async (args: {
     const appearancesOn = appearancesForPage(args);
     const chart = (
         dots: DrillChartDot[],
+        props: Parameters<typeof drillChartSvg>[0]["props"],
         focus?: Parameters<typeof drillChartSvg>[0]["focus"],
     ) =>
         drillChartSvg({
             fieldProperties,
             field,
             dots,
+            props,
             focus,
             margin: svgMargin,
             viewFrom,
@@ -178,6 +191,15 @@ export const generateDrillChartExportSVGs = async (args: {
             marcherPagesMap.marcherPagesByPage[page.id] ?? {};
         const appearances = appearancesOn(page.id);
         const endBeat = pageEndBeat(page);
+        const props = items
+            ? drillChartProps({
+                  items,
+                  positions,
+                  beat: endBeat,
+                  seen,
+                  offField: (id) => offFieldAt?.(id, endBeat) === true,
+              })
+            : [];
         const dots: DrillChartDot[] = [];
         const dotsById = new Map<number, DrillChartDot>();
         for (const marcher of marchers) {
@@ -197,7 +219,7 @@ export const generateDrillChartExportSVGs = async (args: {
         }
 
         if (!individualCharts) {
-            outputSVGs[0]!.push(chart(dots));
+            outputSVGs[0]!.push(chart(dots, props));
             continue;
         }
 
@@ -214,7 +236,7 @@ export const generateDrillChartExportSVGs = async (args: {
             const previous = positionOn(pageIndex - 1, marcher.id);
             const next = positionOn(pageIndex + 1, marcher.id);
             outputSVGs[index]!.push(
-                chart(dots, {
+                chart(dots, props, {
                     dot,
                     path: {
                         previous,

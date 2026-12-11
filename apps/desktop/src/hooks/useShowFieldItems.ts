@@ -16,7 +16,7 @@ import {
     itemOutlineChanges,
 } from "@/items/itemOutlineTimeline";
 import { propColorsByMarcher } from "@/items/propColor";
-import { usePropTurns } from "@/items/usePropTurns";
+import { propTurns, type PropTurnBeat } from "@/items/propTurns";
 import { useUiSettingsStore } from "@/stores/UiSettingsStore";
 import type { FieldItemsData } from "@/field/three/fieldItems";
 
@@ -26,6 +26,8 @@ type ItemRow = Awaited<ReturnType<typeof getItems>>[number];
 export type ShowFieldItemsQueries = {
     itemRows: readonly ItemRow[];
     geometry: readonly DatabaseItemGeometry[];
+    /** The cues the props' Facing comes from; none when they couldn't be read */
+    cues: readonly DatabaseCue[];
     assets: readonly ShowAsset[] | undefined;
     /** Some read hasn't answered yet. */
     isLoading: boolean;
@@ -35,18 +37,23 @@ export type ShowFieldItemsQueries = {
 
 const NO_ITEMS: readonly ItemRow[] = [];
 const NO_GEOMETRY: readonly DatabaseItemGeometry[] = [];
+const NO_CUES: readonly DatabaseCue[] = [];
 
 /** Whether a read is still waiting for its first answer. */
 const pending = (result: UseQueryResult<unknown>) =>
     result.data === undefined && !result.isError;
 
 /**
- * The items, their Outlines, the cues and the show's imported models, as one read.
+ * The items, their Outlines, the cues and the show's imported models, as one read. It only picks
+ * the data and says whether it's ready; `showFieldItemsFrom` builds what the field draws from it, so
+ * the data keeps its identity while only a read's status changes.
  *
- * Data already read is used even when a later refetch fails (TanStack keeps it), so one failed
- * refetch never takes the props away. Only the items and their Outlines are needed: a failed cues
- * read means no Facing cues, as everywhere else (`useShowCues`, `usePropTurns`), and a failed
- * assets read means no imported models (props drawn as their Outlines).
+ * Errors differ from the multi-query hooks guide's "any read failed" on purpose:
+ * - Data already read is used even when a later refetch fails (TanStack keeps it), so one failed
+ *   refetch never takes the props away.
+ * - Only the items and their Outlines are needed. A failed cues read means no Facing cues, as
+ *   everywhere else (`useShowCues`, `usePropTurns`); a failed assets read means no imported models
+ *   (props drawn as their Outlines).
  */
 export const _combineShowFieldItemsQueries = (
     results: [
@@ -56,12 +63,13 @@ export const _combineShowFieldItemsQueries = (
         UseQueryResult<ShowAsset[]>,
     ],
 ): ShowFieldItemsQueries => {
-    const [items, geometry, , assets] = results;
+    const [items, geometry, cues, assets] = results;
     const missing = (result: UseQueryResult<unknown>) =>
         result.isError && result.data === undefined;
     return {
         itemRows: items.data ?? NO_ITEMS,
         geometry: geometry.data ?? NO_GEOMETRY,
+        cues: cues.data ?? NO_CUES,
         assets: assets.data,
         isLoading: results.some(pending),
         hasError: missing(items) || missing(geometry),
@@ -82,6 +90,101 @@ export interface ShowFieldItems {
     hasError: boolean;
 }
 
+/** The view settings `showFieldItemsFrom` reads: which props are hidden and which show their names. */
+export interface ShowFieldItemsSettings {
+    hiddenPropIds: Readonly<Record<string, boolean>>;
+    showPropNames: boolean;
+    propNameOverrides: Readonly<Record<string, boolean>>;
+}
+
+/**
+ * What a field draws of the show's items (`FieldItems.set`), from the reads and the props hidden
+ * in the Props panel. Pure.
+ *
+ * @param beats the show's spec beats in order, beat 0 included
+ */
+export function showFieldItemsData(
+    reads: Pick<
+        ShowFieldItemsQueries,
+        "itemRows" | "geometry" | "cues" | "assets"
+    >,
+    beats: readonly (PropTurnBeat & { index: number })[],
+    hiddenPropIds: ShowFieldItemsSettings["hiddenPropIds"],
+): FieldItemsData {
+    const { itemRows, geometry, cues, assets } = reads;
+    return {
+        itemIds: new Set(itemRows.map((item) => item.marcher_id)),
+        changes: itemOutlineChanges({
+            items: itemRows,
+            geometry,
+            beatIndexes: beatIndexesById(beats),
+        }),
+        // A prop's turn is its Facing (ADR 0015, 2026-12-05)
+        turns: propTurns(
+            beats,
+            cues,
+            itemRows
+                .filter((item) => item.kind === "prop")
+                .map((item) => item.marcher_id),
+        ),
+        hidden: new Set(
+            itemRows
+                .filter((item) => hiddenPropIds[item.id])
+                .map((item) => item.marcher_id),
+        ),
+        colors: propColorsByMarcher(itemRows),
+        locked: new Set(
+            itemRows.filter((item) => item.locked).map((i) => i.marcher_id),
+        ),
+        models: new Map(
+            itemRows.flatMap((item) =>
+                item.model ? [[item.marcher_id, item.model] as const] : [],
+            ),
+        ),
+        library: libraryModels(assets),
+    };
+}
+
+/** Each item's label by marcher id: its name (or drill number) when names are shown, else "". */
+export function showFieldItemLabels(
+    itemRows: readonly ItemRow[],
+    settings: Pick<
+        ShowFieldItemsSettings,
+        "showPropNames" | "propNameOverrides"
+    >,
+): ReadonlyMap<number, string> {
+    const { showPropNames, propNameOverrides } = settings;
+    return new Map(
+        itemRows.map((item) => [
+            item.marcher_id,
+            (propNameOverrides[item.id] ?? showPropNames)
+                ? item.marcher.name ||
+                  `${item.marcher.drill_prefix}${item.marcher.drill_order}`
+                : "",
+        ]),
+    );
+}
+
+/**
+ * What a field draws of the show's items and each one's label, from the reads and the view
+ * settings (`showFieldItemsData`, `showFieldItemLabels`), for reads made outside React.
+ *
+ * @param beats the show's spec beats in order, beat 0 included
+ */
+export function showFieldItemsFrom(
+    reads: Pick<
+        ShowFieldItemsQueries,
+        "itemRows" | "geometry" | "cues" | "assets"
+    >,
+    beats: readonly (PropTurnBeat & { index: number })[],
+    settings: ShowFieldItemsSettings,
+): Pick<ShowFieldItems, "data" | "labels"> {
+    return {
+        data: showFieldItemsData(reads, beats, settings.hiddenPropIds),
+        labels: showFieldItemLabels(reads.itemRows, settings),
+    };
+}
+
 /**
  * The show's items (C2.1) as a field draws them, for the editor's field and the video export's
  * (#1265): which marchers rows are items, their Outline changes by beat, their turns (Facing),
@@ -89,7 +192,7 @@ export interface ShowFieldItems {
  * out of both, as it is from the 3D View (owner, 2026-12-10).
  */
 export function useShowFieldItems(
-    beats: readonly { id: number; index: number }[] | undefined,
+    beats: readonly (PropTurnBeat & { index: number })[] | undefined,
 ): ShowFieldItems {
     const reads = useQueries({
         queries: [
@@ -100,10 +203,7 @@ export function useShowFieldItems(
         ],
         combine: _combineShowFieldItemsQueries,
     });
-    const { itemRows, geometry, assets } = reads;
-    // A prop's turn is its Facing (ADR 0015, 2026-12-05)
-    const turns = usePropTurns(itemRows);
-    const library = useMemo(() => libraryModels(assets), [assets]);
+    const { itemRows, geometry, cues, assets } = reads;
     const { hiddenPropIds, showPropNames, propNameOverrides } =
         useUiSettingsStore(
             useShallow((s) => ({
@@ -112,44 +212,19 @@ export function useShowFieldItems(
                 propNameOverrides: s.uiSettings.propNameOverrides,
             })),
         );
+    // Apart, so showing or hiding names doesn't rebuild what the field draws
     const data = useMemo(
-        (): FieldItemsData => ({
-            itemIds: new Set(itemRows.map((item) => item.marcher_id)),
-            changes: itemOutlineChanges({
-                items: itemRows,
-                geometry,
-                beatIndexes: beatIndexesById(beats ?? []),
-            }),
-            turns,
-            hidden: new Set(
-                itemRows
-                    .filter((item) => hiddenPropIds[item.id])
-                    .map((item) => item.marcher_id),
+        () =>
+            showFieldItemsData(
+                { itemRows, geometry, cues, assets },
+                beats ?? [],
+                hiddenPropIds,
             ),
-            colors: propColorsByMarcher(itemRows),
-            locked: new Set(
-                itemRows.filter((item) => item.locked).map((i) => i.marcher_id),
-            ),
-            models: new Map(
-                itemRows.flatMap((item) =>
-                    item.model ? [[item.marcher_id, item.model] as const] : [],
-                ),
-            ),
-            library,
-        }),
-        [itemRows, geometry, turns, beats, hiddenPropIds, library],
+        [itemRows, geometry, cues, assets, beats, hiddenPropIds],
     );
     const labels = useMemo(
         () =>
-            new Map(
-                itemRows.map((item) => [
-                    item.marcher_id,
-                    (propNameOverrides[item.id] ?? showPropNames)
-                        ? item.marcher.name ||
-                          `${item.marcher.drill_prefix}${item.marcher.drill_order}`
-                        : "",
-                ]),
-            ),
+            showFieldItemLabels(itemRows, { showPropNames, propNameOverrides }),
         [itemRows, showPropNames, propNameOverrides],
     );
     return {
