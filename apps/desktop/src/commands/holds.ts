@@ -7,7 +7,10 @@ import { setStepLabel, transactionWithHistory } from "@/db-functions/history";
 import { lockedItemMarcherIdsInTransaction } from "@/db-functions/lockedItems";
 import { getMarcherRowsIncludingItems } from "@/db-functions/marcher";
 import { readHeldMarks } from "@/db-functions/timelineHeldMarks";
-import { isInsideHeldMark } from "@/db-functions/timelineHeldArrival";
+import {
+    isInsideHeldMark,
+    type HeldMark,
+} from "@/db-functions/timelineHeldArrival";
 import { NothingToDo } from "@/db-functions/timelineErrors";
 import {
     holdFromPreviousPageInTransaction,
@@ -207,6 +210,7 @@ async function writeOnce<R>(
 /** What a skipped marcher's warning says, by code */
 const WARNING_KEYS = {
     already_held: "commands.holds.warnings.alreadyHeld",
+    partly_held: "commands.holds.warnings.partlyHeld",
     already_defined: "commands.holds.warnings.alreadyDefined",
     mid_move: "commands.holds.warnings.midMove",
     expert_moves: "commands.holds.warnings.expertMoves",
@@ -299,13 +303,16 @@ function dryRunOf(
     span: ResolvedSpan,
     summaryKey: string,
     wouldChange: readonly number[] | null,
+    /** The summary when the count is known, if not `summaryKey` counting `wouldChange` */
+    summary?: string,
 ): CommandResult {
     return succeed(
         wouldChange
-            ? tolgee.t(summaryKey, {
-                  ...holdTerms(),
-                  count: wouldChange.length,
-              })
+            ? (summary ??
+                  tolgee.t(summaryKey, {
+                      ...holdTerms(),
+                      count: wouldChange.length,
+                  }))
             : tolgee.t("commands.holds.dryRunUncounted"),
         {
             target: spanTarget(span),
@@ -360,34 +367,31 @@ const asksForWindow = (when: SpanWhen) =>
 // set_hold
 
 /**
- * Skips a marcher changed elsewhere in the same call doesn't need: "already held here" on one page
- * when it was held or styled on another. A reason it couldn't be changed (a shape, a move across
- * the page's edge) is still named, page by page.
+ * The warnings for `skips`, less the skips a marcher changed elsewhere in the same call doesn't
+ * need: `done`, the command's own "already as asked" code ("already held" for set_hold, "already
+ * defined" for define_as_shown), on one page when it was changed on another. Any other reason
+ * (a shape, a move across the page's edge, or Define as shown leaving a Held page Held) is still
+ * named, page by page.
  */
-const SUPPRESSED_WHEN_CHANGED: ReadonlySet<WarningCode> = new Set([
-    "already_held",
-    "already_defined",
-]);
-
-/** The warnings for `skips`, less those `SUPPRESSED_WHEN_CHANGED` for a marcher in `changed` */
 const skipWarnings = (
     skips: readonly { marcherId: number; code: WarningCode }[],
     changed: ReadonlySet<number>,
+    done: WarningCode,
 ) =>
     warningsOf(
-        skips.filter(
-            (s) =>
-                !(
-                    SUPPRESSED_WHEN_CHANGED.has(s.code) &&
-                    changed.has(s.marcherId)
-                ),
-        ),
+        skips.filter((s) => !(s.code === done && changed.has(s.marcherId))),
     );
+
+/** Whether `mark` covers all of `box`: Held through every count of it */
+const coversBox = (mark: HeldMark, box: { start: number; end: number }) =>
+    mark.start <= box.start && box.end <= mark.end;
 
 /**
  * `set_hold`'s write: Hold from last keyframe on each page, or Hold over the window. With a
  * style, the style then goes on the holds of the marchers held there: newly, or already (their
- * hold covers the page or the window). A marcher the hold skipped keeps its holds as they were.
+ * hold covers the page or the window). A marcher the hold skipped keeps its holds as they were;
+ * Hold from last keyframe skips one Held over any of the page, and only one Held over all of it
+ * is "already held" there (one Held over some counts is `partly_held`, and isn't styled).
  */
 async function holdInTransaction(
     tx: DbTransaction,
@@ -419,20 +423,27 @@ async function holdInTransaction(
                       marcherIds: ids,
                   });
         result.held.forEach((id) => held.add(id));
+        const heldSkips = result.skipped
+            .filter((skip) => skip.reason === "held")
+            .map((skip) => skip.marcherId);
+        // A window's "held" is a hold over all of it already; a page's, over any of it
+        const heldThrough =
+            span.kind === "pages" && heldSkips.length > 0
+                ? new Set(
+                      (await readHeldMarks(tx, heldSkips))
+                          .filter((m) => coversBox(m, part))
+                          .map((m) => m.marcherId),
+                  )
+                : new Set(heldSkips);
         for (const skip of result.skipped)
             skips.push({
                 marcherId: skip.marcherId,
-                code: HOLD_SKIP_CODES[skip.reason],
+                code:
+                    skip.reason === "held" && !heldThrough.has(skip.marcherId)
+                        ? "partly_held"
+                        : HOLD_SKIP_CODES[skip.reason],
             });
-        heldAt.push({
-            end: part.end,
-            ids: [
-                ...result.held,
-                ...result.skipped
-                    .filter((skip) => skip.reason === "held")
-                    .map((skip) => skip.marcherId),
-            ],
-        });
+        heldAt.push({ end: part.end, ids: [...result.held, ...heldThrough] });
     }
     const styled = new Set<number>();
     if (style !== undefined)
@@ -449,10 +460,61 @@ async function holdInTransaction(
         result: {
             held: ascending(held),
             styled: ascending(styled),
-            warnings: skipWarnings(skips, new Set([...held, ...styled])),
+            warnings: skipWarnings(
+                skips,
+                new Set([...held, ...styled]),
+                "already_held",
+            ),
         },
         changedAny: held.size > 0 || styled.size > 0,
     };
+}
+
+/**
+ * set_hold's summary: how many it held, then how many holds it restyled. Styling a hold they were
+ * already in isn't holding them, so those are said apart.
+ */
+function holdSummary(
+    held: readonly number[],
+    styled: readonly number[],
+    heldKey: string,
+    styledKey: string,
+): string {
+    const restyled = styled.filter((id) => !held.includes(id));
+    return [
+        ...(held.length > 0
+            ? [tolgee.t(heldKey, { ...holdTerms(), count: held.length })]
+            : []),
+        ...(restyled.length > 0
+            ? [tolgee.t(styledKey, { ...holdTerms(), count: restyled.length })]
+            : []),
+    ].join(" ");
+}
+
+/**
+ * Which of `marcherIds` a whole-page set_hold with `style` would restyle: those already Held
+ * through a page (left as they are by the hold) whose hold there has another style, as the write
+ * styles them (`holdInTransaction`)
+ */
+async function wouldRestyleOnPages(
+    db: DbConnection,
+    pages: readonly SpanPage[],
+    marcherIds: readonly number[],
+    style: HoldStyle | null,
+): Promise<number[]> {
+    const marks = await readHeldMarks(db, marcherIds);
+    return ascending(
+        pages.flatMap((page) =>
+            marks
+                .filter(
+                    (m) =>
+                        coversBox(m, page) &&
+                        isInsideHeldMark(m, page.end) &&
+                        (m.style ?? null) !== style,
+                )
+                .map((m) => m.marcherId),
+        ),
+    );
 }
 
 /** set_hold's step label: Hold from last keyframe on whole pages, else over the window */
@@ -503,50 +565,54 @@ export const setHoldCommand: CommandDefinition<SetHoldParams> = {
             return expertOnlyRefusal("commands.setHold.title");
         const ids = await performerIds(ctx.db, who);
         if ("refusal" in ids) return ids.refusal;
-        if (ctx.dryRun)
-            return dryRunOf(
-                span,
-                "commands.setHold.summaryDryRun",
-                span.kind === "pages"
-                    ? await wouldChangeOnPages(
+        if (ctx.dryRun) {
+            if (span.kind !== "pages")
+                return dryRunOf(span, "commands.setHold.summaryDryRun", null);
+            const wouldHold = await wouldChangeOnPages(
+                ctx.db,
+                span.pages,
+                ids,
+                "holdFromPrevious",
+            );
+            const wouldRestyle =
+                style === undefined
+                    ? []
+                    : await wouldRestyleOnPages(
                           ctx.db,
                           span.pages,
                           ids,
-                          "holdFromPrevious",
+                          STYLES[style],
+                      );
+            return dryRunOf(
+                span,
+                "commands.setHold.summaryDryRun",
+                wouldHold && ascending([...wouldHold, ...wouldRestyle]),
+                wouldHold
+                    ? holdSummary(
+                          wouldHold,
+                          wouldRestyle,
+                          "commands.setHold.summaryDryRun",
+                          "commands.setHoldStyle.summaryDryRun",
                       )
-                    : null,
+                    : undefined,
             );
+        }
         const written = await writeOnce(ctx, "setHold", (tx) =>
             holdInTransaction(tx, span, ids, style),
         );
         if ("refusal" in written) return written.refusal;
         const { held, styled, warnings } = written.result;
-        // Styling a hold they were already in isn't holding them: said apart
-        const restyled = styled.filter((id) => !held.includes(id));
-        const summary = [
-            ...(held.length > 0
-                ? [
-                      tolgee.t("commands.setHold.summary", {
-                          ...holdTerms(),
-                          count: held.length,
-                      }),
-                  ]
-                : []),
-            ...(restyled.length > 0
-                ? [
-                      tolgee.t("commands.setHoldStyle.summary", {
-                          ...holdTerms(),
-                          count: restyled.length,
-                      }),
-                  ]
-                : []),
-        ].join(" ");
         return resultOf({
             span,
             changed: ascending([...held, ...styled]),
             warnings,
             summaryKey: "commands.setHold.summary",
-            summary,
+            summary: holdSummary(
+                held,
+                styled,
+                "commands.setHold.summary",
+                "commands.setHoldStyle.summary",
+            ),
         });
     },
 };
@@ -717,7 +783,7 @@ export const defineAsShownCommand: CommandDefinition<DefineAsShownParams> = {
             return {
                 result: {
                     changed: ascending(changed),
-                    warnings: skipWarnings(skips, changed),
+                    warnings: skipWarnings(skips, changed, "already_defined"),
                 },
                 changedAny: changed.size > 0,
             };

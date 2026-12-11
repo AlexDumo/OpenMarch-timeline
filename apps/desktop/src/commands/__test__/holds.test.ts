@@ -774,6 +774,94 @@ describeDbTests("hold commands, review fixes", (it) => {
         expect(outcome.result).not.toHaveProperty("warnings");
     });
 
+    it("define_as_shown keeps the already_held warning for a page it left Held", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        await startTimelineResolver(db);
+        const page2 = await pageStarting(db, 9);
+        const page4 = await pageStarting(db, 25);
+        // Marcher 5: no position of its own on page 2, and Held on page 4
+        await agent(db, unsetKeyframesCommand, {
+            performers: [5],
+            when: { page: page2 },
+        });
+        await agent(db, setHoldCommand, {
+            performers: [5],
+            when: { page: page4 },
+        });
+        const outcome = await agent(db, defineAsShownCommand, {
+            performers: [5],
+            when: { pages: [page2, page4] },
+        });
+        // Defined on page 2, but page 4 stayed Held: that isn't "already done"
+        expect(outcome.result).toMatchObject({
+            ok: true,
+            changed: { marchers: [5] },
+            warnings: [{ code: "already_held", ids: [5] }],
+        });
+    });
+
+    it("set_hold on a page leaves a hold over part of it alone, unstyled, and says so", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        await startTimelineResolver(db);
+        const page2 = await pageStarting(db, 9);
+        // Marcher 1 is held over counts 5 to 8 of page 2 only (beats 13 to 17)
+        await agent(db, setHoldCommand, {
+            performers: [1],
+            when: { page: page2, counts: { from: 5, to: 8 } },
+        });
+        const group = await getCurrentUndoGroup(db);
+        const outcome = await agent(db, setHoldCommand, {
+            performers: [1],
+            when: { page: page2 },
+            style: "mark_time",
+        });
+        expect(outcome.result).toMatchObject({
+            ok: true,
+            changed: { marchers: [] },
+            warnings: [{ code: "partly_held", ids: [1] }],
+        });
+        // Counts 1 to 4 aren't held, so the back half's hold isn't styled either
+        expect(
+            (await readHeldMarks(db)).find((m) => m.marcherId === 1),
+        ).toMatchObject({ start: 13, end: 17, style: null });
+        expect(await getCurrentUndoGroup(db)).toBe(group);
+    });
+
+    it("a whole-page dry run with a style counts the holds it would restyle", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        await startTimelineResolver(db);
+        const page2 = await pageStarting(db, 9);
+        await agent(db, setHoldCommand, {
+            performers: [2],
+            when: { page: page2 },
+        });
+        const params = {
+            performers: [2, 3],
+            when: { page: page2 },
+            style: "mark_time",
+        };
+        const dry = await agent(db, setHoldCommand, params, true);
+        expect(dry.result).toMatchObject({
+            ok: true,
+            dryRun: true,
+            summary:
+                "Would hold 1 marcher. Would change the hold style of 1 marcher.",
+            changed: { marchers: [2, 3] },
+        });
+        const real = await agent(db, setHoldCommand, params);
+        expect(real.result).toMatchObject({
+            ok: true,
+            summary: "Held 1 marcher. Changed the hold style of 1 marcher.",
+            changed: { marchers: [2, 3] },
+        });
+    });
+
     it("unset_keyframes is refused as not_ready before the timeline has loaded", async ({
         db,
         marchersAndPages: _,
@@ -1001,6 +1089,72 @@ describeDbTests("hold commands with the person's context token", (it) => {
         expect(listHistorySteps().undo[0]!.label).toBe(
             "Hold from start flag to playhead",
         );
+    });
+
+    it("a time selection running outside the show acts on the part inside it, and says which", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        await startTimelineResolver(db);
+        // The show ends at beat 49: the hold and its style go on beats 45 to 49
+        useTimelineSelectionStore.getState().selectRange(45, 55);
+        const pastEnd = issueContextToken(currentContextSnapshot());
+        expect(
+            (
+                await agent(db, setHoldCommand, {
+                    performers: [1],
+                    when: { context: pastEnd },
+                    style: "mark_time",
+                })
+            ).result,
+        ).toMatchObject({
+            ok: true,
+            target: { page: null, start_beat: 45, end_beat: 49 },
+            changed: { marchers: [1] },
+        });
+        expect(
+            (await readHeldMarks(db)).find((m) => m.marcherId === 1),
+        ).toMatchObject({ start: 45, end: 49, style: "markTime" });
+
+        // From beat 0 (Home) starts at the show's first count
+        useTimelineSelectionStore.getState().selectRange(0, 5);
+        const fromHome = issueContextToken(currentContextSnapshot());
+        expect(
+            (
+                await agent(db, setHoldCommand, {
+                    performers: [2],
+                    when: { context: fromHome },
+                })
+            ).result,
+        ).toMatchObject({
+            ok: true,
+            target: { page: null, start_beat: 1, end_beat: 5 },
+            changed: { marchers: [2] },
+        });
+
+        // Nothing of the selection inside the show: refused, nothing written
+        const group = await getCurrentUndoGroup(db);
+        for (const [start, end] of [
+            [49, 60],
+            [0, 1],
+        ] as const) {
+            useTimelineSelectionStore.getState().selectRange(start, end);
+            const outside = issueContextToken(currentContextSnapshot());
+            expect(
+                (
+                    await agent(db, setHoldCommand, {
+                        performers: [3],
+                        when: { context: outside },
+                    })
+                ).result,
+                `${start}-${end}`,
+            ).toMatchObject({
+                ok: false,
+                code: "edit_refused",
+                param: "when",
+            });
+        }
+        expect(await getCurrentUndoGroup(db)).toBe(group);
     });
 
     it("refuses Home, no time selection, and a context the person changed", async ({

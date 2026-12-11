@@ -3,6 +3,7 @@ import tolgee from "@/global/singletons/Tolgee";
 import { idSchema } from "@/agents/agentIds";
 import { resolveContextToken } from "@/agents/contextToken";
 import type { DbConnection, DbTransaction } from "@/db-functions/types";
+import { holdWindowInShow } from "@/timeline/holdExtent";
 import { readShowTiming } from "@/timeline/showTiming";
 import { pageFlags } from "@/timeline/timelinePlayhead";
 import { refuse } from "./runCommand";
@@ -150,7 +151,11 @@ const refusal = (
     params: Record<string, string | number> = {},
 ) => ({ refusal: refuse(code, tolgee.t(key, params), extra) });
 
-/** A context token's time selection as a span (`resolveSpan`) */
+/**
+ * A context token's time selection as a span (`resolveSpan`). An Expert selection can start at
+ * Home or run past the show's end: it acts on the part inside the show (`holdWindowInShow`, as the
+ * timeline's writes take it), the target says which, and one with no part inside is refused.
+ */
 function contextSpan(
     token: string,
     boxes: readonly SpanPage[],
@@ -167,18 +172,24 @@ function contextSpan(
         return refusal("edit_refused", "commands.holds.firstPage", {
             param: "when",
         });
-    const box = boxes.find((b) => b.start === time.start && b.end === time.end);
+    const outside = () =>
+        refusal("edit_refused", "commands.holds.selectionOutside", {
+            param: "when",
+        });
     if (atOneCount) {
         const page = boxes.find((b) => b.start < time.end && time.end <= b.end);
-        if (!page)
-            return refusal("edit_refused", "commands.holds.noTime", {
-                param: "when",
-            });
+        if (!page) return outside();
         return { kind: "beat", beat: time.end, page: page.id };
     }
-    return box
-        ? { kind: "pages", pages: [box] }
-        : { kind: "window", start: time.start, end: time.end };
+    const box = boxes.find((b) => b.start === time.start && b.end === time.end);
+    if (box) return { kind: "pages", pages: [box] };
+    const inShow = holdWindowInShow(
+        time,
+        boxes[0]?.start ?? 0,
+        boxes.at(-1)?.end ?? 0,
+    );
+    if (!inShow) return outside();
+    return { kind: "window", start: inShow.start, end: inShow.end };
 }
 
 /**

@@ -703,6 +703,7 @@
             "firstPage": "The first page is the starting positions, which have no counts. Name a later page.",
             "noTime": "The person has no time selection to act on. Name a page instead.",
             "noneChanged": "Nothing changed: the warnings say why for each marcher.",
+            "selectionOutside": "The person's time selection isn't inside the show's counts. Ask them to select counts in the show, or name a page instead.",
             "warnings": {
                 "alreadyDefined": "These marchers already have a position of their own here, so they were left as they were.",
                 "alreadyHeld": "These marchers are already {heldLower} here, so they were left as they were.",
@@ -715,7 +716,8 @@
                 "noArrival": "The move before these marchers' hold ends without arriving there, so there is nothing to hold from.",
                 "noKeyframe": "These marchers have no position of their own at that count, so there was nothing to unset.",
                 "notHeld": "These marchers aren't {heldLower} at that count, so their hold style didn't change.",
-                "notJoined": "These marchers' moves on either side of the count couldn't be joined, so only the move ending there was removed."
+                "notJoined": "These marchers' moves on either side of the count couldn't be joined, so only the move ending there was removed.",
+                "partlyHeld": "These marchers are already {heldLower} over part of this page, so the whole-page hold left them as they were."
             }
         }
     },
