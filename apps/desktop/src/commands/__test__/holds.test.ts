@@ -1,13 +1,38 @@
+/* eslint-disable max-lines-per-function */
 import { afterEach, expect } from "vitest";
+import { and, eq } from "drizzle-orm";
 import { describeDbTests, schema, type DbConnection } from "@/test/base";
 import { agentResult } from "@/agents/agentResults";
+import { allAgentTools } from "@/agents/agentTools";
+import {
+    currentContextSnapshot,
+    issueContextToken,
+} from "@/agents/contextToken";
+import { showClosed, showOpened } from "@/agents/openShow";
+import { runAgentCall } from "@/agents/runAgentCall";
 import { showRevision } from "@/agents/showRevision";
-import { getCurrentUndoGroup, performUndo } from "@/db-functions/history";
+import { readBasicRows } from "@/db-functions/basicRows";
+import {
+    getCurrentUndoGroup,
+    performUndo,
+    transactionWithHistory,
+} from "@/db-functions/history";
 import { readStepReport } from "@/db-functions/historyReport";
+import {
+    listHistorySteps,
+    resetHistorySteps,
+} from "@/db-functions/historySteps";
+import { createItems } from "@/db-functions/items";
 import { readHeldMarks } from "@/db-functions/timelineHeldMarks";
 import { setHoldStyle } from "@/db-functions/timelineHoldStyle";
+import { createTimelineShapesInTransaction } from "@/db-functions/timelineShapes";
+import {
+    setTimelineTransitionDestinationInTransaction,
+    updateTimelineTransitionsInTransaction,
+} from "@/db-functions/timelineTransitions";
 import { useEditorModeStore } from "@/stores/EditorModeStore";
 import { useTimelineSelectionStore } from "@/stores/TimelineSelectionStore";
+import { useBasicLocksStore } from "@/timeline/basicLocks";
 import { readShowTiming } from "@/timeline/showTiming";
 import { pageFlags } from "@/timeline/timelinePlayhead";
 import { holdOverWindowOn } from "@/timeline/timelineExpertHolds";
@@ -38,6 +63,8 @@ import type { CommandContext } from "../types";
 
 afterEach(() => {
     stopTimelineResolver();
+    showClosed();
+    useBasicLocksStore.getState().set(null, []);
     useTimelineSelectionStore.getState().reset();
     useEditorModeStore.setState({ mode: "expert" });
 });
@@ -478,6 +505,652 @@ describeDbTests("hold commands make the person's edits", (it) => {
                     performers: [1, 2],
                     when: { page: page2 },
                     later_pages: "follow_back",
+                }),
+        );
+    });
+});
+
+/** The move `marcherId` arrives at `endBeat` in */
+const transitionOf = async (
+    db: DbConnection,
+    marcherId: number,
+    endBeat: number,
+) =>
+    (await db
+        .select({ id: schema.timeline_assignments.transition_id })
+        .from(schema.timeline_assignments)
+        .where(
+            and(
+                eq(schema.timeline_assignments.marcher_id, marcherId),
+                eq(schema.timeline_assignments.end_beat, endBeat),
+            ),
+        )
+        .get())!.id;
+
+/** Makes a move a follow-the-leader move along a line, as the person's tools can */
+const followTheLeader = async (db: DbConnection, transitionId: number) => {
+    await transactionWithHistory(db, "ftl", async (tx) => {
+        const [shape] = await createTimelineShapesInTransaction({
+            tx,
+            newShapes: [
+                {
+                    kind: "line",
+                    geometry: {
+                        points: [
+                            [0, 0],
+                            [500, 0],
+                        ],
+                    },
+                },
+            ],
+        });
+        await setTimelineTransitionDestinationInTransaction({
+            tx,
+            transitionId,
+            destination: { kind: "shape", shapeId: shape!.id },
+        });
+        await updateTimelineTransitionsInTransaction({
+            tx,
+            modifiedTransitions: [
+                {
+                    id: transitionId,
+                    pathStyle: "follow_the_leader",
+                    pathParams: { waypoints: [] },
+                },
+            ],
+        });
+    });
+    await timelineResolverSettled();
+};
+
+/** A locked equipment item (equipment starts locked), by its marcher id */
+const lockedItem = async (db: DbConnection) => {
+    const firstBeat = await db
+        .select({ id: schema.beats.id })
+        .from(schema.beats)
+        .orderBy(schema.beats.position)
+        .get();
+    const [item] = await createItems({
+        db,
+        newItems: [
+            {
+                kind: "equipment",
+                home: [100, 100],
+                beatId: firstBeat!.id,
+                geometry: { outlineType: "rectangle", width: 2, depth: 1 },
+            },
+        ],
+    });
+    await timelineResolverSettled();
+    return item!.marcher_id;
+};
+
+/** Basic's locks as the app's host keeps them, from the show (`useBasicLocksHost`) */
+const loadBasicLocks = async (db: DbConnection) => {
+    const boxes = pageFlags((await readShowTiming(db)).pages).flatMap((f) =>
+        f.range ? [f.range] : [],
+    );
+    useBasicLocksStore
+        .getState()
+        .set(await readBasicRows(db), boxes, await readHeldMarks(db));
+};
+
+const call = (tool: string, args: unknown) => ({
+    callId: "c1",
+    tool,
+    args,
+    client: "Test Agent",
+});
+
+/**
+ * Opens the show for agents and returns a caller that calls a tool as an agent over MCP would:
+ * typed ids in and out. Opening a show forgets context tokens, so issue them after this.
+ */
+const agentOverMcp = () => {
+    const show = showOpened("Show");
+    const tools = new Map(allAgentTools().map((t) => [t.listing.name, t]));
+    return async (tool: string, args: Record<string, unknown>) =>
+        (
+            await runAgentCall(
+                call(tool, { show: show.id, ...args }),
+                tools,
+                new AbortController().signal,
+            )
+        ).result;
+};
+
+describeDbTests("hold commands, review fixes", (it) => {
+    it('refuses locked items as `locked` in every hold tool; "all" leaves items out', async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        await startTimelineResolver(db);
+        const page2 = await pageStarting(db, 9);
+        const item = await lockedItem(db);
+        const group = await getCurrentUndoGroup(db);
+        const cases: [Parameters<typeof runCommand>[0], object][] = [
+            [setHoldCommand, { when: { page: page2 } }],
+            [setHoldStyleCommand, { when: { page: page2 }, style: "stand" }],
+            [defineAsShownCommand, { when: { page: page2 } }],
+            [unsetKeyframesCommand, { when: { page: page2 } }],
+        ];
+        for (const [command, params] of cases)
+            for (const dryRun of [false, true]) {
+                const { result } = await agent(
+                    db,
+                    command,
+                    { performers: [1, item], ...params },
+                    dryRun,
+                );
+                expect(
+                    agentResult(result, command.params),
+                    command.id,
+                ).toMatchObject({
+                    ok: false,
+                    code: "locked",
+                    param: "performers",
+                    ids: [`m_${item}`],
+                });
+            }
+        expect(await getCurrentUndoGroup(db)).toBe(group);
+
+        const all = await agent(db, setHoldCommand, {
+            performers: "all",
+            when: { page: page2 },
+        });
+        expect(all.result.ok).toBe(true);
+        const changed = (all.result as { changed: { marchers: number[] } })
+            .changed.marchers;
+        expect(changed.length).toBeGreaterThan(0);
+        expect(changed).not.toContain(item);
+        expect(
+            (await readHeldMarks(db)).filter((m) => m.marcherId === item),
+        ).toEqual([]);
+    });
+
+    it("set_hold's style goes only on holds it made or that already cover the span", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        await startTimelineResolver(db);
+        const page2 = await pageStarting(db, 9);
+        // Marcher 2 is already held through page 2: the style goes on that hold, and it
+        // is a style change, not a new hold
+        await agent(db, setHoldCommand, {
+            performers: [2],
+            when: { page: page2 },
+        });
+        const styled = await agent(db, setHoldCommand, {
+            performers: [2],
+            when: { page: page2 },
+            style: "mark_time",
+        });
+        expect(styled.result).toMatchObject({
+            ok: true,
+            summary: "Changed the hold style of 1 marcher.",
+            changed: { marchers: [2] },
+        });
+        expect(styled.result).not.toHaveProperty("warnings");
+        expect(
+            (await readHeldMarks(db)).find((m) => m.marcherId === 2)!.style,
+        ).toBe("markTime");
+
+        // Marcher 1: held over counts 5 to 8 of page 2 (beats 13 to 17), and its move into
+        // that hold follows the leader, so a hold over the whole page can't take it
+        expect(
+            (
+                await agent(db, setHoldCommand, {
+                    performers: [1],
+                    when: { page: page2, counts: { from: 5, to: 8 } },
+                })
+            ).result.ok,
+        ).toBe(true);
+        await timelineResolverSettled();
+        await followTheLeader(db, await transitionOf(db, 1, 13));
+        const group = await getCurrentUndoGroup(db);
+        const skipped = await agent(db, setHoldCommand, {
+            performers: [1],
+            when: { start_beat: 9, end_beat: 17 },
+            style: "mark_time",
+        });
+        expect(skipped.result).toMatchObject({
+            ok: true,
+            changed: { marchers: [] },
+            warnings: [{ code: "follows_leader", ids: [1] }],
+        });
+        expect((skipped.result as { summary: string }).summary).not.toMatch(
+            /Held/,
+        );
+        // The hold over counts 5 to 8 kept its style, and nothing was written
+        expect(
+            (await readHeldMarks(db)).find((m) => m.marcherId === 1)?.style ??
+                null,
+        ).toBeNull();
+        expect(await getCurrentUndoGroup(db)).toBe(group);
+    });
+
+    it("across pages, a marcher held on one page keeps the warning for a page it couldn't be", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        await startTimelineResolver(db);
+        const page2 = await pageStarting(db, 9);
+        const page3 = await pageStarting(db, 17);
+        await followTheLeader(db, await transitionOf(db, 1, 25));
+        const outcome = await agent(db, setHoldCommand, {
+            performers: [1],
+            when: { pages: [page2, page3] },
+        });
+        expect(outcome.result).toMatchObject({
+            ok: true,
+            summary: "Held 1 marcher.",
+            changed: { marchers: [1] },
+            warnings: [{ code: "follows_leader", ids: [1] }],
+        });
+        const [warning] = (outcome.result as { warnings: { code: string }[] })
+            .warnings;
+        expect(warning!.code).not.toBe("already_held");
+    });
+
+    it("joins already-held pages without an already_held warning", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        await startTimelineResolver(db);
+        const page2 = await pageStarting(db, 9);
+        const page3 = await pageStarting(db, 17);
+        await agent(db, setHoldCommand, {
+            performers: [2],
+            when: { page: page2 },
+        });
+        const outcome = await agent(db, setHoldCommand, {
+            performers: [2],
+            when: { pages: [page2, page3] },
+        });
+        expect(outcome.result).toMatchObject({
+            ok: true,
+            changed: { marchers: [2] },
+        });
+        expect(outcome.result).not.toHaveProperty("warnings");
+    });
+
+    it("unset_keyframes is refused as not_ready before the timeline has loaded", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const page2 = await pageStarting(db, 9);
+        const group = await getCurrentUndoGroup(db);
+        for (const dryRun of [false, true])
+            expect(
+                (
+                    await agent(
+                        db,
+                        unsetKeyframesCommand,
+                        { performers: [1], when: { page: page2 } },
+                        dryRun,
+                    )
+                ).result,
+            ).toMatchObject({ ok: false, code: "not_ready" });
+        expect(await getCurrentUndoGroup(db)).toBe(group);
+    });
+
+    it("beats start at the show's start: beat 0 is Home", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        await startTimelineResolver(db);
+        const group = await getCurrentUndoGroup(db);
+        const nothing = await agent(db, setHoldCommand, {
+            performers: [1],
+            when: { start_beat: 0, end_beat: 1 },
+        });
+        expect(nothing.result).toMatchObject({
+            ok: false,
+            code: "invalid_params",
+            param: "when.end_beat",
+        });
+        expect(await getCurrentUndoGroup(db)).toBe(group);
+
+        // From beat 0 holds from the show's first count, and says so
+        const fromZero = await agent(db, setHoldCommand, {
+            performers: [1],
+            when: { start_beat: 0, end_beat: 5 },
+        });
+        expect(fromZero.result).toMatchObject({
+            ok: true,
+            target: { page: null, start_beat: 1, end_beat: 5 },
+            changed: { marchers: [1] },
+        });
+        expect(
+            (await readHeldMarks(db)).find((m) => m.marcherId === 1),
+        ).toMatchObject({ start: 1, end: 5 });
+    });
+
+    it("a dry run over counts doesn't claim it would hold nobody", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        await startTimelineResolver(db);
+        const page2 = await pageStarting(db, 9);
+        const { result } = await agent(
+            db,
+            setHoldCommand,
+            {
+                performers: [1, 2],
+                when: { page: page2, counts: { from: 5, to: 8 } },
+            },
+            true,
+        );
+        expect(result).toMatchObject({ ok: true, dryRun: true });
+        expect((result as { summary: string }).summary).not.toMatch(/\b0\b/);
+    });
+
+    it("takes every form of `when` through the agent boundary, typed ids in and out", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        resetHistorySteps();
+        await startTimelineResolver(db);
+        const page2 = await pageStarting(db, 9);
+        const page3 = await pageStarting(db, 17);
+        const pg2 = `pg_${page2}`;
+        const pg3 = `pg_${page3}`;
+        const overMcp = agentOverMcp();
+
+        expect(
+            await overMcp("set_hold", {
+                performers: ["m_1"],
+                when: { page: pg2 },
+            }),
+        ).toMatchObject({
+            ok: true,
+            target: { page: pg2, start_beat: 9, end_beat: 17 },
+            changed: { marchers: ["m_1"] },
+        });
+        expect(
+            await overMcp("set_hold", {
+                performers: ["m_2"],
+                when: { pages: [pg3, pg2] },
+            }),
+        ).toMatchObject({
+            ok: true,
+            target: { pages: [pg2, pg3] },
+            changed: { marchers: ["m_2"] },
+        });
+        expect(
+            await overMcp("set_hold", {
+                performers: ["m_3"],
+                when: { page: pg2, counts: { from: 5, to: 8 } },
+            }),
+        ).toMatchObject({
+            ok: true,
+            target: { page: null, start_beat: 13, end_beat: 17 },
+            changed: { marchers: ["m_3"] },
+        });
+        expect(
+            await overMcp("set_hold", {
+                performers: ["m_4"],
+                when: { start_beat: 20, end_beat: 24 },
+            }),
+        ).toMatchObject({
+            ok: true,
+            target: { page: null, start_beat: 20, end_beat: 24 },
+            changed: { marchers: ["m_4"] },
+        });
+        expect(
+            await overMcp("set_hold_style", {
+                performers: ["m_1", "m_5"],
+                when: { page: pg2, count: 8 },
+                style: "mark_time",
+            }),
+        ).toMatchObject({
+            ok: true,
+            target: { page: pg2, end_beat: 17 },
+            changed: { marchers: ["m_1"] },
+            warnings: [{ code: "not_held", ids: ["m_5"] }],
+        });
+        useTimelineSelectionStore.getState().selectRange(17, 25);
+        const token = issueContextToken(currentContextSnapshot());
+        expect(
+            await overMcp("unset_keyframes", {
+                performers: ["m_6"],
+                when: { context: token },
+            }),
+        ).toMatchObject({
+            ok: true,
+            target: { page: pg3, end_beat: 25 },
+            changed: { marchers: ["m_6"] },
+        });
+
+        // A bare number where an id belongs is refused, in every form that takes ids
+        const group = await getCurrentUndoGroup(db);
+        for (const [args, param] of [
+            [{ performers: [1], when: { page: pg2 } }, "performers.0"],
+            [{ performers: ["m_1"], when: { page: page2 } }, "when.page"],
+            [{ performers: ["m_1"], when: { pages: [page2] } }, "when.pages.0"],
+            [
+                {
+                    performers: ["m_1"],
+                    when: { page: page2, counts: { from: 1, to: 2 } },
+                },
+                "when.page",
+            ],
+        ] as const)
+            expect(await overMcp("set_hold", args), param).toMatchObject({
+                ok: false,
+                code: "invalid_params",
+                param,
+            });
+        expect(await getCurrentUndoGroup(db)).toBe(group);
+    });
+});
+
+describeDbTests("hold commands with the person's context token", (it) => {
+    it("a whole page holds from last keyframe; part of a page holds over counts, in Expert only", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        resetHistorySteps();
+        await startTimelineResolver(db);
+        const page2 = await pageStarting(db, 9);
+        useTimelineSelectionStore.getState().selectRange(9, 17);
+        const whole = issueContextToken(currentContextSnapshot());
+        expect(
+            (
+                await agent(db, setHoldCommand, {
+                    performers: [1],
+                    when: { context: whole },
+                })
+            ).result,
+        ).toMatchObject({
+            ok: true,
+            target: { page: page2, start_beat: 9, end_beat: 17 },
+            changed: { marchers: [1] },
+        });
+        expect(listHistorySteps().undo[0]!.label).toBe(
+            "Hold from last keyframe",
+        );
+
+        useTimelineSelectionStore.getState().selectRange(13, 17);
+        const part = issueContextToken(currentContextSnapshot());
+        useEditorModeStore.setState({ mode: "basic" });
+        const group = await getCurrentUndoGroup(db);
+        expect(
+            (
+                await agent(db, setHoldCommand, {
+                    performers: [2],
+                    when: { context: part },
+                })
+            ).result,
+        ).toMatchObject({ ok: false, code: "expert_only", param: "when" });
+        expect(await getCurrentUndoGroup(db)).toBe(group);
+
+        useEditorModeStore.setState({ mode: "expert" });
+        expect(
+            (
+                await agent(db, setHoldCommand, {
+                    performers: [2],
+                    when: { context: part },
+                })
+            ).result,
+        ).toMatchObject({
+            ok: true,
+            target: { page: null, start_beat: 13, end_beat: 17 },
+            changed: { marchers: [2] },
+        });
+        expect(listHistorySteps().undo[0]!.label).toBe(
+            "Hold from start flag to playhead",
+        );
+    });
+
+    it("refuses Home, no time selection, and a context the person changed", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        await startTimelineResolver(db);
+        const group = await getCurrentUndoGroup(db);
+        useTimelineSelectionStore.getState().selectHome();
+        const home = issueContextToken(currentContextSnapshot());
+        expect(
+            (
+                await agent(db, setHoldCommand, {
+                    performers: [1],
+                    when: { context: home },
+                })
+            ).result,
+        ).toMatchObject({ ok: false, code: "edit_refused", param: "when" });
+        useTimelineSelectionStore.getState().selectNothing();
+        const none = issueContextToken(currentContextSnapshot());
+        expect(
+            (
+                await agent(db, unsetKeyframesCommand, {
+                    performers: [1],
+                    when: { context: none },
+                })
+            ).result,
+        ).toMatchObject({ ok: false, code: "edit_refused", param: "when" });
+        useTimelineSelectionStore.getState().selectRange(9, 17);
+        const changed = issueContextToken(currentContextSnapshot());
+        useTimelineSelectionStore.getState().selectRange(17, 25);
+        expect(
+            (
+                await agent(db, defineAsShownCommand, {
+                    performers: [1],
+                    when: { context: changed },
+                })
+            ).result,
+        ).toMatchObject({ ok: false, code: "context_changed", param: "when" });
+        expect(await getCurrentUndoGroup(db)).toBe(group);
+    });
+});
+
+describeDbTests("hold commands in Basic", (it) => {
+    /**
+     * Page 3's shared move follows the leader, so Basic can't edit it: marchers in it are locked
+     * on page 3. Marcher 8 gets a move of its own there first.
+     */
+    async function lockPage3(db: DbConnection) {
+        const page3 = await pageStarting(db, 17);
+        await agent(db, unsetKeyframesCommand, {
+            performers: [8],
+            when: { page: page3 },
+        });
+        await agent(db, defineAsShownCommand, {
+            performers: [8],
+            when: { page: page3 },
+        });
+        await timelineResolverSettled();
+        expect(await transitionOf(db, 8, 25)).not.toBe(
+            await transitionOf(db, 2, 25),
+        );
+        await followTheLeader(db, await transitionOf(db, 2, 25));
+        useEditorModeStore.setState({ mode: "basic" });
+        await loadBasicLocks(db);
+        return page3;
+    }
+
+    it("unset_keyframes leaves Basic's locked marchers alone and names them; refuses when that's everyone", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        await startTimelineResolver(db);
+        const page3 = await lockPage3(db);
+        const group = await getCurrentUndoGroup(db);
+        expect(
+            agentResult(
+                (
+                    await agent(db, unsetKeyframesCommand, {
+                        performers: [2],
+                        when: { page: page3 },
+                    })
+                ).result,
+                unsetKeyframesCommand.params,
+            ),
+        ).toMatchObject({
+            ok: false,
+            code: "edit_refused",
+            param: "performers",
+            ids: ["m_2"],
+        });
+        expect(await getCurrentUndoGroup(db)).toBe(group);
+
+        // A dry run names who would change
+        expect(
+            (
+                await agent(
+                    db,
+                    unsetKeyframesCommand,
+                    { performers: [2, 8], when: { page: page3 } },
+                    true,
+                )
+            ).result,
+        ).toMatchObject({ ok: true, dryRun: true, changed: { marchers: [8] } });
+
+        const partial = await agent(db, unsetKeyframesCommand, {
+            performers: [2, 8],
+            when: { page: page3 },
+        });
+        expect(partial.result).toMatchObject({
+            ok: true,
+            changed: { marchers: [8] },
+            warnings: [{ code: "expert_moves_here", ids: [2] }],
+        });
+        expect(await getCurrentUndoGroup(db)).toBe(group + 1);
+    });
+
+    it("unset_keyframes makes the person's Unset here in Basic", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        await startTimelineResolver(db);
+        const page3 = await lockPage3(db);
+        await expectSameEdit(
+            db,
+            [2, 8],
+            () => unsetHere([2, 8], { beat: 25, database: db }),
+            () =>
+                agent(db, unsetKeyframesCommand, {
+                    performers: [2, 8],
+                    when: { page: page3 },
+                }),
+        );
+    });
+
+    it("set_hold on whole pages works in Basic, as the person's Hold from last keyframe", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        await startTimelineResolver(db);
+        useEditorModeStore.setState({ mode: "basic" });
+        const page2 = await pageStarting(db, 9);
+        await expectSameEdit(
+            db,
+            [1, 2],
+            () => holdFromPreviousOn(PAGE2, [1, 2], db),
+            () =>
+                agent(db, setHoldCommand, {
+                    performers: [1, 2],
+                    when: { page: page2 },
                 }),
         );
     });

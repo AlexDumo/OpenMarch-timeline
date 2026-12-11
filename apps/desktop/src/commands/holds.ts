@@ -3,7 +3,8 @@ import tolgee from "@/global/singletons/Tolgee";
 import { idSchema } from "@/agents/agentIds";
 import { showRevision } from "@/agents/showRevision";
 import { readBasicRows } from "@/db-functions/basicRows";
-import { transactionWithHistory } from "@/db-functions/history";
+import { setStepLabel, transactionWithHistory } from "@/db-functions/history";
+import { lockedItemMarcherIdsInTransaction } from "@/db-functions/lockedItems";
 import { getMarcherRowsIncludingItems } from "@/db-functions/marcher";
 import { readHeldMarks } from "@/db-functions/timelineHeldMarks";
 import { isInsideHeldMark } from "@/db-functions/timelineHeldArrival";
@@ -25,6 +26,7 @@ import { unsetMarchersAtInTransaction } from "@/db-functions/timelineUnset";
 import type { DbConnection, DbTransaction } from "@/db-functions/types";
 import { isBasicMode } from "@/stores/EditorModeStore";
 import { lockedMarchersByPage } from "@/timeline/basicSimple";
+import { TimelineNotReadyError } from "@/timeline/timelineCoordinateWrites";
 import { holdEntryIds } from "@/timeline/holdMenuState";
 import type { HoldStyle } from "@/timeline/holdStyle";
 import { holdTerms } from "@/timeline/holdTerms";
@@ -87,6 +89,9 @@ const performers = z
 
 type Performers = z.infer<typeof performers>;
 
+const ascending = (ids: Iterable<number>) =>
+    [...new Set(ids)].sort((a, b) => a - b);
+
 const STYLES = {
     stand: "stand",
     mark_time: "markTime",
@@ -102,7 +107,10 @@ const styleSchema = z
         'What their feet do while held: "stand", "mark_time", "high_mark_time", or "show_setting" for the show\'s own setting (Show settings, "On a hold").',
     );
 
-/** The marchers `who` names, or the refusal for ids that aren't in the show */
+/**
+ * The marchers `who` names, or the refusal for ids that aren't in the show (`not_found`) or are
+ * locked items (`locked`), as every agent position edit refuses them (`positionEdit.ts`)
+ */
 async function performerIds(
     db: DbConnection,
     who: Performers,
@@ -124,6 +132,18 @@ async function performerIds(
                 }),
                 { param: "performers", ids: unknown },
             ),
+        };
+    // A locked item isn't edited by accident: naming one is refused rather than half done
+    const locked = await lockedItemMarcherIdsInTransaction(
+        db as unknown as DbTransaction,
+        who,
+    );
+    if (locked.size > 0)
+        return {
+            refusal: refuse("locked", tolgee.t("commands.refusals.locked"), {
+                param: "performers",
+                ids: ascending(locked),
+            }),
         };
     return [...who];
 }
@@ -174,7 +194,13 @@ async function writeOnce<R>(
                     tolgee.t("commands.refusals.changedWhilePlanning"),
                 ),
             };
-        return { refusal: timelineRefusal(error) };
+        // A refusal from the write that names marchers names them by the parameter they came in
+        const refusal = timelineRefusal(error);
+        return {
+            refusal: refusal.ids
+                ? { ...refusal, param: "performers" }
+                : refusal,
+        };
     }
 }
 
@@ -234,24 +260,25 @@ const DEFINE_SKIP_CODES: Record<SetAsShownSkip["state"], WarningCode> = {
     midMove: "mid_move",
 };
 
-const ascending = (ids: Iterable<number>) =>
-    [...new Set(ids)].sort((a, b) => a - b);
-
 /** The success after a write: what changed, or that nothing did and the warnings say why */
 function resultOf({
     span,
     changed,
     warnings,
     summaryKey,
+    summary: given,
 }: {
     span: ResolvedSpan;
     changed: readonly number[];
     warnings: CommandWarning[];
     summaryKey: string;
+    /** The summary when something changed, if not `summaryKey` counting `changed` */
+    summary?: string;
 }): CommandResult {
     const summary =
         changed.length > 0
-            ? tolgee.t(summaryKey, { ...holdTerms(), count: changed.length })
+            ? (given ??
+              tolgee.t(summaryKey, { ...holdTerms(), count: changed.length }))
             : tolgee.t(
                   warnings.length > 0
                       ? "commands.holds.noneChanged"
@@ -264,17 +291,22 @@ function resultOf({
     });
 }
 
-/** A dry run's result: who would change, when that can be told before the write */
+/**
+ * A dry run's result: who would change, when that can be told before the write. When it can't
+ * (a hold over counts, or before the timeline has loaded), the summary gives no count.
+ */
 function dryRunOf(
     span: ResolvedSpan,
     summaryKey: string,
     wouldChange: readonly number[] | null,
 ): CommandResult {
     return succeed(
-        tolgee.t(summaryKey, {
-            ...holdTerms(),
-            count: wouldChange?.length ?? 0,
-        }),
+        wouldChange
+            ? tolgee.t(summaryKey, {
+                  ...holdTerms(),
+                  count: wouldChange.length,
+              })
+            : tolgee.t("commands.holds.dryRunUncounted"),
         {
             target: spanTarget(span),
             ...(wouldChange ? { changed: { marchers: [...wouldChange] } } : {}),
@@ -328,8 +360,34 @@ const asksForWindow = (when: SpanWhen) =>
 // set_hold
 
 /**
- * `set_hold`'s write: Hold from last keyframe on each page, or Hold over the window, then the
- * style on the holds each page's end or the window's end is inside
+ * Skips a marcher changed elsewhere in the same call doesn't need: "already held here" on one page
+ * when it was held or styled on another. A reason it couldn't be changed (a shape, a move across
+ * the page's edge) is still named, page by page.
+ */
+const SUPPRESSED_WHEN_CHANGED: ReadonlySet<WarningCode> = new Set([
+    "already_held",
+    "already_defined",
+]);
+
+/** The warnings for `skips`, less those `SUPPRESSED_WHEN_CHANGED` for a marcher in `changed` */
+const skipWarnings = (
+    skips: readonly { marcherId: number; code: WarningCode }[],
+    changed: ReadonlySet<number>,
+) =>
+    warningsOf(
+        skips.filter(
+            (s) =>
+                !(
+                    SUPPRESSED_WHEN_CHANGED.has(s.code) &&
+                    changed.has(s.marcherId)
+                ),
+        ),
+    );
+
+/**
+ * `set_hold`'s write: Hold from last keyframe on each page, or Hold over the window. With a
+ * style, the style then goes on the holds of the marchers held there: newly, or already (their
+ * hold covers the page or the window). A marcher the hold skipped keeps its holds as they were.
  */
 async function holdInTransaction(
     tx: DbTransaction,
@@ -337,71 +395,74 @@ async function holdInTransaction(
     ids: readonly number[],
     style: StyleName | undefined,
 ): Promise<{
-    result: { changed: number[]; warnings: CommandWarning[] };
+    result: { held: number[]; styled: number[]; warnings: CommandWarning[] };
     changedAny: boolean;
 }> {
     const held = new Set<number>();
     const skips: { marcherId: number; code: WarningCode }[] = [];
-    // Where the style goes: the holds each page's end, or the window's end, is inside
-    const ends: number[] = [];
-    if (span.kind === "pages") {
-        // Page by page in show order: touching holds join, as the person holding
-        // page 6 and then page 7 gets
-        for (const page of span.pages) {
-            const result = await holdFromPreviousPageInTransaction({
-                tx,
-                pageBox: page,
-                marcherIds: ids,
-            });
-            result.held.forEach((id) => held.add(id));
-            for (const skip of result.skipped)
-                skips.push({
-                    marcherId: skip.marcherId,
-                    code: HOLD_SKIP_CODES[skip.reason],
-                });
-            ends.push(page.end);
-        }
-    } else {
-        const result = await holdOverWindowInTransaction({
-            tx,
-            window: span,
-            marcherIds: ids,
-        });
+    // Each page's end, or the window's end, and the marchers held there
+    const heldAt: { end: number; ids: number[] }[] = [];
+    // Page by page in show order: touching holds join, as the person holding page 6 and then
+    // page 7 gets
+    const parts = span.kind === "pages" ? span.pages : [span];
+    for (const part of parts) {
+        const result =
+            span.kind === "pages"
+                ? await holdFromPreviousPageInTransaction({
+                      tx,
+                      pageBox: part,
+                      marcherIds: ids,
+                  })
+                : await holdOverWindowInTransaction({
+                      tx,
+                      window: part,
+                      marcherIds: ids,
+                  });
         result.held.forEach((id) => held.add(id));
         for (const skip of result.skipped)
             skips.push({
                 marcherId: skip.marcherId,
                 code: HOLD_SKIP_CODES[skip.reason],
             });
-        ends.push(span.end);
+        heldAt.push({
+            end: part.end,
+            ids: [
+                ...result.held,
+                ...result.skipped
+                    .filter((skip) => skip.reason === "held")
+                    .map((skip) => skip.marcherId),
+            ],
+        });
     }
     const styled = new Set<number>();
     if (style !== undefined)
-        for (const beat of ends)
+        for (const { end, ids: there } of heldAt)
             (
                 await setHoldStyleInTransaction({
                     tx,
-                    marcherIds: ids,
-                    beat,
+                    marcherIds: there,
+                    beat: end,
                     style: STYLES[style],
                 })
             ).changed.forEach((id) => styled.add(id));
-    // A marcher held on one page and skipped on another is held: name only those held
-    // nowhere
-    const notHeld = skips.filter(
-        (s) =>
-            !held.has(s.marcherId) &&
-            // Already held and now styled is what was asked
-            !(s.code === "already_held" && styled.has(s.marcherId)),
-    );
     return {
         result: {
-            changed: ascending([...held, ...styled]),
-            warnings: warningsOf(notHeld),
+            held: ascending(held),
+            styled: ascending(styled),
+            warnings: skipWarnings(skips, new Set([...held, ...styled])),
         },
         changedAny: held.size > 0 || styled.size > 0,
     };
 }
+
+/** set_hold's step label: Hold from last keyframe on whole pages, else over the window */
+const holdLabel = (overWindow: boolean) =>
+    tolgee.t(
+        overWindow
+            ? "actions.batchEdit.holdOverWindow"
+            : "actions.batchEdit.holdFromPrevious",
+        holdTerms(),
+    );
 
 const setHoldParams = z
     .object({
@@ -428,18 +489,15 @@ export const setHoldCommand: CommandDefinition<SetHoldParams> = {
         destructive: true,
         idempotent: true,
     },
-    stepLabel: ({ when }) =>
-        tolgee.t(
-            asksForWindow(when)
-                ? "actions.batchEdit.holdOverWindow"
-                : "actions.batchEdit.holdFromPrevious",
-            holdTerms(),
-        ),
+    // A context token's label is set once its time selection is read (`run`)
+    stepLabel: ({ when }) => holdLabel(asksForWindow(when)),
     stepPage: ({ when }) => ("page" in when ? when.page : null),
     run: async ({ performers: who, when, style }, ctx) => {
         const span = await resolveSpan(when, ctx.db);
         if ("refusal" in span) return span.refusal;
         if (span.kind === "beat") throw new Error("set_hold takes no count");
+        if (spanFormOf(when) === "context")
+            setStepLabel(ctx.db, holdLabel(span.kind === "window"));
         // A context's selection that isn't a whole page holds over counts, which needs Expert
         if (span.kind === "window" && isBasicMode())
             return expertOnlyRefusal("commands.setHold.title");
@@ -462,11 +520,33 @@ export const setHoldCommand: CommandDefinition<SetHoldParams> = {
             holdInTransaction(tx, span, ids, style),
         );
         if ("refusal" in written) return written.refusal;
+        const { held, styled, warnings } = written.result;
+        // Styling a hold they were already in isn't holding them: said apart
+        const restyled = styled.filter((id) => !held.includes(id));
+        const summary = [
+            ...(held.length > 0
+                ? [
+                      tolgee.t("commands.setHold.summary", {
+                          ...holdTerms(),
+                          count: held.length,
+                      }),
+                  ]
+                : []),
+            ...(restyled.length > 0
+                ? [
+                      tolgee.t("commands.setHoldStyle.summary", {
+                          ...holdTerms(),
+                          count: restyled.length,
+                      }),
+                  ]
+                : []),
+        ].join(" ");
         return resultOf({
             span,
-            changed: written.result.changed,
-            warnings: written.result.warnings,
+            changed: ascending([...held, ...styled]),
+            warnings,
             summaryKey: "commands.setHold.summary",
+            summary,
         });
     },
 };
@@ -637,9 +717,7 @@ export const defineAsShownCommand: CommandDefinition<DefineAsShownParams> = {
             return {
                 result: {
                     changed: ascending(changed),
-                    warnings: warningsOf(
-                        skips.filter((s) => !changed.has(s.marcherId)),
-                    ),
+                    warnings: skipWarnings(skips, changed),
                 },
                 changedAny: changed.size > 0,
             };
@@ -677,6 +755,20 @@ async function basicLockedAt(
     ).get(index);
     return new Set(locked?.keys() ?? []);
 }
+
+/** Who an Unset plan leaves alone, and why: no keyframe there, or locked by Basic */
+const plannedSkips = (
+    ids: readonly number[],
+    plan: { targets: readonly number[]; locked: readonly number[] },
+): { marcherId: number; code: WarningCode }[] => [
+    ...ids
+        .filter((id) => !plan.targets.includes(id) && !plan.locked.includes(id))
+        .map((marcherId) => ({ marcherId, code: "no_keyframe" as const })),
+    ...plan.locked.map((marcherId) => ({
+        marcherId,
+        code: "expert_moves_here" as const,
+    })),
+];
 
 const unsetParams = z
     .object({
@@ -724,27 +816,16 @@ export const unsetKeyframesCommand: CommandDefinition<UnsetKeyframesParams> = {
         // Who has a keyframe there, from the resolver once every write has reached it, less
         // Basic's locks: as the person's Unset chooses (`planUnset`)
         await timelineResolverSettled();
+        const { resolver } = useTimelineResolverStore.getState();
+        // Before the timeline has loaded nobody seems to have a keyframe: wait, don't say so
+        if (!resolver) return timelineRefusal(new TimelineNotReadyError());
         const plan = planUnset({
-            resolver: useTimelineResolverStore.getState().resolver,
+            resolver,
             marcherIds: ids,
             beat: span.beat,
             locked: await basicLockedAt(ctx.db, span.beat),
         });
-        const planned: { marcherId: number; code: WarningCode }[] = [
-            ...ids
-                .filter(
-                    (id) =>
-                        !plan.targets.includes(id) && !plan.locked.includes(id),
-                )
-                .map((marcherId) => ({
-                    marcherId,
-                    code: "no_keyframe" as const,
-                })),
-            ...plan.locked.map((marcherId) => ({
-                marcherId,
-                code: "expert_moves_here" as const,
-            })),
-        ];
+        const planned = plannedSkips(ids, plan);
         // Everyone with a keyframe there is locked: Basic won't take it (as positionEdit refuses)
         if (plan.targets.length === 0 && plan.locked.length > 0)
             return refuse(

@@ -697,8 +697,9 @@
             "title": "Unset keyframes"
         },
         "holds": {
-            "beatsOutside": "Those beats aren't in the show. Give an end beat after the start beat, at most {end}.",
+            "beatsOutside": "Those beats aren't in the show. Give an end beat after the start beat and after beat {start} (the show's first count), at most {end}.",
             "countsOutside": "Those counts aren't in the page. Use counts from 1 to {counts}.",
+            "dryRunUncounted": "Would make this edit. Who it changes is known only when it runs; marchers it can't change are named in warnings then.",
             "firstPage": "The first page is the starting positions, which have no counts. Name a later page.",
             "noTime": "The person has no time selection to act on. Name a page instead.",
             "noneChanged": "Nothing changed: the warnings say why for each marcher.",

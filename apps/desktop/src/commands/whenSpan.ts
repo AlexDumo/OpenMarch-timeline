@@ -73,7 +73,7 @@ const forms = {
                 .int()
                 .min(0)
                 .describe(
-                    "Where the span starts, in beats from the show's start.",
+                    "Where the span starts, in beats from the show's start. Beat 0 is the starting positions (Home), which have no counts: a span from there starts at the show's first count, and the result's `target` says so.",
                 ),
             end_beat: z
                 .number()
@@ -201,6 +201,7 @@ export async function resolveSpan(
     const boxes: SpanPage[] = flags.flatMap((f) =>
         f.range ? [{ id: f.page.id, ...f.range }] : [],
     );
+    const showStart = boxes[0]?.start ?? 0;
     const showEnd = boxes.at(-1)?.end ?? 0;
     const home = flags[0]?.page.id;
     /** The page `id`'s box, or the refusal for a page that isn't there or is Home */
@@ -282,17 +283,20 @@ export async function resolveSpan(
         }
         case "beats": {
             const { start_beat, end_beat } = when as FormOf<"beats">;
-            if (end_beat <= start_beat || end_beat > showEnd)
+            // Home has no counts: a span from it starts at the show's first count, as the
+            // timeline's writes take it (`holdWindowInShow`), and the target says so
+            const start = Math.max(start_beat, showStart);
+            if (end_beat <= start || end_beat > showEnd)
                 return refusal(
                     "invalid_params",
                     "commands.holds.beatsOutside",
                     {
                         param: "when.end_beat",
-                        expected: `a beat after start_beat, at most ${showEnd}`,
+                        expected: `a beat after start_beat and after ${showStart}, at most ${showEnd}`,
                     },
-                    { end: showEnd },
+                    { start: showStart, end: showEnd },
                 );
-            return { kind: "window", start: start_beat, end: end_beat };
+            return { kind: "window", start, end: end_beat };
         }
         case "context":
             return contextSpan(
