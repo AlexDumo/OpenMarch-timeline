@@ -9,6 +9,7 @@ import {
     bendOf,
     ellipseOf,
     flippedArc,
+    guidePoint,
     isArcParams,
     MIDDLE_KEY,
     withBend,
@@ -52,9 +53,10 @@ import {
 import type { ShapeContext, XY } from "../../types";
 
 /**
- * The Arc (#634): drawn end to end, stretched by its handles as a box is (onto an ellipse when one
- * way only), its degrees set in the editor round its circle, spaced as a Line, closed by its chord
- * or round to a circle. Driven through the shape session with the real Arc kind.
+ * The Arc (#634): drawn end to end, its ends moved anywhere (round its circle past a half turn),
+ * stretched front to back by its middle (onto an ellipse, and through its ends to bow the other
+ * way), its degrees set in the editor round its circle, spaced as a Line, closed by its chord or
+ * round to a circle. Driven through the shape session with the real Arc kind.
  */
 
 const STEP = 10;
@@ -624,10 +626,131 @@ describe("stretching it (owner on #634)", () => {
         );
     });
 
-    it("won't bring its ends closer than half a step", () => {
-        const t = halfTurn();
-        const after = onHandle(t, "p1", { x: 101, y: 201 });
-        expect(paramsOf(after).points).toEqual(paramsOf(t).points);
+    it("stops an end half a step from the other, even partway through a drag", () => {
+        let t = halfTurn();
+        const at = t.kind
+            .handles(t.params, t.spots, null)
+            .find((h) => h.key === "p1")!.at;
+        t = press(t, at, env);
+        t = pointerMove(t, { x: 200, y: 230 }, env);
+        t = pointerMove(t, { x: 101, y: 201 }, env);
+        t = release(t, ctx, null);
+        const p = paramsOf(t);
+        expect(p.points[0]).toMatchObject({ x: 100, y: 200 });
+        expect(dist(p.points[1]!, p.points[0]!)).toBeCloseTo(half, 6);
+    });
+
+    it("keeps the other end where it is with the interval locked, whichever end moves", () => {
+        for (const key of ["p0", "p1"] as const) {
+            let t = halfTurn();
+            t = edit(t, arcTool.lock!.toggle(t.params, t.spots, env), ctx);
+            const before = paramsOf(t);
+            const length = linePath(before).length;
+            const other = before.points[key === "p0" ? 1 : 0]!;
+            t = onHandle(
+                t,
+                key,
+                key === "p0" ? { x: 70, y: 170 } : { x: 190, y: 230 },
+            );
+            const p = paramsOf(t);
+            const kept = p.points[key === "p0" ? 1 : 0]!;
+            expect(dist(kept, other)).toBeLessThan(1e-6);
+            expect(linePath(p).length).toBeCloseTo(length, 6);
+            expect(bendOf(p)).toBeCloseTo(180, 6);
+        }
+    });
+
+    it("slides an end round its circle past a half turn, the circle staying", () => {
+        let t = halfTurn();
+        t = edit(t, withSweep(paramsOf(t), 270), ctx);
+        const g = arcGuide(paramsOf(t))!;
+        const first = { ...paramsOf(t).points[0]! };
+        // p1 pulled straight off the circle, a quarter turn back round it from where it was
+        const end = paramsOf(t).points[1]!;
+        const out = {
+            x: g.center.x + (end.x - g.center.x) * 3,
+            y: g.center.y + (end.y - g.center.y) * 3,
+        };
+        t = onHandle(t, "p1", out);
+        let p = paramsOf(t);
+        let now = arcGuide(p)!;
+        expect(dist(now.center, g.center)).toBeLessThan(1e-6);
+        expect(now.rx).toBeCloseTo(g.rx, 6);
+        expect(dist(p.points[0]!, first)).toBeLessThan(1e-6);
+        expect(Math.abs(bendOf(p))).toBeCloseTo(270, 6);
+        // Round toward the first end: fewer degrees, the same circle
+        const toward = {
+            x: g.center.x + (first.x - g.center.x) * 2,
+            y: g.center.y + (first.y - g.center.y) * 2 + 40,
+        };
+        t = onHandle(t, "p1", toward);
+        p = paramsOf(t);
+        now = arcGuide(p)!;
+        expect(now.rx).toBeCloseTo(g.rx, 6);
+        expect(dist(p.points[0]!, first)).toBeLessThan(1e-6);
+        expect(Math.abs(bendOf(p))).toBeGreaterThan(300);
+        // Whole degrees with the ladder on
+        expect(Math.abs(bendOf(p) - Math.round(bendOf(p)))).toBeLessThan(1e-6);
+        // Round past the other end, it stops short of a full turn
+        const wide = edit(
+            halfTurn(),
+            withSweep(paramsOf(halfTurn()), 270),
+            ctx,
+        );
+        const w = arcGuide(paramsOf(wide))!;
+        const past = guidePoint(w, w.start + Math.sign(w.sweep) * 0.2);
+        const stopped = paramsOf(onHandle(wide, "p1", past));
+        expect(Math.abs(bendOf(stopped))).toBeCloseTo(359, 6);
+        // There's no direction to keep round a circle: constrain does nothing
+        expect(arcTool.honors!.handle!("p1", false, p, 7).constrain).toBe(
+            undefined,
+        );
+    });
+
+    it("moves both ends round evenly past a half turn with fromCenter", () => {
+        let t = halfTurn();
+        t = edit(t, withSweep(paramsOf(t), 300), ctx);
+        const g = arcGuide(paramsOf(t))!;
+        const middle = bendHandlePoint(paramsOf(t));
+        const end = paramsOf(t).points[1]!;
+        t = onHandle(
+            t,
+            "p1",
+            { x: end.x, y: end.y - 15 },
+            { ...env, fromCenter: true },
+        );
+        const p = paramsOf(t);
+        expect(dist(bendHandlePoint(p), middle)).toBeLessThan(1e-6);
+        expect(arcGuide(p)!.rx).toBeCloseTo(g.rx, 6);
+        expect(Math.abs(bendOf(p))).not.toBeCloseTo(300, 0);
+    });
+
+    it("flips about its circle's center with fromCenter, the same on both sides", () => {
+        // A 90° arc from (0, 0) to (40, 0), bowing up: its center below the ends' line
+        const p = arc(90);
+        const g = arcGuide(p)!;
+        const middle = bendHandlePoint(p);
+        const press0 = (q: XY) =>
+            arcTool.dragHandle!(p, 6, MIDDLE_KEY, q, {
+                ...fine,
+                fromCenter: true,
+            }) as LineParams;
+        const above = press0({ x: middle.x, y: g.center.y - 0.5 });
+        const below = press0({ x: middle.x, y: g.center.y + 0.5 });
+        expect(Math.sign(bendOf(above))).toBe(Math.sign(bendOf(p)));
+        expect(Math.sign(bendOf(below))).toBe(-Math.sign(bendOf(p)));
+        // Mirror images across the line through the center, which stays: as shallow as an arc goes
+        // on either side, and its handle on the pointer's side
+        above.points.forEach((q, i) => {
+            expect(below.points[i]!.x).toBeCloseTo(q.x, 6);
+            expect(below.points[i]!.y - g.center.y).toBeCloseTo(
+                g.center.y - q.y,
+                6,
+            );
+        });
+        expect(bendHandlePoint(above).y).toBeLessThan(g.center.y);
+        expect(bendHandlePoint(below).y).toBeGreaterThan(g.center.y);
+        expect(dist(arcGuide(below)!.center, g.center)).toBeLessThan(1e-6);
     });
 
     it("sticks back to a circle near equal sizes", () => {
