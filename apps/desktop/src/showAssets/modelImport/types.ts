@@ -210,6 +210,11 @@ export interface ImportedModel {
         thumbnail: Uint8Array;
         /** Beside a level heavier than Light: the Light copy, for devices that can't draw it */
         light?: Uint8Array;
+        /**
+         * Beside an Original-detail model whose textures were shrunk: the same model with its
+         * textures up to `EXPORT_TEXTURE_CAP`, for a Full-quality video export (fork #1522)
+         */
+        export?: Uint8Array;
     };
     sidecar: ModelSidecar;
     credits: ModelCredits;

@@ -141,6 +141,15 @@ export default function DetailChoice({
                     <T keyName="props.import.detail.heavy" />
                 </p>
             )}
+            {model.parts.export && (
+                // Original keeps its textures full size for a Full video export (fork #1522)
+                <p
+                    className="text-sub text-text-subtitle"
+                    data-testid="model-import-detail-export-textures"
+                >
+                    <T keyName="props.import.detail.exportTextures" />
+                </p>
+            )}
             <Button
                 size="compact"
                 variant="secondary"

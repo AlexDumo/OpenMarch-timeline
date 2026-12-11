@@ -4402,6 +4402,7 @@
     "props.import.detail.levels.original": "Detail level on the import review: the model as the file has it, not simplified.",
     "props.import.detail.cost": "Line under the detail level on the import review. {triangles} is the triangle count of the model as stored; {size} is how much it adds to the show file (e.g. 3.9 MB); {performers} compares how heavy one placed copy is to draw with one marcher in the 3D View.",
     "props.import.detail.heavy": "Note shown when the user keeps a level heavier than Light: most computers draw it fine; if the 3D View stutters it switches to the Light copy, which the show also stores.",
+    "props.import.detail.exportTextures": "Note under the Detail choice when importing a 3D prop model at Original detail whose textures were large: the show also keeps a copy with its textures at full size (up to 4096 px), used only by video exports at Full quality (exportCoordinates.videoQualityFull). The size above already includes it.",
     "props.import.compare.open": "Button on the import review that opens a window comparing the model in 3D at the chosen detail level and the original. The ellipsis means it opens a window.",
     "props.import.compare.title": "Title of the window that shows the imported model in 3D, to compare detail levels.",
     "props.import.compare.description": "Line under the title of the 3D comparison window: drag in the view to turn the model, and switch between versions (the chosen level and the original) to see what simplifying changed.",

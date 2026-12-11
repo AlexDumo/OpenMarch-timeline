@@ -75,6 +75,7 @@ import {
     releaseLibraryModel,
     setDrawnLibraryModels,
 } from "./libraryModelAssets";
+import { fullDetail } from "@/view3d/core/exportDetail";
 
 interface PitModelsProps {
     fieldProperties: FieldProperties;
@@ -220,9 +221,12 @@ export default function PitModels({ fieldProperties }: PitModelsProps) {
                     needed.set(
                         k,
                         detail === "high"
-                            ? lightenHeavy && imported.lightHash
-                                ? imported.lightHash
-                                : imported.modelHash
+                            ? fullDetail() && imported.exportHash
+                                ? // A Full video export: full-size textures (#1522)
+                                  imported.exportHash
+                                : lightenHeavy && imported.lightHash
+                                  ? imported.lightHash
+                                  : imported.modelHash
                             : imported.distantHash,
                     );
                     continue;

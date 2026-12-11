@@ -403,6 +403,30 @@ describe("importModel", () => {
                 );
         });
 
+        it("keeps them larger beside an Original model, for a Full video export (#1522)", async () => {
+            const glb = await withTexture(
+                await solidPng(2048, 2048, [200, 50, 50, 255]),
+            );
+            const original = imported(
+                await run([picked("chair-2k.glb", glb)], {
+                    detail: "original",
+                }),
+            );
+            const longest = async (bytes: Uint8Array) =>
+                Math.max(
+                    ...(await readGlb(bytes))
+                        .getRoot()
+                        .listTextures()
+                        .map((texture) => Math.max(...texture.getSize()!)),
+                );
+            expect(await longest(original.parts.model)).toBe(1024);
+            expect(original.parts.export).toBeInstanceOf(Uint8Array);
+            expect(await longest(original.parts.export!)).toBe(2048);
+            // Light (the default) keeps none
+            const light = imported(await run([picked("chair-2k.glb", glb)]));
+            expect(light.parts.export).toBeUndefined();
+        });
+
         it("refuses one past 8192 px from its header, before decoding", async () => {
             const glb = await withTexture(pngHeaderOnly(16384, 16384));
             expect(

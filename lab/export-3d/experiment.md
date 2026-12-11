@@ -11,6 +11,7 @@ questions:
   - Was anything in the video wrong or missing compared with the 3D View (performers, props, crowd, venue)?
   - Was it clear what Picture does in the Export video dialog?
   - Could you see a difference between Draft and Full? Was Full worth the extra time?
+  - With an Original-detail imported model close to a camera, did Full show its textures sharp?
 ---
 
 Open a show with music and a few pages.
@@ -30,5 +31,9 @@ Open a show with music and a few pages.
   difference best.
 - Watch the video next to the 3D View playing the same cuts.
 
-Original-detail imported models keep their full-size textures for export in a later build.
+- Import a 3D prop model with large textures (**Import a 3D model…**) and choose **Original**
+  detail: the review says its textures are also kept full size. Place it near a camera and
+  export at **Full**: up close it should be as sharp as the file; at **Draft** it looks as in the
+  3D View.
+
 On Linux the file is WebM for now.

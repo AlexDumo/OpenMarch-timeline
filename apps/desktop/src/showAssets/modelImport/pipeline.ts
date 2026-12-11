@@ -61,6 +61,7 @@ import {
     IMAGE_TYPES,
     MAX_IMPORT_BYTES,
     MODEL_IMPORT_VERSION,
+    EXPORT_TEXTURE_CAP,
     OUTPUT_EXTENSIONS,
     PLAUSIBLE_SIZE_M,
     TEXTURE_CAP,
@@ -130,15 +131,20 @@ export async function importModel(
         // After simplifying, which can move the lowest point
         placeOnGround(scene, root, report);
         stripExtras(doc);
+        // Original detail keeps a copy with its textures much larger, for a Full video export
+        // (#1522); the 3D View draws the model at the usual cap
+        const full =
+            detail.row &&
+            detail.level === "original" &&
+            hasTextureOver(doc, TEXTURE_CAP)
+                ? cloneDocument(doc)
+                : null;
         await shrinkTextures(doc, TEXTURE_CAP, env.images, report);
-        await doc.transform(
-            dedup({
-                propertyTypes: [PropertyType.ACCESSOR, PropertyType.TEXTURE],
-            }),
-            // Solid-color textures stay: finding them needs ndarray-pixels, which the worker
-            // leaves out (it calls Function() as it loads)
-            prune({ keepAttributes: true, keepSolidTextures: true }),
-        );
+        await tidy(doc);
+        if (full) {
+            await shrinkTextures(full, EXPORT_TEXTURE_CAP, env.images, null);
+            await tidy(full);
+        }
 
         // A level heavier than Light keeps a Light copy beside it, for devices that can't draw it
         const light =
@@ -154,6 +160,7 @@ export async function importModel(
         // Each copy's materials are merged last, once nothing simplifies from it any more
         const model = await writeMerged(io, doc);
         const lightBytes = light ? await writeMerged(io, light.doc) : null;
+        const exportBytes = full ? await writeMerged(io, full) : null;
         const sidecar: ModelSidecar = {
             format: "openmarch-model/1",
             importVersion: MODEL_IMPORT_VERSION,
@@ -183,6 +190,7 @@ export async function importModel(
                     distant: distant.bytes,
                     thumbnail: derived.thumbnail,
                     ...(lightBytes ? { light: lightBytes } : {}),
+                    ...(exportBytes ? { export: exportBytes } : {}),
                 },
                 sidecar,
                 credits: creditsOf(opened.json),
@@ -759,6 +767,29 @@ function stripExtras(doc: Document): void {
         for (const property of list) property.setExtras({});
     for (const mesh of root.listMeshes())
         for (const prim of mesh.listPrimitives()) prim.setExtras({});
+}
+
+/** Whether any texture is longer than `cap` on an edge. */
+function hasTextureOver(doc: Document, cap: number): boolean {
+    return doc
+        .getRoot()
+        .listTextures()
+        .some((texture) => {
+            const size = texture.getSize();
+            return !!size && Math.max(size[0], size[1]) > cap;
+        });
+}
+
+/** Shares identical data and drops what nothing uses, after textures are sized. */
+async function tidy(doc: Document): Promise<void> {
+    await doc.transform(
+        dedup({
+            propertyTypes: [PropertyType.ACCESSOR, PropertyType.TEXTURE],
+        }),
+        // Solid-color textures stay: finding them needs ndarray-pixels, which the worker
+        // leaves out (it calls Function() as it loads)
+        prune({ keepAttributes: true, keepSolidTextures: true }),
+    );
 }
 
 /** Shrinks every texture longer than `cap` on an edge, keeping its format and aspect. */
