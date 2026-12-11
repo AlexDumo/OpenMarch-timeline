@@ -1,4 +1,4 @@
-import { T } from "@tolgee/react";
+import { T, useTranslate } from "@tolgee/react";
 import { Switch } from "@openmarch/ui";
 import {
     FIELD_VENUE_AROUND,
@@ -28,6 +28,7 @@ const VENUE_LOOKS: readonly Exclude<FieldVenueLook, "off">[] = [
 ];
 
 export default function FieldSettings() {
+    const { t } = useTranslate();
     const uiSettings = useUiSettingsStore((s) => s.uiSettings);
     const setUiSettings = useUiSettingsStore((s) => s.setUiSettings);
     const change = (patch: Partial<UiSettings>) =>
@@ -76,23 +77,6 @@ export default function FieldSettings() {
                         }
                     />
                 </SettingRow>
-
-                {/* Pathways M2 (#1095): trails and line orders, off until turned on */}
-                <SettingRow
-                    label={<T keyName="settings.field.followTheLeader" />}
-                    htmlFor="field-follow-the-leader"
-                    description={
-                        <T keyName="settings.field.followTheLeader.description" />
-                    }
-                >
-                    <Switch
-                        id="field-follow-the-leader"
-                        checked={uiSettings.followTheLeader === true}
-                        onCheckedChange={(followTheLeader) =>
-                            change({ followTheLeader })
-                        }
-                    />
-                </SettingRow>
             </SettingsPanel>
 
             <SettingsPanel heading={<T keyName="fieldDisplay.labels" />}>
@@ -105,6 +89,7 @@ export default function FieldSettings() {
                         value={uiSettings.marcherLabelSize ?? "auto"}
                         options={LABEL_SIZES}
                         keyPrefix="settings.field.labelSize"
+                        ariaLabel={t("settings.field.labelSize")}
                         onChange={(marcherLabelSize) =>
                             change({ marcherLabelSize })
                         }
@@ -120,6 +105,7 @@ export default function FieldSettings() {
                         value={uiSettings.marcherLabelPosition ?? "above"}
                         options={LABEL_POSITIONS}
                         keyPrefix="settings.field.labelPosition"
+                        ariaLabel={t("settings.field.labelPosition")}
                         onChange={(marcherLabelPosition) =>
                             change({ marcherLabelPosition })
                         }
@@ -139,6 +125,7 @@ export default function FieldSettings() {
                         value={uiSettings.equipmentIconPlace ?? "beside"}
                         options={ICON_PLACES}
                         keyPrefix="settings.field.iconPlace"
+                        ariaLabel={t("settings.field.iconPlace")}
                         onChange={(equipmentIconPlace) =>
                             change({ equipmentIconPlace })
                         }
@@ -157,6 +144,7 @@ export default function FieldSettings() {
                         value={uiSettings.fieldVenueLast ?? "faint"}
                         options={VENUE_LOOKS}
                         keyPrefix="settings.field.venueLook"
+                        ariaLabel={t("fieldDisplay.venueLook")}
                         onChange={(look) =>
                             change({
                                 fieldVenueLast: look,
@@ -181,6 +169,7 @@ export default function FieldSettings() {
                         value={uiSettings.fieldVenueAround ?? "edge"}
                         options={FIELD_VENUE_AROUND}
                         keyPrefix="settings.field.venueAround"
+                        ariaLabel={t("toolbar.view.venueAround")}
                         onChange={(fieldVenueAround) =>
                             change({ fieldVenueAround })
                         }

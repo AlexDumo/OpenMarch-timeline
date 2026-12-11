@@ -117,6 +117,7 @@ import {
     buildPerformerSlots,
     readAccentColor,
     writePerformerLooks,
+    writeShownPerformers,
     writePerformerMatrices,
     writePerformerPositions,
     writeRingMatrices,
@@ -417,6 +418,10 @@ export default function Performers({ fieldProperties }: PerformersProps) {
     const flagTiles = useFlagArtworkAtlas(flags);
     const flagValues = useMemo(() => flagCueValues(flags), [flags]);
     const flagOf = useMemo(() => showFlagOf(flags), [flags]);
+    const anyVisibleCue = useMemo(
+        () => storedCues?.some((c) => c.type === "visible") ?? false,
+        [storedCues],
+    );
     const cues = useMemo(() => {
         if (!marchers || !carriesKey || !cueSectionsKey || !storedCues)
             return null;
@@ -742,6 +747,8 @@ export default function Performers({ fieldProperties }: PerformersProps) {
             rings,
             srgb: new Float32Array(count * 3),
             visible: new Uint8Array(count),
+            // `visible`, less those off the field at the clock (Visible cues, fork #1245)
+            shown: new Uint8Array(count),
             xz: new Float32Array(count * 2),
             placed: new Uint8Array(count),
             lift: new Float32Array(count),
@@ -853,7 +860,18 @@ export default function Performers({ fieldProperties }: PerformersProps) {
         silkMotion,
         showProps,
         instruments,
+        // who's off the field (Visible cues) comes from the cues
+        cues,
     ]);
+
+    // The blob shadows at the feet fall from the scene's light
+    const blobLight = useView3dSceneStore((s) => s.blobLight);
+    useEffect(() => {
+        if (!marcherBodies) return;
+        marcherBodies.setBlobLight(blobLight);
+        dirtyRef.current = true;
+        requestDraw(100);
+    }, [marcherBodies, blobLight]);
 
     // Colors and visibility, only when the looks change.
     useEffect(() => {
@@ -971,7 +989,17 @@ export default function Performers({ fieldProperties }: PerformersProps) {
             return;
         }
 
-        const { bodies, rings, visible, xz, placed, lift } = meshes;
+        const { bodies, rings, xz, placed, lift } = meshes;
+        // Off the field (a Visible cue, fork #1245) isn't placed, as a hidden look isn't
+        const visible = meshes.shown;
+        writeShownPerformers(
+            slots.ids,
+            meshes.visible,
+            cues?.compiled ?? null,
+            anyVisibleCue,
+            countAt(clock, ms, countRef.current),
+            visible,
+        );
         const recordProbe = (c: number) => {
             const dot = new Float32Array(xz.length);
             const dotPlaced = new Uint8Array(placed.length);

@@ -4,6 +4,10 @@ import * as CoordinateActions from "@/utilities/CoordinateActions";
 import { activeFieldEditor } from "@/field/editor/activeFieldEditor";
 import { anchorPoint } from "@/field/editor/selectionPivot";
 import { boundsOf } from "@/field/editor/groupTransform";
+import { nearestLine } from "@/field/editor/linePull";
+import { runCommand } from "@/commands/runCommand";
+import { swapMarchersCommand } from "@/commands/swapMarchers";
+import { toastTimelineError } from "@/timeline/timelineErrorMessages";
 import { useActionHandler } from "../useActionHandler";
 import { useEditorReadiness } from "./useEditorReadiness";
 import { useUpdateCoordinates } from "./useUpdateCoordinates";
@@ -91,15 +95,39 @@ export function useAlignmentActionHandlers() {
                 uiSettings.coordinateRounding?.nearestYSteps === undefined
                     ? 0
                     : 1 / uiSettings.coordinateRounding?.nearestYSteps;
+            const { toLinesX, toLinesY } = uiSettings.coordinateRounding ?? {};
             const roundedCoords = CoordinateActions.getRoundCoordinates({
                 marcherPages: getSelectedMarcherPages(),
                 fieldProperties: fieldProperties,
-                denominatorX: safeDenominatorX,
-                denominatorY: safeDenominatorY,
+                denominatorX: toLinesX ? 0 : safeDenominatorX,
+                denominatorY: toLinesY ? 0 : safeDenominatorY,
                 xAxis: !uiSettings.lockX,
                 yAxis: !uiSettings.lockY,
             });
-            updateCoordinates(roundedCoords);
+            // An axis rounded to the field's lines: each marcher onto the nearest one
+            const lines =
+                toLinesX || toLinesY
+                    ? CoordinateActions.roundingLinesOf(fieldProperties)
+                    : null;
+            updateCoordinates(
+                lines
+                    ? roundedCoords.map((change) => ({
+                          ...change,
+                          x:
+                              toLinesX && !uiSettings.lockX
+                                  ? CoordinateActions.roundToThousandths(
+                                        nearestLine(change.x, lines.x),
+                                    )
+                                  : change.x,
+                          y:
+                              toLinesY && !uiSettings.lockY
+                                  ? CoordinateActions.roundToThousandths(
+                                        nearestLine(change.y, lines.y),
+                                    )
+                                  : change.y,
+                      }))
+                    : roundedCoords,
+            );
         },
         // Nothing selected, nothing to round: greyed out, saying so, not a click that does nothing
         forSelection,
@@ -200,17 +228,17 @@ export function useAlignmentActionHandlers() {
         () => {
             // Greyed out otherwise, saying why
             if (selectedEditable.length !== 2) return;
-            // Each marcher takes the other's position where the selection edits
-            const pair = getSelectedEditablePages();
-            if (pair.length !== 2) {
-                // Refused by the selection: say why, as the other tools do
-                updateCoordinates([]);
-                return;
-            }
-            updateCoordinates([
-                { ...pair[0], x: pair[1].x, y: pair[1].y },
-                { ...pair[1], x: pair[0].x, y: pair[0].y },
-            ]);
+            // Each marcher takes the other's position where the selection edits: the command
+            // agents call too (fork #1503), on the two selected
+            void runCommand(
+                swapMarchersCommand,
+                {},
+                { surface: "person" },
+            ).then(({ result, detail }) => {
+                // Refused by the selection or the timeline: say why, as the other tools do
+                if (!result.ok && detail !== undefined)
+                    toastTimelineError(detail, t("marcherPages.errors.move"));
+            });
         },
         {
             enabled: ready && selectedEditable.length === 2,

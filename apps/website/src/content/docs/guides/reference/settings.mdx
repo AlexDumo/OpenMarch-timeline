@@ -44,7 +44,7 @@ The editor and 3D View windows. Desktop app only. On Linux under Wayland the sys
 
 | Setting | What it does |
 | --- | --- |
-| <Ui k="settings.general.appearance" plain /> | <Ui k="settings.general.appearance.light" plain /> or <Ui k="settings.general.appearance.dark" plain />. |
+| <Ui k="settings.appearance.theme" plain /> | <Ui k="settings.general.appearance.light" plain /> or <Ui k="settings.general.appearance.dark" plain />. |
 | <Ui k="settings.general.showFullDatabasePath" plain /> | The title bar shows the open show's full file path instead of only its name. Off by default. |
 | <Ui k="settings.general.performanceMode" plain /> | Draws the field with less detail so it stays smooth on slower computers. The field also switches to this on its own when the computer draws graphics in software. Off by default. |
 
@@ -85,7 +85,6 @@ These change how the field is drawn in the editor, not the field itself. To chan
 | <Ui k="fieldDisplay.venueLook" plain /> | How the venue looks under the field while it's shown: <Ui k="settings.field.venueLook.faint" plain />, <Ui k="settings.field.venueLook.soft" plain />, <Ui k="settings.field.venueLook.markings" plain /> or <Ui k="settings.field.venueLook.full" plain />. See [See the venue on the field](/guides/3d-view/venue-on-the-field/). |
 | <Ui k="toolbar.view.venueAround" plain /> | What of the venue shows past the field's edges: <Ui k="settings.field.venueAround.field" plain />, <Ui k="settings.field.venueAround.edge" plain /> (stadiums only) or <Ui k="settings.field.venueAround.stands" plain />. |
 | <Ui k="settings.field.stepSizeWarnings" plain /> | Marks moves whose steps are too large to march, and always shows their paths. Off by default. See [Step size warnings](/guides/field/step-size-warnings/). |
-| <Ui k="settings.field.followTheLeader" plain /> | Adds the tools for a line of marchers that follows a leader along a trail: Follow, Set order and Ripple in. They are still being tested. Off by default. Turned off, a show that already has trails still plays them, but you can't draw or change a trail. |
 
 ## 3D View
 
@@ -103,9 +102,24 @@ Change the keys for any action. See [Change a shortcut](/guides/reference/keyboa
 
 ## Privacy
 
-<Ui k="settings.privacy.analytics" plain />: with <Ui k="settings.privacy.analytics.toggle" /> on, OpenMarch shares usage data, error logs and session recordings with the OpenMarch team, so they can see how the app is used and find bugs. You answer this the first time you open OpenMarch, and can change it here at any time. Desktop app only; the web editor shares nothing.
+<Ui k="settings.privacy.analytics" />: when on, OpenMarch shares usage data, error logs and session recordings with the OpenMarch team, so they can see how the app is used and find bugs. You answer this the first time you open OpenMarch, and can change it here at any time. Desktop app only; the web editor shares nothing.
 
 <Ui k="settings.privacy.discord" plain />: with <Ui k="settings.privacy.discord.toggle" /> on (the default), your Discord status says you're using OpenMarch while Discord is open on the same computer: <Ui k="discord.presence.launchPage" plain /> on the launch page, or <Ui k="discord.presence.designing" plain /> and how long the show has been open. Turn on <Ui k="settings.privacy.discord.showName" /> to add the open show's file name too; it's off unless you turn it on, and works only while the Discord status is on. Your Discord friends and the people in your servers can see it. Desktop app only.
+
+## Experimental
+
+Features still being built. They may change or go away in a later version. Desktop app only.
+
+### AI agents
+
+Lets AI agent apps on this computer, such as Claude, Cursor or VS Code, work on the open show. Desktop app only. See [Let an AI agent work on your show](/guides/workspace/agents/).
+
+| Setting | What it does |
+| --- | --- |
+| <Ui k="agents.settings.toggle" plain /> | Off (the default). On: agent apps you've set up can connect, read the open show and change it, each change one undo step. Turning it off disconnects every agent at once. |
+| <Ui k="agents.settings.connect" plain /> | How to add OpenMarch to each agent app: an **Add to** button that opens the app's own install window (Cursor, VS Code, and Claude Desktop on a Mac), or a command or settings to copy. |
+| <Ui k="agents.settings.url.toggle" plain /> | Off (the default). On: apps that can only connect to a web address can reach OpenMarch on this computer, with the <Ui k="agents.settings.url.token" plain /> shown here. For a computer only you use. |
+| <Ui k="agents.settings.folders" plain /> | Folders agents may read files from, such as pictures to import. Empty by default: agents ask you to pick each file. |
 
 ## Developer Settings
 
@@ -113,7 +127,7 @@ Change the keys for any action. See [Change a shortcut](/guides/reference/keyboa
 
 ## Database
 
-<Ui k="settings.repairDotsFile.title" plain /> makes a repaired copy of the open show: select <Ui k="settings.repairDotsFile" />, then <Ui k="settings.repairDotsFile.confirm" />. It's only there while a show is open, and only in the desktop app. See [Repair a show file](/troubleshooting/repair-a-file/).
+<Ui k="settings.repairDotsFile.title" plain /> makes a repaired copy of the open show: select <Ui k="settings.repairDotsFile.open" />, then <Ui k="settings.repairDotsFile.confirm" />. It's only there while a show is open, and only in the desktop app. See [Repair a show file](/troubleshooting/repair-a-file/).
 
 ## Related
 

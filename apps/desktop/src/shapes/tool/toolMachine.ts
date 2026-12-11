@@ -2,6 +2,7 @@ import {
     assignSlots,
     orderFields,
     orderOn,
+    withPins,
     type AssignMarcher,
     type OrderChoice,
 } from "../assign";
@@ -21,10 +22,12 @@ import { gapPickAt } from "../distribute/outlineGap";
 import type { ShapeContext, Slot, XY } from "../types";
 import type { AnyToolKind, ClickedPoint, ToolEnv } from "./toolKind";
 import {
-    PENCIL_MIN_GAP_STEPS,
     pencilPoints,
     STROKE_CLOSE_STEPS,
+    clearOfEnd,
     strokeBends,
+    strokeGap,
+    type PencilPoint,
 } from "../pencil/pencilStroke";
 import type { FlipAxis } from "../frame/frame";
 import {
@@ -68,6 +71,13 @@ export interface ToolSnapshot {
      * Kept through other kinds, which go by least travel.
      */
     readonly order: OrderChoice;
+    /**
+     * Who goes where picked by hand (09-who-goes-where.md): marcher (by index into
+     * `marchers`) and slot pairs, laid over the order picked whenever it's worked out again
+     * (`withPins`), later ones winning. A fresh draw or another kind starts without them. Absent
+     * when none.
+     */
+    readonly pins?: readonly (readonly [marcher: number, slot: number])[];
     /**
      * Whether the pivot has been moved by hand (dragged, pulled out, double-clicked back to the
      * center or picked in the pivot menu) since the shape was drawn. Until it has, it is where the
@@ -234,14 +244,20 @@ const snapshot = (s: ToolState): ToolSnapshot => ({
     params: s.params,
     assignment: s.assignment,
     order: s.order,
+    // Always written, so going back to a snapshot without any drops them
+    pins: s.pins,
     pivotMoved: s.pivotMoved,
     // Always written, so going back to a snapshot without one unties the shape
     mirror: s.mirror,
 });
 
-/** Whether every marcher has a place along one placed Line, so their order there can be kept */
+/**
+ * Whether every marcher has a place along one line (a placed Line's, or an order set by hand), so
+ * their order there can be kept. Marchers from two lines (`lane`) aren't one order: Zipper is theirs.
+ */
 const keepsOrder = (marchers: readonly AssignMarcher[]) =>
-    marchers.length > 0 && marchers.every((m) => m.along !== undefined);
+    marchers.length > 0 &&
+    marchers.every((m) => m.along !== undefined && m.lane === undefined);
 
 /**
  * Whether Keep order is offered (#528): every selected marcher is a member of one placed Line.
@@ -249,6 +265,52 @@ const keepsOrder = (marchers: readonly AssignMarcher[]) =>
  */
 export const keepOrderOffered = (state: ToolState): boolean =>
     keepsOrder(state.marchers);
+
+/**
+ * Why a choice of who goes where doesn't fit these marchers (09-who-goes-where.md), or null when
+ * it does: Keep order and Inside out need an order along a line (a placed Line's, or one set by
+ * hand); Zipper needs two such lines; Within sections needs two sections or more. Least travel and
+ * Reverse always fit, as before.
+ */
+export type OrderRefusal =
+    | "noOrder"
+    | "twoLines"
+    | "notTwoLines"
+    | "oneSection";
+
+/** Whether every marcher comes from one of exactly two lines with an order (Zipper's) */
+const fromTwoLines = (marchers: readonly AssignMarcher[]) => {
+    const lanes = new Set(marchers.map((m) => m.lane));
+    return (
+        marchers.every((m) => m.along !== undefined) &&
+        lanes.size === 2 &&
+        lanes.has(0) &&
+        lanes.has(1)
+    );
+};
+
+export function orderRefusal(
+    marchers: readonly AssignMarcher[],
+    choice: OrderChoice,
+): OrderRefusal | null {
+    switch (choice) {
+        case "keep":
+        case "inside":
+            return keepsOrder(marchers)
+                ? null
+                : fromTwoLines(marchers)
+                  ? "twoLines"
+                  : "noOrder";
+        case "zipper":
+            return fromTwoLines(marchers) ? null : "notTwoLines";
+        case "sections":
+            return new Set(marchers.map((m) => m.section ?? "")).size >= 2
+                ? null
+                : "oneSection";
+        default:
+            return null;
+    }
+}
 
 /** Who goes where as the open shape works it out: least travel unless its kind has an order */
 export const orderOf = (state: Pick<ToolState, "kind" | "order">) =>
@@ -287,7 +349,7 @@ function reassign(state: ToolState, ctx: ShapeContext): ToolState {
     if (state.params === null) return { ...state, assignment: null };
     const slots = slotsOf(state, ctx);
     const { orderMode, reverse } = orderOf(state);
-    const assignment = assignSlots({
+    const solved = assignSlots({
         kind: state.kind.shape,
         params: state.params,
         slots,
@@ -296,6 +358,9 @@ function reassign(state: ToolState, ctx: ShapeContext): ToolState {
         reverse,
         ctx,
     });
+    const assignment = state.pins?.length
+        ? withPins(solved, state.pins, startsOf(state), slots).assignment
+        : solved;
     if (assignment && !state.gesture)
         solvedFor.set(assignment, {
             params: state.params,
@@ -475,34 +540,36 @@ function strokeOn(
 ): { readonly points: readonly ClickedPoint[]; readonly closes: boolean } {
     const draw = state.kind.clickPoints!;
     const last = g.points.at(-1)!;
-    const gap = PENCIL_MIN_GAP_STEPS * env.stepPx;
+    const gap = strokeGap(env);
     const landed = draw.land(g.points, stroke[0]!, env);
     const start =
         g.onLast || Math.hypot(landed.x - last.x, landed.y - last.y) < gap
             ? null
             : landed;
     const before = start ? [...g.points, start] : g.points;
-    const drawn = pencilPoints(before.at(-1)!, stroke, env.stepPx).map(
-        ({ at }) => at,
-    );
+    const drawn = pencilPoints(before.at(-1)!, stroke, env);
     if (drawn.length === 0) return { points: before, closes: false };
+    const xy = (p: readonly PencilPoint[]) => p.map(({ at }) => at);
     const end = draw.land(
-        [...before, ...drawn.slice(0, -1)],
-        drawn.at(-1)!,
+        [...before, ...xy(drawn.slice(0, -1))],
+        drawn.at(-1)!.at,
         env,
     );
     const first = before[0]!;
+    // The points before the stroke's end keep clear of where it lands, or of the first point
+    // when it closes the line (#1419)
+    const around = xy(clearOfEnd(drawn.slice(0, -1), first, env));
     const closes =
         draw.close !== undefined &&
-        before.length + drawn.length >= 3 &&
+        before.length + around.length >= 2 &&
         Math.hypot(end.x - first.x, end.y - first.y) <=
             STROKE_CLOSE_STEPS * env.stepPx;
     return closes
-        ? { points: [...before, ...drawn.slice(0, -1)], closes }
+        ? { points: [...before, ...around], closes }
         : {
               points: [
                   ...before,
-                  ...drawn.slice(0, -1),
+                  ...xy(clearOfEnd(drawn.slice(0, -1), end, env)),
                   { ...end, tension: 0 },
               ],
               closes,
@@ -566,7 +633,12 @@ export function finishPoints(state: ToolState, ctx: ShapeContext): ToolState {
     if (g.drawn === undefined) return cancelGesture(state);
     return reassign(
         pushHistory(
-            { ...state, params: g.drawn, gesture: null, pivotMoved: false },
+            withoutPins({
+                ...state,
+                params: g.drawn,
+                gesture: null,
+                pivotMoved: false,
+            }),
             g.before,
         ),
         ctx,
@@ -602,15 +674,24 @@ export function removeLastPoint(state: ToolState, env: ToolEnv): ToolState {
     );
 }
 
-export function pointerMove(state: ToolState, at: XY, env: ToolEnv): ToolState {
+/**
+ * The pointer moved to `at`. `samples`: every position the move merged (#1430), oldest first and
+ * `at` last, which a stroke drawn by hand takes; the rest reads `at` alone.
+ */
+export function pointerMove(
+    state: ToolState,
+    at: XY,
+    env: ToolEnv,
+    samples: readonly XY[] = [at],
+): ToolState {
     const g = state.gesture;
     if (!g || g.type === "edit") return state;
     const n = state.spots;
     state = { ...state, pointer: at };
     if (g.type === "points") {
         if (!g.pressed || !g.stroke) return previewPoints(state, g, at, env);
-        const stroke = [...g.stroke, at];
-        const bent = g.bent || strokeBends(stroke, env.stepPx);
+        const stroke = [...g.stroke, ...samples];
+        const bent = g.bent || strokeBends(stroke, env);
         // Bent: drawn on freehand from the points. Straight so far: a click where it's let go
         if (!bent) return previewPoints(state, { ...g, stroke }, at, env);
         const drawnOn = strokeOn(state, g, stroke, env);
@@ -629,8 +710,8 @@ export function pointerMove(state: ToolState, at: XY, env: ToolEnv): ToolState {
             : { ...state, mirror, params: mirroredOf(state.kind, n, mirror) };
     }
     if (g.type === "draw" && g.sketch && state.kind.sketch) {
-        const sketch = [...g.sketch, at];
-        const bent = g.bent || strokeBends(sketch, env.stepPx);
+        const sketch = [...g.sketch, ...samples];
+        const bent = g.bent || strokeBends(sketch, env);
         state = { ...state, gesture: { ...g, sketch, bent } };
         // Curved: drawn freehand. Too short to be a shape, the one being replaced shows until
         // the stroke is one
@@ -743,9 +824,8 @@ export function release(
     };
     if (state.params === g.before.params) return ended;
     const next = pushHistory(ended, g.before);
-    return g.type === "draw" || !holdsSpots(state, g.before.params, ctx)
-        ? reassign(next, ctx)
-        : next;
+    if (g.type === "draw") return reassign(withoutPins(next), ctx);
+    return holdsSpots(state, g.before.params, ctx) ? next : reassign(next, ctx);
 }
 
 /** A click while clicking points: a point added, or the line finished */
@@ -1078,7 +1158,7 @@ export function switchKind(
         : made;
     return reassign(
         pushHistory(
-            { ...state, kind, params, selected: null },
+            withoutPins({ ...state, kind, params, selected: null }),
             snapshot(state),
         ),
         ctx,
@@ -1109,7 +1189,11 @@ export function setOrder(
     ctx: ShapeContext,
 ): ToolState {
     if (state.gesture || order === state.order) return state;
-    return reassign(pushHistory({ ...state, order }, snapshot(state)), ctx);
+    // An option picked leaves By hand: who goes where is that option's again
+    return reassign(
+        pushHistory({ ...withoutPins(state), order }, snapshot(state)),
+        ctx,
+    );
 }
 
 /**
@@ -1120,6 +1204,112 @@ export function setOrder(
 export function recalculate(state: ToolState, ctx: ShapeContext): ToolState {
     if (state.gesture || !canRecalculate(state, ctx)) return state;
     return reassign(pushHistory(state, snapshot(state)), ctx);
+}
+
+/**
+ * The marchers' order set by hand (Set order; 09-who-goes-where.md), read after the shape opened:
+ * each marcher's place in `order` (ids, first to last) becomes its place along a line, so Keep
+ * order, Reverse and Inside out follow it. Unless the writer has picked an order, it goes on Keep
+ * order, as a shape opened on a placed Line does. Not an undo step: it's what the marchers were. Unchanged
+ * when any marcher already has a place along a line, or `order` isn't exactly these marchers.
+ */
+export function takeHandOrder(
+    state: ToolState,
+    order: readonly number[],
+    ctx: ShapeContext,
+): ToolState {
+    if (state.marchers.some((m) => m.along !== undefined)) return state;
+    const place = new Map(order.map((id, i) => [id, i]));
+    if (
+        place.size !== state.marchers.length ||
+        !state.marchers.every((m) => place.has(m.id))
+    )
+        return state;
+    // Keep order unless the writer has picked an order: they only ever had Least travel
+    const unpicked =
+        state.order === "nearest" &&
+        !state.pins?.length &&
+        state.past.every((p) => p.order === "nearest") &&
+        !state.gesture;
+    const next: ToolState = {
+        ...state,
+        marchers: state.marchers.map((m) => ({
+            ...m,
+            along: place.get(m.id)!,
+        })),
+        order: unpicked ? "keep" : state.order,
+    };
+    return next.order !== state.order && next.params !== null && !next.gesture
+        ? reassign(next, ctx)
+        : next;
+}
+
+/**
+ * The state without hand picks: a fresh draw or another kind starts over, and By hand goes back
+ * to Least travel
+ */
+const withoutPins = (state: ToolState): ToolState =>
+    state.pins || state.order === "hand"
+        ? {
+              ...state,
+              pins: undefined,
+              order: state.order === "hand" ? "nearest" : state.order,
+          }
+        : state;
+
+/**
+ * Who goes where picked by hand (09-who-goes-where.md): each marcher (by index into `marchers`)
+ * on its slot, everyone else kept where they are unless a pick took their spot (those bumped share
+ * the spots left by least travel). The shape goes By hand (owner, 2026-11-30: its own setting, so
+ * Recalculate can't undo it): everyone is held where they now stand, until an option is picked.
+ * One undo step. Unchanged with nothing drawn, a gesture under way, or no pairs.
+ */
+export function pinPairs(
+    state: ToolState,
+    pairs: readonly (readonly [marcher: number, slot: number])[],
+    ctx: ShapeContext,
+): ToolState {
+    if (state.gesture || state.params === null || !state.assignment)
+        return state;
+    // A pick that matches the spot the answer gives is kept too: another answer mustn't move it
+    const fresh = pairs.filter(
+        ([m, slot]) =>
+            m >= 0 &&
+            m < state.marchers.length &&
+            slot >= 0 &&
+            slot < state.spots,
+    );
+    if (fresh.length === 0) return state;
+    // Pairs already standing that way, already By hand: nothing changes, so no empty undo step
+    if (
+        state.order === "hand" &&
+        fresh.every(([m, slot]) => state.assignment![m] === slot)
+    )
+        return state;
+    const { assignment } = withPins(
+        state.assignment,
+        fresh,
+        startsOf(state),
+        slotsOf(state, ctx),
+    );
+    return pushHistory(
+        {
+            ...state,
+            assignment,
+            pins: assignment.map((slot, m) => [m, slot] as const),
+            order: "hand",
+        },
+        snapshot(state),
+    );
+}
+
+/**
+ * Every hand pick dropped: who goes where worked out again by the order picked, as one
+ * undo step. Unchanged when there are none.
+ */
+export function clearPins(state: ToolState, ctx: ShapeContext): ToolState {
+    if (state.gesture || !state.pins?.length) return state;
+    return reassign(pushHistory(withoutPins(state), snapshot(state)), ctx);
 }
 
 /** Whether {@link recalculate} would change who goes where */

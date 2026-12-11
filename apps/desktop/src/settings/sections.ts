@@ -7,6 +7,7 @@ import {
     HandPointingIcon,
     KeyboardIcon,
     PaletteIcon,
+    FlaskIcon,
     ShieldCheckIcon,
     WaveformIcon,
     WrenchIcon,
@@ -24,9 +25,9 @@ import ShortcutSettings from "@/components/launchpage/settings/ShortcutSettings"
 import PrivacySettings from "@/components/launchpage/settings/PrivacySettings";
 import DeveloperSettings from "@/components/launchpage/settings/DeveloperSettings";
 import DatabaseRepairSettings from "@/components/launchpage/settings/DatabaseRepairSettings";
+import ExperimentalSettings from "@/components/launchpage/settings/ExperimentalSettings";
 import { isWebBuild } from "@/utilities/webBuild";
 import { SETTINGS_SECTION_STORAGE_KEY } from "./openSettingsAt";
-import { isActionOffByFollowTheLeader } from "@/pathways/followTheLeader";
 
 export type SettingsSectionId =
     | "general"
@@ -37,6 +38,7 @@ export type SettingsSectionId =
     | "field"
     | "shortcuts"
     | "privacy"
+    | "experimental"
     | "developer"
     | "database";
 
@@ -49,6 +51,11 @@ export interface SettingsSection {
     descriptionKey: string;
     /** i18n keys of the labels of the settings in this section, matched by the sidebar search. */
     searchKeys: readonly string[];
+    /**
+     * Options of a setting whose keys don't sit under its own key, by the setting's key: the user
+     * guide's settings data lists them as that setting's options (`scripts/docs-reference`).
+     */
+    searchOptions?: Readonly<Record<string, readonly string[]>>;
     /** Extra searchable labels that need translating at runtime, e.g. one per keyboard action. */
     searchLabels?: (t: Translate) => readonly string[];
 }
@@ -95,12 +102,19 @@ export const ALL_SETTINGS_SECTIONS: readonly SettingsSection[] = [
         Component: AppearanceSettings,
         descriptionKey: "settings.appearance.description",
         searchKeys: [
-            "settings.general.appearance",
+            "settings.appearance.theme",
             "settings.general.appearance.light",
             "settings.general.appearance.dark",
             "settings.general.showFullDatabasePath",
             "settings.general.performanceMode",
         ],
+        // Light and Dark keep their older keys (the welcome flow and exports use them too)
+        searchOptions: {
+            "settings.appearance.theme": [
+                "settings.general.appearance.light",
+                "settings.general.appearance.dark",
+            ],
+        },
     },
     {
         id: "input",
@@ -157,7 +171,6 @@ export const ALL_SETTINGS_SECTIONS: readonly SettingsSection[] = [
             "fieldDisplay.venueLook",
             "toolbar.view.venueAround",
             "settings.field.stepSizeWarnings",
-            "settings.field.followTheLeader",
         ],
     },
     {
@@ -168,9 +181,7 @@ export const ALL_SETTINGS_SECTIONS: readonly SettingsSection[] = [
         descriptionKey: "settings.shortcuts.description",
         searchKeys: [],
         searchLabels: (t) => [
-            ...ACTION_IDS.filter((id) => !isActionOffByFollowTheLeader(id)).map(
-                (id) => getActionLabel(id, t),
-            ),
+            ...ACTION_IDS.map((id) => getActionLabel(id, t)),
             ...new Set(
                 ACTION_IDS.map((id) =>
                     t(
@@ -188,7 +199,6 @@ export const ALL_SETTINGS_SECTIONS: readonly SettingsSection[] = [
         descriptionKey: "settings.privacy.description",
         searchKeys: [
             "settings.privacy.analytics",
-            "settings.privacy.analytics.toggle",
             // Not in the web build, which can't reach the Discord app
             ...(isWebBuild
                 ? []
@@ -197,6 +207,21 @@ export const ALL_SETTINGS_SECTIONS: readonly SettingsSection[] = [
                       "settings.privacy.discord.toggle",
                       "settings.privacy.discord.showName",
                   ]),
+        ],
+    },
+    {
+        // Features still being built; AI agents (ADR 0022) is its first group
+        id: "experimental",
+        labelKey: "settings.experimental",
+        Icon: FlaskIcon,
+        Component: ExperimentalSettings,
+        descriptionKey: "settings.experimental.description",
+        searchKeys: [
+            "settings.experimental.agents",
+            "agents.settings.toggle",
+            "agents.settings.connect",
+            "agents.settings.url.toggle",
+            "agents.settings.folders",
         ],
     },
     {
@@ -217,9 +242,11 @@ export const ALL_SETTINGS_SECTIONS: readonly SettingsSection[] = [
     },
 ];
 
-/** Sections for things the web build doesn't have: analytics, Tolgee tools, file repair. */
+/** Sections for things the web build doesn't have: analytics, agents, Tolgee tools, file repair. */
 const WEB_HIDDEN_SECTIONS: ReadonlySet<string> = new Set([
     "privacy",
+    // Its only group, AI agents, connects to the desktop app only (ADR 0022 §1)
+    "experimental",
     "developer",
     "database",
 ]);

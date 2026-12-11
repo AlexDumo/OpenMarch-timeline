@@ -33,6 +33,9 @@ import {
     TRAIL_MODEL_USER_VERSION,
     ARC_MODEL_USER_VERSION,
     EXACT_PATH_USER_VERSION,
+    ORDER_MODEL_USER_VERSION,
+    PROP_FACING_USER_VERSION,
+    VISIBLE_USER_VERSION,
 } from "@om-electron/database/fileVersion";
 import * as schema from "@om-electron/database/migrations/schema";
 import type { DbConnection, DbTransaction } from "./types";
@@ -259,6 +262,24 @@ export const markArcModelInTransaction = (tx: DbTransaction) =>
 /** Writes the exact-path file version (19) with a file's first exact path (ADR 0018 step 3). */
 export const markExactPathModelInTransaction = (tx: DbTransaction) =>
     raiseFileVersion(tx, EXACT_PATH_USER_VERSION);
+
+/**
+ * Writes the order-mark file version (21) with a file's first order mark: a line's order set or
+ * cleared by hand (pathways step 4g, #1099)
+ */
+export const markOrderModelInTransaction = (tx: DbTransaction) =>
+    raiseFileVersion(tx, ORDER_MODEL_USER_VERSION);
+
+/**
+ * Writes the prop-Facing file version (22) with a file's first cue on a prop: a prop turns by its
+ * Facing cues (ADR 0015, 2026-12-05 amendment; fork #1094)
+ */
+export const markPropFacingModelInTransaction = (tx: DbTransaction) =>
+    raiseFileVersion(tx, PROP_FACING_USER_VERSION);
+
+/** Writes the Visible file version (24) with a file's first Visible cue (fork #1245) */
+export const markVisibleModelInTransaction = (tx: DbTransaction) =>
+    raiseFileVersion(tx, VISIBLE_USER_VERSION);
 
 /**
  * EP-T retime (ADR 0018 §5, spec M.4a) after a range edit: every exact path walked through a lane

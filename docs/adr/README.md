@@ -41,3 +41,6 @@ Use this template:
 - [0017: A group path is one route; lanes bind slots to it](0017-lanes-on-slots.md)
 - [0019: Performer figures are baked by the app and kept in the show file](0019-performer-figures-in-show-file.md)
 - [0020: The report recorder follows the OpenMarch window in front](0020-report-recording-follows-window.md)
+- [0021: Camera sequences and stage cameras are stored in the show file](0021-camera-sequences.md)
+- [0022: An MCP server in the desktop app lets agents edit the open show](0022-mcp-server-in-desktop-app.md)
+- [0023: Music the renderer already holds is stored over `audio:insertBytes`](0023-audio-insert-bytes-ipc.md)

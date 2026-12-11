@@ -99,6 +99,13 @@ export type FieldPoint = { x: number; y: number };
 export type FieldPointer = {
     /** Field units. */
     field: FieldPoint;
+    /**
+     * A held pointer's move: every position the browser merged into it since the last move
+     * (`PointerEvent.getCoalescedEvents`), in field units, oldest first, `field` last. What a
+     * stroke drawn by hand takes as its samples; the rest of the editor reads `field` alone.
+     * Absent when there's only `field`.
+     */
+    samples?: readonly FieldPoint[];
     /** CSS pixels from the field element's top-left. Distances on screen (the click slop) use these. */
     screen: FieldPoint;
     /** The button that changed (`PointerEvent.button`): 0 is the primary button. */
@@ -433,6 +440,11 @@ export type FieldModeDrawing = {
     /** The marcher at each of `rings`, whose ghost is drawn in its own color */
     ringIds?: readonly number[];
     /**
+     * The move is being previewed (09-who-goes-where.md): `rings` are the marchers part way to
+     * their spots, drawn solid rather than as faint ghosts
+     */
+    movePreview?: boolean;
+    /**
      * The real marchers drawn somewhere else than the show has them, full size (pathways step 4c,
      * DL-16): the Follow tool's line at its end spots (`spots`, which then aren't drawn as spots),
      * or, with `walk`, looping the walk (▶ Preview, DL-17: `walk(p)` is where each is at progress
@@ -471,13 +483,14 @@ export type FieldModeDrawing = {
     /**
      * Rings round marchers' starts (pathways step 15): `group` on each member of the group path
      * shown ("Follows the group path"), `own` on a selected marcher in the move that isn't on it
-     * ("Own path" when it walks one); `label` is the ring's tooltip
+     * ("Own path" when it walks one), `record` in red on each marcher armed to record (Record
+     * mode); `label` is the ring's tooltip
      */
     memberRings?: readonly {
         at: FieldPoint;
         /** The marcher it rings, whose shape it takes */
         marcherId: number;
-        kind: "group" | "own";
+        kind: "group" | "own" | "record";
         label: string;
         /** Pulses, asking to be pressed: the Follow tool's ends (pathways step 4b) */
         pulse?: boolean;
@@ -508,6 +521,35 @@ export type FieldModeDrawing = {
     stage?: "drawing" | "open";
     /** Who will stand on each spot */
     labels?: readonly { at: FieldPoint; text: string }[];
+    /**
+     * Picking who goes where by hand (09-who-goes-where.md): which shape is in front (the
+     * marchers' start ghosts or the spots; the other is drawn faint), the picks waiting for a
+     * partner, numbered in the order picked, what a press would pick, the walks of marchers placed
+     * by hand (drawn heavier, in the shape's color), and the drag's trail
+     */
+    pick?: {
+        readonly front: "marchers" | "spots";
+        /**
+         * Picking by hand, each marcher's name where it starts, in place of the spots' names;
+         * `done` for one already paired, faded with its ghost
+         */
+        readonly names: readonly {
+            at: FieldPoint;
+            text: string;
+            done?: boolean;
+        }[];
+        readonly marks: readonly { at: FieldPoint; text: string }[];
+        /** Both ends of a pair a press landed on (it isn't picked again), flashing a moment */
+        readonly flash: readonly FieldPoint[];
+        /**
+         * Each pair made, the marcher going there drawn on its spot in their own shape and color,
+         * so a picked spot shows who (their section's look) without more text (owner, 2026-11-30)
+         */
+        readonly paired: readonly { at: FieldPoint; id: number }[];
+        readonly hover: { at: FieldPoint; text: string } | null;
+        readonly picked: readonly { from: FieldPoint; to: FieldPoint }[];
+        readonly trail: readonly FieldPoint[] | null;
+    };
     /** The rotate knob and the foot of its stem on the shape's back edge */
     knob?: { at: FieldPoint; stem: FieldPoint };
     /** The dot that moves the whole shape */

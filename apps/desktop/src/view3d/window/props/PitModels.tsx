@@ -22,7 +22,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import { useQuery } from "@tanstack/react-query";
-import { itemGeometryAt, type FieldProperties } from "@openmarch/core";
+import { type FieldProperties } from "@openmarch/core";
+import { itemGeometryWithTurn } from "@/items/propTurns";
+import { usePropShown, usePropTurns } from "@/items/usePropTurns";
 import {
     DynamicDrawUsage,
     InstancedBufferAttribute,
@@ -108,6 +110,8 @@ export default function PitModels({ fieldProperties }: PitModelsProps) {
     const { data: items } = useQuery(allItemsQueryOptions());
     const { data: geometry } = useQuery(itemGeometryQueryOptions());
     const { beats } = useTimingObjects();
+    const turns = usePropTurns(items);
+    const shown = usePropShown(items);
     const { positions } = useShowPositions();
     const hiddenItemIds = useView3dSyncStore((s) => s.hiddenItemIds);
     const { props: showProps } = useShowProps(hiddenItemIds);
@@ -157,7 +161,7 @@ export default function PitModels({ fieldProperties }: PitModelsProps) {
                 geometry: geometry ?? [],
                 beatIndexes: beatIndexesById(beats),
             }),
-            { hidden },
+            { hidden, turns, shown },
         );
         const out = new Map<string, PropTrack[]>();
         for (const track of tracks) {
@@ -167,7 +171,17 @@ export default function PitModels({ fieldProperties }: PitModelsProps) {
             else out.set(name, [track]);
         }
         return out;
-    }, [items, geometry, beats, hiddenItemIds, failures, library, assets]);
+    }, [
+        items,
+        geometry,
+        beats,
+        turns,
+        shown,
+        hiddenItemIds,
+        failures,
+        library,
+        assets,
+    ]);
 
     // The loaded versions of the models in use, by name and detail
     const [loaded, setLoaded] = useState<ReadonlyMap<string, PitPart[]>>(
@@ -354,7 +368,13 @@ export default function PitModels({ fieldProperties }: PitModelsProps) {
             const counts = g.tiers.map(() => 0);
             if (positions)
                 for (const track of g.tracks) {
-                    const at = itemGeometryAt(track.changes, beat);
+                    // Off the field (a Visible cue, fork #1245): no model
+                    if (track.shownAt && !track.shownAt(beat)) continue;
+                    const at = itemGeometryWithTurn(
+                        track.changes,
+                        beat,
+                        track.turnAt,
+                    );
                     if (
                         !at ||
                         !positions.positionInto(

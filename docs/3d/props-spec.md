@@ -543,7 +543,8 @@ deletes the change. It joins undo history and repair like the cue tables.
 
 - A beat-keyed table beside Placement, not a cue: item, beat, width, depth,
   height, rotation, outline type, custom outline, transition length. Latest
-  wins, eases in over the transition, beat delete cascades; in history and
+  wins, changes at an even speed over the transition (eased until 2026-12-06,
+  PR #1454), beat delete cascades; in history and
   repair.
 - A footprint is **width** and **depth**; vertical size is **height**.
 - Independent of moves: an Outline change is stored apart from the moves,
