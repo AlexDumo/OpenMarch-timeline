@@ -189,8 +189,12 @@ describe("decoding an agent's ids", () => {
             ),
         ).toThrow(/id kind/);
         expect(() =>
-            agentResult({ ok: true, summary: "S.", changed: { shapes: [1] } }),
+            agentResult({ ok: true, summary: "S.", changed: { paths: [1] } }),
         ).toThrow(/id kind/);
+        // Placed shapes have their own prefix (fork #1600 plan, step "Shapes")
+        expect(
+            agentResult({ ok: true, summary: "S.", changed: { shapes: [7] } }),
+        ).toMatchObject({ changed: { shapes: ["sh_7"] } });
         // Cues have their own prefix (fork #1600 plan, step "Cues")
         expect(
             agentResult({

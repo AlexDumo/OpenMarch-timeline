@@ -58,6 +58,16 @@ export function circleDistribution(p: CircleParams): Distribution {
 }
 
 /**
+ * A circle as one drawn on the field is stored, from its center, interval and turn: filled in
+ * Outline, the way a new circle is (`drawCircle`)
+ */
+export const outlineCircle = (
+    center: XY,
+    interval: number,
+    rotation: number,
+): CircleParams => ({ center, interval, rotation, distribution: OUTLINE });
+
+/**
  * The radius that puts `n` marchers `interval` apart around a circle: the chord between
  * neighbors is the interval, r = i / (2 sin(π/n)). One marcher stands on the center.
  */

@@ -606,6 +606,18 @@ function breakTies(at: XY, snapped: XY, tie: XY, unit: number): XY {
  * A box at 0, 0 from its file count and intervals, filled in `distribution` (Files, Short back
  * when absent)
  */
+/**
+ * A box as one drawn on the field is stored, from its file count, intervals, center and turn:
+ * filled as Files, Short back, the way a new box is (`drawBox`)
+ */
+export const filesBox = (
+    files: number,
+    across: number,
+    deep: number,
+    center: XY,
+    rotation: number,
+): BoxParams => ({ ...sizedBox(files, across, deep), center, rotation });
+
 function sizedBox(
     files: number,
     across: number,

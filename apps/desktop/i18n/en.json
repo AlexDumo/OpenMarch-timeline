@@ -659,6 +659,22 @@
             "summaryDryRun": "{count, plural, one {Would place # marcher or prop.} other {Would place # marchers and props.}}",
             "title": "Place marchers"
         },
+        "placeShape": {
+            "description": "Puts marchers and props, or a whole section, in a circle or a box, as one undo step, exactly as the person's Shape tool places one: who goes where is worked out by least travel from where they start the page, and the shape is saved, so the person can select and edit it afterwards like one they placed. Give the shape's center in steps from the field's center front (x toward side 2, y from the front sideline toward the back). A circle takes its radius or the spacing between neighbors; a box takes its columns (the rows follow from the count) and its spacing. Say where with `when`: the marchers arrive on their spots at the end of that page. The result lists who changed and the new shape's id (like sh_7) in `changed.shapes`. Warnings name marchers that would need steps bigger than the field's step size limit, stand closer than a step or off the field, or, in Basic mode, couldn't be moved or kept in the shape. Running it again with the same numbers changes nothing.",
+            "noSuchSection": "No marchers are in that section. Read get_show_summary for the section names.",
+            "step": "{kind, select, circle {Place circle} box {Place box} other {Place shape}}",
+            "summary": "{kind, select, circle {{count, plural, one {Placed # marcher in a circle.} other {Placed # marchers in a circle.}}} box {{count, plural, one {Placed # marcher in a box.} other {Placed # marchers in a box.}}} other {{count, plural, one {Placed # marcher in a shape.} other {Placed # marchers in a shape.}}}}",
+            "summaryDryRun": "{kind, select, circle {{count, plural, one {Would place # marcher in a circle.} other {Would place # marchers in a circle.}}} box {{count, plural, one {Would place # marcher in a box.} other {Would place # marchers in a box.}}} other {{count, plural, one {Would place # marcher in a shape.} other {Would place # marchers in a shape.}}}}",
+            "title": "Place shape",
+            "unchanged": "These marchers already stand in this shape here, so nothing changed.",
+            "warnings": {
+                "bigSteps": "These marchers would need steps bigger than the field's step size limit to reach their spots in the page's counts.",
+                "notInShape": "In Basic mode these marchers are on their spots, but aren't part of the shape: their last position on the page is at another count than the others'.",
+                "offField": "These marchers would stand off the field.",
+                "sameSpot": "These marchers would stand on the same spot.",
+                "tooClose": "These marchers would stand closer than one step apart."
+            }
+        },
         "clearPositions": {
             "description": "Clears marchers' positions on one page, as one undo step: the app's Clear this page. They become Not defined there and follow the page before again. By default the next page keeps where everyone stood; `later_pages: \"follow_back\"` lets later pages that followed this one follow back too. Shape and follow-the-leader members are left as they are and named in a warning. `changed` lists the marchers whose positions were cleared.",
             "firstPage": "The first page (Home) has no page before it, so its positions can't be cleared.",
