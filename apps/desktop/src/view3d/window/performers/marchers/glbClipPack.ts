@@ -26,6 +26,7 @@ interface GltfAccessor {
     normalized?: boolean;
     count: number;
     type: "SCALAR" | "VEC2" | "VEC3" | "VEC4" | "MAT2" | "MAT3" | "MAT4";
+    sparse?: unknown;
 }
 
 interface GltfBufferView {
@@ -93,7 +94,12 @@ function readAccessorFloat32(
     accessorIndex: number,
 ): Float32Array {
     const acc = json.accessors![accessorIndex];
-    const bv = json.bufferViews![acc.bufferView!];
+    if (acc.sparse !== undefined || acc.bufferView === undefined) {
+        throw new Error(
+            `GlbClipPack: unsupported sparse or bufferView-less accessor ${accessorIndex}`,
+        );
+    }
+    const bv = json.bufferViews![acc.bufferView];
     const numComponents = TYPE_COMPONENTS[acc.type];
     const compSize = COMPONENT_BYTES[acc.componentType];
     const total = acc.count * numComponents;
@@ -272,6 +278,11 @@ export class GlbClipPack {
                     sampler.output,
                 );
                 outputCache.set(sampler.output, values);
+            }
+            if (sampler.interpolation === "CUBICSPLINE") {
+                throw new Error(
+                    `GlbClipPack: CUBICSPLINE interpolation is not supported (clip "${name}")`,
+                );
             }
             const interpolation =
                 sampler.interpolation === "STEP"

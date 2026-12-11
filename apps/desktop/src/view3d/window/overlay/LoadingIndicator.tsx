@@ -82,10 +82,13 @@ export function LoadingIndicator() {
     const summary = loadingSummary(loading);
     if (!summary) return null;
 
+    const label = t(summary.key);
+    const pct = Math.round(summary.progress * 100);
+
     return (
         <div
             role="status"
-            aria-live="polite"
+            aria-live="off"
             data-testid="view3d-loading-indicator"
             data-stage={summary.stage}
             className="border-stroke bg-modal backdrop-blur-32 rounded-6 shadow-modal text-text pointer-events-none flex min-w-180 flex-col gap-6 border px-12 py-8"
@@ -97,13 +100,20 @@ export function LoadingIndicator() {
                     className="text-accent shrink-0 motion-safe:animate-spin"
                 />
                 <span className="text-sub font-medium whitespace-nowrap">
-                    {t(summary.key)}
+                    {label}
                 </span>
             </div>
-            <div className="bg-text/10 h-4 w-full overflow-hidden rounded-full">
+            <div
+                role="progressbar"
+                aria-label={label}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={pct}
+                className="bg-text/10 h-4 w-full overflow-hidden rounded-full"
+            >
                 <div
                     className="bg-accent h-full rounded-full motion-safe:transition-[width] motion-safe:duration-150"
-                    style={{ width: `${Math.round(summary.progress * 100)}%` }}
+                    style={{ width: `${pct}%` }}
                 />
             </div>
         </div>

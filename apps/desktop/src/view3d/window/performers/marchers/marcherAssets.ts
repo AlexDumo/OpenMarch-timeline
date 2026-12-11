@@ -59,10 +59,15 @@ let resolvedCrabManifest: Manifest | null = null;
 
 /** The clip manifest (what each clip is, how far it travels). */
 export function loadManifest(): Promise<Manifest> {
-    manifestPromise ??= fetch(manifestUrl).then((r) => {
-        if (!r.ok) throw new Error(`3D View: manifest ${r.status}`);
-        return r.json() as Promise<Manifest>;
-    });
+    manifestPromise ??= fetch(manifestUrl)
+        .then((r) => {
+            if (!r.ok) throw new Error(`3D View: manifest ${r.status}`);
+            return r.json() as Promise<Manifest>;
+        })
+        .catch((error: unknown) => {
+            manifestPromise = null;
+            throw error;
+        });
     return manifestPromise;
 }
 
@@ -76,6 +81,10 @@ export function loadCrabManifest(): Promise<Manifest> {
         .then((m) => {
             resolvedCrabManifest = m;
             return m;
+        })
+        .catch((error: unknown) => {
+            crabManifestPromise = null;
+            throw error;
         });
     return crabManifestPromise;
 }

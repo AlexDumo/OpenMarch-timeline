@@ -404,30 +404,36 @@ export default function CameraRig({
      */
     const seatZoomRef = useRef<SeatZoomSaves | null>(null);
 
+    const savedCameras = useView3dSceneStore((s) => s.savedCameras);
+
     // Frame the field immediately on Frame 0 before the venue kit finishes
     // building, starting at the target venue's exact opening seat (or saved
     // camera) so the stadium materializes cleanly around the view without
-    // clipping through bleachers or upper decks.
+    // clipping through bleachers or upper decks. If a saved `view` camera
+    // arrives before the kit mounts and the user hasn't moved, update to it.
     useEffect(() => {
-        if (previewPlacedRef.current || kit || !previewFootprint) return;
-        previewPlacedRef.current = true;
+        if (kit || !previewFootprint || movedBeforeKitRef.current) return;
         const saved = previewKitId
-            ? useView3dSceneStore.getState().savedCameras?.[previewKitId]?.list
+            ? savedCameras?.[previewKitId]?.list
             : undefined;
         const first = saved?.[0];
         if (first?.kind === "view") {
+            previewPlacedRef.current = true;
             rig.jumpTo(
                 first.position,
                 first.target,
                 first.fovDeg ?? SEAT_FOV_DEG,
                 first.rollDeg,
             );
-        } else {
-            const pose = previewPoseFor(previewFootprint, previewKitId);
-            rig.jumpTo(pose.position, pose.target);
+            requestDraw(250);
+            return;
         }
+        if (previewPlacedRef.current) return;
+        previewPlacedRef.current = true;
+        const pose = previewPoseFor(previewFootprint, previewKitId);
+        rig.jumpTo(pose.position, pose.target);
         requestDraw(250);
-    }, [kit, previewFootprint, previewKitId, rig]);
+    }, [kit, previewFootprint, previewKitId, savedCameras, rig]);
 
     // A new venue opens on its default camera. On initial launch, the preview
     // already sits at the opening seat (or keeps the viewer's own view if they
@@ -480,7 +486,7 @@ export default function CameraRig({
         }
         flyToSeatRef.current(
             seat,
-            alreadyAtSeat || (enclosed && !firstKit) ? true : undefined,
+            alreadyAtSeat || enclosed ? true : undefined,
         );
         store._setActive(opening.listed ? seat.id : null);
     }, [camera, kit, kitId, rig]);

@@ -108,7 +108,7 @@ import { PODIUM_CLIP } from "@/view3d/core/props/platformLift";
 import { useView3dSyncStore } from "@/view3d/sync/view3dSyncStore";
 import type { View3dSelection } from "@/view3d/sync/protocol";
 import { useView3dSceneStore } from "../sceneStore";
-import { requestDraw } from "../drawWake";
+import { requestDraw, requestLitDraw } from "../drawWake";
 import {
     PERFORMER_HEIGHT,
     RING_INNER_RADIUS,
@@ -346,16 +346,36 @@ export default function Performers({ fieldProperties }: PerformersProps) {
                 : [],
         [looksKey],
     );
+    const [assetError, setAssetError] = useState<"stage1" | "stage2" | null>(
+        null,
+    );
     const marcherAssets = useMarcherAssets(
         heightClasses,
         crabs?.includes(true) ?? false,
         neededBodies,
+        (stage) => setAssetError(stage),
     );
-    // During Stage-1 asset load (`isFull === false`), every marcher plays the
-    // already-loaded height-1.00 non-crab clip set (still drawn at their true
-    // visual height scale) so real 3D uniformed models appear immediately while
-    // extra height classes and crab clips finish loading in the background.
-    const assetsFull = marcherAssets?.isFull !== false;
+    // Clear prior error once assets resolve.
+    useEffect(() => {
+        if (marcherAssets?.isFull) setAssetError(null);
+    }, [marcherAssets]);
+    // During Stage-1 asset load (`isFull === false`) or a low -> high quality
+    // switch while the remaining body GLBs download, keep rendering with the
+    // already-loaded assets (at low body detail until all needed bodies arrive)
+    // so the scene never flashes back to stand-ins.
+    const bodiesCoverQuality =
+        marcherAssets !== null &&
+        neededBodies.every((b) => marcherAssets.bodies.has(b));
+    const classesCoverQuality =
+        marcherAssets !== null &&
+        heightClasses.every((h) => marcherAssets.classes.has(h));
+    const renderQuality =
+        quality === "high" && bodiesCoverQuality ? "high" : "low";
+    const assetsFull =
+        marcherAssets !== null &&
+        marcherAssets.isFull &&
+        bodiesCoverQuality &&
+        classesCoverQuality;
     const activeHeightClasses = useMemo<HeightClass[]>(
         () => (assetsFull ? heightClasses : heightClasses.length ? [1] : []),
         [assetsFull, heightClasses],
@@ -612,7 +632,7 @@ export default function Performers({ fieldProperties }: PerformersProps) {
         marcherAssets,
         clipNames,
         slotLooks,
-        quality,
+        renderQuality,
         "left",
         bakeRows,
         hornRows,
@@ -620,18 +640,31 @@ export default function Performers({ fieldProperties }: PerformersProps) {
         flagTiles,
     );
     // Report performer loading milestones to the overlay's loading indicator.
+    // On asset load failure, mark the failed stage settled so the loading pill
+    // and auto quality fallback never get stuck indefinitely.
     useEffect(() => {
         const empty = marchers !== undefined && count === 0;
-        const ready = empty || marcherBodies !== null;
-        const full = empty || (marcherBodies !== null && assetsFull);
+        const ready =
+            empty || marcherBodies !== null || assetError === "stage1";
+        const full =
+            empty ||
+            assetError !== null ||
+            (marcherBodies !== null && assetsFull);
         useView3dSceneStore.getState()._setLoading({
             performersReady: ready,
             performersFullReady: full,
         });
-    }, [marchers, count, marcherBodies, assetsFull]);
+    }, [marchers, count, marcherBodies, assetsFull, assetError]);
+
+    // When real 3D marchers mount or swap (Stage 1 -> Stage 2 or quality
+    // change), refresh the sun shadow map too so paused views don't keep the
+    // stand-ins' cast shadows under the newly mounted bodies.
+    useEffect(() => {
+        if (marcherBodies) requestLitDraw(300);
+    }, [marcherBodies]);
 
     // Meshes, bakes and plans land outside React's props: draw them.
-    useEffect(() => requestDraw(1000));
+    useEffect(() => requestDraw(300));
     useEffect(() => installPlaybackProbe(), []);
     const motion = useMemo(
         () =>

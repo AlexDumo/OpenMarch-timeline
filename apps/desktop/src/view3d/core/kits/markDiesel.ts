@@ -233,47 +233,52 @@ export async function buildMarkDieselAsync(
         return null;
     };
 
-    const site = buildDieselSite(ctx);
-    parts.push(site);
-    await yieldToBrowser();
-    if (isCancelled?.()) return abort();
+    try {
+        const site = buildDieselSite(ctx);
+        parts.push(site);
+        await yieldToBrowser();
+        if (isCancelled?.()) return abort();
 
-    const facade = buildDieselFacade(ctx);
-    parts.push(facade);
-    await yieldToBrowser();
-    if (isCancelled?.()) return abort();
+        const facade = buildDieselFacade(ctx);
+        parts.push(facade);
+        await yieldToBrowser();
+        if (isCancelled?.()) return abort();
 
-    const bowl = buildDieselBowl(ctx);
-    parts.push(bowl);
-    await yieldToBrowser();
-    if (isCancelled?.()) return abort();
+        const bowl = buildDieselBowl(ctx);
+        parts.push(bowl);
+        await yieldToBrowser();
+        if (isCancelled?.()) return abort();
 
-    const roof = buildDieselRoof(ctx);
-    parts.push(roof);
-    await yieldToBrowser();
-    if (isCancelled?.()) return abort();
+        const roof = buildDieselRoof(ctx);
+        parts.push(roof);
+        await yieldToBrowser();
+        if (isCancelled?.()) return abort();
 
-    const drape = buildDieselDrape(ctx);
-    parts.push(drape);
-    await yieldToBrowser();
-    if (isCancelled?.()) return abort();
+        const drape = buildDieselDrape(ctx);
+        parts.push(drape);
+        await yieldToBrowser();
+        if (isCancelled?.()) return abort();
 
-    const boards = buildDieselBoards(ctx);
-    parts.push(boards);
-    await yieldToBrowser();
-    if (isCancelled?.()) return abort();
+        const boards = buildDieselBoards(ctx);
+        parts.push(boards);
+        await yieldToBrowser();
+        if (isCancelled?.()) return abort();
 
-    const lighting = buildDieselLighting(ctx);
-    parts.push(lighting);
-    await yieldToBrowser();
-    if (isCancelled?.()) return abort();
+        const lighting = buildDieselLighting(ctx);
+        parts.push(lighting);
+        await yieldToBrowser();
+        if (isCancelled?.()) return abort();
 
-    const turf = buildDieselTurf(ctx);
-    parts.push(turf);
-    await yieldToBrowser();
-    if (isCancelled?.()) return abort();
+        const turf = buildDieselTurf(ctx);
+        parts.push(turf);
+        await yieldToBrowser();
+        if (isCancelled?.()) return abort();
 
-    return assembleMarkDiesel(ctx, bowl, parts, ownField);
+        return assembleMarkDiesel(ctx, bowl, parts, ownField);
+    } catch (error: unknown) {
+        abort();
+        throw error;
+    }
 }
 
 /**

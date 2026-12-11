@@ -121,6 +121,11 @@ function View3dWindow() {
     const fallback = viewportFallback(glKind);
 
     useEffect(() => {
+        if (!fallback) return;
+        settleLoadingState();
+    }, [fallback]);
+
+    useEffect(() => {
         document.title = title;
     }, [title]);
 
@@ -156,6 +161,17 @@ function ViewportMessage({ keyName }: { keyName: string }) {
     );
 }
 
+function settleLoadingState(): void {
+    useView3dSceneStore.getState()._setLoading({
+        fieldReady: true,
+        venueReady: true,
+        crowdReady: true,
+        fieldDetailReady: true,
+        performersReady: true,
+        performersFullReady: true,
+    });
+}
+
 /**
  * Keeps the title bar up when the scene can't render, for example when WebGL
  * context creation fails, and says why instead of leaving a blank window.
@@ -171,6 +187,7 @@ class ViewportErrorBoundary extends Component<
     }
 
     componentDidCatch(error: unknown) {
+        settleLoadingState();
         console.error("3D View failed to render:", error);
     }
 

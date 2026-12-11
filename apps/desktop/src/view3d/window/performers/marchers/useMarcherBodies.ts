@@ -5,7 +5,7 @@
  */
 import { prepBase } from "./platformClip";
 import { plainRow } from "@/view3d/core/marchers/planner";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { AnimationClip } from "three";
 import type { Manifest } from "@/view3d/render/step-blend.js";
 import type { ChannelBake } from "@/view3d/render/channelBake";
@@ -139,11 +139,14 @@ export function useMarcherAssets(
     classes: readonly HeightClass[],
     crab = false,
     bodyTypes: readonly BodyType[] = BODY_TYPES,
+    onError?: (stage: "stage1" | "stage2") => void,
 ): MarcherAssets | null {
     const classKey = [...new Set(classes)].sort().join(",");
     const bodyKey = [...new Set(bodyTypes)].sort().join(",");
     const key = `${classKey}|${crab ? "crab" : ""}|${bodyKey}`;
     const [assets, setAssets] = useState<MarcherAssets | null>(null);
+    const onErrorRef = useRef(onError);
+    onErrorRef.current = onError;
     useEffect(() => {
         // Nothing to load before marchers arrive from the database.
         if (!classKey || !bodyKey) return;
@@ -201,6 +204,10 @@ export function useMarcherAssets(
                 .catch((e: unknown) => {
                     // eslint-disable-next-line no-console -- the stand-ins stay; say why
                     console.error("3D View: could not load the marchers", e);
+                    if (live)
+                        onErrorRef.current?.(
+                            needsStage2 && !alreadyCached ? "stage2" : "stage1",
+                        );
                 });
         };
 
@@ -223,6 +230,7 @@ export function useMarcherAssets(
                 .catch((e: unknown) => {
                     // eslint-disable-next-line no-console -- the stand-ins stay; say why
                     console.error("3D View: could not load the marchers", e);
+                    if (live) onErrorRef.current?.("stage1");
                 });
         } else {
             startFullLoad();
@@ -232,7 +240,10 @@ export function useMarcherAssets(
             if (stageTwoTimer !== null) clearTimeout(stageTwoTimer);
         };
     }, [key, classKey, bodyKey, crab]);
-    return assets?.key === key ? assets : null;
+    // Keep previously loaded assets visible during quality/body-set transitions
+    // so toggling quality never flashes back to stand-ins.
+    if (!classKey || !bodyKey) return null;
+    return assets;
 }
 
 /** A clip of a height class by its base name, e.g. ("attention", 1.05). */

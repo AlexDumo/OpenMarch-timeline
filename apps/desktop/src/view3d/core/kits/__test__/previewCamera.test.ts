@@ -64,6 +64,36 @@ describe("previewCameraFor", () => {
         });
     }
 
+    it("matches markDiesel and hs on an off-origin footprint", () => {
+        const offset: FieldFootprint = {
+            minX: 10,
+            maxX: 119.728,
+            minZ: -5,
+            maxZ: 43.768,
+        };
+        for (const id of ["hs", "markDiesel"] as const) {
+            const kit = KIT_BUILDERS[id]({
+                footprint: offset,
+                params: { homeColor: "#1d4ed8", awayColor: "#dc2626" },
+                quality: "low",
+                fieldStyle: "turf",
+            });
+            try {
+                const expected = kit.cameras[0];
+                const actual = previewCameraFor(id, offset);
+                for (let i = 0; i < 3; i++) {
+                    expect(actual.position[i]).toBeCloseTo(
+                        expected.position[i],
+                        1,
+                    );
+                    expect(actual.target[i]).toBeCloseTo(expected.target[i], 1);
+                }
+            } finally {
+                kit.dispose();
+            }
+        }
+    });
+
     it("identifies enclosed venues and venue-specific lighting tables", () => {
         expect(isEnclosedKit("markDiesel")).toBe(true);
         expect(isEnclosedKit("nightpound")).toBe(true);

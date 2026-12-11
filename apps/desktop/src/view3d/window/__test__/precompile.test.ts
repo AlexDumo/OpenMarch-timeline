@@ -118,6 +118,46 @@ describe("precompileKitAsync", () => {
         expect(kit.setLighting).toHaveBeenCalledWith("roofClosed");
         expect(gl.compileAsync).not.toHaveBeenCalled();
     });
+
+    it("hides an existing kit during compileAsync and restores it even if compileAsync throws", async () => {
+        const scene = new Scene();
+        const camera = new PerspectiveCamera();
+        const prevRoot = new Group();
+        scene.add(prevRoot);
+        const kit = makeStubKit();
+        const { env, shadow } = makeStubEnv();
+        const originalMap = shadow.map;
+
+        let prevPresentDuringCompile = true;
+        const gl: AsyncCompilerRenderer = {
+            extensions: {
+                has: (name) => name === "KHR_parallel_shader_compile",
+            },
+            compileAsync: vi.fn(() => {
+                prevPresentDuringCompile = scene.children.includes(prevRoot);
+                throw new Error("driver compile failure");
+            }),
+            getRenderTarget: () => null,
+            setRenderTarget: vi.fn(),
+        };
+
+        await expect(
+            precompileKitAsync(gl, scene, camera, {
+                kit,
+                env,
+                targetPreset: "roofClosed",
+                currentPreset: "day",
+                currentFocus: [0, 0, 0],
+                currentVenue: undefined,
+                hideObject: prevRoot,
+            }),
+        ).rejects.toThrow("driver compile failure");
+
+        expect(prevPresentDuringCompile).toBe(false);
+        expect(scene.children.includes(prevRoot)).toBe(true);
+        expect(scene.children.includes(kit.root)).toBe(false);
+        expect(shadow.map).toBe(originalMap);
+    });
 });
 
 describe("precompileObjectAsync", () => {

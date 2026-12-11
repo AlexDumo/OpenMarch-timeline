@@ -288,7 +288,7 @@ function paintGrain(
             return canvas;
         };
         tiles = layers.map(({ cellsX, cellsY }) => makeTile(cellsX, cellsY));
-        grainTileCache.set(cacheKey, tiles);
+        if (tiles.every(Boolean)) grainTileCache.set(cacheKey, tiles);
     }
     g.save();
     g.globalCompositeOperation = "soft-light";

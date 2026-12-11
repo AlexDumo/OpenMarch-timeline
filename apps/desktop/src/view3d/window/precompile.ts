@@ -35,6 +35,8 @@ export interface PrecompileKitOptions {
     currentVenue: string | undefined;
     /** Binds a render target when the target preset will draw through PostFx. */
     bindTargetFor?(preset: LightingPreset, lightingVenue?: string): void;
+    /** Currently mounted previous kit root to hide during the 1-tick compile. */
+    hideObject?: Object3D | null;
     /** Checked between texture upload slices to abort early on venue change/unmount. */
     isCancelled?(): boolean;
 }
@@ -128,6 +130,7 @@ export async function precompileKitAsync(
         currentFocus,
         currentVenue,
         bindTargetFor,
+        hideObject,
         isCancelled,
     }: PrecompileKitOptions,
 ): Promise<void> {
@@ -143,15 +146,18 @@ export async function precompileKitAsync(
     const drawnSize = shadow.mapSize.clone();
     const drawn = takeMap();
     const prevTarget = gl.getRenderTarget();
+    const hiddenParent = hideObject?.parent ?? null;
 
     let pending: Promise<Object3D>;
     try {
+        if (hideObject && hiddenParent) hiddenParent.remove(hideObject);
         env.setLighting(targetPreset, kit.focus, kit.lightingVenue);
         bindTargetFor?.(targetPreset, kit.lightingVenue);
         scene.add(kit.root);
         pending = gl.compileAsync(scene, camera);
     } finally {
         scene.remove(kit.root);
+        if (hideObject && hiddenParent) hiddenParent.add(hideObject);
         env.setLighting(currentPreset, currentFocus, currentVenue);
         gl.setRenderTarget(prevTarget);
         if (drawn && shadow.mapSize.equals(drawnSize)) {

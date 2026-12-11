@@ -24,9 +24,13 @@ const isView3dWindow =
 startInputModeTracking();
 
 if (isView3dWindow) {
-    void mountView3dWindow();
+    void mountView3dWindow().catch((error: unknown) =>
+        handleBootFailure("3D View", error),
+    );
 } else {
-    void import("./mountEditor").then(({ mountEditor }) => mountEditor());
+    void import("./mountEditor")
+        .then(({ mountEditor }) => mountEditor())
+        .catch((error: unknown) => handleBootFailure("OpenMarch", error));
 }
 
 async function mountView3dWindow() {
@@ -36,4 +40,28 @@ async function mountView3dWindow() {
             <View3dRoot />
         </React.StrictMode>,
     );
+}
+
+/**
+ * Surfaces a failed dynamic chunk load (e.g. after a web deploy invalidates
+ * cached assets) instead of leaving the user on a silent blank page.
+ */
+function handleBootFailure(label: string, error: unknown): void {
+    console.error(`${label}: failed to load application bundle`, error);
+    const root = document.getElementById("root");
+    if (!root) return;
+    root.textContent = "";
+    const wrap = document.createElement("div");
+    wrap.style.cssText =
+        "display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;height:100vh;font-family:sans-serif;padding:24px;text-align:center;";
+    const msg = document.createElement("p");
+    msg.textContent = `Could not load ${label}. Please reload the page.`;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.textContent = "Reload";
+    btn.style.cssText =
+        "padding:6px 14px;border-radius:9999px;border:1px solid currentColor;background:transparent;cursor:pointer;";
+    btn.addEventListener("click", () => window.location.reload());
+    wrap.append(msg, btn);
+    root.append(wrap);
 }

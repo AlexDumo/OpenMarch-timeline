@@ -70,7 +70,7 @@ export default function DrawWhenNeeded() {
             refreshShadows(shadows.current, performance.now(), ms);
             kick(ms);
         };
-        const unregister = registerDrawWaker(kick);
+        const unregister = registerDrawWaker(kick, kickLit);
         kickLit(WAKE.scene);
 
         const unsubscribe = [
