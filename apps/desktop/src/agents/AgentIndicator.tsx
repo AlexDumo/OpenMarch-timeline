@@ -16,6 +16,11 @@ import {
 } from "@/global/menuActions";
 import type { HistoryStep } from "@/db-functions/historySteps";
 import { useAgentPlaybackStore } from "./agentPlaybackStore";
+import {
+    AgentRequestCardBody,
+    AgentRequestNoticeBanner,
+} from "./AgentRequestCard";
+import { clearAgentRequests, useAgentRequestStore } from "./agentRequestStore";
 import AgentRevertDrawer from "./AgentRevertDrawer";
 import { useAgentRevertStore } from "./agentRevertStore";
 import { agentDisplayName } from "./runAgentCall";
@@ -170,6 +175,9 @@ export default function AgentIndicator() {
     const isPlaying = useIsPlayingStore((s) => s.isPlaying);
     const playingAgent = useAgentPlaybackStore((s) => s.playingAgent);
     const agentPlaying = isPlaying && playingAgent !== null;
+    const activeRequest = useAgentRequestStore((s) => s.active);
+    const requestNotice = useAgentRequestStore((s) => s.lastNotice);
+    const dismissRequestNotice = useAgentRequestStore((s) => s.dismissNotice);
     const ago = useAgo();
 
     useEffect(() => {
@@ -205,13 +213,16 @@ export default function AgentIndicator() {
     useActionHandler("showRecentChanges", () => setOpen(true));
 
     const atWork = working.length > 0;
+    const hasPendingRequest = activeRequest !== null;
     if (
         !atWork &&
         !agentPlaying &&
         !lingering &&
         !open &&
         !agentSteps &&
-        !hasActiveRevert
+        !hasActiveRevert &&
+        !hasPendingRequest &&
+        !requestNotice
     )
         return null;
     const lastAgent = [...steps.undo, ...steps.redo].find(
@@ -220,21 +231,27 @@ export default function AgentIndicator() {
     const lastRevertAgent = revertEntries[0]?.agent;
     const names = [
         ...new Set(
-            atWork || lingering
-                ? (atWork ? working : recent).map(agentDisplayName)
-                : agentPlaying
-                  ? [playingAgent]
-                  : lastAgent?.actor.kind === "agent"
-                    ? [lastAgent.actor.name]
-                    : lastRevertAgent
-                      ? [lastRevertAgent]
-                      : [],
+            hasPendingRequest
+                ? [activeRequest.agent]
+                : atWork || lingering
+                  ? (atWork ? working : recent).map(agentDisplayName)
+                  : agentPlaying
+                    ? [playingAgent]
+                    : lastAgent?.actor.kind === "agent"
+                      ? [lastAgent.actor.name]
+                      : lastRevertAgent
+                        ? [lastRevertAgent]
+                        : requestNotice
+                          ? [requestNotice.agent]
+                          : [],
         ),
     ];
     const label = names.join(", ");
-    const pillLabel = agentPlaying
-        ? t("agents.indicator.playing", { name: playingAgent })
-        : label;
+    const pillLabel = hasPendingRequest
+        ? t("agents.indicator.request", { name: activeRequest.agent })
+        : agentPlaying
+          ? t("agents.indicator.playing", { name: playingAgent })
+          : label;
     const heading = atWork
         ? t("agents.indicator.working", { names: label })
         : agentPlaying
@@ -242,72 +259,144 @@ export default function AgentIndicator() {
           : lingering
             ? t("agents.indicator.worked", { names: label })
             : null;
+    const showFloatingRequest =
+        !open && (activeRequest !== null || requestNotice !== null);
 
     return (
-        <Popover.Root open={open} onOpenChange={setOpen}>
-            <Popover.Trigger asChild>
-                <button
-                    type="button"
-                    data-testid="agent-indicator"
-                    data-working={atWork || undefined}
-                    data-playing={agentPlaying || undefined}
-                    aria-label={heading ?? t("agents.history.title")}
-                    className={clsx(
-                        "titlebar-button text-sub touch:size-44 touch:justify-center touch:px-0 text-accent hover:bg-text/10 focus-visible:ring-accent flex cursor-pointer items-center gap-6 rounded-full px-8 py-2 leading-none outline-hidden duration-150 ease-out focus-visible:ring-2",
-                        (atWork || agentPlaying) && "bg-accent/10",
-                    )}
-                >
-                    <RobotIcon
-                        size={14}
-                        weight={atWork || agentPlaying ? "fill" : "regular"}
-                    />
-                    {pillLabel && (
-                        <span className="touch:hidden max-w-160 truncate">
-                            {pillLabel}
-                        </span>
-                    )}
-                </button>
-            </Popover.Trigger>
+        <Popover.Root open={showFloatingRequest} modal={false}>
+            <Popover.Anchor asChild>
+                <span className="inline-flex">
+                    <Popover.Root open={open} onOpenChange={setOpen}>
+                        <Popover.Trigger asChild>
+                            <button
+                                type="button"
+                                data-testid="agent-indicator"
+                                data-working={atWork || undefined}
+                                data-playing={agentPlaying || undefined}
+                                data-request={activeRequest?.id}
+                                aria-label={
+                                    heading ??
+                                    (hasPendingRequest
+                                        ? t("agents.request.regionLabel", {
+                                              agent: activeRequest.agent,
+                                          })
+                                        : t("agents.history.title"))
+                                }
+                                className={clsx(
+                                    "titlebar-button text-sub touch:size-44 touch:justify-center touch:px-0 text-accent hover:bg-text/10 focus-visible:ring-accent flex cursor-pointer items-center gap-6 rounded-full px-8 py-2 leading-none outline-hidden duration-150 ease-out focus-visible:ring-2",
+                                    (atWork ||
+                                        agentPlaying ||
+                                        hasPendingRequest) &&
+                                        "bg-accent/10",
+                                    hasPendingRequest &&
+                                        "ring-accent/40 ring-1",
+                                )}
+                            >
+                                <RobotIcon
+                                    size={14}
+                                    weight={
+                                        atWork ||
+                                        agentPlaying ||
+                                        hasPendingRequest
+                                            ? "fill"
+                                            : "regular"
+                                    }
+                                />
+                                {pillLabel && (
+                                    <span className="touch:hidden max-w-160 truncate">
+                                        {pillLabel}
+                                    </span>
+                                )}
+                            </button>
+                        </Popover.Trigger>
+                        <Popover.Portal>
+                            <Popover.Content
+                                side="bottom"
+                                align="start"
+                                sideOffset={8}
+                                className={clsx(
+                                    POPOVER_CLASS,
+                                    "z-50 flex w-[22rem] flex-col gap-12",
+                                )}
+                                data-testid="agent-indicator-popover"
+                            >
+                                {activeRequest && (
+                                    <div className="border-stroke border-b pb-12">
+                                        <AgentRequestCardBody
+                                            request={activeRequest}
+                                        />
+                                    </div>
+                                )}
+                                {!activeRequest && requestNotice && (
+                                    <AgentRequestNoticeBanner
+                                        notice={requestNotice}
+                                        onDismiss={dismissRequestNotice}
+                                    />
+                                )}
+                                {heading && (
+                                    <p className="text-body">{heading}</p>
+                                )}
+                                <RecentChanges />
+                                <AgentRevertDrawer ago={ago} />
+                                <p className="text-sub text-text-subtitle">
+                                    <T keyName="agents.indicator.undoNote" />
+                                </p>
+                                <div className="flex flex-wrap justify-end gap-8">
+                                    <button
+                                        type="button"
+                                        className={pillButton}
+                                        onClick={() => {
+                                            setOpen(false);
+                                            openSettingsAt("experimental");
+                                        }}
+                                    >
+                                        <T keyName="agents.indicator.settings" />
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className={pillButton}
+                                        onClick={() => {
+                                            setOpen(false);
+                                            setLingering(false);
+                                            clearAgentRequests();
+                                            window.electron.send(
+                                                AGENTS_TURN_OFF_CHANNEL,
+                                            );
+                                        }}
+                                    >
+                                        <T keyName="agents.indicator.turnOff" />
+                                    </button>
+                                </div>
+                            </Popover.Content>
+                        </Popover.Portal>
+                    </Popover.Root>
+                </span>
+            </Popover.Anchor>
             <Popover.Portal>
                 <Popover.Content
                     side="bottom"
                     align="start"
                     sideOffset={8}
+                    onOpenAutoFocus={(event) => event.preventDefault()}
+                    onCloseAutoFocus={(event) => event.preventDefault()}
+                    onInteractOutside={(event) => event.preventDefault()}
+                    onPointerDownOutside={(event) => event.preventDefault()}
+                    onFocusOutside={(event) => event.preventDefault()}
+                    onEscapeKeyDown={(event) => event.preventDefault()}
                     className={clsx(
                         POPOVER_CLASS,
-                        "z-50 flex w-[22rem] flex-col gap-12",
+                        "border-accent/40 z-50 flex w-[22rem] flex-col gap-12",
                     )}
-                    data-testid="agent-indicator-popover"
+                    data-testid="agent-request-popover"
                 >
-                    {heading && <p className="text-body">{heading}</p>}
-                    <RecentChanges />
-                    <AgentRevertDrawer ago={ago} />
-                    <p className="text-sub text-text-subtitle">
-                        <T keyName="agents.indicator.undoNote" />
-                    </p>
-                    <div className="flex flex-wrap justify-end gap-8">
-                        <button
-                            type="button"
-                            className={pillButton}
-                            onClick={() => {
-                                setOpen(false);
-                                openSettingsAt("experimental");
-                            }}
-                        >
-                            <T keyName="agents.indicator.settings" />
-                        </button>
-                        <button
-                            type="button"
-                            className={pillButton}
-                            onClick={() => {
-                                setOpen(false);
-                                setLingering(false);
-                                window.electron.send(AGENTS_TURN_OFF_CHANNEL);
-                            }}
-                        >
-                            <T keyName="agents.indicator.turnOff" />
-                        </button>
-                    </div>
+                    {activeRequest ? (
+                        <AgentRequestCardBody request={activeRequest} />
+                    ) : requestNotice ? (
+                        <AgentRequestNoticeBanner
+                            notice={requestNotice}
+                            onDismiss={dismissRequestNotice}
+                        />
+                    ) : null}
                 </Popover.Content>
             </Popover.Portal>
         </Popover.Root>

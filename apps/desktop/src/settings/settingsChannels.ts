@@ -19,6 +19,13 @@ export const AGENTS_TURN_OFF_CHANNEL = "agents:turnOff";
 /** Editor window to main (send): saves the person's first-run analytics consent choice (`boolean`). */
 export const ANALYTICS_SET_CONSENT_CHANNEL = "analytics:setConsent";
 
+/**
+ * Editor window to main (invoke): sets `workingCopySaves` (`boolean`) after the person confirms an
+ * agent's `request_working_copy_saves` request card. Keeps `workingCopySaves` off `settings:set`
+ * and `settings:setFromAgent`.
+ */
+export const WORKING_COPY_SET_SAVES_CHANNEL = "workingCopy:setSaves";
+
 /** Main-process keys that agents can never change, and plain `settings:set` refuses outside Settings. */
 export const PROTECTED_MAIN_SETTINGS: ReadonlySet<string> = new Set([
     "agentsEnabled",

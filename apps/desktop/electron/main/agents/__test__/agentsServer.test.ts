@@ -66,6 +66,7 @@ const TOOLS = [
     listing("get_show_summary", true),
     listing("render_page_preview", true, { page: { type: "integer" } }),
     listing("slow_write", false, { show: { type: "string" } }),
+    listing("wait_for_request", true, { request_id: { type: "string" } }),
     listing("long_names", true),
 ];
 
@@ -125,10 +126,27 @@ class FakeEditor {
                 show: SHOW,
                 names: LONG_NAMES,
             });
-        else if (call.tool === "slow_write")
+        else if (call.tool === "slow_write" || call.tool === "wait_for_request")
             this.held.set(call.callId, () => {
                 this.held.delete(call.callId);
                 const cancelled = this.cancels.includes(call.callId);
+                if (call.tool === "wait_for_request") {
+                    reply(
+                        cancelled
+                            ? {
+                                  ok: false,
+                                  code: "cancelled",
+                                  reason: "Cancelled.",
+                              }
+                            : {
+                                  ok: true,
+                                  request_id: "rq_1",
+                                  status: "done",
+                                  summary: "Done.",
+                              },
+                    );
+                    return;
+                }
                 reply(
                     cancelled
                         ? { ok: false, code: "cancelled", reason: "Cancelled." }
@@ -618,6 +636,34 @@ describe("the queue", () => {
             step: "st_1",
         });
         expect((await second).structuredContent).toMatchObject({ ok: true });
+    });
+
+    it("runs wait_for_request outside the call queue so other calls proceed while waiting", async () => {
+        await controller.apply(settings);
+        const { client } = await urlClient("modern", readToken(folder)!);
+        const waiting = client.callTool({
+            name: "wait_for_request",
+            arguments: { request_id: "rq_1" },
+        });
+        await expect.poll(() => editor.calls.length).toBe(1);
+        expect(editor.calls[0]!.tool).toBe("wait_for_request");
+
+        // While wait_for_request is still waiting, normal calls run immediately without blocking.
+        const summary = await client.callTool({
+            name: "get_show_summary",
+            arguments: {},
+        });
+        expect(summary.structuredContent).toMatchObject({
+            ok: true,
+            show: SHOW,
+        });
+
+        editor.releaseAll();
+        expect((await waiting).structuredContent).toMatchObject({
+            ok: true,
+            request_id: "rq_1",
+            status: "done",
+        });
     });
 
     it("after a window reload, calls get app_closed until the window is back", async () => {

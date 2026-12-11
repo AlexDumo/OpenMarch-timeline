@@ -6577,21 +6577,38 @@
             "busy": "OpenMarch is busy with other requests. Wait a moment and try again.",
             "conflictingLocks": "X lock and Y lock can't both be turned on at the same time.",
             "connectionLost": "The connection to OpenMarch dropped while this request was out, so it may or may not have been applied. Read the show before trying again.",
+            "desktopSettingUnavailable": "This setting is only available in the desktop app.",
             "dragging": "The person is dragging on the field or timeline right now. Try again once they finish.",
+            "exportMissingField": "This show has no field configured yet, so it can't be exported.",
+            "exportNoMarchers": "Add at least one marcher before exporting.",
+            "exportTooFewPages": "Add at least {min} pages before exporting.",
             "goToTargetConflict": "Provide either page or beat, not both.",
             "goToTargetRequired": "Provide either page or beat to move the playhead.",
             "loopIsolated": "An isolated move always loops. Exit isolation to turn loop off.",
             "loopNeedsRange": "Select a page or beat range before turning loop on.",
             "loopTempoMode": "Looping in Tempo mode follows the selected measures and cannot be toggled here.",
+            "mobileNotLinked": "This show is not linked to an OpenMarch Mobile production. Ask the person to link it in Mobile Export first.",
+            "mobileNotSignedIn": "Sign in to OpenMarch first before uploading to OpenMarch Mobile.",
             "noShowOpen": "No show is open. Ask the person to open the show they want you to work on.",
+            "noUpdateReady": "No downloaded update is ready to install. Run `check_for_updates` first.",
             "notNewestStep": "The last change wasn't made by you, so yours can't be undone now. Ask the person.",
             "playbackEmpty": "Provide at least one of action, loop, or speed.",
+            "quarterPagesTerse": "Quarter-page layout always abbreviates coordinate descriptions.",
+            "requestAlreadyRunning": "The person already approved this request and it is running now.",
+            "requestBusy": "Another request is already waiting for the person. Wait for it or cancel it first.",
+            "requestCooldown": "The person just declined a request. Wait a moment before asking again.",
             "settingProtected": "Agents can't change this setting. Ask the person to change it in Settings.",
             "settingsEmpty": "Provide at least one setting to change.",
             "showChanged": "Another show is open now. Read the show summary for its id, then try again.",
             "staleRevision": "The show changed since you read it, so nothing was changed. Read what this change depends on again; that read gives the new `show.revision` to pass.",
+            "unknownRequest": "No pending or recent request has that id. It may have been cleared when the show closed.",
             "unknownSetting": "Unknown setting. Call `list_settings` to see the available settings.",
-            "unknownStep": "That change can't be undone by you any more: it isn't in the undo history. Read the show to see where it stands."
+            "unknownStep": "That change can't be undone by you any more: it isn't in the undo history. Read the show to see where it stands.",
+            "updateDownloading": "OpenMarch {version} is still downloading ({percent}%). Wait for the download to finish before requesting installation.",
+            "updateNeedsMove": "Move OpenMarch to Applications before installing updates.",
+            "updateNotDownloaded": "OpenMarch {version} is available but not downloaded yet. Ask the person to download it first.",
+            "updateUnsupported": "This copy of OpenMarch cannot install updates automatically.",
+            "updaterUnavailable": "The desktop updater is not available right now."
         },
         "relay": {
             "notOwned": "OpenMarch's agent connection belongs to another account on this computer, so nothing was sent.",
@@ -6599,6 +6616,22 @@
             "unsupported": "On Windows, connect by URL: in OpenMarch's Settings > Experimental, turn on AI agents and Also allow connections by URL."
         },
         "tools": {
+            "cancelRequest": {
+                "description": "Withdraws a pending person-confirmation request named by its `request_id` and closes the request card. Has no effect if the request already finished; refused with `busy` if the person already clicked approve and the action is running.",
+                "summary": "Cancelled the pending request.",
+                "summaryAlreadySettled": "That request had already finished.",
+                "title": "Cancel a pending request"
+            },
+            "checkForUpdates": {
+                "available": "OpenMarch {version} is available to download.",
+                "description": "Checks for a newer version of the OpenMarch desktop app and reports the current version, channel, update status, and whether a downloaded update is ready to install. Needs no confirmation.",
+                "downloaded": "OpenMarch {version} is downloaded and ready to install.",
+                "downloading": "OpenMarch {version} is downloading ({percent}%).",
+                "error": "Checking for updates failed.",
+                "title": "Check for updates",
+                "unsupported": "Automatic updates are not supported in this build of OpenMarch ({version}).",
+                "upToDate": "OpenMarch {version} is up to date."
+            },
             "context": {
                 "description": "Reads what the person is working on now: the marchers and props they have selected, the selected page, the time selection on the timeline (Home, a range of beats, or nothing) with the pages and counts it covers, where the playhead is (page and count), any isolated move, the mode (Basic or Expert), whether the show is in Preview, and the playback state (`playing` plus `playback`: what is playing, any loop region, and playback speed). Tools never act on the selection by themselves: pass these ids, or the `context` token, when the person asks you to change what they selected. Call it before acting on “these”, “here” or “the selection”. When the person says “here”, use the pages the time selection covers if it is a range, otherwise the selected page; never the playhead alone. Beats are whole counts from the start of the show: a range from start_beat to end_beat covers the counts that arrive on start_beat + 1 through end_beat. The `context` token freezes what this call read: a tool that takes a `context` parameter acts on exactly that, and is refused if the person has changed their selection since.",
                 "selectionSummary": "{count, plural, =0 {Nothing is selected.} one {# marcher or prop is selected.} other {# marchers and props are selected.}}",
@@ -6619,10 +6652,34 @@
                 "summaryUndone": "This change was undone.",
                 "title": "Describe one of my changes"
             },
+            "exportCoordinateSheets": {
+                "description": "Prepares coordinate sheet PDF export options and asks the person to open the Export dialog on the Coordinate Sheets tab with those options filled in. Never writes files on its own: the person chooses where to save and clicks Export. Returns `status: \"waiting_for_person\"` with a `request_id`; call `wait_for_request` for the outcome.",
+                "done": "Opened the Export dialog with coordinate sheet options filled in.",
+                "title": "Prepare coordinate sheets export",
+                "waiting": "Asked the person to open coordinate sheets export. Call wait_for_request with this request_id."
+            },
+            "exportDrillCharts": {
+                "description": "Prepares drill chart PDF export options and asks the person to open the Export dialog on the Drill Charts tab with those options filled in. Never writes files on its own: the person chooses where to save and clicks Export. Returns `status: \"waiting_for_person\"` with a `request_id`; call `wait_for_request` for the outcome.",
+                "done": "Opened the Export dialog with drill chart options filled in.",
+                "title": "Prepare drill charts export",
+                "waiting": "Asked the person to open drill charts export. Call wait_for_request with this request_id."
+            },
+            "exportVideo": {
+                "description": "Prepares video export options (resolution, frame rate, background theme, view perspective, and overlay toggles) and asks the person to open the Export dialog on the Video tab with those options filled in. Never renders or writes a video without the person. Returns `status: \"waiting_for_person\"` with a `request_id`; call `wait_for_request` for the outcome.",
+                "done": "Opened the Export dialog with video options filled in.",
+                "title": "Prepare video export",
+                "waiting": "Asked the person to open video export. Call wait_for_request with this request_id."
+            },
             "goTo": {
                 "description": "Moves the person's playhead and selected page to a page (by `page` id like pg_31) or a whole count (`beat`), the way page navigation does, and returns where it was before and where it is now. Makes no undo step; the move is logged in the Revert drawer. Refused while playing.",
                 "summary": "Moved playhead to beat {beat}.",
                 "title": "Go to a page or beat"
+            },
+            "installUpdate": {
+                "description": "Asks the person to install an already-downloaded OpenMarch update and restart the app. Refused if no update is downloaded and ready. Returns `status: \"waiting_for_person\"` with a `request_id`; call `wait_for_request` for the outcome.",
+                "done": "Started installing OpenMarch {version} and restarting.",
+                "title": "Request installing an update",
+                "waiting": "Asked the person to install OpenMarch {version}. Call wait_for_request with this request_id."
             },
             "listCues": {
                 "description": "Lists the show's cues with their ids (like cu_12): what each sets, when (a beat, and the page and count as get_context reports the playhead), lasting or momentary, a Facing cue's turn, and who. Values read as set_equipment, set_facing and set_visible take them. Also lists the equipment you can hand out: the catalog and the show's flags. Filter by type, performers or page.",
@@ -6664,6 +6721,33 @@
                 "summary": "{count, plural, =0 {No changes since the show opened.} one {# change, newest first.} other {# changes, newest first.}}",
                 "title": "List recent changes"
             },
+            "removeUnusedAssets": {
+                "description": "Asks the person to confirm permanently removing unused embedded assets (3D models, uniforms, flags) from the open show. Removing assets cannot be undone. Returns `status: \"done\"` right away when there are no unused assets, otherwise `status: \"waiting_for_person\"` with a `request_id`.",
+                "done": "Removed {count, plural, one {# unused asset} other {# unused assets}}, freeing {size}.",
+                "noneUnused": "There are no unused assets to remove.",
+                "title": "Request removing unused assets",
+                "waiting": "Asked the person to confirm removing {count, plural, one {# unused asset} other {# unused assets}} ({size}). Call wait_for_request with this request_id."
+            },
+            "requestEditorMode": {
+                "alreadyBasic": "OpenMarch is already in Basic mode.",
+                "alreadyExpert": "OpenMarch is already in Expert mode.",
+                "description": "Asks the person to switch OpenMarch between Basic and Expert editing mode. Returns `status: \"done\"` immediately if already in that mode, otherwise `status: \"waiting_for_person\"` with a `request_id`; call `wait_for_request` for the outcome.",
+                "doneBasic": "Switched OpenMarch to Basic mode.",
+                "doneExpert": "Switched OpenMarch to Expert mode.",
+                "title": "Request switching Basic or Expert mode",
+                "waitingBasic": "Asked the person to switch to Basic mode. Call wait_for_request with this request_id.",
+                "waitingExpert": "Asked the person to switch to Expert mode. Call wait_for_request with this request_id."
+            },
+            "requestWorkingCopySaves": {
+                "alreadyOff": "Working-copy saves are already turned off.",
+                "alreadyOn": "Working-copy saves are already turned on.",
+                "description": "Asks the person to turn crash-safe working-copy saves on or off. Returns `status: \"done\"` immediately if already set that way, otherwise `status: \"waiting_for_person\"` with a `request_id`; call `wait_for_request` for the outcome.",
+                "doneOff": "Turned working-copy saves off.",
+                "doneOn": "Turned working-copy saves on.",
+                "title": "Request changing working-copy saves",
+                "waitingOff": "Asked the person to turn working-copy saves off. Call wait_for_request with this request_id.",
+                "waitingOn": "Asked the person to turn working-copy saves on. Call wait_for_request with this request_id."
+            },
             "sectionAppearances": {
                 "description": "Reads how each section's marchers are drawn on the field: fill color, outline color, shape and whether they are shown.",
                 "summary": "{count, plural, one {# section has its own look} other {# sections have their own look}}.",
@@ -6694,6 +6778,21 @@
                 "description": "Undoes your own most recent change, named by the `step` id its result gave you. It works only while that change is the newest one: if the person changed something since, or already undid it, the call is refused. There is no redo; run the tool again instead.",
                 "summary": "Your change was undone.",
                 "title": "Undo my last change"
+            },
+            "uploadToMobile": {
+                "description": "Prepares an OpenMarch Mobile upload (optionally pre-filling a revision `title`) and asks the person to open Mobile Export so they can review and press Upload. Never uploads without the person. Refused when signed out or when the show is not linked to a mobile production. Returns `status: \"waiting_for_person\"` with a `request_id`; call `wait_for_request` for the outcome.",
+                "done": "Opened OpenMarch Mobile export for the person to review and upload.",
+                "title": "Prepare OpenMarch Mobile upload",
+                "waiting": "Asked the person to open OpenMarch Mobile export. Call wait_for_request with this request_id."
+            },
+            "waitForRequest": {
+                "description": "Waits up to 30 seconds outside the call queue for the person to answer a pending request identified by `request_id`. Returns `status: \"done\"` with the tool's `result`, `declined`, `cancelled`, `failed` (with the refusal in `result`), or `waiting_for_person` if the person has not answered yet (call again to keep waiting, or call `cancel_request` to withdraw it).",
+                "summaryCancelled": "The request was cancelled.",
+                "summaryDeclined": "The person declined the request.",
+                "summaryDone": "The person approved the request.",
+                "summaryFailed": "The request could not run.",
+                "summaryWaiting": "Still waiting for the person to answer. Call wait_for_request again, or cancel_request to withdraw it.",
+                "title": "Wait for the person's answer"
             }
         },
         "you": "You",
@@ -6740,11 +6839,75 @@
         "indicator": {
             "playing": "Playing · {name}",
             "playingHeading": "{name} started playback",
+            "request": "Request · {name}",
             "working": "{names} is working on your show",
             "worked": "{names} just worked on your show",
             "undoNote": "Each change an agent makes is one step you can undo.",
             "settings": "Agents settings",
             "turnOff": "Turn off Agents"
+        },
+        "request": {
+            "applying": "Applying…",
+            "applyingHint": "Applying your choice…",
+            "askedBy": "{agent} asks",
+            "blocked": {
+                "desktopUnavailable": "This setting is only available in the desktop app.",
+                "mobileNotLinked": "Link this show to an OpenMarch Mobile production first.",
+                "mobileNotSignedIn": "Sign in to OpenMarch first.",
+                "noShowOpen": "No show is open anymore.",
+                "preview": "Exit Preview first.",
+                "showChanged": "Another show is open now.",
+                "updateNeedsMove": "Move OpenMarch to Applications before installing updates.",
+                "updateNotReady": "No downloaded update is ready to install.",
+                "updateUnsupported": "This copy of OpenMarch cannot install updates automatically.",
+                "updaterUnavailable": "The updater is not available right now."
+            },
+            "blockedNotice": "Could not run {agent}'s request: {reason}",
+            "decline": "Decline",
+            "dismissNotice": "Dismiss",
+            "editorMode": {
+                "confirmBasic": "Switch to Basic",
+                "confirmExpert": "Switch to Expert",
+                "toBasicDetail": "Hides advanced timeline and editing tools.",
+                "toBasicTitle": "Switch OpenMarch to Basic mode",
+                "toExpertDetail": "Unlocks Expert-only timeline and editing tools.",
+                "toExpertTitle": "Switch OpenMarch to Expert mode"
+            },
+            "export": {
+                "confirm": "Open Export",
+                "coordinateSheetsTitle": "Open Export for coordinate sheets",
+                "detail": "Opens the Export dialog with these options filled in so you can choose where to save.",
+                "drillChartsTitle": "Open Export for drill charts",
+                "overviewChart": "Overview chart",
+                "videoTitle": "Open Export for video"
+            },
+            "failedGeneric": "Could not complete that request right now.",
+            "installUpdate": {
+                "confirm": "Update and restart",
+                "detail": "Your open show will be saved and closed, and OpenMarch will restart.",
+                "title": "Install OpenMarch {version} and restart"
+            },
+            "regionLabel": "Request from {agent}",
+            "removeUnusedAssets": {
+                "confirm": "Remove",
+                "detail": "This permanently removes unused assets and cannot be undone.",
+                "title": "Remove {count, plural, one {# unused asset} other {# unused assets}} ({size})",
+                "titleVersions": "Remove {count, plural, one {# unused version} other {# unused versions}} ({size})"
+            },
+            "uploadToMobile": {
+                "confirm": "Open Mobile Export",
+                "detail": "Opens OpenMarch Mobile so you can review and upload this show to performers' phones.",
+                "revisionTitle": "Revision title: {title}",
+                "title": "Prepare upload to OpenMarch Mobile"
+            },
+            "workingCopy": {
+                "confirmDisable": "Turn off",
+                "confirmEnable": "Turn on",
+                "disableDetail": "Edits will write straight to the show file on next open and publish the open show now.",
+                "disableTitle": "Turn off working-copy saves",
+                "enableDetail": "Keeps crash-safe working copies when editing shows.",
+                "enableTitle": "Turn on working-copy saves"
+            }
         },
         "history": {
             "byAgent": "{label} · {agent}",
@@ -6781,6 +6944,7 @@
             "changeRow": "{from} → {to} · {who}, {when}",
             "failed": "Could not revert right now.",
             "revertedRow": "Reverted · {who}, {when}",
+            "editorMode": "Editor mode",
             "goTo": "Moved playhead",
             "playbackLoop": "Playback loop",
             "playbackStarted": "Started playback",

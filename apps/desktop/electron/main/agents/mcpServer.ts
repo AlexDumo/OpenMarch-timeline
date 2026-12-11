@@ -9,7 +9,10 @@ import {
     type ServerContext,
 } from "@modelcontextprotocol/server";
 import { cleanAgentName } from "../../../src/agents/agentName";
-import type { AgentCallResult } from "../../../src/agents/protocol";
+import {
+    isUnqueuedAgentTool,
+    type AgentCallResult,
+} from "../../../src/agents/protocol";
 import { CallQueue, QueueRefusal } from "./callQueue";
 import { BridgeRefusal, type RendererBridge } from "./rendererBridge";
 
@@ -116,6 +119,7 @@ export const SERVER_INSTRUCTIONS = [
     "Every result carries show.revision. Pass the revision you read as `expect_revision` on a change that depends on what you read; if the show changed since, it is refused with stale_revision and nothing changes: read again, then retry.",
     "Tools never act on the person's selection by themselves. Call get_context to read what they selected and their time selection; pass its ids, or its `context` token as `when`, which is refused with context_changed if they changed it since.",
     "Each change is one undo step. Its result says what changed (`changed`, `report`) and gives its `step` id: describe_step reads it back, undo_my_last_change takes it back while it is the newest change.",
+    'Tools that need the person\'s confirmation return `status: "waiting_for_person"` and a `request_id` at once. Call `wait_for_request` with that `request_id` to wait for their answer (up to ~30 s; call it again if still waiting), or `cancel_request` to withdraw it.',
     "A refusal changes nothing. Its `code` says why, `param` names the parameter by its full path, and `expected` says what it takes.",
 ].join("\n"); // i18n-ignore: read by the agent's model, not shown to the person
 
@@ -164,7 +168,7 @@ export function createAgentServerFactory(
             let result: AgentCallResult["result"];
             let image: AgentCallResult["image"];
             try {
-                const answer = await deps.queue.run(async () => {
+                const runCall = async () => {
                     deps.onActivity?.({ client, tool: name, phase: "start" });
                     try {
                         return await deps.bridge.call(
@@ -177,7 +181,22 @@ export function createAgentServerFactory(
                     } finally {
                         deps.onActivity?.({ client, tool: name, phase: "end" });
                     }
-                }, signal);
+                };
+                // `wait_for_request` waits up to ~30 s for the person; running it outside the
+                // queue keeps other agent calls moving while the person decides.
+                const answer = isUnqueuedAgentTool(name)
+                    ? signal.aborted
+                        ? (() => {
+                              throw new QueueRefusal("cancelled");
+                          })()
+                        : await deps.bridge.call(
+                              name,
+                              request.params.arguments ?? {},
+                              client,
+                              signal,
+                              { readOnly: tool.annotations.readOnlyHint },
+                          )
+                    : await deps.queue.run(runCall, signal);
                 result = answer.result;
                 image = answer.image;
             } catch (error) {

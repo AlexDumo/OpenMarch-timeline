@@ -71,6 +71,8 @@ An agent works only on the show that's open, through the same actions you use. T
 - Read the show's cues and add them at a page's count: change what marchers [hold](/guides/marchers/equipment/), turn marchers and props to [face](/guides/marchers/facing/) a new way (at once or over a few counts), and take marchers and props [off the field or back on](/guides/marchers/on-and-off-the-field/). Setting a cue replaces what those marchers had on that count, as it does when you set it. An agent can also move a cue, make an equipment cue last a few counts, change what a cue sets or who it's for, and delete cues.
 - Make marchers stand still: hold them on a page or several pages, as <Ui k="timeline.terms.holdFromPrevious" /> does, or over some counts in Expert mode, as <Ui k="timeline.terms.holdOverWindow" /> does; set what their feet do on a hold (stand or mark time); <Ui k="timeline.terms.defineAsShown" /> on a page; and take away positions marchers have at a count, as <Ui k="timeline.terms.removeKeyframe" /> does, with or without later pages moving back too. See [Make marchers stand still](/guides/timeline/holds/).
 - Read and change app and view settings such as field display options, venue look, alignment and rounding, timeline lanes, trackpad mode, audio and metronome options, theme and language.
+- Check for desktop app updates and report whether one is available or ready to install.
+- Ask you to confirm sensitive or non-undoable actions on a request card on the title bar's agent indicator: switching between Basic and Expert mode, turning working-copy saves on or off, permanently removing unused embedded assets, installing a downloaded update, preparing an OpenMarch Mobile upload (which opens Mobile Export for you to press upload), and preparing coordinate sheet, drill chart or video exports (which opens the Export dialog with options filled in so you choose where to save).
 
 More actions come in later versions.
 
@@ -79,7 +81,16 @@ More actions come in later versions.
 - An agent can ask for its change to be refused if the show changed after it read it, so it doesn't build on positions you've since moved. Your timeline and selection never move when an agent makes a change.
 - Basic and Expert mode apply to agents as they do to you. While the show is playing, show edits, playhead jumps, selection changes and playback-affecting settings are refused; in Preview, show edits are refused. Selection changes are also refused while you are dragging on the field or timeline, and skip hidden or locked performers and props.
 - If you open another show while an agent works, its next change is refused until it reads the new show.
-- An agent can't open, save or close shows, read other files, use the network, or change protected settings: AI agents settings, privacy and analytics, Discord status, the mobile production link, Tolgee developer keys, automatic updates, Basic and Expert mode, or working-copy saves.
+- An agent can't open, save or close shows, read other files, write export files or upload to OpenMarch Mobile on its own, or change protected settings: AI agents settings, privacy and analytics, Discord status, the mobile production link, Tolgee developer keys, or automatic updates. Basic and Expert mode and working-copy saves require your confirmation on a request card.
+
+## Confirm an agent's request
+
+When an agent asks for something that needs your confirmation—switching Basic or Expert mode, changing working-copy saves, removing unused assets, installing a downloaded update, opening OpenMarch Mobile export, or opening the Export dialog with options filled in—a non-modal request card appears under the agent indicator in the title bar without interrupting what you're doing.
+
+- The card names which agent is asking and what it wants to do.
+- Click the action button to proceed, or <Ui k="agents.request.decline" /> to refuse. Declining starts a short cooldown before another request card can appear.
+- OpenMarch ignores stray clicks right as a card appears, checks again after your click that the request still applies (for example, that the same show is still open and not playing), and forgets any pending request if the show closes.
+- Exports and OpenMarch Mobile uploads never write files or publish to performers' phones on their own: approving opens the Export dialog or Mobile Export panel filled in so you review and finish the step yourself.
 
 ## See what an agent changed
 
