@@ -780,8 +780,35 @@ test.describe("Basic mode, a tick a Held hold starts at", () => {
     });
 });
 
+/**
+ * Each placed shape's count and the marchers it lists, as "beat: ids". Membership is stored
+ * and changes only when the shape is edited (ADR 0006 §9.1).
+ */
+const listed = async (show: Show) => {
+    const rows = await show.query<{ beat: number; marcher_id: number }>(
+        `SELECT r.beat, m.marcher_id FROM timeline_shape_recipes r
+         JOIN timeline_shape_recipe_marchers m ON m.recipe_id = r.id
+         ORDER BY r.beat, r.id, m.marcher_id`,
+    );
+    const byBeat = new Map<number, number[]>();
+    for (const { beat, marcher_id } of rows)
+        byBeat.set(beat, [...(byBeat.get(beat) ?? []), marcher_id]);
+    return [...byBeat].map(([beat, ids]) => `${beat}: ${ids.join(",")}`);
+};
+
+/**
+ * The stopgap toasts of fork PR #1118, for members a shape could no longer hold when it was
+ * tied to one move. Shapes stored at a count keep them listed, so these went (ADR 0006 §5
+ * item 4).
+ */
+const leftOutToast = (page: Page) =>
+    warningToast(
+        page,
+        /isn't part of the shape|part of the shape at this flag/,
+    );
+
 test.describe("Basic mode, a shape and mid-page positions", () => {
-    test("a shape placed at the flag names the member whose mid-page position is at another count", async ({
+    test("a shape placed at the flag keeps the member whose mid-page position is at another count", async ({
         show,
     }) => {
         const { page } = show;
@@ -796,21 +823,21 @@ test.describe("Basic mode, a shape and mid-page positions", () => {
         await goTo(page, "m5");
         await expect(page.getByTestId("timeline-readout")).toContainText("m5");
         await placeBox(show);
-        await expect(
-            warningToast(
-                page,
-                "T1 is on its spot, but isn't part of the shape",
-            ),
-        ).toBeVisible();
         // Everyone is on the box: T1's spot at the flag changed too
         await expect
             .poll(async () => (await spots(show, 2)).T1)
             .not.toBe("400,380");
+        // T1 arrives from its mid-page position by a move of its own, and is still listed
+        expect(await listed(show)).toEqual(["17: 1,2,3"]);
+        // The shape is drawn with every member on its spot
+        await expect(page.getByTestId("placedBox")).toHaveCount(1);
+        await expect(page.getByTestId("placedOpenSpot")).toHaveCount(0);
+        await expect(leftOutToast(page)).toHaveCount(0);
         // The mid-page position stays
         expect(await moves(show, 1)).toEqual(["1-9", "9-13", "13-17", "17-25"]);
     });
 
-    test("mid-page positions at different counts after a shape name the members it can no longer hold", async ({
+    test("mid-page positions at different counts after a shape keep every member listed", async ({
         show,
     }) => {
         const { page } = show;
@@ -818,12 +845,9 @@ test.describe("Basic mode, a shape and mid-page positions", () => {
         await selectPage(show, "Page 2");
         await placeBox(show);
         await waitForIdle(page);
-        const dropped = warningToast(
-            page,
-            /part of the shape at this flag anymore/,
-        );
+        await expect.poll(() => listed(show)).toEqual(["17: 1,2,3"]);
 
-        // T1 at count 13, then T2 two counts later: the shape follows neither yet
+        // T1 at count 13, then T2 two counts later
         await goTo(page, "m4");
         await expect(page.getByTestId("timeline-readout")).toContainText("m4");
         await waitForIdle(page);
@@ -838,17 +862,25 @@ test.describe("Basic mode, a shape and mid-page positions", () => {
         await dragMarcher(page, "T2", { x: 40, y: -30 });
         await expect.poll(async () => (await moves(show, 2)).length).toBe(4);
         await waitForIdle(page);
-        await expect(dropped).toHaveCount(0);
 
-        // T3 at a third count: the page's move holds none of them now, so the shape follows one
-        // and names the other two
+        // T3 at a third count: the page's move holds none of them now, and the shape at the
+        // flag still lists all three
         await page.keyboard.press("Shift+Q");
         await waitForIdle(page);
         await clickMarcher(page, "T3");
         await dragMarcher(page, "T3", { x: 40, y: -30 });
-        await expect(dropped).toContainText(
-            "2 marchers aren't part of the shape at this flag anymore",
-        );
+        await expect.poll(() => moves(show, 3)).toContain("14-17");
+        await waitForIdle(page);
+        expect(await listed(show)).toEqual(["17: 1,2,3"]);
+        await expect(leftOutToast(page)).toHaveCount(0);
+
+        // At the flag the shape is drawn, every member on its spot
+        await goTo(page, "m5");
+        await expect(page.getByTestId("timeline-readout")).toContainText("m5");
+        await waitForIdle(page);
+        await expect(page.getByTestId("placedBox")).toHaveCount(1);
+        await expect(page.getByTestId("placedOpenSpot")).toHaveCount(0);
+        await expect(leftOutToast(page)).toHaveCount(0);
     });
 });
 
