@@ -89,15 +89,15 @@ When an agent asks for something that needs your confirmation—switching Basic 
 
 <Media
   id="workspace-agent-request-card"
-  alt="Title bar agent indicator showing Request · Claude Desktop with a floating request card underneath asking to open Export for drill charts, with Later, Decline and Open Export buttons."
+  alt="Title bar agent indicator showing Request · Claude Desktop with a floating request card underneath: An agent calling itself “Claude Desktop” asks to open Export for drill charts, with Later, Decline and Open Export buttons."
   maxWidth={440}
 />
 
-- The card names which agent is asking and what it wants to do (for unused assets, it lists the assets and only removes what it showed).
-- Click the action button to proceed, <Ui k="agents.request.later" /> (or press <Kbd keys="Escape" />) to tuck the card into the title-bar pill so you can use menus and tools underneath and decide later from the indicator, or <Ui k="agents.request.decline" /> to refuse. Declining starts a short cooldown before that agent can ask again; tucking never declines.
-- Pending requests expire after two minutes, and are withdrawn right away if the agent disconnects, if the show closes, or if you turn off AI agents in Settings.
+- The card says which agent is asking and what it wants to do (for unused assets, it lists the assets and only removes what it showed). The agent's name is the one it gave itself, shown in quotes and cut short (<Ui k="agents.request.askedBySelfNamed" values={{ agent: "Claude Desktop" }} plain />): any app can call itself anything, so it isn't proof of who is asking. Everything else on the card is OpenMarch's own wording.
+- Click the action button to proceed, <Ui k="agents.request.later" /> (or press <Kbd keys="Escape" />) to tuck the card into the title-bar pill so you can use menus and tools underneath and decide later from the indicator, or <Ui k="agents.request.decline" /> to refuse. Declining starts a short cooldown before that agent can ask again, even under another name; tucking never declines. Agents that connect by URL all count as one agent here. However many agents ask, OpenMarch shows only a few cards a minute.
+- Pending requests expire after two minutes: the card goes away and the title-bar pill says <Ui k="agents.indicator.requestExpired" values={{ name: "Claude Desktop" }} plain /> for a few seconds. Requests are withdrawn right away if the agent disconnects, if the show closes, or if you turn off AI agents in Settings.
 - OpenMarch ignores stray clicks right as a card appears or as the window regains focus, and checks again after your click that the request still applies (for example, that the same show is still open, playback is stopped, and any downloaded update version hasn't changed).
-- Exports and OpenMarch Mobile uploads never write files or publish to performers' phones on their own: approving opens the Export dialog or Mobile Export panel filled in so you review and finish the step yourself. Closing Export resets options back to their defaults for your next export.
+- Exports and OpenMarch Mobile uploads never write files or publish to performers' phones on their own: approving opens the Export dialog or Mobile Export panel filled in so you review and finish the step yourself. Closing Export resets its options to their defaults for your next export, and switching to another of its tabs resets the options of the tab you left.
 
 ## See what an agent changed
 

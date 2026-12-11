@@ -12,7 +12,10 @@ import {
     type VideoFrameRate,
     type VideoResolutionLabel,
 } from "@/components/exporting/exportOptionsStore";
+import { defaultVideoResolution } from "@/components/exporting/video/exportSettings";
 import { useAppDialogStore } from "@/stores/AppDialogStore";
+import { useInputModeStore } from "@/stores/InputModeStore";
+import { isWebBuild } from "@/utilities/webBuild";
 import { getIsPlaying } from "@/stores/IsPlayingStore";
 import { createAgentRequest } from "../agentRequestStore";
 import { agentRefusal } from "../agentResults";
@@ -129,6 +132,7 @@ async function preflightExport(
 async function runExportCoordinateSheets(
     args: Record<string, unknown>,
     agent: string,
+    requester: string,
     show: { readonly id: string } | null,
 ) {
     const parsed = checkAgentParams(exportCoordinateSheetsParams, args);
@@ -181,6 +185,7 @@ async function runExportCoordinateSheets(
     const created = createAgentRequest({
         tool: "export_coordinate_sheets",
         agent,
+        requester,
         titleKey: "agents.request.export.coordinateSheetsTitle",
         detailKey: "agents.request.export.detail",
         ...(summaryParts.length > 0
@@ -237,8 +242,8 @@ function exportCoordinateSheetsTool(): AgentToolSpec {
         output: exportOutput,
         takesShow: true,
         requiresPerson: true,
-        run: (args, { agent, show }) =>
-            runExportCoordinateSheets(args, agent, show),
+        run: (args, { agent, requester, show }) =>
+            runExportCoordinateSheets(args, agent, requester, show),
     };
 }
 
@@ -267,6 +272,7 @@ const exportDrillChartsParams = z
 async function runExportDrillCharts(
     args: Record<string, unknown>,
     agent: string,
+    requester: string,
     show: { readonly id: string } | null,
 ) {
     const parsed = checkAgentParams(exportDrillChartsParams, args);
@@ -296,6 +302,7 @@ async function runExportDrillCharts(
     const created = createAgentRequest({
         tool: "export_drill_charts",
         agent,
+        requester,
         titleKey: "agents.request.export.drillChartsTitle",
         detailKey: "agents.request.export.detail",
         detailItems: [summaryParts.join(" · ")],
@@ -351,7 +358,8 @@ function exportDrillChartsTool(): AgentToolSpec {
         output: exportOutput,
         takesShow: true,
         requiresPerson: true,
-        run: (args, { agent, show }) => runExportDrillCharts(args, agent, show),
+        run: (args, { agent, requester, show }) =>
+            runExportDrillCharts(args, agent, requester, show),
     };
 }
 
@@ -398,6 +406,7 @@ const exportVideoParams = z
 async function runExportVideo(
     args: Record<string, unknown>,
     agent: string,
+    requester: string,
     show: { readonly id: string } | null,
 ) {
     const parsed = checkAgentParams(exportVideoParams, args);
@@ -406,7 +415,14 @@ async function runExportVideo(
     if (refusal || !show) return { result: refusal! };
 
     const opts = parsed.data;
-    const resolution: VideoResolutionLabel = opts.resolution ?? "1080p";
+    // Left out, the person's own default for this device: 720p on the web or in touch mode,
+    // 1080p otherwise. The dialog keeps "no choice" (null) so it shows that default itself.
+    const resolution: VideoResolutionLabel =
+        opts.resolution ??
+        (defaultVideoResolution(
+            isWebBuild,
+            useInputModeStore.getState().mode === "touch",
+        ) as VideoResolutionLabel);
     const frameRate: VideoFrameRate =
         opts.frame_rate ?? DEFAULT_VIDEO_OPTIONS.frameRate;
     const viewFrom = opts.view_from ?? DEFAULT_VIDEO_OPTIONS.viewFrom;
@@ -428,6 +444,7 @@ async function runExportVideo(
     const created = createAgentRequest({
         tool: "export_video",
         agent,
+        requester,
         titleKey: "agents.request.export.videoTitle",
         detailKey: "agents.request.export.detail",
         detailItems: [summaryParts.join(" · ")],
@@ -437,7 +454,7 @@ async function runExportVideo(
             const store = useExportOptionsStore.getState();
             store.reset();
             store.setVideoOptions({
-                resolution,
+                resolution: opts.resolution ?? null,
                 frameRate,
                 videoTheme: opts.background ?? null,
                 viewFrom,
@@ -491,7 +508,8 @@ function exportVideoTool(): AgentToolSpec {
         output: exportOutput,
         takesShow: true,
         requiresPerson: true,
-        run: (args, { agent, show }) => runExportVideo(args, agent, show),
+        run: (args, { agent, requester, show }) =>
+            runExportVideo(args, agent, requester, show),
     };
 }
 

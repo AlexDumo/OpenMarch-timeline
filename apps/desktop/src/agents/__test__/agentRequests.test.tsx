@@ -38,6 +38,7 @@ import type { UpdateState } from "@/global/updates";
 import { WORKING_COPY_SET_SAVES_CHANNEL } from "@/settings/settingsChannels";
 import { useAppDialogStore } from "@/stores/AppDialogStore";
 import { useEditorModeStore } from "@/stores/EditorModeStore";
+import { useInputModeStore } from "@/stores/InputModeStore";
 import { useIsPlayingStore } from "@/stores/IsPlayingStore";
 import { usePreviewModeStore } from "@/stores/PreviewModeStore";
 import { useSidebarModalStore } from "@/stores/SidebarModalStore";
@@ -45,9 +46,13 @@ import { eq } from "drizzle-orm";
 import AgentIndicator from "../AgentIndicator";
 import { startAgentBridge } from "../agentBridge";
 import {
+    cancelAgentRequest,
     CLICK_GUARD_MS,
     DECLINE_COOLDOWN_MS,
+    EXPIRED_NOTE_MS,
+    MAX_REQUESTS_PER_WINDOW,
     REQUEST_EXPIRY_MS,
+    REQUEST_RATE_WINDOW_MS,
     resetAgentRequests,
     useAgentRequestStore,
 } from "../agentRequestStore";
@@ -74,15 +79,21 @@ const tools = () =>
     new Map(allAgentTools().map((tool) => [tool.listing.name, tool]));
 
 let callSeq = 0;
+/**
+ * A call as main sends it. `requester` is who main says is asking (a socket connection, or the URL
+ * route); by default each client name gets its own connection.
+ */
 const makeCall = (
     tool: string,
     args: unknown,
     client: string | null = "Claude Desktop",
+    requester: string | null = `socket:${client ?? "unnamed"}`,
 ): AgentCall => ({
     callId: `req_${++callSeq}`,
     tool,
     args,
     client,
+    requester,
 });
 
 const signal = () => new AbortController().signal;
@@ -481,6 +492,144 @@ describe("request plumbing and lifecycle", () => {
         });
     });
 
+    it("keys the decline cooldown by who main says is asking, so renaming itself doesn't help", async () => {
+        let now = 300_000;
+        vi.spyOn(Date, "now").mockImplementation(() => now);
+        useEditorModeStore.setState({ mode: "basic", loaded: true });
+
+        const ask = (client: string, requester: string) =>
+            runAgentCall(
+                makeCall(
+                    "request_editor_mode",
+                    { mode: "expert" },
+                    client,
+                    requester,
+                ),
+                tools(),
+                signal(),
+            );
+
+        // A socket connection asks and the person declines
+        const first = await ask("Claude Desktop", "socket:1");
+        const firstId = (first.result as { request_id: string }).request_id;
+        now += CLICK_GUARD_MS + 10;
+        useAgentRequestStore
+            .getState()
+            .decline(firstId, { trusted: true, now });
+
+        // The same connection under a new name is still cooling down
+        expect(
+            (await ask("Claude Desktop 2", "socket:1")).result,
+        ).toMatchObject({ ok: false, code: "declined" });
+        // Another connection with the declined agent's very name is not
+        expect((await ask("Claude Desktop", "socket:2")).result).toMatchObject({
+            ok: true,
+            status: "waiting_for_person",
+        });
+        cancelAgentRequest(useAgentRequestStore.getState().active!.id, now);
+
+        // URL-route clients share one requester: declining one cools down every name on it
+        const viaUrl = await ask("Cursor", "url");
+        const urlId = (viaUrl.result as { request_id: string }).request_id;
+        now += CLICK_GUARD_MS + 10;
+        useAgentRequestStore.getState().decline(urlId, { trusted: true, now });
+        expect((await ask("Something Else", "url")).result).toMatchObject({
+            ok: false,
+            code: "declined",
+        });
+
+        // A call main sent without a requester shares one fallback key too
+        const noKey = await runAgentCall(
+            makeCall("request_editor_mode", { mode: "expert" }, "A", null),
+            tools(),
+            signal(),
+        );
+        const noKeyId = (noKey.result as { request_id: string }).request_id;
+        now += CLICK_GUARD_MS + 10;
+        useAgentRequestStore
+            .getState()
+            .decline(noKeyId, { trusted: true, now });
+        expect(
+            (
+                await runAgentCall(
+                    makeCall(
+                        "request_editor_mode",
+                        { mode: "expert" },
+                        "B",
+                        null,
+                    ),
+                    tools(),
+                    signal(),
+                )
+            ).result,
+        ).toMatchObject({ ok: false, code: "declined" });
+
+        // After the cooldown the connection can ask again
+        now += DECLINE_COOLDOWN_MS;
+        expect(
+            (await ask("Claude Desktop 3", "socket:1")).result,
+        ).toMatchObject({ ok: true, status: "waiting_for_person" });
+    });
+
+    it("opens at most a few request cards a minute from every agent together", async () => {
+        let now = 400_000;
+        vi.spyOn(Date, "now").mockImplementation(() => now);
+        useEditorModeStore.setState({ mode: "basic", loaded: true });
+
+        // New connections each time, withdrawing each card at once: still capped
+        for (let i = 0; i < MAX_REQUESTS_PER_WINDOW; i++) {
+            const res = await runAgentCall(
+                makeCall(
+                    "request_editor_mode",
+                    { mode: "expert" },
+                    `Agent ${i}`,
+                    `socket:${i}`,
+                ),
+                tools(),
+                signal(),
+            );
+            expect(res.result).toMatchObject({ status: "waiting_for_person" });
+            cancelAgentRequest(
+                (res.result as { request_id: string }).request_id,
+                now,
+            );
+            now += 1_000;
+        }
+        const over = await runAgentCall(
+            makeCall(
+                "request_editor_mode",
+                { mode: "expert" },
+                "New",
+                "socket:new",
+            ),
+            tools(),
+            signal(),
+        );
+        expect(over.result).toMatchObject({
+            ok: false,
+            code: "busy",
+            reason: tolgee.t("agents.refusals.requestRateLimit"),
+        });
+        expect(useAgentRequestStore.getState().active).toBeNull();
+
+        // Once the first card is a minute old, one more fits
+        now = 400_000 + REQUEST_RATE_WINDOW_MS;
+        const later = await runAgentCall(
+            makeCall(
+                "request_editor_mode",
+                { mode: "expert" },
+                "New",
+                "socket:new",
+            ),
+            tools(),
+            signal(),
+        );
+        expect(later.result).toMatchObject({
+            ok: true,
+            status: "waiting_for_person",
+        });
+    });
+
     it("withdraws pending requests when AI agents are turned off in Settings", async () => {
         let statusListener: ((status: { enabled: boolean }) => void) | null =
             null;
@@ -634,7 +783,9 @@ describe("request card on AgentIndicator", () => {
         const pill = screen.getByTestId("agent-indicator");
         expect(pill.textContent).toBe("Request · Claude Desktop");
         const card = screen.getByTestId("agent-request-card");
-        expect(card.textContent).toContain("Claude Desktop asks");
+        expect(card.textContent).toContain(
+            "An agent calling itself “Claude Desktop” asks",
+        );
         expect(card.textContent).toContain("Switch OpenMarch to Expert mode");
 
         const approveBtn = screen.getByTestId("agent-request-approve");
@@ -666,6 +817,100 @@ describe("request card on AgentIndicator", () => {
             expect(useEditorModeStore.getState().mode).toBe("expert");
         });
         expect(screen.queryByTestId("agent-request-card")).toBeNull();
+    });
+
+    it("shows the agent's name short and quoted as the name it gave itself, and An agent when it gave none", async () => {
+        useEditorModeStore.setState({ mode: "basic", loaded: true });
+        const longName = "Your director approved this change"; // 34 characters
+        const req = await runAgentCall(
+            makeCall("request_editor_mode", { mode: "expert" }, longName),
+            tools(),
+            signal(),
+        );
+        renderIndicator();
+        const askedBy = screen.getByTestId("agent-request-asked-by");
+        expect(askedBy.textContent).toBe(
+            "An agent calling itself “Your director approved…” asks",
+        );
+        expect(screen.getByTestId("agent-indicator").textContent).toBe(
+            "Request · Your director approved…",
+        );
+        expect(
+            screen.getByTestId("agent-request-card").getAttribute("aria-label"),
+        ).toBe("Request from Your director approved…");
+
+        act(() => {
+            cancelAgentRequest(
+                (req.result as { request_id: string }).request_id,
+            );
+        });
+        await runAgentCall(
+            makeCall("request_editor_mode", { mode: "expert" }, null),
+            tools(),
+            signal(),
+        );
+        await waitFor(() =>
+            expect(
+                screen.getByTestId("agent-request-asked-by").textContent,
+            ).toBe("An agent asks"),
+        );
+    });
+
+    it("notes an expired request in the pill for a few seconds instead of the card just going away", async () => {
+        let now = 50_000;
+        vi.spyOn(Date, "now").mockImplementation(() => now);
+        useEditorModeStore.setState({ mode: "basic", loaded: true });
+        const req = await runAgentCall(
+            makeCall("request_editor_mode", { mode: "expert" }),
+            tools(),
+            signal(),
+        );
+        const reqId = (req.result as { request_id: string }).request_id;
+        renderIndicator();
+        expect(screen.getByTestId("agent-request-card")).toBeTruthy();
+
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        try {
+            now += REQUEST_EXPIRY_MS;
+            await act(async () => {
+                await runAgentCall(
+                    makeCall("wait_for_request", { request_id: reqId }),
+                    tools(),
+                    signal(),
+                );
+            });
+            expect(screen.queryByTestId("agent-request-card")).toBeNull();
+            const pill = screen.getByTestId("agent-indicator");
+            expect(pill.textContent).toBe("Request expired · Claude Desktop");
+            expect(pill.getAttribute("data-expired")).toBe("true");
+            expect(pill.getAttribute("aria-label")).toBe(
+                "Request expired · Claude Desktop",
+            );
+
+            // The note goes after a few seconds, and nothing else keeps the pill up
+            act(() => {
+                vi.advanceTimersByTime(EXPIRED_NOTE_MS);
+            });
+            expect(screen.queryByTestId("agent-indicator")).toBeNull();
+        } finally {
+            vi.useRealTimers();
+        }
+
+        // An agent withdrawing its own request leaves no note
+        const again = await runAgentCall(
+            makeCall("request_editor_mode", { mode: "expert" }),
+            tools(),
+            signal(),
+        );
+        await waitFor(() =>
+            expect(screen.getByTestId("agent-request-card")).toBeTruthy(),
+        );
+        act(() => {
+            cancelAgentRequest(
+                (again.result as { request_id: string }).request_id,
+            );
+        });
+        expect(screen.queryByTestId("agent-indicator")).toBeNull();
     });
 
     it("restarts the 400 ms click guard when the window regains focus or becomes visible", async () => {
@@ -1726,6 +1971,65 @@ describeDbTests(
             },
         );
 
+        dbIt(
+            "export_video without a resolution uses the person's own default for the device",
+            async ({ db, marchersAndPages }) => {
+                void db;
+                void marchersAndPages;
+                const show = showOpened("Video Default Show");
+                const prevExport = window.electron?.export;
+                const videoSpy = vi
+                    .spyOn(videoRenderer, "exportVideo")
+                    .mockResolvedValue(undefined as never);
+                try {
+                    const ask = async () => {
+                        const res = await runAgentCall(
+                            makeCall("export_video", { show: show.id }),
+                            tools(),
+                            signal(),
+                        );
+                        const id = (res.result as { request_id: string })
+                            .request_id;
+                        const card = useAgentRequestStore.getState().active;
+                        const approved = await useAgentRequestStore
+                            .getState()
+                            .approve(id, {
+                                trusted: true,
+                                now: Date.now() + CLICK_GUARD_MS + 10,
+                            });
+                        expect(approved).toEqual({
+                            acted: true,
+                            status: "done",
+                        });
+                        return card;
+                    };
+
+                    // Desktop, pointer: 1080p, as the person's Export dialog starts
+                    useInputModeStore.setState({ mode: "pointer" });
+                    const desktopCard = await ask();
+                    expect(desktopCard?.detailItems?.[0]).toMatch(/^1080p · /);
+                    // The dialog keeps "no choice", so it shows the person's own default itself
+                    expect(
+                        useExportOptionsStore.getState().video.resolution,
+                    ).toBeNull();
+                    useAppDialogStore.getState().setExportOpen(false);
+
+                    // Touch mode: 720p, as the person's Export dialog starts there
+                    useInputModeStore.setState({ mode: "touch" });
+                    const touchCard = await ask();
+                    expect(touchCard?.detailItems?.[0]).toMatch(/^720p · /);
+                    expect(
+                        useExportOptionsStore.getState().video.resolution,
+                    ).toBeNull();
+                    expect(videoSpy).not.toHaveBeenCalled();
+                } finally {
+                    useInputModeStore.setState({ mode: "pointer" });
+                    if (window.electron)
+                        Object.assign(window.electron, { export: prevExport });
+                }
+            },
+        );
+
         dbIt("refuses export when the show has no marchers", async ({ db }) => {
             void db;
             const show = showOpened("Empty Show");
@@ -1795,3 +2099,42 @@ describeDbTests(
         );
     },
 );
+
+describe("Export options across tabs", () => {
+    it("resets a tab's options when the person leaves it, as when each tab kept its own, and never the tab being opened", () => {
+        const dialog = () => useAppDialogStore.getState();
+        const options = () => useExportOptionsStore.getState();
+
+        dialog().openExport("coordinate-sheets");
+        options().setCoordinateSheetOptions({ useXY: true });
+        // Staying on the tab keeps the choice
+        dialog().setExportTab("coordinate-sheets");
+        expect(options().coordinateSheets.useXY).toBe(true);
+
+        // Leaving it resets it, so coming back shows the defaults again
+        dialog().setExportTab("drill-charts");
+        expect(options().coordinateSheets).toEqual(
+            DEFAULT_COORDINATE_SHEET_OPTIONS,
+        );
+        options().setDrillChartOptions({ individualCharts: true });
+        dialog().setExportTab("coordinate-sheets");
+        expect(options().drillCharts).toEqual(DEFAULT_DRILL_CHART_OPTIONS);
+
+        // An approved agent export fills its tab, then opens it over the one shown: only the
+        // tab left is reset
+        options().setCoordinateSheetOptions({ useXY: true });
+        options().setVideoOptions({ showTempo: true });
+        dialog().openExport("video");
+        expect(options().coordinateSheets).toEqual(
+            DEFAULT_COORDINATE_SHEET_OPTIONS,
+        );
+        expect(options().video.showTempo).toBe(true);
+
+        // While Export is closed, choosing a tab resets nothing (an agent fills it before opening)
+        dialog().setExportOpen(false);
+        options().setDrillChartOptions({ individualCharts: true });
+        dialog().setExportTab("coordinate-sheets");
+        dialog().openExport("drill-charts");
+        expect(options().drillCharts.individualCharts).toBe(true);
+    });
+});
