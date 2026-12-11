@@ -195,6 +195,98 @@ describe("who goes where's options", () => {
     });
 });
 
+describe("who goes where on a placed shape", () => {
+    const six = [1, 2, 3, 4, 5, 6];
+    /** A placed Line of the six further down the field, laid out in `ids` order */
+    const placedAt = (ids: number[]) => placedLine(9, ids, 300);
+    /** Marcher ids in the order of the spots they take, first spot to last */
+    const along = (
+        box: PlacedBox,
+        choice: OrderChoice,
+        sources?: AssignMarcher[],
+    ) =>
+        [
+            ...liveTargets(
+                box,
+                box.params,
+                ctx,
+                true,
+                undefined,
+                choice,
+                sources,
+            ).members,
+        ]
+            .sort((a, b) => a.slot - b.slot)
+            .map((m) => m.marcherId);
+
+    it("lays out Inside out and Keep order from the Line they come from, as when drawn", () => {
+        const from = placedLine(1, six, 100);
+        const sources = withPlacedOrder(standing([from], six), [from]);
+        // Placed by least travel in some other order
+        const box = placedAt([2, 1, 4, 3, 6, 5]);
+        expect(along(box, "inside", sources)).toEqual([3, 2, 1, 6, 5, 4]);
+        expect(along(box, "keep", sources)).toEqual(six);
+        expect(along(box, "reverse", sources)).toEqual([6, 5, 4, 3, 2, 1]);
+        expect(orderRefusal(sources, "inside")).toBeNull();
+    });
+
+    it("zips two Lines they come from", () => {
+        const a = placedLine(1, [1, 2, 3], 100);
+        const b = placedLine(2, [4, 5, 6], 140);
+        const sources = withPlacedOrder(standing([a, b], six), [a, b]);
+        expect(along(placedAt(six), "zipper", sources)).toEqual([
+            1, 4, 2, 5, 3, 6,
+        ]);
+    });
+
+    it("keeps each section together", () => {
+        const sections = { 1: "T", 2: "M", 3: "T", 4: "M", 5: "T", 6: "M" };
+        const order = along(
+            placedAt(six),
+            "sections",
+            standing([], six, sections),
+        );
+        const runs = order.map((id) => sections[id as keyof typeof sections]);
+        expect(new Set(runs.slice(0, 3)).size).toBe(1);
+        expect(new Set(runs.slice(3)).size).toBe(1);
+    });
+
+    it("keeps the shape's own order when nothing they come from has one", () => {
+        const box = placedAt([2, 1, 4, 3, 6, 5]);
+        const loose = standing([], six);
+        expect(along(box, "keep", loose)).toEqual([2, 1, 4, 3, 6, 5]);
+        expect(along(box, "reverse", loose)).toEqual([5, 6, 3, 4, 1, 2]);
+        expect(along(box, "inside", loose)).toEqual([2, 1, 4, 3, 6, 5]);
+    });
+
+    it("leaves holes where they are", () => {
+        const from = placedLine(1, [1, 2, 3, 4], 100);
+        const sources = withPlacedOrder(standing([from], [1, 2, 3, 4]), [from]);
+        const full = placedAt([4, 3, 2, 1, 5, 6]);
+        // Spot 2 emptied: four members on spots 0, 1, 3 and 5
+        const box: PlacedBox = {
+            ...full,
+            recipe: {
+                ...full.recipe,
+                members: full.recipe.members
+                    .filter((m) => [0, 1, 3, 5].includes(m.slot))
+                    .map((m, i) => ({ ...m, marcherId: [4, 3, 2, 1][i]! })),
+            },
+        };
+        const out = liveTargets(
+            box,
+            box.params,
+            ctx,
+            true,
+            undefined,
+            "keep",
+            sources,
+        ).members;
+        const slotOf = new Map(out.map((m) => [m.marcherId, m.slot]));
+        expect([1, 2, 3, 4].map((id) => slotOf.get(id))).toEqual([0, 1, 3, 5]);
+    });
+});
+
 describe("an order set by hand", () => {
     it("opens Keep order on marchers with no placed Line, in the order set", () => {
         const ids = [1, 2, 3, 4, 5];

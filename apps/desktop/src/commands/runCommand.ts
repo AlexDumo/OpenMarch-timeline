@@ -69,7 +69,12 @@ export function withDetail<T extends CommandResult>(
 export function refuse(
     code: RefusalCode,
     reason: string,
-    extra: { param?: string; ids?: number[] } = {},
+    extra: {
+        param?: string;
+        ids?: number[];
+        expected?: string;
+        current?: Record<string, unknown>;
+    } = {},
     detail?: unknown,
 ): CommandRefusal {
     return withDetail(
@@ -78,7 +83,11 @@ export function refuse(
             code,
             reason,
             ...(extra.param === undefined ? {} : { param: extra.param }),
+            ...(extra.expected === undefined
+                ? {}
+                : { expected: extra.expected }),
             ...(extra.ids === undefined ? {} : { ids: extra.ids }),
+            ...(extra.current === undefined ? {} : { current: extra.current }),
         },
         detail,
     );
@@ -97,22 +106,79 @@ export function succeed(
     return withDetail(result, detail);
 }
 
-/** A parameter's name for a refusal: the first path segment of a zod issue */
-function paramOf(issue: {
+/** The zod issue fields a refusal reads */
+interface ParamIssue {
     path: readonly PropertyKey[];
     code?: string;
     keys?: readonly string[];
-}): string | undefined {
-    const name =
-        issue.code === "unrecognized_keys" && issue.keys?.[0]
-            ? issue.keys[0]
-            : issue.path[0] === undefined
-              ? undefined
-              : String(issue.path[0]);
-    // An unknown key is the caller's own text: keep the reason a sentence
-    return name === undefined || name.length <= 40
-        ? name
-        : `${name.slice(0, 40)}…`;
+    expected?: string;
+    minimum?: number | bigint;
+    maximum?: number | bigint;
+    origin?: string;
+    values?: readonly unknown[];
+    format?: string;
+    message?: string;
+}
+
+/** Caller's own text in a refusal is cut short, so the reason stays a sentence */
+const short = (text: string) =>
+    text.length <= 40 ? text : `${text.slice(0, 40)}…`;
+
+/**
+ * A parameter's full path for a refusal ("when.page", "marchers.1"), from a zod issue (council
+ * plan 2026-12-11: the agent sees which part of a nested parameter is wrong)
+ */
+function paramOf(issue: ParamIssue): string | undefined {
+    const path = issue.path.map(String);
+    if (issue.code === "unrecognized_keys" && issue.keys?.[0])
+        path.push(issue.keys[0]);
+    return path.length === 0 ? undefined : short(path.join("."));
+}
+
+const startsWithVowel = (word: string) =>
+    ["a", "e", "i", "o", "u"].includes(word[0] ?? "");
+
+/** What the parameter takes, in a few English words, from a zod issue */
+function expectedOf(issue: ParamIssue): string | undefined {
+    const items = issue.origin === "array" ? " items" : "";
+    switch (issue.code) {
+        case "invalid_type":
+            return issue.expected
+                ? `${startsWithVowel(issue.expected) ? "an" : "a"} ${issue.expected}`
+                : undefined;
+        case "too_small":
+            return issue.minimum === undefined
+                ? undefined
+                : `at least ${String(issue.minimum)}${items}`;
+        case "too_big":
+            return issue.maximum === undefined
+                ? undefined
+                : `at most ${String(issue.maximum)}${items}`;
+        case "invalid_value":
+            return issue.values
+                ? `one of ${issue.values.map((v) => JSON.stringify(v)).join(", ")}`
+                : undefined;
+        case "invalid_format":
+            return issue.format ? `a ${issue.format}` : undefined;
+        case "unrecognized_keys":
+            return "no parameter by that name";
+        case "invalid_union":
+            return "one of the forms the schema lists";
+        case "custom":
+            return issue.message ? short(issue.message) : undefined;
+        default:
+            return undefined;
+    }
+}
+
+/** A command opened a second transaction: a second undo step (ADR 0022 §4.5). Tests only */
+export class TwoStepsError extends Error {
+    constructor() {
+        super(
+            "A command opened more than one transaction; each is its own undo step",
+        );
+        this.name = "TwoStepsError";
+    }
 }
 
 /** A write attempted on a dry run's connection */
@@ -152,10 +218,13 @@ function watchCommits(
                     if (dryRun) return Promise.reject(new DryRunWriteError());
                     transactions++;
                     // One step per command (ADR 0022 §4.5): a second one is a bug in the command
-                    if (transactions > 1)
-                        console.error(
-                            "A command opened more than one transaction; each is its own undo step",
-                        );
+                    if (transactions > 1) {
+                        // Tests fail on it (`runCommand` rethrows it), so a command that would
+                        // make two steps can't land
+                        if (import.meta.env.VITEST)
+                            return Promise.reject(new TwoStepsError());
+                        console.error(new TwoStepsError().message);
+                    }
                     return (
                         target.transaction as (
                             run: (tx: unknown) => Promise<unknown>,
@@ -188,6 +257,7 @@ function commandTitle(command: CommandDefinition<never>): string {
     return command.id;
 }
 
+/** Expert-only whatever the parameters (a function is checked once they are parsed) */
 function isExpertOnly(command: CommandDefinition<never>): boolean {
     return (
         command.expertOnly === true ||
@@ -220,6 +290,27 @@ function refusalBeforeRun(
             return refuse("playing", tolgee.t("commands.refusals.playing"));
     }
     return undefined;
+}
+
+/** Expert-only for these parameters (`expertOnly` as a function), in Basic */
+function expertFormRefusal<P extends Record<string, unknown>>(
+    command: CommandDefinition<P>,
+    params: P,
+): CommandRefusal | undefined {
+    if (
+        typeof command.expertOnly !== "function" ||
+        !isBasicMode() ||
+        !command.expertOnly(params)
+    )
+        return undefined;
+    return refuse(
+        "expert_only",
+        tolgee.t("commands.refusals.expertOnly", {
+            command: commandTitle(
+                command as unknown as CommandDefinition<never>,
+            ),
+        }),
+    );
 }
 
 /** The parameters to check: the caller's, with the selection's for the person (`fromSelection`) */
@@ -272,16 +363,19 @@ export function checkParams<P>(
 ): { data: P } | { refusal: CommandRefusal } {
     const parsed = schema.safeParse(params);
     if (parsed.success) return { data: parsed.data };
-    const param = paramOf(
-        parsed.error.issues[0] as Parameters<typeof paramOf>[0],
-    );
+    const issue = parsed.error.issues[0] as unknown as ParamIssue;
+    const param = paramOf(issue);
+    const expected = expectedOf(issue);
     return {
         refusal: refuse(
             "invalid_params",
             param === undefined
                 ? tolgee.t("commands.refusals.invalidParamsAll")
                 : tolgee.t("commands.refusals.invalidParams", { param }),
-            param === undefined ? {} : { param },
+            {
+                ...(param === undefined ? {} : { param }),
+                ...(expected === undefined ? {} : { expected }),
+            },
             parsed.error,
         ),
     };
@@ -417,6 +511,8 @@ export async function runCommand<P extends Record<string, unknown>>(
     if (before) return outcome(before);
     const parsed = parseParams(command, params, surface);
     if ("refusal" in parsed) return outcome(parsed.refusal);
+    const formRefusal = expertFormRefusal(command, parsed.data);
+    if (formRefusal) return outcome(formRefusal);
 
     const watched = watchCommits(db, {
         onCommit: () => {
@@ -454,6 +550,8 @@ export async function runCommand<P extends Record<string, unknown>>(
         try {
             result = await command.run(parsed.data, ctx);
         } catch (error) {
+            // A bug in the command, for its tests to fail on: never turned into a result
+            if (error instanceof TwoStepsError) throw error;
             // Logged for the developer, never sent: it can hold SQL, file paths or show data
             console.error(`Command ${command.id} failed`, error);
             if (committed)

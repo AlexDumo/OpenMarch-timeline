@@ -1,3 +1,4 @@
+import { encodeIds } from "./agentIds";
 import { getSelectedMarchers } from "@/stores/SelectedMarchersStore";
 import {
     useTimelineSelectionStore,
@@ -115,4 +116,24 @@ export function resolveContextToken(
 /** Forgets every token. Called when a show opens or closes. */
 export function resetContextTokens(): void {
     tokens.clear();
+}
+
+/**
+ * A context as an agent reads it in a `context_changed` refusal's `current`: ids already prefixed
+ * (`current` is free-form JSON, so the result encoder can't)
+ */
+export function contextForAgents(
+    context: ContextSnapshot,
+): Record<string, unknown> {
+    const { time } = context;
+    return {
+        selection: encodeIds("m", context.marcherIds),
+        time: {
+            kind: time.kind,
+            ...(time.kind === "range"
+                ? { start_beat: time.start, end_beat: time.end }
+                : {}),
+        },
+        isolated_move: context.isolatedMoveId !== null,
+    };
 }

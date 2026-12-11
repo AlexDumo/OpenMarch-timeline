@@ -12,6 +12,7 @@ import {
     COMMANDS,
 } from "../registry";
 import { runCommand } from "../runCommand";
+import { agentResult } from "@/agents/agentResults";
 import { swapMarchersCommand } from "../swapMarchers";
 
 /** The result schema as an agent is told it, read back, to check results against */
@@ -95,8 +96,14 @@ describe("the command registry", () => {
             "split_page",
         ]);
         // Swap says where with `when`, a page or the person's time selection as read (#1600)
+        // Ids as agents give them, and `when` required for agents (council plan 2026-12-11)
         expect(agentToolOf(swapMarchersCommand)!.inputSchema).toMatchObject({
-            required: ["show", "marchers"],
+            properties: {
+                marchers: {
+                    items: { type: "string", pattern: "^m_([1-9][0-9]*)$" },
+                },
+            },
+            required: ["show", "marchers", "when"],
         });
     });
 
@@ -176,12 +183,14 @@ describeDbTests("every agent tool's results", (it) => {
                     db,
                     dryRun: true,
                 });
+            // What the agent gets is the result encoded at the agent boundary (`agentResult`)
             for (const params of valid) {
                 const { result, committed } = await run(params);
                 expect(result.ok, JSON.stringify(result)).toBe(true);
                 expect(committed).toBe(false);
-                expect(advertisedResult.safeParse(result).success).toBe(true);
-                expect(JSON.parse(JSON.stringify(result))).toEqual(result);
+                const forAgent = agentResult(result, command.params);
+                expect(advertisedResult.safeParse(forAgent).success).toBe(true);
+                expect(JSON.parse(JSON.stringify(forAgent))).toEqual(forAgent);
             }
             for (const params of invalid) {
                 const { result } = await run(params);
@@ -191,7 +200,11 @@ describeDbTests("every agent tool's results", (it) => {
                 });
                 expect(REFUSAL_CODES).toContain(!result.ok && result.code);
                 expect(!result.ok && result.reason).not.toBe("");
-                expect(advertisedResult.safeParse(result).success).toBe(true);
+                expect(
+                    advertisedResult.safeParse(
+                        agentResult(result, command.params),
+                    ).success,
+                ).toBe(true);
             }
         }
     });

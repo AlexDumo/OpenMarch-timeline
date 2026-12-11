@@ -9,6 +9,7 @@ import { invalidatePageQueries } from "@/hooks/queries/usePages";
 import { isBasicMode } from "@/stores/EditorModeStore";
 import { readShowTiming } from "@/timeline/showTiming";
 import { pageFlags } from "@/timeline/timelinePlayhead";
+import { idSchema } from "@/agents/agentIds";
 import { refuse, succeed } from "./runCommand";
 import { timelineRefusal } from "./timelineRefusals";
 import type { CommandRefusal, CommandResult } from "./result";
@@ -119,12 +120,10 @@ export const addPagesCommand: CommandDefinition<AddPagesParams> = {
 
 const splitParams = z
     .object({
-        page: z
-            .number()
-            .int()
-            .describe(
-                "The id of the page to split (not the first page, Home).",
-            ),
+        page: idSchema(
+            "pg",
+            "The id of the page to split, like pg_31 (not its number, and not the first page, Home).",
+        ),
         at_count: z
             .number()
             .int()
@@ -221,6 +220,7 @@ export const splitPageCommand: CommandDefinition<SplitPageParams> = {
         }
         await refreshPages();
         return succeed(tolgee.t("commands.splitPage.summary"), {
+            target: { page },
             changed: { pages: [added, page] },
         });
     },

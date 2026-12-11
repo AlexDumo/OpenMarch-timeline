@@ -1,8 +1,11 @@
 import { agentCommands, agentToolOf } from "@/commands/registry";
-import { commandResultSchema } from "@/commands/result";
-import { runCommand } from "@/commands/runCommand";
+import { agentCommandResultSchema } from "@/commands/result";
+import { refuse, runCommand } from "@/commands/runCommand";
 import type { AnyCommand } from "@/commands/types";
 import type { AgentToolSpec } from "./agentTool";
+import { agentText } from "./agentText";
+import { decodeAgentIds } from "./agentIds";
+import { agentRefusal, agentResult, idRefusal } from "./agentResults";
 import { contextTools } from "./tools/contextTools";
 import { pagePreviewTool } from "./tools/pagePreview";
 import { readTools } from "./tools/readTools";
@@ -15,22 +18,68 @@ import { undoTool } from "./tools/undoTool";
  * commands", script, SQL or action-by-name tool.
  */
 
-/** A registry command as an agent tool: it runs through `runCommand` on the agent surface */
+/**
+ * The first parameter an agent must give (`ForAgents.required`) that it left out. The person's
+ * surfaces may leave it out; an agent may not, so its schema lists it and this enforces it.
+ */
+function missingRequired(
+    command: AnyCommand,
+    args: unknown,
+): string | undefined {
+    const given =
+        typeof args === "object" && args !== null
+            ? (args as Record<string, unknown>)
+            : {};
+    return command.forAgents?.required?.find(
+        (name) => given[name] === undefined || given[name] === null,
+    );
+}
+
+/**
+ * A registry command as an agent tool: it runs through `runCommand` on the agent surface, its ids
+ * decoded from the agent's prefixed strings on the way in and encoded on the way out
+ */
 function commandTool(command: AnyCommand): AgentToolSpec | undefined {
     const listing = agentToolOf(command);
     if (!listing) return undefined;
     return {
         listing,
-        output: commandResultSchema,
+        output: agentCommandResultSchema,
         takesShow: command.writes,
+        ...(command.forAgents?.requiresPerson ? { requiresPerson: true } : {}),
         run: async (args, { agent, signal }) => {
-            const outcome = await runCommand(command, args, {
+            const decoded = decodeAgentIds(command.params, args);
+            if ("error" in decoded)
+                return {
+                    result: idRefusal(
+                        decoded.error.path,
+                        decoded.error.kind,
+                        agentText("commands.refusals.invalidParams", {
+                            param: decoded.error.path,
+                        }),
+                    ),
+                };
+            const missing = missingRequired(command, decoded.value);
+            if (missing)
+                return {
+                    result: agentRefusal(
+                        refuse(
+                            "invalid_params",
+                            agentText("commands.refusals.invalidParams", {
+                                param: missing,
+                            }),
+                            { param: missing },
+                        ),
+                        command.params,
+                    ),
+                };
+            const outcome = await runCommand(command, decoded.value, {
                 surface: "agent",
                 signal,
                 agent,
             });
             return {
-                result: outcome.result,
+                result: agentResult(outcome.result, command.params),
                 ...(outcome.revision === undefined
                     ? {}
                     : { revision: outcome.revision }),

@@ -1,7 +1,8 @@
 import { z } from "zod";
 import tolgee from "@/global/singletons/Tolgee";
 import { db } from "@/global/database/db";
-import { checkParams, refuse } from "@/commands/runCommand";
+import { refuse } from "@/commands/runCommand";
+import { encodeId, encodeIds } from "../agentIds";
 import { withTimelineWriteLock } from "@/db-functions/history";
 import {
     newestUndoGroup,
@@ -28,6 +29,7 @@ import { readShowTiming } from "@/timeline/showTiming";
 import { pageFlags, type PageFlag } from "@/timeline/timelinePlayhead";
 import { currentContextSnapshot, issueContextToken } from "../contextToken";
 import {
+    checkAgentParams,
     jsonSchemaOf,
     listingOf,
     readResultSchema,
@@ -151,9 +153,37 @@ export function playheadPlace(
 // ---------------------------------------------------------------------------------------------
 // get_context
 
+/** The time selection as `get_context` returns it: page ids as agents see them */
+function timeAsAgentSees(
+    time: TimelineEditSelection,
+    covered: readonly CoveredPage[],
+    playhead: PlayheadPlace,
+    isolation: { start: number; end: number } | null,
+) {
+    return {
+        kind: time.kind,
+        start_beat: time.kind === "range" ? time.start : null,
+        end_beat: time.kind === "range" ? time.end : null,
+        pages: covered.map((page) => ({
+            ...page,
+            id: encodeId("pg", page.id),
+        })),
+        playhead: {
+            ...playhead,
+            page_id:
+                playhead.page_id === null
+                    ? null
+                    : encodeId("pg", playhead.page_id),
+        },
+        isolated_move: isolation
+            ? { start_beat: isolation.start, end_beat: isolation.end }
+            : null,
+    };
+}
+
 const coveredPageSchema = z
     .object({
-        id: z.number().int(),
+        id: z.string(),
         name: z.string(),
         counts: z.number(),
         covered_counts: z.object({ from: z.number(), to: z.number() }).strict(),
@@ -168,12 +198,12 @@ const contextOutput = readResultSchema({
     preview: z.boolean(),
     selection: z
         .object({
-            marcher_ids: z.array(z.number().int()),
-            prop_ids: z.array(z.number().int()),
+            marcher_ids: z.array(z.string()),
+            prop_ids: z.array(z.string()),
         })
         .strict(),
     selected_page: z
-        .object({ id: z.number().int(), name: z.string() })
+        .object({ id: z.string(), name: z.string() })
         .strict()
         .nullable(),
     time: z
@@ -185,7 +215,7 @@ const contextOutput = readResultSchema({
             playhead: z
                 .object({
                     beat: z.number(),
-                    page_id: z.number().int().nullable(),
+                    page_id: z.string().nullable(),
                     page_name: z.string().nullable(),
                     count: z.number().nullable(),
                 })
@@ -220,7 +250,7 @@ function contextTool(): AgentToolSpec {
         output: contextOutput,
         takesShow: false,
         run: async (args) => {
-            const parsed = checkParams(noParams, args);
+            const parsed = checkAgentParams(noParams, args);
             if ("refusal" in parsed) return { result: parsed.refusal };
             // Read the person's context first, at once, so the token freezes what is returned
             const snapshot = currentContextSnapshot();
@@ -234,11 +264,16 @@ function contextTool(): AgentToolSpec {
             const flags = pageFlags(pages);
             const covered = pagesCovered(snapshot.time, flags);
             const selection = {
-                marcher_ids: snapshot.marcherIds.filter(
-                    (id) => !propIds.has(id),
+                marcher_ids: encodeIds(
+                    "m",
+                    snapshot.marcherIds.filter((id) => !propIds.has(id)),
                 ),
-                prop_ids: snapshot.marcherIds.filter((id) => propIds.has(id)),
+                prop_ids: encodeIds(
+                    "m",
+                    snapshot.marcherIds.filter((id) => propIds.has(id)),
+                ),
             };
+            const playhead = playheadPlace(timeline.playheadBeat, flags);
             const count = snapshot.marcherIds.length;
             return {
                 result: ok(
@@ -250,30 +285,17 @@ function contextTool(): AgentToolSpec {
                         preview: isPreviewMode(),
                         selection,
                         selected_page: selectedPage
-                            ? { id: selectedPage.id, name: selectedPage.name }
+                            ? {
+                                  id: encodeId("pg", selectedPage.id),
+                                  name: selectedPage.name,
+                              }
                             : null,
-                        time: {
-                            kind: snapshot.time.kind,
-                            start_beat:
-                                snapshot.time.kind === "range"
-                                    ? snapshot.time.start
-                                    : null,
-                            end_beat:
-                                snapshot.time.kind === "range"
-                                    ? snapshot.time.end
-                                    : null,
-                            pages: covered,
-                            playhead: playheadPlace(
-                                timeline.playheadBeat,
-                                flags,
-                            ),
-                            isolated_move: timeline.isolation
-                                ? {
-                                      start_beat: timeline.isolation.start,
-                                      end_beat: timeline.isolation.end,
-                                  }
-                                : null,
-                        },
+                        time: timeAsAgentSees(
+                            snapshot.time,
+                            covered,
+                            playhead,
+                            timeline.isolation,
+                        ),
                     },
                 ),
             };
@@ -303,7 +325,7 @@ const actorSchema = z.discriminatedUnion("kind", [
 const stepFields = {
     label: z.string().nullable(),
     actor: actorSchema,
-    page_id: z.number().int().nullable(),
+    page_id: z.string().nullable(),
     /** True while the step is applied; false once it was undone (Redo would put it back) */
     applied: z.boolean(),
     made_at: z.string(),
@@ -331,7 +353,8 @@ async function changesOf(placed: {
 const stepData = async (placed: PlacedStep) => ({
     label: placed.step.label,
     actor: actorOf(placed.step.actor),
-    page_id: placed.step.pageId,
+    page_id:
+        placed.step.pageId === null ? null : encodeId("pg", placed.step.pageId),
     applied: placed.stack === "undo",
     made_at: new Date(placed.step.madeAt).toISOString(),
     changes: await changesOf(placed),
@@ -371,7 +394,7 @@ function recentChangesTool(): AgentToolSpec {
         output: recentOutput,
         takesShow: false,
         run: async (args) => {
-            const parsed = checkParams(recentParams, args);
+            const parsed = checkAgentParams(recentParams, args);
             if ("refusal" in parsed) return { result: parsed.refusal };
             const limit = parsed.data.limit ?? 10;
             // One moment: no write is half done while the steps and their rows are read
@@ -425,7 +448,7 @@ function describeStepTool(): AgentToolSpec {
         output: describeOutput,
         takesShow: false,
         run: async (args) => {
-            const parsed = checkParams(describeParams, args);
+            const parsed = checkAgentParams(describeParams, args);
             if ("refusal" in parsed) return { result: parsed.refusal };
             const described = await withTimelineWriteLock(async () => {
                 const location = locateStep(parsed.data.step);

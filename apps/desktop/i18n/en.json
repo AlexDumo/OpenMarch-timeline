@@ -2555,7 +2555,6 @@
                     "noOrder": "These marchers have no order yet (drill numbers aren't one). Use Set order on them first, or pick by hand.",
                     "notTwoLines": "Needs marchers from two lines, each with an order.",
                     "oneSection": "Everyone here is in one section.",
-                    "placed": "Choose this while drawing the shape, before you place it.",
                     "twoLines": "These marchers come from two lines. Use Zipper, or set one order on them first."
                 },
                 "readout": "Biggest step {biggest} · {crossings, plural, =0 {no paths cross} one {# pair of paths crosses} other {# pairs of paths cross}}",
