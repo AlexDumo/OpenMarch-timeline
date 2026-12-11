@@ -18,6 +18,9 @@ import { isolate } from "../timeline.mjs";
 // reason up, and Ungroup in the field's menu is greyed out with the same reason. Out of
 // isolation it can be edited again.
 //
+// A locked open Line the same way: right-clicked between two marchers, Split here is greyed out
+// with the reason, and nothing is split.
+//
 // Pages flag at beats 9, 17 and 25 (measures 3, 5 and 7), four beats a measure.
 const SPOTS: [number, number, number][] = [
     [1, 600, 300],
@@ -36,54 +39,65 @@ const GROUP = {
     ],
     spots: 4,
 };
-const START: [number, number, number][] = SPOTS.map(([id], i) => [
-    id,
-    400 + 40 * i,
-    200,
-]);
-const ON: [number, number, number][] = SPOTS.map(([id, x, y]) => [
-    id,
-    x + 120,
-    y + 80,
-]);
 const REASON =
     "This shape has marchers in other moves. Edit it outside isolation.";
 
-test.use({
-    seedSql: [
+/**
+ * The show for a shape of `kind` (at its `version`) and `params` over four marchers at `spots` at
+ * beat 13, partway through page 2's move in two legs
+ */
+const seedSql = (
+    spots: readonly [number, number, number][],
+    kind: string,
+    version: number,
+    params: object,
+): string[] => {
+    const start: [number, number, number][] = spots.map(([id], i) => [
+        id,
+        400 + 40 * i,
+        200,
+    ]);
+    const on: [number, number, number][] = spots.map(([id, x, y]) => [
+        id,
+        x + 120,
+        y + 80,
+    ]);
+    return [
         ...seedShowSql({
             beats: 32,
             measureStarts: [1, 5, 9, 13, 17, 21, 25, 29],
             pageStarts: [1, 9, 17],
-            marchers: SPOTS.map(([id]) => ({
+            marchers: spots.map(([id]) => ({
                 id,
                 section: "Trumpet",
                 prefix: "T",
                 order: id,
             })),
-            positions: [START, START, ON, ON],
+            positions: [start, start, on, on],
         }),
-        // Page 2's move in two legs: onto the group at beat 13, then on to page 2's flag
+        // Page 2's move in two legs: onto the shape at beat 13, then on to page 2's flag
         "UPDATE timeline_assignments SET end_beat = 13 WHERE transition_id = 2",
         "UPDATE timeline_transitions SET end_beat = 13 WHERE id = 2",
         `UPDATE timeline_slot_destinations SET
-             x = (CASE slot_index ${SPOTS.map(([, x], i) => `WHEN ${i} THEN ${x}`).join(" ")} END),
-             y = (CASE slot_index ${SPOTS.map(([, , y], i) => `WHEN ${i} THEN ${y}`).join(" ")} END)
+             x = (CASE slot_index ${spots.map(([, x], i) => `WHEN ${i} THEN ${x}`).join(" ")} END),
+             y = (CASE slot_index ${spots.map(([, , y], i) => `WHEN ${i} THEN ${y}`).join(" ")} END)
          WHERE transition_id = 2`,
         `INSERT INTO timeline_transitions (id, timeline_id, slot_count, start_beat, end_beat)
          VALUES (4, 2, 4, 13, 17)`,
         `INSERT INTO timeline_slot_destinations (transition_id, slot_index, x, y)
-         VALUES ${ON.map(([, x, y], i) => `(4, ${i}, ${x}, ${y})`).join(", ")}`,
+         VALUES ${on.map(([, x, y], i) => `(4, ${i}, ${x}, ${y})`).join(", ")}`,
         `INSERT INTO timeline_assignments (marcher_id, transition_id, slot_index, start_beat, end_beat)
-         VALUES ${SPOTS.map(([id], i) => `(${id}, 4, ${i}, 13, 17)`).join(", ")}`,
-        // The group placed at beat 13
+         VALUES ${spots.map(([id], i) => `(${id}, 4, ${i}, 13, 17)`).join(", ")}`,
+        // The shape placed at beat 13
         `INSERT INTO timeline_shape_recipes (id, beat, shape_key, kind, kind_version, params, order_mode, reverse)
-         VALUES (1, 13, 1, 'group', 1, '${JSON.stringify(GROUP)}', 'nearest', 0)`,
+         VALUES (1, 13, 1, '${kind}', ${version}, '${JSON.stringify(params)}', 'nearest', 0)`,
         `INSERT INTO timeline_shape_recipe_marchers (recipe_id, marcher_id, slot, x, y)
-         VALUES ${SPOTS.map(([id, x, y], i) => `(1, ${id}, ${i}, ${x}, ${y})`).join(", ")}`,
+         VALUES ${spots.map(([id, x, y], i) => `(1, ${id}, ${i}, ${x}, ${y})`).join(", ")}`,
         "DELETE FROM timeline_change_log",
-    ],
-});
+    ];
+};
+
+test.use({ seedSql: seedSql(SPOTS, "group", 1, GROUP) });
 
 /** Where screenshots for review go, when set (`SHAPE_LOCK_SHOTS=/mnt/ssd/...`) */
 const SHOTS = process.env.SHAPE_LOCK_SHOTS;
@@ -183,4 +197,71 @@ test("isolating a move its members don't arrive at the shape's count in greys ou
         page.getByTestId("placed-box-readout-bar"),
     ).not.toHaveAttribute("data-locked", "true");
     await expect(page.getByTestId("shape-locked-note")).toHaveCount(0);
+});
+
+/** Four marchers in a row at beat 13, 40 apart, on an open Line */
+const ROW: [number, number, number][] = [
+    [1, 600, 300],
+    [2, 640, 300],
+    [3, 680, 300],
+    [4, 720, 300],
+];
+const LINE = {
+    points: [
+        { x: 600, y: 300, tension: 0 },
+        { x: 720, y: 300, tension: 0 },
+    ],
+    spacing: { mode: "fit" },
+    spots: 4,
+};
+
+test.describe("a locked open Line", () => {
+    test.use({ seedSql: seedSql(ROW, "line", 2, LINE) });
+
+    test("right-clicked between two marchers in isolation, Split here is greyed out, saying why", async ({
+        show,
+    }) => {
+        const { page } = show;
+        await setUiSettings(page, { shapes: "always" });
+        await waitForField(page);
+        await expect
+            .poll(async () => (await drawnMarchers(page)).length)
+            .toBe(4);
+        await isolate(page, 8);
+        await goTo(page, "m4");
+        await waitForIdle(page);
+        await selectShape(show, "T1");
+        await expect(
+            page.getByTestId("placed-box-readout-bar"),
+        ).toHaveAttribute("data-locked", "true");
+
+        // Between T2 and T3, on the line
+        await expect(async () => {
+            const drawn = await drawnMarchers(page);
+            const t2 = drawn.find((m) => m.drillNumber === "T2")!;
+            const t3 = drawn.find((m) => m.drillNumber === "T3")!;
+            await page.mouse.click(
+                (t2.screen.x + t3.screen.x) / 2,
+                (t2.screen.y + t3.screen.y) / 2,
+                { button: "right" },
+            );
+            await expect(
+                page.getByTestId("field-menu-shapeSplitHere"),
+            ).toBeVisible({ timeout: 1000 });
+        }).toPass();
+        const split = page.getByTestId("field-menu-shapeSplitHere");
+        await expect(split).toHaveAttribute("aria-disabled", "true");
+        await split.hover();
+        await expect(page.getByRole("tooltip")).toContainText(REASON);
+        if (SHOTS)
+            await page.screenshot({
+                path: `${SHOTS}/shape-locked-split.png`,
+            });
+        // A click on it splits nothing
+        await split.click({ force: true });
+        await waitForIdle(page);
+        expect(
+            await show.query("SELECT kind FROM timeline_shape_recipes"),
+        ).toEqual([{ kind: "line" }]);
+    });
 });

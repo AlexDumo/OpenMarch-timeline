@@ -27,6 +27,8 @@ import {
 import type { PlacedBox } from "./placedBox";
 import { scissorsSplit } from "./splitAction";
 import { showSplit } from "./splitPreview";
+import { isolatedMoveOf, shapeLockReason } from "./shapeLock";
+import { useTimelineSelectionStore } from "@/stores/TimelineSelectionStore";
 
 /** Whether field point `at` is on placed shape `box`: inside its frame, a step round it */
 function onShape(box: PlacedBox, at: XY, step: number): boolean {
@@ -70,7 +72,7 @@ export function splitCheckAt(
  * The field menu's **Split here** (`shapeSplitHere`, #1336): offered when the menu is opened on
  * the placed Line, Curve or Arc selected whole, on its line, or on the Box or Circle (#1337); it
  * splits it there (`splitShape`), or is greyed with why it can't (a closed line, rows, past its
- * last marcher, a box or circle in Spread, a group).
+ * last marcher, a box or circle in Spread, a group, a shape locked while a move is isolated).
  * Pointed at, it marks where it would cut. Not offered off the shape, nor from the keyboard, which
  * opens the menu at no place.
  */
@@ -80,10 +82,14 @@ export function useSplitHere(): void {
     const box = useBoxSelectionStore((s) => s.selected);
     const at = useFieldMenuPointStore((s) => s.at);
     const kind = useFieldMenuPointStore((s) => s.kind);
-    const check = useMemo(
-        () => (enabled && box && at ? splitCheckAt(box, at, kind) : null),
-        [enabled, box, at, kind],
-    );
+    // Isolation locks a shape with marchers in other moves (`shapeLock`): greyed, saying why
+    const isolated = useTimelineSelectionStore(isolatedMoveOf);
+    const check = useMemo((): SplitCheck | null => {
+        if (!enabled || !box || !at) return null;
+        const found = splitCheckAt(box, at, kind);
+        const locked = found && shapeLockReason(box, isolated);
+        return locked ? { ok: false, reason: locked } : found;
+    }, [enabled, box, at, kind, isolated]);
     // On where the menu was opened, or while the scissors or a line's own menu run it
     // (`splitThroughAction`), which say where themselves
     const ok = check?.ok === true;

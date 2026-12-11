@@ -70,6 +70,9 @@ export function ungroupShape(
             const stored = storedBox(box, beat);
             if (carriedOnto(plan, stored))
                 await markUngrouped(stored, plan, queryClient);
+            // A race guard, read as this queued step runs: Ungroup is greyed out on a locked shape
+            // (`shapeLock`), so only a press queued before isolation locked it gets here, and it
+            // does nothing
             else if (shapeLock(stored) === null)
                 await ungroupInPlace(stored, queryClient);
         } catch (e) {

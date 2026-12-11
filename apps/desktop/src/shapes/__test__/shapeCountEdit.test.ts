@@ -1,4 +1,5 @@
-import { afterEach, expect } from "vitest";
+import { afterEach, expect, vi } from "vitest";
+import { toast } from "sonner";
 import { QueryClient } from "@tanstack/react-query";
 import type { XY } from "@openmarch/core";
 import { DbConnection, describeDbTests, schema } from "@/test/base";
@@ -23,6 +24,8 @@ import {
 } from "@/db-functions/shapeRecipes";
 import { partlyHeldAt, writePlacement } from "../tool/shapePlacement";
 import { shapeEditPlan } from "../placed/shapeEditPlan";
+import { useTimelineSelectionStore } from "@/stores/TimelineSelectionStore";
+import { forgetEditRun } from "@/utilities/moveThemToo";
 
 /**
  * **A shape edit in Expert writes at the shape's count** (ADR 0006 §3, "Edits"; the count target,
@@ -35,7 +38,12 @@ import { shapeEditPlan } from "../placed/shapeEditPlan";
  * The show: home, page 1 [1, 9), page 2 [9, 17), page 3 [17, 25), page 4 [25, 33).
  */
 
-afterEach(() => stopTimelineResolver());
+afterEach(() => {
+    forgetEditRun();
+    stopTimelineResolver();
+    useTimelineSelectionStore.getState().reset();
+    vi.restoreAllMocks();
+});
 
 const PAGE1 = { start: 1, end: 9 };
 const PAGE2 = { start: 9, end: 17 };
@@ -434,5 +442,100 @@ describeDbTests("a shape edited in Expert, at its count", (it) => {
             beat: 0,
         };
         expect(shapeEditPlan(0, home, rangeState(0, 0), false)).toBe(home);
+    });
+});
+
+/**
+ * **Only Page N** after an Expert shape nudge (UI-18 keep later pages): a nudge of a shape whose
+ * members' later pages have no positions of their own offers to keep those pages as before, as the
+ * same nudge did when it was a range edit, before the count target.
+ */
+describeDbTests("a shape nudged in Expert, later pages following", (it) => {
+    /** a and b moved on page 2 and a shape over them at its count; pages 3 and 4 follow */
+    const followedShow = async (db: DbConnection) => {
+        const { a, b } = await show(db);
+        await drag(db, PAGE2, [
+            { id: a, at: [100, 50] },
+            { id: b, at: [120, 50] },
+        ]);
+        const shape = await shapeAt(db, 17, [a, b]);
+        useTimelineSelectionStore
+            .getState()
+            .setPageBoxes(
+                PAGE_BOXES.map((box, i) => ({ ...box, name: String(i + 1) })),
+            );
+        return { a, b, shape };
+    };
+
+    /**
+     * The nudge through `plan`: what it says, and where a and b stand on pages 2 and 3 once its
+     * Keep Pages 3–4 as before is taken
+     */
+    const nudgeAndKeep = async (
+        db: DbConnection,
+        plan: CanvasEditPlan,
+    ): Promise<{ said: string[]; page2: XY[]; page3: XY[] }> => {
+        const { a, b, shape } = await followedShow(db);
+        const info = vi.spyOn(toast, "info").mockImplementation(() => 0);
+        const { ok } = await editShape(db, shape, plan, 10);
+        expect(ok).toBe(true);
+        await vi.waitFor(() => expect(info).toHaveBeenCalled());
+        const said = info.mock.calls.map((c) => String(c[0]));
+        const options = info.mock.calls.at(-1)![1] as {
+            action: { label: string; onClick: () => void };
+        };
+        expect(options.action.label).toBe("Keep Pages 3–4 as before");
+        options.action.onClick();
+        await vi.waitFor(() => expect(at(a, 25)).toEqual([100, 50]));
+        await timelineResolverSettled();
+        return {
+            said,
+            page2: [at(a, 17), at(b, 17)],
+            page3: [at(a, 25), at(b, 25)],
+        };
+    };
+
+    const FOLLOWED =
+        "Pages 3–4 had no positions of their own for these marchers, so they changed too";
+
+    it("a range edit of the shape's window (as before the count target) offers Only Page N", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        expect(await nudgeAndKeep(db, windowPlan(9, 17))).toEqual({
+            said: [FOLLOWED],
+            page2: [
+                [110, 50],
+                [130, 50],
+            ],
+            page3: [
+                [100, 50],
+                [120, 50],
+            ],
+        });
+    });
+
+    it("the count target at the shape's count offers the same, and keeps the later pages the same way", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const plan = shapeEditPlan(
+            17,
+            windowPlan(9, 17),
+            rangeState(9, 17),
+            false,
+        );
+        expect(plan.ok && plan.target.kind).toBe("count");
+        expect(await nudgeAndKeep(db, plan)).toEqual({
+            said: [FOLLOWED],
+            page2: [
+                [110, 50],
+                [130, 50],
+            ],
+            page3: [
+                [100, 50],
+                [120, 50],
+            ],
+        });
     });
 });

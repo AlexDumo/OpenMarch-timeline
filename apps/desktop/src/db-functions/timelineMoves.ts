@@ -62,7 +62,7 @@ import {
     takeMarchersOutOfRangeInTransaction,
 } from "./timelineMoveCuts";
 import { sampleShape } from "./timelineMoveHelpers";
-import { leaveShapesOnPageInTransaction } from "./shapeRecipes";
+import { leaveShapesOnPageInTransaction, sameBeat } from "./shapeRecipes";
 import {
     keepNextPageInTransaction,
     readNextPageSpots,
@@ -1135,7 +1135,7 @@ class NothingWritten extends Error {
 // eslint-disable-next-line max-lines-per-function
 async function editAtCountInTransaction({
     tx,
-    beat,
+    beat: count,
     window,
     moves,
     keepUnchanged,
@@ -1148,10 +1148,12 @@ async function editAtCountInTransaction({
     keepUnchanged: boolean;
     afterWrite?: AfterWrite;
 }): Promise<TimelineMoveResult> {
-    if (!(window.start < beat))
+    if (!(window.start < count))
         refuse(
-            `the window's start ${window.start} isn't before the count ${beat}`,
+            `the window's start ${window.start} isn't before the count ${count}`,
         );
+    // The rows' own count: the arrival SQL compares it exactly (`arrivalRowSql`)
+    const beat = await storedCountNear(tx, count);
     refuseDuplicateMarchers(moves);
     for (const m of moves)
         assertValid(validateDestination([m.x, m.y]), "position");
@@ -1228,6 +1230,23 @@ async function editAtCountInTransaction({
     if (!wroteAppData && !wroteSomething(result))
         throw new NothingWritten(result);
     return result;
+}
+
+/**
+ * The count the moves store for shape count `count`: a move ending the same count as stored
+ * (`sameBeat`), which a recipe's count read back may differ from in its last bits, else `count`
+ */
+async function storedCountNear(
+    tx: DbTransaction,
+    count: number,
+): Promise<number> {
+    const t = schema.timeline_transitions;
+    const ends = await tx
+        .selectDistinct({ end: t.end_beat })
+        .from(t)
+        .where(sql`${t.end_beat} BETWEEN ${count - 1e-9} AND ${count + 1e-9}`)
+        .all();
+    return ends.find((r) => sameBeat(r.end, count))?.end ?? count;
 }
 
 /**

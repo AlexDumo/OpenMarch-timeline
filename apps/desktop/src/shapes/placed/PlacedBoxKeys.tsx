@@ -60,8 +60,9 @@ export function stepPlacedBoxFiles(
  * - Escape with a handle selected (a Line's point, #557) clears that; inside a box it selects the
  *   whole box again, and on a box selected whole deselects it.
  * - Ungroup (shapeUngroup) ungroups the shape selected whole; its marchers stay selected.
- * - Isolating a move the shape has marchers outside of (`shapeLock`), the nudges, Ungroup and who
- *   goes where by hand are off and say why; a refused key shows it in the floating editor.
+ * - Isolating a move the shape has marchers outside of (`shapeLock`), the nudges, Ungroup, Split…
+ *   and who goes where by hand are off and say why; a refused key shows it in the floating editor.
+ *   A keyboard split under way when the lock comes ends.
  * - Split… (shapeSplit, #1358) shows the scissors on the shape's middle split mark; while they're
  *   shown the arrows step through the marks (Shift and an arrow move a circle's far end), Enter
  *   cuts and Escape puts them away.
@@ -105,8 +106,7 @@ export function PlacedBoxKeys(): null {
             void commitBox(box, params, queryClient);
         },
         {
-            // Splitting from the keyboard, the arrows step through the marks, locked or not
-            enabled: selected && (splitting || lockReason === undefined),
+            enabled: selected && lockReason === undefined,
             disabledReason: locked,
         },
     );
@@ -142,7 +142,10 @@ export function PlacedBoxKeys(): null {
         "shapeSplit",
         () => void startKeyboardSplit(),
         {
-            enabled: () => splitStopsOfSelected() > 0,
+            // Greyed with why on a shape that can't split, a locked one included (`shapeLock`)
+            enabled: () =>
+                splitReasonOfSelected() === undefined &&
+                splitStopsOfSelected() > 0,
             disabledReason: () => splitReasonOfSelected(),
             ignoreRepeat: true,
         },
@@ -164,6 +167,10 @@ export function PlacedBoxKeys(): null {
     );
     // The keys going elsewhere (the shape put down, a path opened): the keyboard's split ends
     useEffect(() => () => endActiveKeyboardSplit(), []);
+    // Isolation locking the shape mid-split puts the scissors away: its keys now say why instead
+    useEffect(() => {
+        if (lockReason !== undefined) endActiveKeyboardSplit();
+    }, [lockReason]);
     useActionHandler(
         "shapeUngroup",
         () => {

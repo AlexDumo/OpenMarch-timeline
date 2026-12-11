@@ -5,10 +5,14 @@ import { useTimelineSelectionStore } from "@/stores/TimelineSelectionStore";
 import { actionDisabledReason, isActionEnabled } from "@/shortcuts/registry";
 import { NUDGE_ACTION_IDS } from "@/shortcuts/definitions";
 import { lineTool } from "../../line/lineTool";
-import type { PlacedBox } from "../placedBox";
+import { boxShape } from "../../box/boxShape";
+import type { BoxParams } from "../../box/boxGeometry";
+import { filesDistribution } from "../../distribute/distribution";
+import type { XY } from "../../types";
+import { boxesAt, type PlacedBox, type PlacedRecipe } from "../placedBox";
 import { useBoxSelectionStore } from "../boxSelectionStore";
 import { PlacedBoxKeys } from "../PlacedBoxKeys";
-import { shapeSplitRefusal } from "../splitShape";
+import { shapeSplitRefusal, splitCheck } from "../splitShape";
 import { isolatedShapeReason, shapeLock, shapeLockReason } from "../shapeLock";
 
 /**
@@ -48,6 +52,45 @@ const box = {
     endBeat: 17,
     open: [],
 } as unknown as PlacedBox;
+
+/** A 4-file grid Box of 12 at count 17, marchers 1 to 12, centred on (100, 100), 20 apart */
+function gridBox(): PlacedBox<BoxParams> {
+    const params: BoxParams = {
+        center: { x: 100, y: 100 },
+        rotation: 0,
+        files: 4,
+        across: 20,
+        deep: 20,
+        distribution: filesDistribution(4),
+    };
+    const spots = boxShape.generate(params, 12, {
+        stepPx: 10,
+        snapPoint: (p: XY) => p,
+    });
+    const recipe: PlacedRecipe = {
+        id: 6,
+        beat: 17,
+        shapeKey: 6,
+        kind: "block",
+        kindVersion: 1,
+        params: { ...params, spots: 12 },
+        orderMode: "nearest",
+        reverse: false,
+        members: spots.map((p, slot) => ({
+            marcherId: slot + 1,
+            slot,
+            x: p.x,
+            y: p.y,
+        })),
+    };
+    const at = new Map(recipe.members.map((m) => [m.marcherId, m]));
+    const [placed] = boxesAt({
+        recipes: [recipe],
+        beat: 17,
+        positionOf: (id) => at.get(id),
+    });
+    return placed as PlacedBox<BoxParams>;
+}
 
 /** Isolating move 7 over `[9, 17)`, with `members` in it */
 const isolate = (members: number[]) =>
@@ -109,6 +152,7 @@ describe("a placed shape locked while a move is isolated", () => {
         expect(isActionEnabled(nudge)).toBe(false);
         expect(actionDisabledReason(nudge)).toBe(REASON);
         expect(shapeSplitRefusal(box)).toBe(REASON);
+        expect(isActionEnabled("shapeSplit")).toBe(false);
         expect(actionDisabledReason("shapeSplit")).toBe(REASON);
 
         isolate([1, 2]);
@@ -120,5 +164,27 @@ describe("a placed shape locked while a move is isolated", () => {
         expect(isActionEnabled("shapeUngroup")).toBe(true);
         expect(isActionEnabled(nudge)).toBe(true);
         expect(shapeSplitRefusal(box)).not.toBe(REASON);
+    });
+
+    it("greys out Split here on a locked open Line and a grid Box, with the reason", () => {
+        const grid = gridBox();
+        // Between the line's two marchers, and between two files of the box
+        const onLine = { x: 5, y: 0 };
+        const onBox = { x: 100, y: 101 };
+        // Not isolating, both split there
+        expect(splitCheck(box, onLine)).toMatchObject({ ok: true });
+        expect(splitCheck(grid, onBox, 4)).toMatchObject({ ok: true });
+
+        isolate([1]);
+        expect(splitCheck(box, onLine)).toEqual({ ok: false, reason: REASON });
+        expect(splitCheck(grid, onBox, 4)).toEqual({
+            ok: false,
+            reason: REASON,
+        });
+
+        // Every member in the isolated move, at its end: they split again
+        isolate([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+        expect(splitCheck(box, onLine)).toMatchObject({ ok: true });
+        expect(splitCheck(grid, onBox, 4)).toMatchObject({ ok: true });
     });
 });

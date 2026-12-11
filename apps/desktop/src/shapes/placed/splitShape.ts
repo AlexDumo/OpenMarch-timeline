@@ -1,5 +1,4 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
 import tolgee from "@/global/singletons/Tolgee";
 import type {
     ShapeRecipeMember,
@@ -13,7 +12,6 @@ import { toastTimelineError } from "@/timeline/timelineErrorMessages";
 import { queueHistoryStep } from "@/shortcuts/handlers/historyQueue";
 import {
     displayedBeat,
-    isolatedTimeline,
     useTimelineSelectionStore,
 } from "@/stores/TimelineSelectionStore";
 import { isArcParams } from "../arc/arcGeometry";
@@ -58,8 +56,7 @@ import {
     type RingCut,
 } from "./ringSplit";
 import { carriedOnto, storedBox } from "./commitBox";
-import { shapeInIsolatedMove } from "./isolatedShape";
-import { shapeLockReason } from "./shapeLock";
+import { shapeLock, shapeLockReason } from "./shapeLock";
 import { recipeCount } from "./recipeCount";
 import { shapeEditPlan } from "./shapeEditPlan";
 import { isPlacedBox, UNGROUPED_KIND, type PlacedBox } from "./placedBox";
@@ -212,10 +209,15 @@ export function splitCheck(
     /** How near a marcher's spot a click is on it (`splitCount`) */
     reach = 0,
 ): SplitCheck | null {
+    if (!isBoxKind(box) && !isRingBox(box) && !isLineKind(box)) return null;
+    const refused = (reason: string): SplitCheck => ({ ok: false, reason });
+    // Isolating a move the shape has marchers outside of, every kind is greyed with why (ADR 0006
+    // §3, "Isolates")
+    const locked = shapeLockReason(box);
+    if (locked) return refused(locked);
     if (isBoxKind(box)) return boxSplitCheck(box, at, reach);
     if (isRingBox(box)) return ringSplitCheck(box, at, reach);
     if (!isLineKind(box)) return null;
-    const refused = (reason: string): SplitCheck => ({ ok: false, reason });
     const p = box.params;
     if (p.rows !== undefined && p.rows.list.length > 1)
         return refused(rowsReason());
@@ -777,7 +779,8 @@ const failure = () =>
  * `writePlacement`, as one undo step: the first piece replaces the shape's recipe, the second is a
  * new one in the same move. It follows the rules editing a shape does (`commitBox`): on a later
  * page the shape is only carried onto, that page gets the pieces and earlier pages keep the whole.
- * Isolating a move, a shape from another move is refused, as Ungroup refuses it.
+ * Isolating a move, a shape with marchers in other moves is locked (`shapeLock`): Split is greyed
+ * out there, as Ungroup is.
  *
  * It runs in the queue undo, redo and shape saves do, after what's queued before it.
  */
@@ -788,7 +791,6 @@ export function splitShape(
 ): Promise<void> {
     const plan = shapeEditPlan(recipeCount(box.recipe), planCanvasEdit());
     const beat = displayedBeat(useTimelineSelectionStore.getState());
-    const isolated = isolatedTimeline(useTimelineSelectionStore.getState());
     return queueHistoryStep(async () => {
         try {
             if (!plan.ok) {
@@ -801,19 +803,9 @@ export function splitShape(
             const stored = storedBox(box, beat);
             if (stored.kind !== box.kind || stored.spots !== box.spots) return;
             const carried = carriedOnto(plan, stored);
-            if (
-                !carried &&
-                isolated &&
-                !shapeInIsolatedMove(stored, isolated)
-            ) {
-                toast.error(
-                    tolgee.t(
-                        "shapes.placed.splitIsolated",
-                        "Split this shape outside isolation: it comes from an earlier page",
-                    ),
-                );
-                return;
-            }
+            // A race guard: Split is greyed out on a locked shape (`splitCheck`), so this only
+            // stops a press queued before isolation locked it, reading isolation as this step runs
+            if (!carried && shapeLock(stored) !== null) return;
             const split = splitPlacement(stored, cut);
             if (!split) return;
             const { first, alongside } = split;
