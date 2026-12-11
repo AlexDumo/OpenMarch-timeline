@@ -6,6 +6,7 @@ import { getButtonClassName } from "@openmarch/ui";
 import { RobotIcon } from "@phosphor-icons/react";
 import { POPOVER_CLASS } from "@/components/ui/popupClasses";
 import { openSettingsAt } from "@/settings/openSettingsAt";
+import { AGENTS_TURN_OFF_CHANNEL } from "@/settings/settingsChannels";
 import { useActionHandler } from "@/shortcuts/useActionHandler";
 import { selectPage } from "@/stores/SelectedPageStore";
 import {
@@ -13,6 +14,8 @@ import {
     type MenuHistoryLabels,
 } from "@/global/menuActions";
 import type { HistoryStep } from "@/db-functions/historySteps";
+import AgentRevertDrawer from "./AgentRevertDrawer";
+import { useAgentRevertStore } from "./agentRevertStore";
 import { agentDisplayName } from "./runAgentCall";
 import {
     hasAgentSteps,
@@ -160,6 +163,9 @@ export default function AgentIndicator() {
     const [open, setOpen] = useState(false);
     const steps = useHistorySteps();
     const agentSteps = hasAgentSteps(steps);
+    const revertEntries = useAgentRevertStore((s) => s.entries);
+    const hasActiveRevert = revertEntries.some((entry) => !entry.reverted);
+    const ago = useAgo();
 
     useEffect(() => {
         const api = window.electron?.agents;
@@ -194,17 +200,21 @@ export default function AgentIndicator() {
     useActionHandler("showRecentChanges", () => setOpen(true));
 
     const atWork = working.length > 0;
-    if (!atWork && !lingering && !open && !agentSteps) return null;
+    if (!atWork && !lingering && !open && !agentSteps && !hasActiveRevert)
+        return null;
     const lastAgent = [...steps.undo, ...steps.redo].find(
         (step) => step.actor.kind === "agent",
     );
+    const lastRevertAgent = revertEntries[0]?.agent;
     const names = [
         ...new Set(
             atWork || lingering
                 ? (atWork ? working : recent).map(agentDisplayName)
                 : lastAgent?.actor.kind === "agent"
                   ? [lastAgent.actor.name]
-                  : [],
+                  : lastRevertAgent
+                    ? [lastRevertAgent]
+                    : [],
         ),
     ];
     const label = names.join(", ");
@@ -248,6 +258,7 @@ export default function AgentIndicator() {
                 >
                     {heading && <p className="text-body">{heading}</p>}
                     <RecentChanges />
+                    <AgentRevertDrawer ago={ago} />
                     <p className="text-sub text-text-subtitle">
                         <T keyName="agents.indicator.undoNote" />
                     </p>
@@ -268,9 +279,7 @@ export default function AgentIndicator() {
                             onClick={() => {
                                 setOpen(false);
                                 setLingering(false);
-                                window.electron.send("settings:set", {
-                                    agentsEnabled: false,
-                                });
+                                window.electron.send(AGENTS_TURN_OFF_CHANNEL);
                             }}
                         >
                             <T keyName="agents.indicator.turnOff" />
