@@ -47,10 +47,19 @@ You set an app up once. OpenMarch keeps the switch on after it quits; when OpenM
 
 ## What an agent can do
 
-An agent works only on the show that's open, through the same actions you use. Today it can read the show (its field, pages, marchers, props, section colors and what you have selected), get a picture of any page (its drill chart, with the marchers and props where they stand at the page's end), and set the field up from a template. More actions for setting up a show come in later versions.
+An agent works only on the show that's open, through the same actions you use. Today it can:
+
+- Read the show: its field, pages, marchers, props and section colors.
+- Read what you're working on: the marchers and props you have selected, the pages and counts your time selection covers, and where the playhead is.
+- Get a picture of any page: its drill chart, with the marchers and props where they stand at the page's end.
+- See the show's recent changes, yours and agents', and what each one changed.
+- Set the field up from a template, add pages after the last one, split a page at a count, and swap two marchers on a page or over your time selection.
+
+More actions come in later versions.
 
 - Each change an agent makes is one undo step. <Ui k="menu.edit.undo" plain /> (<Kbd action="performUndo" />) takes back the newest change, whoever made it. An agent can also undo its own last change, but not once you've changed something after it.
-- An agent never acts on your selection by itself: it reads what you selected and names those marchers in its request.
+- An agent never acts on your selection by itself: it reads what you selected and names those marchers in its request. When it acts on your time selection as it read it and you've changed your selection since, its change is refused and it reads again.
+- An agent can ask for its change to be refused if the show changed after it read it, so it doesn't build on positions you've since moved. Your timeline and selection never move when an agent makes a change.
 - Basic and Expert mode apply to agents as they do to you. While the show is playing or in Preview, agents' changes are refused.
 - If you open another show while an agent works, its next change is refused until it reads the new show.
 - An agent can't open, save or close shows, read other files, use the network, or change OpenMarch's settings.

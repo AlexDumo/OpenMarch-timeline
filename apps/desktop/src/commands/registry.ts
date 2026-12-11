@@ -2,6 +2,7 @@ import { z } from "zod";
 import tolgee from "@/global/singletons/Tolgee";
 import { getActionDefinition } from "@/shortcuts/definitions";
 import { configureFieldCommand } from "./configureField";
+import { addPagesCommand, splitPageCommand } from "./pages";
 import { commandResultSchema } from "./result";
 import { swapMarchersCommand } from "./swapMarchers";
 import type { AnyCommand } from "./types";
@@ -14,6 +15,8 @@ import type { AnyCommand } from "./types";
 export const COMMANDS: readonly AnyCommand[] = [
     swapMarchersCommand,
     configureFieldCommand,
+    addPagesCommand,
+    splitPageCommand,
 ];
 
 /** The commands agents may call: only those flagged `forAgents` */

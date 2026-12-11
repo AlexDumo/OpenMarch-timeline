@@ -550,28 +550,48 @@
         },
         "refusals": {
             "cancelled": "The call was cancelled before anything changed.",
+            "contextChanged": "The person changed their selection or time selection since you read it, so nothing was changed. Call get_context again and use its new `context` token.",
             "editRefused": "The timeline won't take this edit where it is selected now. Ask the person to select the move or page to edit.",
             "expertOnly": "{command} is only in Expert mode. Ask the person to switch to Expert in Settings.",
             "internalError": "Something went wrong, so nothing was changed. Try again, and tell the person if it keeps happening.",
             "invalidParams": "The “{param}” parameter isn't valid. Check the tool's input schema and try again.",
             "invalidParamsAll": "The parameters aren't valid. Check the tool's input schema and try again.",
             "locked": "A locked item can't be moved. Ask the person to unlock it, or choose another.",
+            "moveIsolated": "The person has a move isolated, so agents can't edit positions right now. Ask them to leave isolation, then try again.",
             "notFound": "Some ids in “{param}” aren't in the open show. Read the show again for the current ids.",
             "playing": "The show is playing. Try again once playback stops.",
-            "readOnlyView": "The show is in Preview, which changes nothing. Ask the person to leave Preview."
+            "readOnlyView": "The show is in Preview, which changes nothing. Ask the person to leave Preview.",
+            "unknownContext": "That `context` token isn't known: it is from before the show was opened, or too old. Call get_context again."
         },
         "results": {
             "applied": "The change was made.",
             "unchanged": "Nothing changed: it was already that way."
         },
         "swapMarchers": {
+            "description": "Swaps the positions of two marchers (or props): each takes the other's spot, as one undo step. Say where with `when`: a page by id (they swap where they stand at the end of that page), or the `context` token from get_context for the person's time selection. Running it again swaps them back.",
             "summary": "Swapped the two marchers' positions.",
-            "summaryDryRun": "Would swap the two marchers' positions."
+            "summaryDryRun": "Would swap the two marchers' positions.",
+            "title": "Swap marchers"
         },
         "warnings": {
             "checkFailed": "The change was made, but a check after it failed. Read the show to see where it stands.",
             "expertMovesHere": "Some of these marchers use Expert moves here, so Basic mode left them where they are.",
             "keptInMove": "Some of these marchers are in a shape or follow the leader, so they kept their move."
+        },
+        "addPages": {
+            "description": "Adds pages after the last page, as one undo step: one page per entry in `counts`, each with that many counts. New pages start with everyone where they stand at the end of the last page. Pages can't be inserted between existing ones yet; to make room inside a page, split it.",
+            "step": "{count, plural, one {Add a page} other {Add # pages}}",
+            "summary": "{count, plural, one {Added page {first}.} other {Added pages {first} to {last}.}}",
+            "summaryDryRun": "{count, plural, one {Would add a page.} other {Would add # pages.}}",
+            "title": "Add pages"
+        },
+        "splitPage": {
+            "description": "Splits a page in two at a count, as one undo step: counts 1 to `at_count` become a new page before it, and the rest stay in the page, which keeps its id. Later pages are numbered one higher. Marchers' motion doesn't change; the new page holds where they are at that count.",
+            "refusedCount": "That count isn't inside the page. Split at a count from 1 to the page's counts minus 1; the first page (Home) can't be split.",
+            "step": "Split a page at count {count}",
+            "summary": "Split the page in two.",
+            "summaryDryRun": "Would split the page in two.",
+            "title": "Split a page"
         }
     },
     "convertShow": {
