@@ -627,12 +627,22 @@ function SceneContents({
                         error,
                     );
                     if (!cancelled) {
-                        useView3dSceneStore
-                            .getState()
-                            ._setLoading({
-                                venueReady: true,
-                                crowdReady: true,
-                            });
+                        // On a failed venue switch, remove the previous venue
+                        // so the new field style doesn't render inside the old
+                        // stadium; fall back cleanly to the ground apron.
+                        if (isFirstOrSwitch && liveKitRef.current) {
+                            const stale = liveKitRef.current;
+                            scene.remove(stale.kit.root);
+                            stale.kit.dispose();
+                            liveKitRef.current = null;
+                            const store = useView3dSceneStore.getState();
+                            if (store.kit === stale.kit)
+                                store._setKit(null, null);
+                        }
+                        useView3dSceneStore.getState()._setLoading({
+                            venueReady: true,
+                            crowdReady: true,
+                        });
                     }
                 });
         }, 80);
@@ -675,7 +685,8 @@ function SceneContents({
         () =>
             JSON.stringify({
                 surfaceField,
-                theme: fieldProperties.theme,
+                fieldProperties,
+                footprintKey,
                 fieldStyle,
                 kitId,
                 params,
@@ -683,7 +694,8 @@ function SceneContents({
             }),
         [
             surfaceField,
-            fieldProperties.theme,
+            fieldProperties,
+            footprintKey,
             fieldStyle,
             kitId,
             params,

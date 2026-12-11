@@ -346,12 +346,17 @@ export default function Performers({ fieldProperties }: PerformersProps) {
                 : [],
         [looksKey],
     );
+    const wantsCrab = crabs?.includes(true) ?? false;
+    const assetRequestKey = `${heightClasses.join(",")}|${wantsCrab ? "1" : "0"}|${neededBodies.join(",")}`;
     const [assetError, setAssetError] = useState<"stage1" | "stage2" | null>(
         null,
     );
+    useEffect(() => {
+        setAssetError(null);
+    }, [assetRequestKey]);
     const marcherAssets = useMarcherAssets(
         heightClasses,
-        crabs?.includes(true) ?? false,
+        wantsCrab,
         neededBodies,
         (stage) => setAssetError(stage),
     );
@@ -618,16 +623,16 @@ export default function Performers({ fieldProperties }: PerformersProps) {
     }, [hornSlots]);
     const marcherFlats = useMarcherFlats(
         marcherLooks,
-        quality,
+        renderQuality,
         onUniformArtDamaged,
     );
     useEffect(() => {
         const bodies = new Set<string>();
         for (const look of marcherLooks ?? [])
             if (look.uniform.options.artwork)
-                bodies.add(flatsBody(look.body.bodyType, quality));
+                bodies.add(flatsBody(look.body.bodyType, renderQuality));
         setFlatsBodies([...bodies].sort().join(","));
-    }, [marcherLooks, quality]);
+    }, [marcherLooks, renderQuality]);
     const marcherBodies = useMarcherBodies(
         marcherAssets,
         clipNames,
@@ -656,12 +661,12 @@ export default function Performers({ fieldProperties }: PerformersProps) {
         });
     }, [marchers, count, marcherBodies, assetsFull, assetError]);
 
-    // When real 3D marchers mount or swap (Stage 1 -> Stage 2 or quality
-    // change), refresh the sun shadow map too so paused views don't keep the
-    // stand-ins' cast shadows under the newly mounted bodies.
+    // Refresh the sun shadow map whenever marcher bodies swap OR drill plans /
+    // positions update, so paused edits on large shows (where planning can
+    // exceed WAKE.data) never leave stale shadows at the old positions.
     useEffect(() => {
-        if (marcherBodies) requestLitDraw(300);
-    }, [marcherBodies]);
+        if (marcherBodies || sampledDrill) requestLitDraw(300);
+    }, [marcherBodies, showPlans, sampledDrill]);
 
     // Meshes, bakes and plans land outside React's props: draw them.
     useEffect(() => requestDraw(300));
