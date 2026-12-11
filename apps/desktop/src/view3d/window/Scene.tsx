@@ -577,21 +577,21 @@ function SceneContents({
         let cancelPauseWait = () => {};
         const prevLive = liveKitRef.current;
         const isFirstOrSwitch = !prevLive || prevLive.kitId !== kitId;
-        const isExplicitSwitch = prevLive !== null && prevLive.kitId !== kitId;
+        const isExplicitChange = prevLive !== null;
         const softwareGl = useView3dSceneStore.getState().softwareGl;
         const hasParallelExtension = gl.extensions.has(
             "KHR_parallel_shader_compile",
         );
         // On software WebGL (even when ANGLE advertises parallel compile) or
-        // drivers without parallel compile, attaching and first-drawing a
-        // venue stalls the main thread for 400-3800 ms. Defer background loads
-        // and non-viewer rebuilds while playback is running and force the
-        // first draw synchronously while paused; explicit venue switches stay
-        // immediate.
+        // drivers without parallel compile, attaching and first-drawing the
+        // initial venue stalls the main thread for 400-3800 ms. Defer the
+        // initial background load while playback is running and force the
+        // first draw synchronously while paused; viewer edits and venue
+        // switches on an already-live kit stay immediate.
         const deferWhilePlaying = shouldDeferStageWhilePlaying("kit", {
             softwareGl,
             hasParallelExtension,
-            isExplicitChange: isExplicitSwitch,
+            isExplicitChange,
         });
         if (isFirstOrSwitch) {
             useView3dSceneStore
@@ -830,7 +830,29 @@ function SceneContents({
         [scene],
     );
     // Stage 1 — Initial Frame 0 fast 2048 px preview (only before the first
-    // full-resolution field is built).
+    // full-resolution field is built). `fieldReady` flips after the first real
+    // R3F frame finishes rendering with the venue lighting and opening camera
+    // in place (never via a premature forced draw inside this effect).
+    const fieldPaintedRef = useRef(false);
+    const fieldPaintTimerRef = useRef(0);
+    useEffect(
+        () => () => {
+            window.clearTimeout(fieldPaintTimerRef.current);
+            fieldPaintedRef.current = false;
+        },
+        [],
+    );
+    useFrame(() => {
+        if (fieldPaintedRef.current || !fieldRef.current || !envRef.current)
+            return;
+        fieldPaintedRef.current = true;
+        fieldPaintTimerRef.current = window.setTimeout(() => {
+            recordStageMark("field-painted");
+            useView3dSceneStore
+                .getState()
+                ._setLoading({ fieldReady: true, fieldDetailReady: false });
+        }, 0);
+    });
     useEffect(() => {
         if (fieldRef.current) return;
         const footprint = JSON.parse(footprintKey) as FieldFootprint;
@@ -863,18 +885,10 @@ function SceneContents({
             isFull: false,
         };
         recordStageMark("field-preview");
-        // Draw Frame 0 synchronously on software WebGL so `data-field-ready`
-        // reflects a painted preview frame before immediate playback starts.
-        if (useView3dSceneStore.getState().softwareGl) {
-            advance(performance.now());
-        }
-        useView3dSceneStore
-            .getState()
-            ._setLoading({ fieldReady: true, fieldDetailReady: false });
+        requestDraw(60);
     }, [
         scene,
         gl,
-        advance,
         fieldProperties,
         surfaceField,
         footprintKey,
@@ -970,7 +984,12 @@ function SceneContents({
                         .getState()
                         ._setLoading({ fieldDetailReady: true });
                     requestDraw(100);
-                    if (waitForPause) advance(performance.now());
+                    if (
+                        waitForPause &&
+                        !canParallelCompile(hasParallelExtension, softwareGl)
+                    ) {
+                        advance(performance.now());
+                    }
                 },
                 delayMs,
                 { waitForPause },
