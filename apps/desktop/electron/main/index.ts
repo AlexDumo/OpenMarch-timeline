@@ -93,6 +93,7 @@ import {
     AGENTS_TURN_OFF_CHANNEL,
     ANALYTICS_SET_CONSENT_CHANNEL,
     SETTINGS_SET_FROM_AGENT_CHANNEL,
+    WORKING_COPY_SET_SAVES_CHANNEL,
 } from "../../src/settings/settingsChannels";
 import { registerReports, rememberDrillFile } from "./reports";
 import { TRAFFIC_LIGHT_POSITION } from "./traffic-lights";
@@ -351,6 +352,10 @@ ipcMain.on(AGENTS_TURN_OFF_CHANNEL, (event) => {
 
 ipcMain.on(ANALYTICS_SET_CONSENT_CHANNEL, (event, optOut) => {
     settingsGate.setAnalyticsConsent(event.sender, optOut);
+});
+
+ipcMain.handle(WORKING_COPY_SET_SAVES_CHANNEL, (event, enabled) => {
+    return settingsGate.setWorkingCopySaves(event.sender, enabled);
 });
 
 ipcMain.handle("settings:get", (_, key) => {

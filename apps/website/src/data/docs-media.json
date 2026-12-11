@@ -1296,6 +1296,12 @@
         "width": 860,
         "height": 144
     },
+    "workspace-agent-request-card": {
+        "chapter": "workspace",
+        "kind": "still",
+        "width": 820,
+        "height": 464
+    },
     "workspace-pan-zoom": {
         "chapter": "workspace",
         "kind": "clip",

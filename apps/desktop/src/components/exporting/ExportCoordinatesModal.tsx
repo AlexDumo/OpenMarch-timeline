@@ -70,7 +70,6 @@ import { useTimelineResolverStore } from "@/timeline/timelineStore";
 import AudioFile from "@/global/classes/AudioFile";
 import { exportVideo } from "./video/videoRenderer";
 import {
-    DEFAULT_OVERLAY_PLACEMENT,
     OverlayOptions,
     OverlayState,
     OverlayTimeline,
@@ -80,7 +79,6 @@ import ViewFromChoice, { EXPORT_TOGGLE_ITEM_CLASS } from "./ViewFromChoice";
 import DrillChartPreview from "./DrillChartPreview";
 import { useOffFieldAt } from "@/cues/useFieldPresence";
 import { useShowFieldItems } from "@/hooks/useShowFieldItems";
-import type { FieldViewFrom } from "@/field/fieldViewFrom";
 import type { VideoTheme } from "./video/videoTheme";
 import {
     clampFieldFraming,
@@ -90,9 +88,14 @@ import {
     MAX_FIELD_SCALE,
     MIN_FIELD_OFFSET,
     MIN_FIELD_SCALE,
-    type FieldFraming,
     type VideoRenderContext,
 } from "./video/videoFrameRenderer";
+import {
+    useExportOptionsStore,
+    type CoordinateRoundingDenominator,
+    type VideoFrameRate,
+    type VideoResolutionLabel,
+} from "./exportOptionsStore";
 import { useTheme } from "@/context/ThemeContext";
 import { useSidebarModalStore } from "@/stores/SidebarModalStore";
 import { MobileExportModalContents } from "@/components/mobile/MobileExportModal";
@@ -102,7 +105,6 @@ import { isSignInEnabled } from "@/global/auth/constants";
 import { useIsTouchMode } from "@/stores/InputModeStore";
 import { hasOpfs, isAppleTouchDevice } from "@/utilities/device";
 import {
-    defaultVideoFrameRate,
     defaultVideoResolution,
     keepScreenAwake,
     useEncodingSupport,
@@ -140,12 +142,29 @@ const mobileExportScreenshotUrls = [2, 3, 4, 5].map(
 
 // eslint-disable-next-line max-lines-per-function
 function CoordinateSheetExport() {
-    const [isTerse, setIsTerse] = useState(false);
-    const [includeMeasures, setIncludeMeasures] = useState(true);
-    const [useXY, setUseXY] = useState(false);
-    const [roundingDenominator, setRoundingDenominator] = useState(4);
-    const [organizeBySection, setOrganizeBySection] = useState(false);
-    const [quarterPages, setQuarterPages] = useState(false);
+    const {
+        isTerse,
+        includeMeasures,
+        useXY,
+        roundingDenominator,
+        organizeBySection,
+        quarterPages,
+    } = useExportOptionsStore((s) => s.coordinateSheets);
+    const setCoordinateSheetOptions = useExportOptionsStore(
+        (s) => s.setCoordinateSheetOptions,
+    );
+    const setIsTerse = (next: boolean) =>
+        setCoordinateSheetOptions({ isTerse: next });
+    const setIncludeMeasures = (next: boolean) =>
+        setCoordinateSheetOptions({ includeMeasures: next });
+    const setUseXY = (next: boolean) =>
+        setCoordinateSheetOptions({ useXY: next });
+    const setRoundingDenominator = (next: CoordinateRoundingDenominator) =>
+        setCoordinateSheetOptions({ roundingDenominator: next });
+    const setOrganizeBySection = (next: boolean) =>
+        setCoordinateSheetOptions({ organizeBySection: next });
+    const setQuarterPages = (next: boolean) =>
+        setCoordinateSheetOptions({ quarterPages: next });
     const { data: marchers, isSuccess: marchersLoaded } = useQuery(
         allMarchersQueryOptions(),
     );
@@ -481,7 +500,11 @@ function CoordinateSheetExport() {
                     <Select
                         value={roundingDenominator.toString()}
                         onValueChange={(value: string) =>
-                            setRoundingDenominator(parseInt(value))
+                            setRoundingDenominator(
+                                parseInt(
+                                    value,
+                                ) as CoordinateRoundingDenominator,
+                            )
                         }
                     >
                         <SelectTriggerButton
@@ -674,14 +697,19 @@ function DrillChartExport() {
 
     const t = tolgee.t;
 
-    // Export options
-    const [individualCharts, setIndividualCharts] = useState(false);
-    const [includeNotesAppendix, setIncludeNotesAppendix] = useState(true);
-    // The view each kind of chart is drawn from. A performer reads their own chart, so
-    // individual charts start in the performers' view; the full-field chart in the audience's (#1268)
-    const [viewFromByKind, setViewFromByKind] = useState<
-        Record<"individual" | "overview", FieldViewFrom>
-    >({ individual: "performer", overview: "audience" });
+    // Export options (shared in exportOptionsStore so agents can pre-fill before the person exports)
+    const { individualCharts, includeNotesAppendix, viewFromByKind } =
+        useExportOptionsStore((s) => s.drillCharts);
+    const setDrillChartOptions = useExportOptionsStore(
+        (s) => s.setDrillChartOptions,
+    );
+    const setDrillChartViewFrom = useExportOptionsStore(
+        (s) => s.setDrillChartViewFrom,
+    );
+    const setIndividualCharts = (next: boolean) =>
+        setDrillChartOptions({ individualCharts: next });
+    const setIncludeNotesAppendix = (next: boolean) =>
+        setDrillChartOptions({ includeNotesAppendix: next });
     const chartKind = individualCharts ? "individual" : "overview";
     const viewFrom = viewFromByKind[chartKind];
 
@@ -1023,12 +1051,7 @@ function DrillChartExport() {
                 </div>
                 <ViewFromChoice
                     value={viewFrom}
-                    onChange={(next) =>
-                        setViewFromByKind((current) => ({
-                            ...current,
-                            [chartKind]: next,
-                        }))
-                    }
+                    onChange={(next) => setDrillChartViewFrom(chartKind, next)}
                 />
             </Form.Root>
 
@@ -1213,12 +1236,18 @@ function VideoExport() {
     const { theme } = useTheme();
 
     const isTouch = useIsTouchMode();
-    const [resolution, setResolution] = useState<string>(() =>
-        defaultVideoResolution(isWebBuild, isTouch),
+    const videoOptions = useExportOptionsStore((s) => s.video);
+    const setVideoOptions = useExportOptionsStore((s) => s.setVideoOptions);
+    const setFieldFraming = useExportOptionsStore(
+        (s) => s.setVideoFieldFraming,
     );
-    const [frameRate, setFrameRate] = useState<number>(() =>
-        defaultVideoFrameRate(isWebBuild),
-    );
+    const resolution =
+        videoOptions.resolution ?? defaultVideoResolution(isWebBuild, isTouch);
+    const setResolution = (next: string) =>
+        setVideoOptions({ resolution: next as VideoResolutionLabel });
+    const frameRate = videoOptions.frameRate;
+    const setFrameRate = (next: VideoFrameRate) =>
+        setVideoOptions({ frameRate: next });
     const selectedResolution =
         VIDEO_RESOLUTIONS.find((r) => r.label === resolution) ??
         VIDEO_RESOLUTIONS[0];
@@ -1234,19 +1263,29 @@ function VideoExport() {
         hasAudio: boolean;
     } | null>(null);
     const [savingVideo, setSavingVideo] = useState(false);
-    const [videoTheme, setVideoTheme] = useState<VideoTheme>(() =>
-        theme === "light" ? "light" : "dark",
-    );
-    const [showSetCounts, setShowSetCounts] = useState(true);
-    const [showMeasures, setShowMeasures] = useState(true);
-    const [showTempo, setShowTempo] = useState(false);
-    const [showClock, setShowClock] = useState(true);
-    const [placement, setPlacement] = useState(DEFAULT_OVERLAY_PLACEMENT);
-    const [fieldFraming, setFieldFraming] = useState<FieldFraming>(
-        DEFAULT_FIELD_FRAMING,
-    );
-    // The video follows the whole show, so it starts in the audience's view (#1265)
-    const [viewFrom, setViewFrom] = useState<FieldViewFrom>("audience");
+    const videoTheme: VideoTheme =
+        videoOptions.videoTheme ?? (theme === "light" ? "light" : "dark");
+    const setVideoTheme = (next: VideoTheme) =>
+        setVideoOptions({ videoTheme: next });
+    const showSetCounts = videoOptions.showSetCounts;
+    const setShowSetCounts = (next: boolean) =>
+        setVideoOptions({ showSetCounts: next });
+    const showMeasures = videoOptions.showMeasures;
+    const setShowMeasures = (next: boolean) =>
+        setVideoOptions({ showMeasures: next });
+    const showTempo = videoOptions.showTempo;
+    const setShowTempo = (next: boolean) =>
+        setVideoOptions({ showTempo: next });
+    const showClock = videoOptions.showClock;
+    const setShowClock = (next: boolean) =>
+        setVideoOptions({ showClock: next });
+    const placement = videoOptions.placement;
+    const setPlacement = (next: typeof videoOptions.placement) =>
+        setVideoOptions({ placement: next });
+    const fieldFraming = videoOptions.fieldFraming;
+    const viewFrom = videoOptions.viewFrom;
+    const setViewFrom = (next: typeof videoOptions.viewFrom) =>
+        setVideoOptions({ viewFrom: next });
     const [fieldRenderContext, setFieldRenderContext] =
         useState<VideoRenderContext | null>(null);
     // Why the new field couldn't start off screen for the preview, if it couldn't
@@ -1620,7 +1659,7 @@ function VideoExport() {
                     <Select
                         value={frameRate.toString()}
                         onValueChange={(value: string) =>
-                            setFrameRate(parseInt(value))
+                            setFrameRate(parseInt(value) as VideoFrameRate)
                         }
                     >
                         <SelectTriggerButton
@@ -2197,6 +2236,14 @@ function ExportModalContents({
 export default function ExportCoordinatesModal() {
     const { exportOpen: open, setExportOpen: setOpen } = useAppDialogStore();
     const { setContent, setOpen: setSidebarOpen } = useSidebarModalStore();
+    const wasOpenRef = useRef(open);
+
+    useEffect(() => {
+        if (wasOpenRef.current && !open) {
+            useExportOptionsStore.getState().reset();
+        }
+        wasOpenRef.current = open;
+    }, [open]);
 
     const handleMobileExportClick = useCallback(() => {
         setOpen(false);
