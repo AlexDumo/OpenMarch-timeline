@@ -257,4 +257,45 @@ describe("the Cameras lane (#1519)", () => {
         await dragBy(edge, -10 * PPB);
         expect(written.at(-1)).toMatchObject({ cutId: 2, counts: 2 });
     });
+
+    it("changes a transition's length from the keyboard, as a slider", async () => {
+        const { container } = renderLane([
+            cut(1, 4, "pressBox"),
+            {
+                ...cut(2, 12, "view-1"),
+                transition: "crossfade",
+                transitionCounts: 2,
+            },
+        ]);
+        const edge = container.querySelector(
+            '[data-testid="cameras-lane-transition-edge"]',
+        )!;
+        expect(edge.getAttribute("role")).toBe("slider");
+        expect(edge.getAttribute("tabindex")).toBe("0");
+        expect(edge.getAttribute("aria-valuenow")).toBe("2");
+        expect(edge.getAttribute("aria-valuemax")).toBe("8");
+        await act(async () => {
+            fireEvent.keyDown(edge, { key: "ArrowUp" });
+        });
+        expect(written.at(-1)).toEqual({
+            kind: "setTransition",
+            cutId: 2,
+            transition: "crossfade",
+            counts: 3,
+        });
+        await act(async () => {
+            fireEvent.keyDown(edge, { key: "End" });
+        });
+        expect(written.at(-1)).toMatchObject({ cutId: 2, counts: 8 });
+        // Already the shortest: Home at 1 from the stored 2, then nothing past it
+        await act(async () => {
+            fireEvent.keyDown(edge, { key: "Home" });
+        });
+        expect(written.at(-1)).toMatchObject({ cutId: 2, counts: 1 });
+        const before = written.length;
+        await act(async () => {
+            fireEvent.keyDown(edge, { key: "a" });
+        });
+        expect(written).toHaveLength(before);
+    });
 });

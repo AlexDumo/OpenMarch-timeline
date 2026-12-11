@@ -313,6 +313,44 @@ export function CamerasLaneView({
         window.addEventListener("pointercancel", onUp);
     };
 
+    /**
+     * The keys on a transition's edge, as on a slider: arrows add or take a count (right and up
+     * add), Page Up and Down four, Home and End the shortest and longest. Each press is one undo
+     * step. Returns whether the key was one of these.
+     */
+    const lengthKey = (
+        key: string,
+        bar: CameraLaneBar,
+        span: NonNullable<ReturnType<typeof spanOf>>,
+    ): boolean => {
+        const steps: Record<string, number> = {
+            ArrowRight: 1,
+            ArrowUp: 1,
+            ArrowLeft: -1,
+            ArrowDown: -1,
+            PageUp: 4,
+            PageDown: -4,
+        };
+        const wanted =
+            key === "Home"
+                ? 1
+                : key === "End"
+                  ? span.max
+                  : steps[key] !== undefined
+                    ? span.counts + steps[key]
+                    : null;
+        if (wanted === null) return false;
+        const counts = Math.min(span.max, Math.max(1, wanted));
+        if (counts !== span.counts)
+            run({
+                kind: "setTransition",
+                cutId: bar.cutId,
+                transition: span.kind,
+                counts,
+            });
+        return true;
+    };
+
     const openMenu = (cutId: number, clientX: number, clientY: number) => {
         const rect = rootRef.current?.getBoundingClientRect();
         if (!rect) return;
@@ -514,18 +552,38 @@ export function CamerasLaneView({
                             const edge =
                                 span.kind === "smooth" ? span.to : span.from;
                             const dragging = lengthDrag?.cutId === bar.cutId;
-                            const label = t("cameraLane.transition.dragLength");
+                            const label = t("cameraLane.transition.length");
+                            const valueText = t("cameraLane.transition.label", {
+                                transition: t(TRANSITION_NAME[span.kind]),
+                                counts: t("cameraLane.transition.counts", {
+                                    count: span.counts,
+                                }),
+                            });
                             return (
                                 <div
                                     key={`transition-edge-${bar.cutId}`}
                                     data-testid="cameras-lane-transition-edge"
                                     data-cut-id={bar.cutId}
                                     data-timeline-interactive=""
+                                    // A slider for keys and screen readers: how many counts it takes
+                                    role="slider"
+                                    tabIndex={0}
                                     aria-label={label}
+                                    aria-orientation="horizontal"
+                                    aria-valuemin={1}
+                                    aria-valuemax={span.max}
+                                    aria-valuenow={span.counts}
+                                    aria-valuetext={valueText}
                                     onPointerDown={(e) =>
                                         startLengthDrag(e, bar, span)
                                     }
-                                    className="group touch:before:absolute touch:before:-inset-x-8 touch:before:inset-y-0 touch:before:content-[''] absolute top-0 bottom-0 z-10 w-12 -translate-x-1/2 cursor-ew-resize touch-none"
+                                    onKeyDown={(e) => {
+                                        if (lengthKey(e.key, bar, span)) {
+                                            e.preventDefault();
+                                            e.stopPropagation();
+                                        }
+                                    }}
+                                    className="group touch:before:absolute touch:before:-inset-x-8 touch:before:inset-y-0 touch:before:content-[''] focus-visible:outline-accent rounded-4 absolute top-0 bottom-0 z-10 w-12 -translate-x-1/2 cursor-ew-resize touch-none outline-hidden focus-visible:outline-2"
                                     style={{ left: xOf(edge) }}
                                 >
                                     <span
@@ -533,7 +591,7 @@ export function CamerasLaneView({
                                             "bg-accent absolute inset-y-4 left-1/2 w-2 -translate-x-1/2 rounded-full",
                                             dragging
                                                 ? "opacity-100"
-                                                : "opacity-60 group-hover:opacity-100",
+                                                : "opacity-60 group-hover:opacity-100 group-focus-visible:opacity-100",
                                         )}
                                     />
                                     {/* Which transition and how long: pointing at the edge, and while dragging */}
@@ -542,18 +600,10 @@ export function CamerasLaneView({
                                         className={clsx(
                                             "rounded-6 bg-bg-1 text-text text-sub shadow-modal pointer-events-none absolute bottom-full left-1/2 mb-2 -translate-x-1/2 px-6 py-2 whitespace-nowrap",
                                             !dragging &&
-                                                "hidden group-hover:block",
+                                                "hidden group-hover:block group-focus-visible:block",
                                         )}
                                     >
-                                        {t("cameraLane.transition.label", {
-                                            transition: t(
-                                                TRANSITION_NAME[span.kind],
-                                            ),
-                                            counts: t(
-                                                "cameraLane.transition.counts",
-                                                { count: span.counts },
-                                            ),
-                                        })}
+                                        {valueText}
                                     </span>
                                 </div>
                             );
