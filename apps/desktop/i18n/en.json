@@ -616,7 +616,6 @@
         "custom": "Custom",
         "disableOffset": "Disable Offset",
         "enableOffset": "Enable Offset",
-        "groupNotice": "Does not yet work with groups",
         "nearestSteps": "Nearest {axis}-steps",
         "none": "None",
         "offset": "Offset",
