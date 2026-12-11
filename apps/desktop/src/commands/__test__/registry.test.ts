@@ -23,6 +23,56 @@ const advertisedResult = z.fromJSONSchema(commandOutputSchema());
  * invalid ones. A new flagged command must add its own here.
  */
 const EXAMPLES: Record<string, { valid: unknown[]; invalid: unknown[] }> = {
+    // Placing a shape needs a show with pages and a running timeline: its valid calls are in
+    // placeShape.test.ts
+    place_shape: {
+        valid: [],
+        invalid: [
+            {},
+            {
+                performers: [1, 2],
+                shape: { kind: "circle", center: { x_steps: 0, y_steps: 30 } },
+            },
+            {
+                performers: [1, 2],
+                when: { page: 2 },
+                shape: { kind: "star", center: { x_steps: 0, y_steps: 30 } },
+            },
+            {
+                performers: [1, 1],
+                when: { page: 2 },
+                shape: { kind: "circle", center: { x_steps: 0, y_steps: 30 } },
+            },
+            {
+                performers: { section: "" },
+                when: { page: 2 },
+                shape: { kind: "box", center: { x_steps: 0, y_steps: 30 } },
+            },
+            {
+                performers: [1, 2],
+                when: { page: 2 },
+                shape: { kind: "box", center: { x_steps: 0 }, columns: 2 },
+            },
+            {
+                performers: [1, 2],
+                when: { page: 2 },
+                shape: {
+                    kind: "circle",
+                    center: { x_steps: 0, y_steps: 30 },
+                    columns: 2,
+                },
+            },
+            {
+                performers: [1, 2],
+                when: { page: 2 },
+                shape: {
+                    kind: "box",
+                    center: { x_steps: 0, y_steps: 30 },
+                    columns: 1.5,
+                },
+            },
+        ],
+    },
     configure_field: {
         valid: [
             { template: "COLLEGE_FOOTBALL_FIELD_WITH_END_ZONES" },
@@ -344,6 +394,7 @@ describe("the command registry", () => {
             "define_as_shown",
             "unset_keyframes",
             "edit_props",
+            "place_shape",
         ]);
         // Swap says where with `when`, a page or the person's time selection as read (#1600)
         // Ids as agents give them, and `when` required for agents (council plan 2026-12-11)
