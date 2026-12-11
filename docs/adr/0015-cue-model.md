@@ -127,7 +127,7 @@ Each type is a lane on the timeline (D-6).
 | --------- | --------- | ------------------------ | -------------------------------------------------------------------------- | ---------------------- |
 | Equipment | Equipment | What the performer holds | The section's instrument, flag, rifle, sabre, nothing                      | The section's usual    |
 | Equipment | Position  | How it is held           | Horn up, down, trail; sticks playing, in, down; set, port, present; tosses | Up, playing or set     |
-| Equipment | Silk      | A held flag's design     | Plain color; artwork later                                                 | The section's color    |
+| Equipment | Silk      | A held flag's design     | Plain color; artwork later                                                 | The uniform's color    |
 | Looks     | Look      | Which uniform look       | A look from #972                                                           | The band or guard look |
 | Facing    | Facing    | Where the performer faces | Front, back, side 1, side 2, direction of travel, an angle, toward a point | Front (bass drums: side 2) |
 | Body      | Posture   | The body's posture       | Neutral, kneel; body visuals later                                         | Neutral                |
@@ -141,7 +141,8 @@ Each type is a lane on the timeline (D-6).
   until its next cue.
 - No take-overs. Which body parts a value moves is the renderer's business.
 - Amended 2026-12-08: Dot style joins Looks, for the 2D field and printed
-  charts only (see the amendment).
+  charts only, and Silk's default is the uniform's color, no longer the
+  section's dot color (see the amendment).
 
 ### D-4 Who a cue applies to
 
@@ -693,8 +694,9 @@ refuses the raised file, so the backup is the way back.
    chose that default over keeping them.
 8. **Sections:** same menu path as tags, ranked below every tag.
 9. **3D:** Dot style and section style are 2D only. Owner: "it's more like
-   an editing tool in 2D mode". That drums and silks stop taking the section
-   fill in 3D follows from this answer; it was not asked on its own.
+   an editing tool in 2D mode". Drums and flags don't take the dot color
+   either (owner 2026-12-11): "the dot color is mostly an editing tool so the
+   drums and flags shouldn't have the color … those are different things."
 10. **v0.1.7:** every page looks the same: tag cues, plus a hand-picked fix-up
     wherever the field would otherwise differ (owner 2026-12-11, after seeing
     that layered tag looks change without them). Restating every tag's look
