@@ -90,7 +90,7 @@ import {
     eventRows,
     plainRow,
 } from "@/view3d/core/marchers/planner";
-import { bakeCapacity, MAX_ROWS_PER_COLUMN } from "@/view3d/render/bakeLayout";
+import { bakeCapacity, MAX_ROWS_PER_COLUMN } from "@/view3d/render/bakeFormat";
 import { isLiveName } from "./marchers/liveChange";
 import { NO_LIVE_PROGRESS, publishLiveProgress } from "./liveProgressStore";
 import {

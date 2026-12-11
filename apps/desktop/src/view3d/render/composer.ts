@@ -18,6 +18,7 @@
  */
 import * as THREE from "three";
 import type { ChannelBake } from "./channelBake";
+import { BAKE_FORMAT, BAKE_GLSL, bakeImage, bakeUniforms } from "./bakeFormat";
 import {
     composeSetupOf,
     composeSlot,
@@ -52,8 +53,9 @@ in vec3 position;
 void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }
 `;
 
-// Mirrors composeSlot (composeMath.ts) line for line.
-const PASS_FRAG = /* glsl */ `
+// Mirrors composeSlot (composeMath.ts) line for line; the bake's reads are
+// `bakeFormat.ts`'s. Exported for the bake parity test.
+export const PASS_FRAG = /* glsl */ `
 precision highp float;
 precision highp int;
 precision highp sampler2D;
@@ -69,24 +71,7 @@ uniform int uChannel[${COMPOSED_BONES}];
 uniform int uTurnClass[${COMPOSED_BONES}];
 out vec4 outColor;
 
-ivec2 bakedRow(int row) {
-  int col = row / uRowsPerColumn;
-  return ivec2(col * uBones * 4, row - col * uRowsPerColumn);
-}
-mat4 bakedBone(int bone, ivec2 at) {
-  int x = at.x + bone * 4;
-  return mat4(texelFetch(uAnim, ivec2(x, at.y), 0), texelFetch(uAnim, ivec2(x + 1, at.y), 0),
-              texelFetch(uAnim, ivec2(x + 2, at.y), 0), texelFetch(uAnim, ivec2(x + 3, at.y), 0));
-}
-mat4 sampleBone(int bone, ivec2 a, ivec2 b, float f) {
-  return (1.0 - f) * bakedBone(bone, a) + f * bakedBone(bone, b);
-}
-vec3 turnData(ivec2 at) {
-  int x = at.x + uTurnRoot * 4;
-  return vec3(texelFetch(uAnim, ivec2(x, at.y), 0).w, texelFetch(uAnim, ivec2(x + 1, at.y), 0).w,
-              texelFetch(uAnim, ivec2(x + 2, at.y), 0).w);
-}
-mat4 yawMatrix(float t) { float c = cos(t), s = sin(t); return mat4(c, 0.0, -s, 0.0, 0.0, 1.0, 0.0, 0.0, s, 0.0, c, 0.0, 0.0, 0.0, 0.0, 1.0); }
+${BAKE_GLSL}mat4 yawMatrix(float t) { float c = cos(t), s = sin(t); return mat4(c, 0.0, -s, 0.0, 0.0, 1.0, 0.0, 0.0, s, 0.0, c, 0.0, 0.0, 0.0, 0.0, 1.0); }
 vec4 state(int slot, int k) {
   return texelFetch(uState, ivec2((slot % ${STATE_PER_ROW}) * ${STATE_TEXELS} + k, slot / ${STATE_PER_ROW}), 0);
 }
@@ -228,6 +213,8 @@ export class Composer {
         /** The neck's base at bind: heads can turn from the chest (`writeHeadYaw`). */
         neckAt: readonly [number, number, number] | null = null,
     ) {
+        if (bake.format !== BAKE_FORMAT)
+            throw new Error(`Composer: a ${bake.format as string} bake`);
         if (bake.bones !== COMPOSED_BONES)
             throw new Error(
                 `Composer: the bake has ${bake.bones} bones a row, not ${COMPOSED_BONES}`,
@@ -329,11 +316,9 @@ export class Composer {
                 depthTest: false,
                 depthWrite: false,
                 uniforms: {
-                    uAnim: { value: b.texture },
+                    ...bakeUniforms(b),
                     uState: { value: this.stateTexture },
                     uCount: { value: 0 },
-                    uRowsPerColumn: { value: b.rowsPerColumn },
-                    uBones: { value: b.bones },
                     uSlots: { value: this.n },
                     uTurnRoot: { value: s.turn?.root ?? 0 },
                     uAnchorBody: { value: s.anchorBody },
@@ -377,15 +362,7 @@ export class Composer {
 
     /** The bake's matrices, for composing on the CPU and sampling bones (`feetBoneOrigin`). */
     animSource() {
-        const img = this.bake.texture.image as {
-            data: Float32Array;
-            width: number;
-        };
-        return {
-            data: img.data,
-            width: img.width,
-            rowsPerColumn: this.bake.rowsPerColumn,
-        };
+        return bakeImage(this.bake);
     }
 
     /**

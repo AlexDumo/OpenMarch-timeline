@@ -5,7 +5,6 @@ import type {
     BufferGeometry,
     DataTexture,
     InstancedMesh,
-    Material,
     Matrix4,
     Object3D,
     Skeleton,
@@ -64,11 +63,6 @@ export function bakeClips(
     clips: Record<string, AnimationClip>,
     opts?: { samplesPerCount?: number; maxRows?: number },
 ): Bake;
-export function instancedSkinning<M extends Material>(
-    THREE: Three,
-    material: M,
-    bake: Bake,
-): M;
 export function instancedGeometry(
     THREE: Three,
     source: BufferGeometry,
