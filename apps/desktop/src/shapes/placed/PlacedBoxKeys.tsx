@@ -24,6 +24,7 @@ import {
 } from "./liveBoxMode";
 import { shapeSplitRefusal } from "./splitShape";
 import { ungroupShape } from "./ungroupShape";
+import { shapeLockReason, useShapeLockReason } from "./shapeLock";
 import { placedPickRefusal } from "./placedPick";
 import { toggleMovePreview } from "../tool/movePreview";
 import { stopPicking, togglePicking, undoPick } from "../tool/pickByHand";
@@ -59,6 +60,9 @@ export function stepPlacedBoxFiles(
  * - Escape with a handle selected (a Line's point, #557) clears that; inside a box it selects the
  *   whole box again, and on a box selected whole deselects it.
  * - Ungroup (shapeUngroup) ungroups the shape selected whole; its marchers stay selected.
+ * - Isolating a move the shape has marchers outside of (`shapeLock`), the nudges, Ungroup, Split…
+ *   and who goes where by hand are off and say why; a refused key shows it in the floating editor.
+ *   A keyboard split under way when the lock comes ends.
  * - Split… (shapeSplit, #1358) shows the scissors on the shape's middle split mark; while they're
  *   shown the arrows step through the marks (Shift and an arrow move a circle's far end), Enter
  *   cuts and Escape puts them away.
@@ -69,6 +73,13 @@ export function PlacedBoxKeys(): null {
     const inside = useBoxSelectionStore((s) => s.inside !== null);
     const rounding = useUiSettingsStore((s) => s.uiSettings.coordinateRounding);
     const splitting = useKeyboardSplitStore((s) => s.active);
+    // Isolating a move the shape has marchers outside of: its edit keys and Ungroup are off,
+    // saying why (ADR 0006 §3, "Isolates")
+    const lockReason = useShapeLockReason(
+        useBoxSelectionStore((s) => s.selected),
+    );
+    const locked = () =>
+        shapeLockReason(useBoxSelectionStore.getState().selected);
 
     useActionHandlerGroup(
         NUDGE_ACTION_IDS,
@@ -94,7 +105,10 @@ export function PlacedBoxKeys(): null {
             const params = box.kind.move(box.params, box.spots, delta, env);
             void commitBox(box, params, queryClient);
         },
-        { enabled: selected },
+        {
+            enabled: selected && lockReason === undefined,
+            disabledReason: locked,
+        },
     );
     // On top of the app's Escape, so it must handle a box selected whole too: it deselects
     useActionHandler(
@@ -111,7 +125,9 @@ export function PlacedBoxKeys(): null {
     // greyed, saying why, where nobody walks into it
     const pickRefusal = () => {
         const box = useBoxSelectionStore.getState().selected;
-        return box ? (placedPickRefusal(box) ?? undefined) : undefined;
+        return box
+            ? (shapeLockReason(box) ?? placedPickRefusal(box) ?? undefined)
+            : undefined;
     };
     const canPick = () => selected && !inside && pickRefusal() === undefined;
     useActionHandler("shapePickByHand", togglePicking, {
@@ -126,7 +142,10 @@ export function PlacedBoxKeys(): null {
         "shapeSplit",
         () => void startKeyboardSplit(),
         {
-            enabled: () => splitStopsOfSelected() > 0,
+            // Greyed with why on a shape that can't split, a locked one included (`shapeLock`)
+            enabled: () =>
+                splitReasonOfSelected() === undefined &&
+                splitStopsOfSelected() > 0,
             disabledReason: () => splitReasonOfSelected(),
             ignoreRepeat: true,
         },
@@ -148,13 +167,21 @@ export function PlacedBoxKeys(): null {
     );
     // The keys going elsewhere (the shape put down, a path opened): the keyboard's split ends
     useEffect(() => () => endActiveKeyboardSplit(), []);
+    // Isolation locking the shape mid-split puts the scissors away: its keys now say why instead
+    useEffect(() => {
+        if (lockReason !== undefined) endActiveKeyboardSplit();
+    }, [lockReason]);
     useActionHandler(
         "shapeUngroup",
         () => {
             const box = useBoxSelectionStore.getState().selected;
-            if (box) void ungroupShape(box, queryClient);
+            if (box && !locked()) void ungroupShape(box, queryClient);
         },
-        { enabled: selected, ignoreRepeat: true },
+        {
+            enabled: selected && lockReason === undefined,
+            disabledReason: locked,
+            ignoreRepeat: true,
+        },
     );
     return null;
 }

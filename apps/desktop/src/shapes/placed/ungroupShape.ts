@@ -14,14 +14,12 @@ import { queueHistoryStep } from "@/shortcuts/handlers/historyQueue";
 import { writePlacement } from "../tool/shapePlacement";
 import {
     displayedBeat,
-    isolatedTimeline,
     useTimelineSelectionStore,
 } from "@/stores/TimelineSelectionStore";
-import { toast } from "sonner";
 import { carriedOnto, storedBox } from "./commitBox";
 import { UNGROUPED_KIND, type PlacedBox } from "./placedBox";
 import { invalidatePlacedBoxes, placedBoxesRead } from "./placedBoxStore";
-import { shapeInIsolatedMove } from "./isolatedShape";
+import { shapeLock } from "./shapeLock";
 import { recipeCount } from "./recipeCount";
 
 /** What an ungrouped mark stores: no shape, only who it claims */
@@ -48,8 +46,9 @@ const UNGROUPED_RECIPE = {
  *   ends over the whole hold. Partly Held, it's refused (`oneMoveForShape`).
  *
  * Where no edit can be made (past the last page in Basic, the timeline not ready) it's refused as
- * an edit is. Isolating a move, a shape from another move is refused too: the isolated move
- * can't take the change, and the shape's own move shouldn't lose it.
+ * an edit is. Isolating a move, a shape with marchers in other moves can't be ungrouped
+ * (`shapeLock`): the isolated move can't take the change, and the shape's own move shouldn't lose
+ * it. Ungroup is greyed out there, saying why, so this only guards a press that raced the lock.
  *
  * It runs in the queue undo, redo and shape saves do, after what's queued before it.
  */
@@ -59,7 +58,6 @@ export function ungroupShape(
 ): Promise<void> {
     const plan = planCanvasEdit();
     const beat = displayedBeat(useTimelineSelectionStore.getState());
-    const isolated = isolatedTimeline(useTimelineSelectionStore.getState());
     return queueHistoryStep(async () => {
         try {
             if (!plan.ok) {
@@ -72,14 +70,11 @@ export function ungroupShape(
             const stored = storedBox(box, beat);
             if (carriedOnto(plan, stored))
                 await markUngrouped(stored, plan, queryClient);
-            else if (isolated && !shapeInIsolatedMove(stored, isolated))
-                toast.error(
-                    tolgee.t(
-                        "shapes.placed.ungroupIsolated",
-                        "Ungroup this shape outside isolation: it comes from an earlier page",
-                    ),
-                );
-            else await ungroupInPlace(stored, queryClient);
+            // A race guard, read as this queued step runs: Ungroup is greyed out on a locked shape
+            // (`shapeLock`), so only a press queued before isolation locked it gets here, and it
+            // does nothing
+            else if (shapeLock(stored) === null)
+                await ungroupInPlace(stored, queryClient);
         } catch (e) {
             console.error("Couldn't ungroup the shape", e);
         }

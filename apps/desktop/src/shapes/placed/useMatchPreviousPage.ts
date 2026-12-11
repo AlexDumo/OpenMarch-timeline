@@ -18,6 +18,7 @@ import { writeMatchPreviousPage } from "./matchPreviousPage";
 import { placedBoxesRead, usePlacedBoxStore } from "./placedBoxStore";
 import type { PlacedRecipe } from "./placedBox";
 import { sameCount } from "./recipeCount";
+import { shapeEditPlan } from "./shapeEditPlan";
 import {
     matchPreviousRefusal,
     previousShapeMark,
@@ -131,7 +132,8 @@ export function matchPreviousPageAt(
         return;
     const timeline = useTimelineSelectionStore.getState();
     if (!sameCount(displayedBeat(timeline), beat)) timeline.seek(beat);
-    const plan = planCanvasEdit();
+    // A drag at the count: each member's own arrival there (the count target)
+    const plan = shapeEditPlan(beat, planCanvasEdit());
     if (!plan.ok || !sameCount(plan.beat, beat)) return;
     void queueHistoryStep(async () => {
         await timelinePositionsSettled();

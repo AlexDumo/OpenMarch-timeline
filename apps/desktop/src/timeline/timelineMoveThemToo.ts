@@ -81,7 +81,7 @@ export function editEndBeat(
     } | null = useTimelineSelectionStore.getState().isolation,
 ): number | null {
     if (target.kind === "range") return target.end;
-    if (target.kind === "point") return target.beat;
+    if (target.kind === "point" || target.kind === "count") return target.beat;
     if (target.kind === "home") return 0;
     return isolation?.timelineId === target.timelineId ? isolation.end : null;
 }
@@ -283,9 +283,11 @@ const windowKey = (target: TimelineEditTarget) =>
         ? `range:${target.start}-${target.end}`
         : target.kind === "point"
           ? `point:${target.beat}`
-          : target.kind === "home"
-            ? "home"
-            : `timeline:${target.timelineId}`;
+          : target.kind === "count"
+            ? `count:${target.window.start}-${target.beat}`
+            : target.kind === "home"
+              ? "home"
+              : `timeline:${target.timelineId}`;
 
 /**
  * A timeline coordinate edit (`moveMarchersInTarget`) with what it says after: the pass-through
@@ -412,7 +414,7 @@ export async function moveMarchersAndOfferFollowUp({
 function beatOfTarget(target: TimelineEditTarget): number | undefined {
     if (target.kind === "home") return 0;
     if (target.kind === "range") return target.end;
-    if (target.kind === "point") return target.beat;
+    if (target.kind === "point" || target.kind === "count") return target.beat;
     return useTimelineSelectionStore
         .getState()
         .storedTimelines?.find((t) => t.id === target.timelineId)?.end;

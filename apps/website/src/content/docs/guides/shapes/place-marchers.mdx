@@ -190,6 +190,10 @@ Lines, boxes, circles and closed lines can also be split without the pointer. Se
 
 To stop treating the marchers as a shape, select it and press <Kbd action="shapeUngroup" />, or right-click it and choose <Ui k="actions.shape.ungroup" />. Nobody moves.
 
+## Shapes while a move is isolated
+
+While a move is isolated (see [Work on one move alone](/guides/timeline/moves/#work-on-one-move-alone)), you can change or ungroup a shape only when that move brings all of its marchers onto it. Otherwise its floating editor and handles are greyed out, and so are <Ui k="actions.shape.ungroup" /> and its other entries in the field menu, and the editor says why: “<Ui k="shapes.placed.removeFromShape.isolated" plain />” A key, or a press on the shape, lights that reason up again. Select **Done** in the isolation bar, or press <Kbd keys="Escape" />, to change it outside isolation.
+
 ## Make a shape from where marchers stand
 
 Select the marchers, right-click one of them and choose <Ui k="actions.shape.group" /> (<Kbd action="shapeGroup" />). Nobody moves. From then on, clicking any of them selects them all, and you can move, turn, flip and scale them together with the shape's handles and floating editor. On a page whose move ends in the group, its editor also has <Ui k="shapes.edit.order.label" plain /> and <Ui k="shapes.edit.preview.label" plain />, so you can [pick who stands where by hand](/guides/shapes/pick-who-goes-where/) and watch the move.

@@ -20,6 +20,9 @@ import { shapeInIsolatedMove, type IsolatedMove } from "./isolatedShape";
 import type { PlacedBox } from "./placedBox";
 import { placedBoxesAt, placedBoxesRead } from "./placedBoxStore";
 import { writeRemoveFromShape } from "./removeFromShape";
+import { shapeEditPlan } from "./shapeEditPlan";
+import { isolatedShapeReason } from "./shapeLock";
+import { recipeCount } from "./recipeCount";
 
 /** The shapes drawn now whose open spots hold any of `ids`, each with those marchers */
 export function openSpotsOf(
@@ -87,7 +90,10 @@ export function useRemoveFromShapeAction(): void {
             const { box, marcherIds } = found[0]!;
             const field = currentShapeField();
             if (!field) return;
-            const plan = planCanvasEdit();
+            const plan = shapeEditPlan(
+                recipeCount(box.recipe),
+                planCanvasEdit(),
+            );
             void queueHistoryStep(async () => {
                 await timelinePositionsSettled();
                 await placedBoxesRead();
@@ -113,10 +119,8 @@ export function useRemoveFromShapeAction(): void {
                             "Select open spots in one shape at a time",
                         );
                     case "isolated":
-                        return tolgee.t(
-                            "shapes.placed.removeFromShape.isolated",
-                            "This shape has marchers in other moves. Edit it outside isolation.",
-                        );
+                        // The words every locked shape says (`shapeLock`)
+                        return isolatedShapeReason();
                     case "needsOpenSpot":
                         return tolgee.t(
                             "shapes.placed.removeFromShape.needsOpenSpot",

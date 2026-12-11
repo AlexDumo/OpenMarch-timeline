@@ -1,4 +1,4 @@
-import { and, eq, gt, gte, inArray, lt } from "drizzle-orm";
+import { and, eq, gt, gte, inArray, lt, sql } from "drizzle-orm";
 import { createResolver, validateDestination, type XY } from "@openmarch/core";
 import { schema } from "@/global/database/db";
 import { readTimelineTables } from "@/timeline/timelineRows";
@@ -51,6 +51,7 @@ import {
     type HeldEditSkip,
     type HeldHomeEdit,
 } from "./timelineHeldMarks";
+import { arrivalRowSql } from "./timelineHeldArrival";
 import {
     arrivalHoldsLostInTransaction,
     readHeldArrivalsBefore,
@@ -61,7 +62,7 @@ import {
     takeMarchersOutOfRangeInTransaction,
 } from "./timelineMoveCuts";
 import { sampleShape } from "./timelineMoveHelpers";
-import { leaveShapesOnPageInTransaction } from "./shapeRecipes";
+import { leaveShapesOnPageInTransaction, sameBeat } from "./shapeRecipes";
 import {
     keepNextPageInTransaction,
     readNextPageSpots,
@@ -451,7 +452,35 @@ export type TimelineEditTarget =
           readonly kind: "point";
           readonly beat: number;
           readonly box: { readonly start: number; readonly end: number };
+      }
+    /**
+     * An Expert edit of a placed shape at its count `beat` (ADR 0006 §3, "Edits"; the Expert form
+     * of Basic's point target): a drag at that count of every member, whichever move holds its
+     * arrival (`editAtCountInTransaction`). A member Not defined there gets its move over
+     * `[window.start, beat)`, the selected window (joining `window.timelineId`, UI-25) or the
+     * page's.
+     */
+    | {
+          readonly kind: "count";
+          readonly beat: number;
+          readonly window: {
+              readonly start: number;
+              readonly timelineId?: number;
+          };
       };
+
+/**
+ * The count an edit to `target` writes at: the window's end, the point's or the count's beat, 0 for
+ * homes; undefined for a stored timeline, whose end must be read
+ */
+export const targetBeat = (target: TimelineEditTarget): number | undefined =>
+    target.kind === "range"
+        ? target.end
+        : target.kind === "point" || target.kind === "count"
+          ? target.beat
+          : target.kind === "home"
+            ? 0
+            : undefined;
 
 /**
  * UI-9 Editing: sets the **ending** of each moved marcher's transition in timeline `timelineId`,
@@ -1086,6 +1115,184 @@ class NothingWritten extends Error {
 }
 
 /**
+ * **A shape edit at its count** (the count target, ADR 0006 §3 "Edits"): each member is set at
+ * count `beat` where its own arrival there is, so a shape over members arriving in several moves
+ * stays one edit and one undo step, and none is pulled into another move.
+ *
+ * - **Held** through the count (`splitHeldEditsInTransaction`, an Expert window starting inside the
+ *   hold winning as a drag's does): its hold's arrival moves, as a drag inside the hold does. A
+ *   shape only partly Held is refused by its writer (`oneMoveForShape`, fork #1460 to replace).
+ * - **Arriving** at the count (`arrivalRowSql`: its top row ending there, not buried): that row's
+ *   slot is set in place, in whatever move it is.
+ * - **Not defined** (standing since its last keyframe): it gets its move over
+ *   `[window.start, beat)` from the range writer, joining `window.timelineId` when given, as a
+ *   drag in that window does.
+ *
+ * `afterWrite` is called once for the Held members of each hold's arrival, once at count 0 for
+ * those Held from their starting spots, and once at `beat` for every other member, whichever move
+ * it went to: the recipe stands at the count (ADR 0006 §1.3).
+ */
+// eslint-disable-next-line max-lines-per-function
+async function editAtCountInTransaction({
+    tx,
+    beat: count,
+    window,
+    moves,
+    keepUnchanged,
+    afterWrite,
+}: {
+    tx: DbTransaction;
+    beat: number;
+    window: { readonly start: number; readonly timelineId?: number };
+    moves: readonly TimelineMarcherMove[];
+    keepUnchanged: boolean;
+    afterWrite?: AfterWrite;
+}): Promise<TimelineMoveResult> {
+    if (!(window.start < count))
+        refuse(
+            `the window's start ${window.start} isn't before the count ${count}`,
+        );
+    // The rows' own count: the arrival SQL compares it exactly (`arrivalRowSql`)
+    const beat = await storedCountNear(tx, count);
+    refuseDuplicateMarchers(moves);
+    for (const m of moves)
+        assertValid(validateDestination([m.x, m.y]), "position");
+    const { held, homes, skipped, rest } = await splitHeldEditsInTransaction(
+        tx,
+        beat,
+        moves,
+        { windowStart: window.start },
+    );
+    const arrivals = await arrivalRowsAt(
+        tx,
+        beat,
+        rest.map((m) => m.marcherId),
+    );
+    const inPlace = rest.filter((m) => arrivals.has(m.marcherId));
+    const notSet = rest.filter((m) => !arrivals.has(m.marcherId));
+    const result =
+        notSet.length === 0
+            ? emptyMoveResult()
+            : await moveMarchersInRangeInTransaction({
+                  tx,
+                  range: { start: window.start, end: beat },
+                  moves: notSet,
+                  keepUnchanged,
+                  alsoSkipped: skipped,
+                  ...(window.timelineId === undefined
+                      ? {}
+                      : { into: window.timelineId }),
+              });
+    if (notSet.length > 0)
+        await trimHeldMarksUnderRowsInTransaction(
+            tx,
+            notSet.map((m) => m.marcherId),
+        );
+    else if (skipped.length > 0) {
+        const refusal = await skippedRefusal(tx, skipped);
+        if (refusal) result.skipped = refusal;
+    }
+    const plans: SlotMovePlan[] = inPlace.map((move) => ({
+        move,
+        row: arrivals.get(move.marcherId)!,
+    }));
+    await writeSlotMoves({
+        tx,
+        plans: keepUnchanged ? plans : await changedPlans(tx, plans),
+        where: async () =>
+            beatWhere(beat, (await readMoveWords(tx)).boxes) ??
+            text.t("timeline.where.home"),
+        result,
+    });
+    await moveHeldArrivalsInTransaction(tx, held, result, {
+        basic: false,
+        keepUnchanged,
+    });
+    await moveHeldHomesInTransaction(tx, homes, result);
+    let wroteAppData = false;
+    if (afterWrite) {
+        const writes: { beat: number; ids: number[] }[] = [];
+        const byArrival = new Map<number, number[]>();
+        for (const h of held)
+            byArrival.set(h.timelineId, [
+                ...(byArrival.get(h.timelineId) ?? []),
+                h.move.marcherId,
+            ]);
+        for (const ids of byArrival.values()) writes.push({ beat, ids });
+        if (homes.length > 0)
+            writes.push({ beat: 0, ids: homes.map((h) => h.move.marcherId) });
+        if (rest.length > 0)
+            writes.push({ beat, ids: rest.map((m) => m.marcherId) });
+        for (const write of writes)
+            if ((await afterWrite(tx, write.beat, write.ids)) !== false)
+                wroteAppData = true;
+    }
+    if (!wroteAppData && !wroteSomething(result))
+        throw new NothingWritten(result);
+    return result;
+}
+
+/**
+ * The count the moves store for shape count `count`: a move ending the same count as stored
+ * (`sameBeat`), which a recipe's count read back may differ from in its last bits, else `count`
+ */
+async function storedCountNear(
+    tx: DbTransaction,
+    count: number,
+): Promise<number> {
+    const t = schema.timeline_transitions;
+    const ends = await tx
+        .selectDistinct({ end: t.end_beat })
+        .from(t)
+        .where(sql`${t.end_beat} BETWEEN ${count - 1e-9} AND ${count + 1e-9}`)
+        .all();
+    return ends.find((r) => sameBeat(r.end, count))?.end ?? count;
+}
+
+/**
+ * Each of `marcherIds`' row arriving at count `beat` (`arrivalRowSql`), with what setting its
+ * slot reads; a marcher with none (Not defined there, or still moving on a higher row) is left out
+ */
+async function arrivalRowsAt(
+    tx: DbTransaction,
+    beat: number,
+    marcherIds: readonly number[],
+): Promise<Map<number, SlotMovePlan["row"]>> {
+    const out = new Map<number, SlotMovePlan["row"]>();
+    if (marcherIds.length === 0) return out;
+    const found = (await tx.all(sql`
+        SELECT j.value AS marcher_id,
+               ${arrivalRowSql(sql.raw("j.value"), sql`${beat}`)} AS row_id
+          FROM json_each(${JSON.stringify([...new Set(marcherIds)])}) j`)) as unknown[];
+    const rowIds = found
+        .map((row) =>
+            Array.isArray(row)
+                ? row[1]
+                : (row as Record<string, unknown>).row_id,
+        )
+        .filter((id): id is number => id !== null && id !== undefined)
+        .map(Number);
+    if (rowIds.length === 0) return out;
+    const a = schema.timeline_assignments;
+    const t = schema.timeline_transitions;
+    const rows = await tx
+        .select({
+            marcherId: a.marcher_id,
+            transitionId: a.transition_id,
+            slotIndex: a.slot_index,
+            shapeId: t.dest_shape_id,
+            pathStyle: t.path_style,
+            slotCount: t.slot_count,
+        })
+        .from(a)
+        .innerJoin(t, eq(a.transition_id, t.id))
+        .where(inArray(a.id, rowIds))
+        .all();
+    for (const { marcherId, ...row } of rows) out.set(marcherId, row);
+    return out;
+}
+
+/**
  * Held marchers' edits (`splitHeldEditsInTransaction`): each sets its ending in the move that
  * arrives at its hold's start, as a drag at that count would, so the arrival and the whole hold
  * move together (holds decision 4). Adds what it wrote to `result`.
@@ -1289,6 +1496,17 @@ export const moveMarchersInTarget = async ({
                     );
             }
             return result;
+        }
+        if (target.kind === "count") {
+            if (clearPage) refuse("Clear this page has no count target");
+            return await editAtCountInTransaction({
+                tx,
+                beat: target.beat,
+                window: target.window,
+                moves,
+                keepUnchanged,
+                afterWrite,
+            });
         }
         if (target.kind === "range" || target.kind === "point") {
             const pageBox = target.kind === "range" ? target : target.box;
