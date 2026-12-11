@@ -9,7 +9,7 @@ import {
     sameBeat,
     settleRecipesMetInTransaction,
 } from "./shapeRecipes";
-import { buriedAtSql } from "./timelineBuriedRow";
+import { assignmentsBeforeEditSql, buriedAtSql } from "./timelineBuriedRow";
 
 /**
  * **Keeping shape recipes true after an edit** (ADR 0006 revision of 2026-11-22, §4 as amended by
@@ -39,10 +39,14 @@ import { buriedAtSql } from "./timelineBuriedRow";
  * where the ripple put it, with the flag or count it was set on (`recipesRippledIn`). Order marks
  * keep their count: they never went with a move.
  *
- * **2. Deletes** (`dropShapesWithNoArrivalInTransaction`). A recipe goes only when **every**
- * member's arrival at its count went with this edit (each member has a deleted row ending there),
- * none was only re-timed, and no member arrives there now: the moves that brought the whole shape
- * there were deleted (Delete move, a page's move taken out). It isn't for anything else:
+ * **2. Deletes** (`dropShapesWithNoArrivalInTransaction`). A recipe goes when the edit deleted
+ * the arrival that **played** at its count for **every** member, as the rows stood before the edit:
+ * the member's top row ending at the count, not buried there (`buriedAtSql`). It goes even when a
+ * page's own move under the deleted one still ends at the count and now shows there: the shape goes
+ * with its move (owner, 2026-12-11, #1572). Delete move on a group's move or on a page's move, or a
+ * page's move taken out. A member re-timed by the same edit, or brought to the count anew (a row
+ * ending there now that didn't before), keeps it. If only some members' playing arrival went, it
+ * stays, everyone listed. It isn't for anything else:
  *
  * - A member off its spot stays listed (§9.1): only placing or editing the shape, dragging a
  *   member off at the count, clearing it there (Clear this page or Remove keyframe, which take it
@@ -52,7 +56,7 @@ import { buriedAtSql } from "./timelineBuriedRow";
  *   kept.
  * - A row only re-timed keeps its recipe (step 1 moved it, or it stays with that member late).
  * - A Basic re-cut writes new rows ending at the same count, so the shape stays.
- * - Order marks are left alone.
+ * - Order marks are left alone. No toast.
  *
  * The starting spots (count 0) have no arrival rows, so their recipes are never touched here.
  */
@@ -270,9 +274,70 @@ async function followReTimedArrivalsInTransaction(
     }
 }
 
+/** `tx.all` returns rows as objects or, through the proxy, as arrays in SELECT order */
+const firstColumn = (row: unknown, key: string): unknown =>
+    Array.isArray(row) ? row[0] : (row as Record<string, unknown>)[key];
+
 /**
- * Step 2 of the module comment: deletes the recipes the edit left with nobody arriving at their
- * count. Their member rows cascade.
+ * The marchers whose arrival that **played** at count `beat` before the edit went with it: their
+ * row there that nothing above outranked (no row of theirs on a higher layer also ended there or
+ * ran across it, so it wasn't buried: `buriedAtSql`), as the rows stood before the edit
+ * (`assignmentsBeforeEditSql`), is gone now. A page's own move under a group's move ending at the
+ * same count didn't play there; the group's did.
+ */
+async function marchersWhosePlayingArrivalWent(
+    tx: DbTransaction,
+    beat: number,
+): Promise<Set<number>> {
+    const rows = (await tx.all(sql`
+        WITH before_edit AS ${assignmentsBeforeEditSql(beat)}
+        SELECT DISTINCT played.marcher_id AS marcher FROM before_edit played
+         WHERE abs(played.end_beat - ${beat}) < 1e-9
+           AND NOT EXISTS (SELECT 1 FROM timeline_assignments now_row WHERE now_row.id = played.id)
+           AND NOT EXISTS (
+                SELECT 1 FROM before_edit over_end
+                 WHERE over_end.marcher_id = played.marcher_id AND over_end.layer > played.layer
+                   AND abs(over_end.end_beat - ${beat}) < 1e-9
+           )
+           AND NOT ${buriedAtSql({
+               marcher: sql`played.marcher_id`,
+               layer: sql`played.layer`,
+               beat: sql`${beat}`,
+               rows: sql`before_edit`,
+           })}
+    `)) as unknown[];
+    return new Set(rows.map((row) => Number(firstColumn(row, "marcher"))));
+}
+
+/**
+ * The marchers the edit gave a **new** arrival at count `beat`: a row ending there now, not
+ * buried, that didn't end there before the edit (written in, or re-timed to end there). A Basic
+ * re-cut writes such rows in place of the ones it deletes. A row that was there all along, under
+ * the deleted move, isn't one.
+ */
+async function marchersNewlyArrivingAt(
+    tx: DbTransaction,
+    beat: number,
+): Promise<Set<number>> {
+    const rows = (await tx.all(sql`
+        SELECT DISTINCT now_row.marcher_id AS marcher FROM timeline_assignments now_row
+         WHERE abs(now_row.end_beat - ${beat}) < 1e-9
+           AND NOT ${buriedAtSql({
+               marcher: sql`now_row.marcher_id`,
+               layer: sql`now_row.layer`,
+               beat: sql`${beat}`,
+           })}
+           AND NOT EXISTS (
+                SELECT 1 FROM ${assignmentsBeforeEditSql(beat)} was_row
+                 WHERE was_row.id = now_row.id AND abs(was_row.end_beat - ${beat}) < 1e-9
+           )
+    `)) as unknown[];
+    return new Set(rows.map((row) => Number(firstColumn(row, "marcher"))));
+}
+
+/**
+ * Step 2 of the module comment: deletes the shapes whose every member's playing arrival at their
+ * count the edit deleted. Their member rows cascade.
  */
 async function dropShapesWithNoArrivalInTransaction(
     tx: DbTransaction,
@@ -287,11 +352,22 @@ async function dropShapesWithNoArrivalInTransaction(
         const reTimed = new Set(
             rows.filter((c) => c.now !== null).map((c) => c.marcher),
         );
-        for (const [id, ids] of await shapesListedAt(tx, beat)) {
-            if (!ids.every((marcher) => deleted.has(marcher))) continue;
-            if (ids.some((marcher) => reTimed.has(marcher))) continue;
-            // Anyone arriving at the count another way now keeps it
-            if (!(await anyMemberArrivesAt(tx, id, beat))) gone.push(id);
+        const candidates = [...(await shapesListedAt(tx, beat))].filter(
+            ([, ids]) =>
+                ids.every((marcher) => deleted.has(marcher)) &&
+                !ids.some((marcher) => reTimed.has(marcher)),
+        );
+        if (candidates.length === 0) continue;
+        const went = await marchersWhosePlayingArrivalWent(tx, beat);
+        const arriving = await marchersNewlyArrivingAt(tx, beat);
+        for (const [id, ids] of candidates) {
+            // A member whose playing arrival stayed (it came by a move the edit kept) keeps it
+            if (!ids.every((marcher) => went.has(marcher))) continue;
+            // So does a member the edit brought there anew. A row left under the deleted move
+            // that shows at the count again doesn't: the shape goes with its move (owner,
+            // 2026-12-11, #1572)
+            if (ids.some((marcher) => arriving.has(marcher))) continue;
+            gone.push(id);
         }
     }
     const r = schema.timeline_shape_recipes;

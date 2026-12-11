@@ -21,6 +21,7 @@ import { deleteTimeline, shiftTimeline } from "../timelineCommands";
 import { resizeTimeline } from "../timelineResize";
 import { splitTimelineAtBeat } from "../timelineSplitAtBeat";
 import { readPageGrid } from "../timelinePageGrid";
+import { setMarcherOrder } from "../marcherOrder";
 import {
     readAllShapeRecipes,
     saveShapeRecipeInTransaction,
@@ -559,7 +560,7 @@ describeDbTests("Shapes follow re-timed moves", (it) => {
         );
     });
 
-    it("deleting a group's move over the page's own moves leaves its shape at its count: its members arrive there by the page's moves (today's delete rule, #1572)", async ({
+    it("deleting a group's move over the page's own moves deletes its shape, and one undo brings back both (#1572)", async ({
         db,
         marchersAndPages: _,
     }) => {
@@ -573,15 +574,125 @@ describeDbTests("Shapes follow re-timed moves", (it) => {
             (r) => r.start === PAGE2.start && r.layer === 0,
         )!.timelineId;
         expect(page).not.toBe(group);
-        // Pins the step as it stands: whether the shape should go with its deleted move is open
-        await expectShapeAt(db, id, all, { from: 17, to: 17 }, () =>
-            deleteTimeline({ db, timelineId: group }),
-        );
+        const rowsBefore = await Promise.all(all.map((m) => rowsOf(db, m)));
+        await deleteTimeline({ db, timelineId: group });
+        // The shape goes with its move (owner, 2026-12-11), though the page's moves still end at 17
+        expect(await recipe(db, id)).toBeNull();
         for (const marcher of all) {
             const rows = await rowsOf(db, marcher);
             expect(rows.some((r) => r.timelineId === group)).toBe(false);
             expect(await topMoveArriving(db, marcher, PAGE2.end)).toBe(page);
         }
+        await performUndo(db);
+        expect(await recipe(db, id)).toEqual({
+            beat: 17,
+            members: [...all].sort(),
+        });
+        expect(await Promise.all(all.map((m) => rowsOf(db, m)))).toEqual(
+            rowsBefore,
+        );
+        await performRedo(db);
+        expect(await recipe(db, id)).toBeNull();
+    });
+
+    it("deleting a group's move that brought only some members over the page's own moves keeps the shape, everyone listed (#1572)", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { a, b, c, d } = await show(db);
+        const all = [a, b, c, d];
+        await moveOnly(db, all, PAGE2);
+        const id = await place(db, all, LAST_FOUR);
+        const group = await topMoveArriving(db, a, PAGE2.end);
+        // c and d leave for a move of their own, still arriving at 17
+        const split = await splitMarchersIntoNewMove({
+            db,
+            timelineId: group,
+            marcherIds: [c, d],
+        });
+        await timelineResolverSettled();
+        await expectShapeAt(db, id, all, { from: 17, to: 17 }, () =>
+            deleteTimeline({ db, timelineId: group }),
+        );
+        expect(await topMoveArriving(db, c, 17)).toBe(split.timeline.id);
+        expect(await topMoveArriving(db, a, 17)).not.toBe(group);
+    });
+
+    it("deleting the move that brought everyone, with no move under it, deletes the shape (#1572)", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { a, b, c, d } = await show(db);
+        const all = [a, b, c, d];
+        const id = await place(db, all, PAGE2);
+        const move = await topMoveArriving(db, a, PAGE2.end);
+        expect(
+            (await rowsOf(db, a)).filter((r) => r.end === PAGE2.end),
+        ).toHaveLength(1);
+        await deleteTimeline({ db, timelineId: move });
+        expect(await recipe(db, id)).toBeNull();
+        await performUndo(db);
+        expect(await recipe(db, id)).toEqual({
+            beat: 17,
+            members: [...all].sort(),
+        });
+    });
+
+    it("deleting a group's move over the page's own moves leaves an order mark at the shape's count (#1572)", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { a, b, c, d } = await show(db);
+        const all = [a, b, c, d];
+        await moveOnly(db, all, PAGE2);
+        const id = await place(db, all, LAST_FOUR);
+        const mark = await setMarcherOrder(db, {
+            beat: PAGE2.end,
+            order: [d, c, b, a],
+        });
+        const group = await topMoveArriving(db, a, PAGE2.end);
+        await deleteTimeline({ db, timelineId: group });
+        expect(await recipe(db, id)).toBeNull();
+        expect(await recipe(db, mark)).toEqual({
+            beat: 17,
+            members: [...all].sort(),
+        });
+    });
+
+    it("an edit that writes new rows in place of the group's, ending at the same count, keeps the shape (a re-cut)", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { a, b, c, d } = await show(db);
+        const all = [a, b, c, d];
+        await moveOnly(db, all, PAGE2);
+        const id = await place(db, all, LAST_FOUR);
+        const group = await topMoveArriving(db, a, PAGE2.end);
+        const t = schema.timeline_transitions;
+        const [transition] = await db
+            .select({ id: t.id })
+            .from(t)
+            .where(eq(t.timeline_id, group))
+            .all();
+        await expectShapeAt(db, id, all, { from: 17, to: 17 }, () =>
+            transactionWithHistory(db, "reCut", async (tx) => {
+                // The group's rows deleted, then written again under new ids
+                const a = schema.timeline_assignments;
+                const rows = await tx
+                    .select()
+                    .from(a)
+                    .where(eq(a.transition_id, transition!.id))
+                    .all();
+                await tx
+                    .delete(a)
+                    .where(eq(a.transition_id, transition!.id))
+                    .run();
+                await tx
+                    .insert(a)
+                    .values(rows.map(({ id: _id, ...row }) => row))
+                    .run();
+            }),
+        );
     });
 
     it("a group's move re-timed for only some members over the page's own moves leaves the shape at its count, everyone listed", async ({
