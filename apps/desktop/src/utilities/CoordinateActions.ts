@@ -64,7 +64,7 @@ export const roundToThousandths = (value: number): number =>
  * Creates an array of rounded coordinates of the marcherPages with the given marcher_id and page_id
  * to the nearest multiple of the denominator.
  *
- * After you call this, you will need to write the changes (`useUpdateCoordinates`) to apply them.
+ * After you call this, you will need to write the changes (`runPositionEdit`, `commands/positionEdit.ts`) to apply them.
  *
  * Example: if the denominator is 10, the coordinates will be rounded to the nearest .1.
  * If the denominator is 4, the coordinates will be rounded to the nearest .25.
@@ -298,7 +298,7 @@ export function alignHorizontally({
  * @param marcherPages - The marcherPages to evenly distribute horizontally.
  * @param sortingThreshold - In steps. If the X difference between two marcher's is less than this threshold, they will be sorted by Y coordinate. By default, this is .1 steps.
  * @returns - The changes to be made to the marcherPages to evenly distribute them horizontally.
- *           Write these changes (`useUpdateCoordinates`) to apply them.
+ *           Write these changes (`runPositionEdit`, `commands/positionEdit.ts`) to apply them.
  */
 export function evenlyDistributeHorizontally({
     marcherPages,
@@ -365,7 +365,7 @@ export function evenlyDistributeHorizontally({
  * @param marcherPages - The marcherPages to evenly distribute vertically.
  * @param sortingThreshold - In steps. If the Y difference between two marcher's is less than this threshold, they will be sorted by X coordinate. By default, this is .1 steps.
  * @returns - The changes to be made to the marcherPages to evenly distribute them vertically.
- *           Write these changes (`useUpdateCoordinates`) to apply them.
+ *           Write these changes (`runPositionEdit`, `commands/positionEdit.ts`) to apply them.
  */
 export function evenlyDistributeVertically({
     marcherPages,

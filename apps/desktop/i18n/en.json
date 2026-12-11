@@ -550,6 +550,7 @@
         },
         "refusals": {
             "cancelled": "The call was cancelled before anything changed.",
+            "changedWhilePlanning": "The show changed while this edit was being prepared, so nothing was changed. Read the positions again, then retry.",
             "contextChanged": "The person changed their selection or time selection since you read it, so nothing was changed. Call get_context again and use its new `context` token.",
             "editRefused": "The timeline won't take this edit where it is selected now. Ask the person to select the move or page to edit.",
             "expertOnly": "{command} is only in Expert mode. Ask the person to switch to Expert in Settings.",
@@ -592,6 +593,25 @@
             "summary": "Split the page in two.",
             "summaryDryRun": "Would split the page in two.",
             "title": "Split a page"
+        },
+        "arrangePerformers": {
+            "description": "Lines up, spaces out, mirrors or rounds marchers and props, as one undo step: the same as the app's Align, Distribute, Flip and Round tools. Say where with `when`. Locked items are refused; leave them out. Read the positions first with get_page_positions if the result depends on where they stand.",
+            "needTwo": "Lining up or spacing out needs at least two marchers or props.",
+            "summary": "{count, plural, one {Arranged # marcher or prop.} other {Arranged # marchers and props.}}",
+            "summaryDryRun": "{count, plural, one {Would arrange # marcher or prop.} other {Would arrange # marchers and props.}}",
+            "title": "Arrange marchers"
+        },
+        "movePerformers": {
+            "description": "Moves marchers and props a number of steps toward the front sideline, the back sideline, side 1 or side 2, as one undo step. Directions are the field's, whatever way the person has turned their view. Say where with `when`. To put them on exact spots, use place_performers.",
+            "summary": "{count, plural, one {Moved # marcher or prop {steps} steps.} other {Moved # marchers and props {steps} steps.}}",
+            "summaryDryRun": "{count, plural, one {Would move # marcher or prop {steps} steps.} other {Would move # marchers and props {steps} steps.}}",
+            "title": "Move marchers"
+        },
+        "placePerformers": {
+            "description": "Puts marchers and props on exact spots, in steps from the field's center front (x toward side 2, y toward the back), as one undo step. The same coordinates get_page_positions reads. Say where with `when`.",
+            "summary": "{count, plural, one {Placed # marcher or prop.} other {Placed # marchers and props.}}",
+            "summaryDryRun": "{count, plural, one {Would place # marcher or prop.} other {Would place # marchers and props.}}",
+            "title": "Place marchers"
         }
     },
     "convertShow": {

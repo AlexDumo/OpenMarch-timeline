@@ -1,16 +1,14 @@
 import { useTranslate } from "@tolgee/react";
 import { useUiSettingsStore } from "@/stores/UiSettingsStore";
-import * as CoordinateActions from "@/utilities/CoordinateActions";
 import { activeFieldEditor } from "@/field/editor/activeFieldEditor";
 import { anchorPoint } from "@/field/editor/selectionPivot";
 import { boundsOf } from "@/field/editor/groupTransform";
-import { nearestLine } from "@/field/editor/linePull";
 import { runCommand } from "@/commands/runCommand";
 import { swapMarchersCommand } from "@/commands/swapMarchers";
+import { arrangePerformersCommand, type ArrangeOp } from "@/commands/arrange";
 import { toastTimelineError } from "@/timeline/timelineErrorMessages";
 import { useActionHandler } from "../useActionHandler";
 import { useEditorReadiness } from "./useEditorReadiness";
-import { useUpdateCoordinates } from "./useUpdateCoordinates";
 
 /**
  * What Flip mirrors the marchers at `pages` about: the selection's pivot when it was moved off the
@@ -55,7 +53,6 @@ export function useAlignmentActionHandlers() {
         fieldProperties,
         ready,
         getSelectedMarcherPages,
-        getSelectedEditablePages,
         selectedMarchers,
         selectedEditable,
     } = useEditorReadiness();
@@ -78,57 +75,37 @@ export function useAlignmentActionHandlers() {
         disabledReason: noEditable,
     };
     const forSelection = { enabled: hasSelection, disabledReason: noSelection };
-    const updateCoordinates = useUpdateCoordinates();
+    /**
+     * Runs Arrange (`arrangePerformersCommand`, the command agents call too) on the selection
+     * where the timeline edits; a refusal is toasted as these tools always did
+     */
+    const arrange = (op: ArrangeOp, pivotPixels?: { x: number; y: number }) => {
+        const pivot =
+            pivotPixels && fieldProperties
+                ? {
+                      x_steps:
+                          (pivotPixels.x -
+                              fieldProperties.centerFrontPoint.xPixels) /
+                          fieldProperties.pixelsPerStep,
+                      y_steps:
+                          (fieldProperties.centerFrontPoint.yPixels -
+                              pivotPixels.y) /
+                          fieldProperties.pixelsPerStep,
+                  }
+                : undefined;
+        void runCommand(
+            arrangePerformersCommand,
+            { op, ...(pivot ? { pivot } : {}) },
+            { surface: "person" },
+        ).then(({ result, detail }) => {
+            if (!result.ok && detail !== undefined)
+                toastTimelineError(detail, t("marcherPages.errors.move"));
+        });
+    };
 
     useActionHandler(
         "snapToNearestCustomFraction",
-        () => {
-            if (!fieldProperties) return;
-            const { uiSettings } = useUiSettingsStore.getState();
-            const safeDenominatorX =
-                uiSettings.coordinateRounding?.nearestXSteps === 0 ||
-                uiSettings.coordinateRounding?.nearestXSteps === undefined
-                    ? 0
-                    : 1 / uiSettings.coordinateRounding?.nearestXSteps;
-            const safeDenominatorY =
-                uiSettings.coordinateRounding?.nearestYSteps === 0 ||
-                uiSettings.coordinateRounding?.nearestYSteps === undefined
-                    ? 0
-                    : 1 / uiSettings.coordinateRounding?.nearestYSteps;
-            const { toLinesX, toLinesY } = uiSettings.coordinateRounding ?? {};
-            const roundedCoords = CoordinateActions.getRoundCoordinates({
-                marcherPages: getSelectedMarcherPages(),
-                fieldProperties: fieldProperties,
-                denominatorX: toLinesX ? 0 : safeDenominatorX,
-                denominatorY: toLinesY ? 0 : safeDenominatorY,
-                xAxis: !uiSettings.lockX,
-                yAxis: !uiSettings.lockY,
-            });
-            // An axis rounded to the field's lines: each marcher onto the nearest one
-            const lines =
-                toLinesX || toLinesY
-                    ? CoordinateActions.roundingLinesOf(fieldProperties)
-                    : null;
-            updateCoordinates(
-                lines
-                    ? roundedCoords.map((change) => ({
-                          ...change,
-                          x:
-                              toLinesX && !uiSettings.lockX
-                                  ? CoordinateActions.roundToThousandths(
-                                        nearestLine(change.x, lines.x),
-                                    )
-                                  : change.x,
-                          y:
-                              toLinesY && !uiSettings.lockY
-                                  ? CoordinateActions.roundToThousandths(
-                                        nearestLine(change.y, lines.y),
-                                    )
-                                  : change.y,
-                      }))
-                    : roundedCoords,
-            );
-        },
+        () => arrange("round_to_grid"),
         // Nothing selected, nothing to round: greyed out, saying so, not a click that does nothing
         forSelection,
     );
@@ -149,63 +126,33 @@ export function useAlignmentActionHandlers() {
 
     useActionHandler(
         "alignVertically",
-        () => {
-            const alignedCoords = CoordinateActions.alignVertically({
-                marcherPages: getSelectedEditablePages(),
-            });
-            updateCoordinates(alignedCoords);
-        },
+        () => arrange("line_side_to_side"),
         forEditable,
     );
 
     useActionHandler(
         "alignHorizontally",
-        () => {
-            const alignedCoords = CoordinateActions.alignHorizontally({
-                marcherPages: getSelectedEditablePages(),
-            });
-            updateCoordinates(alignedCoords);
-        },
+        () => arrange("line_front_to_back"),
         forEditable,
     );
 
     useActionHandler(
         "evenlyDistributeVertically",
-        () => {
-            if (!fieldProperties) return;
-            const distributedCoords =
-                CoordinateActions.evenlyDistributeVertically({
-                    marcherPages: getSelectedEditablePages(),
-                    fieldProperties,
-                });
-            updateCoordinates(distributedCoords);
-        },
+        () => arrange("space_front_to_back"),
         forEditable,
     );
 
     useActionHandler(
         "evenlyDistributeHorizontally",
-        () => {
-            if (!fieldProperties) return;
-            const distributedCoords =
-                CoordinateActions.evenlyDistributeHorizontally({
-                    marcherPages: getSelectedEditablePages(),
-                    fieldProperties,
-                });
-            updateCoordinates(distributedCoords);
-        },
+        () => arrange("space_side_to_side"),
         forEditable,
     );
 
     useActionHandler(
         "flipHorizontal",
         () => {
-            const pages = getSelectedMarcherPages();
-            const flippedCoords = CoordinateActions.flipHorizontal(
-                pages,
-                flipPivot(pages),
-            );
-            updateCoordinates(flippedCoords);
+            const pivot = flipPivot(getSelectedMarcherPages());
+            arrange("mirror_side_to_side", pivot);
         },
         forSelection,
     );
@@ -213,12 +160,8 @@ export function useAlignmentActionHandlers() {
     useActionHandler(
         "flipVertical",
         () => {
-            const pages = getSelectedMarcherPages();
-            const flippedCoords = CoordinateActions.flipVertical(
-                pages,
-                flipPivot(pages),
-            );
-            updateCoordinates(flippedCoords);
+            const pivot = flipPivot(getSelectedMarcherPages());
+            arrange("mirror_front_to_back", pivot);
         },
         forSelection,
     );

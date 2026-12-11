@@ -3,6 +3,11 @@ import tolgee from "@/global/singletons/Tolgee";
 import { getActionDefinition } from "@/shortcuts/definitions";
 import { configureFieldCommand } from "./configureField";
 import { addPagesCommand, splitPageCommand } from "./pages";
+import {
+    arrangePerformersCommand,
+    movePerformersCommand,
+    placePerformersCommand,
+} from "./arrange";
 import { agentIdOverride } from "@/agents/agentIds";
 import { agentText } from "@/agents/agentText";
 import { agentCommandResultSchema } from "./result";
@@ -19,6 +24,9 @@ export const COMMANDS: readonly AnyCommand[] = [
     configureFieldCommand,
     addPagesCommand,
     splitPageCommand,
+    arrangePerformersCommand,
+    movePerformersCommand,
+    placePerformersCommand,
 ];
 
 /** The commands agents may call: only those flagged `forAgents` */
