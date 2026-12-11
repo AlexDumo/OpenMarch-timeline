@@ -3943,6 +3943,14 @@
             "pastEnd": "END +{count}",
             "showTime": "Show time"
         },
+        "loading": {
+            "field": "Preparing field…",
+            "venueAndPerformers": "Loading venue and performers…",
+            "venue": "Loading venue…",
+            "performers": "Loading performers…",
+            "crowd": "Loading crowd…",
+            "details": "Finishing details…"
+        },
         "window": {
             "title": "3D View — {showName}",
             "graphicsUnavailable": "3D View needs WebGL, which isn't available on this computer."
