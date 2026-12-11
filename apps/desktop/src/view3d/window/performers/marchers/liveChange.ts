@@ -630,9 +630,23 @@ export class LiveChanges {
     private rowsUsed = 0;
     private readonly noRoom = new Set<string>();
 
-    /** The bake rows built changes may take from now on; Infinity for no limit. */
-    setRowBudget(rows: number): void {
+    /**
+     * The bake rows built changes may take from now on (Infinity for no
+     * limit), and how many the current bake's changes take: changes edits
+     * dropped from the bake no longer count, and those refused for room are
+     * tried again while there's room.
+     */
+    setRowBudget(rows: number, baked = this.rowsUsed): void {
         this.rowBudget = rows;
+        this.rowsUsed = baked;
+    }
+
+    /** Whether `key` was asked for and is settled: built, or refused while there's still no room. */
+    private has(key: string): boolean {
+        return (
+            this.made.has(key) &&
+            !(this.noRoom.has(key) && this.rowsUsed < this.rowBudget)
+        );
     }
 
     /**
@@ -696,15 +710,15 @@ export class LiveChanges {
         const key = liveName(r);
         const partner = mirrored ? mirrorName(key) : key;
         const needsPartner = partner !== key;
-        const haveMain = this.made.has(key);
-        const havePartner = !needsPartner || this.made.has(partner);
+        const haveMain = this.has(key);
+        const havePartner = !needsPartner || this.has(partner);
         if (haveMain && havePartner) {
             const main = this.made.get(key)!;
             if (!main) return null;
             return !needsPartner || this.made.get(partner) ? main : null;
         }
         const queuePartner = () => {
-            if (!needsPartner || this.made.has(partner)) return;
+            if (!needsPartner || this.has(partner)) return;
             const pr = parseLiveName(partner);
             if (pr) this.waiting.set(partner, pr);
         };
@@ -716,7 +730,7 @@ export class LiveChanges {
         }
         const main = haveMain ? this.made.get(key)! : this.make(r, key);
         if (!main || !needsPartner) return main;
-        if (this.made.has(partner)) return this.made.get(partner) ? main : null;
+        if (this.has(partner)) return this.made.get(partner) ? main : null;
         if (this.deadline !== null && performance.now() > this.deadline) {
             queuePartner();
             this.put++;
@@ -728,8 +742,9 @@ export class LiveChanges {
     };
 
     private make(r: LiveChangeRequest, key: string): LiveChange | null {
-        if (this.made.has(key)) return this.made.get(key)!;
+        if (this.has(key)) return this.made.get(key)!;
         this.waiting.delete(key);
+        this.noRoom.delete(key);
         if (this.rowsUsed >= this.rowBudget) {
             this.noRoom.add(key);
             this.made.set(key, null);

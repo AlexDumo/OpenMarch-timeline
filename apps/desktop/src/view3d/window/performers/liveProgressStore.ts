@@ -8,11 +8,16 @@
 import { create } from "zustand";
 import type { LiveProgress } from "./marchers/liveChange";
 
-export const useLiveProgressStore = create<LiveProgress>(() => ({
+/** No changes asked for: no ring, no count. */
+export const NO_LIVE_PROGRESS: LiveProgress = Object.freeze({
     built: 0,
     waiting: 0,
     failed: 0,
     noRoom: 0,
+});
+
+export const useLiveProgressStore = create<LiveProgress>(() => ({
+    ...NO_LIVE_PROGRESS,
 }));
 
 export function publishLiveProgress(p: LiveProgress): void {

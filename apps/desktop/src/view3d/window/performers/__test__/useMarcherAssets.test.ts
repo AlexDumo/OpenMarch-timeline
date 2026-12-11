@@ -124,12 +124,12 @@ describe("useMarcherAssets lazy turns pack loading", () => {
         expect(initial.hasTurns).toBe(false);
         expect(loadTurnsManifest).not.toHaveBeenCalled();
 
-        // Request the turns pack: marchers stay on screen while it loads
+        // Request the turns pack: the same assets stay on screen while it loads
         rerender({ turns: true });
-        expect(result.current).not.toBeNull();
+        expect(result.current).toBe(initial);
         await waitFor(() => expect(loadTurnsManifest).toHaveBeenCalledTimes(1));
         expect(loadTurnClipPack).toHaveBeenCalledTimes(1);
-        expect(result.current).not.toBeNull();
+        expect(result.current).toBe(initial);
 
         resolveTurns(mockTurnsManifest);
         await waitFor(() => expect(result.current?.hasTurns).toBe(true));

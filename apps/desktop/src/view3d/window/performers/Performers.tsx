@@ -92,7 +92,7 @@ import {
 } from "@/view3d/core/marchers/planner";
 import { bakeCapacity, MAX_ROWS_PER_COLUMN } from "@/view3d/render/bakeLayout";
 import { isLiveName } from "./marchers/liveChange";
-import { publishLiveProgress } from "./liveProgressStore";
+import { NO_LIVE_PROGRESS, publishLiveProgress } from "./liveProgressStore";
 import {
     CLASS_HEIGHT_M,
     defaultPerformerBody,
@@ -612,7 +612,8 @@ export default function Performers({ fieldProperties }: PerformersProps) {
         const live = marcherAssets?.live;
         if (
             !live ||
-            !showPlans?.waiting.some(Boolean) ||
+            !showPlans ||
+            live.waitingCount === 0 ||
             (showPlans.needsTurns && !marcherAssets?.hasTurns)
         )
             return;
@@ -635,11 +636,14 @@ export default function Performers({ fieldProperties }: PerformersProps) {
         timer = window.setTimeout(work, 0);
         return () => window.clearTimeout(timer);
     }, [marcherAssets, showPlans]);
-    // What each plan left to build, or couldn't build, for the overlay
+    // What each plan left to build, or couldn't build, for the overlay;
+    // nothing once the marchers are gone
     useEffect(() => {
         if (marcherAssets && showPlans)
             publishLiveProgress(marcherAssets.live.progress());
+        else publishLiveProgress(NO_LIVE_PROGRESS);
     }, [marcherAssets, showPlans]);
+    useEffect(() => () => publishLiveProgress(NO_LIVE_PROGRESS), []);
     const clipNames = useMemo(() => {
         const names = plannedClips(
             (showPlans?.plans ?? []).filter((p) => p !== null),
@@ -726,6 +730,7 @@ export default function Performers({ fieldProperties }: PerformersProps) {
                 0,
                 bakeCapacity(bake.bones) - others - MAX_ROWS_PER_COLUMN,
             ),
+            liveBaked,
         );
     }, [marcherAssets, marcherBodies]);
     // Report performer loading milestones to the overlay's loading indicator.

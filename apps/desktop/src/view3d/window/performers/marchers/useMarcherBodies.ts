@@ -192,8 +192,10 @@ export function useMarcherAssets(
         let live = true;
         const wanted = classKey.split(",").map(Number) as HeightClass[];
         const wantedBodies = bodyKey.split(",") as BodyType[];
-        const needsStage2 = crab || turns || wanted.some((h) => h !== 1);
-        const alreadyCached = areClipPacksReady(wanted, crab, turns);
+        // Stage 1 only stands in for missing heights and crab steps: the
+        // turns pack alone loads behind the assets already showing
+        const needsStage2 = crab || wanted.some((h) => h !== 1);
+        const alreadyCached = areClipPacksReady(wanted, crab);
 
         // Always start fetching Stage-1 and Stage-2 in parallel; only emit
         // Stage-1 first when Stage-2 isn't already in memory.

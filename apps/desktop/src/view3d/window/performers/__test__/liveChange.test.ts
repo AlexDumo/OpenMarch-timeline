@@ -266,6 +266,17 @@ describe("room for live changes", () => {
             noRoom: 1,
         });
     });
+
+    it("tries a change refused for room again once there's room", async () => {
+        const { live } = await setup();
+        const r = request("8to5", "crabL045_8to5", 1);
+        live.setRowBudget(0);
+        expect(live.request(r)).toBeNull();
+        // a new bake: the changes in it take no rows, and there's room again
+        live.setRowBudget(Infinity, 0);
+        expect(live.request(r)).not.toBeNull();
+        expect(live.progress().noRoom).toBe(0);
+    });
 });
 
 describe("live changes built one after another", () => {
