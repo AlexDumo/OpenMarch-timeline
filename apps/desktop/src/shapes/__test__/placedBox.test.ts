@@ -2,14 +2,13 @@
 import { describe, expect, it, vi } from "vitest";
 import { boxShape } from "../box/boxShape";
 import { boxTool } from "../box/boxTool";
-import { drawBox, filesOf, ranksOf, type BoxSize } from "../box/boxGeometry";
+import { drawBox, filesOf, type BoxSize } from "../box/boxGeometry";
 import {
     boxesAt,
     membersHere,
     membershipAfter,
     UNGROUPED_KIND,
     movedBox,
-    resplit,
     withoutMembers,
     type PlacedBox,
     type PlacedRecipe,
@@ -343,29 +342,6 @@ describe("what moving marchers does to a box", () => {
             type: "leave",
             left: [1, 2, 3, 4],
         });
-    });
-});
-
-describe("filling a hole", () => {
-    // 5 × 4 = 20; one leaves
-    const r = recipe(20, { x: 80, y: 60 }, 10);
-    const params = r.params as PlacedBox["params"];
-    const left = withoutMembers(r, [7]);
-    const remaining = left.members.map((m) => ({
-        id: m.marcherId,
-        at: { x: m.x, y: m.y },
-        drillRank: m.marcherId,
-    }));
-
-    it("re-split splits the remaining marchers again inside the same edges", () => {
-        const out = resplit(params, 20, remaining, env, ctx);
-        expect(out.members).toHaveLength(19);
-        expect(out.spots).toBe(19);
-        expect(filesOf(out.params) * ranksOf(out.params, 19)).toBeGreaterThan(
-            0,
-        );
-        const xs = out.members.map((m) => m.x);
-        expect(Math.min(...xs)).toBe(0);
     });
 });
 

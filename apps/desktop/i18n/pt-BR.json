@@ -1907,13 +1907,6 @@
     },
     "shapes": {
         "box": {
-            "left": {
-                "closeUp": "Fechar lacunas",
-                "hint": "Os lugares deles ficam vazios. Desfazer os traz de volta.",
-                "many": "{count, plural, one {# integrante saiu do bloco} other {# integrantes saíram do bloco}}",
-                "one": "{name} saiu do bloco",
-                "resplit": "Redistribuir"
-            },
             "params": {
                 "fewerAcross": "Um a menos na largura",
                 "moreAcross": "Um a mais na largura",

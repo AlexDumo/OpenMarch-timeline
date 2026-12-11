@@ -5,20 +5,13 @@ import {
     type StoredShapeRecipe,
 } from "@/db-functions/shapeRecipes";
 import { assignSlots, type AssignMarcher } from "../assign";
-import {
-    drawBox,
-    boxFrame,
-    boxNumbersReadable,
-    snapToGrid,
-    withBoxFrame,
-    type BoxParams,
-} from "../box/boxGeometry";
+import { boxNumbersReadable, type BoxParams } from "../box/boxGeometry";
 import { boxTool } from "../box/boxTool";
 import { groupTool } from "../group/groupTool";
 import type { AnyToolKind, ToolEnv } from "../tool/toolKind";
 import { SHAPE_TOOLS } from "../tool/shapeTools";
 import type { ShapeContext, XY } from "../types";
-import { frameToField, pivotPoint } from "../frame/frame";
+import { pivotPoint } from "../frame/frame";
 import { pivotOf } from "../frame/pivot";
 import { closedOf } from "../distribute/modes";
 import { recipeCount } from "./recipeCount";
@@ -74,7 +67,7 @@ export function membersHere(box: PlacedBox): ShapeRecipeMember[] {
     return box.recipe.members.filter((m) => !away.has(m.marcherId));
 }
 
-/** Whether `placed` is a box, for what only a box has (its file count, Re-split) */
+/** Whether `placed` is a box, for what only a box has (its file count) */
 export const isPlacedBox = (
     placed: PlacedBox,
 ): placed is PlacedBox<BoxParams> => placed.kind === boxTool;
@@ -385,37 +378,4 @@ export function closeUp(
 ): BoxRecipe | null {
     const params = closedUpParams(box, marchers.length, env);
     return params === null ? null : placeOn(box.kind, params, marchers, ctx);
-}
-
-/**
- * **Re-split**: `marchers` split again by the evenness rule, inside the edges the box had with
- * all `spots` filled
- */
-export function resplit(
-    params: BoxParams,
-    spots: number,
-    marchers: readonly AssignMarcher[],
-    env: ToolEnv,
-    ctx: ShapeContext,
-): BoxRecipe<BoxParams> {
-    // Drawn again in the box's own axes, then turned and flipped back as it was
-    const frame = boxFrame(params, spots);
-    const flat = drawBox(
-        { x: -frame.halfWidth, y: -frame.halfDepth },
-        { x: frame.halfWidth, y: frame.halfDepth },
-        marchers.length,
-        // In the box's own axes, where the field's grid and lines don't apply
-        { ...env, gridSnap: (p) => p, fieldLines: undefined },
-    );
-    const redrawn = flat
-        ? snapToGrid(
-              withBoxFrame(flat, {
-                  ...frame,
-                  center: frameToField(frame, flat.center),
-              }),
-              marchers.length,
-              env,
-          )
-        : params;
-    return placeOn(boxTool, redrawn, marchers, ctx);
 }

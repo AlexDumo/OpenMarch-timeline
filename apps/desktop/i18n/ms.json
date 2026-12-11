@@ -1907,13 +1907,6 @@
     },
     "shapes": {
         "box": {
-            "left": {
-                "closeUp": "Rapatkan",
-                "hint": "Tempat mereka kekal kosong. Buat asal akan mengembalikan mereka.",
-                "many": "{count, plural, other {# pemain keluar dari blok}}",
-                "one": "{name} keluar dari blok",
-                "resplit": "Bahagi semula"
-            },
             "params": {
                 "fewerAcross": "Kurang satu lajur",
                 "moreAcross": "Tambah satu lajur",

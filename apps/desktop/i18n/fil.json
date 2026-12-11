@@ -1907,13 +1907,6 @@
     },
     "shapes": {
         "box": {
-            "left": {
-                "closeUp": "Isara ang puwang",
-                "hint": "Mananatiling bakante ang kanilang puwesto. Ibabalik sila ng I-undo.",
-                "many": "{count, plural, one {# miyembro ang umalis sa bloke} other {# miyembro ang umalis sa bloke}}",
-                "one": "Umalis sa bloke si {name}",
-                "resplit": "Hatiin muli"
-            },
             "params": {
                 "fewerAcross": "Bawasan ng isa ang lapad",
                 "moreAcross": "Dagdagan ng isa ang lapad",

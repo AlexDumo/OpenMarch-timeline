@@ -1907,13 +1907,6 @@
     },
     "shapes": {
         "box": {
-            "left": {
-                "closeUp": "Resserrer",
-                "hint": "Leurs places restent vides. Annuler les remet en place.",
-                "many": "{count, plural, one {# marcheur a quitté le bloc} other {# marcheurs ont quitté le bloc}}",
-                "one": "{name} a quitté le bloc",
-                "resplit": "Redistribuer"
-            },
             "params": {
                 "fewerAcross": "Un de moins en largeur",
                 "moreAcross": "Un de plus en largeur",
