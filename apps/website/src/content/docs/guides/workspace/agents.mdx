@@ -85,12 +85,19 @@ More actions come in later versions.
 
 ## Confirm an agent's request
 
-When an agent asks for something that needs your confirmation—switching Basic or Expert mode, changing working-copy saves, removing unused assets, installing a downloaded update, opening OpenMarch Mobile export, or opening the Export dialog with options filled in—a non-modal request card appears under the agent indicator in the title bar without interrupting what you're doing.
+When an agent asks for something that needs your confirmation—switching Basic or Expert mode, changing whether shows save through a working copy, removing unused assets, installing a downloaded update, opening OpenMarch Mobile export, or opening the Export dialog with options filled in—a non-modal request card appears under the agent indicator in the title bar without interrupting what you're doing.
 
-- The card names which agent is asking and what it wants to do.
-- Click the action button to proceed, or <Ui k="agents.request.decline" /> to refuse. Declining starts a short cooldown before another request card can appear.
-- OpenMarch ignores stray clicks right as a card appears, checks again after your click that the request still applies (for example, that the same show is still open and not playing), and forgets any pending request if the show closes.
-- Exports and OpenMarch Mobile uploads never write files or publish to performers' phones on their own: approving opens the Export dialog or Mobile Export panel filled in so you review and finish the step yourself.
+<Media
+  id="workspace-agent-request-card"
+  alt="Title bar agent indicator showing Request · Claude Desktop with a floating request card underneath asking to open Export for drill charts, with Later, Decline and Open Export buttons."
+  maxWidth={440}
+/>
+
+- The card names which agent is asking and what it wants to do (for unused assets, it lists the assets and only removes what it showed).
+- Click the action button to proceed, <Ui k="agents.request.later" /> (or press <Kbd keys="Escape" />) to tuck the card into the title-bar pill so you can use menus and tools underneath and decide later from the indicator, or <Ui k="agents.request.decline" /> to refuse. Declining starts a short cooldown before that agent can ask again; tucking never declines.
+- Pending requests expire after two minutes, and are withdrawn right away if the agent disconnects, if the show closes, or if you turn off AI agents in Settings.
+- OpenMarch ignores stray clicks right as a card appears or as the window regains focus, and checks again after your click that the request still applies (for example, that the same show is still open, playback is stopped, and any downloaded update version hasn't changed).
+- Exports and OpenMarch Mobile uploads never write files or publish to performers' phones on their own: approving opens the Export dialog or Mobile Export panel filled in so you review and finish the step yourself. Closing Export resets options back to their defaults for your next export.
 
 ## See what an agent changed
 

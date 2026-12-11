@@ -6608,6 +6608,7 @@
             "updateNeedsMove": "Move OpenMarch to Applications before installing updates.",
             "updateNotDownloaded": "OpenMarch {version} is available but not downloaded yet. Ask the person to download it first.",
             "updateUnsupported": "This copy of OpenMarch cannot install updates automatically.",
+            "updateVersionChanged": "OpenMarch {version} is no longer the downloaded update ready to install.",
             "updaterUnavailable": "The desktop updater is not available right now."
         },
         "relay": {
@@ -6741,7 +6742,7 @@
             "requestWorkingCopySaves": {
                 "alreadyOff": "Working-copy saves are already turned off.",
                 "alreadyOn": "Working-copy saves are already turned on.",
-                "description": "Asks the person to turn crash-safe working-copy saves on or off. Returns `status: \"done\"` immediately if already set that way, otherwise `status: \"waiting_for_person\"` with a `request_id`; call `wait_for_request` for the outcome.",
+                "description": "Asks the person to turn saving shows through a working copy on or off. Returns `status: \"done\"` immediately if already set that way, otherwise `status: \"waiting_for_person\"` with a `request_id`; call `wait_for_request` for the outcome.",
                 "doneOff": "Turned working-copy saves off.",
                 "doneOn": "Turned working-copy saves on.",
                 "title": "Request changing working-copy saves",
@@ -6860,6 +6861,7 @@
                 "updateNeedsMove": "Move OpenMarch to Applications before installing updates.",
                 "updateNotReady": "No downloaded update is ready to install.",
                 "updateUnsupported": "This copy of OpenMarch cannot install updates automatically.",
+                "updateVersionChanged": "OpenMarch {version} is no longer the downloaded update ready to install.",
                 "updaterUnavailable": "The updater is not available right now."
             },
             "blockedNotice": "Could not run {agent}'s request: {reason}",
@@ -6887,6 +6889,7 @@
                 "detail": "Your open show will be saved and closed, and OpenMarch will restart.",
                 "title": "Install OpenMarch {version} and restart"
             },
+            "later": "Later",
             "regionLabel": "Request from {agent}",
             "removeUnusedAssets": {
                 "confirm": "Remove",
@@ -6897,16 +6900,15 @@
             "uploadToMobile": {
                 "confirm": "Open Mobile Export",
                 "detail": "Opens OpenMarch Mobile so you can review and upload this show to performers' phones.",
-                "revisionTitle": "Revision title: {title}",
                 "title": "Prepare upload to OpenMarch Mobile"
             },
             "workingCopy": {
                 "confirmDisable": "Turn off",
                 "confirmEnable": "Turn on",
-                "disableDetail": "Edits will write straight to the show file on next open and publish the open show now.",
-                "disableTitle": "Turn off working-copy saves",
-                "enableDetail": "Keeps crash-safe working copies when editing shows.",
-                "enableTitle": "Turn on working-copy saves"
+                "disableDetail": "Writes every change straight to the show file after saving pending changes in the open show. Applies to the next show you open.",
+                "disableTitle": "Turn off saving through a working copy",
+                "enableDetail": "Edits go to a private copy, and your show file is updated all at once after you stop editing. Applies to the next show you open.",
+                "enableTitle": "Save shows through a working copy"
             }
         },
         "history": {

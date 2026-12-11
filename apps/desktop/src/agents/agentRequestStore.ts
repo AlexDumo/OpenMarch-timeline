@@ -16,11 +16,14 @@ import type { AgentToolResult } from "./agentTool";
  * - Requests are forgotten when the show closes (`clearAgentRequests` in `openShow.ts`).
  */
 
-/** Guard window after the request card appears: clicks earlier than this are ignored. */
+/** Guard window after the request card appears or the window regains focus: clicks earlier than this are ignored. */
 export const CLICK_GUARD_MS = 400;
 
-/** Cooldown after the person declines a request before another request can be opened. */
+/** Cooldown after the person declines an agent's request before that same agent can open another. */
 export const DECLINE_COOLDOWN_MS = 30_000;
+
+/** How long a pending request stays open before it expires and is withdrawn (ADR 0022 prompt window). */
+export const REQUEST_EXPIRY_MS = 120_000;
 
 /** Maximum time `wait_for_request` waits in one call before returning `waiting_for_person`. */
 export const MAX_REQUEST_WAIT_MS = 30_000;
@@ -135,6 +138,7 @@ interface InternalRequestRecord {
     public: AgentPersonRequest;
     readonly recheck: AgentPersonRequestInput["recheck"];
     readonly execute: AgentPersonRequestInput["execute"];
+    expiryTimer: ReturnType<typeof setTimeout> | null;
 }
 
 type SettledStatus = "done" | "declined" | "cancelled" | "failed";
@@ -156,7 +160,17 @@ export function newRequestId(): string {
 const records = new Map<string, InternalRequestRecord>();
 const waiters = new Map<string, Set<Waiter>>();
 let settledOrder: string[] = [];
-let cooldownUntil = 0;
+/** Per-agent decline cooldown deadlines (`agentDisplayName -> epoch ms`). */
+const cooldownUntilByAgent = new Map<string, number>();
+/** Most recent timestamp the editor window gained focus / visibility, for the 400 ms click guard. */
+let lastFocusAt = 0;
+
+function clearRecordTimer(record: InternalRequestRecord): void {
+    if (record.expiryTimer !== null) {
+        clearTimeout(record.expiryTimer);
+        record.expiryTimer = null;
+    }
+}
 
 function notifyWaiters(
     id: string,
@@ -175,8 +189,33 @@ function trackSettled(id: string): void {
     while (settledOrder.length > MAX_SETTLED_REQUESTS) {
         const oldest = settledOrder.shift();
         if (oldest && oldest !== useAgentRequestStore.getState().active?.id) {
+            const oldRecord = records.get(oldest);
+            if (oldRecord) clearRecordTimer(oldRecord);
             records.delete(oldest);
             waiters.delete(oldest);
+        }
+    }
+}
+
+function expirePendingRecord(id: string): void {
+    const record = records.get(id);
+    if (!record || record.public.status !== "waiting_for_person") return;
+    clearRecordTimer(record);
+    record.public = { ...record.public, status: "cancelled" };
+    trackSettled(id);
+    useAgentRequestStore.setState((state) =>
+        state.active?.id === id ? { active: null, tucked: false } : {},
+    );
+    notifyWaiters(id, "cancelled");
+}
+
+function expireStaleRequests(now: number): void {
+    for (const [id, record] of [...records.entries()]) {
+        if (
+            record.public.status === "waiting_for_person" &&
+            now - record.public.createdAt >= REQUEST_EXPIRY_MS
+        ) {
+            expirePendingRecord(id);
         }
     }
 }
@@ -184,10 +223,15 @@ function trackSettled(id: string): void {
 interface AgentRequestStoreState {
     /** The currently pending or running request shown on the request card, or null. */
     readonly active: AgentPersonRequest | null;
+    /** Whether the floating card is tucked into the title-bar pill without declining. */
+    readonly tucked: boolean;
     /** Brief notice when a person's click could not run because the re-check failed. */
     readonly lastNotice: FailedRequestNotice | null;
     dismissNotice: () => void;
+    tuck: () => void;
+    untuck: () => void;
     markShown: (id: string, now?: number) => void;
+    markWindowFocused: (now?: number) => void;
     approve: (
         id: string,
         options: { readonly trusted: boolean; readonly now?: number },
@@ -236,6 +280,7 @@ async function executeApprovedRequest(
         if (stillTracked) trackSettled(id);
         set((state) => ({
             active: state.active?.id === id ? null : state.active,
+            tucked: state.active?.id === id ? false : state.tucked,
             lastNotice: {
                 agent: record.public.agent,
                 message: blocked.personMessage,
@@ -265,6 +310,7 @@ async function executeApprovedRequest(
     if (stillTracked) trackSettled(id);
     set((state) => ({
         active: state.active?.id === id ? null : state.active,
+        tucked: state.active?.id === id ? false : state.tucked,
         lastNotice:
             status === "failed"
                 ? {
@@ -286,6 +332,7 @@ function checkTrustedClickGuard(
     | { readonly ok: false; readonly result: ClickActionResult } {
     if (!trusted)
         return { ok: false, result: { acted: false, ignored: "untrusted" } };
+    expireStaleRequests(now);
     const record = records.get(id);
     if (!record || record.public.status !== "waiting_for_person") {
         return { ok: false, result: { acted: false, ignored: "not_pending" } };
@@ -293,6 +340,7 @@ function checkTrustedClickGuard(
     const guardStart = Math.max(
         record.public.createdAt,
         record.public.shownAt ?? record.public.createdAt,
+        lastFocusAt,
     );
     if (now - guardStart < CLICK_GUARD_MS) {
         return { ok: false, result: { acted: false, ignored: "too_early" } };
@@ -303,38 +351,65 @@ function checkTrustedClickGuard(
 export const useAgentRequestStore = create<AgentRequestStoreState>(
     (set, get) => ({
         active: null,
+        tucked: false,
         lastNotice: null,
 
         dismissNotice: () => set({ lastNotice: null }),
 
+        tuck: () =>
+            set((state) =>
+                state.active && state.active.status === "waiting_for_person"
+                    ? { tucked: true }
+                    : {},
+            ),
+
+        untuck: () => set({ tucked: false }),
+
         markShown: (id, now = Date.now()) => {
             const record = records.get(id);
-            if (!record || record.public.shownAt !== null) return;
-            record.public = { ...record.public, shownAt: now };
+            if (!record || record.public.status !== "waiting_for_person")
+                return;
+            const nextShownAt = Math.max(record.public.shownAt ?? 0, now);
+            if (record.public.shownAt === nextShownAt) return;
+            record.public = { ...record.public, shownAt: nextShownAt };
             if (get().active?.id === id) {
                 set({ active: record.public });
             }
         },
 
+        markWindowFocused: (now = Date.now()) => {
+            lastFocusAt = Math.max(lastFocusAt, now);
+        },
+
         approve: async (id, { trusted, now = Date.now() }) => {
             const guard = checkTrustedClickGuard(id, trusted, now);
             if (!guard.ok) return guard.result;
+            clearRecordTimer(guard.record);
             guard.record.public = { ...guard.record.public, status: "running" };
-            set({ active: guard.record.public, lastNotice: null });
+            set({
+                active: guard.record.public,
+                tucked: false,
+                lastNotice: null,
+            });
             return await executeApprovedRequest(id, guard.record, set);
         },
 
         decline: (id, { trusted, now = Date.now() }) => {
             const guard = checkTrustedClickGuard(id, trusted, now);
             if (!guard.ok) return guard.result;
+            clearRecordTimer(guard.record);
             guard.record.public = {
                 ...guard.record.public,
                 status: "declined",
             };
-            cooldownUntil = now + DECLINE_COOLDOWN_MS;
+            cooldownUntilByAgent.set(
+                guard.record.public.agent,
+                now + DECLINE_COOLDOWN_MS,
+            );
             trackSettled(id);
             set((state) => ({
                 active: state.active?.id === id ? null : state.active,
+                tucked: state.active?.id === id ? false : state.tucked,
                 lastNotice: null,
             }));
             notifyWaiters(id, "declined");
@@ -343,17 +418,26 @@ export const useAgentRequestStore = create<AgentRequestStoreState>(
     }),
 );
 
+/** Records that the editor window regained focus or became visible (restarts the 400 ms click guard). */
+export function markAgentRequestWindowFocused(now = Date.now()): void {
+    useAgentRequestStore.getState().markWindowFocused(now);
+}
+
 /**
- * Checks whether a new person request can be created right now (cooldown and single-pending limit).
+ * Checks whether a new person request can be created right now (per-agent cooldown and single-pending limit).
  */
 export function checkCanCreateAgentRequest(
+    agent: string,
     now = Date.now(),
 ): AgentRefusal | null {
-    if (now < cooldownUntil) {
+    expireStaleRequests(now);
+    const agentCooldownUntil = cooldownUntilByAgent.get(agent) ?? 0;
+    if (now < agentCooldownUntil) {
         return agentRefusal(
             refuse("declined", tolgee.t("agents.refusals.requestCooldown")),
         );
     }
+    if (agentCooldownUntil > 0) cooldownUntilByAgent.delete(agent);
     if (useAgentRequestStore.getState().active !== null) {
         return agentRefusal(
             refuse("busy", tolgee.t("agents.refusals.requestBusy")),
@@ -367,7 +451,7 @@ export function createAgentRequest(
     input: AgentPersonRequestInput,
     now = Date.now(),
 ): CreateRequestResult {
-    const refusal = checkCanCreateAgentRequest(now);
+    const refusal = checkCanCreateAgentRequest(input.agent, now);
     if (refusal) return { ok: false, refusal };
 
     const id = newRequestId();
@@ -387,17 +471,30 @@ export function createAgentRequest(
         confirmLabelParams: input.confirmLabelParams,
         destructive: input.destructive,
     };
+    const expiryTimer = setTimeout(
+        () => expirePendingRecord(id),
+        REQUEST_EXPIRY_MS,
+    );
     records.set(id, {
         public: request,
         recheck: input.recheck,
         execute: input.execute,
+        expiryTimer,
     });
-    useAgentRequestStore.setState({ active: request, lastNotice: null });
+    useAgentRequestStore.setState({
+        active: request,
+        tucked: false,
+        lastNotice: null,
+    });
     return { ok: true, id };
 }
 
 /** Withdraws a pending request and wakes any waiting `wait_for_request` calls. */
-export function cancelAgentRequest(id: string): CancelRequestResult {
+export function cancelAgentRequest(
+    id: string,
+    now = Date.now(),
+): CancelRequestResult {
+    expireStaleRequests(now);
     const record = records.get(id);
     if (!record) return { found: false };
     const status = record.public.status;
@@ -405,10 +502,12 @@ export function cancelAgentRequest(id: string): CancelRequestResult {
     if (status !== "waiting_for_person") {
         return { found: true, cancelled: false, status };
     }
+    clearRecordTimer(record);
     record.public = { ...record.public, status: "cancelled" };
     trackSettled(id);
     useAgentRequestStore.setState((state) => ({
         active: state.active?.id === id ? null : state.active,
+        tucked: state.active?.id === id ? false : state.tucked,
     }));
     notifyWaiters(id, "cancelled");
     return { found: true, cancelled: true, status: "cancelled" };
@@ -424,8 +523,14 @@ export function waitForAgentRequest(
     {
         timeoutMs = MAX_REQUEST_WAIT_MS,
         signal,
-    }: { readonly timeoutMs?: number; readonly signal?: AbortSignal } = {},
+        now = Date.now(),
+    }: {
+        readonly timeoutMs?: number;
+        readonly signal?: AbortSignal;
+        readonly now?: number;
+    } = {},
 ): Promise<WaitRequestResult> {
+    expireStaleRequests(now);
     const record = records.get(id);
     if (!record) return Promise.resolve({ found: false });
 
@@ -471,27 +576,58 @@ export function waitForAgentRequest(
 }
 
 /**
- * Forgets all pending and recent requests when the show closes or switches (ADR 0022 decision 11).
- * Any `wait_for_request` currently waiting resolves immediately as `cancelled`.
+ * Withdraws pending requests and forgets settled ones when the show closes/switches or AI agents
+ * are turned off (ADR 0022 decision 11). Requests already `running` keep their record and waiters
+ * so their real outcome (`done` or `failed`) is still reported when execution finishes.
  */
 export function clearAgentRequests(): void {
-    const ids = [...waiters.keys()];
-    for (const id of ids) {
-        notifyWaiters(id, "cancelled");
+    for (const [id, record] of [...records.entries()]) {
+        if (record.public.status === "running") {
+            continue;
+        }
+        clearRecordTimer(record);
+        if (record.public.status === "waiting_for_person") {
+            record.public = { ...record.public, status: "cancelled" };
+            notifyWaiters(id, "cancelled");
+        }
+        records.delete(id);
+        waiters.delete(id);
+    }
+    settledOrder = settledOrder.filter((id) => records.has(id));
+    useAgentRequestStore.setState({
+        active: null,
+        tucked: false,
+        lastNotice: null,
+    });
+}
+
+/** Full reset for tests, including decline cooldown timers, focus guard timestamp, and running records. */
+export function resetAgentRequests(): void {
+    for (const [id, record] of [...records.entries()]) {
+        clearRecordTimer(record);
+        if (
+            record.public.status === "waiting_for_person" ||
+            record.public.status === "running"
+        ) {
+            notifyWaiters(id, "cancelled");
+        }
     }
     records.clear();
     waiters.clear();
     settledOrder = [];
-    useAgentRequestStore.setState({ active: null, lastNotice: null });
+    cooldownUntilByAgent.clear();
+    lastFocusAt = 0;
+    useAgentRequestStore.setState({
+        active: null,
+        tucked: false,
+        lastNotice: null,
+    });
 }
 
-/** Full reset for tests, including decline cooldown. */
-export function resetAgentRequests(): void {
-    clearAgentRequests();
-    cooldownUntil = 0;
-}
-
-/** Reads remaining cooldown in ms (for diagnostics/tests). */
-export function agentRequestCooldownRemainingMs(now = Date.now()): number {
-    return Math.max(0, cooldownUntil - now);
+/** Reads remaining decline cooldown in ms for `agent` (for diagnostics/tests). */
+export function agentRequestCooldownRemainingMs(
+    agent: string,
+    now = Date.now(),
+): number {
+    return Math.max(0, (cooldownUntilByAgent.get(agent) ?? 0) - now);
 }

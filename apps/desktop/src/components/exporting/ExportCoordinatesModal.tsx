@@ -2236,6 +2236,14 @@ function ExportModalContents({
 export default function ExportCoordinatesModal() {
     const { exportOpen: open, setExportOpen: setOpen } = useAppDialogStore();
     const { setContent, setOpen: setSidebarOpen } = useSidebarModalStore();
+    const wasOpenRef = useRef(open);
+
+    useEffect(() => {
+        if (wasOpenRef.current && !open) {
+            useExportOptionsStore.getState().reset();
+        }
+        wasOpenRef.current = open;
+    }, [open]);
 
     const handleMobileExportClick = useCallback(() => {
         setOpen(false);

@@ -189,9 +189,9 @@ async function runExportCoordinateSheets(
         confirmLabelKey: "agents.request.export.confirm",
         recheck: () => recheckShowRequest(show.id, { disallowPlaying: true }),
         execute: () => {
-            useExportOptionsStore
-                .getState()
-                .setCoordinateSheetOptions(resolved);
+            const store = useExportOptionsStore.getState();
+            store.reset();
+            store.setCoordinateSheetOptions(resolved);
             useAppDialogStore.getState().openExport("coordinate-sheets");
             return {
                 ok: true,
@@ -303,6 +303,7 @@ async function runExportDrillCharts(
         recheck: () => recheckShowRequest(show.id, { disallowPlaying: true }),
         execute: () => {
             const store = useExportOptionsStore.getState();
+            store.reset();
             store.setDrillChartOptions({
                 individualCharts,
                 includeNotesAppendix,
@@ -433,7 +434,9 @@ async function runExportVideo(
         confirmLabelKey: "agents.request.export.confirm",
         recheck: () => recheckShowRequest(show.id, { disallowPlaying: true }),
         execute: () => {
-            useExportOptionsStore.getState().setVideoOptions({
+            const store = useExportOptionsStore.getState();
+            store.reset();
+            store.setVideoOptions({
                 resolution,
                 frameRate,
                 videoTheme: opts.background ?? null,

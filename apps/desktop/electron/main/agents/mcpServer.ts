@@ -11,6 +11,7 @@ import {
 import { cleanAgentName } from "../../../src/agents/agentName";
 import {
     isUnqueuedAgentTool,
+    WAIT_FOR_REQUEST_TOOL,
     type AgentCallResult,
 } from "../../../src/agents/protocol";
 import { CallQueue, QueueRefusal } from "./callQueue";
@@ -38,6 +39,8 @@ export interface AgentActivity {
     readonly phase: "start" | "end";
 }
 
+export const MAX_CONCURRENT_WAITS_PER_CLIENT = 4;
+
 export interface AgentServerDeps {
     readonly bridge: RendererBridge;
     readonly queue: CallQueue;
@@ -47,6 +50,8 @@ export interface AgentServerDeps {
     readonly onActivity?: (activity: AgentActivity) => void;
     /** How long `tools/list` waits for the editor window the first time, in ms */
     readonly listWaitMs?: number;
+    /** Cap on concurrent unqueued `wait_for_request` calls per client */
+    readonly maxConcurrentWaitsPerClient?: number;
     /** For errors a client never sees; the default logs them */
     readonly onError?: (error: unknown) => void;
 }
@@ -130,6 +135,11 @@ export function createAgentServerFactory(
     const onError =
         deps.onError ??
         ((error: unknown) => console.error("Agents: a request failed", error));
+    const maxConcurrentWaits =
+        deps.maxConcurrentWaitsPerClient ?? MAX_CONCURRENT_WAITS_PER_CLIENT;
+    /** Active unqueued `wait_for_request` calls by client key, so one client can't pile them up. */
+    const activeWaitsByClient = new Map<string, number>();
+
     return (context) => {
         // The low-level server: tools are the renderer's, registered by hand (Implementation notes)
         const server = new Server(
@@ -137,6 +147,26 @@ export function createAgentServerFactory(
             { capabilities: { tools: {} }, instructions: SERVER_INSTRUCTIONS },
         );
         server.onerror = onError;
+
+        // On persistent socket connections (`serveStdio`), `context.requestInfo` is unset and one
+        // `Server` lives for the connection. Track any pending person requests it opens so closing
+        // the connection withdraws them immediately.
+        const isPersistentConnection = context.requestInfo === undefined;
+        const pendingRequestIds = new Set<string>();
+        let connectionClosed = false;
+        const cancelPendingOnDisconnect = (requestId: string) => {
+            void deps.bridge
+                .call("cancel_request", { request_id: requestId }, null)
+                .catch(() => undefined);
+        };
+        server.onclose = () => {
+            if (!isPersistentConnection) return;
+            connectionClosed = true;
+            for (const requestId of [...pendingRequestIds]) {
+                pendingRequestIds.delete(requestId);
+                cancelPendingOnDisconnect(requestId);
+            }
+        };
 
         server.setRequestHandler("tools/list", async () => {
             if (deps.bridge.toolList.length === 0)
@@ -182,23 +212,60 @@ export function createAgentServerFactory(
                         deps.onActivity?.({ client, tool: name, phase: "end" });
                     }
                 };
+                const runUnqueued = async () => {
+                    if (signal.aborted) throw new QueueRefusal("cancelled");
+                    const waitKey = client ?? "";
+                    const count = activeWaitsByClient.get(waitKey) ?? 0;
+                    if (count >= maxConcurrentWaits) {
+                        throw new QueueRefusal("busy");
+                    }
+                    activeWaitsByClient.set(waitKey, count + 1);
+                    try {
+                        return await deps.bridge.call(
+                            name,
+                            request.params.arguments ?? {},
+                            client,
+                            signal,
+                            { readOnly: tool.annotations.readOnlyHint },
+                        );
+                    } finally {
+                        const next =
+                            (activeWaitsByClient.get(waitKey) ?? 1) - 1;
+                        if (next > 0) activeWaitsByClient.set(waitKey, next);
+                        else activeWaitsByClient.delete(waitKey);
+                    }
+                };
                 // `wait_for_request` waits up to ~30 s for the person; running it outside the
                 // queue keeps other agent calls moving while the person decides.
                 const answer = isUnqueuedAgentTool(name)
-                    ? signal.aborted
-                        ? (() => {
-                              throw new QueueRefusal("cancelled");
-                          })()
-                        : await deps.bridge.call(
-                              name,
-                              request.params.arguments ?? {},
-                              client,
-                              signal,
-                              { readOnly: tool.annotations.readOnlyHint },
-                          )
+                    ? await runUnqueued()
                     : await deps.queue.run(runCall, signal);
                 result = answer.result;
                 image = answer.image;
+                if (isPersistentConnection && result.ok) {
+                    const reqId =
+                        typeof result.request_id === "string"
+                            ? result.request_id
+                            : null;
+                    if (
+                        reqId &&
+                        result.status === "waiting_for_person" &&
+                        name !== WAIT_FOR_REQUEST_TOOL
+                    ) {
+                        if (connectionClosed) {
+                            cancelPendingOnDisconnect(reqId);
+                        } else {
+                            pendingRequestIds.add(reqId);
+                        }
+                    } else if (
+                        reqId &&
+                        (name === WAIT_FOR_REQUEST_TOOL ||
+                            name === "cancel_request") &&
+                        result.status !== "waiting_for_person"
+                    ) {
+                        pendingRequestIds.delete(reqId);
+                    }
+                }
             } catch (error) {
                 const code: MainRefusalCode =
                     error instanceof QueueRefusal

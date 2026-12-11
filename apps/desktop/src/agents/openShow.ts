@@ -1,3 +1,5 @@
+import { useExportOptionsStore } from "@/components/exporting/exportOptionsStore";
+import { useMobileUploadDraftStore } from "@/components/mobile/mobileUploadDraftStore";
 import { clearAgentHighlight } from "./agentHighlightStore";
 import { clearAgentPlaybackOwner } from "./agentPlaybackStore";
 import { clearAgentRequests } from "./agentRequestStore";
@@ -44,6 +46,8 @@ export function showOpened(name = ""): OpenShow {
     clearAgentPlaybackOwner();
     clearAgentRequests();
     clearShowAgentRevertEntries();
+    useExportOptionsStore.getState().reset();
+    useMobileUploadDraftStore.getState().reset();
     return { ...open };
 }
 
@@ -60,6 +64,8 @@ export function showClosed(): void {
     clearAgentPlaybackOwner();
     clearAgentRequests();
     clearShowAgentRevertEntries();
+    useExportOptionsStore.getState().reset();
+    useMobileUploadDraftStore.getState().reset();
 }
 
 /** The open show, or null when none is */

@@ -12,23 +12,26 @@ import {
     getShowAssetBlobSizes,
     getShowAssetReferences,
     getShowAssets,
-    removeShowAssetsInTransaction,
     valuesNamedInHistory,
 } from "@/db-functions/showAssets";
 import { getWorkspaceSettingsParsed } from "@/db-functions/workspaceSettings";
 import type { UpdateState } from "@/global/updates";
-import { armedModelValues, showAssetKeys } from "@/hooks/queries/useShowAssets";
+import {
+    armedModelValues,
+    removeUnusedShowAssets,
+    showAssetKeys,
+} from "@/hooks/queries/useShowAssets";
 import { WORKING_COPY_SET_SAVES_CHANNEL } from "@/settings/settingsChannels";
 import {
     HISTORY_CHECKED_ASSET_KINDS,
-    REMOVABLE_ASSET_KINDS,
     keptForHistory,
     removableCount,
     removableLines,
     showAssetUse,
     sizeParts,
+    type RemovableLine,
 } from "@/showAssets/assetUse";
-import { showAssetRefValue } from "@/showAssets/ref";
+import { showAssetRefValue, type ShowAssetRef } from "@/showAssets/ref";
 import { isBasicMode, useEditorModeStore } from "@/stores/EditorModeStore";
 import { getIsPlaying } from "@/stores/IsPlayingStore";
 import { isPreviewMode } from "@/stores/PreviewModeStore";
@@ -213,7 +216,7 @@ const requestWorkingCopySavesParams = z
         enabled: z
             .boolean()
             .describe(
-                "True to turn crash-safe working-copy saves on, or false to turn them off.",
+                "True to save shows through a working copy, or false to write every change straight to the show file.",
             ),
     })
     .strict();
@@ -390,43 +393,25 @@ async function inspectUnusedAssets() {
     );
 }
 
-async function executeRemoveUnusedAssets() {
-    const { removed, freedBytes } = await db.transaction(async (tx) => {
-        const [assets, sizes, references] = await Promise.all([
-            getShowAssets({ db: tx }),
-            getShowAssetBlobSizes({ db: tx }),
-            getShowAssetReferences({ db: tx }),
-        ]);
-        const named = new Set([...references, ...armedModelValues()]);
-        const removable = new Set(
-            assets
-                .filter((asset) => REMOVABLE_ASSET_KINDS.has(asset.kind))
-                .map(showAssetRefValue),
-        );
-        const historyCandidates = assets
-            .filter((asset) => HISTORY_CHECKED_ASSET_KINDS.has(asset.kind))
-            .map(showAssetRefValue);
-        const kept = await valuesNamedInHistory({
-            db: tx,
-            values: historyCandidates,
-        });
-        const freshUse = showAssetUse(assets, sizes, [...named], kept);
-        const refs = freshUse.unused
-            .map((row) => row.asset)
-            .filter((asset) => {
-                const value = showAssetRefValue(asset);
-                return (
-                    removable.has(value) &&
-                    !named.has(value) &&
-                    !kept.has(value)
-                );
-            });
-        const count = await removeShowAssetsInTransaction({ tx, refs });
-        return {
-            removed: count,
-            freedBytes: count > 0 ? freshUse.unusedBytes : 0,
-        };
-    });
+function formatRemovableLine(line: RemovableLine): string {
+    const label = line.olderOnly
+        ? tolgee.t(
+              line.allOlder
+                  ? "assets.removeUnused.olderVersions"
+                  : "assets.removeUnused.otherVersions",
+              { count: line.count, name: line.name },
+          )
+        : line.count > 1
+          ? tolgee.t("assets.removeUnused.versions", {
+                count: line.count,
+                name: line.name,
+            })
+          : line.name;
+    return `${label} (${formatAssetSize(line.bytes)})`;
+}
+
+async function executeRemoveUnusedAssets(refs: readonly ShowAssetRef[]) {
+    const { removed, freedBytes } = await removeUnusedShowAssets(refs);
     await queryClient.invalidateQueries({ queryKey: showAssetKeys.all() });
     return {
         ok: true,
@@ -484,9 +469,12 @@ async function runRemoveUnusedAssets(
         };
     }
 
-    const tally = removableCount(
-        removableLines(assetUse.unused, assetUse.assets),
-    );
+    const lines = removableLines(assetUse.unused, assetUse.assets);
+    const tally = removableCount(lines);
+    const listedRefs: ShowAssetRef[] = assetUse.unused.map((row) => ({
+        id: row.asset.id,
+        versionHash: row.asset.versionHash,
+    }));
     const sizeText = formatAssetSize(assetUse.unusedBytes);
     const created = createAgentRequest({
         tool: "remove_unused_assets",
@@ -497,6 +485,7 @@ async function runRemoveUnusedAssets(
                 : "agents.request.removeUnusedAssets.title",
         titleParams: { count: tally.count, size: sizeText },
         detailKey: "agents.request.removeUnusedAssets.detail",
+        detailItems: lines.map(formatRemovableLine),
         confirmLabelKey: "agents.request.removeUnusedAssets.confirm",
         destructive: true,
         recheck: () =>
@@ -504,7 +493,7 @@ async function runRemoveUnusedAssets(
                 disallowPlaying: true,
                 disallowPreview: true,
             }),
-        execute: executeRemoveUnusedAssets,
+        execute: () => executeRemoveUnusedAssets(listedRefs),
     });
 
     if (!created.ok) return { result: created.refusal };
@@ -808,14 +797,35 @@ async function runInstallUpdate(args: Record<string, unknown>, agent: string) {
                 : window.electron?.updates;
             const fresh = liveUpdates ? await liveUpdates.getState() : null;
             const reason = updateInstallBlockReason(fresh);
-            return reason
-                ? {
-                      refusal: agentRefusal(
-                          refuse("not_ready", reason.agentReason),
-                      ),
-                      personMessage: reason.personReason,
-                  }
-                : null;
+            if (reason) {
+                return {
+                    refusal: agentRefusal(
+                        refuse("not_ready", reason.agentReason),
+                    ),
+                    personMessage: reason.personReason,
+                };
+            }
+            if (
+                !fresh ||
+                fresh.phase.kind !== "downloaded" ||
+                fresh.phase.version !== version
+            ) {
+                return {
+                    refusal: agentRefusal(
+                        refuse(
+                            "not_ready",
+                            tolgee.t("agents.refusals.updateVersionChanged", {
+                                version,
+                            }),
+                        ),
+                    ),
+                    personMessage: tolgee.t(
+                        "agents.request.blocked.updateVersionChanged",
+                        { version },
+                    ),
+                };
+            }
+            return null;
         },
         execute: async () => {
             await updates.install();
@@ -919,9 +929,7 @@ function openPreparedMobileUpload(
 ) {
     // Never uploads on its own: pre-fills the revision title and opens the app's own Mobile
     // Export sidebar so the person reviews production status and presses Push / Publish themselves.
-    if (title) {
-        useMobileUploadDraftStore.getState().setPendingTitle(title);
-    }
+    useMobileUploadDraftStore.getState().setPendingTitle(title ?? null);
     const sidebar = useSidebarModalStore.getState();
     sidebar.setContent(
         createElement(MobileExportModalContents),
@@ -985,20 +993,13 @@ async function runUploadToMobile(
     }
 
     const title = parsed.data.title;
+    // Never place the agent's `title` prose on the trusted request card; it is pre-filled into
+    // the editable revision title input inside Mobile Export for the person to review or edit.
     const created = createAgentRequest({
         tool: "upload_to_mobile",
         agent,
         titleKey: "agents.request.uploadToMobile.title",
         detailKey: "agents.request.uploadToMobile.detail",
-        ...(title
-            ? {
-                  detailItems: [
-                      tolgee.t("agents.request.uploadToMobile.revisionTitle", {
-                          title,
-                      }),
-                  ],
-              }
-            : {}),
         confirmLabelKey: "agents.request.uploadToMobile.confirm",
         recheck: () => recheckMobileUpload(show.id),
         execute: () => openPreparedMobileUpload(productionId, title),

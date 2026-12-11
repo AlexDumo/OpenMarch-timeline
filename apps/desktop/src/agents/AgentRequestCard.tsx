@@ -20,6 +20,7 @@ import {
  * - Any disabled button explains why (e.g. while an approved action is applying).
  */
 
+const ghostButtonClass = `${getButtonClassName({ variant: "ghost", size: "compact" })} text-body text-text-subtitle hover:text-text`;
 const secondaryButtonClass = `${getButtonClassName({ variant: "secondary", size: "compact" })} text-body`;
 const primaryButtonClass = `${getButtonClassName({ variant: "primary", size: "compact" })} text-body`;
 const destructiveButtonClass = `${getButtonClassName({ variant: "red", size: "compact" })} text-body`;
@@ -32,17 +33,31 @@ function isTrustedClick(event: MouseEvent<HTMLButtonElement>): boolean {
 
 export function AgentRequestCardBody({
     request,
+    onTuck,
 }: {
     request: AgentPersonRequest;
+    /** When provided (floating card), renders a "Later" button that tucks the card into the pill without declining. */
+    onTuck?: () => void;
 }) {
     const { t } = useTranslate();
     const markShown = useAgentRequestStore((s) => s.markShown);
+    const markWindowFocused = useAgentRequestStore((s) => s.markWindowFocused);
     const approve = useAgentRequestStore((s) => s.approve);
     const decline = useAgentRequestStore((s) => s.decline);
 
     useEffect(() => {
         markShown(request.id);
-    }, [markShown, request.id]);
+        const onFocus = () => markWindowFocused();
+        const onVisibility = () => {
+            if (document.visibilityState === "visible") markWindowFocused();
+        };
+        window.addEventListener("focus", onFocus);
+        document.addEventListener("visibilitychange", onVisibility);
+        return () => {
+            window.removeEventListener("focus", onFocus);
+            document.removeEventListener("visibilitychange", onVisibility);
+        };
+    }, [markShown, markWindowFocused, request.id]);
 
     const running = request.status === "running";
     const runningReason = running
@@ -99,7 +114,7 @@ export function AgentRequestCardBody({
                 )}
                 {request.detailItems && request.detailItems.length > 0 && (
                     <ul
-                        className="text-sub text-text-subtitle flex flex-col gap-2"
+                        className="text-sub text-text-subtitle flex max-h-[10rem] flex-col gap-2 overflow-y-auto"
                         data-testid="agent-request-items"
                     >
                         {request.detailItems.map((item, index) => (
@@ -121,42 +136,61 @@ export function AgentRequestCardBody({
                 </p>
             )}
 
-            <div className="flex flex-wrap items-center justify-end gap-8">
-                <button
-                    type="button"
-                    data-testid="agent-request-decline"
-                    disabled={running}
-                    title={runningReason}
-                    className={clsx(
-                        secondaryButtonClass,
-                        running && "cursor-not-allowed opacity-50",
-                    )}
-                    onClick={handleDecline}
-                >
-                    <T keyName="agents.request.decline" />
-                </button>
-                <button
-                    type="button"
-                    data-testid="agent-request-approve"
-                    disabled={running}
-                    title={runningReason}
-                    className={clsx(
-                        request.destructive
-                            ? destructiveButtonClass
-                            : primaryButtonClass,
-                        running && "cursor-not-allowed opacity-50",
-                    )}
-                    onClick={handleApprove}
-                >
-                    {running ? (
-                        <T keyName="agents.request.applying" />
-                    ) : (
-                        t(
-                            request.confirmLabelKey,
-                            request.confirmLabelParams as never,
-                        )
-                    )}
-                </button>
+            <div className="flex flex-wrap items-center justify-between gap-8">
+                {onTuck ? (
+                    <button
+                        type="button"
+                        data-testid="agent-request-later"
+                        disabled={running}
+                        title={runningReason}
+                        className={clsx(
+                            ghostButtonClass,
+                            running && "cursor-not-allowed opacity-50",
+                        )}
+                        onClick={onTuck}
+                    >
+                        <T keyName="agents.request.later" />
+                    </button>
+                ) : (
+                    <span />
+                )}
+                <div className="flex flex-wrap items-center justify-end gap-8">
+                    <button
+                        type="button"
+                        data-testid="agent-request-decline"
+                        disabled={running}
+                        title={runningReason}
+                        className={clsx(
+                            secondaryButtonClass,
+                            running && "cursor-not-allowed opacity-50",
+                        )}
+                        onClick={handleDecline}
+                    >
+                        <T keyName="agents.request.decline" />
+                    </button>
+                    <button
+                        type="button"
+                        data-testid="agent-request-approve"
+                        disabled={running}
+                        title={runningReason}
+                        className={clsx(
+                            request.destructive
+                                ? destructiveButtonClass
+                                : primaryButtonClass,
+                            running && "cursor-not-allowed opacity-50",
+                        )}
+                        onClick={handleApprove}
+                    >
+                        {running ? (
+                            <T keyName="agents.request.applying" />
+                        ) : (
+                            t(
+                                request.confirmLabelKey,
+                                request.confirmLabelParams as never,
+                            )
+                        )}
+                    </button>
+                </div>
             </div>
         </div>
     );

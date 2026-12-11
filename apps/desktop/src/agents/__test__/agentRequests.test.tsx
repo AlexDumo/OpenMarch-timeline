@@ -20,7 +20,12 @@ import { TolgeeProvider } from "@tolgee/react";
 import tolgee from "@/global/singletons/Tolgee";
 import { describeDbTests, schema } from "@/test/base";
 import { useAuthStore } from "@/auth/AuthStore";
-import { useExportOptionsStore } from "@/components/exporting/exportOptionsStore";
+import {
+    DEFAULT_COORDINATE_SHEET_OPTIONS,
+    DEFAULT_DRILL_CHART_OPTIONS,
+    DEFAULT_VIDEO_OPTIONS,
+    useExportOptionsStore,
+} from "@/components/exporting/exportOptionsStore";
 import { useMobileUploadDraftStore } from "@/components/mobile/mobileUploadDraftStore";
 import * as uploadService from "@/components/mobile/utilities/upload-service";
 import * as videoRenderer from "@/components/exporting/video/videoRenderer";
@@ -36,10 +41,13 @@ import { useEditorModeStore } from "@/stores/EditorModeStore";
 import { useIsPlayingStore } from "@/stores/IsPlayingStore";
 import { usePreviewModeStore } from "@/stores/PreviewModeStore";
 import { useSidebarModalStore } from "@/stores/SidebarModalStore";
+import { eq } from "drizzle-orm";
 import AgentIndicator from "../AgentIndicator";
+import { startAgentBridge } from "../agentBridge";
 import {
     CLICK_GUARD_MS,
     DECLINE_COOLDOWN_MS,
+    REQUEST_EXPIRY_MS,
     resetAgentRequests,
     useAgentRequestStore,
 } from "../agentRequestStore";
@@ -378,6 +386,219 @@ describe("request plumbing and lifecycle", () => {
             param: "timeout_ms",
         });
     });
+
+    it("expires a pending request after 2 minutes without starting a decline cooldown", async () => {
+        let now = 100_000;
+        vi.spyOn(Date, "now").mockImplementation(() => now);
+        useEditorModeStore.setState({ mode: "basic", loaded: true });
+
+        const req = await runAgentCall(
+            makeCall("request_editor_mode", { mode: "expert" }, "Claude"),
+            tools(),
+            signal(),
+        );
+        const reqId = (req.result as { request_id: string }).request_id;
+        expect(useAgentRequestStore.getState().active?.id).toBe(reqId);
+
+        // Advance past the 2-minute expiry window
+        now += REQUEST_EXPIRY_MS;
+        const waited = await runAgentCall(
+            makeCall("wait_for_request", { request_id: reqId }),
+            tools(),
+            signal(),
+        );
+        expect(waited.result).toMatchObject({
+            ok: true,
+            request_id: reqId,
+            status: "cancelled",
+        });
+        expect(useAgentRequestStore.getState().active).toBeNull();
+
+        // Expiry does NOT start a decline cooldown, so the same agent can ask again right away
+        const next = await runAgentCall(
+            makeCall("request_editor_mode", { mode: "expert" }, "Claude"),
+            tools(),
+            signal(),
+        );
+        expect(next.result).toMatchObject({
+            ok: true,
+            status: "waiting_for_person",
+        });
+    });
+
+    it("applies the decline cooldown only to the declined agent, not other agents", async () => {
+        let now = 200_000;
+        vi.spyOn(Date, "now").mockImplementation(() => now);
+        useEditorModeStore.setState({ mode: "basic", loaded: true });
+
+        const claudeReq = await runAgentCall(
+            makeCall("request_editor_mode", { mode: "expert" }, "Claude"),
+            tools(),
+            signal(),
+        );
+        const claudeId = (claudeReq.result as { request_id: string })
+            .request_id;
+
+        now += CLICK_GUARD_MS + 10;
+        expect(
+            useAgentRequestStore
+                .getState()
+                .decline(claudeId, { trusted: true, now }),
+        ).toEqual({ acted: true, status: "declined" });
+
+        // Claude is blocked during its cooldown
+        const claudeRetry = await runAgentCall(
+            makeCall("request_editor_mode", { mode: "expert" }, "Claude"),
+            tools(),
+            signal(),
+        );
+        expect(claudeRetry.result).toMatchObject({
+            ok: false,
+            code: "declined",
+        });
+
+        // A different agent (Cursor) is NOT blocked by Claude's cooldown
+        const cursorReq = await runAgentCall(
+            makeCall("request_editor_mode", { mode: "expert" }, "Cursor"),
+            tools(),
+            signal(),
+        );
+        expect(cursorReq.result).toMatchObject({
+            ok: true,
+            status: "waiting_for_person",
+        });
+
+        // Single-pending limit still holds globally while Cursor's request is pending
+        now += DECLINE_COOLDOWN_MS + 10;
+        const claudeWhileBusy = await runAgentCall(
+            makeCall("request_editor_mode", { mode: "expert" }, "Claude"),
+            tools(),
+            signal(),
+        );
+        expect(claudeWhileBusy.result).toMatchObject({
+            ok: false,
+            code: "busy",
+        });
+    });
+
+    it("withdraws pending requests when AI agents are turned off in Settings", async () => {
+        let statusListener: ((status: { enabled: boolean }) => void) | null =
+            null;
+        Object.assign(window, {
+            electron: {
+                agents: {
+                    onCall: () => () => {},
+                    onCancel: () => () => {},
+                    sendResult: vi.fn(),
+                    ready: vi.fn(),
+                    onStatus: (cb: (status: { enabled: boolean }) => void) => {
+                        statusListener = cb;
+                        return () => {
+                            statusListener = null;
+                        };
+                    },
+                },
+            },
+        });
+        const stopBridge = startAgentBridge();
+        try {
+            useEditorModeStore.setState({ mode: "basic", loaded: true });
+            const req = await runAgentCall(
+                makeCall("request_editor_mode", { mode: "expert" }),
+                tools(),
+                signal(),
+            );
+            const reqId = (req.result as { request_id: string }).request_id;
+            const waiting = runAgentCall(
+                makeCall("wait_for_request", {
+                    request_id: reqId,
+                    timeout_ms: 5000,
+                }),
+                tools(),
+                signal(),
+            );
+
+            // Settings toggles AI agents off -> main broadcasts agents:statusChanged { enabled: false }
+            expect(statusListener).not.toBeNull();
+            statusListener!({ enabled: false });
+
+            expect(useAgentRequestStore.getState().active).toBeNull();
+            expect((await waiting).result).toMatchObject({
+                ok: true,
+                request_id: reqId,
+                status: "cancelled",
+            });
+            // Approving afterwards is ignored
+            const approveAfter = await useAgentRequestStore
+                .getState()
+                .approve(reqId, {
+                    trusted: true,
+                    now: Date.now() + CLICK_GUARD_MS + 100,
+                });
+            expect(approveAfter).toEqual({
+                acted: false,
+                ignored: "not_pending",
+            });
+            expect(useEditorModeStore.getState().mode).toBe("basic");
+        } finally {
+            stopBridge();
+        }
+    });
+
+    it("reports a running request's real outcome when showClosed clears requests mid-execution (e.g. install_update)", async () => {
+        let releaseInstall!: () => void;
+        const installSpy = vi.fn(
+            () =>
+                new Promise<void>((resolve) => {
+                    releaseInstall = resolve;
+                }),
+        );
+        const state = makeUpdateState({ kind: "downloaded", version: "2.0.0" });
+        Object.assign(window, {
+            electron: {
+                updates: {
+                    getState: vi.fn(async () => state),
+                    check: vi.fn(async () => state),
+                    install: installSpy,
+                },
+            },
+        });
+
+        showOpened("Show Closing During Update");
+        const req = await runAgentCall(
+            makeCall("install_update", {}),
+            tools(),
+            signal(),
+        );
+        const reqId = (req.result as { request_id: string }).request_id;
+        const waiting = runAgentCall(
+            makeCall("wait_for_request", {
+                request_id: reqId,
+                timeout_ms: 5000,
+            }),
+            tools(),
+            signal(),
+        );
+
+        const approvePromise = useAgentRequestStore.getState().approve(reqId, {
+            trusted: true,
+            now: Date.now() + CLICK_GUARD_MS + 10,
+        });
+        await waitFor(() => expect(installSpy).toHaveBeenCalledTimes(1));
+
+        // While install is running, the show closes (which calls clearAgentRequests)
+        showClosed();
+
+        // Install finishes -> waiter receives real `done` outcome, NOT `cancelled`
+        releaseInstall();
+        expect(await approvePromise).toEqual({ acted: true, status: "done" });
+        expect((await waiting).result).toMatchObject({
+            ok: true,
+            request_id: reqId,
+            status: "done",
+            result: { ok: true, version: "2.0.0" },
+        });
+    });
 });
 
 describe("request card on AgentIndicator", () => {
@@ -445,6 +666,149 @@ describe("request card on AgentIndicator", () => {
             expect(useEditorModeStore.getState().mode).toBe("expert");
         });
         expect(screen.queryByTestId("agent-request-card")).toBeNull();
+    });
+
+    it("restarts the 400 ms click guard when the window regains focus or becomes visible", async () => {
+        let now = 20_000;
+        vi.spyOn(Date, "now").mockImplementation(() => now);
+        useEditorModeStore.setState({ mode: "basic", loaded: true });
+
+        await runAgentCall(
+            makeCall("request_editor_mode", { mode: "expert" }),
+            tools(),
+            signal(),
+        );
+        renderIndicator();
+
+        // Past the initial 400 ms window, then window regains focus at now = 21_000
+        now = 21_000;
+        act(() => {
+            window.dispatchEvent(new Event("focus"));
+        });
+
+        // Click 50 ms after focus -> ignored as too_early
+        now = 21_050;
+        trustedClick(screen.getByTestId("agent-request-approve"));
+        expect(useEditorModeStore.getState().mode).toBe("basic");
+        expect(useAgentRequestStore.getState().active).not.toBeNull();
+
+        // Visibility change to visible also restarts the guard
+        now = 22_000;
+        Object.defineProperty(document, "visibilityState", {
+            configurable: true,
+            value: "visible",
+        });
+        act(() => {
+            document.dispatchEvent(new Event("visibilitychange"));
+        });
+        now = 22_100;
+        trustedClick(screen.getByTestId("agent-request-approve"));
+        expect(useEditorModeStore.getState().mode).toBe("basic");
+
+        // At 400 ms after the refocus/visibility change, trusted click succeeds
+        now = 22_000 + CLICK_GUARD_MS;
+        trustedClick(screen.getByTestId("agent-request-approve"));
+        await waitFor(() => {
+            expect(useEditorModeStore.getState().mode).toBe("expert");
+        });
+    });
+
+    it("tucks the floating card with Later or Escape without declining or blocking outside clicks/Escape, and reopens inside the indicator popover without focusing Decline", async () => {
+        let now = 30_000;
+        vi.spyOn(Date, "now").mockImplementation(() => now);
+        useEditorModeStore.setState({ mode: "basic", loaded: true });
+
+        const req = await runAgentCall(
+            makeCall("request_editor_mode", { mode: "expert" }),
+            tools(),
+            signal(),
+        );
+        const reqId = (req.result as { request_id: string }).request_id;
+
+        const outsideClickSpy = vi.fn();
+        render(
+            <TolgeeProvider tolgee={tolgee} fallback="">
+                <div>
+                    <AgentIndicator />
+                    <button
+                        type="button"
+                        data-testid="outside-toolbar-button"
+                        onClick={outsideClickSpy}
+                    >
+                        Outside
+                    </button>
+                </div>
+            </TolgeeProvider>,
+        );
+
+        // Outside clicks reach the rest of the app while the card floats
+        fireEvent.click(screen.getByTestId("outside-toolbar-button"));
+        expect(outsideClickSpy).toHaveBeenCalledTimes(1);
+        expect(screen.getByTestId("agent-request-popover")).toBeTruthy();
+
+        // Clicking Later tucks the floating card into the pill without declining or starting a cooldown
+        fireEvent.click(screen.getByTestId("agent-request-later"));
+        expect(screen.queryByTestId("agent-request-popover")).toBeNull();
+        const pill = screen.getByTestId("agent-indicator");
+        expect(pill.textContent).toBe("Request · Claude Desktop");
+        expect(pill.getAttribute("data-tucked")).toBe("true");
+        expect(useAgentRequestStore.getState().active?.status).toBe(
+            "waiting_for_person",
+        );
+
+        // Opening the indicator popover shows the card again and does NOT auto-focus Decline
+        fireEvent.click(pill);
+        await waitFor(() => {
+            expect(screen.getByTestId("agent-indicator-popover")).toBeTruthy();
+        });
+        expect(screen.getByTestId("agent-request-card")).toBeTruthy();
+        expect(document.activeElement).not.toBe(
+            screen.getByTestId("agent-request-decline"),
+        );
+        expect(document.activeElement).not.toBe(
+            screen.getByTestId("agent-request-approve"),
+        );
+
+        // Untuck and verify Escape tucks without preventing default for the rest of the app
+        fireEvent.click(pill); // close indicator popover
+        act(() => {
+            useAgentRequestStore.getState().untuck();
+        });
+        expect(screen.getByTestId("agent-request-popover")).toBeTruthy();
+
+        let escapeDefaultPrevented: boolean | null = null;
+        const appEscapeListener = (e: KeyboardEvent) => {
+            escapeDefaultPrevented = e.defaultPrevented;
+        };
+        window.addEventListener("keydown", appEscapeListener);
+        try {
+            const escEvent = new KeyboardEvent("keydown", {
+                key: "Escape",
+                cancelable: true,
+            });
+            act(() => {
+                window.dispatchEvent(escEvent);
+            });
+            expect(escapeDefaultPrevented).toBe(false);
+            expect(screen.queryByTestId("agent-request-popover")).toBeNull();
+            expect(useAgentRequestStore.getState().active?.id).toBe(reqId);
+            expect(useAgentRequestStore.getState().active?.status).toBe(
+                "waiting_for_person",
+            );
+        } finally {
+            window.removeEventListener("keydown", appEscapeListener);
+        }
+
+        // Reopen indicator popover and approve after the 400 ms guard
+        fireEvent.click(pill);
+        await waitFor(() => {
+            expect(screen.getByTestId("agent-request-approve")).toBeTruthy();
+        });
+        now += CLICK_GUARD_MS + 10;
+        trustedClick(screen.getByTestId("agent-request-approve"));
+        await waitFor(() => {
+            expect(useEditorModeStore.getState().mode).toBe("expert");
+        });
     });
 
     it("shows disabled controls with reason while running, and blocks stale requests on post-click re-check", async () => {
@@ -532,6 +896,35 @@ describe("request card on AgentIndicator", () => {
             signal(),
         );
         expect(waitFailed.result).toMatchObject({
+            ok: true,
+            status: "failed",
+            result: { ok: false, code: "not_ready" },
+        });
+
+        // Version-change re-check: if a different version downloaded before approval, refuse
+        updateState = makeUpdateState({ kind: "downloaded", version: "1.2.0" });
+        const startedVersion = await runAgentCall(
+            makeCall("install_update", {}),
+            tools(),
+            signal(),
+        );
+        const versionReqId = (startedVersion.result as { request_id: string })
+            .request_id;
+        updateState = makeUpdateState({ kind: "downloaded", version: "1.3.0" });
+        now += CLICK_GUARD_MS + 10;
+        trustedClick(screen.getByTestId("agent-request-approve"));
+        await waitFor(() => {
+            expect(
+                screen.getByTestId("agent-request-error").textContent,
+            ).toContain("1.2.0");
+        });
+        expect(installSpy).toHaveBeenCalledTimes(1);
+        const waitVersionChanged = await runAgentCall(
+            makeCall("wait_for_request", { request_id: versionReqId }),
+            tools(),
+            signal(),
+        );
+        expect(waitVersionChanged.result).toMatchObject({
             ok: true,
             status: "failed",
             result: { ok: false, code: "not_ready" },
@@ -896,8 +1289,19 @@ describeDbTests(
                     status: "waiting_for_person",
                 });
                 const reqId = (req.result as { request_id: string }).request_id;
+                // The card lists the unused asset name(s) shown to the person
+                expect(
+                    useAgentRequestStore.getState().active?.detailItems,
+                ).toEqual([expect.stringContaining("Unused Prop")]);
                 // Nothing removed before the person approves
                 expect(await getShowAssets({ db })).toHaveLength(2);
+
+                // Even if `used` becomes unused AFTER the request card was shown, approving must
+                // remove ONLY what was listed on the card (`unused`), never the newly-unused asset!
+                await db
+                    .update(schema.items)
+                    .set({ model: null })
+                    .where(eq(schema.items.marcher_id, firstMarcher!.id));
 
                 await useAgentRequestStore.getState().approve(reqId, {
                     trusted: true,
@@ -920,6 +1324,53 @@ describeDbTests(
                     status: "done",
                     result: { ok: true, removed: 1, freed_bytes: 6 },
                 });
+
+                // Also verify freed_bytes when a listed asset becomes used again before Approve
+                const secondUnused = await db.transaction((tx) =>
+                    addShowAssetInTransaction({
+                        tx,
+                        asset: {
+                            kind: "model",
+                            name: "Second Unused",
+                            parts: {
+                                glb: new Uint8Array([10, 20, 30, 40, 50]),
+                            },
+                        },
+                    }),
+                );
+                const req2 = await runAgentCall(
+                    makeCall("remove_unused_assets", { show: show.id }),
+                    tools(),
+                    signal(),
+                );
+                const req2Id = (req2.result as { request_id: string })
+                    .request_id;
+                // Re-attach `used` (4 bytes) so only `secondUnused` (5 bytes) is still unused
+                await db
+                    .update(schema.items)
+                    .set({
+                        model: `library:${used.ref.id}@${used.ref.versionHash}`,
+                    })
+                    .where(eq(schema.items.marcher_id, firstMarcher!.id));
+                await useAgentRequestStore.getState().approve(req2Id, {
+                    trusted: true,
+                    now: Date.now() + CLICK_GUARD_MS + 10,
+                });
+                const waited2 = await runAgentCall(
+                    makeCall("wait_for_request", { request_id: req2Id }),
+                    tools(),
+                    signal(),
+                );
+                expect(waited2.result).toMatchObject({
+                    ok: true,
+                    status: "done",
+                    result: { ok: true, removed: 1, freed_bytes: 5 },
+                });
+                const afterSecond = await getShowAssets({ db });
+                expect(afterSecond.map((a) => a.id)).toEqual([used.ref.id]);
+                expect(
+                    afterSecond.some((a) => a.id === secondUnused.ref.id),
+                ).toBe(false);
             },
         );
 
@@ -1021,6 +1472,10 @@ describeDbTests(
                     ok: true,
                     status: "waiting_for_person",
                 });
+                // Agent-supplied title prose is NEVER shown on the trusted request card
+                expect(
+                    useAgentRequestStore.getState().active?.detailItems,
+                ).toBeUndefined();
                 expect(useSidebarModalStore.getState().isOpen).toBe(false);
                 expect(uploadSpy).not.toHaveBeenCalled();
 
@@ -1038,6 +1493,12 @@ describeDbTests(
                 );
                 expect(uploadSpy).not.toHaveBeenCalled();
 
+                // Closing the sidebar without mounting SubmitRevisionForm clears the pending title
+                useSidebarModalStore.getState().setOpen(false);
+                expect(
+                    useMobileUploadDraftStore.getState().pendingTitle,
+                ).toBeNull();
+
                 const waited = await runAgentCall(
                     makeCall("wait_for_request", { request_id: reqId }),
                     tools(),
@@ -1053,6 +1514,15 @@ describeDbTests(
                         title: "Rehearsal 4",
                     },
                 });
+
+                // Switching the show also clears any pending mobile upload title
+                useMobileUploadDraftStore
+                    .getState()
+                    .setPendingTitle("Stale Draft");
+                showOpened("Another Show");
+                expect(
+                    useMobileUploadDraftStore.getState().pendingTitle,
+                ).toBeNull();
             },
         );
 
@@ -1237,6 +1707,19 @@ describeDbTests(
                     expect(drillDocSpy).not.toHaveBeenCalled();
                     expect(createDirSpy).not.toHaveBeenCalled();
                     expect(videoSpy).not.toHaveBeenCalled();
+
+                    // Closing Export resets all options so the person's next Export opens at defaults
+                    useAppDialogStore.getState().setExportOpen(false);
+                    useAppDialogStore.getState().openExport("video");
+                    expect(
+                        useExportOptionsStore.getState().coordinateSheets,
+                    ).toEqual(DEFAULT_COORDINATE_SHEET_OPTIONS);
+                    expect(
+                        useExportOptionsStore.getState().drillCharts,
+                    ).toEqual(DEFAULT_DRILL_CHART_OPTIONS);
+                    expect(useExportOptionsStore.getState().video).toEqual(
+                        DEFAULT_VIDEO_OPTIONS,
+                    );
                 } finally {
                     Object.assign(window.electron, { export: prevExport });
                 }
@@ -1253,5 +1736,62 @@ describeDbTests(
             );
             expect(res.result).toMatchObject({ ok: false, code: "not_ready" });
         });
+
+        dbIt(
+            "resets export options when Export closes so the person's Export opens at defaults after an agent export",
+            async ({ db, marchersAndPages }) => {
+                void db;
+                void marchersAndPages;
+                const show = showOpened("Defaults Show");
+
+                // Agent prepares drill charts with non-default options and person approves
+                const drillReq = await runAgentCall(
+                    makeCall("export_drill_charts", {
+                        show: show.id,
+                        individual_charts: true,
+                        include_notes_appendix: false,
+                        view_from: "audience",
+                    }),
+                    tools(),
+                    signal(),
+                );
+                const drillId = (drillReq.result as { request_id: string })
+                    .request_id;
+                await useAgentRequestStore.getState().approve(drillId, {
+                    trusted: true,
+                    now: Date.now() + CLICK_GUARD_MS + 10,
+                });
+                expect(
+                    useExportOptionsStore.getState().drillCharts,
+                ).toMatchObject({
+                    individualCharts: true,
+                    includeNotesAppendix: false,
+                    viewFromByKind: { individual: "audience" },
+                });
+
+                // Person closes the Export dialog, then opens Export themselves -> defaults
+                useAppDialogStore.getState().setExportOpen(false);
+                useAppDialogStore.getState().openExport("drill-charts");
+                expect(useExportOptionsStore.getState().drillCharts).toEqual(
+                    DEFAULT_DRILL_CHART_OPTIONS,
+                );
+                expect(
+                    useExportOptionsStore.getState().coordinateSheets,
+                ).toEqual(DEFAULT_COORDINATE_SHEET_OPTIONS);
+                expect(useExportOptionsStore.getState().video).toEqual(
+                    DEFAULT_VIDEO_OPTIONS,
+                );
+
+                // Person's own edits also reset when closing Export or switching shows
+                useExportOptionsStore.getState().setCoordinateSheetOptions({
+                    organizeBySection: true,
+                    quarterPages: true,
+                });
+                useAppDialogStore.getState().setExportOpen(false);
+                expect(
+                    useExportOptionsStore.getState().coordinateSheets,
+                ).toEqual(DEFAULT_COORDINATE_SHEET_OPTIONS);
+            },
+        );
     },
 );
