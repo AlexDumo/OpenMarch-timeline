@@ -23,10 +23,8 @@ import {
     type CountClock,
 } from "@/view3d/core/marchers/countClock";
 import {
-    crossfadeWeight,
     planMarcher,
     REST_EPS,
-    eventRows,
     headingAt,
 } from "@/view3d/core/marchers/planner";
 import type { MarcherPlan } from "@/view3d/core/marchers/planner";
@@ -47,6 +45,7 @@ import {
 } from "@/view3d/core/marchers/hornChannel";
 import type { HeldHornEvent } from "@/view3d/core/marchers/equipmentSpans";
 import { hornPlay } from "./hornRows";
+import { feetPlayOf, upperBodySway } from "./upperBodySway";
 
 /**
  * One slot's Horn/Equipment channel over the show. An event that names its
@@ -345,6 +344,7 @@ export class MarcherMotion {
     private readonly cursor: Int32Array;
     private readonly hornCursor: Int32Array;
     private readonly out = { x: 0, z: 0 };
+    private readonly shift: [number, number, number] = [0, 0, 0];
 
     constructor(
         private readonly plans: readonly (MarcherPlan | null)[],
@@ -374,6 +374,11 @@ export class MarcherMotion {
          * given, none do.
          */
         private readonly eyesFront: readonly boolean[] = [],
+        /**
+         * Per slot: glides its upper body over the march (percussion in a
+         * crab step, `upperBodySway.ts`). None given, none do.
+         */
+        private readonly steady: readonly boolean[] = [],
     ) {
         this.cursor = new Int32Array(plans.length).fill(-1);
         this.hornCursor = new Int32Array(plans.length).fill(-1);
@@ -385,39 +390,34 @@ export class MarcherMotion {
         index: number,
         planCount: number,
     ): void {
-        const e = plan.events[index];
-        const rows = this.bodies.bake.rows;
-        const [clip, clip2] = eventRows(e);
-        const row = rows[clip];
-        if (!row) return; // not baked yet (the bake set is catching up)
-        const row2 = clip2 ? (rows[clip2] ?? null) : null;
-        let weight = e.weight;
-        let legYaw = e.legYaw;
-        if (e.kind === "crossfade" || e.handoff) {
-            // the fade's progress, 0 before its window and 1 after
-            const u = Math.min(
-                Math.max(
-                    (planCount - e.fadeStart) / (e.fadeEnd - e.fadeStart),
-                    0,
-                ),
-                1,
+        const play = feetPlayOf(
+            plan.events[index],
+            this.bodies.bake.rows,
+            planCount,
+            STEP_AHEAD,
+        );
+        if (!play) return; // not baked yet (the bake set is catching up)
+        this.bodies.setClip(slot, play);
+    }
+
+    /** Glides slot `slot`'s upper body at plan clock `planCount`, if it glides at all. */
+    private glide(slot: number, plan: MarcherPlan | null, planCount: number) {
+        if (!this.steady[slot]) return;
+        const s = this.shift;
+        if (plan) {
+            const composer = this.bodies.composer;
+            upperBodySway(
+                plan,
+                planCount,
+                this.bodies.bake.rows,
+                composer.animSource(),
+                this.bodies.bake.bones,
+                composer.setup.anchorHorn,
+                STEP_AHEAD,
+                s,
             );
-            const t = crossfadeWeight(u);
-            weight = t;
-            if (Array.isArray(legYaw))
-                legYaw = legYaw[0] + (legYaw[1] - legYaw[0]) * t;
-        }
-        this.bodies.setClip(slot, {
-            row,
-            row2,
-            weight: row2 ? weight : 0,
-            // the shader plays clip time uCount * rate + phase, and uCount is
-            // the show's count clock: the plan clock (uCount + STEP_AHEAD)
-            // minus the event's phase start, in steps
-            phase: (STEP_AHEAD - e.phaseStart) * e.rate,
-            rate: e.rate,
-            legYaw,
-        });
+        } else s[0] = s[1] = s[2] = 0;
+        this.bodies.setUpperShift(slot, s[0], s[1], s[2]);
     }
 
     /**
@@ -449,9 +449,13 @@ export class MarcherMotion {
         for (let i = 0; i < this.plans.length; i++) {
             const plan = this.plans[i];
             if (!plan || plan.events.length === 0) continue;
-            if (players && players[i] >= 0 && this.holdPlaying(i)) continue;
+            if (players && players[i] >= 0 && this.holdPlaying(i)) {
+                this.glide(i, null, planCount);
+                continue;
+            }
             const index = eventIndexAt(plan, planCount, this.cursor[i]);
-            if (onPodium && onPodium[i] && this.holdPodium(i)) {
+            const podium = !!onPodium && !!onPodium[i] && this.holdPodium(i);
+            if (podium) {
                 // stands in the podium stance; placed and turned below
             } else if (
                 index !== this.cursor[i] ||
@@ -461,6 +465,7 @@ export class MarcherMotion {
                 this.apply(i, plan, index, planCount);
                 this.cursor[i] = index;
             }
+            this.glide(i, podium ? null : plan, planCount);
             if (headings) headings[i] = headingAt(plan, planCount);
             if (!placed[i]) continue;
             bodyAt(
@@ -504,6 +509,8 @@ export class MarcherMotion {
             // the plan's headings carry its one-count lead, as `update` reads them: the
             // facing at the dot's own count (#1405)
             if (headings) headings[i] = headingAt(plan, count + STEP_AHEAD);
+            // standing still, nothing sways
+            this.glide(i, null, count);
             if (players && players[i] >= 0 && this.holdPlaying(i)) continue;
             if (onPodium && onPodium[i] && this.holdPodium(i)) continue;
             const row = rows[this.attention[i]];
