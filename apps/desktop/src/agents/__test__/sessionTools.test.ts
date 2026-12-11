@@ -1,0 +1,678 @@
+/* eslint-disable max-lines-per-function */
+import { afterEach, beforeAll, beforeEach, expect, vi } from "vitest";
+import tolgee from "@/global/singletons/Tolgee";
+import { describeDbTests, type DbConnection } from "@/test/base";
+import { isJsonSafe } from "@/commands/result";
+import { createCues } from "@/db-functions/cues";
+import { getCurrentUndoGroup } from "@/db-functions/history";
+import {
+    listHistorySteps,
+    resetHistorySteps,
+} from "@/db-functions/historySteps";
+import { createItems } from "@/db-functions/items";
+import { getMarchers } from "@/db-functions/marcher";
+import { createSectionAppearances } from "@/db-functions/sectionAppearance";
+import { setActiveFieldEditor } from "@/field/editor/activeFieldEditor";
+import type { FieldEditor } from "@/field/editor/fieldEditor";
+import { dbMarcherToMarcher } from "@/global/classes/Marcher";
+import { useEditorModeStore } from "@/stores/EditorModeStore";
+import { useIsPlayingStore } from "@/stores/IsPlayingStore";
+import { usePlaybackSpeedStore } from "@/stores/PlaybackSpeedStore";
+import { usePreviewModeStore } from "@/stores/PreviewModeStore";
+import {
+    getSelectedMarchers,
+    setSelectedMarchers,
+} from "@/stores/SelectedMarchersStore";
+import {
+    selectedPageSync,
+    useSelectedPageStore,
+} from "@/stores/SelectedPageStore";
+import { useTimelineSelectionStore } from "@/stores/TimelineSelectionStore";
+import { defaultSettings, useUiSettingsStore } from "@/stores/UiSettingsStore";
+import { useTempoModeStore } from "@/tempo/tempoModeStore";
+import { readShowTiming } from "@/timeline/showTiming";
+import { pageFlags } from "@/timeline/timelinePlayhead";
+import { consumeEndRequest } from "@/timeline/timelineTransport";
+import {
+    clearAgentHighlight,
+    useAgentHighlightStore,
+} from "../agentHighlightStore";
+import { encodeId } from "../agentIds";
+import {
+    clearAgentPlaybackOwner,
+    useAgentPlaybackStore,
+} from "../agentPlaybackStore";
+import {
+    resetAgentRevertEntries,
+    useAgentRevertStore,
+} from "../agentRevertStore";
+import { allAgentTools } from "../agentTools";
+import {
+    currentContextSnapshot,
+    resetContextTokens,
+    resolveContextToken,
+} from "../contextToken";
+import { showClosed, showOpened } from "../openShow";
+import type { AgentCall } from "../protocol";
+import { runAgentCall } from "../runAgentCall";
+
+/**
+ * Focused tests for step 2 ("Session and visibility"):
+ * - `control_playback`: play_page, play_on, pause, stop, loop on/off, speed, previous/current,
+ *   agent playback owner tracking, Revert drawer entries, refusals (Basic loop, empty params).
+ * - `go_to`: jump by page id or beat, previous/current, Revert drawer, playing refusal, typed ids.
+ * - `show_on_field`: default highlight never touches selection, select mode refuses while playing
+ *   or mid-drag, prunes locked/hidden ids, returns previous + fresh context token, logs Revert.
+ * - `get_context`: returns playback state (playing, what, loop, speed).
+ */
+
+const tools = () =>
+    new Map(allAgentTools().map((tool) => [tool.listing.name, tool]));
+
+const signal = () => new AbortController().signal;
+let callSeq = 0;
+const call = (
+    tool: string,
+    args: unknown,
+    client = "Claude Desktop",
+): AgentCall => ({
+    callId: `session_${++callSeq}`,
+    tool,
+    args,
+    client,
+});
+
+async function sortedMarchers(db: DbConnection) {
+    return (await getMarchers({ db }))
+        .map(dbMarcherToMarcher)
+        .sort((a, b) => a.id - b.id);
+}
+
+beforeAll(async () => {
+    await tolgee.run();
+});
+
+beforeEach(() => {
+    useEditorModeStore.setState({ mode: "expert" });
+    useIsPlayingStore.setState({ isPlaying: false });
+    usePreviewModeStore.setState({ isPreview: false });
+    usePlaybackSpeedStore.setState({ speed: 1, held: [] });
+    useTempoModeStore.setState({ on: false, loop: null });
+    useTimelineSelectionStore.getState().reset();
+    useUiSettingsStore.setState({ uiSettings: { ...defaultSettings } });
+    setSelectedMarchers([]);
+    useSelectedPageStore.setState({ selectedPage: null });
+    selectedPageSync.pages = [];
+    selectedPageSync.pageToSelect = null;
+    setActiveFieldEditor(null);
+    consumeEndRequest();
+    resetHistorySteps();
+    resetAgentRevertEntries();
+    resetContextTokens();
+    clearAgentHighlight();
+    clearAgentPlaybackOwner();
+    showClosed();
+});
+
+afterEach(() => {
+    setActiveFieldEditor(null);
+    useIsPlayingStore.setState({ isPlaying: false });
+    showClosed();
+});
+
+describeDbTests("session and visibility agent tools", (it) => {
+    it("control_playback plays the page or plays on, sets loop and speed, tracks playing agent, and reverts cleanly", async ({
+        db,
+        marchersAndPages,
+    }) => {
+        void marchersAndPages;
+        const show = showOpened("Fall 2027");
+        const { pages } = await readShowTiming(db);
+        const flags = pageFlags(pages);
+        const page2 = flags[1]!;
+        expect(page2.range).not.toBeNull();
+        useTimelineSelectionStore
+            .getState()
+            .selectRange(page2.range!.start, page2.range!.end);
+
+        const groupBefore = await getCurrentUndoGroup(db);
+        const toolSpec = tools().get("control_playback")!;
+        // Description tells the model to stop playback before editing
+        expect(toolSpec.listing.description.toLowerCase()).toMatch(
+            /stop|pause/,
+        );
+
+        // Start playing the current page at 0.5x speed with loop on
+        const start = await runAgentCall(
+            call("control_playback", {
+                show: show.id,
+                action: "play_page",
+                loop: true,
+                speed: 0.5,
+            }),
+            tools(),
+            signal(),
+        );
+        expect(isJsonSafe(start.result)).toBe(true);
+        expect(start.result).toMatchObject({
+            ok: true,
+            previous: {
+                playing: false,
+                what: null,
+                loop: null,
+                speed: 1,
+            },
+            current: {
+                playing: true,
+                what: {
+                    kind: "preview",
+                    from_beat: page2.range!.start,
+                    to_beat: page2.range!.end,
+                    looping: true,
+                },
+                loop: {
+                    start_beat: page2.range!.start,
+                    end_beat: page2.range!.end,
+                },
+                speed: 0.5,
+            },
+        });
+        expect(useAgentPlaybackStore.getState().playingAgent).toBe(
+            "Claude Desktop",
+        );
+
+        // get_context exposes the same live playback state
+        const ctx = await runAgentCall(
+            call("get_context", {}),
+            tools(),
+            signal(),
+        );
+        expect(ctx.result).toMatchObject({
+            ok: true,
+            playing: true,
+            playback: {
+                playing: true,
+                what: {
+                    kind: "preview",
+                    from_beat: page2.range!.start,
+                    to_beat: page2.range!.end,
+                    looping: true,
+                },
+                loop: {
+                    start_beat: page2.range!.start,
+                    end_beat: page2.range!.end,
+                },
+                speed: 0.5,
+            },
+        });
+
+        // Stop playback: clears playingAgent and returns previous/current
+        const stopped = await runAgentCall(
+            call("control_playback", { show: show.id, action: "stop" }),
+            tools(),
+            signal(),
+        );
+        expect(stopped.result).toMatchObject({
+            ok: true,
+            previous: { playing: true },
+            current: { playing: false, what: null, speed: 0.5 },
+        });
+        expect(useAgentPlaybackStore.getState().playingAgent).toBeNull();
+
+        // Play on to the end
+        const playOn = await runAgentCall(
+            call("control_playback", { show: show.id, action: "play_on" }),
+            tools(),
+            signal(),
+        );
+        expect(playOn.result).toMatchObject({
+            ok: true,
+            current: { playing: true, what: { kind: "on" } },
+        });
+        expect(useAgentPlaybackStore.getState().playingAgent).toBe(
+            "Claude Desktop",
+        );
+
+        // Pause playback
+        const paused = await runAgentCall(
+            call("control_playback", { show: show.id, action: "pause" }),
+            tools(),
+            signal(),
+        );
+        expect(paused.result).toMatchObject({
+            ok: true,
+            previous: { playing: true, what: { kind: "on" } },
+            current: { playing: false, what: null },
+        });
+        expect(useAgentPlaybackStore.getState().playingAgent).toBeNull();
+
+        // No undo step was created
+        expect(await getCurrentUndoGroup(db)).toBe(groupBefore);
+        expect(listHistorySteps().undo).toEqual([]);
+
+        // Revert all playback changes restores speed=1 and loop=null
+        await useAgentRevertStore.getState().revertAll();
+        expect(usePlaybackSpeedStore.getState().speed).toBe(1);
+        expect(useTimelineSelectionStore.getState().loop).toBeNull();
+    });
+
+    it("control_playback refuses empty params, Basic-mode loop, Home loop, and isolated loop-off", async ({
+        db,
+        marchersAndPages,
+    }) => {
+        void db;
+        void marchersAndPages;
+        const show = showOpened("Fall 2027");
+
+        const empty = await runAgentCall(
+            call("control_playback", { show: show.id }),
+            tools(),
+            signal(),
+        );
+        expect(empty.result).toMatchObject({
+            ok: false,
+            code: "invalid_params",
+        });
+
+        // At Home (beat 0): no range to loop
+        const homeLoop = await runAgentCall(
+            call("control_playback", { show: show.id, loop: true }),
+            tools(),
+            signal(),
+        );
+        expect(homeLoop.result).toMatchObject({
+            ok: false,
+            code: "edit_refused",
+        });
+
+        // Basic mode: turning loop on is Expert-only
+        useEditorModeStore.setState({ mode: "basic" });
+        useTimelineSelectionStore.getState().selectRange(1, 9);
+        const basicLoop = await runAgentCall(
+            call("control_playback", { show: show.id, loop: true }),
+            tools(),
+            signal(),
+        );
+        expect(basicLoop.result).toMatchObject({
+            ok: false,
+            code: "expert_only",
+        });
+
+        // Isolated move: turning loop off is refused
+        useEditorModeStore.setState({ mode: "expert" });
+        useTimelineSelectionStore
+            .getState()
+            .setStoredTimelines([
+                { id: 1, start: 1, end: 9, marcherIds: new Set([1]) },
+            ]);
+        useTimelineSelectionStore.getState().isolate(1);
+        const isoOff = await runAgentCall(
+            call("control_playback", { show: show.id, loop: false }),
+            tools(),
+            signal(),
+        );
+        expect(isoOff.result).toMatchObject({
+            ok: false,
+            code: "edit_refused",
+        });
+    });
+
+    it("go_to moves to a page id or beat, returns previous position, logs Revert, and refuses while playing", async ({
+        db,
+        marchersAndPages,
+    }) => {
+        void marchersAndPages;
+        const show = showOpened("Fall 2027");
+        const { pages } = await readShowTiming(db);
+        const flags = pageFlags(pages);
+        const page1 = flags[0]!;
+        const page2 = flags[1]!;
+        const groupBefore = await getCurrentUndoGroup(db);
+
+        // Move to page 2 by typed id
+        const toPage2 = await runAgentCall(
+            call("go_to", {
+                show: show.id,
+                page: encodeId("pg", page2.page.id),
+            }),
+            tools(),
+            signal(),
+        );
+        expect(isJsonSafe(toPage2.result)).toBe(true);
+        expect(toPage2.result).toMatchObject({
+            ok: true,
+            previous: {
+                beat: 0,
+                page_id: encodeId("pg", page1.page.id),
+                count: 0,
+            },
+            current: {
+                beat: page2.flag,
+                page_id: encodeId("pg", page2.page.id),
+                start_beat: page2.range!.start,
+            },
+        });
+        expect(useTimelineSelectionStore.getState().playheadBeat).toBe(
+            page2.flag,
+        );
+
+        // Move to a beat directly
+        const midBeat = page2.range!.start + 2;
+        const toBeat = await runAgentCall(
+            call("go_to", { show: show.id, beat: midBeat }),
+            tools(),
+            signal(),
+        );
+        expect(toBeat.result).toMatchObject({
+            ok: true,
+            previous: { beat: page2.flag },
+            current: { beat: midBeat },
+        });
+        expect(useTimelineSelectionStore.getState().playheadBeat).toBe(midBeat);
+
+        // No undo step was created
+        expect(await getCurrentUndoGroup(db)).toBe(groupBefore);
+
+        // Revert restores back to Home (beat 0)
+        await useAgentRevertStore.getState().revertAll();
+        expect(useTimelineSelectionStore.getState().playheadBeat).toBe(0);
+
+        // Refused while playing
+        useIsPlayingStore.setState({ isPlaying: true });
+        const whilePlaying = await runAgentCall(
+            call("go_to", {
+                show: show.id,
+                page: encodeId("pg", page2.page.id),
+            }),
+            tools(),
+            signal(),
+        );
+        expect(whilePlaying.result).toMatchObject({
+            ok: false,
+            code: "playing",
+        });
+        useIsPlayingStore.setState({ isPlaying: false });
+
+        // Refuses bare number, missing target, conflicting target, and unknown page id
+        const bare = await runAgentCall(
+            call("go_to", { show: show.id, page: page2.page.id }),
+            tools(),
+            signal(),
+        );
+        expect(bare.result).toMatchObject({
+            ok: false,
+            code: "invalid_params",
+            param: "page",
+            expected: "a page id like pg_31",
+        });
+
+        const neither = await runAgentCall(
+            call("go_to", { show: show.id }),
+            tools(),
+            signal(),
+        );
+        expect(neither.result).toMatchObject({
+            ok: false,
+            code: "invalid_params",
+        });
+
+        const both = await runAgentCall(
+            call("go_to", {
+                show: show.id,
+                page: encodeId("pg", page2.page.id),
+                beat: 2,
+            }),
+            tools(),
+            signal(),
+        );
+        expect(both.result).toMatchObject({
+            ok: false,
+            code: "invalid_params",
+            param: "beat",
+        });
+
+        const missing = await runAgentCall(
+            call("go_to", { show: show.id, page: "pg_999999" }),
+            tools(),
+            signal(),
+        );
+        expect(missing.result).toMatchObject({
+            ok: false,
+            code: "not_found",
+            param: "page",
+            ids: ["pg_999999"],
+        });
+    });
+
+    it("show_on_field defaults to highlight without touching selection, and clears on empty list", async ({
+        db,
+        marchersAndPages,
+    }) => {
+        void marchersAndPages;
+        const show = showOpened("Fall 2027");
+        const marchers = await sortedMarchers(db);
+        const [m1, m2, m3] = marchers;
+        setSelectedMarchers([m1!]);
+
+        const res = await runAgentCall(
+            call("show_on_field", {
+                show: show.id,
+                performers: [encodeId("m", m2!.id), encodeId("m", m3!.id)],
+            }),
+            tools(),
+            signal(),
+        );
+        expect(isJsonSafe(res.result)).toBe(true);
+        expect(res.result).toMatchObject({
+            ok: true,
+            mode: "highlight",
+            performers: [encodeId("m", m2!.id), encodeId("m", m3!.id)],
+        });
+        // Person's selection is untouched
+        expect(getSelectedMarchers().map((m) => m.id)).toEqual([m1!.id]);
+        // Highlight store holds the pointed-at marchers and agent name
+        expect(useAgentHighlightStore.getState().highlight).toMatchObject({
+            marcherIds: [m2!.id, m3!.id],
+            agent: "Claude Desktop",
+        });
+        // Highlight makes no revert entry
+        expect(useAgentRevertStore.getState().entries).toHaveLength(0);
+
+        // Passing an empty array clears the highlight
+        const cleared = await runAgentCall(
+            call("show_on_field", { show: show.id, performers: [] }),
+            tools(),
+            signal(),
+        );
+        expect(cleared.result).toMatchObject({
+            ok: true,
+            mode: "highlight",
+            performers: [],
+        });
+        expect(useAgentHighlightStore.getState().highlight).toBeNull();
+    });
+
+    it("show_on_field in select mode prunes locked and hidden ids, issues a fresh context token, logs Revert, and refuses while playing or mid-drag", async ({
+        db,
+        marchersAndPages,
+    }) => {
+        void marchersAndPages;
+        const show = showOpened("Fall 2027");
+        const { beats } = await readShowTiming(db);
+        const marchers = await sortedMarchers(db);
+        const [m1, m2, m3] = marchers;
+
+        // Create one locked equipment item and one user-hidden prop item
+        const [lockedItem, hiddenProp] = await createItems({
+            db,
+            newItems: [
+                {
+                    kind: "equipment",
+                    name: "Marimba",
+                    locked: true,
+                    home: [10, 10],
+                    beatId: beats[0]!.id,
+                    geometry: { outlineType: "rectangle", width: 2, depth: 1 },
+                },
+                {
+                    kind: "prop",
+                    name: "Stage",
+                    locked: false,
+                    home: [20, 10],
+                    beatId: beats[0]!.id,
+                    geometry: { outlineType: "rectangle", width: 2, depth: 2 },
+                },
+            ],
+        });
+        useUiSettingsStore.setState({
+            uiSettings: {
+                ...defaultSettings,
+                hiddenPropIds: { [String(hiddenProp!.id)]: true },
+            },
+        });
+        // Hide m3 via a Visible cue on the first timed beat (count 0 / Home)
+        const firstTimedBeat = beats.find((b) => b.duration > 0)!;
+        await createCues({
+            db,
+            newCues: [
+                {
+                    type: "visible",
+                    beatId: firstTimedBeat.id,
+                    value: "builtin:visible.off",
+                    marcherIds: [m3!.id],
+                },
+            ],
+        });
+        // Also ensure legacy section appearance visibility stays compatible
+        await createSectionAppearances({
+            db,
+            newItems: [{ section: m1!.section, visible: true }],
+        });
+
+        setSelectedMarchers([m1!]);
+        const groupBefore = await getCurrentUndoGroup(db);
+
+        // Select m2 (allowed), lockedItem (locked), hiddenProp (hidden), m3 (Visible cue off)
+        const selected = await runAgentCall(
+            call("show_on_field", {
+                show: show.id,
+                mode: "select",
+                performers: [
+                    encodeId("m", m2!.id),
+                    encodeId("m", lockedItem!.marcher_id),
+                    encodeId("m", hiddenProp!.marcher_id),
+                    encodeId("m", m3!.id),
+                ],
+            }),
+            tools(),
+            signal(),
+        );
+        expect(isJsonSafe(selected.result)).toBe(true);
+        expect(selected.result).toMatchObject({
+            ok: true,
+            mode: "select",
+            performers: [encodeId("m", m2!.id)],
+            previous: [encodeId("m", m1!.id)],
+            pruned: {
+                locked: [encodeId("m", lockedItem!.marcher_id)],
+                hidden: [
+                    encodeId("m", hiddenProp!.marcher_id),
+                    encodeId("m", m3!.id),
+                ],
+            },
+        });
+
+        // Selection updated to m2 only, and the returned context token resolves cleanly
+        expect(getSelectedMarchers().map((m) => m.id)).toEqual([m2!.id]);
+        const token = (selected.result as { context: string }).context;
+        expect(token).toMatch(/^cx_/);
+        expect(
+            resolveContextToken(token, currentContextSnapshot()),
+        ).toMatchObject({
+            ok: true,
+            snapshot: { marcherIds: [m2!.id] },
+        });
+
+        // No undo step was created
+        expect(await getCurrentUndoGroup(db)).toBe(groupBefore);
+
+        // One-click Revert entry restores previous selection ([m1])
+        const entries = useAgentRevertStore.getState().entries;
+        expect(entries).toHaveLength(1);
+        expect(entries[0]!.category).toBe("selection");
+        await useAgentRevertStore.getState().revertEntry(entries[0]!.id);
+        expect(getSelectedMarchers().map((m) => m.id)).toEqual([m1!.id]);
+
+        // Refused while playing
+        useIsPlayingStore.setState({ isPlaying: true });
+        const whilePlaying = await runAgentCall(
+            call("show_on_field", {
+                show: show.id,
+                mode: "select",
+                performers: [encodeId("m", m2!.id)],
+            }),
+            tools(),
+            signal(),
+        );
+        expect(whilePlaying.result).toMatchObject({
+            ok: false,
+            code: "playing",
+        });
+        expect(getSelectedMarchers().map((m) => m.id)).toEqual([m1!.id]);
+        useIsPlayingStore.setState({ isPlaying: false });
+
+        // Refused mid-drag on the field
+        setActiveFieldEditor({
+            pressing: vi.fn(() => true),
+        } as unknown as FieldEditor);
+        const midFieldDrag = await runAgentCall(
+            call("show_on_field", {
+                show: show.id,
+                mode: "select",
+                performers: [encodeId("m", m2!.id)],
+            }),
+            tools(),
+            signal(),
+        );
+        expect(midFieldDrag.result).toMatchObject({
+            ok: false,
+            code: "busy",
+        });
+        expect(getSelectedMarchers().map((m) => m.id)).toEqual([m1!.id]);
+        setActiveFieldEditor(null);
+
+        // Refused mid-scrub on the timeline
+        useTimelineSelectionStore.getState().beginScrub();
+        const midScrub = await runAgentCall(
+            call("show_on_field", {
+                show: show.id,
+                mode: "select",
+                performers: [encodeId("m", m2!.id)],
+            }),
+            tools(),
+            signal(),
+        );
+        expect(midScrub.result).toMatchObject({
+            ok: false,
+            code: "busy",
+        });
+        useTimelineSelectionStore.getState().endScrub();
+
+        // Unknown id refused with not_found
+        const unknown = await runAgentCall(
+            call("show_on_field", {
+                show: show.id,
+                mode: "select",
+                performers: ["m_999999"],
+            }),
+            tools(),
+            signal(),
+        );
+        expect(unknown.result).toMatchObject({
+            ok: false,
+            code: "not_found",
+            param: "performers",
+            ids: ["m_999999"],
+        });
+    });
+});

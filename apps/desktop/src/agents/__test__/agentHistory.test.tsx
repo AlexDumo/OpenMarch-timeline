@@ -26,6 +26,11 @@ import {
     type HistoryActor,
 } from "@/db-functions/historySteps";
 import { AGENTS_TURN_OFF_CHANNEL } from "@/settings/settingsChannels";
+import { useIsPlayingStore } from "@/stores/IsPlayingStore";
+import {
+    clearAgentPlaybackOwner,
+    setAgentPlaybackOwner,
+} from "../agentPlaybackStore";
 import {
     recordAgentRevertEntry,
     resetAgentRevertEntries,
@@ -75,6 +80,8 @@ beforeAll(async () => {
 beforeEach(() => {
     resetHistorySteps();
     resetAgentRevertEntries();
+    clearAgentPlaybackOwner();
+    useIsPlayingStore.setState({ isPlaying: false });
     group = 0;
 });
 afterEach(cleanup);
@@ -281,5 +288,21 @@ describe("the recent changes list", () => {
                 "venue->off",
             ]);
         });
+    });
+
+    it('shows "Playing · <agent>" in the pill while agent-started playback is running and clears when stopped', () => {
+        act(() => {
+            setAgentPlaybackOwner("Claude Desktop");
+            useIsPlayingStore.setState({ isPlaying: true });
+        });
+        renderIndicator();
+        const pill = screen.getByTestId("agent-indicator");
+        expect(pill.textContent).toBe("Playing · Claude Desktop");
+        expect(pill).toHaveAttribute("data-playing", "true");
+
+        act(() => {
+            useIsPlayingStore.setState({ isPlaying: false });
+        });
+        expect(screen.queryByTestId("agent-indicator")).toBeNull();
     });
 });
