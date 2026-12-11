@@ -46,6 +46,7 @@ import { warningFor } from "./positionEdit";
 import { refuse, succeed } from "./runCommand";
 import { timelineRefusal } from "./timelineRefusals";
 import { resolveWhen, targetOf, whenSchema } from "./when";
+import { N_TO_5_HINT } from "./spacing";
 import type { CommandRefusal, CommandResult, CommandWarning } from "./result";
 import type { CommandContext, CommandDefinition } from "./types";
 
@@ -110,7 +111,7 @@ const circle = z
             .max(100)
             .optional()
             .describe(
-                "Steps between neighbors around the circle (the circle's size follows from the count). 2 when neither this nor radius_steps is given.",
+                `Steps between neighbors around the circle (the circle's size follows from the count). 2 when neither this nor radius_steps is given. ${N_TO_5_HINT}`,
             ),
         rotation_degrees: rotation,
     })
@@ -146,14 +147,16 @@ const box = z
             .min(0.5)
             .max(100)
             .optional()
-            .describe("Steps between neighbors side to side. 2 by default."),
+            .describe(
+                `Steps between neighbors side to side. 2 by default. ${N_TO_5_HINT}`,
+            ),
         depth_steps: z
             .number()
             .min(0.5)
             .max(100)
             .optional()
             .describe(
-                "Steps between ranks front to back. spacing_steps by default.",
+                `Steps between ranks front to back. spacing_steps by default. ${N_TO_5_HINT}`,
             ),
         rotation_degrees: rotation,
     })

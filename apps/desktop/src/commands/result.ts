@@ -45,6 +45,16 @@ export type RefusalCode = (typeof REFUSAL_CODES)[number];
 export const CHECK_FAILED = "check_failed";
 
 /**
+ * The pages a step created, in show order, with the names people call them by: a page's id is not
+ * its number (`pg_4` may be page 7), so an agent reads the name here
+ */
+function newPagesSchema<Id extends z.ZodType>(id: Id) {
+    return z.array(
+        z.object({ id, name: z.string(), counts: z.number() }).strict(),
+    );
+}
+
+/**
  * The result schemas, for an id type: integers inside the app (`commandResultSchema`), prefixed
  * strings for agents (`agentCommandResultSchema`, `agents/agentIds.ts`).
  */
@@ -90,6 +100,7 @@ function resultSchemasWith<Id extends z.ZodType>(id: Id) {
                 .optional(),
             /** The ids the step created or changed, by kind */
             changed: idLists.optional(),
+            new_pages: newPagesSchema(id).optional(),
             warnings: z.array(warning).optional(),
             /** True when nothing was written: the result is what the command would do (`dryRun`) */
             dryRun: z.literal(true).optional(),

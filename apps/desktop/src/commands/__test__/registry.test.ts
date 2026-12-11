@@ -4,6 +4,7 @@ import { describeDbTests } from "@/test/base";
 import { ACTIONS } from "@/shortcuts/definitions";
 import { configureFieldCommand } from "../configureField";
 import { REFUSAL_CODES } from "../result";
+import { N_TO_5_HINT } from "../spacing";
 import {
     agentCommands,
     agentToolOf,
@@ -489,6 +490,39 @@ describe("the command registry", () => {
             required: ["show", "marchers", "when"],
         });
     });
+
+    plainIt(
+        'says what drill\'s "N-to-5" spacing is on every spacing parameter',
+        () => {
+            // A model read "4-to-the-5" as 4 steps (#1659's eval); it is 2 of 8-to-5
+            const found: string[] = [];
+            const visit = (node: unknown, path: string) => {
+                if (Array.isArray(node))
+                    return node.forEach((n, i) => visit(n, `${path}.${i}`));
+                if (!node || typeof node !== "object") return;
+                for (const [key, value] of Object.entries(node)) {
+                    if (
+                        /^(spacing|depth)_steps$/.test(key) &&
+                        value &&
+                        typeof value === "object" &&
+                        "description" in value
+                    ) {
+                        found.push(`${path}.${key}`);
+                        expect(
+                            (value as { description: string }).description,
+                            `${path}.${key}`,
+                        ).toContain(N_TO_5_HINT);
+                    }
+                    visit(value, `${path}.${key}`);
+                }
+            };
+            for (const tool of agentTools()) visit(tool.inputSchema, tool.name);
+            // place_shape's circle and box, and set_follow, at least
+            expect(found.length).toBeGreaterThanOrEqual(4);
+            expect(found.some((p) => p.startsWith("set_follow."))).toBe(true);
+            expect(N_TO_5_HINT).toContain("4-to-5 is 2");
+        },
+    );
 
     plainIt(
         "gives every tool a title, a description, both schemas and its hints",
