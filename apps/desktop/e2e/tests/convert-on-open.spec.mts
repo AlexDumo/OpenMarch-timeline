@@ -121,7 +121,8 @@ test("Confirm backs up an old show, converts it and opens it", async ({}, testIn
     // (a consistent copy made with `VACUUM INTO`, so not byte for byte)
     expect(readShow(backupPath)).toEqual(readShow(pageEraShow));
     const converted = readShow(showPath);
-    expect(converted.version).toBe(8);
+    // Every file this build opens is written as shapes at a count (SHAPE_AT_COUNT_USER_VERSION)
+    expect(converted.version).toBe(26);
     expect(converted.tables).toContain("timelines");
     expect(converted.tables).not.toContain("marcher_pages");
 });

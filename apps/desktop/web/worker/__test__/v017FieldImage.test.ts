@@ -19,6 +19,7 @@ import {
     writeDatabase,
 } from "../sqlite";
 import { convertFileOnOpen } from "@om-electron/database/convertOnOpen";
+import { SHAPE_AT_COUNT_USER_VERSION } from "@om-electron/database/fileVersion";
 import { getOrm } from "@om-electron/database/db";
 import { DrizzleMigrationService } from "@om-electron/database/services/DrizzleMigrationService";
 import { migrationsFolder } from "@om-electron/database/__test__/convertOnOpenFixtures";
@@ -93,7 +94,8 @@ describe("a v0.1.7 show with a field image, converted in the web worker", () => 
                         user_version: number;
                     }
                 ).user_version,
-            ).toBe(8);
+                // Every file this build opens is written as shapes at a count
+            ).toBe(SHAPE_AT_COUNT_USER_VERSION);
         } finally {
             after.close();
         }

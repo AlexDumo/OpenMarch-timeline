@@ -1708,12 +1708,19 @@ test("change: a placed Arc is outlined along its path however its marchers are s
         .poll(async () => (await readField(page)).selection)
         .toEqual([]);
 
-    // (d) A selection box across all of it selects it whole, edited along its path
+    // (d) A selection box across all of it selects it whole, edited along its path. The
+    // selected shape keeps a group in the placed overlay for its open rings (ADR 0006 §9.1),
+    // but draws no outline there: no box round its chord, nor any other line
     await drag(page, { x: left, y: topY }, { x: right, y: bottom });
     await expect
         .poll(async () => (await readField(page)).selection)
         .toEqual(ALL);
-    await expect(page.getByTestId("placedBox")).toHaveCount(0);
+    await expect(
+        page.locator('[data-testid="placedBox"][data-outlined="true"]'),
+    ).toHaveCount(0);
+    await expect(
+        page.getByTestId("placedBox").locator("polygon, polyline"),
+    ).toHaveCount(0);
     await editedAlongArc();
 });
 
