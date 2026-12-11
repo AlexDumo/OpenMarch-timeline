@@ -41,6 +41,12 @@ const page = idSchema(
     "The page whose positions change, by id like pg_31 (not its number).",
 );
 
+/** A quiet note the person's action would have shown, as a warning */
+const partlyDone = (message: string): CommandWarning => ({
+    code: "partly_done",
+    message,
+});
+
 /** The write found the show changed since the read */
 class ChangedSinceRead extends Error {}
 
@@ -113,7 +119,8 @@ async function runNeighborPage(
     const notes: string[] = [];
     let failure: unknown;
     let changedSinceRead = false;
-    const revision = showRevision();
+    // From when the call arrived (`runCommand`), before anything was read
+    const revision = ctx.revisionAtStart ?? showRevision();
     const count = await setMarchersToNeighborPage({
         direction,
         scope: who === "all" ? "all" : "selected",
@@ -162,10 +169,7 @@ async function runNeighborPage(
         });
     await timelineResolverSettled();
     // What the person's action would have said quietly: who it left alone and why
-    const warnings: CommandWarning[] = notes.map((message) => ({
-        code: "partly_done",
-        message,
-    }));
+    const warnings: CommandWarning[] = notes.map(partlyDone);
     return succeed(tolgee.t(summaryKey, { count: count ?? 0 }), {
         target: { page: pageId },
         ...(warnings.length > 0 ? { warnings } : {}),
