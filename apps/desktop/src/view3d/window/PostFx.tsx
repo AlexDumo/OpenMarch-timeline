@@ -83,7 +83,9 @@ export default function PostFx({
 function useEyeCutAhead(): boolean {
     const cameras = useView3dSceneStore((s) => s.cameras);
     const drawable = useCameraStore((s) => s.eyeLensDrawable);
-    return useDirectorStore(
+    // A video export may cut to one at any frame, with no React commit in between (#1522)
+    const exporting = useView3dSceneStore((s) => s.exporting);
+    const lane = useDirectorStore(
         (s) =>
             drawable &&
             s.mode &&
@@ -92,6 +94,7 @@ function useEyeCutAhead(): boolean {
                 return !!camera && cameraLens(camera) === "eye";
             }),
     );
+    return lane || (drawable && exporting);
 }
 
 /**

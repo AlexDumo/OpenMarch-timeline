@@ -352,7 +352,7 @@ export default function Scene() {
     );
 }
 
-interface SceneContentsProps {
+export interface SceneContentsProps {
     settings: VenueSettings;
     savedCameras: ShowVenueCameras;
     fieldProperties: FieldProperties;
@@ -365,7 +365,7 @@ const WARM_AFTER_MS = 2500;
 const LOW_QUALITY_FIELD_LONG_SIDE = 4096;
 
 // eslint-disable-next-line max-lines-per-function
-function SceneContents({
+export function SceneContents({
     settings,
     savedCameras,
     fieldProperties: fieldPropertiesIn,
@@ -1247,6 +1247,7 @@ function SceneContents({
     }, [qualityMode, autoLowered, capped]);
     useFrame((_, dt) => {
         const store = useView3dSceneStore.getState();
+        if (store.exporting) return;
         if (store.qualityMode !== "auto" || store.quality !== "high") return;
         const { loading } = store;
         if (

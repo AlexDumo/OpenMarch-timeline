@@ -93,12 +93,17 @@ declare global {
     }
 }
 
-export default function TransitionDraw() {
+export default function TransitionDraw({
+    always = false,
+}: {
+    /** Kept mounted throughout: a video export, whose fades come from its own cuts (#1522) */
+    always?: boolean;
+}) {
     const running = usePictureTransitionStore((s) => s.running);
     // Mounted while the lane could play a fade (one is set, or a cut's menu may preview one),
     // to prepare it before the first
     const fades = useDirectorStore((s) => s.mode && s.cuts.length > 1);
-    return running || fades ? <Draw /> : null;
+    return running || fades || always ? <Draw /> : null;
 }
 
 /** How long after the lane's crossfades or the scene change the warm-up waits (ms). */
