@@ -63,7 +63,7 @@ Diamonds show for the selected marchers or shape: select a shape, or some of its
 
 To take back a shape's change on a page, so the page shows the shape as the previous page has it, go to that page, select the shape and right-click it, then choose <Ui k="actions.shape.matchPreviousPage" />. You can also right-click the page's diamond on the timeline (long press it on a tablet), or find the command in the command palette. On a diamond with a number, the menu lists each shape there by its kind, such as "Make box match previous page". The page's diamond goes, and its marchers go back to the shape's spots from the page before. It's one step you can undo.
 
-It's greyed out, and says why, on a page where the shape has no diamond, which already matches, and on the shape's first page, which has no previous page to match.
+It's greyed out, and says why, on a page where the shape has no diamond, which already matches, on the shape's first page, which has no previous page to match, and while a move is isolated.
 
 ## Select one marcher in a shape
 
@@ -203,6 +203,16 @@ Select the marchers, right-click one of them and choose <Ui k="actions.shape.gro
 On the pages after, the shape is there too while at least one of its marchers is on their spot, but they're Not defined there until you hold them. You can select it on those pages. Changing it on a page where it isn't held gives that page its own copy of the shape, with a diamond on the timeline; the earlier page keeps the one it had. To undo that page's copy, see [Undo a shape's change on one page](#undo-a-shapes-change-on-one-page).
 
 To keep the shape the same over several pages, hold it there with <Ui k="timeline.terms.holdFromPrevious" />: changing it on any of those pages then changes it on the page it was placed or last changed on, and every Held page follows. Select the whole shape first: only the marchers you select are held. See [Make marchers stand still](/guides/timeline/holds/#hold-marchers-on-a-page).
+
+## When a move changes
+
+A placed shape belongs to the page or count it was placed at, not to the move that walks its marchers there. What changing moves and pages does to it:
+
+- When you drag a move, change its length or merge it, and every marcher in the shape now gets there at one new count, the shape moves to that count with them.
+- When only some of them get there at another count, the shape stays where it is, and those marchers show as [not on their spot](#when-a-marcher-isnt-on-their-spot).
+- When you delete the move that brings all of its marchers into the shape, the shape goes with it. If the move brought only some of them, the shape stays.
+- Splitting a move, or adding a page inside one, leaves the shape as it is.
+- Changing a page's counts, the tempo or a page's flag moves the shape with the flag or count it's on.
 
 ## Related
 
