@@ -22,6 +22,8 @@ import { selectTimelinePage as selectPage } from "../utils/timeline.mjs";
 
 /** The largest difference allowed between the window's and the editor's show time. */
 const SYNC_TOLERANCE_MS = 50;
+/** Largest single-frame render duration allowed during playback on headless software WebGL. */
+const FRAME_RENDER_TOLERANCE_MS = 150;
 /** The editor's timeline clock, `MM:SS.mmm`. */
 const EDITOR_CLOCK_PATTERN = /^\d{2}:\d{2}\.\d{3}$/;
 
@@ -81,12 +83,19 @@ async function sampleEditor(editor: Page): Promise<EditorSample> {
     return { showMs: parseEditorClock(sample.text), wallMs: sample.wallMs };
 }
 
+interface WindowSample extends EditorSample {
+    /** Wall time stamped by Readout beside `data-show-ms`, for true clock sync. */
+    readWallMs: number;
+    /** Time between Readout's write and the post-render rAF callback (ms). */
+    frameRenderMs: number;
+}
+
 /**
- * The window's show time and the wall time it was read at. The readout writes
- * `data-show-ms` in an animation frame callback registered before this one,
- * so in the same frame it is current.
+ * The window's show time, Readout's own wall timestamp, and the post-render
+ * wall timestamp in the same animation frame. Separating `readWallMs` from
+ * `wallMs` distinguishes real clock sync drift from a mid-frame render stall.
  */
-async function sampleWindow(view3d: Page): Promise<EditorSample> {
+async function sampleWindow(view3d: Page): Promise<WindowSample> {
     return view3d.evaluate(async () => {
         await new Promise<void>((resolve) =>
             requestAnimationFrame(() => resolve()),
@@ -94,11 +103,95 @@ async function sampleWindow(view3d: Page): Promise<EditorSample> {
         const el = document.querySelector<HTMLElement>(
             '[data-testid="view3d-show-time"]',
         );
+        const wallMs = performance.timeOrigin + performance.now();
+        const rawReadWallMs = Number(el?.dataset.wallMs ?? NaN);
+        const readWallMs = Number.isFinite(rawReadWallMs)
+            ? rawReadWallMs
+            : wallMs;
         return {
             showMs: Number(el?.dataset.showMs ?? NaN),
-            wallMs: performance.timeOrigin + performance.now(),
+            wallMs,
+            readWallMs,
+            frameRenderMs: Math.max(0, wallMs - readWallMs),
         };
     });
+}
+
+/** Formats `view3d:*` performance marks from the 3D window for diagnostics. */
+async function view3dStageMarks(view3d: Page): Promise<string> {
+    const marks = await view3d.evaluate(() =>
+        performance
+            .getEntriesByType("mark")
+            .filter((m) => m.name.startsWith("view3d:"))
+            .map((m) => `${m.name}@${Math.round(m.startTime)}ms`),
+    );
+    return marks.join(", ") || "(none)";
+}
+
+/**
+ * Samples the 3D View window while playback runs, checking true clock sync
+ * (against Readout's own wall timestamp) and single-frame render duration
+ * separately. Prints stage marks when any frame exceeds 100 ms.
+ */
+async function expectPlaybackSyncAndSmoothFrames(
+    app: ElectronApplication,
+    editor: Page,
+    view3d: Page,
+    testInfo: { annotations: { type: string; description?: string }[] },
+    options: {
+        count: number;
+        minBracketed: number;
+        minAdvanceMs: number;
+        label: string;
+    },
+): Promise<void> {
+    const samples: WindowSample[] = [];
+    for (let i = 0; i < options.count; i++) {
+        samples.push(await sampleWindow(view3d));
+        await editor.waitForTimeout(150);
+    }
+    // The next heartbeat brackets the last samples.
+    await editor.waitForTimeout(1200);
+    const clocks = await editorClocks(app);
+    const errors = samples.flatMap((sample) => {
+        const expected = editorShowMsAt(clocks, sample.readWallMs);
+        return expected === null ? [] : [sample.showMs - expected];
+    });
+    const rounded = errors.map((e) => Math.round(e * 10) / 10);
+    const renderDurations = samples.map(
+        (s) => Math.round(s.frameRenderMs * 10) / 10,
+    );
+    console.log(
+        `3D View ${options.label} sync error (ms):`,
+        rounded.join(", "),
+    );
+    console.log(
+        `3D View ${options.label} frame render (ms):`,
+        renderDurations.join(", "),
+    );
+    if (renderDurations.some((d) => d > 100)) {
+        console.log("3D View stage marks:", await view3dStageMarks(view3d));
+    }
+    testInfo.annotations.push(
+        {
+            type: `${options.label} sync error (ms)`,
+            description: rounded.join(", "),
+        },
+        {
+            type: `${options.label} frame render (ms)`,
+            description: renderDurations.join(", "),
+        },
+    );
+    expect(errors.length).toBeGreaterThanOrEqual(options.minBracketed);
+    for (const error of errors) {
+        expect(Math.abs(error)).toBeLessThanOrEqual(SYNC_TOLERANCE_MS);
+    }
+    for (const duration of renderDurations) {
+        expect(duration).toBeLessThanOrEqual(FRAME_RENDER_TOLERANCE_MS);
+    }
+    expect(samples[samples.length - 1].showMs).toBeGreaterThan(
+        samples[0].showMs + options.minAdvanceMs,
+    );
 }
 
 interface EditorClock {
@@ -398,6 +491,17 @@ test("3D View follows the editor and saves the venue", async ({
     await expectWindowPage(view3d, "0");
     await expectPausedInSync(editor, view3d);
 
+    if (webgl) {
+        // Wait for progressive launch stages to settle before measuring
+        // steady-state playback sync; immediate Play during load is covered
+        // by its own test below.
+        await expect(view3d.getByTestId("view3d-scene")).toHaveAttribute(
+            "data-scene-settled",
+            "true",
+            { timeout: 60_000 },
+        );
+    }
+
     // Play: the window's clock runs with the editor's.
     await editor.getByTestId("timeline-play").click();
     await expect(view3d.getByTestId("view3d-sync-readout")).toHaveAttribute(
@@ -405,37 +509,16 @@ test("3D View follows the editor and saves the venue", async ({
         "true",
     );
     // Sample the window's show time for a few seconds of playback, and
-    // compare each sample with the editor's playback position at the same
-    // wall time, interpolated between the clocks the editor published around
-    // it. The editor's on-screen clock isn't the reference while playing: it
-    // re-renders through React and lagged its own audio position by up to
-    // ~160 ms on a loaded headless box.
-    const samples: EditorSample[] = [];
-    for (let i = 0; i < 24; i++) {
-        samples.push(await sampleWindow(view3d));
-        await editor.waitForTimeout(150);
-    }
-    // The next heartbeat brackets the last samples.
-    await editor.waitForTimeout(1200);
-    const clocks = await editorClocks(app);
-    const errors = samples.flatMap((sample) => {
-        const expected = editorShowMsAt(clocks, sample.wallMs);
-        return expected === null ? [] : [sample.showMs - expected];
+    // compare each sample with the editor's playback position at Readout's
+    // own wall timestamp, interpolated between the clocks the editor
+    // published around it. Frame render duration is checked separately so a
+    // render stall is reported distinctly from clock drift.
+    await expectPlaybackSyncAndSmoothFrames(app, editor, view3d, testInfo, {
+        count: 24,
+        minBracketed: 15,
+        minAdvanceMs: 2000,
+        label: "while playing",
     });
-    const rounded = errors.map((e) => Math.round(e * 10) / 10);
-    console.log("3D View sync error while playing (ms):", rounded.join(", "));
-    testInfo.annotations.push({
-        type: "sync error while playing (ms)",
-        description: rounded.join(", "),
-    });
-    expect(errors.length).toBeGreaterThanOrEqual(15);
-    for (const error of errors) {
-        expect(Math.abs(error)).toBeLessThanOrEqual(SYNC_TOLERANCE_MS);
-    }
-    // The window's show time advanced with playback.
-    expect(samples[samples.length - 1].showMs).toBeGreaterThan(
-        samples[0].showMs + 2000,
-    );
 
     // Pause: the window holds where the editor holds.
     await editor.getByTestId("timeline-play").click();
@@ -612,4 +695,66 @@ test("3D View keeps following an editor that reloads", async ({
     );
     await editor.getByTestId("timeline-play").click();
     await expectPausedInSync(editor, view3d);
+});
+
+test("3D View stays smooth when playback starts immediately during load", async ({
+    electronApp,
+}, testInfo) => {
+    test.setTimeout(180_000);
+    const { app, page: editor } = electronApp;
+    await recordEditorClocks(app);
+    await app.evaluate(({ BrowserWindow }) => {
+        BrowserWindow.getAllWindows()[0]?.setBounds({
+            x: 0,
+            y: 0,
+            width: 1600,
+            height: 1000,
+        });
+    });
+    await expect(editor.getByTestId("timeline-page-ruler")).toBeVisible({
+        timeout: 20_000,
+    });
+
+    // Open the 3D View and start playback as soon as Frame 0's preview field
+    // is ready — without waiting for the venue, crowd, or full-resolution
+    // field to finish streaming in.
+    const opened = app.waitForEvent("window");
+    await editor.getByTestId("open-view3d").click();
+    const view3d = await opened;
+    await view3d.waitForLoadState();
+    await expect(view3d.getByTestId("view3d-overlay")).toBeVisible({
+        timeout: 20_000,
+    });
+    const webgl = (await glKind(view3d)) !== "none";
+    if (webgl) {
+        await expect(view3d.getByTestId("view3d-scene")).toHaveAttribute(
+            "data-field-ready",
+            "true",
+            { timeout: 20_000 },
+        );
+    }
+
+    await editor.getByTestId("timeline-play").click();
+    await expect(view3d.getByTestId("view3d-sync-readout")).toHaveAttribute(
+        "data-playing",
+        "true",
+    );
+
+    await expectPlaybackSyncAndSmoothFrames(app, editor, view3d, testInfo, {
+        count: 16,
+        minBracketed: 10,
+        minAdvanceMs: 1200,
+        label: "immediate-play",
+    });
+
+    // Pausing lets deferred progressive stages finish settling.
+    await editor.getByTestId("timeline-play").click();
+    await expectPausedInSync(editor, view3d);
+    if (webgl) {
+        const scene = view3d.getByTestId("view3d-scene");
+        await expect(scene).toHaveAttribute("data-scene-settled", "true", {
+            timeout: 60_000,
+        });
+        await expect(scene).toHaveAttribute("data-kit", /.+/);
+    }
 });
