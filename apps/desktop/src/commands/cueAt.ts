@@ -106,13 +106,16 @@ export function momentOfIndex(
     };
 }
 
-/** `at` as a beat to write, or the refusal naming the part at fault (`param` is its path) */
-export function resolveAt(
+/**
+ * The playhead beat `at` names (0 for Home), or the refusal naming the part at fault (`param` is
+ * its path). Cues turn it into the beat they sit on (`resolveAt`); an Outline change is written on
+ * the beat the Inspector would write it on with the playhead there (`outlineWriteBeat`).
+ */
+export function playheadOfAt(
     at: CueAt,
     flags: readonly PageFlag<AtPage>[],
-    beats: readonly { readonly id: number }[],
     param = "at",
-): ResolvedAt | { refusal: CommandRefusal } {
+): { playhead: number } | { refusal: CommandRefusal } {
     let playhead: number;
     if ("page" in at) {
         const flag = flags.find((f) => f.page.id === at.page);
@@ -164,7 +167,19 @@ export function resolveAt(
             };
         playhead = at.beat;
     }
-    const beat = playheadCueBeat(beats, playhead);
+    return { playhead };
+}
+
+/** `at` as a beat to write, or the refusal naming the part at fault (`param` is its path) */
+export function resolveAt(
+    at: CueAt,
+    flags: readonly PageFlag<AtPage>[],
+    beats: readonly { readonly id: number }[],
+    param = "at",
+): ResolvedAt | { refusal: CommandRefusal } {
+    const head = playheadOfAt(at, flags, param);
+    if ("refusal" in head) return head;
+    const beat = playheadCueBeat(beats, head.playhead);
     if (!beat)
         return {
             refusal: refuse(

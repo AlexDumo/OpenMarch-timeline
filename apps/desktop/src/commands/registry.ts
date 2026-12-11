@@ -6,6 +6,8 @@ import { addPagesCommand, splitPageCommand } from "./pages";
 import { deletePagesCommand } from "./pageDeletes";
 import { mergeMoveCommand, splitMoveCommand } from "./moveEdits";
 import { setTempoCommand } from "./setTempo";
+import { setTimeSignatureCommand } from "./setTimeSignature";
+import { editPropsCommand } from "./editProps";
 import {
     arrangePerformersCommand,
     movePerformersCommand,
@@ -40,6 +42,7 @@ export const COMMANDS: readonly AnyCommand[] = [
     splitMoveCommand,
     mergeMoveCommand,
     setTempoCommand,
+    setTimeSignatureCommand,
     arrangePerformersCommand,
     movePerformersCommand,
     placePerformersCommand,
@@ -50,6 +53,7 @@ export const COMMANDS: readonly AnyCommand[] = [
     setHoldStyleCommand,
     defineAsShownCommand,
     unsetKeyframesCommand,
+    editPropsCommand,
     placeShapeCommand,
 ];
 

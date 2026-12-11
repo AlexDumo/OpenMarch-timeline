@@ -13,6 +13,7 @@ import { pagePreviewTool } from "./tools/pagePreview";
 import { readTools } from "./tools/readTools";
 import { sessionTools } from "./tools/sessionTools";
 import { settingsTools } from "./tools/settingsTools";
+import { configureShowSettingsTool } from "./tools/showSettingsTools";
 import { undoTool } from "./tools/undoTool";
 
 /**
@@ -99,6 +100,7 @@ export function allAgentTools(): AgentToolSpec[] {
         runChecksTool(),
         ...contextTools(),
         ...settingsTools(),
+        configureShowSettingsTool(),
         ...sessionTools(),
         pagePreviewTool(),
         ...agentCommands()

@@ -77,6 +77,12 @@ const EXAMPLES: Record<string, { valid: unknown[]; invalid: unknown[] }> = {
         valid: [
             { template: "COLLEGE_FOOTBALL_FIELD_WITH_END_ZONES" },
             { template: "PRO_FOOTBALL_FIELD_NO_END_ZONES", keep: "lines" },
+            { settings: { step_size_inches: 30, use_hashes: false } },
+            { lines: [{ op: "add", axis: "x" }] },
+            {
+                template: "COLLEGE_FOOTBALL_FIELD_WITH_END_ZONES",
+                lines: [{ op: "remove", lines: [{ axis: "x", steps: 80 }] }],
+            },
         ],
         invalid: [
             {},
@@ -84,6 +90,22 @@ const EXAMPLES: Record<string, { valid: unknown[]; invalid: unknown[] }> = {
             { template: "MOON" },
             { template: "PRO_FOOTBALL_FIELD_NO_END_ZONES", keep: "all" },
             { template: "PRO_FOOTBALL_FIELD_NO_END_ZONES", extra: true },
+            { keep: "none" },
+            { settings: { step_size: 30 } },
+            { settings: { image_opacity: 2 } },
+            { lines: [] },
+            { lines: [{ op: "spin", axis: "x" }] },
+            { lines: [{ op: "remove", lines: [{ axis: "x", steps: 3.3 }] }] },
+            {
+                lines: [
+                    {
+                        op: "move",
+                        lines: [{ axis: "x", steps: 0 }],
+                        by: 1,
+                        to: 2,
+                    },
+                ],
+            },
             null,
             [],
         ],
@@ -251,6 +273,32 @@ const EXAMPLES: Record<string, { valid: unknown[]; invalid: unknown[] }> = {
             { range: { start_beat: 1, end_beat: 9 }, bpm: 120 },
         ],
     },
+    // Time signatures need a show with counts: their valid calls are in setTimeSignature.test.ts
+    set_time_signature: {
+        valid: [],
+        invalid: [
+            {},
+            { measure: 1 },
+            { measure: 1.5, time_signature: "3/4" },
+            { measure: 1, time_signature: "7/5" },
+            { measure: 1, time_signature: "five four" },
+            { measure: 1, time_signature: "7/8", grouping: "2+2" },
+            { measure: 1, time_signature: "3/4", only_this_measure: "yes" },
+        ],
+    },
+    // Prop edits need props: their valid calls are in editProps.test.ts
+    edit_props: {
+        valid: [],
+        invalid: [
+            {},
+            { props: [] },
+            { props: [1] },
+            { props: [1, 1], locked: true },
+            { props: [1], surface: "lava" },
+            { props: [1], outline: { width_m: 2 } },
+            { props: [1], outline: { at: { beat: 1 }, width_m: -1 } },
+        ],
+    },
     // Cue edits need a show with pages: their valid calls are in cues.test.ts
     set_equipment: {
         valid: [],
@@ -330,6 +378,7 @@ describe("the command registry", () => {
             "split_move",
             "merge_move_into_page",
             "set_tempo",
+            "set_time_signature",
             "arrange_performers",
             "move_performers",
             "place_performers",
@@ -344,6 +393,7 @@ describe("the command registry", () => {
             "set_hold_style",
             "define_as_shown",
             "unset_keyframes",
+            "edit_props",
             "place_shape",
         ]);
         // Swap says where with `when`, a page or the person's time selection as read (#1600)
@@ -377,10 +427,9 @@ describe("the command registry", () => {
                 expect(JSON.parse(JSON.stringify(tool))).toEqual(tool);
             }
             const field = agentToolOf(configureFieldCommand)!;
-            // A write takes the open show's id first (ADR 0022 §4 "Which show")
-            expect(field.inputSchema).toMatchObject({
-                required: ["show", "template"],
-            });
+            // A write takes the open show's id first (ADR 0022 §4 "Which show"); the template,
+            // settings and lines are each optional, at least one checked when it runs
+            expect(field.inputSchema).toMatchObject({ required: ["show"] });
             expect(field.annotations).toMatchObject({
                 destructiveHint: true,
                 idempotentHint: true,
