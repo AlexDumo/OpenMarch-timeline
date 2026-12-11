@@ -226,7 +226,10 @@ export const arrangePerformersCommand: CommandDefinition<ArrangeParams> = {
                             refusal: refuse(
                                 "invalid_params",
                                 tolgee.t("commands.arrangePerformers.needTwo"),
-                                { param: "performers" },
+                                {
+                                    param: "performers",
+                                    expected: "at least 2 marchers or props",
+                                },
                             ),
                         };
                     return arranged(
@@ -236,6 +239,7 @@ export const arrangePerformersCommand: CommandDefinition<ArrangeParams> = {
                         pivot ? pixelsOf(field, pivot) : undefined,
                     );
                 },
+                param: "performers",
                 summary: {
                     done: tolgee.t("commands.arrangePerformers.summary", {
                         count,
@@ -312,6 +316,7 @@ export const movePerformersCommand: CommandDefinition<MoveParams> = {
                         x: r.x + dx,
                         y: r.y + dy,
                     })),
+                param: "performers",
                 summary: {
                     done: tolgee.t("commands.movePerformers.summary", {
                         count: ids.length,
@@ -394,6 +399,7 @@ export const placePerformersCommand: CommandDefinition<PlaceParams> = {
                         marcher_id: r.marcher_id,
                         ...spots.get(r.marcher_id)!,
                     })),
+                param: "positions.performer",
                 summary: {
                     done: tolgee.t("commands.placePerformers.summary", {
                         count: positions.length,

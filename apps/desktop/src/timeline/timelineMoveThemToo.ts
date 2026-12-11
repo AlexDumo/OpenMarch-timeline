@@ -394,6 +394,8 @@ export async function moveMarchersAndOfferFollowUp({
             owned = ownMovers(target, marcherIds);
         },
     });
+    // The resolver's change re-reads them (`PlacedBoxesOverlay`), except where nobody moves (#455)
+    if (writesShapes) invalidatePlacedBoxes();
     // An agent's edit says what happened in its result, never to the person
     if (quiet) return result;
     const mark = editHistoryMark();
@@ -406,8 +408,6 @@ export async function moveMarchersAndOfferFollowUp({
     // A mid-page position that left members of the flag's shape in another move
     if (result.droppedFromShapes)
         showDroppedAtFlagToast(result.droppedFromShapes);
-    // The resolver's change re-reads them (`PlacedBoxesOverlay`), except where nobody moves (#455)
-    if (writesShapes) invalidatePlacedBoxes();
     if (membership && membership.leaves.length > 0)
         showLeftBoxToast(membership.leaves, (refill, save) =>
             moveMarchersAndOfferFollowUp({

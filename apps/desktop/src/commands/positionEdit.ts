@@ -83,6 +83,11 @@ export interface PositionEditSpec {
         | Promise<NewPosition[] | { refusal: CommandRefusal }>;
     /** The summary once written, and on a dry run */
     readonly summary: { readonly done: string; readonly dryRun: string };
+    /**
+     * The parameter that names the marchers, for refusals that name ids ("performers",
+     * "positions.performer"); its schema tells their kind at the agent boundary
+     */
+    readonly param: string;
     /** Refuse when some of `marchers` aren't in the show (`not_found`); else they're skipped */
     readonly allMustExist?: boolean;
 }
@@ -113,7 +118,11 @@ async function planEdit(
         plan = planCanvasEdit(resolved.state);
     } else plan = planCanvasEdit();
     if (!plan.ok) return { refusal: timelineRefusal(plan.error) };
-    const revision = showRevision();
+    // From before the command read anything, so a change while it read is caught (an edit, or the
+    // cold build after one, that the resolver hasn't caught up with yet)
+    const revision = ctx.revisionAtStart ?? showRevision();
+    // Every committed write has reached the resolver before positions are read from it
+    await timelineResolverSettled();
     let records;
     try {
         records = timelineCoordinateRecords(plan.beat, spec.marchers);
@@ -127,8 +136,8 @@ async function planEdit(
         return {
             refusal: refuse(
                 "not_found",
-                tolgee.t("commands.refusals.notFound", { param: "marchers" }),
-                { param: "marchers", ids: unknown },
+                tolgee.t("commands.refusals.notFound", { param: spec.param }),
+                { param: spec.param, ids: unknown },
             ),
         };
     // A locked item stays put: an edit naming one is refused rather than half done
@@ -139,7 +148,7 @@ async function planEdit(
     if (locked.size > 0)
         return {
             refusal: refuse("locked", tolgee.t("commands.refusals.locked"), {
-                param: "marchers",
+                param: spec.param,
                 ids: [...locked],
             }),
         };
@@ -151,7 +160,12 @@ async function planEdit(
     // Basic leaves a marcher it can't edit on this page where it is (V-203), with its toast
     const basicLocked = withoutLockedMarchers(plan.target, moves).locked;
     if (moves.length > 0 && basicLocked.length === moves.length)
-        return { refusal: timelineRefusal(basicLockedRefusal(basicLocked)) };
+        return {
+            refusal: {
+                ...timelineRefusal(basicLockedRefusal(basicLocked)),
+                param: spec.param,
+            },
+        };
     return {
         plan: {
             target: plan.target,

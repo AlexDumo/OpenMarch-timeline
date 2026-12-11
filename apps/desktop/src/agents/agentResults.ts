@@ -54,9 +54,14 @@ export function agentRefusal(
         schema && refusal.param !== undefined
             ? idKindAt(schema, refusal.param.split("."))
             : undefined;
+    // An id parameter that was missing or in the wrong form says what it takes, never "a
+    // number"; a command's own `expected` (a count, say) stands
+    const typeOnly =
+        refusal.expected === undefined ||
+        /^an? (number|string|null)/.test(refusal.expected);
     const out: AgentRefusal = {
         ...rest,
-        ...(kind && refusal.code === "invalid_params"
+        ...(kind && refusal.code === "invalid_params" && typeOnly
             ? { expected: expectedId(kind) }
             : {}),
     };

@@ -2,6 +2,7 @@ import { useTranslate } from "@tolgee/react";
 import { useUiSettingsStore } from "@/stores/UiSettingsStore";
 import { activeFieldEditor } from "@/field/editor/activeFieldEditor";
 import { anchorPoint } from "@/field/editor/selectionPivot";
+import { getCenterFromCoordinates } from "@/utilities/CoordinateActions";
 import { boundsOf } from "@/field/editor/groupTransform";
 import { runCommand } from "@/commands/runCommand";
 import { swapMarchersCommand } from "@/commands/swapMarchers";
@@ -32,18 +33,27 @@ function pivotOf(
 }
 
 /**
- * What Flip mirrors the marchers at `pages` about (`pivotOf`). A pivot set on a cell of the box is
- * pinned to that spot on the field first, so it stays put: flipping again, or undoing, goes about
- * the same line rather than the far edge of the flipped box.
+ * What Flip mirrors the selection about: the pivot when one was set (`pivotOf`), else the center
+ * of everything selected, locked items included, as Flip always did (the command leaves locked
+ * items out of what it moves, not out of the center). `pin` pins a pivot set on a cell of the
+ * box to that spot once the flip has been written, so flipping again or undoing goes about the
+ * same line rather than the far edge of the flipped box.
  */
-function flipPivot(
+function flipAround(
     pages: readonly { marcher_id: number; x: number; y: number }[],
-): { x: number; y: number } | undefined {
-    const around = pivotOf(pages);
-    const editor = activeFieldEditor();
-    if (around && editor?.selectionPivotAnchor()?.kind === "box")
-        editor.pinSelectionPivot(around);
-    return around;
+): { around: { x: number; y: number } | undefined; pin: () => void } {
+    const pivot = pivotOf(pages);
+    const around =
+        pivot ??
+        (pages.length > 0 ? getCenterFromCoordinates([...pages]) : undefined);
+    return {
+        around,
+        pin: () => {
+            const editor = activeFieldEditor();
+            if (pivot && editor?.selectionPivotAnchor()?.kind === "box")
+                editor.pinSelectionPivot(pivot);
+        },
+    };
 }
 
 // eslint-disable-next-line max-lines-per-function
@@ -59,7 +69,6 @@ export function useAlignmentActionHandlers() {
     // Read when an action runs, so a settings change (such as a timeline zoom save) doesn't
     // re-render the handlers
     const setUiSettings = useUiSettingsStore((s) => s.setUiSettings);
-    const hasSelection = ready && selectedMarchers.length > 0;
     // Align, distribute and swap line up marchers and props alike; a locked item stays put
     const hasEditable = ready && selectedEditable.length > 0;
     // Why they're greyed out: nothing selected, or only locked items
@@ -74,12 +83,15 @@ export function useAlignmentActionHandlers() {
         enabled: hasEditable,
         disabledReason: noEditable,
     };
-    const forSelection = { enabled: hasSelection, disabledReason: noSelection };
     /**
      * Runs Arrange (`arrangePerformersCommand`, the command agents call too) on the selection
      * where the timeline edits; a refusal is toasted as these tools always did
      */
-    const arrange = (op: ArrangeOp, pivotPixels?: { x: number; y: number }) => {
+    const arrange = (
+        op: ArrangeOp,
+        pivotPixels?: { x: number; y: number },
+        onWritten?: () => void,
+    ) => {
         const pivot =
             pivotPixels && fieldProperties
                 ? {
@@ -98,7 +110,13 @@ export function useAlignmentActionHandlers() {
             { op, ...(pivot ? { pivot } : {}) },
             { surface: "person" },
         ).then(({ result, detail }) => {
-            if (!result.ok && detail !== undefined)
+            if (result.ok) {
+                onWritten?.();
+                return;
+            }
+            // Parameters come from the selection: a refusal of them (nothing editable left) is
+            // no edit to report, as before. The timeline's refusals are toasted
+            if (result.code !== "invalid_params" && detail !== undefined)
                 toastTimelineError(detail, t("marcherPages.errors.move"));
         });
     };
@@ -106,8 +124,8 @@ export function useAlignmentActionHandlers() {
     useActionHandler(
         "snapToNearestCustomFraction",
         () => arrange("round_to_grid"),
-        // Nothing selected, nothing to round: greyed out, saying so, not a click that does nothing
-        forSelection,
+        // Nothing to round (nothing selected, or only locked items): greyed out, saying why
+        forEditable,
     );
 
     useActionHandler("lockX", () => {
@@ -151,19 +169,21 @@ export function useAlignmentActionHandlers() {
     useActionHandler(
         "flipHorizontal",
         () => {
-            const pivot = flipPivot(getSelectedMarcherPages());
-            arrange("mirror_side_to_side", pivot);
+            const { around, pin } = flipAround(getSelectedMarcherPages());
+            arrange("mirror_side_to_side", around, pin);
         },
-        forSelection,
+        // Only locked items selected: nothing would flip, so it's greyed out, saying why
+        forEditable,
     );
 
     useActionHandler(
         "flipVertical",
         () => {
-            const pivot = flipPivot(getSelectedMarcherPages());
-            arrange("mirror_front_to_back", pivot);
+            const { around, pin } = flipAround(getSelectedMarcherPages());
+            arrange("mirror_front_to_back", around, pin);
         },
-        forSelection,
+        // Only locked items selected: nothing would flip, so it's greyed out, saying why
+        forEditable,
     );
 
     useActionHandler(

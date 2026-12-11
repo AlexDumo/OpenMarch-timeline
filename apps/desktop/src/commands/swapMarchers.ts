@@ -82,6 +82,7 @@ export const swapMarchersCommand: CommandDefinition<SwapMarchersParams> = {
                         { marcher_id: b.marcher_id, x: a.x, y: a.y },
                     ];
                 },
+                param: "marchers",
                 summary: {
                     done: tolgee.t("commands.swapMarchers.summary"),
                     dryRun: tolgee.t("commands.swapMarchers.summaryDryRun"),

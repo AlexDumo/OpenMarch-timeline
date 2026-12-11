@@ -31,6 +31,12 @@ export interface CommandContext {
     readonly agent?: string;
     /** Whether this run's write has committed */
     committed(): boolean;
+    /**
+     * The show's revision when the call arrived, before the command read anything (ADR 0022
+     * amendment 2026-12-10): an agent's write checks it again inside the write, so nothing that
+     * changed while the command was reading or computing goes unseen
+     */
+    readonly revisionAtStart?: number;
 }
 
 /** What a command's agent tool looks like (ADR 0022 §3, Implementation notes > Tools and results) */

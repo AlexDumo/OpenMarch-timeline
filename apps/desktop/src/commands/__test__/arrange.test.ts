@@ -9,6 +9,7 @@ import {
 import { queryClient } from "@/global/queryClient";
 import { fieldPropertiesQueryOptions } from "@/hooks/queries/useFieldProperties";
 import { useEditorModeStore } from "@/stores/EditorModeStore";
+import { useUiSettingsStore } from "@/stores/UiSettingsStore";
 import { setSelectedMarchers } from "@/stores/SelectedMarchersStore";
 import { useTimelineSelectionStore } from "@/stores/TimelineSelectionStore";
 import { readShowTiming } from "@/timeline/showTiming";
@@ -28,6 +29,7 @@ import { runPositionEdit } from "../positionEdit";
 import { runCommand } from "../runCommand";
 import { isValidResult } from "../result";
 import type { CommandContext } from "../types";
+import { agentResult } from "@/agents/agentResults";
 
 /**
  * Arrange, Move and Place as an agent calls them (fork #1600 phase 2), and Arrange as the person's
@@ -35,7 +37,10 @@ import type { CommandContext } from "../types";
  * of 8 counts each; page 2's box is beats 9 to 17.
  */
 
+const initialUiSettings = useUiSettingsStore.getState().uiSettings;
+
 afterEach(() => {
+    useUiSettingsStore.setState({ uiSettings: initialUiSettings });
     stopTimelineResolver();
     useTimelineSelectionStore.getState().reset();
     useEditorModeStore.setState({ mode: "expert" });
@@ -196,6 +201,146 @@ describeDbTests("position commands", (it) => {
         expect(await getCurrentUndoGroup(db)).toBe(group);
     });
 
+    it("refusals reach the agent naming the right parameter, with prefixed ids", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        await startTimelineResolver(db);
+        const page = await page2Of(db);
+        const asAgentSees = async (
+            command: Parameters<typeof runCommand>[0],
+            params: unknown,
+        ) =>
+            agentResult(
+                (await agent(db, command, params)).result,
+                command.params,
+            );
+        expect(
+            await asAgentSees(arrangePerformersCommand, {
+                performers: [8, 9999],
+                op: "line_front_to_back",
+                when: { page },
+            }),
+        ).toMatchObject({
+            ok: false,
+            code: "not_found",
+            param: "performers",
+            ids: ["m_9999"],
+        });
+        expect(
+            await asAgentSees(placePerformersCommand, {
+                positions: [{ performer: 9999, x_steps: 0, y_steps: 0 }],
+                when: { page },
+            }),
+        ).toMatchObject({
+            ok: false,
+            code: "not_found",
+            param: "positions.performer",
+            ids: ["m_9999"],
+        });
+        // A count, not an id's form: the command's own `expected` stands
+        expect(
+            await asAgentSees(arrangePerformersCommand, {
+                performers: [8],
+                op: "space_side_to_side",
+                when: { page },
+            }),
+        ).toMatchObject({ expected: "at least 2 marchers or props" });
+    });
+
+    it("every op and direction does what its name says", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        await startTimelineResolver(db);
+        const page = await page2Of(db);
+        const field = await queryClient.fetchQuery(
+            fieldPropertiesQueryOptions(),
+        );
+        const step = field.pixelsPerStep;
+        const run = async (
+            command: Parameters<typeof runCommand>[0],
+            params: object,
+        ) => {
+            const { result } = await agent(db, command, {
+                ...params,
+                when: { page },
+            });
+            expect(result.ok, JSON.stringify(result)).toBe(true);
+            await timelineResolverSettled();
+        };
+        // Moves: each direction from where 8 stands
+        for (const [toward, dx, dy] of [
+            ["back", 0, -2],
+            ["side_1", -2, 0],
+            ["side_2", 2, 0],
+        ] as const) {
+            const [x, y] = positionAt(8, 17);
+            await run(movePerformersCommand, {
+                performers: [8],
+                toward,
+                steps: 2,
+            });
+            expect(positionAt(8, 17)[0]).toBeCloseTo(x + dx * step);
+            expect(positionAt(8, 17)[1]).toBeCloseTo(y + dy * step);
+        }
+        // Mirror side to side about a pivot: x' = 2·pivot − x
+        await run(placePerformersCommand, {
+            positions: [
+                { performer: 8, x_steps: 2, y_steps: 10 },
+                { performer: 9, x_steps: 6, y_steps: 10 },
+            ],
+        });
+        await run(arrangePerformersCommand, {
+            performers: [8, 9],
+            op: "mirror_side_to_side",
+            pivot: { x_steps: 0, y_steps: 0 },
+        });
+        const stepsOf = (id: number) => {
+            const [x, y] = positionAt(id, 17);
+            return [
+                (x - field.centerFrontPoint.xPixels) / step,
+                (field.centerFrontPoint.yPixels - y) / step,
+            ];
+        };
+        expect(stepsOf(8)[0]).toBeCloseTo(-2);
+        expect(stepsOf(9)[0]).toBeCloseTo(-6);
+        // Space front to back: three marchers, the middle one halfway
+        await run(placePerformersCommand, {
+            positions: [
+                { performer: 8, x_steps: 0, y_steps: 4 },
+                { performer: 9, x_steps: 0, y_steps: 5 },
+                { performer: 10, x_steps: 0, y_steps: 12 },
+            ],
+        });
+        await run(arrangePerformersCommand, {
+            performers: [8, 9, 10],
+            op: "space_front_to_back",
+        });
+        expect(stepsOf(9)[1]).toBeCloseTo(8);
+        // Round to the grid, to whole steps as the person's Coordinate rounding says
+        useUiSettingsStore.setState((state) => ({
+            uiSettings: {
+                ...state.uiSettings,
+                coordinateRounding: {
+                    ...state.uiSettings.coordinateRounding,
+                    nearestXSteps: 1,
+                    nearestYSteps: 1,
+                },
+            },
+        }));
+        await run(placePerformersCommand, {
+            positions: [{ performer: 8, x_steps: 1.4, y_steps: 3.6 }],
+        });
+        await run(arrangePerformersCommand, {
+            performers: [8],
+            op: "round_to_grid",
+        });
+        const [rx, ry] = stepsOf(8);
+        expect(Math.abs(rx - Math.round(rx))).toBeLessThan(1e-3);
+        expect(Math.abs(ry - Math.round(ry))).toBeLessThan(1e-3);
+    });
+
     it("an agent's edit isn't written when the show changed between its read and its write", async ({
         db,
         marchersAndPages: _,
@@ -209,6 +354,7 @@ describeDbTests("position commands", (it) => {
             dryRun: false,
             committed: () => false,
         };
+        // (runCommand takes the revision when a call arrives; here the edit reads it itself)
         const result = await runPositionEdit(
             {
                 marchers: [8],
@@ -225,6 +371,7 @@ describeDbTests("position commands", (it) => {
                     return records.map((r) => ({ ...r, x: r.x + 50 }));
                 },
                 summary: { done: "Done.", dryRun: "Would." },
+                param: "marchers",
             },
             ctx,
         );
