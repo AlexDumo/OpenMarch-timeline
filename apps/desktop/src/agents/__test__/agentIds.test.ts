@@ -162,6 +162,18 @@ describe("decoding an agent's ids", () => {
         expect(idKindAt(params, ["marchers"])).toBe("m");
         expect(idKindAt(params, ["marchers", "1"])).toBe("m");
         expect(idKindAt(params, ["note"])).toBeUndefined();
+        // A path past an id isn't one: a union's object option isn't taken for its list of ids
+        expect(idKindAt(params, ["marchers", "section"])).toBeUndefined();
+        expect(idKindAt(params, ["when", "page", "x"])).toBeUndefined();
+        const either = z.object({
+            who: z.union([
+                z.array(idSchema("m")),
+                z.object({ section: z.string() }),
+            ]),
+        });
+        expect(idKindAt(either, ["who", "section"])).toBeUndefined();
+        expect(idKindAt(either, ["who", "0"])).toBe("m");
+        expect(idKindAt(either, ["who"])).toBe("m");
         // A missing or null id says what it takes, never "a number"
         expect(
             agentRefusal(

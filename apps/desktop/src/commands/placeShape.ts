@@ -1,11 +1,13 @@
 import { z } from "zod";
-import type { FieldProperties } from "@openmarch/core";
+import type { FieldProperties, Resolver } from "@openmarch/core";
 import tolgee from "@/global/singletons/Tolgee";
 import { queryClient } from "@/global/queryClient";
 import { dbMarcherToMarcher } from "@/global/classes/Marcher";
 import { idSchema } from "@/agents/agentIds";
 import { showRevision } from "@/agents/showRevision";
 import { getMarcherRowsIncludingItems } from "@/db-functions/marcher";
+import { readShapeRecipesOf } from "@/db-functions/shapeRecipes";
+import { readTimelineEndBeats } from "@/db-functions/timelines";
 import { lockedItemMarcherIdsInTransaction } from "@/db-functions/lockedItems";
 import type { TimelineMoveResult } from "@/db-functions/timelineMoves";
 import type { DbTransaction } from "@/db-functions/types";
@@ -29,11 +31,14 @@ import {
     assignMarchersOf,
     shapeContextAt,
 } from "@/shapes/field/shapeFieldContext";
+import { boxesAt } from "@/shapes/placed/placedBox";
 import { planShape } from "@/shapes/tool/headlessPlacement";
 import {
-    placesNothing,
+    nobodyMovesIn,
+    standsAsPlaced,
     writePlacementIn,
     type PlacementWritten,
+    type ShapePlacement,
 } from "@/shapes/tool/shapePlacement";
 import type { AnyToolKind } from "@/shapes/tool/toolKind";
 import type { XY } from "@/shapes/types";
@@ -284,7 +289,13 @@ function shapeOf(
 async function performersOf(
     who: PlaceShapeParams["performers"],
     ctx: CommandContext,
-): Promise<{ ids: number[] } | { refusal: CommandRefusal }> {
+): Promise<
+    | {
+          ids: number[];
+          rows: Awaited<ReturnType<typeof getMarcherRowsIncludingItems>>;
+      }
+    | { refusal: CommandRefusal }
+> {
     const rows = await getMarcherRowsIncludingItems({ db: ctx.db });
     if (!Array.isArray(who)) {
         const ids = rows
@@ -298,7 +309,7 @@ async function performersOf(
                     { param: "performers.section" },
                 ),
             };
-        return { ids };
+        return { ids, rows };
     }
     const known = new Set(rows.map((r) => r.id));
     const unknown = who.filter((id) => !known.has(id));
@@ -324,7 +335,59 @@ async function performersOf(
                 ids: [...locked],
             }),
         };
-    return { ids: [...who] };
+    return { ids: [...who], rows };
+}
+
+/**
+ * Whether `placement` changes nothing for the marchers it would move (`placing`: Basic leaves its
+ * locked ones where they are): each stands on its spot, and they already stand as one placed shape
+ * of its kind. Read from the show the command writes to, so a call straight after another sees
+ * what that one wrote; the person's field may not have read it back yet.
+ */
+async function placesNothingFor(
+    placement: ShapePlacement,
+    placing: readonly number[],
+    beat: number,
+    resolver: Pick<Resolver, "positionAt">,
+    ctx: CommandContext,
+): Promise<boolean> {
+    const at = (id: number): XY | undefined => {
+        try {
+            const [x, y] = editingPositionAt(resolver, id, beat);
+            return { x, y };
+        } catch {
+            return undefined;
+        }
+    };
+    if (!nobodyMovesIn(placement, at, placing)) return false;
+    if (placement.plain) return true;
+    // A member Basic leaves where it is isn't asked about: a recipe it's in stands without it
+    const moving = new Set(placing);
+    const stays = new Set(
+        placement.members
+            .map((m) => m.marcherId)
+            .filter((id) => !moving.has(id)),
+    );
+    const recipes = (
+        await readShapeRecipesOf({ db: ctx.db, marcherIds: placing })
+    ).map((r) => ({
+        ...r,
+        members: r.members.filter((m) => !stays.has(m.marcherId)),
+    }));
+    const ends = await readTimelineEndBeats(
+        ctx.db,
+        recipes.flatMap((r) => (r.timelineId === null ? [] : [r.timelineId])),
+    );
+    return standsAsPlaced(
+        placement,
+        boxesAt({
+            recipes,
+            endBeatOf: (id) => (id === null ? 0 : ends.get(id)),
+            beat,
+            positionOf: at,
+        }),
+        placing,
+    );
 }
 
 /** The shape tool's checks as warnings naming marchers */
@@ -348,7 +411,7 @@ async function runPlaceShape(
     if (!plan.ok) return timelineRefusal(plan.error);
     const who = await performersOf(performers, ctx);
     if ("refusal" in who) return who.refusal;
-    const { ids } = who;
+    const { ids, rows } = who;
 
     const field = await queryClient.fetchQuery(fieldPropertiesQueryOptions());
     const made = shapeOf(shape, ids.length, field);
@@ -383,9 +446,7 @@ async function runPlaceShape(
         );
     const marchers = assignMarchersOf({
         ids,
-        marchers: (await getMarcherRowsIncludingItems({ db: ctx.db })).map(
-            dbMarcherToMarcher,
-        ),
+        marchers: rows.map(dbMarcherToMarcher),
         at,
         from,
         // Only a kind with an order along it (a Line) reads placed Lines; a circle and a box
@@ -440,6 +501,22 @@ async function runPlaceShape(
         warnings.length > 0 ? { warnings } : {};
     const placing = ids.filter((id) => !basicLocked.includes(id));
     const kindName = shape.kind;
+    // They already stand in this shape: nothing is written, as for the person's Place. Asked
+    // first, so a dry run says so too rather than what it would place
+    if (
+        await placesNothingFor(
+            planned.placement,
+            placing,
+            plan.beat,
+            resolver,
+            ctx,
+        )
+    )
+        return succeed(tolgee.t("commands.placeShape.unchanged"), {
+            target,
+            changed: { marchers: [] },
+            ...(ctx.dryRun ? { dryRun: true } : {}),
+        });
     if (ctx.dryRun)
         return succeed(
             tolgee.t("commands.placeShape.summaryDryRun", {
@@ -453,13 +530,6 @@ async function runPlaceShape(
                 ...withWarnings(planWarnings),
             },
         );
-    // They already stand in this shape: nothing is written, as for the person's Place
-    if (placesNothing(planned.placement, plan.beat))
-        return succeed(tolgee.t("commands.placeShape.unchanged"), {
-            target,
-            changed: { marchers: [] },
-        });
-
     let written: PlacementWritten;
     try {
         written = await writePlacementIn(planned.placement, {

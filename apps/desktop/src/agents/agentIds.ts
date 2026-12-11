@@ -329,8 +329,10 @@ export function idKindAt(
     schema: z.ZodType,
     path: readonly string[],
 ): IdKind | undefined {
+    // An id names the parameter only when the path ends at it: a path that goes on past it (a
+    // union's other option, `performers.section`, walked into a list of ids) isn't an id
     const kind = idKindOf(schema);
-    if (kind) return kind;
+    if (kind) return path.length === 0 ? kind : undefined;
     const def = defOf(schema);
     if (WRAPPERS.has(def.type))
         return def.innerType ? idKindAt(def.innerType, path) : undefined;

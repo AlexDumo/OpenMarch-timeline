@@ -28,7 +28,8 @@ import type { HeldMark } from "@/db-functions/timelineHeldArrival";
 import { windowWinsOverHold } from "@/timeline/heldRules";
 import { showLeftOutToast } from "../placed/leftOutToast";
 import { invalidatePlacedBoxes, placedBoxesAt } from "../placed/placedBoxStore";
-import type { ShapeContext } from "../types";
+import type { PlacedBox } from "../placed/placedBox";
+import type { ShapeContext, XY } from "../types";
 import { orderOf, targetsOf, type ToolState } from "./toolMachine";
 
 /**
@@ -152,10 +153,63 @@ export function placementOf(
     };
 }
 
+/** The members of `placement` in `ids`; null unless every one of `ids` is a member */
+function membersIn(
+    placement: ShapePlacement,
+    ids: readonly number[],
+): readonly ShapeRecipeMember[] | null {
+    const these = new Set(ids);
+    const spots = placement.members.filter((m) => these.has(m.marcherId));
+    return spots.length > 0 && spots.length === these.size ? spots : null;
+}
+
+/**
+ * Whether the members of `placement` in `ids` (every member unless given) already stand on their
+ * spots, `at` saying where each stands now
+ */
+export function nobodyMovesIn(
+    placement: ShapePlacement,
+    at: (marcherId: number) => XY | undefined,
+    ids: readonly number[] = placement.members.map((m) => m.marcherId),
+): boolean {
+    const spots = membersIn(placement, ids);
+    return (
+        spots !== null &&
+        spots.every((spot) => {
+            const now = at(spot.marcherId);
+            return (
+                now !== undefined &&
+                samePosition([now.x, now.y], [spot.x, spot.y])
+            );
+        })
+    );
+}
+
+/**
+ * Whether the members of `placement` in `ids` (every member unless given) already stand as one
+ * placed shape of its kind among `boxes`, the shapes shown at the moment written. Plain dots
+ * placed plain always do.
+ */
+export function standsAsPlaced(
+    placement: ShapePlacement,
+    boxes: readonly PlacedBox[],
+    ids: readonly number[] = placement.members.map((m) => m.marcherId),
+): boolean {
+    if (placement.plain) return true;
+    const these = new Set(ids);
+    return boxes.some(
+        (box) =>
+            box.recipe.kind === placement.recipe.kind &&
+            box.recipe.members.length === these.size &&
+            box.recipe.members.every((m) => these.has(m.marcherId)),
+    );
+}
+
 /**
  * Whether writing `placement` at `beat` would change nothing: nobody moves, and its members are
  * plain dots placed plain or already stand as one placed shape of its kind (a paste onto the same
- * marchers again). Placing it then writes nothing, so it costs no undo step.
+ * marchers again). Placing it then writes nothing, so it costs no undo step. Reads the shapes the
+ * person's field shows (`placedBoxesAt`).
  */
 export function placesNothing(
     placement: ShapePlacement,
@@ -168,22 +222,10 @@ export function placesNothing(
     } catch {
         return false;
     }
-    const to = new Map(placement.members.map((m) => [m.marcherId, m]));
-    const nobodyMoves =
-        now.length === ids.length &&
-        now.every((c) => {
-            const spot = to.get(c.marcher_id);
-            return (
-                spot !== undefined && samePosition([c.x, c.y], [spot.x, spot.y])
-            );
-        });
-    if (!nobodyMoves) return false;
-    if (placement.plain) return true;
-    return placedBoxesAt(beat).some(
-        (box) =>
-            box.recipe.kind === placement.recipe.kind &&
-            box.recipe.members.length === to.size &&
-            box.recipe.members.every((m) => to.has(m.marcherId)),
+    const at = new Map(now.map((c) => [c.marcher_id, { x: c.x, y: c.y }]));
+    return (
+        nobodyMovesIn(placement, (id) => at.get(id)) &&
+        standsAsPlaced(placement, placedBoxesAt(beat))
     );
 }
 
