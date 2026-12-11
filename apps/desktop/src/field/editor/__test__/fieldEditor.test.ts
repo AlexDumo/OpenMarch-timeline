@@ -3732,3 +3732,114 @@ describe("FieldEditor long press (tablet 1.5)", () => {
         expect(ports.openMenu).not.toHaveBeenCalled();
     });
 });
+
+describe("FieldEditor a locked shape while a move is isolated (owner, 2026-12-11)", () => {
+    // Marchers 1 to 4 in a row; 3 and 4 are faded outside the isolated move. A placed shape over
+    // 2 and 3 is locked (3 arrives in another move); 4 is in no shape
+    const SHAPE = [2, 3];
+    const lockedSetup = (selected: number[] = []) => {
+        const t = setup({ selected, dimmed: [3, 4] });
+        t.ports.lockedShapeOf = (id) => (SHAPE.includes(id) ? SHAPE : null);
+        t.ports.lockedShapeAt = (point, reach) =>
+            // Its outline runs along y = 120, from x = 200 to 300
+            Math.abs(point.y - 120) <= reach && point.x >= 200 && point.x <= 300
+                ? SHAPE
+                : null;
+        t.ports.refusedEdit = vi.fn();
+        return t;
+    };
+
+    it("selects the whole shape at a click on a faded member", () => {
+        const { editor, state } = lockedSetup([1]);
+        click(editor, 300, 101);
+        expect(state.selected).toEqual(SHAPE);
+    });
+
+    it("selects the whole shape at a click on a member in the move, with Shift too", () => {
+        const { editor, state } = lockedSetup([1]);
+        click(editor, 200, 101);
+        expect(state.selected).toEqual(SHAPE);
+        click(editor, EMPTY.x, EMPTY.y);
+        expect(state.selected).toEqual([]);
+        click(editor, 200, 101, { shift: true });
+        expect(state.selected).toEqual(SHAPE);
+    });
+
+    it("selects the whole shape at a click on its outline, and a click on empty field clears it", () => {
+        const { editor, state } = lockedSetup();
+        click(editor, 250, 121);
+        expect(state.selected).toEqual(SHAPE);
+        click(editor, EMPTY.x, EMPTY.y);
+        expect(state.selected).toEqual([]);
+    });
+
+    it("leaves a faded marcher in no shape out of reach: a click on it is a click on empty field", () => {
+        const { editor, state } = lockedSetup([1]);
+        click(editor, 400, 101);
+        expect(state.selected).toEqual([]);
+    });
+
+    it("selects a faded member's shape at a tap and at a right-click, for the menu's greyed-out entries", () => {
+        const { editor, state, ports } = lockedSetup();
+        editor.pointerDown(at(300, 101, { kind: "touch" }));
+        editor.pointerUp(at(300, 101, { kind: "touch" }));
+        expect(state.selected).toEqual(SHAPE);
+        state.selected = [1];
+        editor.pointerDown(at(300, 101, { button: 2 }));
+        editor.pointerUp(at(300, 101, { button: 2 }));
+        expect(state.selected).toEqual(SHAPE);
+        expect(ports.openMenu).toHaveBeenCalledWith(expect.anything(), 3);
+    });
+
+    it("moves nobody at a drag from a member, faded or not: it selects the shape and says why", () => {
+        for (const from of [300, 200]) {
+            const { editor, state, ports } = lockedSetup();
+            drag(editor, { x: from, y: 100 }, { x: from + 60, y: 160 });
+            expect(state.selected).toEqual(SHAPE);
+            expect(state.drops).toEqual([]);
+            expect(state.shown).toBeNull();
+            expect(ports.refusedEdit).toHaveBeenCalled();
+        }
+    });
+
+    it("never picks a faded member alone by reaching inside ($mod)", () => {
+        const { editor, state, ports } = lockedSetup();
+        ports.reachesInside = () => true;
+        click(editor, 300, 101, { ctrl: true });
+        expect(state.selected).toEqual(SHAPE);
+        drag(editor, { x: 300, y: 100 }, { x: 360, y: 160 }, { ctrl: true });
+        expect(state.drops).toEqual([]);
+    });
+
+    it("keeps the shape selected from a marquee, which takes no faded marcher", () => {
+        const { editor, state } = lockedSetup();
+        dragThrough(editor, [
+            [150, 50],
+            [450, 150],
+        ]);
+        expect(state.selected).toEqual([2]);
+    });
+
+    it("refuses to move or turn the selected shape from its box, its handles or the inspector", () => {
+        const { editor, state, ports } = lockedSetup(SHAPE);
+        // From inside the selection's box, between its marchers
+        drag(editor, { x: 250, y: 100 }, { x: 250, y: 160 });
+        // Its rotate handle, 20 units over its box's top edge
+        drag(editor, { x: 250, y: 70 }, { x: 320, y: 40 });
+        editor.rotateSelection(45);
+        editor.endRotation();
+        expect(state.drops).toEqual([]);
+        expect(state.selected).toEqual(SHAPE);
+        expect(ports.refusedEdit).toHaveBeenCalled();
+    });
+
+    it("selects the shape whole when the app asks for it whole, and never a faded member alone", () => {
+        const { editor, state } = lockedSetup();
+        editor.select(SHAPE);
+        expect(state.selected).toEqual(SHAPE);
+        editor.select([3]);
+        expect(state.selected).toEqual([]);
+        editor.select([1, 3, 4]);
+        expect(state.selected).toEqual([1]);
+    });
+});
