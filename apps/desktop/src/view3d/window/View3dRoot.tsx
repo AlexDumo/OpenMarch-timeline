@@ -1,10 +1,12 @@
 /**
- * Entry for the 3D View window (`?view=3d`, ADR 0010 D-3, design §7).
+ * Entry for the 3D View window (`view3d.html?view=3d`, ADR 0010 D-3, design §7).
  *
- * `main.tsx` loads this with a dynamic `import()`, so the editor doesn't pay
- * for three.js. The window gets the editor's query client setup, theme,
- * Tolgee and TitleBar, but none of the editor's contexts. Main passes the
- * show name, theme and language in the query string.
+ * Loaded directly from `view3d.html` (`src/view3d/window/main.tsx`) so opening
+ * the 3D View never parses the 2D editor, and `src/main.tsx` keeps a dynamic
+ * `import()` fallback for `?view=3d` so the editor never pays for three.js. The
+ * window gets the editor's query client setup, theme, Tolgee and TitleBar, but
+ * none of the editor's contexts. Main passes the show name, theme and language
+ * in the query string.
  *
  * `Scene.tsx` (P3.1) draws the venue, and `overlay/` (P3.3) floats the
  * venue, lighting and camera controls and the readout over it.
