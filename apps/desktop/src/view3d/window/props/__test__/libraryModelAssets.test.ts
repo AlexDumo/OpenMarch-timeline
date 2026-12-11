@@ -405,77 +405,102 @@ describe("holdChanges", () => {
 });
 
 describe("applyExportTextures (#1522)", () => {
-    const sceneWith = (...textures: Texture[]) => {
+    const sceneWith = (...maps: [Texture, Texture?][]) => {
         const scene = new Scene();
-        for (const map of textures)
+        for (const [map, normalMap] of maps)
             scene.add(
-                new Mesh(new BoxGeometry(), new MeshStandardMaterial({ map })),
+                new Mesh(
+                    new BoxGeometry(),
+                    new MeshStandardMaterial({ map, normalMap }),
+                ),
             );
         return scene;
     };
     const picture = (name: string) =>
         ({ name, close: vi.fn() }) as unknown as ImageBitmap;
+    const named = (texture: Texture) =>
+        (texture.image as unknown as { name: string }).name;
 
-    it("puts each larger texture on the texture its glTF index loaded", async () => {
-        const first = new Texture(picture("stored 0"));
-        const second = new Texture(picture("stored 1"));
-        const stored = second.image as unknown as { close: () => void };
-        const associations = new Map<unknown, { textures: number }>([
-            [first, { textures: 0 }],
-            [second, { textures: 1 }],
-        ]);
-        const larger = picture("larger 1");
+    it("puts each larger picture on the textures that show its glTF image", async () => {
+        // Written as glTF-transform does: images in list order, textures as materials use them,
+        // so texture 0 (the base color) shows image 1 and texture 1 (the normal map) image 0
+        const baseColor = new Texture(picture("stored image 1"));
+        const normal = new Texture(picture("stored image 0"));
+        const stored = baseColor.image as unknown as { close: () => void };
+        // A copy for UV 2, as GLTFLoader makes one: no record of its own, the same picture
+        const onUv2 = baseColor.clone();
+        onUv2.channel = 1;
+        const parser = {
+            associations: new Map<unknown, { textures: number }>([
+                [baseColor, { textures: 0 }],
+                [normal, { textures: 1 }],
+            ]),
+            json: { textures: [{ source: 1 }, { source: 0 }] },
+        };
+        const larger = picture("larger image 1");
         const applied = await applyExportTextures(
             {
-                scene: sceneWith(first, second),
-                parser: { associations } as never,
+                scene: sceneWith([baseColor, normal], [onUv2]),
+                parser: parser as never,
             },
             new Map([[1, "h1"]]),
             async () => new Uint8Array([1]),
             async () => larger,
         );
         expect(applied).toBe(1);
-        expect(second.image).toBe(larger);
-        expect(first.image).toEqual(
-            expect.objectContaining({ name: "stored 0" }),
-        );
+        expect(named(baseColor)).toBe("larger image 1");
+        expect(named(onUv2)).toBe("larger image 1");
+        expect(named(normal)).toBe("stored image 0");
         // The stored picture it replaced is let go
         expect(stored.close).toHaveBeenCalled();
     });
 
+    it("finds a webp texture's image through its extension", async () => {
+        const texture = new Texture(picture("stored"));
+        const parser = {
+            associations: new Map([[texture, { textures: 0 }]]),
+            json: {
+                textures: [{ extensions: { EXT_texture_webp: { source: 2 } } }],
+            },
+        };
+        await applyExportTextures(
+            { scene: sceneWith([texture]), parser: parser as never },
+            new Map([[2, "h"]]),
+            async () => new Uint8Array([1]),
+            async () => picture("larger"),
+        );
+        expect(named(texture)).toBe("larger");
+    });
+
     it("keeps a texture's own picture when its larger one can't be read or decoded", async () => {
         const texture = new Texture(picture("stored"));
-        const associations = new Map([[texture, { textures: 0 }]]);
-        const read = async () => undefined;
+        const parser = {
+            associations: new Map([[texture, { textures: 0 }]]),
+            json: { textures: [{ source: 0 }] },
+        };
+        const gltf = { scene: sceneWith([texture]), parser: parser as never };
         expect(
             await applyExportTextures(
-                {
-                    scene: sceneWith(texture),
-                    parser: { associations } as never,
-                },
+                gltf,
                 new Map([[0, "missing"]]),
-                read,
+                async () => undefined,
                 async () => picture("never"),
             ),
         ).toBe(0);
-        expect(texture.image).toEqual(
-            expect.objectContaining({ name: "stored" }),
-        );
-        const failing = await applyExportTextures(
-            { scene: sceneWith(texture), parser: { associations } as never },
-            new Map([[0, "bad"]]),
-            async () => new Uint8Array([1]),
-            async () => {
-                throw new Error("not an image");
-            },
-        );
-        expect(failing).toBe(0);
-        expect(texture.image).toEqual(
-            expect.objectContaining({ name: "stored" }),
-        );
+        expect(
+            await applyExportTextures(
+                gltf,
+                new Map([[0, "bad"]]),
+                async () => new Uint8Array([1]),
+                async () => {
+                    throw new Error("not an image");
+                },
+            ),
+        ).toBe(0);
+        expect(named(texture)).toBe("stored");
     });
 
-    it("names a model and its larger textures in one key, in texture order", () => {
+    it("names a model and its larger pictures in one key, in image order", () => {
         expect(
             withExportTextures(
                 "m",

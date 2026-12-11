@@ -57,8 +57,8 @@ describe("libraryModels", () => {
                     model: "m".repeat(64),
                     distant: "d".repeat(64),
                     thumbnail: "t",
-                    "export-texture-0": "e".repeat(64),
-                    "export-texture-3": "f".repeat(64),
+                    "export-image-0": "e".repeat(64),
+                    "export-image-3": "f".repeat(64),
                 },
             }),
         ]).values();

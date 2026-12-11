@@ -371,7 +371,7 @@ aliases, never shown as labels [owner, 2026-10-12, Q39–Q41, Q44].
   Light copy (`parts.light`); the 3D View's automatic fallback draws those
   copies first, then lowers the scene's quality. At Original, each
   texture that was shrunk is also kept larger, up to 4096 px, as its own part
-  (`parts["export-texture-<its index in the stored model>"]`). Only a
+  (`parts["export-image-<its image index in the stored GLB>"]`). Only a
   Full-quality video export puts them on the model as it loads (fork #1522);
   the 3D View keeps the 1024 px textures, and the geometry is stored once. Provisional caps:
   Equipment 2k, Garment 3k per body type, Prop 20k, Base floor 5k, Floor

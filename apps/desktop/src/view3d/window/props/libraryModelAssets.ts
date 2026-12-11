@@ -86,18 +86,41 @@ function parseKey(key: string): {
     return { hash: hash!, textures };
 }
 
+/** The glTF image a loaded texture shows, from GLTFLoader's record of the texture it made. */
+function imageIndexOf(
+    parser: Pick<GLTF["parser"], "associations" | "json">,
+    texture: Texture,
+): number | undefined {
+    const textureIndex = (
+        parser.associations.get(texture) as { textures?: number } | undefined
+    )?.textures;
+    if (textureIndex === undefined) return undefined;
+    const def = (
+        parser.json as {
+            textures?: {
+                source?: number;
+                extensions?: Record<string, { source?: number }>;
+            }[];
+        }
+    ).textures?.[textureIndex];
+    return def?.source ?? def?.extensions?.EXT_texture_webp?.source;
+}
+
 /**
- * Puts a model's larger textures on it as it loads (#1522): each loaded texture whose glTF index
- * has one gets its picture. Copies made for another UV set share the picture (`Source`), so they
- * change with it. A texture that can't be read or decoded keeps its own picture.
+ * Puts a model's larger pictures on it as it loads (#1522): each loaded texture showing a glTF
+ * image that has one gets it. Textures are matched by the picture they share (`Source`), so a copy
+ * GLTFLoader made for another UV set or texture transform changes with its original. A picture
+ * that can't be read or decoded stays as stored.
  */
 export async function applyExportTextures(
-    gltf: Pick<GLTF, "scene" | "parser">,
-    textures: ReadonlyMap<number, string>,
+    gltf: Pick<GLTF, "scene"> & {
+        parser: Pick<GLTF["parser"], "associations" | "json">;
+    },
+    images: ReadonlyMap<number, string>,
     read: ReadModelBytes,
     decode: (bytes: Uint8Array) => Promise<ImageBitmap> = decodeTexture,
 ): Promise<number> {
-    const byIndex = new Map<number, Set<Texture>>();
+    const textures: Texture[] = [];
     gltf.scene.traverse((object) => {
         const material = (object as Mesh).material as
             | Material
@@ -108,23 +131,27 @@ export async function applyExportTextures(
             : material
               ? [material]
               : [])
-            for (const value of Object.values(m)) {
-                if (!(value instanceof Texture)) continue;
-                const index = (
-                    gltf.parser.associations.get(value) as
-                        | { textures?: number }
-                        | undefined
-                )?.textures;
-                if (index === undefined || !textures.has(index)) continue;
-                const list = byIndex.get(index) ?? new Set<Texture>();
-                list.add(value);
-                byIndex.set(index, list);
-            }
+            for (const value of Object.values(m))
+                if (value instanceof Texture) textures.push(value);
     });
+    // The image behind each picture, from the textures GLTFLoader recorded
+    const imageOfSource = new Map<Texture["source"], number>();
+    for (const texture of textures) {
+        const image = imageIndexOf(gltf.parser, texture);
+        if (image !== undefined) imageOfSource.set(texture.source, image);
+    }
+    const byImage = new Map<number, Set<Texture>>();
+    for (const texture of textures) {
+        const image = imageOfSource.get(texture.source);
+        if (image === undefined || !images.has(image)) continue;
+        const list = byImage.get(image) ?? new Set<Texture>();
+        list.add(texture);
+        byImage.set(image, list);
+    }
     let applied = 0;
-    for (const [index, list] of byIndex) {
+    for (const [image, list] of byImage) {
         try {
-            const bytes = await read(textures.get(index)!);
+            const bytes = await read(images.get(image)!);
             if (!bytes) continue;
             const picture = await decode(bytes);
             const before = new Set<unknown>();
@@ -133,20 +160,21 @@ export async function applyExportTextures(
                 texture.image = picture;
                 texture.needsUpdate = true;
             }
-            for (const image of before)
-                (image as { close?: () => void } | null)?.close?.();
+            for (const old of before)
+                (old as { close?: () => void } | null)?.close?.();
             applied++;
         } catch (error) {
-            console.warn(`Kept texture ${index} as stored`, error);
+            console.warn(`Kept image ${image} as stored`, error);
         }
     }
     return applied;
 }
 
-/** A texture's picture, as GLTFLoader decodes one (no premultiplied alpha, not flipped). */
+/** A picture decoded as GLTFLoader's ImageBitmapLoader does: as stored, not flipped. */
 function decodeTexture(bytes: Uint8Array): Promise<ImageBitmap> {
     return createImageBitmap(new Blob([bytes.slice()]), {
         premultiplyAlpha: "none",
+        colorSpaceConversion: "none",
     });
 }
 

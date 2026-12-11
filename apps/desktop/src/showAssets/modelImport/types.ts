@@ -202,19 +202,20 @@ export interface ModelCredits {
 }
 
 /**
- * Beside an Original-detail model: one of its textures that was shrunk for the 3D View, larger (up
- * to `EXPORT_TEXTURE_CAP`), by its index in the stored model, for a Full-quality video export to
- * put on it (fork #1522)
+ * Beside an Original-detail model: one of its pictures that was shrunk for the 3D View, larger (up
+ * to `EXPORT_TEXTURE_CAP`), by its index among the stored GLB's images (`json.images`, which
+ * glTF-transform writes in `listTextures()` order), for a Full-quality video export to put on it
+ * (fork #1522). An image index, not a glTF texture index: one image can back several textures.
  */
-export type ExportTextureRole = `export-texture-${number}`;
+export type ExportTextureRole = `export-image-${number}`;
 
-/** The part role of the larger copy of the stored model's texture `index`. */
+/** The part role of the larger copy of the stored model's image `index`. */
 export const exportTextureRole = (index: number): ExportTextureRole =>
-    `export-texture-${index}`;
+    `export-image-${index}`;
 
-/** The texture index a part role names, or null when it isn't an export texture. */
+/** The image index a part role names, or null when it isn't an export picture. */
 export function exportTextureIndex(role: string): number | null {
-    const match = /^export-texture-(\d+)$/.exec(role);
+    const match = /^export-image-(\d+)$/.exec(role);
     return match ? Number(match[1]) : null;
 }
 

@@ -417,7 +417,7 @@ describe("importModel", () => {
             const textures = model.getRoot().listTextures();
             // Only the texture that was past the cap, by its index in the stored model
             const roles = Object.keys(original.parts).filter((role) =>
-                role.startsWith("export-texture-"),
+                role.startsWith("export-image-"),
             );
             expect(roles).toHaveLength(1);
             const index = exportTextureIndex(roles[0]!)!;
@@ -430,7 +430,7 @@ describe("importModel", () => {
             const light = imported(await run([picked("chair-2k.glb", glb)]));
             expect(
                 Object.keys(light.parts).some((role) =>
-                    role.startsWith("export-texture-"),
+                    role.startsWith("export-image-"),
                 ),
             ).toBe(false);
         });

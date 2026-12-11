@@ -789,7 +789,8 @@ function texturesOver(
 /**
  * The larger textures a Full video export puts on the stored model (#1522): for each texture of
  * the written model that was past the cap, its image before shrinking, at most
- * {@link EXPORT_TEXTURE_CAP} on an edge, as the part `export-texture-<its index in the model>`.
+ * {@link EXPORT_TEXTURE_CAP} on an edge, as the part `export-image-<its image index in the GLB>`
+ * (glTF-transform writes `json.images` in `listTextures()` order).
  */
 async function exportTextureParts(
     doc: Document,
