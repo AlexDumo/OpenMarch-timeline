@@ -66,6 +66,9 @@
  * its last click, by a change as long as its own change in took (a snap's
  * length when it came in at once). Between two horn states (winds) the
  * value underneath comes back as a cut on that click, as it always has.
+ * Momentary positions one after another, or one cutting another short,
+ * cover the same thing: after the last of them the performer goes back to
+ * where they were before the first.
  *
  * A position that takes effect on the very count of a catch has no time
  * before it: the toss wins until it is caught, and the change plays from
@@ -442,8 +445,11 @@ export function planHornChannel(
         }
         // in a catch position, the segment that was underneath going on is no change back
         if (staying && seg.cueId === under) continue;
-        /** What the performer was in, and under, before this segment. */
-        const before = { current, under, staying };
+        // What the performer was in, and under, before this segment. A
+        // position that takes over from a momentary one inherits what that
+        // one was covering: a second momentary position comes back to the
+        // place the first would have, not to the first.
+        const before = { current: back?.before ?? current, under, staying };
         staying = false;
         under = seg.cueId;
         if (target === current) {

@@ -738,6 +738,81 @@ describe("planHornChannel: a momentary position", () => {
         expectNoPop(stepsOver(events, 9, 14), "left flat into vertical");
     });
 
+    /** Where the plan leaves the performer, and every state it passes through from count `after`. */
+    const endOf = (cues: CueInput[], after = 0) => {
+        const events = eventsOf(cues);
+        wellFormed(events);
+        return {
+            events,
+            last: events[events.length - 1].state,
+            states: events.filter((e) => e.from >= after).map((e) => e.state),
+        };
+    };
+    const leftFlat = (id: number, count: number, length = 2) =>
+        cue(id, count, "builtin:rifle.leftFlat", { length });
+    const vertical = (id: number, count: number, length = 2) =>
+        cue(id, count, "builtin:rifle.vertical", { length });
+
+    it("followed at once by another returns, after the second, to what the first was covering: the default", () => {
+        // left flat on 10 for 2, vertical on 12 for 2, under the default
+        const { events, last } = endOf([leftFlat(1, 10), vertical(2, 12)]);
+        expect(last).toBe("up");
+        expect(
+            events.slice(-2).map((e) => [e.from, e.fromState, e.state]),
+        ).toEqual([
+            [14, "rifle.vertical", "up"],
+            [14.4, null, "up"],
+        ]);
+        expect(holdAt(events, 23)).toEqual(holdOf("rifle", "rifle.rightFlat"));
+        expectNoPop(stepsOver(events, 9, 16), "two momentary positions");
+    });
+
+    it("followed at once by another, under a lasting vertical, ends in vertical", () => {
+        const { last, states } = endOf(
+            [
+                cue(1, 2, "builtin:rifle.vertical"),
+                leftFlat(2, 10),
+                cue(3, 12, "builtin:rifle.rightFlat", { length: 2 }),
+            ],
+            14,
+        );
+        expect(last).toBe("rifle.vertical");
+        expect(states).not.toContain("rifle.leftFlat");
+    });
+
+    it("overlapped by another returns to what the first was covering", () => {
+        // left flat on 10 for 4; vertical on 12 for 4 cuts it
+        const { last, events } = endOf([
+            leftFlat(1, 10, 4),
+            vertical(2, 12, 4),
+        ]);
+        expect(last).toBe("up");
+        expect(events[events.length - 1].from).toBeGreaterThanOrEqual(16);
+        expect(holdAt(events, 23)).toEqual(holdOf("rifle", "rifle.rightFlat"));
+    });
+
+    it("three in a row return to what the first was covering", () => {
+        const { last, states } = endOf(
+            [leftFlat(1, 10), vertical(2, 12), leftFlat(3, 14)],
+            16.1,
+        );
+        expect(last).toBe("up");
+        expect(states).toEqual(["up"]);
+    });
+
+    it("directly after a catch, followed directly by another, ends in the catch position", () => {
+        // vertical from 2; a toss on 5 caught on 7; left flat on 7 for 2; vertical on 9 for 2
+        const { last, events } = endOf([
+            cue(1, 2, "builtin:rifle.vertical"),
+            toss(2, 5),
+            leftFlat(3, 7),
+            vertical(4, 9),
+        ]);
+        expect(last).toBe("rifle.rightFlat");
+        expect(holdAt(events, 23)).toEqual(holdOf("rifle", "rifle.rightFlat"));
+        expectNoPop(stepsOver(events, 6.5, 13), "two after a catch");
+    });
+
     it("of a horn keeps today's cut back on the count after it", () => {
         const events = eventsOf(
             [cue(1, 10, "builtin:horn.down", { length: 2, transition: 2 })],
