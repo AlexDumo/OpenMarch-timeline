@@ -290,11 +290,7 @@ describe.skipIf(process.env.OM_BENCH !== "1")(
             );
             const msFull = performance.now() - t0;
 
-            // Simulate a replan where 20 marchers were waiting on live changes
-            const simulatedPrev = {
-                ...first,
-                waiting: first.waiting.map((_, i) => i >= 180),
-            };
+            // planned once (fork #1682): the same inputs again reuse every plan
             const t1 = performance.now();
             const replan = planShow(
                 ids,
@@ -304,7 +300,7 @@ describe.skipIf(process.env.OM_BENCH !== "1")(
                 fp,
                 manifest,
                 cues,
-                simulatedPrev,
+                first,
                 null,
                 crabs,
                 null,
@@ -313,13 +309,13 @@ describe.skipIf(process.env.OM_BENCH !== "1")(
             const msReplan = performance.now() - t1;
             // eslint-disable-next-line no-console
             console.log(
-                `[BENCH] planShow-full: ${msFull.toFixed(1)} ms (replanned=${first.replanned}), planShow-waiting-replan: ${msReplan.toFixed(1)} ms (replanned=${replan.replanned})`,
+                `[BENCH] planShow-full: ${msFull.toFixed(1)} ms (replanned=${first.replanned}), planShow-same-inputs: ${msReplan.toFixed(1)} ms (replanned=${replan.replanned})`,
             );
             expect(first.replanned).toBe(MARCHERS);
-            expect(replan.replanned).toBe(20);
+            expect(replan.replanned).toBe(0);
         });
 
-        it("benchmarks right-foot live-change bake path (sync clip resolution at bake time)", async () => {
+        it("benchmarks the right-foot live-change path: plan, bake, then build each change", async () => {
             const body = await parseGltf("bodies/neutral-average.glb");
             let mesh: THREE.SkinnedMesh | null = null;
             body.scene.traverse((o) => {
@@ -352,7 +348,6 @@ describe.skipIf(process.env.OM_BENCH !== "1")(
             }));
 
             const tPlan0 = performance.now();
-            live.beginPass(60_000);
             const plan = planMarcher({
                 manifest,
                 heightClass: 1,
@@ -392,11 +387,20 @@ describe.skipIf(process.env.OM_BENCH !== "1")(
             baked.texture.dispose();
             const bakeMs = performance.now() - tBake0;
 
+            // each change as the scheduler builds it near the playhead
+            const tBuild0 = performance.now();
+            for (const site of plan.sites ?? [])
+                live.build(plainRow(site.row).row);
+            const buildMs = performance.now() - tBuild0;
+
             // eslint-disable-next-line no-console
             console.log(
-                `[BENCH] right-foot-bake: plan=${planMs.toFixed(1)} ms, clipResolve=${resolveMs.toFixed(1)} ms (syncLiveBuilds=${syncLiveBuilds}), bake=${bakeMs.toFixed(1)} ms, rows=${rowNames.size}`,
+                `[BENCH] right-foot-bake: plan=${planMs.toFixed(1)} ms, clipResolve=${resolveMs.toFixed(1)} ms (syncLiveBuilds=${syncLiveBuilds}), bake=${bakeMs.toFixed(1)} ms, rows=${rowNames.size}, ` +
+                    `changes=${plan.sites?.length ?? 0} built in ${buildMs.toFixed(1)} ms (${live.builds} builds)`,
             );
             expect(rowNames.size).toBeGreaterThan(0);
+            // planning and the bake build no change
+            expect(syncLiveBuilds).toBe(0);
         }, 30_000);
     },
 );

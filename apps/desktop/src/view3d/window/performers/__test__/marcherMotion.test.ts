@@ -19,6 +19,7 @@ import {
     planShow,
     STEP_AHEAD,
 } from "../marchers/marcherMotion";
+import { LiveSiteIndex } from "../marchers/liveSites";
 import { CUE_LEAD } from "@/view3d/core/marchers/cueInputs";
 import {
     hornEventAt,
@@ -155,8 +156,7 @@ describe("planning the show", () => {
         expect(spy).toHaveBeenCalled();
         spy.mockClear();
 
-        // Simulate one waiting marcher replanning after live changes finish
-        const prev = { ...initial, waiting: [false, true, false] };
+        // the same inputs: every plan is kept, and the drill isn't sampled again
         const replanned = planShow(
             ids,
             positions,
@@ -165,13 +165,11 @@ describe("planning the show", () => {
             fp,
             manifest,
             null,
-            prev,
+            initial,
         );
         expect(spy).not.toHaveBeenCalled();
-        expect(replanned.replanned).toBe(1);
-        expect(replanned.plans[0]).toBe(initial.plans[0]);
-        expect(replanned.plans[1]).not.toBe(initial.plans[1]);
-        expect(replanned.plans[2]).toBe(initial.plans[2]);
+        expect(replanned.replanned).toBe(0);
+        expect(replanned.plans).toEqual(initial.plans);
 
         // A new manifest instance invalidates cached plans without re-sampling drill
         const nextManifest: Manifest = Array.isArray(manifest)
@@ -1096,17 +1094,221 @@ describe("eyes front", () => {
     });
 });
 
-describe("changesSettled (fork #1666)", () => {
-    const plans = { needsTurns: false };
-    it("waits while plans were made with changes still to build", () => {
-        expect(changesSettled(null, true, true)).toBe(false);
-        expect(changesSettled(plans, false, true)).toBe(false);
+describe("changesSettled (fork #1666, #1682)", () => {
+    it("waits for the plans", () => {
+        expect(changesSettled(null, true)).toBe(false);
     });
-    it("settles on the replan made with nothing left to build", () => {
-        expect(changesSettled(plans, true, false)).toBe(true);
+    it("settles once planned, whatever is built: each export frame builds its own", () => {
+        expect(changesSettled({ needsTurns: false }, false)).toBe(true);
     });
     it("waits for the turns pack the plans need", () => {
-        expect(changesSettled({ needsTurns: true }, true, false)).toBe(false);
-        expect(changesSettled({ needsTurns: true }, true, true)).toBe(true);
+        expect(changesSettled({ needsTurns: true }, false)).toBe(false);
+        expect(changesSettled({ needsTurns: true }, true)).toBe(true);
+    });
+});
+
+describe("playing a built direction change (fork #1682)", () => {
+    // the corner of "playing a crossfade": 4 counts of 12-to-5 forward, then sliding
+    const step = 4.572 / 12;
+    const positions = new Float64Array(2 * 10);
+    let x = 10;
+    let z = -20;
+    for (let k = 0; k < 10; k++) {
+        positions[k * 2] = x;
+        positions[k * 2 + 1] = z;
+        if (k < 4) z += step;
+        else if (k < 8) x -= step;
+    }
+    // a stand-in for the window's live changes: names one, its clip a straight step
+    const planned: Manifest = {
+        clips: [...(Array.isArray(manifest) ? manifest : manifest.clips)],
+    };
+    const plan = planMarcher({
+        manifest: planned,
+        heightClass: 1,
+        heading: 0,
+        positions,
+        bpm: new Float64Array(9).fill(120),
+        liveChange: (r) => {
+            const name = `live_${r.a}__${r.b}`;
+            const list = (planned as { clips: { name: string }[] }).clips;
+            if (!list.some((c) => c.name === name))
+                list.push({
+                    name,
+                    base: name,
+                    loop: false,
+                    step_m: 0,
+                    root_x: Array.from({ length: 31 }, () => 0),
+                    root_z: Array.from({ length: 31 }, (_, i) => i / 30),
+                } as never);
+            return { name, residual: [0, 0] };
+        },
+    });
+    const site = plan.sites![0];
+
+    function motion() {
+        const rows: Record<
+            string,
+            { row: number; frames: number; counts: number }
+        > = {};
+        const add = (e: (typeof plan.events)[number]) => {
+            const [a, b] = eventRows(e);
+            rows[a] = { row: 0, frames: 60, counts: 2 };
+            if (b) rows[b] = { row: 1, frames: 60, counts: 2 };
+        };
+        plan.events.forEach(add);
+        site.live.slice(0, -1).forEach(add);
+        const pool = new Set<string>();
+        let version = 0;
+        const bodies = {
+            bake: { rows },
+            setClip() {},
+        } as unknown as MarcherBodies;
+        const m = new MarcherMotion(
+            [plan],
+            planned,
+            bodies,
+            [],
+            [],
+            [],
+            [],
+            [],
+            [],
+            {
+                index: new LiveSiteIndex([plan]),
+                has: (row) => pool.has(row),
+                version: () => version,
+                failed: () => false,
+            },
+        );
+        const build = () => {
+            pool.add(site.row);
+            rows[site.row] = { row: 2, frames: 30, counts: 1 };
+            version++;
+        };
+        const drop = () => {
+            pool.delete(site.row);
+            delete rows[site.row];
+            version++;
+        };
+        const xz = new Float32Array(2);
+        const placed = Uint8Array.from([1]);
+        // at plan count `c`, playing unless `paused`
+        const at = (c: number, paused = false) =>
+            m.update(
+                c - STEP_AHEAD,
+                xz,
+                placed,
+                undefined,
+                undefined,
+                undefined,
+                paused,
+            );
+        // plays on from `a` to `b`, a frame a quarter count
+        const walk = (a: number, b: number) => {
+            for (let c = a; c <= b + 1e-9; c += 0.25) at(c);
+        };
+        const playsChange = () =>
+            m.planOf(0)!.events.some((e) => e.clip === site.clip);
+        return { m, build, drop, at, walk, playsChange };
+    }
+
+    it("plays the change once it's built, ahead of the performer", () => {
+        const { build, at, playsChange } = motion();
+        at(site.from - 3);
+        expect(playsChange()).toBe(false);
+        build();
+        at(site.from - 2.9);
+        expect(playsChange()).toBe(true);
+    });
+
+    it("keeps the swap to its end when the change comes in as the performer reaches it", () => {
+        const { build, at, playsChange } = motion();
+        at(site.from - 1.5);
+        at(site.from - 1);
+        build();
+        // the count before it, in it, and the count after: never partway through
+        for (let c = site.from - 0.75; c < site.to + 1; c += 0.25) {
+            at(c);
+            expect(playsChange()).toBe(false);
+        }
+        at(site.to + 1);
+        expect(playsChange()).toBe(true);
+    });
+
+    it("switches at once when paused or after a jump", () => {
+        const paused = motion();
+        paused.at(site.from + 0.2);
+        paused.build();
+        paused.at(site.from + 0.2, true);
+        expect(paused.playsChange()).toBe(true);
+
+        const jumped = motion();
+        jumped.at(site.from - 3);
+        jumped.at(site.from - 2.9);
+        jumped.build();
+        jumped.at(site.from + 0.5);
+        expect(jumped.playsChange()).toBe(true);
+    });
+
+    it("won't let go of a change a performer is in, playing on", () => {
+        const { m, build, drop, at, walk, playsChange } = motion();
+        at(site.from - 3);
+        build();
+        walk(site.from - 2.75, site.from - 2);
+        expect(playsChange()).toBe(true);
+        // far from it: let go, the swap plays
+        expect(m.release(site.row)).toBe(true);
+        drop();
+        at(site.from - 1.9);
+        expect(playsChange()).toBe(false);
+        build();
+        walk(site.from - 1.75, site.from + 0.25);
+        expect(playsChange()).toBe(true);
+        expect(m.release(site.row)).toBe(false);
+    });
+
+    it("won't let go of a change a performer is in while paused there, so playing on keeps it", () => {
+        const { m, build, at, walk, playsChange } = motion();
+        at(site.from - 3);
+        build();
+        walk(site.from - 2.75, site.from + 0.25);
+        // paused partway through the change, then played on
+        at(site.from + 0.2, true);
+        expect(m.release(site.row, site.from + 0.2)).toBe(false);
+        at(site.from + 0.25);
+        expect(playsChange()).toBe(true);
+    });
+
+    it("won't let go of a change the playhead has reached since the last frame", () => {
+        const { m, build, at, walk } = motion();
+        at(site.from - 3);
+        build();
+        walk(site.from - 2.75, site.from - 2.5);
+        // the last frame was far from it, but the playhead is at it now
+        expect(m.release(site.row, site.from)).toBe(false);
+        expect(m.release(site.row, site.from - 2.5)).toBe(true);
+    });
+
+    it("switches anywhere once unlocked, as an export's first frame does", () => {
+        const { m, build, at, playsChange } = motion();
+        at(site.from - 1.5);
+        at(site.from - 1);
+        build();
+        at(site.from - 0.75);
+        expect(playsChange()).toBe(false);
+        m.unlock();
+        at(site.from - 0.5);
+        expect(playsChange()).toBe(true);
+    });
+
+    it("counts the changes performers start built, and as the swap", () => {
+        const late = motion();
+        late.walk(site.from - 1, site.from + 0.25);
+        expect(late.m.stats).toEqual({ built: 0, snapped: 1, failed: 0 });
+        const ready = motion();
+        ready.build();
+        ready.walk(site.from - 3, site.from + 0.25);
+        expect(ready.m.stats).toEqual({ built: 1, snapped: 0, failed: 0 });
     });
 });

@@ -3,16 +3,18 @@
  * (ADR 0010 D-7). Returns null until they are ready; the caller keeps the
  * stand-in figures until then.
  */
-import { prepBase } from "./platformClip";
+import { platformRig, prepBase, type PlatformRig } from "./platformClip";
 import { plainRow } from "@/view3d/core/marchers/planner";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { AnimationClip, WebGLRenderer } from "three";
 import type { Manifest } from "@/view3d/render/step-blend.js";
-import type {
-    ChannelBake,
-    ChannelBakeOptions,
+import {
+    BakeRowWriter,
+    type ChannelBake,
+    type ChannelBakeOptions,
 } from "@/view3d/render/channelBake";
 import { bakeLimits } from "@/view3d/render/bakeFormat";
+import { LivePool, type PoolUploader } from "@/view3d/render/livePool";
 import { composeModeFor } from "@/view3d/render/composer";
 import { isWebBuild } from "@/utilities/webBuild";
 import {
@@ -37,6 +39,7 @@ import {
 import {
     MarcherBodies,
     bakeForBodies,
+    clipForBake,
     type FlatsResources,
     type MarcherQuality,
     type MarcherSlotLook,
@@ -44,7 +47,7 @@ import {
 } from "./marcherBodies";
 import type { FlagTiles } from "./flagDesigns";
 import { hornRowSpec } from "./hornRows";
-import { mirrorClip, shiftLoop, stillClip } from "./mirrorClip";
+import { mirrorClip, mirrorName, shiftLoop, stillClip } from "./mirrorClip";
 import { LiveChanges } from "./liveChange";
 
 /**
@@ -329,7 +332,7 @@ const NO_BAKE_OPTIONS: WindowBakeOptions = {};
  */
 export function bakeOptionsFor(
     gl: Pick<WebGLRenderer, "capabilities" | "extensions">,
-): Required<ChannelBakeOptions> {
+): Required<Omit<ChannelBakeOptions, "pool">> {
     return {
         limits: bakeLimits(
             gl.capabilities.maxTextureSize,
@@ -419,7 +422,8 @@ export function useMarcherBodies(
                 `${(baked.bytes / 1e6).toFixed(1)} MB, in ` +
                 `${(performance.now() - t0).toFixed(0)} ms; ` +
                 `${baked.layout.rowsPerColumn} rows a column, ` +
-                `${(baked.cpuBytes / 1e6).toFixed(1)} MB kept on the CPU (${baked.cpuCopy})`,
+                `${(baked.cpuBytes / 1e6).toFixed(1)} MB kept on the CPU (${baked.cpuCopy}), ` +
+                `room for ${baked.layout.pool?.starts.length ?? 0} direction changes`,
         );
         return baked;
     }, [assets, namesKey, foot, rowsKey, hornKey, bakeOptions]);
@@ -438,4 +442,56 @@ export function useMarcherBodies(
     }, [assets, bake, looks, quality, flats, flagTiles]);
     useEffect(() => () => bodies?.dispose(), [bodies]);
     return bodies;
+}
+
+/** What a pool row is made with: the bodies' rig, as `bakeForBodies` bakes on it. */
+export interface PoolRig {
+    writer: BakeRowWriter;
+    platform: PlatformRig;
+}
+
+/**
+ * The pool of `bake` for built direction changes (`livePool.ts`), written on
+ * the rig `bakeForBodies` bakes on and uploaded by `uploader`; null when the
+ * bake keeps no pool.
+ */
+export function livePoolFor(
+    assets: MarcherAssets,
+    bake: ChannelBake,
+    uploader: PoolUploader | null,
+): { pool: LivePool; rig: PoolRig } | null {
+    if (!bake.layout.pool) return null;
+    const first = assets.bodies.values().next().value;
+    if (!first) return null;
+    const writer = new BakeRowWriter(first.scene);
+    return {
+        pool: new LivePool(bake, writer, uploader),
+        rig: { writer, platform: platformRig(first.mesh.skeleton) },
+    };
+}
+
+/**
+ * The clip a built change's row bakes from, as a full bake takes it
+ * (`useMarcherBodies`, `clipForBake`): the change built if its clip isn't
+ * kept (about 25 ms), and off the right foot its mirrored partner too. Null
+ * when either doesn't hold up.
+ */
+export function liveRowClip(
+    assets: MarcherAssets,
+    row: string,
+    rig: PoolRig,
+): AnimationClip | null {
+    const { row: plain, mirrored } = plainRow(row);
+    const clips: Record<string, AnimationClip> = {};
+    // the change itself, whose manifest entry carries its travel
+    const own = assets.clips.get(prepBase(plain));
+    if (!own) return null;
+    clips[row] = own;
+    if (mirrored) {
+        const partner = mirrorName(plain);
+        const clip = assets.clips.get(prepBase(partner));
+        if (!clip) return null;
+        clips[partner] = clip;
+    }
+    return clipForBake(row, clips, "left", rig.platform);
 }

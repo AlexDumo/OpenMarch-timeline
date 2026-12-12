@@ -8,6 +8,7 @@ import {
     GO_HANDOFF,
     eventRows,
     headingAt,
+    resolveSites,
     mirrorRow,
     prepName,
     planMarcher,
@@ -1812,8 +1813,12 @@ describe("live changes (no fade where no clip covers a change)", () => {
             liveChange: h.liveChange,
             directionChange: "corner",
         });
-        expect(plan.events.some((e) => e.kind === "crossfade")).toBe(false);
-        const change = plan.events.find((e) => e.clip.startsWith("live"))!;
+        // planned once: the swap stands in until the change is built
+        expect(plan.events.some((e) => e.kind === "crossfade")).toBe(true);
+        expect(plan.sites).toHaveLength(1);
+        const built = resolveSites(plan, h.manifest, () => true);
+        expect(built.events.some((e) => e.kind === "crossfade")).toBe(false);
+        const change = built.events.find((e) => e.clip.startsWith("live"))!;
         expect(change.kind).toBe("transition");
         expect(change.count).toBe(10);
         // the rounding of the legs' turn turns at runtime over the count
@@ -1907,8 +1912,9 @@ describe("live changes (no fade where no clip covers a change)", () => {
         };
 
         it("builds 6-to-5 live, with no still count", () => {
-            const { plan } = reverse(withCrab);
-            const clips = plan.events.map((e) => e.clip);
+            const { plan, h } = reverse(withCrab);
+            const built = resolveSites(plan, h.manifest, () => true);
+            const clips = built.events.map((e) => e.clip);
             expect(clips.some((c) => /^(stop|hold|go)2?_/.test(c))).toBe(false);
             expect(clips.some((c) => c.startsWith("live"))).toBe(true);
         });
@@ -1951,8 +1957,85 @@ describe("live changes (no fade where no clip covers a change)", () => {
             manifest: h.manifest,
             liveChange: h.liveChange,
         });
-        expect(plan.events.some((e) => e.kind === "crossfade")).toBe(false);
+        const built = resolveSites(plan, h.manifest, () => true);
+        expect(built.events.some((e) => e.kind === "crossfade")).toBe(false);
         expect(h.asked.some((r) => /^marktime/.test(r.a))).toBe(true);
+    });
+
+    describe("planned once, the swap standing in (fork #1682)", () => {
+        const turn = () => {
+            const h = hook(withTurns);
+            const inp = {
+                ...input(
+                    [
+                        ...repeat(2, "hold" as const),
+                        ...repeat<Count>(8, [0, at(3)]),
+                        ...repeat<Count>(8, [at(3), 0]),
+                        ...repeat(2, "hold" as const),
+                    ],
+                    { m: withTurns, x0: -10 },
+                ),
+                manifest: h.manifest,
+                liveChange: h.liveChange,
+                directionChange: "corner" as const,
+            };
+            return { h, inp, plan: planMarcher(inp) };
+        };
+        const bodyOf = (
+            m: Manifest,
+            plan: ReturnType<typeof planMarcher>,
+            p: Float64Array,
+            c: number,
+        ) => {
+            const k = Math.min(Math.floor(c), p.length / 2 - 2);
+            const f = c - k;
+            const out = { x: 0, z: 0 };
+            bodyAt(
+                m,
+                plan,
+                eventIndexAt(plan, c),
+                c,
+                p[k * 2] + (p[k * 2 + 2] - p[k * 2]) * f,
+                p[k * 2 + 1] + (p[k * 2 + 3] - p[k * 2 + 1]) * f,
+                out,
+            );
+            return out;
+        };
+
+        it("names the change and where its swap stands in", () => {
+            const { plan } = turn();
+            const [site] = plan.sites!;
+            expect(site.row).toBe(site.clip);
+            expect(site.clip.startsWith("live")).toBe(true);
+            // the swap is centered on the boundary: the old move's last count and the change's
+            expect([site.from, site.to]).toEqual([9, 11]);
+            const standIn = plan.events.slice(site.at, site.at + site.standIn);
+            expect(standIn.every((e) => e.count >= 9 && e.count < 11)).toBe(
+                true,
+            );
+            expect(standIn.some((e) => e.kind === "crossfade")).toBe(true);
+            expect(site.live[site.live.length - 1].live?.name).toBe(site.clip);
+        });
+
+        it("plays the same outside the change, built or not", () => {
+            const { h, inp, plan } = turn();
+            const built = resolveSites(plan, h.manifest, () => true);
+            const [site] = plan.sites!;
+            for (let c = 0; c < 20; c += 0.25) {
+                if (c >= site.from && c < site.to) continue;
+                const a = bodyOf(h.manifest, plan, inp.positions, c);
+                const b = bodyOf(h.manifest, built, inp.positions, c);
+                expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeLessThan(1e-9);
+                expect(headingAt(built, c)).toBeCloseTo(headingAt(plan, c), 9);
+            }
+        });
+
+        it("keeps the swap where the change isn't picked, or isn't in the manifest", () => {
+            const { h, plan } = turn();
+            expect(resolveSites(plan, h.manifest, () => false)).toBe(plan);
+            const bare: Manifest = { clips: clipList(withTurns) };
+            expect(resolveSites(plan, bare, () => true)).toBe(plan);
+        });
     });
 });
 

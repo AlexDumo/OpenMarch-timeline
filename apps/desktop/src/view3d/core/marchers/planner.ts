@@ -348,11 +348,14 @@ export interface PlanInput {
      */
     crab?: boolean;
     /**
-     * Builds a change of move no shipped clip covers (the 3D View's live
-     * changes, `window/performers/marchers/liveChange.ts`) and adds it to
-     * `manifest`; null when it can't. Without it, those changes fade.
-     * `mirrored` is true when the move plays off the right foot so its
-     * mirrored partner clip can be built within the same time-budgeted pass.
+     * Names a change of move no shipped clip covers (the 3D View's live
+     * changes, `window/performers/marchers/liveChange.ts`), without building
+     * it. Null leaves the change unnamed, as without it: it swaps with no
+     * site. The 3D View always names it (`LiveChanges.request`), so a change
+     * that won't build keeps its site's swap, however its plan was made.
+     * `mirrored` is true when the move plays off the right foot. The plan
+     * holds the change and its stand-in, the swap (`MarcherPlan.sites`);
+     * playback picks between them as the change is built (`resolveSites`).
      */
     liveChange?: (
         request: LiveChangeRequest,
@@ -385,10 +388,50 @@ export interface LiveChangeRequest {
     corner: boolean;
 }
 
-/** A live change's clip (in the manifest now) and the leg turn left to turn at runtime, start and end. */
+/**
+ * A live change's clip name and the leg turn left to turn at runtime, start
+ * and end. Its manifest entry (its root travel) is there once it's built.
+ */
 export interface LiveChange {
     name: string;
     residual: [number, number];
+}
+
+/**
+ * A live change's transition before it's built (`PlanEvent.live`): its root
+ * travel isn't known yet, so the event has no `root` and its correction ends
+ * as the swap's would (`obX`, `obZ`). `resolveLive` fills both in from the
+ * built clip's manifest entry.
+ */
+export interface LiveRef {
+    /** The clip (`LiveChange.name`). */
+    name: string;
+    /** The drill's move over the count (world meters), which the root travel replaces. */
+    dX: number;
+    dZ: number;
+}
+
+/**
+ * A direction change planned as a live change (fork #1682): the swap that
+ * stands in for it in `MarcherPlan.events`, and the events played instead
+ * once the change is built. The two differ only between `from` and `to`, on
+ * count boundaries: the change's own count, and the old move's last count
+ * when the swap is centered on the boundary (its prep row). Elsewhere the
+ * plan is the same whichever plays.
+ */
+export interface LiveSite {
+    /** The live change's clip (`LiveChange.name`). */
+    clip: string;
+    /** The bake row its transition plays: the clip, or mirrored off the right foot (`eventRows`). */
+    row: string;
+    /** The count clock span where the change and its swap differ. */
+    from: number;
+    to: number;
+    /** Where the swap's events start in `MarcherPlan.events`, and how many there are. */
+    at: number;
+    standIn: number;
+    /** The events that replace those once the change is built; the transition is the last. */
+    live: PlanEvent[];
 }
 
 export type { DirectionChange, DotMode };
@@ -452,10 +495,18 @@ export interface PlanEvent {
     oaZ: number;
     obX: number;
     obZ: number;
+    /** A live change's transition, until `resolveLive` gives it its root travel. */
+    live?: LiveRef;
 }
 
 export interface MarcherPlan {
+    /**
+     * The events, with every live change's swap standing in for it
+     * (`sites`); `resolveSites` puts in the changes that are built.
+     */
     events: PlanEvent[];
+    /** The live changes, in count order (fork #1682). */
+    sites?: LiveSite[];
     /** Count boundaries (K + 1). */
     counts: number;
     /** Heading at each count boundary (K + 1): `headingAt` turns between them. */
@@ -875,6 +926,8 @@ interface Draft {
     prep?: number | null;
     /** See `PlanEvent.handoff`. */
     handoff?: boolean;
+    /** A live change: its clip, the drill's move, and the swap standing in for it. */
+    live?: LiveRef & { swap: Draft; centered: boolean };
 }
 
 /** A single clip's root travel as a pair (for change and mark time clips). */
@@ -1190,7 +1243,15 @@ export function planMarcher(input: PlanInput): MarcherPlan {
                 : st.pick.b
             : restBase(st) + sfx;
 
-    const crossfade = (from: State, to: State): Draft => {
+    /**
+     * The swap from `from` into `to` on this step, and whether it's centered
+     * on the boundary (it then starts on the old move's last step, which
+     * `crossfade` makes part of it). Leaves the drafts as they are.
+     */
+    const swapFor = (
+        from: State,
+        to: State,
+    ): { swap: Draft; centered: boolean } => {
         const a = soloLoop(from);
         const b = soloLoop(to);
         const last = drafts[k - 1];
@@ -1218,6 +1279,11 @@ export function planMarcher(input: PlanInput): MarcherPlan {
             // the old move's last landing, at boundary k, is the prep step
             prep: centered ? mod2((T[k] - last.phaseStart) * rate) : null,
         };
+        return { swap: fade, centered };
+    };
+
+    const crossfade = (from: State, to: State): Draft => {
+        const { swap: fade, centered } = swapFor(from, to);
         if (centered) {
             drafts[k - 1] = fade;
             return { ...fade, continued: true };
@@ -1311,9 +1377,26 @@ export function planMarcher(input: PlanInput): MarcherPlan {
             moveFoot === "right",
         );
         if (!got) return null;
+        // Planned once, built or not (fork #1682): the swap stands in until
+        // it's built, and no root travel yet, so the raw offset carries on as
+        // the swap's would. Both ends are anchors (a one-count transition),
+        // so the plan past the change is the same whichever plays.
         return {
-            ...transitionAt(soloPair(manifest, got.name), k),
+            kind: "transition",
+            clip: got.name,
+            clip2: null,
+            weight: 0,
             legYaw: [got.residual[0], got.residual[1], 0, 1],
+            phaseStart: T[k],
+            rate,
+            foot: moveFoot,
+            root: null,
+            live: {
+                name: got.name,
+                dX: positions[(k + 1) * 2] - positions[k * 2],
+                dZ: positions[(k + 1) * 2 + 1] - positions[k * 2 + 1],
+                ...swapFor(from, to),
+            },
         };
     };
 
@@ -1612,113 +1695,174 @@ export function planMarcher(input: PlanInput): MarcherPlan {
 
     // 4. Events: one per transition step; consecutive loop or rest steps
     // with the same clip state merge, within one anchor span. Spans are
-    // written as count clock values.
-    const events: PlanEvent[] = [];
-    let a = 0;
-    let b = 0;
+    // written as count clock values. Twice where the plan has live changes
+    // (fork #1682): with each change's swap standing in for it, the events
+    // played until it's built, and with the change itself. Neither merges
+    // across where the two differ, so each change's events swap in whole.
     const nextAnchor = (from: number) => {
         let x = from + 1;
         while (x < K && !anchor[x]) x++;
         return Math.min(x, K);
     };
-    b = nextAnchor(0);
-    for (let k = 0; k < K; k++) {
-        if (k >= b) {
-            a = b;
-            b = nextAnchor(b);
-        }
-        const d = drafts[k];
-        const heading = steps.heading[k];
-        if (d.continued) {
-            // the second step of a centered fade: the same fade, but in its
-            // own correction span when an anchor splits the fade (the body
-            // swings to the new direction during count 1)
-            const fade = events[events.length - 1];
-            if (fade && fade.a !== T[a])
-                events.push({
-                    ...fade,
-                    count: T[k],
-                    heading,
-                    baseX: ox[k],
-                    baseZ: oz[k],
-                    a: T[a],
-                    b: T[b],
-                    oaX: cx[a],
-                    oaZ: cz[a],
-                    obX: cx[b],
-                    obZ: cz[b],
-                });
-            continue;
-        }
-        const isTransition = d.kind === "transition";
-        const oneStep = isTransition || d.kind === "crossfade";
-        const lastEvent = events[events.length - 1];
-        // The correction is constant across this step (the offset doesn't
-        // change between its anchors): then a span change doesn't matter.
-        const sameSpan =
-            lastEvent &&
-            (lastEvent.a === T[a] ||
-                (lastEvent.b === T[a] &&
-                    isFlatSpan(lastEvent) &&
-                    cx[a] === lastEvent.obX &&
-                    cz[a] === lastEvent.obZ &&
-                    cx[b] === cx[a] &&
-                    cz[b] === cz[a]));
-        const mergeable =
-            !oneStep &&
-            lastEvent &&
-            lastEvent.kind === d.kind &&
-            sameSpan &&
-            lastEvent.clip === d.clip &&
-            lastEvent.clip2 === d.clip2 &&
-            lastEvent.rate === d.rate &&
-            lastEvent.foot === d.foot &&
-            lastEvent.prep === (d.prep ?? null) &&
-            Math.abs(lastEvent.heading - heading) < 1e-9 &&
-            Math.abs(lastEvent.weight - d.weight) < 1e-6 &&
-            typeof lastEvent.legYaw === "number" &&
-            typeof d.legYaw === "number" &&
-            Math.abs(lastEvent.legYaw - d.legYaw) < 1e-6 &&
-            inPhase(lastEvent, d) &&
-            Math.abs(lastEvent.baseX - ox[k]) < 1e-9 &&
-            Math.abs(lastEvent.baseZ - oz[k]) < 1e-9;
-        if (mergeable) {
-            if (lastEvent.a !== T[a]) {
-                // extend the event's flat span
-                lastEvent.b = T[b];
-                lastEvent.obX = cx[b];
-                lastEvent.obZ = cz[b];
+    // eslint-disable-next-line max-lines-per-function -- the merge rules, kept together
+    const emit = (list: readonly Draft[], split: Uint8Array | null) => {
+        const events: PlanEvent[] = [];
+        let a = 0;
+        let b = nextAnchor(0);
+        for (let k = 0; k < K; k++) {
+            if (k >= b) {
+                a = b;
+                b = nextAnchor(b);
             }
-            continue;
+            const d = list[k];
+            const heading = steps.heading[k];
+            if (d.continued) {
+                // the second step of a centered fade: the same fade, but in its
+                // own correction span when an anchor splits the fade (the body
+                // swings to the new direction during count 1)
+                const fade = events[events.length - 1];
+                if (fade && fade.a !== T[a])
+                    events.push({
+                        ...fade,
+                        count: T[k],
+                        heading,
+                        baseX: ox[k],
+                        baseZ: oz[k],
+                        a: T[a],
+                        b: T[b],
+                        oaX: cx[a],
+                        oaZ: cz[a],
+                        obX: cx[b],
+                        obZ: cz[b],
+                    });
+                continue;
+            }
+            const isTransition = d.kind === "transition";
+            const oneStep = isTransition || d.kind === "crossfade";
+            const lastEvent = events[events.length - 1];
+            // The correction is constant across this step (the offset doesn't
+            // change between its anchors): then a span change doesn't matter.
+            const sameSpan =
+                lastEvent &&
+                (lastEvent.a === T[a] ||
+                    (lastEvent.b === T[a] &&
+                        isFlatSpan(lastEvent) &&
+                        cx[a] === lastEvent.obX &&
+                        cz[a] === lastEvent.obZ &&
+                        cx[b] === cx[a] &&
+                        cz[b] === cz[a]));
+            const mergeable =
+                !oneStep &&
+                !split?.[k] &&
+                lastEvent &&
+                lastEvent.kind === d.kind &&
+                sameSpan &&
+                lastEvent.clip === d.clip &&
+                lastEvent.clip2 === d.clip2 &&
+                lastEvent.rate === d.rate &&
+                lastEvent.foot === d.foot &&
+                lastEvent.prep === (d.prep ?? null) &&
+                Math.abs(lastEvent.heading - heading) < 1e-9 &&
+                Math.abs(lastEvent.weight - d.weight) < 1e-6 &&
+                typeof lastEvent.legYaw === "number" &&
+                typeof d.legYaw === "number" &&
+                Math.abs(lastEvent.legYaw - d.legYaw) < 1e-6 &&
+                inPhase(lastEvent, d) &&
+                Math.abs(lastEvent.baseX - ox[k]) < 1e-9 &&
+                Math.abs(lastEvent.baseZ - oz[k]) < 1e-9;
+            if (mergeable) {
+                if (lastEvent.a !== T[a]) {
+                    // extend the event's flat span
+                    lastEvent.b = T[b];
+                    lastEvent.obX = cx[b];
+                    lastEvent.obZ = cz[b];
+                }
+                continue;
+            }
+            const event: PlanEvent = {
+                count: T[k],
+                rate: d.rate,
+                heading,
+                foot: d.foot,
+                kind: d.kind,
+                clip: d.clip,
+                clip2: d.clip2,
+                weight: d.weight,
+                legYaw: d.legYaw,
+                phaseStart: d.phaseStart,
+                root: d.root,
+                prep: d.prep ?? null,
+                handoff: d.handoff ?? false,
+                fadeStart: d.fadeStart ?? T[k],
+                fadeEnd: d.fadeEnd ?? T[k + 1],
+                baseX: isTransition ? positions[k * 2] + ox[k] : ox[k],
+                baseZ: isTransition ? positions[k * 2 + 1] + oz[k] : oz[k],
+                a: T[a],
+                b: T[b],
+                oaX: cx[a],
+                oaZ: cz[a],
+                obX: cx[b],
+                obZ: cz[b],
+            };
+            if (d.live)
+                event.live = {
+                    name: d.live.name,
+                    dX: d.live.dX,
+                    dZ: d.live.dZ,
+                };
+            events.push(event);
         }
-        events.push({
-            count: T[k],
-            rate: d.rate,
-            heading,
-            foot: d.foot,
-            kind: d.kind,
-            clip: d.clip,
-            clip2: d.clip2,
-            weight: d.weight,
-            legYaw: d.legYaw,
-            phaseStart: d.phaseStart,
-            root: d.root,
-            prep: d.prep ?? null,
-            handoff: d.handoff ?? false,
-            fadeStart: d.fadeStart ?? T[k],
-            fadeEnd: d.fadeEnd ?? T[k + 1],
-            baseX: isTransition ? positions[k * 2] + ox[k] : ox[k],
-            baseZ: isTransition ? positions[k * 2 + 1] + oz[k] : oz[k],
-            a: T[a],
-            b: T[b],
-            oaX: cx[a],
-            oaZ: cz[a],
-            obX: cx[b],
-            obZ: cz[b],
-        });
+        return events;
+    };
+    const liveAt: number[] = [];
+    for (let k = 0; k < K; k++) if (drafts[k].live) liveAt.push(k);
+    let events: PlanEvent[];
+    let sites: LiveSite[] | null = null;
+    if (liveAt.length === 0) events = emit(drafts, null);
+    else {
+        // where each change and its swap differ: its own step, and the old
+        // move's last step when the swap is centered on the boundary
+        const split = new Uint8Array(K + 1);
+        const swapped = drafts.slice();
+        const spans: [number, number][] = [];
+        for (const k of liveAt) {
+            const { swap, centered } = drafts[k].live!;
+            if (centered) {
+                swapped[k - 1] = swap;
+                swapped[k] = { ...swap, continued: true };
+            } else swapped[k] = swap;
+            const first = centered ? k - 1 : k;
+            split[first] = split[k + 1] = 1;
+            spans.push([T[first], T[k + 1]]);
+        }
+        events = emit(swapped, split);
+        const built = emit(drafts, split);
+        sites = [];
+        let i = 0;
+        let j = 0;
+        for (const [from, to] of spans) {
+            while (events[i].count < from) i++;
+            while (built[j].count < from) j++;
+            const at = i;
+            const live: PlanEvent[] = [];
+            while (i < events.length && events[i].count < to) i++;
+            while (j < built.length && built[j].count < to)
+                live.push(built[j++]);
+            const change = live[live.length - 1];
+            sites.push({
+                clip: change.clip,
+                row: eventRows(change)[0],
+                from,
+                to,
+                at,
+                standIn: i - at,
+                live,
+            });
+        }
     }
     return {
         events,
+        ...(sites ? { sites } : {}),
         counts: input.positions.length / 2,
         headings,
         turnSpan: input.turnSpan ?? null,
@@ -1803,6 +1947,54 @@ export function bodyAt(
     }
 }
 
+/**
+ * Gives a live change's transition (`PlanEvent.live`) its root travel from
+ * the built clip's manifest entry, and ends its correction where that travel
+ * leaves the body: as `planMarcher` would have planned it with the clip
+ * built. False while the clip isn't in the manifest. Done once per event.
+ */
+export function resolveLive(manifest: Manifest, e: PlanEvent): boolean {
+    if (e.root || !e.live) return true;
+    if (!manifestIndex(manifest).byName.has(e.live.name)) return false;
+    const pair = soloPair(manifest, e.live.name);
+    const [rx, rz] = rootAt(manifest, pair, 1);
+    const cos = Math.cos(e.heading);
+    const sin = Math.sin(e.heading);
+    e.obX += rx * cos + rz * sin - e.live.dX;
+    e.obZ += -rx * sin + rz * cos - e.live.dZ;
+    e.root = pair;
+    return true;
+}
+
+/**
+ * `plan` with the live changes `use` picks played (resolved, `resolveLive`)
+ * and the swap standing in for the rest. A change whose clip isn't in the
+ * manifest yet keeps its swap. Returns `plan` itself when none is picked.
+ */
+export function resolveSites(
+    plan: MarcherPlan,
+    manifest: Manifest,
+    use: (site: LiveSite, index: number) => boolean,
+): MarcherPlan {
+    const sites = plan.sites;
+    if (!sites || sites.length === 0) return plan;
+    let events: PlanEvent[] | null = null;
+    let from = 0;
+    sites.forEach((site, i) => {
+        if (!use(site, i)) return;
+        const change = site.live[site.live.length - 1];
+        if (!resolveLive(manifest, change)) return;
+        events ??= [];
+        for (let k = from; k < site.at; k++) events.push(plan.events[k]);
+        for (const e of site.live) events.push(e);
+        from = site.at + site.standIn;
+    });
+    if (!events) return plan;
+    const out: PlanEvent[] = events;
+    for (let k = from; k < plan.events.length; k++) out.push(plan.events[k]);
+    return { ...plan, events: out };
+}
+
 /** The bake row of `clip` with a prep landing on the platform at loop time `landing`. */
 export function prepName(clip: string, landing: number): string {
     return `${clip}~prep${landing}`;
@@ -1842,14 +2034,28 @@ export function eventRows(e: PlanEvent): [string, string | null] {
     return [row(e.clip), e.clip2 ? row(e.clip2) : null];
 }
 
-/** Every row a set of plans plays: what to bake. */
+/**
+ * The rows `plan` plays that bake with the show: its events', and those its
+ * built changes play around them (`MarcherPlan.sites`), but not the changes'
+ * own rows, which go in the pool as they're built (`livePool.ts`).
+ */
+export function* planRows(plan: MarcherPlan): Generator<string> {
+    for (const e of plan.events) {
+        const [a, b] = eventRows(e);
+        yield a;
+        if (b) yield b;
+    }
+    for (const site of plan.sites ?? [])
+        for (let i = 0; i < site.live.length - 1; i++) {
+            const [a, b] = eventRows(site.live[i]);
+            yield a;
+            if (b) yield b;
+        }
+}
+
+/** Every row a set of plans bakes with the show (`planRows`). */
 export function plannedClips(plans: Iterable<MarcherPlan>): Set<string> {
     const out = new Set<string>();
-    for (const p of plans)
-        for (const e of p.events) {
-            const [a, b] = eventRows(e);
-            out.add(a);
-            if (b) out.add(b);
-        }
+    for (const p of plans) for (const r of planRows(p)) out.add(r);
     return out;
 }

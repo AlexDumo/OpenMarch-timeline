@@ -52,8 +52,10 @@ import {
 } from "../window/sceneStore";
 import {
     NO_LIVE_PROGRESS,
+    prepareLiveChanges,
     publishLiveProgress,
     useLiveProgressStore,
+    type LiveFrame,
 } from "../window/performers/liveProgressStore";
 import { setPictureTransition } from "../window/cinema/pictureTransition";
 import ExportCamera, { type ExportShot } from "./ExportCamera";
@@ -84,10 +86,15 @@ export interface OffscreenScene {
     /** The drawn frame, `width` × `height` pixels. */
     readonly canvas: HTMLCanvasElement;
     /**
-     * Resolves once the venue, crowd, field and performers have all loaded and every direction
-     * change is built (or swaps for good), so frames don't change partway through.
+     * Resolves once the venue, crowd, field and performers have all loaded and the performers'
+     * plans name every direction change they play; each frame builds its own (`prepare`).
      */
     readonly ready: Promise<void>;
+    /**
+     * Builds the direction changes the frame at `showMs` and the next few counts play
+     * (`prepareLiveChanges`): call before `draw`, so every machine draws the same frame.
+     */
+    prepare(showMs: number): Promise<LiveFrame>;
     /** Draws the show at `showMs`. */
     draw(showMs: number): void;
     dispose(): void;
@@ -335,6 +342,7 @@ export async function createOffscreenScene(
     return {
         canvas,
         ready,
+        prepare: (showMs) => prepareLiveChanges(showMs),
         draw(showMs) {
             if (!state) return;
             setExportClock(showMs, true);

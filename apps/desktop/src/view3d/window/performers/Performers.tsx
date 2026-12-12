@@ -85,14 +85,21 @@ import {
     countAt,
     msAtCount,
 } from "@/view3d/core/marchers/countClock";
+import { plannedClips, planRows } from "@/view3d/core/marchers/planner";
+import { POOL_BYTES } from "@/view3d/render/livePool";
+import { LIVE_ROWS } from "./marchers/liveChange";
 import {
-    plannedClips,
-    eventRows,
-    plainRow,
-} from "@/view3d/core/marchers/planner";
-import { roomForBuiltChanges } from "@/view3d/render/bakeFormat";
-import { isLiveName } from "./marchers/liveChange";
-import { NO_LIVE_PROGRESS, publishLiveProgress } from "./liveProgressStore";
+    EXPORT_AHEAD,
+    LiveScheduler,
+    LiveSiteIndex,
+    NO_POOL,
+} from "./marchers/liveSites";
+import {
+    NO_LIVE_PROGRESS,
+    publishLiveProgress,
+    setLivePrepare,
+} from "./liveProgressStore";
+import { isWebBuild } from "@/utilities/webBuild";
 import {
     CLASS_HEIGHT_M,
     defaultPerformerBody,
@@ -149,6 +156,8 @@ import {
     clipName,
     useMarcherAssets,
     bakeOptionsFor,
+    livePoolFor,
+    liveRowClip,
     useContextRestores,
     useMarcherBodies,
 } from "./marchers/useMarcherBodies";
@@ -181,15 +190,15 @@ import {
     probeRecording,
 } from "./playbackProbe";
 
-/**
- * A planning pass may spend this long building live changes (ms); the rest
- * are built between frames, this long at a time, and the marchers waiting on
- * them are planned again once all put-off changes finish building.
- */
-const LIVE_PASS_MS = 150;
-const LIVE_SLICE_MS = 8;
 /** How often the build progress is published while building (ms). */
 const LIVE_PROGRESS_MS = 250;
+/** How soon to look again for changes to build when there were none (ms). */
+const LIVE_IDLE_MS = 100;
+/** An export frame builds this long at most before letting the page breathe (ms). */
+const LIVE_EXPORT_SLICE_MS = 50;
+/** Pool sizes are rounded up to these, so a small edit doesn't bake the show again. */
+const POOL_CHANGES_STEP = 256;
+const POOL_NEED_STEP = 64;
 const RING_SEGMENTS = 32;
 
 interface PerformersProps {
@@ -558,13 +567,10 @@ export default function Performers({ fieldProperties }: PerformersProps) {
         });
     }, [marcherLooks, uniformOf, dressKey]);
     const previousPlans = useRef<ShowPlans | null>(null);
-    // Plans made with no direction change left to build: what a video export waits for
-    const settledPlans = useRef(new WeakSet<ShowPlans>());
-    // counts up when live changes put off by a planning pass have been built
-    const [liveBuilt, setLiveBuilt] = useState(0);
+    // Planned once (fork #1682): each direction change no shipped clip covers is named, its
+    // swap standing in until it's built near the playhead
     const showPlans = useMemo(() => {
         if (!marcherAssets || !marcherLooks || !cues) return null;
-        marcherAssets.live.beginPass(LIVE_PASS_MS);
         const planHeights: HeightClass[] = assetsFull
             ? marcherLooks.map((l) => l.body.heightClass)
             : marcherLooks.map(() => 1);
@@ -581,13 +587,10 @@ export default function Performers({ fieldProperties }: PerformersProps) {
             activeCrabs,
             directionChange,
             marcherAssets.live.request,
-            () => marcherAssets.live.putOff,
             !marcherAssets.hasTurns,
             sampledDrill,
         );
         previousPlans.current = planned;
-        if (marcherAssets.live.waitingCount === 0)
-            settledPlans.current.add(planned);
         // eslint-disable-next-line no-console -- planning time is a cost to watch at 2,000 marchers
         console.info(
             `3D View: planned ${planned.replanned} of ` +
@@ -607,70 +610,15 @@ export default function Performers({ fieldProperties }: PerformersProps) {
         directionChange,
         activeCrabs,
         sampledDrill,
-        liveBuilt,
     ]);
     useEffect(() => {
         if (showPlans?.needsTurns && !wantsTurns) setWantsTurns(true);
     }, [showPlans?.needsTurns, wantsTurns]);
-    // The changes that pass had no time for are built between frames in short
-    // slices; waiting marchers replan (and bake) once when all of them finish,
-    // avoiding repeated mid-build replans and texture bakes.
-    useEffect(() => {
-        const live = marcherAssets?.live;
-        if (!live || !showPlans) return;
-        // Something else built the last waiting change (the bake asks `clipFor`): replan
-        // once anyway, so the plans settle and an export doesn't wait for nothing
-        if (live.waitingCount === 0 && !settledPlans.current.has(showPlans)) {
-            setLiveBuilt((n) => n + 1);
-            return;
-        }
-        if (
-            live.waitingCount === 0 ||
-            (showPlans.needsTurns && !marcherAssets?.hasTurns)
-        )
-            return;
-        let timer = 0;
-        let shown = 0;
-        const work = () => {
-            const left = live.buildWaiting(LIVE_SLICE_MS);
-            if (left === 0) {
-                publishLiveProgress(live.progress());
-                setLiveBuilt((n) => n + 1);
-                return;
-            }
-            // the overlay's ring: a few times a second is plenty
-            if (performance.now() - shown > LIVE_PROGRESS_MS) {
-                shown = performance.now();
-                publishLiveProgress(live.progress());
-            }
-            timer = window.setTimeout(work, 0);
-        };
-        timer = window.setTimeout(work, 0);
-        return () => window.clearTimeout(timer);
-    }, [marcherAssets, showPlans]);
-    // What each plan left to build, or couldn't build, for the overlay;
-    // nothing once the marchers are gone
-    useEffect(() => {
-        if (marcherAssets && showPlans)
-            publishLiveProgress(marcherAssets.live.progress());
-        else publishLiveProgress(NO_LIVE_PROGRESS);
-    }, [marcherAssets, showPlans]);
-    useEffect(() => () => publishLiveProgress(NO_LIVE_PROGRESS), []);
-    // Settled once a plan was made with nothing left to build (the replan after the last
-    // build) and its turns pack is loaded: an export's frames then stay the same throughout
-    useEffect(() => {
-        const empty = marchers !== undefined && count === 0;
-        useView3dSceneStore.getState()._setLoading({
-            directionChangesReady:
-                empty ||
-                assetError !== null ||
-                changesSettled(
-                    showPlans,
-                    showPlans !== null && settledPlans.current.has(showPlans),
-                    marcherAssets?.hasTurns ?? false,
-                ),
-        });
-    }, [marchers, count, assetError, showPlans, marcherAssets]);
+    // Every performer's direction changes, by where they start and the row they play
+    const liveIndex = useMemo(
+        () => (showPlans ? new LiveSiteIndex(showPlans.plans) : null),
+        [showPlans],
+    );
     const clipNames = useMemo(() => {
         const names = plannedClips(
             (showPlans?.plans ?? []).filter((p) => p !== null),
@@ -696,8 +644,7 @@ export default function Performers({ fieldProperties }: PerformersProps) {
             out.add(clipName(PODIUM_CLIP, h));
             const plan = showPlans?.plans[i];
             if (!plan) return;
-            for (const e of plan.events)
-                for (const c of eventRows(e)) if (c) out.add(c);
+            for (const r of planRows(plan)) out.add(r);
         });
         return [...out];
     }, [marcherLooks, showPlans, assetsFull]);
@@ -740,9 +687,30 @@ export default function Performers({ fieldProperties }: PerformersProps) {
         // eslint-disable-next-line react-hooks/exhaustive-deps -- a restore changes gl's capabilities in place
         [gl, restores],
     );
+    // Room at the bake's end for the changes built near the playhead (`livePool.ts`): what
+    // the platform allows them, and at least what one export frame plays. Rounded up, so
+    // an edit that adds a change or two doesn't bake the show again.
+    const roundUp = (n: number, step: number) => Math.ceil(n / step) * step;
+    const poolChanges = roundUp(liveIndex?.rows ?? 0, POOL_CHANGES_STEP);
+    const poolNeed = useMemo(
+        () => roundUp(liveIndex?.peak(EXPORT_AHEAD + 3) ?? 0, POOL_NEED_STEP),
+        [liveIndex],
+    );
     const bakeOptions = useMemo(
-        () => ({ ...deviceBake, restores }),
-        [deviceBake, restores],
+        () => ({
+            ...deviceBake,
+            restores,
+            pool:
+                poolChanges > 0
+                    ? {
+                          slotRows: LIVE_ROWS,
+                          changes: poolChanges,
+                          need: poolNeed,
+                          bytes: POOL_BYTES[isWebBuild ? "web" : "desktop"],
+                      }
+                    : undefined,
+        }),
+        [deviceBake, restores, poolChanges, poolNeed],
     );
     const marcherBodies = useMarcherBodies(
         marcherAssets,
@@ -756,24 +724,174 @@ export default function Performers({ fieldProperties }: PerformersProps) {
         flagTiles,
         bakeOptions,
     );
-    // Room for built changes: what the bake may hold (the texture's size
-    // and the memory budget, `bakeCapacity`) less the rows everything else
-    // takes, and a column to spare for edits. Past it a change isn't built
-    // and its performers swap on the count.
+    // The bake's pool, which the changes near the playhead are built into
+    const bake = marcherBodies?.bake ?? null;
+    const livePool = useMemo(
+        () =>
+            marcherAssets && bake ? livePoolFor(marcherAssets, bake, gl) : null,
+        // the assets that made the bake
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        [bake, gl],
+    );
+    useEffect(() => () => livePool?.pool.dispose(), [livePool]);
+    // what plays the rows: the scheduler lets go of a row only when it says so
+    const motionRef = useRef<MarcherMotion | null>(null);
+    // A bake with no room left for a pool still gets a scheduler: it refuses every change
+    // for room, so its performers swap, the status says so, and an export doesn't wait
+    const liveScheduler = useMemo(() => {
+        if (!marcherAssets || !liveIndex || !bake) return null;
+        return new LiveScheduler({
+            index: liveIndex,
+            pool: livePool?.pool ?? NO_POOL,
+            clipFor: livePool
+                ? (row) => liveRowClip(marcherAssets, row, livePool.rig)
+                : () => null,
+            release: (row, planC) =>
+                motionRef.current?.release(row, planC) ?? true,
+        });
+    }, [marcherAssets, liveIndex, livePool, bake]);
+    // Builds the changes nearest the playhead between frames, one at a time (about 25 ms)
     useEffect(() => {
-        const live = marcherAssets?.live;
-        const bake = marcherBodies?.bake;
-        if (!live || !bake) return;
-        let liveBaked = 0;
-        for (const [name, r] of Object.entries(bake.rows))
-            if (isLiveName(plainRow(name).row.split("~")[0]))
-                liveBaked += r.frames + 1;
-        const others = bake.layout.total - liveBaked;
-        live.setRowBudget(
-            roomForBuiltChanges(bake.bones, bake.limits, others),
-            liveBaked,
-        );
-    }, [marcherAssets, marcherBodies]);
+        if (!liveScheduler) return;
+        let timer = 0;
+        let shown = 0;
+        let first = true;
+        const started = performance.now();
+        const work = () => {
+            // a video export builds its frames' changes itself (`ensure`, below): left to
+            // this loop too, which changes go for room would depend on timing
+            if (useView3dSceneStore.getState().exporting) {
+                timer = window.setTimeout(work, LIVE_IDLE_MS);
+                return;
+            }
+            const sync = useView3dSyncStore.getState();
+            const playing = !!sync.clock?.playing;
+            const planC = countAt(clock, sync.showMs(), 0) + STEP_AHEAD;
+            let did = false;
+            try {
+                did = liveScheduler.step(planC, playing);
+            } catch (e) {
+                // the scheduler marks a change that won't build; anything else, try again later
+                // eslint-disable-next-line no-console -- say why building paused
+                console.warn("3D View: building direction changes failed", e);
+            }
+            if (did) {
+                // the change shows in the next frame
+                requestDraw(100);
+                if (first) {
+                    first = false;
+                    // eslint-disable-next-line no-console -- how soon the first change plays, a cost to watch
+                    console.info(
+                        `3D View: first direction change built ${(performance.now() - started).toFixed(0)} ms after planning`,
+                    );
+                }
+            }
+            if (!did || performance.now() - shown > LIVE_PROGRESS_MS) {
+                shown = performance.now();
+                try {
+                    publishLiveProgress(liveScheduler.progress(planC, playing));
+                } catch (error) {
+                    // the ring is only a report: building goes on
+                    console.warn("3D View: direction change progress", error);
+                }
+            }
+            timer = window.setTimeout(work, did ? 0 : LIVE_IDLE_MS);
+        };
+        timer = window.setTimeout(work, 0);
+        return () => window.clearTimeout(timer);
+    }, [liveScheduler, clock]);
+    useEffect(() => {
+        if (!liveIndex || liveIndex.rows === 0)
+            publishLiveProgress(NO_LIVE_PROGRESS);
+    }, [liveIndex]);
+    // for scripted measures: the pool, the builds, and how the changes played went
+    useEffect(() => {
+        if (!liveScheduler || !livePool || !liveIndex || !marcherAssets) return;
+        const { pool } = livePool;
+        const planNow = () =>
+            countAt(clock, useView3dSyncStore.getState().showMs(), 0) +
+            STEP_AHEAD;
+        window.view3dLiveChanges = {
+            stats: () => ({
+                changes: liveIndex.rows,
+                sites: liveIndex.refs.length,
+                slots: pool.slots,
+                inPool: pool.size,
+                put: liveScheduler.built,
+                dropped: liveScheduler.dropped,
+                failed: liveScheduler.failed.size,
+                builds: marcherAssets.live.builds,
+                bakeBytes: pool.bakeBytes,
+                cpuBytes: pool.cpuBytes,
+                played: { ...motionRef.current?.stats },
+                planC: planNow(),
+            }),
+            waiting: (lo, hi) => {
+                const planC = planNow();
+                let n = 0;
+                for (const row of liveIndex.rowsTouching(
+                    planC + lo,
+                    planC + hi,
+                ))
+                    if (!pool.has(row) && !liveScheduler.failed.has(row)) n++;
+                return n;
+            },
+            resetStats: () => {
+                const s = motionRef.current?.stats;
+                if (s) s.built = s.snapped = s.failed = 0;
+            },
+        };
+        return () => {
+            delete window.view3dLiveChanges;
+        };
+    }, [liveScheduler, livePool, liveIndex, marcherAssets, clock]);
+    useEffect(() => () => publishLiveProgress(NO_LIVE_PROGRESS), []);
+    // A video export draws a frame once the changes it and the next few counts play are
+    // built: the same video on every machine (fork #1666)
+    useEffect(() => {
+        if (!liveScheduler || !liveIndex) return;
+        let first = true;
+        setLivePrepare(async (showMs) => {
+            const planC = countAt(clock, showMs, 0) + STEP_AHEAD;
+            if (first) {
+                // the first frame plays what's built, wherever performers are: the same start
+                // whatever the scene played while it loaded (paused pose included)
+                first = false;
+                motionRef.current?.unlock();
+            }
+            for (;;) {
+                const { left, noRoom } = liveScheduler.ensure(
+                    planC - 2,
+                    planC + EXPORT_AHEAD,
+                    planC,
+                    LIVE_EXPORT_SLICE_MS,
+                );
+                if (left === 0) return { noRoom, total: liveIndex.rows };
+                await new Promise((r) => window.setTimeout(r, 0));
+            }
+        });
+        return () => setLivePrepare(null);
+    }, [liveScheduler, liveIndex, clock]);
+    // Ready once the plans name every change they play and the turns pack they need is
+    // loaded: an export then builds them frame by frame
+    useEffect(() => {
+        const empty = marchers !== undefined && count === 0;
+        useView3dSceneStore.getState()._setLoading({
+            directionChangesReady:
+                empty ||
+                assetError !== null ||
+                (changesSettled(showPlans, marcherAssets?.hasTurns ?? false) &&
+                    (liveIndex?.rows === 0 || liveScheduler !== null)),
+        });
+    }, [
+        marchers,
+        count,
+        assetError,
+        showPlans,
+        marcherAssets,
+        liveIndex,
+        liveScheduler,
+    ]);
     // Report performer loading milestones to the overlay's loading indicator.
     // On asset load failure, mark the failed stage settled so the loading pill
     // and auto quality fallback never get stuck indefinitely.
@@ -829,6 +947,14 @@ export default function Performers({ fieldProperties }: PerformersProps) {
                       ),
                       eyesFront,
                       crabs ?? [],
+                      liveIndex && liveScheduler
+                          ? {
+                                index: liveIndex,
+                                has: (row) => livePool?.pool.has(row) ?? false,
+                                version: () => livePool?.pool.version ?? 0,
+                                failed: (row) => liveScheduler.failed.has(row),
+                            }
+                          : null,
                   )
                 : null,
         [
@@ -840,8 +966,12 @@ export default function Performers({ fieldProperties }: PerformersProps) {
             assetsFull,
             eyesFront,
             crabs,
+            liveIndex,
+            livePool,
+            liveScheduler,
         ],
     );
+    motionRef.current = motion;
     const silkMotion = useMemo(
         () =>
             marcherBodies && showPlans && marcherBodies.silkSlots.length > 0
@@ -1099,6 +1229,8 @@ export default function Performers({ fieldProperties }: PerformersProps) {
         hidden: -1,
         /** The marcher bodies the last frame posed */
         bodies: null as typeof marcherBodies,
+        /** The pool's rows the last frame drew from (`LivePool.version`). */
+        poolVersion: -1,
     });
     // The camera for instrument detail, and where it was when last applied.
     const cameraRef = useRef<[number, number, number]>([0, 0, 0]);
@@ -1146,8 +1278,13 @@ export default function Performers({ fieldProperties }: PerformersProps) {
         // or the marchers vanish until an effect marks the frame dirty (fork #1287)
         const freshBodies = marcherBodies !== frame.bodies;
         frame.bodies = marcherBodies;
+        // a change built or let go: its performers switch (or must stop reading its rows)
+        const poolVersion = livePool?.pool.version ?? -1;
+        const poolChanged = poolVersion !== frame.poolVersion;
+        frame.poolVersion = poolVersion;
         const moved =
             freshBodies ||
+            poolChanged ||
             dirtyRef.current ||
             hiddenChanged ||
             ms !== frame.lastMs ||
@@ -1263,7 +1400,16 @@ export default function Performers({ fieldProperties }: PerformersProps) {
                 countRef.current = c;
                 if (closed)
                     motion?.updateClosed(c, headings, players, onPodium);
-                else motion?.update(c, xz, placed, headings, players, onPodium);
+                else
+                    motion?.update(
+                        c,
+                        xz,
+                        placed,
+                        headings,
+                        players,
+                        onPodium,
+                        !sync.clock?.playing,
+                    );
                 // players snap onto their instrument, facing it
                 writePlayers(spots, players, xz, headings);
                 // where the bodies are now
