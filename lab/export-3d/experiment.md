@@ -12,6 +12,7 @@ questions:
   - Was it clear what Picture does in the Export video dialog?
   - Could you see a difference between Draft and Full? Was Full worth the extra time?
   - With an Original-detail imported model close to a camera, did Full show its textures sharp?
+  - On Linux, did the MP4 play with its sound in time, on your phone or in other players?
 ---
 
 Open a show with music and a few pages.
@@ -36,4 +37,5 @@ Open a show with music and a few pages.
   export at **Full**: up close it should be as sharp as the file; at **Draft** it looks as in the
   3D View.
 
-On Linux the file is WebM for now.
+On Linux the video is now an MP4 too (it used to be WebM): check it plays with sound, in time
+with the picture, on a phone or in another player.
