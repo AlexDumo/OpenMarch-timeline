@@ -12,11 +12,17 @@ import {
 } from "../../instruments/arm";
 import type { Hold } from "../../instruments/holds";
 import type { Vec3 } from "../../instruments/mesh";
-import { G, airBucket, nominalRise, tossCounts } from "../arc";
+import { airBucket, peakOf } from "../arc";
 import { frameOf, toFrame } from "../frame";
 import { guardMoveOf, holdOf } from "../index";
 import { palmOf } from "../pose";
-import { HANDS_EARLY, moveSpan, sampleMove, type MoveContext } from "../sample";
+import {
+    HANDS_EARLY,
+    moveSpan,
+    naturalCounts,
+    sampleMove,
+    type MoveContext,
+} from "../sample";
 import { checkMove } from "./checkMove";
 
 const RIGHT_FLAT = holdOf("rifle", "rifle.rightFlat");
@@ -33,7 +39,7 @@ const ctx = (
 ): MoveContext => ({
     length,
     turns,
-    airSeconds: airBucket(length * secondsPerCount, turns),
+    airSeconds: airBucket(length * secondsPerCount),
     from: RIGHT_FLAT,
     to: RIGHT_FLAT,
 });
@@ -61,17 +67,27 @@ function turnsSeen(c: MoveContext, until: number): number {
     }
     return total / (2 * Math.PI);
 }
-/** How far the balance point peaks above the straight line from release to catch. */
-function riseOf(c: MoveContext): number {
-    const L = c.length;
-    const [from, to] = [0, L].map(
-        (t) => pointOn(sampleMove(TOSS, c, t).hold, AIR.balance)[1],
-    );
-    return (
-        pointOn(sampleMove(TOSS, c, L / 2).hold, AIR.balance)[1] -
-        (from + to) / 2
-    );
+const FT = 0.3048;
+/** How high the balance point gets in the air, meters above the floor. */
+function peakHeight(c: MoveContext): number {
+    let peak = -Infinity;
+    for (let i = 0; i <= 600; i++)
+        peak = Math.max(
+            peak,
+            pointOn(
+                sampleMove(TOSS, c, (c.length * i) / 600).hold,
+                AIR.balance,
+            )[1],
+        );
+    return peak;
 }
+/** The counts a toss of `turns` out of right flat takes at `secondsPerCount`. */
+const natural = (turns: number, secondsPerCount: number) =>
+    naturalCounts(
+        TOSS,
+        { from: RIGHT_FLAT, to: RIGHT_FLAT, turns },
+        secondsPerCount,
+    );
 
 describe("the rifle toss", () => {
     it("is thrown by its number in the toaster plane about the bolt, and ends in right flat", () => {
@@ -93,12 +109,12 @@ describe("the rifle toss", () => {
     it("passes the move checks out of right flat, at every number's natural length and a count either side", () => {
         for (const turns of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
             for (const spc of [60 / 90, 0.5, 60 / 180]) {
-                const natural = tossCounts(turns, spc);
+                const counts = natural(turns, spc);
                 checkMove(TOSS, {
                     from: RIGHT_FLAT,
                     to: RIGHT_FLAT,
                     turns: [turns],
-                    lengths: [Math.max(1, natural - 1), natural, natural + 1],
+                    lengths: [Math.max(1, counts - 1), counts, counts + 1],
                 });
             }
     });
@@ -192,26 +208,56 @@ describe("the rifle toss", () => {
             }
     });
 
-    it("a six at its natural length peaks within 10% of its nominal rise (3.75 m)", () => {
-        const spc = 60 / 200;
-        const length = tossCounts(6, spc);
-        expect(length).toBe(6);
-        const rise = riseOf(ctx(length, 6, spc));
-        expect(nominalRise(6)).toBeCloseTo(3.755, 3);
-        expect(Math.abs(rise - 3.755) / 3.755).toBeLessThan(0.1);
+    it("every number peaks within 5% of its height in the table at its natural length, at 90, 120 and 180 bpm (owner, 2026-12-12)", () => {
+        for (let turns = 1; turns <= 10; turns++)
+            for (const bpm of [90, 120, 180]) {
+                const spc = 60 / bpm;
+                const peak = peakHeight(ctx(natural(turns, spc), turns, spc));
+                expect(
+                    Math.abs(peak - peakOf(turns)) / peakOf(turns),
+                    `a ${turns} at ${bpm} bpm peaks at ${(peak / FT).toFixed(1)} ft`,
+                ).toBeLessThan(0.05);
+            }
     });
 
-    it("a six stretched to twice its natural length stops rising at 1.5 times nominal and still turns six times", () => {
-        const spc = 60 / 200;
-        const c = ctx(12, 6, spc);
-        expect(riseOf(c)).toBeCloseTo(1.5 * nominalRise(6), 6);
-        expect(turnsSeen(c, 12)).toBeCloseTo(6 - 30 / 360, 2);
+    it("takes its natural length from its height: a 1, a 4, a 6 and a 10 at 100, 120 and 180 bpm", () => {
+        const at = (turns: number) =>
+            [100, 120, 180].map((bpm) => natural(turns, 60 / bpm));
+        expect(at(1)).toEqual([1, 1, 1]);
+        expect(at(4)).toEqual([2, 2, 3]);
+        expect(at(6)).toEqual([3, 3, 5]);
+        expect(at(10)).toEqual([4, 5, 7]);
     });
 
-    it("a six at 60 bpm cued for six counts is six seconds up: the rise is capped, it turns six times and nothing is NaN", () => {
+    it("a 6 at 120 bpm peaks within 10% of 15 ft whether it is cued for 3 counts or 4", () => {
+        const [three, four] = [3, 4].map(
+            (length) => peakHeight(ctx(length, 6, 0.5)) / FT,
+        );
+        expect(Math.abs(three - 15) / 15).toBeLessThan(0.1);
+        expect(Math.abs(four - 15) / 15).toBeLessThan(0.1);
+        // a little longer is a little higher
+        expect(four).toBeGreaterThan(three);
+        expect(turnsSeen(ctx(4, 6, 0.5), 4)).toBeCloseTo(6 - 30 / 360, 2);
+    });
+
+    it("a 3 and a 4 cued for the same counts differ in height as well as spin", () => {
+        const [three, four] = [3, 4].map((turns) => peakHeight(ctx(2, turns)));
+        expect(four - three).toBeGreaterThan(0.4);
+    });
+
+    it("a 10 never peaks above 30 ft, cued for anything from 1 to 12 counts", () => {
+        for (let length = 1; length <= 12; length++)
+            for (const spc of [60 / 180, 0.5, 1])
+                expect(
+                    peakHeight(ctx(length, 10, spc)) / FT,
+                    `${length} counts at ${spc} s`,
+                ).toBeLessThan(30);
+    });
+
+    it("a 6 at 60 bpm cued for six counts is six seconds up: it still peaks near 15 ft, turns six times and nothing is NaN", () => {
         const c = ctx(6, 6, 1);
-        expect(riseOf(c)).toBeCloseTo(1.5 * nominalRise(6), 6);
-        expect(riseOf(c)).toBeLessThan((G * 36) / 8);
+        expect(peakHeight(c) / FT).toBeLessThan(15 * 1.1);
+        expect(peakHeight(c) / FT).toBeGreaterThan(15);
         expect(turnsSeen(c, 6)).toBeCloseTo(6 - 30 / 360, 2);
         const numbers = (v: unknown): number[] =>
             typeof v === "number"
@@ -219,20 +265,22 @@ describe("the rifle toss", () => {
                 : v && typeof v === "object"
                   ? Object.values(v).flatMap(numbers)
                   : [];
-        for (let t = -1; t <= 7; t += 1 / 30)
+        for (let t = -2; t <= 7; t += 1 / 30)
             expect(
                 numbers(sampleMove(TOSS, c, t).hold).every(Number.isFinite),
             ).toBe(true);
         expect(sampleMove(TOSS, c, 6).hold).toEqual(RIGHT_FLAT);
     });
 
-    it("a single never rises more than 1.5 times its nominal 0.28 m", () => {
-        expect(nominalRise(1)).toBeCloseTo(0.28, 2);
-        for (const spc of [0.25, 0.5, 1, 2])
-            for (const length of [1, 2, 6])
-                expect(riseOf(ctx(length, 1, spc))).toBeLessThanOrEqual(
-                    1.5 * nominalRise(1) + 1e-9,
-                );
+    it("a toss with no time for its prep still reaches its number's height, from the position itself", () => {
+        for (const turns of [2, 6]) {
+            const length = natural(turns, 0.5);
+            const peak = peakHeight({ ...ctx(length, turns), prep: 0 });
+            expect(
+                Math.abs(peak - peakOf(turns)) / peakOf(turns),
+                `a ${turns} peaks at ${(peak / FT).toFixed(1)} ft`,
+            ).toBeLessThan(0.05);
+        }
     });
 
     it("releases at shoulder height", () => {
@@ -315,6 +363,34 @@ describe("the rifle toss", () => {
             expect(last).toBeGreaterThan(3 * first);
             // and the air turns on the way the swing goes: the muzzle keeps coming up
             expect(tiltAt(sample(0.05).hold)).toBeGreaterThan(30);
+        });
+
+        it("barely tilts while the first hand is going round it: the rifle goes into the dip when that hand has it again", () => {
+            // out of right flat the left hand goes first, for a little over the first quarter count
+            let off = 0;
+            for (let i = 1; i <= 60; i++) {
+                const t = -LEAD + (0.5 * i) / 60;
+                const s = sample(t);
+                if (s.on.left) break;
+                off = i;
+                expect(s.on.right, `t=${t}`).toBe(true);
+                expect(Math.abs(tiltAt(s.hold)), `t=${t}`).toBeLessThan(8);
+            }
+            // it is off for about half of the half count, and the rifle then tilts the rest of the way
+            expect(off).toBeGreaterThan(24);
+            expect(off).toBeLessThan(36);
+            expect(tiltAt(sample(-1).hold)).toBeLessThan(-42);
+        });
+
+        it("has the right elbow hanging at the dip and out to the performer's right by the release", () => {
+            const [dip, release] = [sample(-1).hold, sample(0).hold];
+            // at the dip the elbow is under the hand, the forearm leading up to it
+            expect(dip.right.elbow[1]).toBeLessThan(dip.right.wrist[1] - 0.1);
+            // by the release it is out beside the shoulder, at about its height or below
+            expect(release.right.elbow[0]).toBeLessThan(SHOULDER_R[0] - 0.12);
+            expect(release.right.elbow[1]).toBeLessThan(SHOULDER_R[1] + 0.05);
+            // the rifle is well in front of the body at the dip: clear of the chest by a forearm's width
+            expect(dip.instrument.origin[2]).toBeGreaterThan(0.25);
         });
 
         it("keeps the rifle out of the head and the torso through the dip, and passes the checks from every position", () => {

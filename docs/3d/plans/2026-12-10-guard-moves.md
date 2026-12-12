@@ -130,12 +130,11 @@ caught on the cue's last click, with catches on an "and" and a settle after the 
   ground, the tip and the left hand down, the butt and the right hand up. It gets there
   over the half count before, and swings up from it through level to the release over
   the count after, gathering speed. The dip's size is data on the move.
-- **Its natural length:** each number has a nominal time in the air in seconds, whatever
-  the tempo (the table is in `core/guard/arc.ts`; a first take from physics on a guard
-  release-point chart, smoothed above a five). The length a number takes at a tempo is
-  that time rounded to whole counts, never under one (`tossCounts`): a six is 6 counts at
-  about 200 bpm, 4 at 120 and 3 at 100. The Position lane (a later box) offers it as the
-  length when a toss is placed; the cue library's default length stays 1.
+- **Its natural length:** a number's natural time in the air is free fall for the rise
+  its height asks (below), and the length it takes at a tempo is that time in whole
+  counts, never under one, an exact tie going to the fewer (`tossCounts`): at 120 bpm a
+  six is 3 counts and a ten is 5. The Position lane (a later box) offers it as the length
+  when a toss is placed; the cue library's default length stays 1.
 - **The turns** are always the number, however long the air is: a shorter or longer cue
   spins the piece faster or slower.
 - **The catch is a position.** A move names the position it leaves the performer in
@@ -169,19 +168,19 @@ caught on the cue's last click, with catches on an "and" and a settle after the 
 Rewritten 2026-12-12 with the section above.
 
 The piece's balance point follows a parabola from release to catch while the piece turns
-about it at a constant rate, its number of times. The height follows the number: the
-rise above the straight line from release to catch is free fall for the actual time in
-the air, rise = g x t² / 8, kept inside a band around the number's nominal rise (free
-fall for its nominal time), from 0.6 to 1.5 times it. So a toss at its natural length
-peaks at its number's usual height (a single about 1 ft above that line, a six about
-12 ft, roughly 16 ft off the ground), a catch dragged a count early or late changes the
-height within what a performer would do, and past the band the piece hangs or drops
-instead of going higher or lower.
+about it at a constant rate, its number of times. The height follows the number (owner,
+2026-12-12, replacing a first rule that took the height from the time in the air and put
+a ten at 40 ft): one table gives each number's peak above the floor, 5 ft for a single
+to 27 ft for a ten, 15 ft for a six. The ten's 25 to 30 ft is the owner's cap; the rest
+is a first take. The rise of the arc is what takes it from the performer's release and
+catch heights to that peak. The time in the air only nudges it, by a tenth of the rise at
+most either way, so a six peaks at about 15 ft whether it is caught on 3 counts or 4.
+At its natural length the vertical motion is free fall; at other lengths it reads slower
+or faster than gravity, which is accepted, and the scrub page says when it is far off.
 
-Bake rows are keyed in counts, so the arc's height is baked for the tempo at the release,
-rounded to a quarter-second bucket, and the row name carries the length, the bucket and
-the number. The buckets stop where the number's band stops changing the rise. Balance
-points: rifle near the bolt, sabre toward the hilt, flag near the middle of the pole.
+Bake rows are keyed in counts, and the row name carries the length, the number and the
+seconds in the air rounded to a quarter second (for the nudge). Balance points: rifle
+near the bolt, sabre toward the hilt, flag near the middle of the pole.
 
 ### In the renderer
 

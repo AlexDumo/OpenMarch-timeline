@@ -23,7 +23,7 @@ and no positions or moves yet. Counts and technique rules are in
 | The cue value for either | `packages/core/src/cues/library/guard<Family>.ts` (`position(...)` or `toss(...)`)             |
 | The registry             | `core/guard/index.ts`: `GUARD_FAMILIES` joins the three family files                           |
 | The sampler              | `core/guard/sample.ts` (`sampleMove`, `sampleChange`), with `pose.ts`, `frame.ts` and `arc.ts` |
-| A toss's number and arc  | `core/guard/arc.ts` (`TOSS_SECONDS`, `tossCounts`, `riseFor`)                                  |
+| A toss's number and arc  | `core/guard/arc.ts` (`TOSS_PEAK`, `tossCounts`, `riseFor`)                                     |
 | A piece's cross-section  | `core/guard/section.ts`: which face of the piece a hand is on                                  |
 | The format's types       | `core/guard/move.ts` (`GuardMove`, `MoveKey`, `HandKey`)                                       |
 | The checks               | `core/guard/__test__/checkMove.ts` (`checkMove`, `checkChange`)                                |
@@ -270,11 +270,13 @@ change of position, a toss's prep out of a position, a spin's blends), a
 hand that lies on top of the piece in the one and under it in the other
 does not pass through it. It lets go, its middle swings round the outside
 of the piece's cross-section (`section.ts`) on the side its wrist is on,
-0.04 m clear of the corners, and it takes the piece again on the other
-face; `MoveSample.on` is false for it on the way. When both hands trade
+a hand's thickness (0.03 m) off the wood with its fingers still across the
+piece, and it takes the piece again on the other face; `MoveSample.on` is false for it on the way. When both hands trade
 faces they go one after the other, the one on top first, so one hand always
-has the piece: the first in the first half of the change, the second in the
-second. A hand "lies on a face" when its middle (a palm's length from the
+has the piece: the first in a little over the first half of the change,
+the second in the rest. While the first hand is off, the piece goes only a
+small share of its own way (the one hand holding it has not the grip to
+move it); it goes the rest while the second hand travels. A hand "lies on a face" when its middle (a palm's length from the
 wrist along the fingers) is at or past the section's top or bottom, within
 its width: what a key's `lift` says. A hand wrapped round the piece, its
 middle on the piece's line, is on neither face and is carried as before.
@@ -307,28 +309,37 @@ A toss of length `L` on count `c`:
   shortest toss is one count;
 - it is caught directly in its `ends` position and the row ends there.
 
-**The natural length.** Each number has a nominal time in the air, in
-seconds, whatever the tempo (`TOSS_SECONDS` in `arc.ts`): 0.48, 0.71, 0.95,
-1.19, 1.43, 1.75, 2.05, 2.35, 2.6 and 2.85 for a 1 to a 10. It is a first
-take, from physics on a guard release-point chart at about 126 bpm,
-smoothed above a five. `tossCounts(turns, secondsPerCount)` is the length a
-toss of that number takes at a tempo: the nominal time in whole counts,
-never under one. A six is 6 counts at about 200 bpm, 4 at 120 and 3 at 100.
-The scrub page's "Natural length" button uses it, and the Position lane (a
-later box) will offer it as the length when a toss is placed. The cue
-library's default length for a toss is 1.
+**The height follows the number** (owner, 2026-12-12). One table says how
+high each number's toss peaks: its balance point above the floor
+(`TOSS_PEAK` in `arc.ts`, in meters; in feet 5, 6, 7.5, 9.5, 12, 15, 18,
+21, 24 and 27 for a 1 to a 10). A 10's 25 to 30 ft is the owner's cap; the
+lower numbers are a first take he will tune, so nothing else may write a
+height. The arc's rise is what takes it from this performer's release and
+catch heights up to that peak (`riseFor`). The time in the air only nudges
+it: by a tenth of the rise for a time twice the natural one or more, and as
+much less for no time. So a 6 peaks at about 15 ft whether it is caught on
+3 counts or 4, and a 3 and a 4 cued for the same counts differ in height
+as well as spin. The seconds in the air are still rounded to a quarter
+second for the row's name (`airBucket`), because of that nudge.
 
-**The height follows the number.** The balance point peaks above the
-straight line from release to catch by free fall for the actual time in
-the air, `g t^2 / 8`, at the tempo of the release count, kept inside a band
-around the number's nominal rise (free fall for its nominal time): from 0.6
-to 1.5 times it (`riseFor`). A toss at its natural length peaks at its
-number's usual height (a 1 about 1 ft above that line, a 6 about 12 ft); a
-catch dragged a count early or late is lower or higher within the band;
-past it the piece hangs or drops instead. The seconds in the air are
-rounded to a quarter second (`airBucket`), never below one bucket and never
-outside the buckets where the number's band stops changing the rise, so
-tempos that round alike share one baked row.
+**The natural length** comes from the height: a toss's natural time in the
+air is free fall for its rise (`tossSeconds`), and `tossCounts` is that
+time in whole counts at a tempo, a count at least, an exact tie going to
+the fewer. The heights it leaves from and lands at are the move's, so ask
+through `naturalCounts(move, { from, to, turns }, secondsPerCount)` in
+`sample.ts`. A rifle toss out of right flat: at 120 bpm a 1 is 1 count, a 4
+is 2, a 6 is 3 and a 10 is 5; at 180 bpm 1, 3, 5 and 7. The scrub page's
+"Natural length" button uses it, and the Position lane (a later box) will
+offer it as the length when a toss is placed. The cue library's default
+length for a toss is 1.
+
+Between release, peak and catch the balance point is a parabola in time for
+the time the cue gives. At the natural length that is free fall; at other
+lengths it reads slower or faster than gravity, which is accepted. The
+scrub page's readout says "faster than a real toss" under 0.6 of the
+natural time and "hangs longer than a real toss" over 1.6. Whole counts
+alone can put a natural length well under the natural time: a 2 at 120 bpm
+is one count, 0.5 s for a 0.69 s toss.
 
 **The performer stays in the catch position.** After a move with `ends` the
 performer holds that position until their next lasting Position cue starts,
@@ -345,6 +356,14 @@ An Equipment cue still resets to the new piece's default.
 A position that takes effect on the very count of a catch has no time
 before it. The toss wins until it is caught, and the change plays from the
 catch as a snap (0.2 s, never more than a count).
+
+**A momentary position** (a Position cue with a length that is not a move)
+replaces nothing underneath. When it ends and no other cue takes over, the
+performer goes back to the position they were in before it, which is the
+catch position when they were staying in one, by a change from its last
+click as long as its own change in took (a snap's length when it came in at
+once). A guard position never cuts in or out: one the compile gives no
+lead-in changes over a snap from its click. Horn states still cut.
 
 **Back to back.** A move starts from wherever the performer is: the catch
 position of the move before it, or the position underneath. When there is
@@ -404,7 +423,9 @@ The same file runs `checkChange` on every change between two of a family's
 holds and positions (`up`, `carry`, `trail` and each position, each way), so
 a new position is checked against all the others without a line of test:
 every wrist stays within reach, a hand the sampler says is on the piece is
-on it, one hand always has the piece when a hand holds it at both ends, no
+on it, a hand that holds the piece at both ends stays on it unless it
+trades faces (only then may it let go, to go round), one hand always has
+the piece, no
 hand trades faces of the piece through it, and the whole piece stays out of
 the head and the torso on the way. It also runs `checkMove` on every
 registered move out of each of those holds (a toss into its `ends`; a spin
@@ -420,9 +441,9 @@ on the real skeleton, sample by sample as the bake poses them. Its header states
 limits:
 
 - **No jump:** no arm bone turns more than 40 degrees between two samples in
-  a row. The worst case today is 38, the left hand going round the rifle
-  in a rifle toss's prep out of right flat (34: a hand coming back to the
-  flag's pole at the end of a drop spin).
+  a row. The worst case today is 34, a hand coming back to the flag's pole
+  at the end of a drop spin. A rifle toss's prep has a test of its own that
+  keeps it under 32 (it is 30), so a later change to a key has room.
 - **Thickness:** neither the forearm nor the hand is turned more than 100
   degrees about its length from the bone before it (worst today: 82),
   and the upper arm's thumb side stays on its bend plane's side at every
@@ -472,14 +493,18 @@ An arm rolls with `handTurn`, never with `upperArm`, `halfTurn` or a far
      0.13 m for the piece's origin and 17 degrees of turn;
    - that nothing jumps: no step is more than 0.01 m, or 1.5 degrees, above
      the steps on both sides of it;
-   - that the air follows the arc for its number and turns that many times.
+   - that the air follows the arc for its number and turns that many times,
+     and that at its natural length the piece comes into the hands no
+     faster than 1.25 times its own fall (scaled where whole counts make the
+     natural length shorter than the natural time).
 
    The speed limits and what was measured are beside the constants in
    `checkMove.ts`. If a move trips one for a reason that is not a defect,
    say so in the pull request and raise it there, with the new measurement
    in the comment; do not work around it in the move.
 
-   `lengths` defaults to 1, 2 and 6 for a toss and 1, 2, 3 and 6 for a spin;
+   `lengths` defaults to 1, 2 and 6 and its natural length for a toss and 1,
+   2, 3 and 6 for a spin;
    `turns` to 1 and 6; `preps` to the lead, two thirds, a third and a sixth
    of it, and 0. Pass what a cue
    will use: the rifle's test plays every number from 1 to 10 at its natural
@@ -555,24 +580,35 @@ it so in a comment on the move and with a dated line in
   The default is 15.
 - **A hold's `on` is a guess** from the wrist's place (see above).
 - **First takes the owner has not confirmed:** the rifle toss turns
-  clockwise from the performer's view; each number's time in the air and
-  height (`TOSS_SECONDS`); where the dip sits (its pivot 0.12 m above the
-  flats' line and 0.14 m to the performer's right of center, so both arms
-  reach it); the right elbow hanging through the swing;
+  clockwise from the performer's view; the heights of a 1 to a 9
+  (`TOSS_PEAK`); where the dip sits (its pivot 0.12 m above the flats'
+  line, 0.28 m in front of the body and 0.12 m to the performer's right of
+  center, so both arms reach it);
   `rifle.vertical` (center line, hands at belly and chest, muzzle at about
   nose height); the elbows' hang in the two flats.
 - **Numbers share a length at some tempos.** The natural length is whole
-  counts, so at 120 bpm a 3 and a 4 are both 2 counts and peak alike, as
-  are a 6 and a 7 (4 counts, about 20 ft off the ground, above a 6's usual
-  16 ft). The designer can drag the catch a count; the band keeps the
-  height near the number's.
+  counts, so at 120 bpm a 3 and a 4 are both 2 counts and a 1 and a 2 both
+  one. They still differ in height and spin, and a number's fall is then
+  faster or slower than gravity (above).
+- **The right elbow hangs at the dip.** Out to the performer's right at the
+  dip would be the more natural arm. The right hand has a quarter count to
+  get from under the neck up to the raised butt, and swinging the elbow out
+  on that trip as well turns its hand 43 degrees in a sample, over the
+  arms' limit of 40. So the elbow hangs under the hand at the dip and goes
+  out over the last three eighths of a count before the release. A longer
+  way into the dip, or a toss thrown from right flat's own grips, would
+  free it.
 - **A toss with no time for its prep leaves from the position itself**, not
   from the release grips at shoulder height: right behind a catch it goes up
-  from the waist, in right flat's grips, and its arms get only part of the
-  way to where they wait.
-- **A hand going round the rifle is open and a little stiff.** Its middle
-  clears the wood; the fingers can't curl, so on a close sheet the hand
-  reads as a flat hand passing behind the rifle.
+  from the waist, in right flat's grips. It still reaches its number's
+  height. With a one-count air its arms get only part of the way to where
+  they wait.
+- **A hand going round the rifle turns over, it does not wrap.** Both of a
+  flat's grips have the fingers across the rifle pointing forward, one palm
+  down and one palm up, so the trip between them is the forearm's roll: the
+  hand slides round the body's side of the wood a hand's thickness off it,
+  fingers still across, and can't keep its palm on the wood all the way.
+  The hand mesh has no fingers to curl.
 - **A position cued on the count of a catch changes after it**, over a snap,
   whatever transition its cue asked for: the compile leaves the planner no
   length for a transition the toss covered.

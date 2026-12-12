@@ -422,25 +422,30 @@ per height class, loaded only for a show with percussion.
   sabre a toss is chosen by its number, and the number is its rotations: a
   1 turns once in the air, a 6 six times. Up to a 10 for now.
 - **The number sets the height** (owner, 2026-12-12): "the height needs to
-  be dynamic; it changes based on the height of the toss", and 30 ft is
-  "way too high for a 6". Each number has a usual time in the air, whatever
-  the tempo, and so a usual height: a 1 rises about 1 ft above the line
-  from its release to its catch, a 6 about 12 ft (about 16 ft off the
-  ground). The table of times (`TOSS_SECONDS` in `core/guard/arc.ts`: 0.48,
-  0.71, 0.95, 1.19, 1.43, 1.75, 2.05, 2.35, 2.6 and 2.85 seconds for a 1 to
-  a 10) is a first take, from physics on a guard release-point chart at
-  about 126 bpm, smoothed above a five. The owner has not checked the
-  heights number by number.
+  be dynamic; it changes based on the height of the toss." And on how high:
+  "think about if a human could actually throw it 40 ft high. no, i'd guess
+  max is more like 25-30 ft." So each number has a height, whatever the
+  count it is caught on: the peak of the rifle's balance point above the
+  floor, in feet, 1: 5, 2: 6, 3: 7.5, 4: 9.5, 5: 12, 6: 15, 7: 18, 8: 21,
+  9: 24, 10: 27 (`TOSS_PEAK` in `core/guard/arc.ts`, the one place a toss's
+  height is written). The 10's cap of 25 to 30 ft is the owner's; the lower
+  numbers are a first take he will tune. The time in the air does not set
+  the height: a toss cued a little long goes a little higher, a tenth of
+  its rise at the very most, and one cued short a little lower. A 6 peaks
+  at about 15 ft whether it is caught on 3 counts or 4.
+  _Superseded the same day:_ a first table of times in the air per number,
+  from which the height followed; it put a 10 at 40 ft.
 - **Every catch is on a beat, never on an "and"** (owner, 2026-12-12). The
   time in the air follows from the height, so the count a toss is caught on
   depends on the tempo: the performer "could just rotate the rifle faster",
   and a 6 at 120 bpm "would not take the full 6 counts". At fast tempos the
   counts usually match the number. A cue's length is the counts from the
-  release to the catch; the length a number takes at a tempo is its usual
-  time rounded to whole counts (`tossCounts`: a 6 is 6 counts at about
-  200 bpm, 4 at 120 and 3 at 100). A cue dragged a count shorter or longer
-  than that is a lower or higher toss, between 0.6 and 1.5 times the
-  number's usual rise and no further.
+  release to the catch. A number's natural time in the air is free fall for
+  its height, and the length it takes at a tempo is that time in whole
+  counts, a count at least, an exact tie going to the fewer (`tossCounts`:
+  at 120 bpm a 1 is 1 count, a 4 is 2, a 6 is 3 and a 10 is 5). A cue
+  dragged shorter or longer keeps its number's height and falls faster or
+  slower than a real toss; the scrub page says when that is far off.
 - **The dip** (owner, 2026-12-12): "one thing we are missing is the count
   before the toss there is a 'dip'. the left tip of the rifle and hand go
   down, to a 45 degree angle to the ground. then the butt of the rifle and

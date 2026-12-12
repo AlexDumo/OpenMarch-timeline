@@ -17,17 +17,13 @@ import {
     type GuardFamilyId,
     type HoldRef,
 } from "@/view3d/core/guard";
-import {
-    MAX_TOSS,
-    arcPoint,
-    nominalRise,
-    tossCounts,
-    tossNumber,
-} from "@/view3d/core/guard/arc";
+import { MAX_TOSS, peakOf, tossNumber } from "@/view3d/core/guard/arc";
 import { frameOf } from "@/view3d/core/guard/frame";
 import type { GuardMove } from "@/view3d/core/guard/move";
 import { balancePoint } from "@/view3d/core/guard/pose";
 import {
+    naturalCounts,
+    naturalSeconds,
     playedLength,
     sampleMove,
     type MoveContext,
@@ -73,6 +69,13 @@ export interface ScrubState {
      * on the count of its catch); null for one move.
      */
     again: number | null;
+    /**
+     * A momentary position after the move: this position for two counts,
+     * from two counts after the move ends; null for none. From the query
+     * string only (`then=rifle.leftFlat`), for a sheet of what follows a
+     * catch.
+     */
+    then: HoldRef | null;
     bpm: number;
     /** Counts from the first click; negative in a move's prep. */
     t: number;
@@ -149,18 +152,28 @@ export function parseState(search: string): ScrubState {
     // what an old id said with its name: the double toss was a 2
     const stored = CUE_ALIAS_SETTINGS[BUILTIN + q.get("move")]?.turns;
     const again = q.get("again");
+    const from = pick(positions, currentId(q.get("from")), positions[0]);
+    const turns = tossNumber(
+        numberOr(q.get("turns"), Number(stored ?? 1), 1, MAX_TOSS),
+    );
+    const bpm = numberOr(q.get("bpm"), 120, 30, 300);
     return {
         piece,
         move,
-        from: pick(positions, currentId(q.get("from")), positions[0]),
+        from,
         to: to !== null && positions.includes(to) ? to : null,
-        length: numberOr(q.get("length"), 2, 0.5, 64),
-        turns: tossNumber(
-            numberOr(q.get("turns"), Number(stored ?? 1), 1, MAX_TOSS),
-        ),
+        // `length=natural`: the length the toss's number takes at the tempo
+        length:
+            q.get("length") === "natural"
+                ? (naturalLength({ piece, move, from, turns, bpm }) ?? 2)
+                : numberOr(q.get("length"), 2, 0.5, 64),
+        turns,
         again:
             again === null || again === "" ? null : numberOr(again, 0, 0, 16),
-        bpm: numberOr(q.get("bpm"), 120, 30, 300),
+        then: positions.includes(currentId(q.get("then")) as HoldRef)
+            ? (currentId(q.get("then")) as HoldRef)
+            : null,
+        bpm,
         t: numberOr(q.get("t"), 0, -16, 128),
         view: pick(VIEWS, q.get("view"), "both"),
         feet: pick(FEET, q.get("feet"), "stand"),
@@ -183,6 +196,7 @@ export function stateSearch(s: ScrubState): string {
     if (s.to !== null) q.set("to", s.to);
     if (s.turns !== 1) q.set("turns", String(s.turns));
     if (s.again !== null) q.set("again", String(s.again));
+    if (s.then !== null) q.set("then", s.then);
     if (s.feet !== "stand") q.set("feet", s.feet);
     if (s.step !== 0.5) q.set("step", String(s.step));
     if (s.zoom !== "fit") q.set("zoom", s.zoom);
@@ -195,16 +209,44 @@ export interface TossFacts {
     turns: number;
     /** Counts from its release to its catch. */
     length: number;
-    /** The length a toss of its number takes at this tempo (`tossCounts`). */
+    /** The length a toss of its number takes at this tempo (`naturalCounts`). */
     natural: number;
     /** Counts from the first click to its catch: the release is count 0. */
     catchAt: number;
     /** Where its balance point peaks, meters above the ground, as baked. */
     peak: number;
-    /** Where it would peak at its number's nominal rise. */
-    nominalPeak: number;
-    /** The air time its row was baked at, seconds (the tempo's, to the nearest bucket of its number's). */
+    /** Where its number peaks by the table (`TOSS_PEAK`). */
+    tablePeak: number;
+    /** The seconds it is in the air as cued, and the seconds a toss of its number takes. */
+    seconds: number;
+    naturalSeconds: number;
+    /** What is unreal about the cued time, or null: under 0.6 or over 1.6 times the natural time. */
+    warning: string | null;
+    /** The air time its row was baked at, seconds (the tempo's, to the nearest bucket). */
     airSeconds: number;
+}
+
+/** A cued time in the air under this share of the natural one is faster than a real toss; over the other, it hangs. */
+const REAL_TOSS: readonly [number, number] = [0.6, 1.6];
+
+/**
+ * The length `turns` of `move` takes at `bpm` out of `from`: a toss's
+ * natural length (`naturalCounts`). Null for anything but a toss.
+ */
+export function naturalLength(
+    s: Pick<ScrubState, "piece" | "move" | "from" | "turns" | "bpm">,
+): number | null {
+    const move = guardMoveById(s.move);
+    if (!move?.air || move.family !== s.piece) return null;
+    return naturalCounts(
+        move,
+        {
+            from: holdOf(s.piece, s.from),
+            to: holdOf(s.piece, (move.ends ?? s.from) as HoldRef),
+            turns: s.turns,
+        },
+        60 / s.bpm,
+    );
 }
 
 export interface ScrubPlan {
@@ -224,7 +266,7 @@ export interface ScrubPlan {
     sample(t: number): MoveSample | null;
     /** The first toss's facts; null without a toss. */
     toss: TossFacts | null;
-    /** Where the balance point peaks, meters above the ground, as baked. Null without a toss. */
+    /** Where the toss's number peaks by the table, meters above the ground: the orange line. Null without a toss. */
     peak: number | null;
     /** The highest either end of the piece gets, meters, for framing. */
     top: number;
@@ -247,6 +289,7 @@ type PlanInput = Pick<
     | "length"
     | "turns"
     | "again"
+    | "then"
     | "bpm"
     | "feet"
 >;
@@ -269,36 +312,36 @@ function tossFacts(
 ): TossFacts {
     const { length } = ctx;
     const balance = move.air!.balance;
-    /** How high the balance point is at count `t`. */
-    const heightAt = (t: number) =>
-        balancePoint(
-            frameOf(sampleMove(move, ctx, t).hold.instrument),
-            balance,
-        )[1];
-    const [released, caught] = [heightAt(0), heightAt(length)];
     let peak = -Infinity;
-    let nominalPeak = -Infinity;
-    const turns = ctx.turns ?? 1;
-    for (let i = 0; i <= 400; i++) {
-        peak = Math.max(peak, heightAt((length * i) / 400));
-        // the same release and catch under the number's nominal rise
-        nominalPeak = Math.max(
-            nominalPeak,
-            arcPoint(
-                [0, released, 0],
-                [0, caught, 0],
-                nominalRise(turns),
-                i / 400,
+    for (let i = 0; i <= 400; i++)
+        peak = Math.max(
+            peak,
+            balancePoint(
+                frameOf(
+                    sampleMove(move, ctx, (length * i) / 400).hold.instrument,
+                ),
+                balance,
             )[1],
         );
-    }
+    const turns = ctx.turns ?? 1;
+    const seconds = length * secondsPerCount;
+    const natural = naturalSeconds(move, ctx);
+    const share = seconds / natural;
     return {
         turns,
         length,
-        natural: tossCounts(turns, secondsPerCount),
+        natural: naturalCounts(move, ctx, secondsPerCount),
         catchAt: length,
         peak,
-        nominalPeak,
+        tablePeak: peakOf(turns),
+        seconds,
+        naturalSeconds: natural,
+        warning:
+            share < REAL_TOSS[0]
+                ? "faster than a real toss"
+                : share > REAL_TOSS[1]
+                  ? "hangs longer than a real toss"
+                  : null,
         airSeconds: ctx.airSeconds,
     };
 }
@@ -348,10 +391,36 @@ function movePlan(
         ...(second !== null
             ? [segment(second, last, "momentary", value, 3)]
             : []),
-        // the position underneath going on, or another arriving as the cue ends
-        to === from
-            ? segment(last, last + 64, "lasting", under, 1)
-            : segment(last, last + 64, "lasting", valueOf(to), 4),
+        // a momentary position two counts after the move, for two counts, as the compile gives one
+        ...(s.then !== null
+            ? [
+                  segment(last, last + 2, "lasting", under, 1),
+                  {
+                      ...segment(
+                          last + 2,
+                          last + 2,
+                          "transition",
+                          valueOf(s.then),
+                          5,
+                      ),
+                      snap: true,
+                  },
+                  {
+                      ...segment(
+                          last + 2,
+                          last + 4,
+                          "momentary",
+                          valueOf(s.then),
+                          5,
+                      ),
+                      settings: {},
+                  },
+                  segment(last + 4, last + 64, "lasting", under, 1),
+              ]
+            : // the position underneath going on, or another arriving as the cue ends
+              to === from
+              ? [segment(last, last + 64, "lasting", under, 1)]
+              : [segment(last, last + 64, "lasting", valueOf(to), 4)]),
     ];
     const events = familyHornEvents(
         planHornChannel(segments, {
@@ -374,8 +443,8 @@ function movePlan(
             : null;
     };
     const start = works[0].from - BASE_COUNT;
-    // a count past the last move's end, to see that nothing moves after it
-    const end = works[works.length - 1].to - BASE_COUNT + 1;
+    // a count past the last move's end (or the last change's), to see that nothing moves after it
+    const end = Math.max(...events.map((e) => e.to)) - BASE_COUNT + 1;
     let top = 0;
     for (let t = start; t <= end; t += 1 / 16) {
         const c = BASE_COUNT + t;
@@ -395,8 +464,8 @@ function movePlan(
         move,
         sample,
         toss,
-        peak: toss?.peak ?? null,
-        top: Math.max(top, toss?.peak ?? 0),
+        peak: toss?.tablePeak ?? null,
+        top: Math.max(top, toss?.peak ?? 0, toss?.tablePeak ?? 0),
     };
 }
 

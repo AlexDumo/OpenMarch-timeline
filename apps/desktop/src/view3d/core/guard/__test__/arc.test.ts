@@ -4,18 +4,33 @@ import {
     AIR_BUCKET_S,
     G,
     MAX_TOSS,
-    RISE_BAND,
-    TOSS_SECONDS,
+    RISE_NUDGE,
+    TOSS_PEAK,
     airBucket,
     arcPoint,
-    nominalRise,
+    peakOf,
     riseFor,
     tossCounts,
     tossNumber,
+    tossSeconds,
 } from "../arc";
 
+const FT = 0.3048;
+/** A rifle's release and catch heights (its bolt at shoulder height, and on the flats' line). */
+const RIFLE: [number, number] = [1.4, 1.08];
+/** The highest an arc of `rise` gets between two heights. */
+const apex = ([from, to]: [number, number], rise: number) => {
+    let top = -Infinity;
+    for (let i = 0; i <= 2000; i++)
+        top = Math.max(
+            top,
+            arcPoint([0, from, 0], [0, to, 0], rise, i / 2000)[1],
+        );
+    return top;
+};
+
 describe("a toss's number", () => {
-    it("is a whole number from 1 to 10, 1 when a cue gives none", () => {
+    it("is a whole number from 1 to 10, 1 when a cue gives none: the cue library's range", () => {
         expect(MAX_TOSS).toBe(10);
         expect(tossNumber(undefined)).toBe(1);
         expect(tossNumber("six")).toBe(1);
@@ -24,77 +39,112 @@ describe("a toss's number", () => {
         expect(tossNumber(-3)).toBe(1);
         expect(tossNumber(3.6)).toBe(4);
         expect(tossNumber(6)).toBe(6);
+        expect(tossNumber("6")).toBe(6);
         expect(tossNumber(14)).toBe(10);
     });
 
-    it("has a nominal time in the air that grows with the number", () => {
-        expect(TOSS_SECONDS).toEqual([
-            0.48, 0.71, 0.95, 1.19, 1.43, 1.75, 2.05, 2.35, 2.6, 2.85,
+    it("sets how high the balance point peaks above the floor: one table, 5 ft for a 1 to 27 ft for a 10 (owner, 2026-12-12)", () => {
+        expect(TOSS_PEAK.map((m) => Math.round((m / FT) * 10) / 10)).toEqual([
+            5, 6, 7.5, 9.5, 12, 15, 18, 21, 24, 27,
         ]);
-    });
-
-    it("tossCounts gives a six 6 counts at 200 bpm, 4 at 120 and 3 at 100", () => {
-        expect(tossCounts(6, 60 / 200)).toBe(6);
-        expect(tossCounts(6, 60 / 120)).toBe(4);
-        expect(tossCounts(6, 60 / 100)).toBe(3);
-    });
-
-    it("tossCounts is never under a count, and takes any number a cue gives", () => {
-        expect(tossCounts(1, 1)).toBe(1);
-        expect(tossCounts(1, 60 / 120)).toBe(1);
-        expect(tossCounts(1, 60 / 180)).toBe(1);
-        expect(tossCounts(4, 60 / 180)).toBe(4);
-        expect(tossCounts(10, 60 / 120)).toBe(6);
-        expect(tossCounts(99, 60 / 120)).toBe(tossCounts(10, 60 / 120));
+        expect(peakOf(6)).toBeCloseTo(15 * FT, 9);
+        expect(peakOf(-6)).toBe(peakOf(6));
+        expect(peakOf(99)).toBe(peakOf(10));
+        // a person can't throw it 40 ft: the most is under 30
+        expect(Math.max(...TOSS_PEAK) / FT).toBeLessThan(30);
     });
 });
 
 describe("the toss arc", () => {
-    it("has a nominal rise per number: free fall for its nominal time", () => {
-        expect(nominalRise(6)).toBeCloseTo(3.755, 3);
-        expect(nominalRise(1)).toBeCloseTo(0.283, 3);
-        expect(nominalRise(4)).toBeCloseTo((G * 1.19 ** 2) / 8, 9);
-    });
-
-    it("rises by the time in the air, g t² / 8, inside the number's band", () => {
-        expect(riseFor(1.75, 6)).toBeCloseTo(nominalRise(6), 9);
-        expect(riseFor(2, 6)).toBeCloseTo((G * 4) / 8, 9);
-        expect(riseFor(0.5, 1)).toBeCloseTo(0.307, 3);
-    });
-
-    it("stops at 0.6 and 1.5 times the number's nominal rise", () => {
-        expect(RISE_BAND).toEqual([0.6, 1.5]);
-        expect(riseFor(6, 6)).toBeCloseTo(1.5 * nominalRise(6), 9);
-        expect(riseFor(0.5, 6)).toBeCloseTo(0.6 * nominalRise(6), 9);
-        expect(riseFor(4, 1)).toBeCloseTo(1.5 * nominalRise(1), 9);
-        expect(riseFor(0.01, 1)).toBeCloseTo(0.6 * nominalRise(1), 9);
-    });
-
-    it("rounds the time in the air to the bucket, never below one", () => {
-        expect(airBucket(0.62, 1)).toBe(0.5);
-        expect(airBucket(0.05, 1)).toBe(0.25);
-        expect(airBucket(0, 1)).toBe(AIR_BUCKET_S);
-        expect(airBucket(1.4, 6)).toBe(1.5);
-    });
-
-    it("caps the bucket where the band stops changing the rise, so tosses that bake alike share a row", () => {
-        for (let n = 1; n <= MAX_TOSS; n++) {
-            const top = airBucket(100, n);
-            expect(riseFor(top, n)).toBeCloseTo(1.5 * nominalRise(n), 9);
-            if (top > AIR_BUCKET_S)
-                expect(riseFor(top - AIR_BUCKET_S, n)).toBeLessThan(
-                    1.5 * nominalRise(n),
+    it("rises to the number's peak, whatever the heights it leaves from and lands at", () => {
+        for (let n = 1; n <= MAX_TOSS; n++)
+            for (const ends of [RIFLE, [1.08, 1.08], [1.1, 1.45]] as [
+                number,
+                number,
+            ][]) {
+                const natural = tossSeconds(n, ends);
+                expect(apex(ends, riseFor(n, natural, ends))).toBeCloseTo(
+                    peakOf(n),
+                    4,
                 );
-            const bottom = airBucket(0, n);
-            if (bottom > AIR_BUCKET_S)
-                expect(riseFor(bottom, n)).toBeCloseTo(0.6 * nominalRise(n), 9);
+            }
+    });
+
+    it("has a natural time in the air: free fall for that rise", () => {
+        for (let n = 1; n <= MAX_TOSS; n++) {
+            const t = tossSeconds(n, RIFLE);
+            expect(riseFor(n, t, RIFLE)).toBeCloseTo((G * t * t) / 8, 9);
         }
-        // a six's band ends at 2.14 s: the first bucket there is 2.25 s
-        expect(airBucket(6, 6)).toBe(2.25);
-        expect(airBucket(3, 6)).toBe(2.25);
-        expect(airBucket(2, 6)).toBe(2);
-        // and starts at 1.36 s: every shorter air shares the 1.25 s bucket
-        expect(airBucket(0.5, 6)).toBe(1.25);
+        expect(tossSeconds(1, RIFLE)).toBeCloseTo(0.46, 2);
+        expect(tossSeconds(6, RIFLE)).toBeCloseTo(1.648, 3);
+        expect(tossSeconds(10, RIFLE)).toBeCloseTo(2.387, 3);
+    });
+
+    it("lets the time in the air nudge the rise by a tenth at most, either way", () => {
+        expect(RISE_NUDGE).toBe(0.1);
+        for (const n of [1, 6, 10]) {
+            const natural = tossSeconds(n, RIFLE);
+            const usual = riseFor(n, natural, RIFLE);
+            // a little long goes a little higher
+            expect(riseFor(n, natural * 1.2, RIFLE)).toBeCloseTo(
+                usual * 1.02,
+                6,
+            );
+            expect(riseFor(n, natural * 0.5, RIFLE)).toBeCloseTo(
+                usual * 0.95,
+                6,
+            );
+            // and no further than a tenth, however long or short
+            expect(riseFor(n, natural * 2, RIFLE)).toBeCloseTo(usual * 1.1, 6);
+            expect(riseFor(n, 60, RIFLE)).toBeCloseTo(usual * 1.1, 6);
+            expect(riseFor(n, 0, RIFLE)).toBeCloseTo(usual * 0.9, 6);
+        }
+    });
+
+    it("never takes a 10 above 30 ft, at any time in the air", () => {
+        for (const seconds of [0.25, 1, 2.4, 5, 12])
+            expect(apex(RIFLE, riseFor(10, seconds, RIFLE)) / FT).toBeLessThan(
+                30,
+            );
+    });
+
+    it("still rises a little when the number's peak is under where it leaves from", () => {
+        // a 1 thrown from overhead: it can't peak at 5 ft
+        expect(riseFor(1, 0.5, [2, 1.08])).toBeGreaterThan(0);
+        expect(Number.isFinite(tossSeconds(1, [2, 1.08]))).toBe(true);
+    });
+
+    it("tossCounts is the natural time in whole counts, never under one, a tie going down", () => {
+        const counts = (n: number, bpm: number) =>
+            tossCounts(n, 60 / bpm, RIFLE);
+        expect([100, 120, 180].map((bpm) => counts(1, bpm))).toEqual([1, 1, 1]);
+        expect([100, 120, 180].map((bpm) => counts(4, bpm))).toEqual([2, 2, 3]);
+        expect([100, 120, 180].map((bpm) => counts(6, bpm))).toEqual([3, 3, 5]);
+        expect([100, 120, 180].map((bpm) => counts(10, bpm))).toEqual([
+            4, 5, 7,
+        ]);
+        expect(counts(1, 40)).toBe(1);
+        expect(counts(99, 120)).toBe(counts(10, 120));
+        // exactly two and a half counts: two (likelier caught early than left to hang)
+        const six = tossSeconds(6, RIFLE);
+        expect(tossCounts(6, six / 2.5, RIFLE)).toBe(2);
+        expect(tossCounts(6, six / 2.51, RIFLE)).toBe(3);
+        expect(tossCounts(6, six / 2.49, RIFLE)).toBe(2);
+    });
+
+    it("rounds the time in the air to the bucket, never below one, and no further than the nudge reaches", () => {
+        expect(airBucket(0.62)).toBe(0.5);
+        expect(airBucket(0.05)).toBe(0.25);
+        expect(airBucket(0)).toBe(AIR_BUCKET_S);
+        expect(airBucket(1.4)).toBe(1.5);
+        const top = airBucket(1000);
+        expect(airBucket(top + 3)).toBe(top);
+        // at the top bucket every number's rise has stopped growing
+        for (let n = 1; n <= MAX_TOSS; n++)
+            expect(riseFor(n, top, RIFLE)).toBeCloseTo(
+                riseFor(n, 1000, RIFLE),
+                9,
+            );
     });
 
     it("carries the balance point from release to catch over the rise", () => {

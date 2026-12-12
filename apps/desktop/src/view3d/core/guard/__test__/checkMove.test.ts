@@ -368,6 +368,33 @@ describe("checkMove", () => {
         ).toThrow(/caught before its click|not the position after/);
     });
 
+    it("fails a piece that comes into the hands faster than it fell: its last step before the catch at its natural length", () => {
+        const toss = guardMoveById("rifle.toss")!;
+        // a 6 at 0.25 s a count: 7 counts is its natural length
+        const check = {
+            from: RIGHT_FLAT,
+            to: RIGHT_FLAT,
+            turns: [6],
+            preps: [toss.lead],
+            lengths: [7],
+        };
+        checkMove(toss, check);
+        // the sampler under test holds the rifle up and drops it in over the last sample
+        const late: typeof sampleMove = (move, ctx, t) => {
+            const length = Math.max(1, ctx.length);
+            return sampleMove(
+                move,
+                ctx,
+                t > length - 0.1 && t < length - 1 / 60 + 1e-9
+                    ? length - 0.1
+                    : t,
+            );
+        };
+        expect(() => checkMove(toss, { ...check, sample: late })).toThrow(
+            /the piece comes into the hands 0\.\d+ m in its last sample, more than 1\.25 times the 0\.\d+ m of a fall from its peak/,
+        );
+    });
+
     it("fails a hand that goes from on top of the rifle to under it through the wood, as a prep did before hands went round (2026-12-12)", () => {
         const toss = guardMoveById("rifle.toss")!;
         const first = toss.keys[0].at;
@@ -449,6 +476,28 @@ describe("checkChange", () => {
         );
     });
 
+    it("fails a hand that keeps its face but is reported off the piece: only a hand trading faces may let go", () => {
+        // right flat to vertical: neither hand trades faces. The sampler under test says the
+        // left hand is off for the middle of it and lets it drift
+        const drifting: Parameters<typeof checkChange>[2] = (from, to, u) => {
+            const s = changeSample(from, to, u);
+            if (!(u > 0.3 && u < 0.7)) return s;
+            const [x, y, z] = s.hold.left.wrist;
+            return {
+                hold: {
+                    ...s.hold,
+                    left: { ...s.hold.left, wrist: [x, y + 0.2, z] },
+                },
+                on: { ...s.on, left: false },
+            };
+        };
+        expect(() => checkChange(RIGHT_FLAT, VERTICAL, drifting)).toThrow(
+            /u=0\.3\d\d: the left hand holds the piece at both ends on the same face, but the sample has it off/,
+        );
+        // a hand that does trade faces may be off on its way round
+        checkChange(RIGHT_FLAT, LEFT_FLAT);
+    });
+
     it("fails a change that lets go with both hands at once", () => {
         const dropped: Parameters<typeof checkChange>[2] = (from, to, u) => {
             const s = changeSample(from, to, u);
@@ -456,7 +505,8 @@ describe("checkChange", () => {
                 ? { ...s, on: { right: false, left: false } }
                 : s;
         };
-        expect(() => checkChange(LEVEL, VERTICAL, dropped)).toThrow(
+        // the flats trade both hands, so each may let go: but not both at once
+        expect(() => checkChange(RIGHT_FLAT, LEFT_FLAT, dropped)).toThrow(
             /u=0\.4\d\d: a hand holds the piece at both ends, but none has it here/,
         );
     });

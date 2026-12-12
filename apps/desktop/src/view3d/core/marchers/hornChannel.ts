@@ -58,10 +58,22 @@
  * and if it is the same hold nothing moves. A value with no hold (a toss
  * with no move yet) changes nothing and is not that next position.
  *
+ * A momentary position (a Position cue with a length, that is not a move)
+ * replaces nothing underneath: it does not become the cue the performer is
+ * under, and a catch position stays held beneath it. When it ends and no
+ * other cue takes over, the performer goes back to the position they were
+ * in before it (the catch position, when they were staying in one), from
+ * its last click, by a change as long as its own change in took (a snap's
+ * length when it came in at once). Between two horn states (winds) the
+ * value underneath comes back as a cut on that click, as it always has.
+ *
  * A position that takes effect on the very count of a catch has no time
  * before it: the toss wins until it is caught, and the change plays from
  * the catch as a snap, {@link SNAP_SECONDS} long (never more than a
- * count), ending after its click.
+ * count), ending after its click. The same goes for any guard position
+ * the compile gives no lead-in (one that takes over on the count a
+ * momentary cue ends): a guard position never cuts in, it changes over a
+ * snap from its click. Horn states cut on their click as they always have.
  *
  * The planner doesn't know the performer's piece: it plays every move and
  * position the cues name, and `equipmentSpans.ts` keeps those that fit the
@@ -80,7 +92,12 @@
 import type { CueSegment, PerformerCarry } from "@openmarch/core";
 import type { HoldFamily } from "../instruments/holds";
 import { carryForSection } from "../instruments/catalog";
-import { guardMoveOf, guardPositionOf, type HoldRef } from "../guard";
+import {
+    guardMoveOf,
+    guardPositionOf,
+    isHoldState,
+    type HoldRef,
+} from "../guard";
 import { airBucket, tossNumber } from "../guard/arc";
 import type { GuardMove } from "../guard/move";
 import { airCounts, moveSpan, playedLength, tossTurns } from "../guard/sample";
@@ -240,14 +257,12 @@ function workOf(
         release: seg.from,
         length,
         airSeconds: move.air
-            ? airBucket(
-                  airCounts(move, length) * secondsPerCount,
-                  tossTurns(move, turns),
-              )
+            ? airBucket(airCounts(move, length) * secondsPerCount)
             : 0,
     };
     if (turns !== undefined) work.turns = turns;
-    if (time < move.lead) work.prep = time;
+    // in quarter counts, rounded down, so the tempo doesn't make a row of its own
+    if (time < move.lead) work.prep = Math.floor(time * 4 + 1e-9) / 4;
     return work;
 }
 
@@ -309,10 +324,72 @@ export function planHornChannel(
     const snapCounts = (k: number) =>
         Math.min(snapSeconds / secondsPerCount(Math.max(k, 0)), 1);
     let current = defaultState;
+    /** What the performer was in before a position segment: the position, the cue underneath, and whether a catch position was held. */
+    interface Before {
+        current: HoldRef;
+        under: number | null;
+        staying: boolean;
+    }
+    /** A change of position: its cue, how many counts it took, and what was before it. */
+    interface Lead {
+        cueId: number | null;
+        took: number;
+        before: Before;
+    }
+    /** A momentary position the performer is in: its cue, where they were before it, how long its change in took, and the count it ends on. */
+    interface Visit {
+        cueId: number | null;
+        before: HoldRef;
+        took: number;
+        end: number;
+    }
+    /** The last change of position. */
+    let lead = null as Lead | null;
+    let visit = null as Visit | null;
+    /**
+     * Momentary position segment `seg` has taken effect: it doesn't
+     * replace what is underneath (`was`, or what was before its own
+     * lead-in), which comes back when it ends.
+     */
+    const visitFrom = (seg: CueSegment, was: Before) => {
+        const cameIn = lead !== null && lead.cueId === seg.cueId ? lead : null;
+        const before = cameIn?.before ?? was;
+        visit = {
+            cueId: seg.cueId,
+            before: before.current,
+            took: cameIn?.took ?? 0,
+            end: seg.to,
+        };
+        ({ under, staying } = before);
+    };
+    /**
+     * The momentary position `v` is over and nothing new replaces it: back
+     * to the position before it. Between guard positions that is a change
+     * from its last click, as long as its own change in took (a snap's
+     * length when it came in at once); between two horn states it is the
+     * cut on that click it has always been.
+     */
+    const comeBack = (v: Visit) => {
+        if (v.before === current) return;
+        if (isHoldState(v.before) && isHoldState(current)) {
+            hold(v.end, v.before);
+            rest = Math.max(rest, v.end);
+        } else {
+            const from = Math.max(v.end, rest);
+            const to =
+                from + (v.took > 0 ? v.took : snapCounts(Math.floor(from)));
+            push({ from, to, state: v.before, fromState: current });
+            hold(to, v.before);
+            rest = to;
+        }
+        current = v.before;
+    };
     for (const seg of segments) {
         const move = seg.kind === "momentary" ? moveOf(seg.value) : null;
         if (move) {
             if (!(seg.to > seg.from)) continue;
+            // a move out of a momentary position leaves it for good
+            visit = null;
             // the prep there is time for since the performer came to rest
             const work = workOf(
                 move,
@@ -354,11 +431,25 @@ export function planHornChannel(
         // the hold underneath.
         const target = targetOf(seg);
         if (target === null) continue;
+        // a momentary position is over: back to where the performer was before it
+        const back = visit;
+        if (back && seg.cueId !== back.cueId) {
+            visit = null;
+            if (seg.cueId === under) {
+                comeBack(back);
+                continue;
+            }
+        }
         // in a catch position, the segment that was underneath going on is no change back
         if (staying && seg.cueId === under) continue;
+        /** What the performer was in, and under, before this segment. */
+        const before = { current, under, staying };
         staying = false;
         under = seg.cueId;
-        if (target === current) continue;
+        if (target === current) {
+            if (seg.kind === "momentary") visitFrom(seg, before);
+            continue;
+        }
         /** The click where the value takes effect. */
         const at = seg.kind === "transition" ? seg.to : seg.from;
         const moving: typeof open = open;
@@ -368,13 +459,24 @@ export function planHornChannel(
             current = target;
             continue;
         }
-        // on the count of a catch there is no time before it: a snap from the catch
-        const late = caught !== null && at <= caught ? caught : null;
+        // On the count of a catch there is no time before it: a snap from
+        // the catch. And a guard position never cuts in: one the compile
+        // gives no lead-in (it takes over on the count another cue ends)
+        // changes over a snap from its click.
+        const guard = !(isHoldState(target) && isHoldState(current));
+        const late =
+            caught !== null && at <= caught
+                ? caught
+                : seg.kind !== "transition" && guard
+                  ? Math.max(seg.from, rest)
+                  : null;
+        let took = 0;
         if (late !== null) {
             const to = late + snapCounts(Math.floor(late));
             push({ from: late, to, state: target, fromState: current });
             hold(to, target);
             rest = to;
+            took = to - late;
         } else if (seg.kind !== "transition") {
             hold(seg.from, target);
             rest = Math.max(rest, seg.from);
@@ -387,8 +489,12 @@ export function planHornChannel(
             push({ from, to: seg.to, state: target, fromState: current });
             hold(seg.to, target);
             rest = seg.to;
+            took = seg.to - from;
         }
         current = target;
+        // how this change came in, for a momentary position's way back
+        lead = { cueId: seg.cueId, took, before };
+        if (seg.kind === "momentary") visitFrom(seg, before);
     }
     return out;
 }

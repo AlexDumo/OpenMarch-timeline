@@ -101,9 +101,11 @@ it sets the Feet clip directly, with no drill or cues. Its own parts are the sta
 `scrub/stage.ts`: two square-on orthographic cameras, a ruler wall with a line
 every foot in place of a venue, no shadows, and the day lighting preset.
 
-The orange line is where the first toss's balance point peaks as baked (air
-times are rounded to a quarter second, `AIR_BUCKET_S`); the side panel gives
-the height its number usually peaks at beside it. The ticks on the ground are 8-to-5 steps.
+The orange line is the height the toss's number peaks at by the table
+(`TOSS_PEAK`); the side panel and the readout give where this toss peaks as
+baked. The readout also gives the natural length at the tempo, and warns
+when the cued time in the air is under 0.6 or over 1.6 times a real toss's
+("faster than a real toss", "hangs longer than a real toss"). The ticks on the ground are 8-to-5 steps.
 
 ### Contact sheets
 
@@ -115,7 +117,7 @@ One PNG: a row of front views over a row of side views, a frame every half
 count from the move's lead to a count after its length, each labeled with its
 count and what the sampler says of it (in the air, which hands are on).
 `--turns` is a toss's number and `--length natural` the length it takes at
-the tempo; `--again 0` plays the move a second time on the count the first
+the tempo (the page works it out); `--again 0` plays the move a second time on the count the first
 ends. `--step 0.25` shoots quarter counts, `--start` and `--end` cut the range,
 `--zoom close` frames the hands, `--feet forward` marches, `--tile 600x640`
 sets a frame's size, and `--url` uses a page that is already being served

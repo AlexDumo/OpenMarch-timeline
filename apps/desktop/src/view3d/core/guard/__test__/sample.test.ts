@@ -8,7 +8,7 @@ import {
     type Hold,
 } from "../../instruments/holds";
 import type { Vec3 } from "../../instruments/mesh";
-import { RISE_BAND, airBucket, nominalRise, riseFor } from "../arc";
+import { airBucket, riseFor } from "../arc";
 import { angleBetween, frameOf, toFrame } from "../frame";
 import { holdOf } from "../index";
 import { sectionOf } from "../section";
@@ -42,7 +42,7 @@ const LEFT_FLAT = holdOf("rifle", "rifle.leftFlat");
 
 const ctx = (length: number, secondsPerCount = 0.5): MoveContext => ({
     length,
-    airSeconds: airBucket(length * secondsPerCount, 1),
+    airSeconds: airBucket(length * secondsPerCount),
     from: RIGHT_FLAT,
     to: RIGHT_FLAT,
 });
@@ -154,15 +154,17 @@ describe("a toss", () => {
         ).toBeLessThan(0.01);
     });
 
-    it("peaks halfway by riseFor", () => {
+    it("rises by riseFor for its number, between the heights it leaves from and lands at", () => {
         const c = caughtCtx(2); // two counts in the air at 0.5 s a count
-        // a single's band stops changing its rise at the 0.75 s bucket
-        expect(c.airSeconds).toBe(0.75);
+        expect(c.airSeconds).toBe(1);
+        const ends: [number, number] = [RELEASE[1], CATCH[1]];
         const mid = balanceOf(sampleMove(TOSS, c, 1).hold);
         const line = (RELEASE[1] + CATCH[1]) / 2;
-        expect(mid[1] - line).toBeCloseTo(riseFor(0.75, 1), 6);
-        expect(mid[1] - line).toBeCloseTo(1.5 * nominalRise(1), 6);
+        expect(mid[1] - line).toBeCloseTo(riseFor(1, 1, ends), 6);
         expect(mid[0]).toBeCloseTo(RELEASE[0] + BALANCE, 6);
+        // a single: about 5 ft off the floor, a little higher for a second in the air
+        expect(mid[1] / 0.3048).toBeGreaterThan(5);
+        expect(mid[1] / 0.3048).toBeLessThan(5.2);
     });
 
     it("turns exactly once in the air", () => {
@@ -254,12 +256,13 @@ describe("a toss", () => {
     });
 
     it("survives 40 bpm at length 6 and 220 bpm at length 1", () => {
-        for (const [bpm, L, rise] of [
-            [40, 6, RISE_BAND[1] * nominalRise(1)],
-            [220, 1, RISE_BAND[0] * nominalRise(1)],
+        const ends: [number, number] = [RELEASE[1], CATCH[1]];
+        for (const [bpm, L] of [
+            [40, 6],
+            [220, 1],
         ] as const) {
             const c = caughtCtx(L, 60 / bpm);
-            expect(riseFor(c.airSeconds, 1)).toBeCloseTo(rise, 9);
+            const rise = riseFor(1, c.airSeconds, ends);
             for (let t = -0.5; t <= L + 1; t += 1 / 60) {
                 const s = sampleMove(TOSS, c, t);
                 expect(numbersOf(s).every(Number.isFinite)).toBe(true);

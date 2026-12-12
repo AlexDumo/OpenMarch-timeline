@@ -271,6 +271,18 @@ function carriedReach(
     };
 }
 
+/** Where the arm's bend plane leaves the thumb side of a hand at `wrist` pointing along `fingers`, the elbow bending to `out`. */
+function bendSide(side: Side, wrist: Vec3, fingers: Vec3, out: Vec3): Vec3 {
+    const shoulder = SHOULDER[side];
+    const elbow = elbowFor(shoulder, wrist, out);
+    return across(cross(sub(elbow, shoulder), sub(wrist, elbow)), fingers);
+}
+/** Degrees from direction `a` round to `b` about unit `axis`; 0 when either has no length. */
+function turnBetween(a: Vec3, b: Vec3, axis: Vec3): number {
+    if (Math.hypot(...a) < 1e-9 || Math.hypot(...b) < 1e-9) return 0;
+    return (Math.atan2(dot(cross(a, b), axis), dot(a, b)) * 180) / Math.PI;
+}
+
 /**
  * How a change takes a hand round the piece (`changePose`): the piece's
  * cross-section, and how far through the change is in even time (0 to 1),
@@ -286,11 +298,13 @@ const FACE_SLACK = 0.003;
 /** How far off a face a hand's middle may be and still be a hand on it, meters. */
 const FACE_REACH = 0.08;
 /**
- * How far clear of the piece's corners a hand's middle goes on its way
- * round, meters: over a hand's thickness, so the fingers clear the side
- * too.
+ * How far off the piece's faces a hand's middle is on its way round,
+ * meters: a hand's thickness and a little, so the hand hugs the outside of
+ * the piece and reads as sliding round it.
  */
-const REGRIP_CLEAR = 0.04;
+const REGRIP_CLEAR = 0.03;
+/** How square the path round the piece is: 2 an ellipse, higher nearer the section's own box. */
+const REGRIP_SQUARE = 4;
 const clamped = (u: number) => Math.min(1, Math.max(0, u));
 const eased = (u: number) => {
     const c = clamped(u);
@@ -302,6 +316,13 @@ const eased = (u: number) => {
  * do most of it in the middle. The hand is off the piece while it rolls.
  */
 const rolled = clamped;
+/**
+ * The pace a hand travels at on its way round: mostly even, eased a little
+ * at its two ends. A hand that eased fully would cover the middle of the
+ * trip half again as fast, and the trip is short: it is the arm's fastest
+ * motion, and this keeps its bones well inside their limits.
+ */
+const traveled = (u: number) => (eased(u) + 2 * clamped(u)) / 3;
 /** A reach's hand's middle, where it grips, in the piece's frame. */
 const middleIn = (r: Reach, frame: Frame): Vec3 =>
     toFrame(frame, add(r.wrist, mul(r.fingers, PALM)));
@@ -327,6 +348,20 @@ export function faceOf(c: Vec3, section: SectionAt): "over" | "under" | null {
  * limits (`guardArms.test.ts`).
  */
 const FIRST_TRIP = 0.54;
+/**
+ * How much of the piece's own way it goes while the first of two hands is
+ * going round it: little, since one hand alone holds it and the other has
+ * not taken its new grip. The rest it goes while the second hand travels,
+ * moved by the first, which then has it where it will hold it.
+ */
+const HELD_SHARE = 0.15;
+/** How far the piece has gone, `at` (0 to 1, in even time) of the way through a change in which both hands go round it. */
+function heldShare(at: number): number {
+    return at < FIRST_TRIP
+        ? HELD_SHARE * eased(at / FIRST_TRIP)
+        : HELD_SHARE +
+              (1 - HELD_SHARE) * eased((at - FIRST_TRIP) / (1 - FIRST_TRIP));
+}
 /** Whether a hand on the piece in both poses is over it in one and under it in the other: it must go round. */
 function tradesFaces(a: Pose, b: Pose, side: Side, section: SectionAt) {
     if (!(a.on[side] && b.on[side])) return false;
@@ -364,10 +399,13 @@ function regripWindows(
         : { right: [0, FIRST_TRIP], left: [FIRST_TRIP, 1] };
 }
 /**
- * A hand `at` (0 to 1, in even time) of its way round the piece from its grip in `a` to
- * its grip in `b`: it lets go, its middle swings round the outside of the
- * piece's section on the side its wrist is on, clear of the corners, and
- * takes the piece again on the other face.
+ * A hand `at` (0 to 1, in even time) of its way round the piece from its
+ * grip in `a` to its grip in `b`: it lets go, its middle slides round the
+ * outside of the piece's section on the side its wrist is on, a hand's
+ * thickness off the wood, its fingers still across the piece, and takes
+ * the piece again on the other face. The hand turns over on the way (palm
+ * down to palm up, or back): that is the forearm's roll, spread over the
+ * trip.
  */
 function regripReach(
     [a, fa]: [Reach, Frame],
@@ -376,8 +414,9 @@ function regripReach(
     side: Side,
     section: SectionAt,
     at: number,
+    through: number,
 ): Reach {
-    const v = eased(at);
+    const v = traveled(at);
     const [ca, cb] = [middleIn(a, fa), middleIn(b, fb)];
     const [sa, sb] = [section(ca[2]), section(cb[2])];
     // each end from the middle of the section there
@@ -392,14 +431,22 @@ function regripReach(
         const t = Math.atan2(c[1] - m, c[0]);
         return wristSide < 0 && t < 0 ? t + 2 * Math.PI : t;
     };
-    const corner = Math.max(
-        Math.hypot(sa.half, (sa.top - sa.bottom) / 2),
-        Math.hypot(sb.half, (sb.top - sb.bottom) / 2),
-    );
-    const bulge = Math.max(0, corner + REGRIP_CLEAR - (ra + rb) / 2);
     const mix = (x: number, y: number) => x + (y - x) * v;
     const theta = mix(angle(ca, ma), angle(cb, mb));
-    const r = mix(ra, rb) + bulge * Math.sin(Math.PI * v);
+    // Hugging the piece: `REGRIP_CLEAR` off the section where the hand is
+    // now, along a rounded box about it. At the trip's two ends the hand
+    // is where its grip has it; between, it comes out to that path.
+    const here = section(mix(ca[2], cb[2]));
+    const [wide, tall] = [
+        here.half + REGRIP_CLEAR,
+        (here.top - here.bottom) / 2 + REGRIP_CLEAR,
+    ];
+    const hug =
+        (Math.abs(Math.cos(theta) / wide) ** REGRIP_SQUARE +
+            Math.abs(Math.sin(theta) / tall) ** REGRIP_SQUARE) **
+        (-1 / REGRIP_SQUARE);
+    const off = Math.sin(Math.PI * v);
+    const r = mix(ra, rb) * (1 - off) + Math.max(hug, mix(ra, rb)) * off;
     const fingers = directionBetween(
         rotate(conj(fa.q), a.fingers),
         rotate(conj(fb.q), b.fingers),
@@ -410,11 +457,33 @@ function regripReach(
         mix(ma, mb) + r * Math.sin(theta),
         mix(ca[2], cb[2]),
     ];
+    const wrist = toBody(frame, sub(middle, mul(fingers, PALM)));
+    const points = rotate(frame.q, fingers);
+    // The elbow swings to its new side over the whole change, not only
+    // while this hand travels: it has further to go than the hand, and a
+    // quarter count is too short for it. The hand's turn is counted from
+    // the arm's bend plane, so it is corrected for where the elbow is now
+    // against where the turn's own pace would have it: the palm faces as
+    // it would have.
+    const out = lerp(a.out, b.out, through);
+    const paced = rolled(at);
+    const turn = mixRoll(a, b, side, paced);
+    const lean =
+        turn.handTurn === undefined
+            ? 0
+            : turnBetween(
+                  bendSide(side, wrist, points, out),
+                  bendSide(side, wrist, points, lerp(a.out, b.out, paced)),
+                  points,
+              );
     return {
-        wrist: toBody(frame, sub(middle, mul(fingers, PALM))),
-        fingers: rotate(frame.q, fingers),
-        out: lerp(a.out, b.out, v),
-        roll: mixRoll(a, b, side, rolled(at)),
+        wrist,
+        fingers: points,
+        out,
+        roll:
+            turn.handTurn === undefined
+                ? turn
+                : { handTurn: turn.handTurn + lean },
     };
 }
 /**
@@ -430,11 +499,16 @@ function regripReach(
  * always has the piece.
  */
 export function changePose(a: Pose, b: Pose, u: number, regrip?: Regrip): Pose {
-    const frame = frameBetween(a.frame, b.frame, u);
     const windows =
         regrip && u > 0 && u < 1
             ? regripWindows(a, b, regrip.section)
             : { right: null, left: null };
+    // while the first of two hands is off it, the piece moves only as the one holding it would
+    const frame = frameBetween(
+        a.frame,
+        b.frame,
+        regrip && windows.right && windows.left ? heldShare(regrip.at) : u,
+    );
     const on = { ...onBetween(a.on, b.on, u) };
     const hand = (side: Side) => {
         const ends = [
@@ -445,7 +519,14 @@ export function changePose(a: Pose, b: Pose, u: number, regrip?: Regrip): Pose {
         if (!window || !regrip) return carriedReach(...ends, frame, side, u);
         const v = (regrip.at - window[0]) / (window[1] - window[0]);
         if (v > 0 && v < 1) on[side] = false;
-        return regripReach(...ends, frame, side, regrip.section, v);
+        return regripReach(
+            ...ends,
+            frame,
+            side,
+            regrip.section,
+            v,
+            clamped(regrip.at),
+        );
     };
     return {
         frame,

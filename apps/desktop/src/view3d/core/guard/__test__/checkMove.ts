@@ -22,7 +22,7 @@ import {
     type Hold,
 } from "../../instruments/holds";
 import type { Vec3 } from "../../instruments/mesh";
-import { airBucket, arcPoint, riseFor } from "../arc";
+import { G, airBucket, arcPoint, riseFor } from "../arc";
 import {
     angleBetween,
     conj,
@@ -38,6 +38,8 @@ import {
     airCounts,
     changeSample,
     moveSpan,
+    naturalCounts,
+    naturalSeconds,
     PLANE_AXIS,
     sampleMove,
     tossTurns,
@@ -52,7 +54,7 @@ export interface MoveCheck {
     from: Hold;
     /** The position after: the one a toss is caught in (its `ends`), or a spin blends into. */
     to: Hold;
-    /** Cue lengths to play; absent: 1, 2 and 6 for a toss, 1, 2, 3 and 6 for a spin. */
+    /** Cue lengths to play; absent: 1, 2 and 6 for a toss and its natural length, 1, 2, 3 and 6 for a spin. */
     lengths?: readonly number[];
     /** The numbers a toss that takes one from its cue is thrown at; absent: 1 and 6. */
     turns?: readonly number[];
@@ -161,6 +163,7 @@ interface Run {
     air: number;
     /** A toss's signed turns in the air; 0 for a spin. */
     turns: number;
+    secondsPerCount: number;
     samples: { t: number; s: MoveSample; frame: Frame }[];
     fail: (t: number, message: string) => never;
 }
@@ -271,7 +274,7 @@ function play(
     const turns = tossTurns(move, number);
     const ctx: MoveContext = {
         length,
-        airSeconds: airBucket(air * secondsPerCount, turns),
+        airSeconds: airBucket(air * secondsPerCount),
         from: check.from,
         to: check.to,
     };
@@ -295,7 +298,7 @@ function play(
             `${move.id} L=${length}${toss} ${secondsPerCount}s/count t=${t.toFixed(3)}: ${message}`,
         );
     };
-    return { move, at, ctx, air, turns, samples, fail };
+    return { move, at, ctx, air, turns, secondsPerCount, samples, fail };
 }
 
 /** The move starts in `from`, and is in `to` from the cue's last click (a toss's catch) on. */
@@ -484,6 +487,57 @@ function checkContinuity({ samples, fail }: Run): void {
     );
 }
 
+/** How much faster than a fall from its peak a piece may come into the hands at its natural length. */
+const MAX_CATCH = 1.25;
+
+/**
+ * At its natural length a toss comes down into the hands as it fell: the
+ * balance point's last step before the catch is no more than `MAX_CATCH`
+ * times what a fall from the toss's peak gives in one sample. A natural
+ * length is whole counts, so its time can be shorter than the number's
+ * natural time (a 2 at 120 bpm is one count, 0.5 s for a 0.69 s toss), and
+ * the piece then comes down that much faster than gravity however it is
+ * sampled: the fall is scaled by that share, so this fails a piece that
+ * comes in faster than its own arc, not a tempo. (How far a cue's time is
+ * from a real toss's is the scrub page's to say; nothing fails for it.)
+ */
+function checkCatchStep({
+    move,
+    at,
+    ctx,
+    air,
+    secondsPerCount,
+    samples,
+    fail,
+}: Run): void {
+    if (!move.air || ctx.length !== naturalCounts(move, ctx, secondsPerCount))
+        return;
+    const { balance } = move.air;
+    const height = (t: number) =>
+        balancePoint(frameOf(at(t).hold.instrument), balance);
+    const sample = 1 / CHECK_SAMPLES_PER_COUNT;
+    const last = dist(height(air - sample), height(air));
+    const peak = Math.max(
+        ...samples
+            .filter(({ t }) => t >= 0 && t <= air)
+            .map(({ frame }) => balancePoint(frame, balance)[1]),
+    );
+    const hurry = Math.max(
+        1,
+        naturalSeconds(move, ctx) / (air * secondsPerCount),
+    );
+    const fall =
+        Math.sqrt(2 * G * Math.max(0, peak - height(air)[1])) *
+        secondsPerCount *
+        sample *
+        hurry;
+    if (last > MAX_CATCH * fall + 1e-9)
+        fail(
+            air,
+            `the piece comes into the hands ${last.toFixed(3)} m in its last sample, more than ${MAX_CATCH} times the ${fall.toFixed(3)} m of a fall from its peak`,
+        );
+}
+
 /** In the air the balance point follows the arc and the piece turns `turns` times. */
 function checkAir({ move, at, ctx, air, turns, samples, fail }: Run): void {
     if (!move.air) return;
@@ -492,7 +546,7 @@ function checkAir({ move, at, ctx, air, turns, samples, fail }: Run): void {
     const [release, caught] = [0, air].map((t) =>
         balancePoint(frameOf(at(t).hold.instrument), balance),
     );
-    const rise = riseFor(ctx.airSeconds, turns);
+    const rise = riseFor(turns, ctx.airSeconds, [release[1], caught[1]]);
     const axis = PLANE_AXIS[plane];
     /** The piece's length as it lies in the plane. */
     const lying = (hold: Hold): Vec3 => {
@@ -623,6 +677,28 @@ const SPIN_LENGTHS = [1, 2, 3, 6];
 const TOSS_LENGTHS = [1, 2, 6];
 const TOSS_NUMBERS = [1, 6];
 
+/**
+ * The cue lengths a move is played at: the ones asked for, or 1, 2 and 6
+ * for a toss (and its natural length for this number, prep and tempo) and
+ * 1, 2, 3 and 6 for a spin.
+ */
+function lengthsFor(
+    move: GuardMove,
+    check: MoveCheck,
+    secondsPerCount: number,
+    turns: number | undefined,
+    prep: number | undefined,
+): readonly number[] {
+    if (check.lengths) return check.lengths;
+    if (move.kind !== "toss") return SPIN_LENGTHS;
+    const natural = naturalCounts(
+        move,
+        { from: check.from, to: check.to, turns, prep },
+        secondsPerCount,
+    );
+    return [...new Set([...TOSS_LENGTHS, natural])];
+}
+
 /** Throws on the first rule `move` breaks between the positions `check.from` and `check.to`. */
 export function checkMove(move: GuardMove, check: MoveCheck): void {
     checkKeys(move);
@@ -641,10 +717,16 @@ export function checkMove(move: GuardMove, check: MoveCheck): void {
               0,
           ])
         : [undefined];
-    for (const length of check.lengths ?? (toss ? TOSS_LENGTHS : SPIN_LENGTHS))
-        for (const secondsPerCount of CHECK_SECONDS_PER_COUNT)
-            for (const number of numbers)
-                for (const prep of preps) {
+    for (const secondsPerCount of CHECK_SECONDS_PER_COUNT)
+        for (const number of numbers)
+            for (const prep of preps)
+                for (const length of lengthsFor(
+                    move,
+                    check,
+                    secondsPerCount,
+                    number,
+                    prep,
+                )) {
                     const run = play(
                         move,
                         check,
@@ -659,6 +741,7 @@ export function checkMove(move: GuardMove, check: MoveCheck): void {
                     checkBody(run);
                     checkFaces(run);
                     checkContinuity(run);
+                    checkCatchStep(run);
                     checkAir(run);
                 }
 }
@@ -667,7 +750,9 @@ export function checkMove(move: GuardMove, check: MoveCheck): void {
  * Throws on the first rule a change from position `from` to `to` (two
  * holds of one guard family) breaks, `u` of the way through it: every
  * wrist stays within reach; a hand the sampler says is on the piece is on
- * it; when a hand holds the piece at both ends, one hand always has it;
+ * it; a hand that holds the piece at both ends stays on it all the way,
+ * unless it trades faces of the piece (over it at one end, under it at
+ * the other), when it may let go to go round; one hand always has it;
  * no hand trades faces of the piece through it (`facesChecker`); and the
  * whole piece stays out of the head and the torso. `sample` is the player
  * to check; absent: `changeSample`.
@@ -683,7 +768,23 @@ export function checkChange(
             `a change is between two holds of one guard family, not ${from.family} and ${to.family}`,
         );
     const [a, b] = [poseOfHold(from).on, poseOfHold(to).on];
-    const held = (["right", "left"] as const).some((h) => a[h] && b[h]);
+    const both = (["right", "left"] as const).filter((h) => a[h] && b[h]);
+    const held = both.length > 0;
+    const section = sectionOf(family)!;
+    /** The face of the piece `hold`'s `hand` lies on. */
+    const faceAt = (hold: Hold, hand: "right" | "left") =>
+        faceOf(
+            toFrame(
+                frameOf(hold.instrument),
+                add(hold[hand].wrist, mul(hold[hand].fingers, PALM)),
+            ),
+            section,
+        );
+    /** The hands that hold the piece at both ends without trading faces: they stay on it all the way. */
+    const keeps = both.filter((h) => {
+        const [x, y] = [faceAt(from, h), faceAt(to, h)];
+        return x === null || y === null || x === y;
+    });
     const n = CHECK_SAMPLES_PER_COUNT;
     let u = 0;
     const fail = (message: string): never => {
@@ -699,6 +800,12 @@ export function checkChange(
             fail("a number is not finite");
         checkReach(hold, fail);
         const holding = (["right", "left"] as const).filter((h) => on[h]);
+        // only a hand that trades faces of the piece may let go of it on the way
+        for (const hand of keeps)
+            if (!on[hand])
+                fail(
+                    `the ${hand} hand holds the piece at both ends on the same face, but the sample has it off`,
+                );
         if (held && holding.length === 0)
             fail("a hand holds the piece at both ends, but none has it here");
         for (const hand of holding) {

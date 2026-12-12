@@ -11,6 +11,8 @@
 // --turns is a toss's number (1 to 10); --length natural gives it the length its number takes at
 // the tempo. --again plays the same move a second time, that many counts after the first ends
 // (0: on the count of its catch).
+// --then is a momentary position after the move: two counts of it, from two counts after the move
+// ends.
 // --to is the position a spin settles into, when another arrives as its cue ends.
 // --zoom close frames the hands, from the hips to a raised hand, instead of the whole move.
 // --step 0.25 shoots quarter counts; --start and --end (counts from the first click) cut the range.
@@ -39,21 +41,8 @@ if (!move) {
 const piece = opt("piece", move.includes(".") ? move.split(".")[0] : "rifle");
 const bpm = opt("bpm", "120");
 const turns = opt("turns");
-// each number's nominal seconds in the air (`TOSS_SECONDS` in core/guard/arc.ts), for --length natural
-const TOSS_SECONDS = [
-    0.48, 0.71, 0.95, 1.19, 1.43, 1.75, 2.05, 2.35, 2.6, 2.85,
-];
-const natural = String(
-    Math.max(
-        1,
-        Math.round(
-            (TOSS_SECONDS[Math.min(10, Math.max(1, Number(turns ?? 1))) - 1] *
-                Number(bpm)) /
-                60,
-        ),
-    ),
-);
-const length = opt("length", "2") === "natural" ? natural : opt("length", "2");
+// `--length natural` is the page's to work out, from the toss's number and the tempo
+const length = opt("length", "2");
 const feet = opt("feet", "stand");
 const step = Number(opt("step", "0.5"));
 const [W, H] = opt("tile", "300x460").split("x").map(Number);
@@ -65,6 +54,7 @@ if (opt("from")) query.set("from", opt("from"));
 if (opt("to")) query.set("to", opt("to"));
 if (turns) query.set("turns", turns);
 if (opt("again")) query.set("again", opt("again"));
+if (opt("then")) query.set("then", opt("then"));
 
 let server = null;
 let base = opt("url");
@@ -122,13 +112,13 @@ try {
     const what =
         info.kind === "hold"
             ? `${move}, held`
-            : `${move}, ${info.kind === "move" ? "over" : "from"} ${opt("from", "the default position")}${info.kind === "move" && opt("to") ? ` into ${opt("to")}` : ""}, ${length} counts at ${bpm} bpm`;
+            : `${move}, ${info.kind === "move" ? "over" : "from"} ${opt("from", "the default position")}${info.kind === "move" && opt("to") ? ` into ${opt("to")}` : ""}, ${info.length ?? length} counts at ${bpm} bpm`;
     const title =
         what +
         (feet === "stand" ? "" : `, feet: ${feet}`) +
         (info.turns === null
             ? ""
-            : `. A ${info.turns}: ${info.length} counts in the air (natural at this tempo: ${info.natural}), caught on count ${info.catchAt}${opt("again") ? `, and again ${opt("again")} counts after` : ""}. Orange line: its peak, ${info.peakFt.toFixed(1)} ft off the ground (a ${info.turns}'s usual: ${info.nominalPeakFt.toFixed(1)} ft; baked for ${info.airSeconds} s in the air)`);
+            : `. A ${info.turns}: ${info.length} counts in the air (natural at this tempo: ${info.natural}), caught on count ${info.catchAt}${opt("again") ? `, and again ${opt("again")} counts after` : ""}. Orange line: a ${info.turns}'s height by the table, ${info.tablePeakFt.toFixed(1)} ft; this one peaks at ${info.peakFt.toFixed(1)} ft${info.warning ? ` (${info.warning})` : ""}`);
     const cell = (view, i) => {
         const tile = tiles[view][i];
         const note = tile.note ? ` · ${tile.note}` : "";

@@ -294,22 +294,23 @@ export function heldHornEvents(
         // A move whose piece comes into the hands inside its prep has the
         // prep there is left, out of the new piece's default hold: as a
         // move right behind another has (`HornWork.prep`).
-        if (e.work && from > e.from)
+        if (e.work && from > e.from) {
+            // in quarter counts, rounded down, as the planner gives a prep
+            const prep =
+                Math.floor(Math.max(0, e.work.release - from) * 4 + 1e-9) / 4;
             return inFamily(
                 {
                     ...e,
-                    from,
+                    from: e.work.release - prep,
                     to,
                     family,
                     held,
                     fromState: defaultState,
-                    work: {
-                        ...e.work,
-                        prep: Math.max(0, e.work.release - from),
-                    },
+                    work: { ...e.work, prep },
                 },
                 family,
             );
+        }
         return inFamily({ ...e, from, to, family, held }, family);
     };
     /** Where `e` lands: a move's release, a transition's click. */

@@ -4,9 +4,10 @@
  * author who trips one of these: here is what they are.
  *
  * - No jump: no arm bone turns more than `MAX_TURN` (40 degrees) between
- *   two samples in a row. The worst honest case today is 38, the right
- *   upper arm as its hand goes round the rifle up to the butt in a rifle
- *   toss's dip out of right flat.
+ *   two samples in a row. The worst honest case today is 34, a hand
+ *   coming back to the flag's pole at the end of a drop spin; a rifle
+ *   toss's prep is held under 32 (it is 30, the right hand going round the
+ *   rifle up to the butt into the dip).
  * - Thickness: neither the forearm nor the hand is turned more than
  *   `MAX_TWIST` (100 degrees) about its length from the bone before it.
  *   The worst honest case today is 82.
@@ -36,7 +37,6 @@ import {
     playedLength,
     sampleChange,
     sampleMove,
-    tossTurns,
     type MoveContext,
 } from "@/view3d/core/guard/sample";
 import type { Hold } from "@/view3d/core/instruments/holds";
@@ -63,10 +63,10 @@ async function skeletonOf(): Promise<THREE.Skeleton> {
 const DEG = 180 / Math.PI;
 /**
  * The most an arm bone may turn between two baked samples, degrees. The
- * fastest honest turn today is the right upper arm as its hand goes round
- * the rifle up to the butt in a rifle toss's dip out of right flat, 38
- * (the left hand going round before it is 37; a hand coming back to the
- * flag's pole at the end of a drop spin is 34). A bone whose roll jumps to the other way
+ * fastest honest turn today is a hand coming back to the flag's pole at
+ * the end of a drop spin, 34. A rifle toss's prep is under 32 by a test of
+ * its own (30, the right hand going round the rifle up to the butt into the
+ * dip). A bone whose roll jumps to the other way
  * round turns about 180, and the renderer, which blends neighboring
  * samples, draws the arm collapsed between them.
  */
@@ -178,10 +178,7 @@ function moveRow(
     const length = playedLength(move, asked);
     const ctx: MoveContext = {
         length,
-        airSeconds: airBucket(
-            airCounts(move, length) * 0.5,
-            tossTurns(move, turns),
-        ),
+        airSeconds: airBucket(airCounts(move, length) * 0.5),
         from: holdOf(family, ref),
         to: holdOf(family, into),
     };
@@ -271,6 +268,41 @@ describe("the arms through guard moves and changes of position", () => {
             runs++;
         }
         expect(runs).toBeGreaterThan(8);
+    });
+
+    it("leave real room under the limit through a rifle toss's prep: under 32 degrees a sample", async () => {
+        // the dip and the hands going round the rifle are the arms' fastest work; a later
+        // change to a key should not find them a degree from the limit
+        const skeleton = await skeletonOf();
+        const toss = GUARD_FAMILIES.rifle.moves["rifle.toss"];
+        let rows = 0;
+        for (const ref of [
+            "up",
+            "rifle.leftFlat",
+            "rifle.vertical",
+        ] as HoldRef[])
+            for (const prep of [undefined, 1, 0.5, 0.25]) {
+                const { name, holds } = moveRow(
+                    "rifle",
+                    toss,
+                    [ref, "rifle.rightFlat"],
+                    2,
+                    1,
+                    prep,
+                );
+                // the samples up to the release
+                const counts = prep ?? toss.lead;
+                const worst = worstTurn(
+                    skeleton,
+                    holds.slice(0, Math.round(counts * SAMPLES_PER_COUNT) + 1),
+                );
+                expect(
+                    worst.turn,
+                    `${name}: ${worst.bone} at sample ${worst.sample}`,
+                ).toBeLessThan(32);
+                rows++;
+            }
+        expect(rows).toBe(12);
     });
 
     it("keep their thickness: no joint wrung about its length at any sample", async () => {

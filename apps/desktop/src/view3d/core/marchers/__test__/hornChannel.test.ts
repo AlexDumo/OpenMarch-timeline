@@ -362,8 +362,7 @@ describe("planHornChannel: moves", () => {
                     move: "rifle.toss",
                     release: 5,
                     length: 2,
-                    // a single's band stops changing its rise at 0.75 s
-                    airSeconds: 0.75,
+                    airSeconds: 1,
                     turns: 1,
                 },
             },
@@ -404,11 +403,19 @@ describe("planHornChannel: moves", () => {
     });
 
     it("buckets a toss's air time at the tempo of its release count, for its number", () => {
-        // a six in the air 4 counts at 0.5 s a count: 2 s
+        // a six in the air 4 counts at 0.5 s a count: 2 s; six counts: 3 s
         expect(works(eventsOf([toss(1, 5, 4, 6)]))[0].work!.airSeconds).toBe(2);
-        // six counts: 3 s, past where a six's band stops the rise
-        expect(works(eventsOf([toss(1, 5, 6, 6)]))[0].work!.airSeconds).toBe(
-            2.25,
+        expect(works(eventsOf([toss(1, 5, 6, 6)]))[0].work!.airSeconds).toBe(3);
+        // the number doesn't change the bucket: the time only nudges the height
+        expect(works(eventsOf([toss(1, 5, 4, 1)]))[0].work!.airSeconds).toBe(2);
+        // very long airs share the last bucket, where the nudge has stopped
+        const slow = () => 4;
+        expect(
+            works(eventsOf([toss(1, 5, 6, 6)], "Rifle", slow))[0].work!
+                .airSeconds,
+        ).toBe(
+            works(eventsOf([toss(1, 5, 12, 6)], "Rifle", slow))[0].work!
+                .airSeconds,
         );
         // faster from count 5 on: 1 count at 0.3 s is 0.25 s, bucketed
         const fast = (k: number) => (k >= 5 ? 0.3 : 0.5);
@@ -492,7 +499,7 @@ describe("planHornChannel: staying in the catch position (owner, 2026-12-12)", (
                     move: "rifle.toss",
                     release: 5,
                     length: 2,
-                    airSeconds: 0.75,
+                    airSeconds: 1,
                     turns: 1,
                 },
             },
@@ -547,10 +554,10 @@ describe("planHornChannel: staying in the catch position (owner, 2026-12-12)", (
         expect(events).toEqual(eventsOf([toss(1, 5)]));
     });
 
-    it("leaves the catch position for the default when the momentary position that was underneath has ended", () => {
+    it("stays in the catch position when the momentary position the toss was thrown from would have ended", () => {
         // a momentary vertical over 5 to 10 with a toss inside it on 6: the compile ends
-        // vertical at the toss and brings the default back on 8, the catch count. That is
-        // not the segment underneath going on, so it is a change: to the default, from the catch
+        // vertical at the toss and brings the default back on 8, the catch count. A momentary
+        // position replaces nothing underneath, so that default is the segment underneath going on
         const cues = [
             cue(1, 5, "builtin:rifle.vertical", { length: 5 }),
             toss(2, 6),
@@ -565,11 +572,10 @@ describe("planHornChannel: staying in the catch position (owner, 2026-12-12)", (
         ]);
         const events = eventsOf(cues);
         expect(
-            events.slice(-3).map((e) => [e.from, e.to, e.fromState, e.state]),
+            events.slice(-2).map((e) => [e.from, e.to, e.fromState, e.state]),
         ).toEqual([
             [5, 8, "rifle.vertical", "rifle.rightFlat"],
-            [8, 8.4, "rifle.rightFlat", "up"],
-            [8.4, 8.4, null, "up"],
+            [8, 8, null, "rifle.rightFlat"],
         ]);
         wellFormed(events);
     });
@@ -608,7 +614,7 @@ describe("planHornChannel: staying in the catch position (owner, 2026-12-12)", (
                         move: "rifle.toss",
                         release: 5,
                         length: 2,
-                        airSeconds: 0.75,
+                        airSeconds: 1,
                         turns: 1,
                     },
                 },
@@ -653,6 +659,101 @@ describe("planHornChannel: staying in the catch position (owner, 2026-12-12)", (
     });
 });
 
+describe("planHornChannel: a momentary position", () => {
+    it("after a catch goes back to the catch position, not to the position the toss replaced", () => {
+        // vertical from 2; a toss on 5 caught on 7; left flat on 10 for 2 counts. The compile
+        // reports vertical again from 12, which must not bring vertical back
+        const cues = [
+            cue(1, 2, "builtin:rifle.vertical"),
+            toss(2, 5),
+            cue(3, 10, "builtin:rifle.leftFlat", { length: 2 }),
+        ];
+        const segments = segmentsOf("Rifle", cues);
+        expect(segments[segments.length - 1]).toMatchObject({
+            from: 12,
+            kind: "lasting",
+            value: "builtin:rifle.vertical",
+            cueId: 1,
+        });
+        const events = eventsOf(cues);
+        expect(
+            events.slice(-5).map((e) => [e.from, e.to, e.fromState, e.state]),
+        ).toEqual([
+            [7, 7, null, "rifle.rightFlat"],
+            // snapped in over 0.2 s (0.4 of a count)
+            [9.6, 10, "rifle.rightFlat", "rifle.leftFlat"],
+            [10, 10, null, "rifle.leftFlat"],
+            // and back to the catch position over as long, from the click it ends on
+            [12, 12.4, "rifle.leftFlat", "rifle.rightFlat"],
+            [12.4, 12.4, null, "rifle.rightFlat"],
+        ]);
+        expect(
+            events.filter((e) => e.from > 7).map((e) => e.state),
+        ).not.toContain("rifle.vertical");
+        wellFormed(events);
+        // no instant jump anywhere from before it to after it
+        expectNoPop(stepsOver(events, 9, 14), "a momentary left flat");
+        // and the performer is still staying: vertical's segment going on changes nothing
+        expect(holdAt(events, 23)).toEqual(holdOf("rifle", "rifle.rightFlat"));
+    });
+
+    it("under the default returns to it by a change as long as its own lead-in, not an instant cut", () => {
+        const events = eventsOf([
+            cue(1, 10, "builtin:rifle.leftFlat", { length: 2, transition: 2 }),
+        ]);
+        expect(events.map((e) => [e.from, e.to, e.fromState, e.state])).toEqual(
+            [
+                [0, 0, null, "up"],
+                [9, 10, "up", "rifle.leftFlat"],
+                [10, 10, null, "rifle.leftFlat"],
+                [12, 13, "rifle.leftFlat", "up"],
+                [13, 13, null, "up"],
+            ],
+        );
+        expectNoPop(stepsOver(events, 8, 14), "a momentary left flat");
+        expect(holdAt(events, 13)).toEqual(holdOf("rifle", "rifle.rightFlat"));
+    });
+
+    it("that a lasting cue follows on the count it ends changes to that cue's position, never by a cut", () => {
+        // the compile gives vertical no lead-in: left flat covers it. It changes over a snap from 12
+        const cues = [
+            cue(1, 10, "builtin:rifle.leftFlat", { length: 2 }),
+            cue(2, 12, "builtin:rifle.vertical", { transition: 2 }),
+        ];
+        expect(
+            segmentsOf("Rifle", cues)
+                .slice(-2)
+                .map((s) => [s.from, s.kind]),
+        ).toEqual([
+            [10, "momentary"],
+            [12, "lasting"],
+        ]);
+        const events = eventsOf(cues);
+        expect(
+            events.slice(-2).map((e) => [e.from, e.to, e.fromState, e.state]),
+        ).toEqual([
+            [12, 12.4, "rifle.leftFlat", "rifle.vertical"],
+            [12.4, 12.4, null, "rifle.vertical"],
+        ]);
+        expectNoPop(stepsOver(events, 9, 14), "left flat into vertical");
+    });
+
+    it("of a horn keeps today's cut back on the count after it", () => {
+        const events = eventsOf(
+            [cue(1, 10, "builtin:horn.down", { length: 2, transition: 2 })],
+            "Trumpet",
+        );
+        expect(events.map((e) => [e.from, e.to, e.fromState, e.state])).toEqual(
+            [
+                [0, 0, null, "up"],
+                [9, 10, "up", "carry"],
+                [10, 10, null, "carry"],
+                [12, 12, null, "up"],
+            ],
+        );
+    });
+});
+
 describe("planHornChannel: moves back to back (owner, 2026-12-12: no pop)", () => {
     const BPMS = [90, 120, 180];
     /** Counts between a catch and the next release: none, and up to more than the toss's whole prep. */
@@ -671,6 +772,28 @@ describe("planHornChannel: moves back to back (owner, 2026-12-12: no pop)", () =
             ],
             { defaultState: "up", secondsPerCount: () => 60 / bpm },
         );
+
+    it("rounds the prep there is time for down to a quarter count, so tempos don't multiply rows", () => {
+        const second = (gap: number) => works(twoTosses(gap, 120))[1];
+        // 0.6 of a count since the catch: half a count of prep, starting a tenth of a count after it
+        expect(second(0.6)).toMatchObject({ from: 7.1, work: { prep: 0.5 } });
+        expect(second(0.6).work!.release).toBeCloseTo(7.6, 9);
+        expect(second(0.2).work!.prep).toBe(0);
+        expect(second(0.2).from).toBeCloseTo(7.2, 9);
+        expect(second(1.3).work!.prep).toBe(1.25);
+        // a snap's length after a catch (0.4 of a count at 120 bpm, 0.6 at 180) is no row of its own
+        for (const bpm of [120, 180]) {
+            const events = eventsOf(
+                [toss(1, 5), cue(2, 7, "builtin:rifle.leftFlat"), toss(3, 8)],
+                "Rifle",
+                () => 60 / bpm,
+            );
+            const prep = works(events)[1].work!.prep!;
+            expect(prep * 4).toBe(Math.round(prep * 4));
+            wellFormed(events);
+            expectNoPop(stepsOver(events, 6.5, 11), `${bpm} bpm`);
+        }
+    });
 
     it("gives the second toss the prep there is time for", () => {
         const second = (gap: number) => works(twoTosses(gap, 120))[1];

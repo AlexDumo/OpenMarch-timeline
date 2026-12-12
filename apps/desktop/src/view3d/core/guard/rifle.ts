@@ -221,18 +221,19 @@ const RIFLE_VERTICAL: Hold = {
 };
 
 /**
- * Where the bolt is at the dip: a little above the flats' line, as far in
- * front of the body as they hold the rifle, so the left hand, down at the
- * end of its arm under the dipped fore-end, still reaches it.
+ * Where the bolt is at the dip. Higher than the flats' line: the approved
+ * grips are 0.57 m apart along the rifle, 0.4 m apart in height at 45
+ * degrees, and the left hand, down under the dipped fore-end, is at the
+ * end of its arm.
  */
 const DIP_HEIGHT = FLAT_LINE.origin[1] + 0.12;
-const DIP_PLANE = FLAT_LINE.origin[2];
+/** In front of the body, a little further out than the flats hold the rifle, so the right arm has room behind the raised butt. */
+const DIP_PLANE = 0.28;
 /**
  * And a little to the performer's right of the center line, so the right
- * hand, up on the butt, is out beside the shoulder and not folded against
- * it.
+ * hand, up on the butt, is out beside the shoulder and not against it.
  */
-const DIP_SIDE = -0.14;
+const DIP_SIDE = -0.12;
 /** How far above level the muzzle is when the rifle leaves the hands, degrees. */
 const RELEASE_TILT = 30;
 /**
@@ -248,6 +249,19 @@ const RELEASE_TILT = 30;
  * toward the release, where the rifle moves fastest.
  */
 function dipAndThrow(dip: number): MoveKey[] {
+    /**
+     * The right elbow `at` counts before the release: hanging under the
+     * hand at the dip, as in the flats, and out to the performer's right
+     * over the last three eighths of a count. Out to the side at the dip
+     * itself would be the more natural arm, but the right hand has a
+     * quarter count to get from under the neck up to the raised butt, and
+     * swinging the elbow out on that trip too turns its hand 43 degrees in
+     * a sample, over the arms' limit of 40.
+     */
+    const elbowAt = (at: number): Vec3 => {
+        const out = Math.min(1, Math.max(0, (0.375 + at) / 0.375));
+        return add(mul(FLAT_ELBOW_RIGHT, 1 - out), mul(SWING_ELBOW_RIGHT, out));
+    };
     /** The rifle `at` counts before the release, that far through the swing. */
     const swing = (at: number): MoveKey => {
         const through = (1 + at) ** 2;
@@ -260,11 +274,14 @@ function dipAndThrow(dip: number): MoveKey[] {
                 DIP_SIDE * (1 - through),
             ),
             ...LEFT_FLAT,
-            right: { ...LEFT_FLAT.right, out: FLAT_ELBOW_RIGHT },
+            right: { ...LEFT_FLAT.right, out: elbowAt(at) },
         };
     };
     return [-1, -0.75, -0.5, -0.375, -0.25, -0.125, 0].map(swing);
 }
+
+/** Where the right elbow is through the throw: out to the performer's right, a little under shoulder height. */
+const SWING_ELBOW_RIGHT: Vec3 = [-1, -0.3, 0];
 
 /** The rifle toss's dip, degrees (owner, 2026-12-12). */
 const TOSS_DIP = 45;

@@ -9,7 +9,14 @@
 import { FOREARM, UPPER_ARM, dot, mul, sub, unit } from "../instruments/arm";
 import type { Hold } from "../instruments/holds";
 import type { Vec3 } from "../instruments/mesh";
-import { arcPoint, riseFor, tossNumber } from "./arc";
+import {
+    arcPoint,
+    riseFor,
+    tossCounts,
+    tossNumber,
+    tossSeconds,
+    type Ends,
+} from "./arc";
 import {
     across,
     axisAngle,
@@ -236,7 +243,7 @@ function airFrame(
  */
 export const HANDS_EARLY = 0.25;
 const ARM_SPEED = 1.8;
-const ARM_COUNTS = 0.3;
+const ARM_COUNTS = 0.35;
 
 /** How an arm spends the air: counts to leave, counts to come back, when it starts back, and how far toward its wait it gets (0 to 1). */
 function armTiming(
@@ -287,6 +294,47 @@ function releasePose(move: GuardMove, ctx: MoveContext): Pose {
         : from;
 }
 
+/** What a toss's natural time depends on: where it leaves from and lands, its number, and its prep. */
+type TossOf = Pick<MoveContext, "from" | "to" | "turns" | "prep">;
+
+/**
+ * The heights a toss's balance point leaves from and lands at, for the
+ * performer's body: its release (as far as its prep gets it) and its catch
+ * position.
+ */
+function tossEnds(move: GuardMove, toss: TossOf): Ends {
+    const balance = move.air?.balance ?? 0;
+    const ctx = { ...toss, length: 1, airSeconds: 0 };
+    return [
+        balancePoint(releasePose(move, ctx).frame, balance)[1],
+        balancePoint(poseOfHold(toss.to).frame, balance)[1],
+    ];
+}
+
+/**
+ * The natural seconds in the air of `move`, a toss, thrown as `toss` says:
+ * free fall for the rise its number's height asks of this release and
+ * catch (`tossSeconds`).
+ */
+export const naturalSeconds = (move: GuardMove, toss: TossOf): number =>
+    tossSeconds(tossTurns(move, toss.turns), tossEnds(move, toss));
+
+/**
+ * The counts `move`, a toss, takes at `secondsPerCount` thrown as `toss`
+ * says: its natural length, whole, a count at least (`tossCounts`). The
+ * length a toss is given when it is placed.
+ */
+export const naturalCounts = (
+    move: GuardMove,
+    toss: TossOf,
+    secondsPerCount: number,
+): number =>
+    tossCounts(
+        tossTurns(move, toss.turns),
+        secondsPerCount,
+        tossEnds(move, toss),
+    );
+
 /**
  * The toss in the air at count `t` of `counts`: the piece on its arc into
  * the catch position `ctx.to`; the arms leave the release, wait
@@ -303,12 +351,16 @@ function airPose(
     const release = releasePose(move, ctx);
     const caught = poseOfHold(ctx.to);
     const turns = tossTurns(move, ctx.turns);
+    const ends: Ends = [
+        balancePoint(release.frame, air.balance)[1],
+        balancePoint(caught.frame, air.balance)[1],
+    ];
     const frame = airFrame(
         air,
         turns,
         release.frame,
         caught.frame,
-        riseFor(ctx.airSeconds, turns),
+        riseFor(turns, ctx.airSeconds, ends),
         t / counts,
     );
     const ready = air.ready ?? {};

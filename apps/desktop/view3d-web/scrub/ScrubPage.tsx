@@ -33,7 +33,7 @@ import {
     PlayIcon,
 } from "@phosphor-icons/react";
 import type { GuardFamilyId, HoldRef } from "@/view3d/core/guard";
-import { MAX_TOSS, tossCounts } from "@/view3d/core/guard/arc";
+import { MAX_TOSS } from "@/view3d/core/guard/arc";
 import { SKIN_TONES, sectionUniform } from "@/view3d/core/marchers/looks";
 import {
     hornPlay,
@@ -53,6 +53,7 @@ import {
     eventAt,
     framingOf,
     movesOf,
+    naturalLength,
     parseState,
     planOf,
     positionsOf,
@@ -76,12 +77,13 @@ export interface ScrubApi {
         rows: string[];
         peakFt: number | null;
         airSeconds: number;
-        /** A toss's number, the counts it is in the air, the count it is caught on and its number's nominal peak. */
+        /** A toss's number, the counts it is in the air, the count it is caught on, its number's height by the table and what is unreal about its time. */
         turns: number | null;
         length: number | null;
         natural: number | null;
         catchAt: number | null;
-        nominalPeakFt: number | null;
+        tablePeakFt: number | null;
+        warning: string | null;
     };
     /** One view at count `t` as a PNG data URL, and what the sampler says of that count. */
     shot(
@@ -145,7 +147,10 @@ const counts = (n: number) =>
 function tossLine(plan: ScrubPlan): string {
     const toss = plan.toss;
     if (!toss) return "";
-    return `a ${toss.turns} · ${counts(toss.length)} · caught on count ${toss.catchAt} · peak ${(toss.peak / FT).toFixed(1)} ft`;
+    return (
+        `a ${toss.turns} · ${counts(toss.length)} (natural: ${toss.natural}) · ` +
+        `caught on count ${toss.catchAt} · peak ${(toss.peak / FT).toFixed(1)} ft`
+    );
 }
 
 /** What the sampler says of count `t`, for a readout or a sheet's label. */
@@ -248,6 +253,7 @@ export function ScrubPage() {
         length,
         turns,
         again,
+        then,
         bpm,
         feet,
         view,
@@ -257,8 +263,19 @@ export function ScrubPage() {
     } = state;
     const plan = useMemo(
         () =>
-            planOf({ piece, move, from, to, length, turns, again, bpm, feet }),
-        [piece, move, from, to, length, turns, again, bpm, feet],
+            planOf({
+                piece,
+                move,
+                from,
+                to,
+                length,
+                turns,
+                again,
+                then,
+                bpm,
+                feet,
+            }),
+        [piece, move, from, to, length, turns, again, then, bpm, feet],
     );
     const hornRows = useMemo(() => hornRowsOf(plan.events, plan.piece), [plan]);
     const looks = useMemo<MarcherSlotLook[]>(
@@ -379,15 +396,14 @@ export function ScrubPage() {
                     start: plan.start,
                     end: plan.end,
                     rows: hornRows,
-                    peakFt: plan.peak === null ? null : plan.peak / FT,
+                    peakFt: plan.toss ? plan.toss.peak / FT : null,
                     airSeconds: plan.toss?.airSeconds ?? 0,
                     turns: plan.toss?.turns ?? null,
                     length: plan.toss?.length ?? null,
                     natural: plan.toss?.natural ?? null,
                     catchAt: plan.toss?.catchAt ?? null,
-                    nominalPeakFt: plan.toss
-                        ? plan.toss.nominalPeak / FT
-                        : null,
+                    tablePeakFt: plan.toss ? plan.toss.tablePeak / FT : null,
+                    warning: plan.toss?.warning ?? null,
                 };
             },
             shot: (at, which, width, height) => {
@@ -420,7 +436,7 @@ export function ScrubPage() {
     const positions = positionsOf(piece);
     const note = noteAt(plan, count);
     const numbered = plan.move?.air?.turns === "setting";
-    const natural = tossCounts(turns, 60 / bpm);
+    const natural = naturalLength({ piece, move, from, turns, bpm }) ?? length;
     const missing = bodies
         ? hornRows.filter((r) => bodies.bake.rows[r] === undefined)
         : [];
@@ -637,14 +653,14 @@ export function ScrubPage() {
                         <div>
                             <dt className="text-text">Orange line</dt>
                             <dd>
-                                Where the balance point peaks:{" "}
-                                {(plan.toss.peak / FT).toFixed(1)} ft off the
-                                ground. A {plan.toss.turns} at its usual height
-                                peaks at{" "}
-                                {(plan.toss.nominalPeak / FT).toFixed(1)} ft and
-                                takes {counts(plan.toss.natural)} at this tempo.
-                                The row is baked for {plan.toss.airSeconds} s in
-                                the air.
+                                Where a {plan.toss.turns} peaks by the table:{" "}
+                                {(plan.toss.tablePeak / FT).toFixed(1)} ft off
+                                the ground. This one peaks at{" "}
+                                {(plan.toss.peak / FT).toFixed(1)} ft, in the
+                                air {plan.toss.seconds.toFixed(2)} s; a{" "}
+                                {plan.toss.turns} takes{" "}
+                                {plan.toss.naturalSeconds.toFixed(2)} s, which
+                                is {counts(plan.toss.natural)} at this tempo.
                             </dd>
                         </div>
                     )}
@@ -739,6 +755,15 @@ export function ScrubPage() {
                             <span className="text-text-subtitle">
                                 {" "}
                                 · {tossLine(plan)}
+                            </span>
+                        )}
+                        {plan.toss?.warning && (
+                            <span
+                                className="text-red"
+                                data-testid="scrub-warning"
+                            >
+                                {" "}
+                                · {plan.toss.warning}
                             </span>
                         )}
                     </div>
