@@ -11,7 +11,7 @@ import {
 import { add, dot, mul, sub } from "../../instruments/arm";
 import type { Hold } from "../../instruments/holds";
 import type { Vec3 } from "../../instruments/mesh";
-import type { HandKey, MoveKey } from "../move";
+import type { MoveKey } from "../move";
 import { PALM, palmOf, poseOfKey, turnOfArm } from "../pose";
 import { RIFLE_GRIPS } from "../rifle";
 import {
@@ -94,19 +94,12 @@ describe("guard positions", () => {
             expect(along(h, h.right)).toBeLessThan(BUTT + 0.08);
         });
 
-        it("each flat's grips are the single toss's: left flat's at its release, right flat's at its catch", () => {
-            const toss = guardMoveOf("builtin:rifle.toss1")!;
+        it("each flat's grips are the toss's: left flat's at its release, and right flat is the position it is caught in", () => {
+            const toss = guardMoveOf("builtin:rifle.toss")!;
             const release = toss.keys[toss.keys.length - 1];
             const grips = (k: MoveKey) => ({ right: k.right, left: k.left });
             expect(grips(release)).toEqual(RIFLE_GRIPS.leftFlat);
-            const { right, left } = toss.air!.catch;
-            // the catch is at the chest, so its elbows go out wider; the grips are the same
-            const noOut = ({
-                out: _out,
-                ...hand
-            }: HandKey & { out?: unknown }) => hand;
-            expect(noOut(right)).toEqual(noOut(RIFLE_GRIPS.rightFlat.right));
-            expect(noOut(left)).toEqual(noOut(RIFLE_GRIPS.rightFlat.left));
+            expect(toss.ends).toBe("rifle.rightFlat");
         });
     });
 
@@ -208,11 +201,27 @@ describe("changes between guard positions", () => {
 
 describe("guard moves", () => {
     it("a toss or spin value names its move", () => {
-        expect(guardMoveOf("builtin:rifle.toss1")).toBe(
-            GUARD_FAMILIES.rifle.moves["rifle.toss1"],
+        expect(guardMoveOf("builtin:rifle.toss")).toBe(
+            GUARD_FAMILIES.rifle.moves["rifle.toss"],
         );
-        expect(guardMoveOf("builtin:rifle.toss1")?.id).toBe("rifle.toss1");
+        expect(guardMoveOf("builtin:rifle.toss")?.id).toBe("rifle.toss");
         expect(guardMoveOf("builtin:flag.dropSpin")?.id).toBe("flag.dropSpin");
+    });
+
+    it("the single and double toss a show stored play the toss (owner, 2026-12-12)", () => {
+        const toss = GUARD_FAMILIES.rifle.moves["rifle.toss"];
+        expect(guardMoveOf("builtin:rifle.toss1")).toBe(toss);
+        expect(guardMoveOf("builtin:rifle.toss2")).toBe(toss);
+    });
+
+    it("a move's end position is one of its family's", () => {
+        for (const { positions, moves } of Object.values(GUARD_FAMILIES))
+            for (const move of Object.values(moves))
+                if (move.ends !== undefined)
+                    expect(Object.keys(positions)).toContain(move.ends);
+        expect(GUARD_FAMILIES.rifle.moves["rifle.toss"].ends).toBe(
+            "rifle.rightFlat",
+        );
     });
 
     it("every move is filed under its own id and family", () => {
@@ -224,7 +233,7 @@ describe("guard moves", () => {
             }
     });
 
-    it("every registered move passes the move checks over each of its family's holds and positions, and to and from up", () => {
+    it("every registered move passes the move checks out of each of its family's holds and positions: into its end position, or without one over each and to and from up", () => {
         // a family's own test checks more (the lengths its cues use, every pair it has);
         // this is the floor, for a move whose author forgot
         for (const id of Object.keys(GUARD_FAMILIES) as GuardFamilyId[]) {
@@ -237,6 +246,11 @@ describe("guard moves", () => {
             for (const move of Object.values(moves))
                 for (const ref of refs) {
                     const under = holdOf(id, ref);
+                    if (move.ends !== undefined) {
+                        const to = holdOf(id, move.ends as HoldRef);
+                        checkMove(move, { from: under, to });
+                        continue;
+                    }
                     checkMove(move, { from: under, to: under });
                     if (under === up) continue;
                     checkMove(move, { from: up, to: under });
@@ -246,14 +260,16 @@ describe("guard moves", () => {
     });
 
     it("a value with no move yet gives null", () => {
+        expect(guardMoveOf("builtin:sabre.toss")).toBeNull();
         expect(guardMoveOf("builtin:sabre.toss1")).toBeNull();
-        expect(guardMoveOf("builtin:rifle.toss2")).toBeNull();
+        expect(guardMoveOf("builtin:flag.toss1")).toBeNull();
+        expect(guardMoveOf("builtin:rifle.dropSpin")).toBeNull();
     });
 
     it("a position, another kind of value and nothing give null", () => {
         expect(guardMoveOf("builtin:rifle.vertical")).toBeNull();
         expect(guardMoveOf("builtin:rifle.present")).toBeNull();
-        expect(guardMoveOf("rifle.toss1")).toBeNull();
+        expect(guardMoveOf("rifle.toss")).toBeNull();
         expect(guardMoveOf("builtin:trumpet.toss1")).toBeNull();
         expect(guardMoveOf("builtin:rifle.constructor")).toBeNull();
         expect(guardMoveOf("builtin:constructor.toss1")).toBeNull();

@@ -1,33 +1,44 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { Vec3 } from "../../instruments/mesh";
-import { holdOf } from "../index";
+import { guardMoveById, holdOf } from "../index";
 import type { Hold } from "../../instruments/holds";
 import type { GuardMove } from "../move";
-import { sampleMove } from "../sample";
+import { changePose, holdOfPose, poseOfHold, trackPose } from "../pose";
+import { changeSample, sampleMove } from "../sample";
 import { checkChange, checkMove } from "./checkMove";
-import { LEVEL, SPIN, TOSS, tossWith } from "./fixtures";
+import { CAUGHT, LEVEL, SPIN, TOSS, tossWith } from "./fixtures";
 
 const VERTICAL = holdOf("rifle", "rifle.vertical");
+const RIGHT_FLAT = holdOf("rifle", "rifle.rightFlat");
+const LEFT_FLAT = holdOf("rifle", "rifle.leftFlat");
 const rifle = { from: LEVEL, to: LEVEL };
 
 const level = (origin: Vec3) => ({ ...TOSS.keys[1].piece, origin });
-/** The fixture toss released and caught at `release` and `caught`. */
-const tossAt = (release: Vec3, caught: Vec3): GuardMove => ({
+/** The level hold with the rifle's origin at `origin`, hands and all. */
+const levelAt = (origin: Vec3): Hold => ({
+    ...LEVEL,
+    right: { ...LEVEL.right, wrist: origin },
+    left: { ...LEVEL.left, wrist: [origin[0] + 0.36, origin[1], origin[2]] },
+    instrument: { ...LEVEL.instrument, origin },
+});
+/** The fixture toss released at `release`. */
+const tossAt = (release: Vec3): GuardMove => ({
     ...TOSS,
     keys: [{ ...TOSS.keys[1], piece: level(release) }],
-    air: {
-        ...TOSS.air!,
-        catch: { ...TOSS.air!.catch, piece: level(caught) },
-    },
 });
+/** Out of the level hold, caught level at `caught`. */
+const into = (caught: Vec3) => ({ from: LEVEL, to: levelAt(caught) });
+const smooth = (u: number) => u * u * (3 - 2 * u);
 
 describe("checkMove", () => {
     it("passes a sound toss between any two positions", () => {
         checkMove(TOSS, rifle);
         checkMove(TOSS, { from: VERTICAL, to: LEVEL });
         checkMove(TOSS, { from: LEVEL, to: VERTICAL });
-        checkMove(tossWith({ catchEarly: 0.5, turns: 2 }), rifle);
+        checkMove(TOSS, { from: LEVEL, to: CAUGHT });
+        checkMove(tossWith({ turns: 2 }), rifle);
+        checkMove(tossWith({ turns: "setting", turnSign: -1 }), rifle);
     });
 
     it("passes a sound spin", () => {
@@ -36,23 +47,32 @@ describe("checkMove", () => {
     });
 
     it("says which move, length, tempo and count failed", () => {
-        const high = tossAt([-0.18, 2.2, 0.3], [-0.18, 1.2, 0.3]);
-        expect(() => checkMove(high, rifle)).toThrow(
-            /^test\.toss L=2 0\.25s\/count t=-?\d+\.\d{3}: the right wrist is .* out of reach/,
+        const high = tossAt([-0.18, 2.2, 0.3]);
+        expect(() => checkMove(high, into([-0.18, 1.2, 0.3]))).toThrow(
+            /^test\.toss L=1 0\.25s\/count t=-?\d+\.\d{3}: the right wrist is .* out of reach/,
         );
+        // a numbered toss and a short prep are named too
+        expect(() =>
+            checkMove(
+                { ...high, air: { ...high.air!, turns: "setting" } },
+                { ...into([-0.18, 1.2, 0.3]), turns: [4], preps: [0.5] },
+            ),
+        ).toThrow(/^test\.toss L=1 number 4 prep 0\.5 0\.25s\/count t=/);
     });
 
     it("runs only the lengths it is given", () => {
         expect(() => checkMove(TOSS, { ...rifle, lengths: [] })).not.toThrow();
-        const high = tossAt([-0.18, 2.2, 0.3], [-0.18, 1.2, 0.3]);
-        expect(() => checkMove(high, { ...rifle, lengths: [4] })).toThrow(
-            /^test\.toss L=4 /,
-        );
+        const high = tossAt([-0.18, 2.2, 0.3]);
+        expect(() =>
+            checkMove(high, { ...into([-0.18, 1.2, 0.3]), lengths: [4] }),
+        ).toThrow(/^test\.toss L=4 /);
     });
 
     it("fails a toss whose balance point goes through the head", () => {
-        const close = tossAt([-0.18, 1.45, 0.12], [-0.18, 1.4, 0.12]);
-        expect(() => checkMove(close, rifle)).toThrow(/inside the head/);
+        const close = tossAt([-0.18, 1.45, 0.12]);
+        expect(() => checkMove(close, into([-0.18, 1.4, 0.12]))).toThrow(
+            /inside the head/,
+        );
     });
 
     /** The sampler under test: `sampleMove`, with the rifle's origin put through `shift` while `when`. */
@@ -118,13 +138,13 @@ describe("checkMove", () => {
     });
 
     it("fails a piece that jumps 3 cm in one sample, slow as it is", () => {
-        // the rifle hops forward half a count into its settle, and back a little later
+        // the rifle hops forward in its prep, and back a little later
         const hop = shifted(
-            (t) => t >= 1.5 && t < 1.7,
+            (t) => t >= -0.45 && t < -0.4,
             ([x, y, z]) => [x, y, z + 0.03],
         );
         expect(() => checkMove(TOSS, { ...rifle, sample: hop })).toThrow(
-            /^test\.toss L=2 0\.25s\/count t=1\.500: the piece jumps 0\.0[23]\d m/,
+            /^test\.toss L=1 0\.25s\/count t=-0\.450: the piece jumps 0\.0[23]\d m/,
         );
     });
 
@@ -167,7 +187,7 @@ describe("checkMove", () => {
             left: { ...LEVEL.left, wrist: back(LEVEL.left.wrist) },
         };
         expect(() => checkMove(TOSS, { from: off, to: LEVEL })).toThrow(
-            /^test\.toss L=2 0\.25s\/count t=-0\.500: no hand is on the piece/,
+            /^test\.toss L=1 0\.25s\/count t=-0\.500: no hand is on the piece/,
         );
     });
 
@@ -206,11 +226,13 @@ describe("checkMove", () => {
             wrist: [0.2, 1.0, 0.1] as Vec3,
             fingers: [0, -1, 0] as Vec3,
         };
-        const dropped = tossWith({
-            catch: { ...TOSS.air!.catch, right: free, left: free },
-        });
-        expect(() => checkMove(dropped, rifle)).toThrow(
-            /^test\.toss: the catch has no hand on the piece/,
+        const dropped: Hold = {
+            ...LEVEL,
+            right: { ...LEVEL.right, ...free },
+            left: { ...LEVEL.left, ...free },
+        };
+        expect(() => checkMove(TOSS, { from: LEVEL, to: dropped })).toThrow(
+            /^test\.toss into up: the catch position has no hand on the piece/,
         );
     });
 
@@ -226,14 +248,6 @@ describe("checkMove", () => {
                     piece: level([-1.48, 1.3, 0.3]),
                 },
             ],
-            air: {
-                ...TOSS.air!,
-                catch: {
-                    ...TOSS.air!.catch,
-                    ...beyond,
-                    piece: level([-1.48, 1.2, 0.3]),
-                },
-            },
         };
         expect(() => checkMove(far, rifle)).toThrow(
             /the (right|left) hand is on the piece by the sample, but its wrist is \d\.\d{3} m from it/,
@@ -252,14 +266,6 @@ describe("checkMove", () => {
                     piece: level([-0.5, 1.3, 0.3]),
                 },
             ],
-            air: {
-                ...TOSS.air!,
-                catch: {
-                    ...TOSS.air!.catch,
-                    ...hands,
-                    piece: level([-0.5, 1.2, 0.3]),
-                },
-            },
         };
         expect(() => checkMove(half, rifle)).toThrow(
             /the left hand is on the piece by the sample, but its wrist is \d\.\d{3} m from it/,
@@ -306,23 +312,68 @@ describe("checkMove", () => {
         );
     });
 
-    it("fails a toss that turns the wrong number of times", () => {
-        // the catch is half a turn from the release: the piece lands the wrong way up
-        const flipped = tossWith({
-            catch: {
-                ...TOSS.air!.catch,
-                piece: { ...TOSS.air!.catch.piece, bellAxis: [-1, 0, 0] },
-            },
-        });
-        expect(() => checkMove(flipped, rifle)).toThrow(
-            /^test\.toss: the catch is .* from the release/,
+    it("fails a catch half a turn round from the release, which could land either way", () => {
+        const flipped: Hold = {
+            ...LEVEL,
+            instrument: { ...LEVEL.instrument, bellAxis: [-1, 0, 0] },
+        };
+        expect(() => checkMove(TOSS, { from: LEVEL, to: flipped })).toThrow(
+            /^test\.toss into up: the catch is half a turn round from the release/,
         );
     });
 
-    it("fails a toss with no time in the air", () => {
-        expect(() => checkMove(tossWith({ minLength: 1 }), rifle)).toThrow(
-            /^test\.toss: no time in the air at its minimum length/,
+    it("fails a toss that turns the wrong number of times", () => {
+        // the sampler under test throws a 3 when a 2 is asked for: a 3 goes higher, too
+        const numbered = tossWith({ turns: "setting" });
+        const over: typeof sampleMove = (move, ctx, t) =>
+            sampleMove(move, { ...ctx, turns: (ctx.turns ?? 1) + 1 }, t);
+        expect(() =>
+            checkMove(numbered, { ...rifle, turns: [2], sample: over }),
+        ).toThrow(/the balance point is 0\.\d+ m off the arc/);
+        // and one that says it turns twice as fast as it does
+        const boasting: typeof sampleMove = (move, ctx, t) => {
+            const s = sampleMove(move, ctx, t);
+            return { ...s, turnRate: s.turnRate * 2 };
+        };
+        expect(() =>
+            checkMove(numbered, { ...rifle, turns: [2], sample: boasting }),
+        ).toThrow(/the turn rate is 4, not 2 turns over the air/);
+    });
+
+    it("fails turns that are not whole", () => {
+        expect(() => checkMove(tossWith({ turns: 1.5 }), rifle)).toThrow(
+            /^test\.toss: the turns are not whole/,
         );
+    });
+
+    it("fails a toss that is not caught the cue's length after its release", () => {
+        // the sampler under test lands a count early
+        const early: typeof sampleMove = (move, ctx, t) =>
+            sampleMove(move, { ...ctx, length: ctx.length - 1 }, t);
+        expect(() =>
+            checkMove(TOSS, { ...rifle, lengths: [3], sample: early }),
+        ).toThrow(/caught before its click|not the position after/);
+    });
+
+    it("fails a hand that goes from on top of the rifle to under it through the wood, as a prep did before hands went round (2026-12-12)", () => {
+        const toss = guardMoveById("rifle.toss")!;
+        const first = toss.keys[0].at;
+        // the sampler under test blends out of the position with the hands carried straight across
+        const through: typeof sampleMove = (move, ctx, t) => {
+            const s = sampleMove(move, ctx, t);
+            if (!(t > -move.lead && t < first)) return s;
+            const pose = changePose(
+                poseOfHold(ctx.from),
+                trackPose(move.keys, t),
+                smooth((t + move.lead) / (first + move.lead)),
+            );
+            return { ...s, hold: holdOfPose(pose, ctx.to), on: pose.on };
+        };
+        const check = { from: RIGHT_FLAT, to: RIGHT_FLAT, preps: [toss.lead] };
+        expect(() => checkMove(toss, { ...check, sample: through })).toThrow(
+            /^rifle\.toss L=1 number 1 prep 0\.75 0\.25s\/count t=-0\.\d{3}: the (right|left) hand goes from (over|under) the piece to (under|over) it through the piece/,
+        );
+        checkMove(toss, check);
     });
 });
 
@@ -368,16 +419,63 @@ describe("checkChange", () => {
         );
     });
 
-    it("fails a hand that holds the piece at both ends but not on the way", () => {
+    it("fails a hand the sampler says is on the piece when it is not", () => {
         // the sampler under test lifts the right hand off the rifle halfway
         const lifted: Parameters<typeof checkChange>[2] = (from, to, u) => {
             const h = u === 0 ? from : u === 1 ? to : LEVEL;
-            if (u < 0.4 || u > 0.6) return h;
+            const on = { right: true, left: true };
+            if (u < 0.4 || u > 0.6) return { hold: h, on };
             const [x, y, z] = h.right.wrist;
-            return { ...h, right: { ...h.right, wrist: [x, y + 0.15, z] } };
+            return {
+                hold: { ...h, right: { ...h.right, wrist: [x, y + 0.15, z] } },
+                on,
+            };
         };
         expect(() => checkChange(LEVEL, LEVEL, lifted)).toThrow(
-            /the right hand holds the piece at both ends, but its wrist is 0\.150 m from it/,
+            /the right hand is on the piece by the sample, but its wrist is 0\.150 m from it/,
+        );
+    });
+
+    it("fails a change that lets go with both hands at once", () => {
+        const dropped: Parameters<typeof checkChange>[2] = (from, to, u) => {
+            const s = changeSample(from, to, u);
+            return u > 0.4 && u < 0.6
+                ? { ...s, on: { right: false, left: false } }
+                : s;
+        };
+        expect(() => checkChange(LEVEL, VERTICAL, dropped)).toThrow(
+            /u=0\.4\d\d: a hand holds the piece at both ends, but none has it here/,
+        );
+    });
+
+    it("fails a change between the rifle's flats that takes the hands through the wood, as every change did before hands went round (2026-12-12)", () => {
+        // the sampler under test carries both hands straight from one face to the other
+        const through: Parameters<typeof checkChange>[2] = (from, to, u) => {
+            if (u <= 0 || u >= 1) return changeSample(from, to, u);
+            const pose = changePose(
+                poseOfHold(from),
+                poseOfHold(to),
+                smooth(u),
+            );
+            return { hold: holdOfPose(pose, to), on: pose.on };
+        };
+        for (const [from, to] of [
+            [RIGHT_FLAT, LEFT_FLAT],
+            [LEFT_FLAT, RIGHT_FLAT],
+        ])
+            expect(() => checkChange(from, to, through)).toThrow(
+                /the (right|left) hand goes from (over|under) the piece to (under|over) it through the piece/,
+            );
+        checkChange(RIGHT_FLAT, LEFT_FLAT);
+        checkChange(LEFT_FLAT, RIGHT_FLAT);
+    });
+
+    it("fails a hand that trades faces without going a hand's thickness clear of the wood", () => {
+        // the sampler under test skips the middle of the change: each hand is on one face, then the other
+        const skipped: Parameters<typeof checkChange>[2] = (from, to, u) =>
+            changeSample(from, to, u <= 0 ? 0 : u < 1 ? 1 : 1);
+        expect(() => checkChange(RIGHT_FLAT, LEFT_FLAT, skipped)).toThrow(
+            /without going round, a hand's thickness clear/,
         );
     });
 });

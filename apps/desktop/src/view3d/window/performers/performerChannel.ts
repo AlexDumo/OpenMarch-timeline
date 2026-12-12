@@ -11,9 +11,12 @@
  *
  * A pose is a hold: a horn state or a guard position (`HoldRef`). A guard move (a toss or spin)
  * is in the poses, for the 3D View to play, but it is not a look: while it plays, the look is
- * the position underneath, so the 2D figures show the position and nothing new for the move. A
- * move that settles into a position arriving as it ends shows the one underneath until the
- * click where the new one takes effect (`HornWork.arrives`), and the new one from there.
+ * the position the performer was in when it started, so the 2D figures show a position and
+ * nothing new for the move. A toss is caught in a position of its own (right flat, the rifle's
+ * default look) and the performer stays in it: the look is that position from the catch, the
+ * move's end. A move without one (a spin) that settles into a position arriving as it ends shows
+ * the one underneath until the click where the new one takes effect (`HornWork.arrives`), and
+ * the new one from there.
  *
  * Only what changes the performer's own look belongs here. Where they stand, which way they face
  * and how they're lit move or tint the whole figure, and each view draws those live.
@@ -129,7 +132,8 @@ export function performerLook(
     const events = poses.flatMap((e): LookEvent[] => {
         const d = "held" in e ? e.held : 0;
         if (e.work) {
-            // a move shows a position: no look of its own, and nothing to fade from
+            // a move shows a position: no look of its own, and nothing to fade from. A toss's
+            // catch position shows from the catch, in the hold event the planner puts there
             const shows = (from: number, to: number, hold: HoldRef) => ({
                 from,
                 to,

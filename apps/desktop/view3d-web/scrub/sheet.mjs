@@ -2,12 +2,16 @@
 // of front views over a row of side views, a frame every half count from the move's lead to a
 // count after its length, each labeled with its count and what the sampler says of it.
 // usage (from apps/desktop):
-//   pnpm view3d-scrub:sheet --move rifle.toss1 --from rifle.rightFlat --length 2 --bpm 120 --out sheet.png
-//     [--piece rifle] [--feet stand|inPlace|forward] [--step 0.5] [--start -0.5] [--end 3]
-//     [--zoom fit|close] [--tile 300x460] [--url http://localhost:5173/scrub/] [--software]
+//   pnpm view3d-scrub:sheet --move rifle.toss --turns 4 --length 3 --bpm 120 --out sheet.png
+//     [--piece rifle] [--from rifle.rightFlat] [--feet stand|inPlace|forward] [--step 0.5]
+//     [--start -0.5] [--end 3] [--again 0] [--zoom fit|close] [--tile 300x460]
+//     [--url http://localhost:5173/scrub/] [--software]
 //
 // --move takes a move or a position; a position other than --from shows the change between them.
-// --to is the position a move settles into, when another arrives as its cue ends.
+// --turns is a toss's number (1 to 10); --length natural gives it the length its number takes at
+// the tempo. --again plays the same move a second time, that many counts after the first ends
+// (0: on the count of its catch).
+// --to is the position a spin settles into, when another arrives as its cue ends.
 // --zoom close frames the hands, from the hips to a raised hand, instead of the whole move.
 // --step 0.25 shoots quarter counts; --start and --end (counts from the first click) cut the range.
 // Without --url it serves the page itself for the run. --software draws with SwiftShader.
@@ -29,12 +33,27 @@ const opt = (name, def) => {
 };
 const move = opt("move");
 if (!move) {
-    console.error("sheet.mjs: --move is required, e.g. --move rifle.toss1");
+    console.error("sheet.mjs: --move is required, e.g. --move rifle.toss");
     process.exit(1);
 }
 const piece = opt("piece", move.includes(".") ? move.split(".")[0] : "rifle");
-const length = opt("length", "2");
 const bpm = opt("bpm", "120");
+const turns = opt("turns");
+// each number's nominal seconds in the air (`TOSS_SECONDS` in core/guard/arc.ts), for --length natural
+const TOSS_SECONDS = [
+    0.48, 0.71, 0.95, 1.19, 1.43, 1.75, 2.05, 2.35, 2.6, 2.85,
+];
+const natural = String(
+    Math.max(
+        1,
+        Math.round(
+            (TOSS_SECONDS[Math.min(10, Math.max(1, Number(turns ?? 1))) - 1] *
+                Number(bpm)) /
+                60,
+        ),
+    ),
+);
+const length = opt("length", "2") === "natural" ? natural : opt("length", "2");
 const feet = opt("feet", "stand");
 const step = Number(opt("step", "0.5"));
 const [W, H] = opt("tile", "300x460").split("x").map(Number);
@@ -44,6 +63,8 @@ const zoom = opt("zoom", "fit");
 const query = new URLSearchParams({ piece, move, length, bpm, feet, zoom });
 if (opt("from")) query.set("from", opt("from"));
 if (opt("to")) query.set("to", opt("to"));
+if (turns) query.set("turns", turns);
+if (opt("again")) query.set("again", opt("again"));
 
 let server = null;
 let base = opt("url");
@@ -105,9 +126,9 @@ try {
     const title =
         what +
         (feet === "stand" ? "" : `, feet: ${feet}`) +
-        (info.peakFt === null
+        (info.turns === null
             ? ""
-            : `. Orange line: free-fall peak at this tempo, ${info.peakFt.toFixed(1)} ft (baked for ${info.airSeconds} s in the air)`);
+            : `. A ${info.turns}: ${info.length} counts in the air (natural at this tempo: ${info.natural}), caught on count ${info.catchAt}${opt("again") ? `, and again ${opt("again")} counts after` : ""}. Orange line: its peak, ${info.peakFt.toFixed(1)} ft off the ground (a ${info.turns}'s usual: ${info.nominalPeakFt.toFixed(1)} ft; baked for ${info.airSeconds} s in the air)`);
     const cell = (view, i) => {
         const tile = tiles[view][i];
         const note = tile.note ? ` · ${tile.note}` : "";

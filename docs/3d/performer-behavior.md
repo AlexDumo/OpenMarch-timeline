@@ -112,12 +112,12 @@ facing"):
   counts" moves from the click of 5 to the click of 7. Length 1 is a snap
   that ends on the click.
 - A momentary cue "on 1, 3 counts" covers counts 1, 2 and 3, and the lasting
-  value shows again from count 4. A guard toss follows this: a 3-count toss on
-  1 releases on the click of 1, is caught on the click of 3 (half a count
-  earlier if the move says so), and the hold resumes on 4 (guard/README.md).
-  A position that takes effect on 4 is the one the toss settles into: the
-  piece goes from the catch straight to it, with no change of its own, and
-  the 2D figures show it from the click of 4, not before.
+  value shows again from count 4. A guard toss is the exception (owner,
+  2026-12-12; guard/README.md): a 3-count toss on 1 releases on the click of
+  1 and is caught on the click of 4, three counts in the air, directly in its
+  catch position (the rifle's right flat). The performer stays in that
+  position, and the 2D figures show it from the catch, until their next
+  lasting Position cue; the value underneath does not come back.
 - All timing between clicks follows the tempo map, so a 3-count transition at
   a slow tempo takes longer in seconds. Snaps are the exception: fixed time.
 
@@ -282,9 +282,10 @@ can add values of its own, such as a section's equipment.
 - **Position, battery:** playing ("Play"), sticks in ("In"), sticks down
   ("Down").
 - **Position, guard:** flag set ("Set"), port ("Port"); rifle right flat
-  ("R flat"), left flat ("L flat"), vertical ("Vert"); sabre set ("Set"). Tosses, momentary only and 2
-  counts by default: flag drop spin and single toss; rifle drop spin, single
-  and double toss; sabre single toss.
+  ("R flat"), left flat ("L flat"), vertical ("Vert"); sabre set ("Set"). Tosses and spins, momentary only: flag drop spin and
+  single toss and rifle drop spin, 2 counts by default; the rifle's and the
+  sabre's toss ("Toss"), thrown by its number (the cue's `turns` setting, 1
+  to 10), 1 count by default.
 - **Silk:** plain ("Plain"), in the section's 2D color by default.
 - **Look:** band ("Band"), guard ("Guard").
 - **Facing:** front, back, side 1 ("S1"), side 2 ("S2"), direction of travel,
@@ -293,13 +294,14 @@ can add values of its own, such as a section's equipment.
 
 In the 3D View the horn holds animate, and so do the guard positions that
 have a pose (`rifle.rightFlat`, `rifle.leftFlat`, `rifle.vertical`) and two guard moves: the
-rifle single toss (`rifle.toss1`) and the flag drop spin (`flag.dropSpin`).
+rifle toss (`rifle.toss`) and the flag drop spin (`flag.dropSpin`).
 Changing between holds where one is a guard position plays a blended
-change, and a move plays over the position underneath it, or out of it and
-into the position that arrives as the move ends. Battery
+change. A toss plays out of the position the performer is in and is caught
+in its own, where the performer stays; a spin plays over the position
+underneath it, or into the one that arrives as it ends. Battery
 positions, the flag and sabre positions (none yet), and every toss or
-spin without a move (rifle drop spin and double toss, flag single toss,
-sabre single toss) keep the hold underneath (`hornChannel.ts`). How moves
+spin without a move (rifle drop spin, flag single toss, sabre toss) keep
+the hold underneath (`hornChannel.ts`). How moves
 are written and checked is in [guard/README.md](guard/README.md); the rules
 are in technique.md. Rifle vertical and the rifle single are first takes to
 check against video.
@@ -533,11 +535,13 @@ from the planner.
   shrink bones.
 - **Guard rows are sampled.** A change between two holds where either is a
   guard position (`gpos:rifle:up>rifle.vertical`) and a guard move
-  (`work:rifle:rifle.toss1:up>up:L2:a0.5`: family, move, the position under
-  it when it starts and the one it settles into, the length it plays at, its
-  bucketed seconds in the air) are baked pose by pose from `sampleChange`
+  (`work:rifle:rifle.toss:up>up:L4:a2:n6`: family, move, the position the
+  performer is in when it starts and the one it is caught in or settles
+  into, the length it plays at, its bucketed seconds in the air, and for a
+  toss its number; `:p` and a count of prep follow for a move right behind
+  another) are baked pose by pose from `sampleChange`
   and `sampleMove`, at `SAMPLES_PER_COUNT` samples a count. A work row plays once, a count a
-  count, from its lead before the release (`hornRows.ts`). Performers who
+  count, from its prep before the release (`hornRows.ts`). Performers who
   toss alike share a row. The planner (`hornChannel.ts`) emits a move as an
   event with `work`; `equipmentSpans.ts` keeps it only on a piece of its
   family.
@@ -607,7 +611,7 @@ ADR 0015's build order, with where it stands:
 The 3D runtime work in section 8 (window positions, planner inputs, the
 renderer in the repo, the per-channel bake and the compose pass) is built.
 Animations for battery positions and kneel are not; guard moves have begun
-(`rifle.toss1`, `flag.dropSpin`, guard/README.md).
+(`rifle.toss`, `flag.dropSpin`, guard/README.md).
 
 Owner verdicts on looks go in findings.md, and new technique rules in
 technique.md, as each lands.

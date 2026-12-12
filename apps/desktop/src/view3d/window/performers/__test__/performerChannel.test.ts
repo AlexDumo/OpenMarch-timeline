@@ -43,64 +43,83 @@ describe("performerLook: guard positions and moves", () => {
         ]);
     });
 
-    it("shows the position underneath during a toss, and adds no look for it", () => {
+    it("adds no look for a toss from the default: right flat, where it is caught, is the rifle's own look", () => {
         const look = lookOf("Rifle", [
-            position(4, "rifle.vertical", { transition: 2 }),
-            position(8, "rifle.toss1", { length: 2 }),
+            position(8, "rifle.toss", { length: 2 }),
         ]);
-        expect(look.looks.map((l) => l.hold)).toEqual(["up", "rifle.vertical"]);
+        expect(look.looks.map((l) => l.hold)).toEqual(["up"]);
         // the toss is in the poses, for the 3D View
         expect(look.poses.filter((e) => e.work)).toHaveLength(1);
-        // its look event is the position, with nothing to fade from
-        expect(look.events.filter((e) => e.from === 7.5)).toEqual([
-            { from: 7.5, to: 11, look: 1, fromLook: null },
+        expect(look.events).toEqual([
+            { from: 0, to: 0, look: 0, fromLook: null },
+            { from: 7.25, to: 10, look: 0, fromLook: null },
+            { from: 10, to: 10, look: 0, fromLook: null },
         ]);
     });
 
-    it("shows a position that comes in after a toss from that count, not before", () => {
-        for (const vertical of [
-            position(6, "rifle.vertical", { transition: 0 }),
-            position(7, "rifle.vertical", { transition: 1 }),
-        ]) {
-            const look = lookOf("Rifle", [
-                position(5, "rifle.toss1", { length: 4 }),
-                vertical,
-            ]);
-            // the toss settles into vertical, which arrives on 9: one move, two looks
-            const [work] = look.poses.filter((e) => e.work);
-            expect(work).toMatchObject({
-                from: 4.5,
-                to: 10,
-                fromState: "up",
-                state: "rifle.vertical",
-            });
-            const before = look.events.filter((e) => e.from < 9);
-            expect(before.map((e) => look.looks[e.look].hold)).toEqual([
-                "up",
-                "up",
-            ]);
-            const after = look.events.filter((e) => e.from >= 9);
-            expect(after.map((e) => [e.from, look.looks[e.look].hold])).toEqual(
-                [
-                    [9, "rifle.vertical"],
-                    [10, "rifle.vertical"],
-                ],
-            );
-            expect(look.events.every((e) => e.fromLook === null)).toBe(true);
-        }
+    it("shows the position the performer was in during a toss, with nothing to fade from", () => {
+        const look = lookOf("Rifle", [
+            position(4, "rifle.vertical", { transition: 2 }),
+            position(8, "rifle.toss", { length: 2 }),
+        ]);
+        expect(look.looks.map((l) => l.hold)).toEqual(["up", "rifle.vertical"]);
+        expect(look.events.filter((e) => e.from === 7.25)).toEqual([
+            { from: 7.25, to: 10, look: 1, fromLook: null },
+        ]);
     });
 
-    it("names the vertical look from count 7 when vertical is cued on the count after a toss", () => {
+    it("shows right flat on the 2D look from the catch", () => {
+        // vertical from 4 to the show's end, and a toss released on 8 and caught on 10
         const look = lookOf("Rifle", [
-            position(5, "rifle.toss1", { length: 2 }),
+            position(4, "rifle.vertical", { transition: 2 }),
+            position(8, "rifle.toss", { length: 2, settings: { turns: 2 } }),
+        ]);
+        const holdAt = (c: number) => {
+            const e = [...look.events].reverse().find((e) => e.from <= c)!;
+            return look.looks[e.look].hold;
+        };
+        expect(holdAt(7)).toBe("rifle.vertical");
+        expect(holdAt(9.99)).toBe("rifle.vertical");
+        // caught: right flat, the rifle's "up", and it stays: vertical does not come back
+        expect(holdAt(10)).toBe("up");
+        expect(holdAt(11)).toBe("up");
+        expect(holdAt(23)).toBe("up");
+        expect(look.events[look.events.length - 1]).toEqual({
+            from: 10,
+            to: 10,
+            look: 0,
+            fromLook: null,
+        });
+        // no look of its own: the two the show already had
+        expect(look.looks).toHaveLength(2);
+    });
+
+    it("shows the next position from the click it takes effect, by its own transition", () => {
+        const look = lookOf("Rifle", [
+            position(5, "rifle.toss", { length: 2 }),
+            position(9, "rifle.vertical", { transition: 2 }),
+        ]);
+        expect(look.looks.map((l) => l.hold)).toEqual(["up", "rifle.vertical"]);
+        expect(look.events).toEqual([
+            { from: 0, to: 0, look: 0, fromLook: null },
+            { from: 4.25, to: 7, look: 0, fromLook: null },
+            { from: 7, to: 7, look: 0, fromLook: null },
+            { from: 8, to: 9, look: 1, fromLook: 0 },
+            { from: 9, to: 9, look: 1, fromLook: null },
+        ]);
+    });
+
+    it("shows a position cued on the catch count from the catch, changing over the snap after it", () => {
+        const look = lookOf("Rifle", [
+            position(5, "rifle.toss", { length: 2 }),
             position(7, "rifle.vertical"),
         ]);
         expect(look.looks.map((l) => l.hold)).toEqual(["up", "rifle.vertical"]);
         expect(look.events).toEqual([
             { from: 0, to: 0, look: 0, fromLook: null },
-            { from: 4.5, to: 7, look: 0, fromLook: null },
-            { from: 7, to: 8, look: 1, fromLook: null },
-            { from: 8, to: 8, look: 1, fromLook: null },
+            { from: 4.25, to: 7, look: 0, fromLook: null },
+            { from: 7, to: 7.4, look: 1, fromLook: 0 },
+            { from: 7.4, to: 7.4, look: 1, fromLook: null },
         ]);
     });
 

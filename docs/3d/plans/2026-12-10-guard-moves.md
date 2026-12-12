@@ -98,7 +98,7 @@ A guard move is a plain-data description in `view3d/core/guard/` (no three.js, n
 the `core/` boundary of ADR 0010 D-1). One file per family holds that family's moves, and
 a registry maps a cue value id to its move. A move says:
 
-- the cue value it plays (`builtin:rifle.toss1`) and the family it fits;
+- the cue value it plays (`builtin:rifle.toss`) and the family it fits;
 - the position it starts from and the position it ends in;
 - its natural length in counts and how it meets another length (below);
 - keys at count offsets: the piece's pose in body space, and for each hand either a grip
@@ -115,42 +115,68 @@ agents can each add a move by editing only their family's file.
 
 ### Lengths and counts
 
-- **Toss:** a cue of length L on count c releases on the click of c and is caught on the
-  click of c + L - 1. The prep (the dip and push) leads into c, the way a transition
-  leads into its count, and takes half a count. The catch settles into the end position
-  by the next click. The turns are fixed by the value (a single is one turn); a longer
-  cue means a higher, slower toss, not more turns.
+Rewritten 2026-12-12 for the owner's rulings of that day
+([the revision plan](2026-12-12-guard-moves-revision.md)); the first version had a toss
+caught on the cue's last click, with catches on an "and" and a settle after the catch.
+
+- **Toss:** a rifle or sabre toss is chosen by its number, a whole number from 1 to 10:
+  its rotations in the air. The number is a setting of the cue (`turns`), not a value
+  of its own, so there is one toss value per piece.
+- **Its counts:** a cue of length L on count c releases on the click of c and is caught
+  on the click of c + L: L whole counts in the air, and every catch on a beat. The prep
+  leads into c. The shortest toss is one count.
+- **Its natural length:** each number has a nominal time in the air in seconds, whatever
+  the tempo (the table is in `core/guard/arc.ts`; a first take from physics on a guard
+  release-point chart, smoothed above a five). The length a number takes at a tempo is
+  that time rounded to whole counts, never under one (`tossCounts`): a six is 6 counts at
+  about 200 bpm, 4 at 120 and 3 at 100. The Position lane (a later box) offers it as the
+  length when a toss is placed; the cue library's default length stays 1.
+- **The turns** are always the number, however long the air is: a shorter or longer cue
+  spins the piece faster or slower.
+- **The catch is a position.** A move names the position it leaves the performer in
+  (`ends`). A toss is caught directly in that position's hold: the piece's frame and both
+  hands are exactly the position's at the catch, the row ends there, and nothing settles
+  afterward. The hands are on the catch grips, at the catch position's height, a quarter
+  count before the piece arrives. The rifle toss ends in right flat.
+- **Staying there.** After a move with an end position the performer holds it until their
+  next lasting Position cue starts, and changes to that by the cue's own transition. The
+  value the compile reports underneath the move does not bring the old position back.
+  The cue compile is not changed: the planner tells the segment underneath going on (the
+  same cue) from a new one.
+- **Back to back.** A move starts from wherever the performer is. With less time than its
+  prep since the move before it ended, the prep is shortened to the time there is, and
+  with none the toss leaves from the position itself.
 - **Spin:** loops. A cue of length L spins for L counts and stops in its end position.
   A drop spin is half a turn per count on flag and one turn per count on rifle and sabre
-  (technique.md).
+  (technique.md). A flag drop spin of odd length spins for L - 1 counts and stands
+  upright on the last one. A spin has no end position of its own: it blends in from the
+  position underneath and back to it, or into the one that arrives as its cue ends.
 - **Position:** lasting, as today. Moving between two positions takes the cue's
-  transition length and uses the existing transition rows.
-- **Catches on an "and".** Cue lengths stay whole counts, so there is no migration. A
-  move's data may put its catch half a count before the cue's last click, and the settle
-  fills the rest. Defaults (my call, to be checked at the first review): single length 2
-  (1 count in the air), double length 3 caught on "2-and" (1.5), triple length 3 (2),
-  quad length 4 caught on "3-and" (2.5), pop length 1 (half a count), spins 2.
-- A toss is never shorter than its default minus one count. A flag drop spin of odd
-  length spins for L - 1 counts and stands upright on the last one.
-- **The hold underneath.** A move blends in from whatever position the performer is
-  holding during its prep, and back to the underlying position during the settle. The
-  cue compile is not changed: the underlying lasting value returns on the count after
-  the move, as today. So a `work:` row is also keyed by the position it starts from.
+  transition length.
 - **Between two guard positions** the piece's pose is interpolated and both hands stay
-  on their grip points, through the same sampler as a move. The plain arm slerp of the
-  horn transition rows lets a hand leave a 6 ft pole, so guard positions don't use it.
+  on their grip points, through the same sampler as a move. A hand that is on top of the
+  piece in one position and under it in the other lets go and goes round the outside of
+  it, one hand at a time. The plain arm slerp of the horn transition rows lets a hand
+  leave a 6 ft pole, so guard positions don't use it.
 
 ### The arc
 
+Rewritten 2026-12-12 with the section above.
+
 The piece's balance point follows a parabola from release to catch while the piece turns
-about it at a constant rate. The rise follows from the time in the air:
-rise = g x t² / 8, about 1 ft for half a second, 4 ft for one second, 9 ft for a second
-and a half. So the same counted toss is higher at a slower tempo, as it is on a field.
+about it at a constant rate, its number of times. The height follows the number: the
+rise above the straight line from release to catch is free fall for the actual time in
+the air, rise = g x t² / 8, kept inside a band around the number's nominal rise (free
+fall for its nominal time), from 0.6 to 1.5 times it. So a toss at its natural length
+peaks at its number's usual height (a single about 1 ft above that line, a six about
+12 ft, roughly 16 ft off the ground), a catch dragged a count early or late changes the
+height within what a performer would do, and past the band the piece hangs or drops
+instead of going higher or lower.
 
 Bake rows are keyed in counts, so the arc's height is baked for the tempo at the release,
-rounded to a bucket, and the row name carries the length and the bucket. The rise is
-clamped (builder picks the limits; start with 1 ft to 20 ft). Balance points: rifle near
-the bolt, sabre toward the hilt, flag near the middle of the pole.
+rounded to a quarter-second bucket, and the row name carries the length, the bucket and
+the number. The buckets stop where the number's band stops changing the rise. Balance
+points: rifle near the bolt, sabre toward the hilt, flag near the middle of the pole.
 
 ### In the renderer
 

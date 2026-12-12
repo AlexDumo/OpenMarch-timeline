@@ -63,52 +63,61 @@ positions, at any length and tempo. It is for looking at the moves in
 ```bash
 pnpm run view3d-web:dev
 # then open
-# http://localhost:5173/scrub/?piece=rifle&move=rifle.toss1&from=rifle.rightFlat&length=2&bpm=120&t=0.5&view=both
+# http://localhost:5173/scrub/?piece=rifle&move=rifle.toss&turns=4&length=2&bpm=120&t=0.5&view=both
 ```
 
 The query string holds the whole state, so a link shows one frame:
 
-| Key      | Values                                                                                  |
-| -------- | --------------------------------------------------------------------------------------- |
-| `piece`  | `flag`, `rifle`, `sabre`                                                                |
-| `move`   | a move's id (`rifle.toss1`), or a position (`rifle.vertical`, `up`)                     |
-| `from`   | the position under a move; with a position in `move`, the position the change starts in |
-| `to`     | the position a move settles into, when another arrives as its cue ends; absent: `from`  |
-| `length` | counts: the move's cue length, or how long the change takes                             |
-| `bpm`    | tempo, which sets how long a toss is in the air                                         |
-| `t`      | counts from the first click (negative in a toss's prep)                                 |
-| `view`   | `both`, `front`, `side` (from the performer's right)                                    |
-| `feet`   | `stand`, `inPlace` (mark time), `forward` (an 8-to-5 step a count)                      |
-| `zoom`   | `fit` (the whole move), `close` (the hands)                                             |
-| `step`   | `0.5` or `0.25`: what the slider steps by                                               |
+| Key      | Values                                                                                   |
+| -------- | ---------------------------------------------------------------------------------------- |
+| `piece`  | `flag`, `rifle`, `sabre`                                                                 |
+| `move`   | a move's id (`rifle.toss`), or a position (`rifle.vertical`, `up`)                       |
+| `from`   | the position before a move; with a position in `move`, the position the change starts in |
+| `to`     | the position a spin settles into, when another arrives as its cue ends; absent: `from`   |
+| `length` | counts: the move's cue length (a toss: release to catch), or how long the change takes   |
+| `turns`  | a toss's number, 1 to 10: its turns in the air                                           |
+| `again`  | the same move a second time, this many counts after the first ends (`0`: on its catch)   |
+| `bpm`    | tempo, which sets how long a toss is in the air                                          |
+| `t`      | counts from the first click (negative in a toss's prep)                                  |
+| `view`   | `both`, `front`, `side` (from the performer's right)                                     |
+| `feet`   | `stand`, `inPlace` (mark time), `forward` (an 8-to-5 step a count)                       |
+| `zoom`   | `fit` (the whole move), `close` (the hands)                                              |
+| `step`   | `0.5` or `0.25`: what the slider steps by                                                |
 
 The pickers list the registry (`GUARD_FAMILIES`), so a new move or position shows
-up without a change here.
+up without a change here. An id from before a rename (`rifle.present`,
+`rifle.toss1`) opens what it is called now. For a toss, "Natural length" sets
+the length its number takes at the tempo (`tossCounts`), and the readout under
+the views gives its number, its length, the count it is caught on and how high
+it peaks, in feet.
 
 How it draws: the window's own path. `useMarcherAssets` and `useMarcherBodies`
 load and bake the Feet clips and the Horn/Equipment rows `hornRowsOf` names for
 the move's event; `hornPlay` says what the channel plays; `MarcherBodies`
-composes and draws the body, the piece and the silk. The page builds the event
-itself (as `hornChannel.ts` does from a Position cue) and sets the Feet clip
-directly, with no drill, planner or cues. Its own parts are the stage in
+composes and draws the body, the piece and the silk. For a move the page runs
+the show's own planner (`planHornChannel`) over the Position segments a cue of
+it would compile to, so two moves back to back join as they would in a show;
+it sets the Feet clip directly, with no drill or cues. Its own parts are the stage in
 `scrub/stage.ts`: two square-on orthographic cameras, a ruler wall with a line
 every foot in place of a venue, no shadows, and the day lighting preset.
 
-The orange line is where a toss's balance point peaks in free fall at the
-tempo, to compare with where the baked row puts it (air times are rounded to a
-quarter second, `AIR_BUCKET_S`). The ticks on the ground are 8-to-5 steps.
+The orange line is where the first toss's balance point peaks as baked (air
+times are rounded to a quarter second, `AIR_BUCKET_S`); the side panel gives
+the height its number usually peaks at beside it. The ticks on the ground are 8-to-5 steps.
 
 ### Contact sheets
 
 ```bash
-pnpm run view3d-scrub:sheet --move rifle.toss1 --from rifle.rightFlat --length 2 --bpm 120 --out sheet.png
+pnpm run view3d-scrub:sheet --move rifle.toss --turns 4 --length natural --bpm 120 --out sheet.png
 ```
 
 One PNG: a row of front views over a row of side views, a frame every half
 count from the move's lead to a count after its length, each labeled with its
 count and what the sampler says of it (in the air, which hands are on).
-`--step 0.25` shoots quarter counts, `--start` and `--end` cut the range,
+`--turns` is a toss's number and `--length natural` the length it takes at
+the tempo; `--again 0` plays the move a second time on the count the first
+ends. `--step 0.25` shoots quarter counts, `--start` and `--end` cut the range,
 `--zoom close` frames the hands, `--feet forward` marches, `--tile 600x640`
 sets a frame's size, and `--url` uses a page that is already being served
 instead of serving it for the run. `--move` also takes a position, and `--to`
-is the position a move settles into when it is not the one underneath.
+is the position a spin settles into when it is not the one underneath.

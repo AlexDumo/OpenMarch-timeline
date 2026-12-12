@@ -26,6 +26,7 @@ import { PALM } from "@/view3d/core/guard/pose";
 import { moveSpan, playedLength, sampleMove } from "@/view3d/core/guard/sample";
 import type { HornEvent } from "@/view3d/core/marchers/hornChannel";
 import {
+    armHold,
     changeRowName,
     holdRowName,
     hornPlay,
@@ -59,16 +60,24 @@ async function fixture() {
     return { scene: body.scene, mesh: mesh! as THREE.SkinnedMesh, clips };
 }
 
-const TOSS = "work:rifle:rifle.toss1:rifle.rightFlat>rifle.rightFlat:L2:a0.5";
+const TOSS = "work:rifle:rifle.toss:rifle.vertical>rifle.rightFlat:L2:a1:n2";
+/** The row of `toss()`: a 2 in the air 2 counts and 1 s, out of the rifle's "up" and caught in it. */
+const TOSS_UP = "work:rifle:rifle.toss:up>up:L2:a1:n2";
 const SPIN = "work:flag:flag.dropSpin:up>up:L4:a0";
 
-/** A 2-count rifle toss released on count 5, over the rifle's "up". */
+/** A rifle 2 released on count 5 and caught on 7, out of the rifle's "up" and into it (right flat). */
 const toss = (over: Partial<HornEvent> = {}): HornEvent => ({
-    from: 4.5,
-    to: 8,
+    from: 4.25,
+    to: 7,
     state: "up",
     fromState: "up",
-    work: { move: "rifle.toss1", release: 5, length: 2, airSeconds: 0.5 },
+    work: {
+        move: "rifle.toss",
+        release: 5,
+        length: 2,
+        airSeconds: 1,
+        turns: 2,
+    },
     ...over,
 });
 
@@ -78,20 +87,42 @@ describe("row names", () => {
         expect(
             workRowName(
                 "rifle",
-                "rifle.toss1",
-                "rifle.rightFlat",
+                "rifle.toss",
+                "rifle.vertical",
                 "rifle.rightFlat",
                 2,
-                0.5,
+                1,
+                2,
             ),
         ).toBe(TOSS);
+        // the prep a move right behind another has time for is in the name; a spin has neither
+        expect(workRowName("rifle", "rifle.toss", "up", "up", 4, 2, 6, 0)).toBe(
+            "work:rifle:rifle.toss:up>up:L4:a2:n6:p0",
+        );
+        expect(
+            workRowName("rifle", "rifle.toss", "up", "up", 1, 0.5, 1, 0.375),
+        ).toBe("work:rifle:rifle.toss:up>up:L1:a0.5:n1:p0.375");
+        expect(workRowName("flag", "flag.dropSpin", "up", "up", 4, 0)).toBe(
+            SPIN,
+        );
         expect(
             changeRowName("rifle", "rifle.rightFlat", "rifle.vertical"),
         ).toBe("gpos:rifle:rifle.rightFlat>rifle.vertical");
         const work = hornRowSpec(TOSS, skeleton);
-        const { total } = moveSpan(guardMoveById("rifle.toss1")!, 2);
-        expect(work?.frames).toBe(total * SAMPLES_PER_COUNT);
+        // from its prep to its catch: three quarters of a count and two counts
+        const { total } = moveSpan(guardMoveById("rifle.toss")!, 2);
+        expect(total).toBe(2.75);
+        expect(work?.frames).toBe(Math.ceil(total * SAMPLES_PER_COUNT));
         expect(work?.at).toBeTypeOf("function");
+        // with no prep the row is the air alone
+        expect(
+            hornRowSpec("work:rifle:rifle.toss:up>up:L2:a1:n2:p0", skeleton)
+                ?.frames,
+        ).toBe(2 * SAMPLES_PER_COUNT);
+        expect(
+            hornRowSpec("work:rifle:rifle.toss:up>up:L2:a1:n2:p0.5", skeleton)
+                ?.frames,
+        ).toBe(2.5 * SAMPLES_PER_COUNT);
         expect(hornRowSpec(SPIN, skeleton)?.frames).toBe(5 * SAMPLES_PER_COUNT);
         const change = hornRowSpec(
             "gpos:rifle:rifle.rightFlat>rifle.vertical",
@@ -107,13 +138,16 @@ describe("row names", () => {
         expect(trans?.to).toBeDefined();
         expect(trans?.at).toBeUndefined();
         for (const bad of [
-            "work:rifle:rifle.toss1:up>up:L2", // no air time
-            "work:rifle:rifle.toss1:up>up:Lx:a0.5",
-            "work:rifle:rifle.toss1:up:L2:a0.5", // one position
+            "work:rifle:rifle.toss:up>up:L2", // no air time
+            "work:rifle:rifle.toss:up>up:Lx:a0.5",
+            "work:rifle:rifle.toss:up:L2:a0.5", // one position
             "work:rifle:rifle.nope:up>up:L2:a0.5", // no such move
-            "work:flag:rifle.toss1:up>up:L2:a0.5", // a rifle's move on a flag
+            "work:flag:rifle.toss:up>up:L2:a0.5", // a rifle's move on a flag
             "work:swingFlag:flag.dropSpin:up>up:L4:a0",
-            "work:rifle:rifle.toss1:up>up:L0:a0.5",
+            "work:rifle:rifle.toss:up>up:L0:a0.5",
+            "work:rifle:rifle.toss:up>up:L2:a0.5:nx", // a number that isn't one
+            "work:rifle:rifle.toss:up>up:L2:a0.5:n2.5",
+            "work:rifle:rifle.toss:up>up:L2:a0.5:p0:n2", // the prep before the number
             "gpos:rifle:rifle.vertical",
             "gpos:rifle:>rifle.vertical",
             "nope:rifle:up",
@@ -143,14 +177,45 @@ describe("row names", () => {
             for (const [id, move] of Object.entries(moves)) {
                 expect(move.id, id).toBe(id);
                 const length = playedLength(move, 4);
-                for (const ref of refs) {
-                    const name = workRowName(family, id, ref, ref, length, 0.5);
-                    baked(name);
-                    // and it is the move's row, at the length asked for
-                    expect(hornRowSpec(name, skeleton)?.frames, name).toBe(
-                        moveSpan(move, length).total * SAMPLES_PER_COUNT,
-                    );
-                }
+                // a toss thrown by its number at several, and with the preps a move behind another has
+                const numbered = move.air?.turns === "setting";
+                const numbers = numbered ? [1, 4, 10] : [undefined];
+                const preps =
+                    move.lead > 0 ? [undefined, move.lead / 2, 0] : [undefined];
+                for (const ref of refs)
+                    for (const turns of numbers)
+                        for (const prep of preps) {
+                            const to = (move.ends ?? ref) as HoldRef;
+                            const name = workRowName(
+                                family,
+                                id,
+                                ref,
+                                to,
+                                length,
+                                0.5,
+                                turns,
+                                prep,
+                            );
+                            baked(name);
+                            // and it is the move's row, at the length, number and prep asked for
+                            const spec = hornRowSpec(name, skeleton)!;
+                            expect(spec.frames, name).toBe(
+                                Math.ceil(
+                                    moveSpan(move, length, prep).total *
+                                        SAMPLES_PER_COUNT -
+                                        1e-6,
+                                ),
+                            );
+                            // the name round-trips: its first and last samples are the two positions
+                            expect(spec.from.grip.elements, name).toEqual(
+                                armHold(skeleton, family, ref).grip.elements,
+                            );
+                            const last = spec.at!(1).grip.elements;
+                            armHold(skeleton, family, to).grip.elements.forEach(
+                                (v, i) =>
+                                    expect(last[i], name).toBeCloseTo(v, 6),
+                            );
+                        }
             }
         }
         expect(rows).toBeGreaterThan(10);
@@ -167,7 +232,8 @@ describe("row names", () => {
             for (const name of [
                 holdRowName(holdId("rifle", ref)),
                 changeRowName("rifle", "up", ref),
-                workRowName("rifle", "rifle.toss1", ref, "up", 2, 1),
+                workRowName("rifle", "rifle.toss", ref, "up", 2, 1),
+                workRowName("rifle", "rifle.toss", ref, "up", 2, 1, 3, 0.25),
             ])
                 expect(hornRowSpec(name, skeleton), name).not.toBeNull();
         // ":" and ">" split the names, so an id can't hold them
@@ -178,15 +244,29 @@ describe("row names", () => {
     it("names a move's row and the hold under it, a gpos row for a change of position, a trans row between horn states", () => {
         expect(hornRowsOf([toss()], "rifle").sort()).toEqual([
             "hold:rifle:up",
-            "work:rifle:rifle.toss1:up>up:L2:a0.5",
+            TOSS_UP,
         ]);
-        // a move that settles into an arriving position: one row from the one to the other
+        // a toss out of another position than the one it is caught in: one row from the one to the other
         expect(
-            hornRowsOf([toss({ state: "rifle.vertical" })], "rifle").sort(),
+            hornRowsOf([toss({ fromState: "rifle.vertical" })], "rifle").sort(),
         ).toEqual([
             "hold:rifle:rifle.vertical",
             "hold:rifle:up",
-            "work:rifle:rifle.toss1:up>rifle.vertical:L2:a0.5",
+            "work:rifle:rifle.toss:rifle.vertical>up:L2:a1:n2",
+        ]);
+        // two tosses of one length and another number, or another prep, are two rows
+        const six = { ...toss().work!, turns: 6 };
+        const behind = { ...toss().work!, prep: 0 };
+        expect(
+            hornRowsOf(
+                [toss(), toss({ work: six }), toss({ from: 5, work: behind })],
+                "rifle",
+            ).sort(),
+        ).toEqual([
+            "hold:rifle:up",
+            TOSS_UP,
+            "work:rifle:rifle.toss:up>up:L2:a1:n2:p0",
+            "work:rifle:rifle.toss:up>up:L2:a1:n6",
         ]);
         expect(
             hornRowsOf(
@@ -222,10 +302,11 @@ describe("hornPlay", () => {
     const rows = {
         "hold:rifle:up": { row: 3, frames: 1, counts: 1 / 30 },
         "hold:rifle:rifle.vertical": { row: 5, frames: 1, counts: 1 / 30 },
-        "work:rifle:rifle.toss1:up>up:L2:a0.5": {
-            row: 7,
-            frames: 105,
-            counts: 3.5,
+        [TOSS_UP]: { row: 7, frames: 83, counts: 2.75 },
+        "work:rifle:rifle.toss:up>up:L2:a1:n2:p0": {
+            row: 8,
+            frames: 60,
+            counts: 2,
         },
         "gpos:rifle:up>rifle.vertical": { row: 113, frames: 30, counts: 1 },
     };
@@ -237,24 +318,30 @@ describe("hornPlay", () => {
         const play = hornPlay(toss(), "rifle", rows)!;
         expect(play).toMatchObject({
             row: 7,
-            frames: 105,
-            counts: 3.5,
+            frames: 83,
+            counts: 2.75,
             once: true,
             rate: 1,
-            phase: -4.5,
+            phase: -4.25,
         });
-        // the row's start on the event's start, its release half a count in
-        expect(rowTime(play, 4.5)).toBe(0);
-        expect(rowTime(play, 5)).toBe(0.5);
+        // the row's start on the event's start, its release three quarters of a count in
+        expect(rowTime(play, 4.25)).toBe(0);
+        expect(rowTime(play, 5)).toBe(0.75);
+        expect(rowTime(play, 7)).toBe(2.75);
     });
 
-    it("plays a clipped move from partway into its row", () => {
-        // its prep taken by the event before it: it starts on the release
-        const play = hornPlay(toss({ from: 5 }), "rifle", rows)!;
-        expect(play).toMatchObject({ once: true, rate: 1, phase: -4.5 });
-        expect(rowTime(play, 5)).toBe(0.5);
-        // trimmed at its end too: the phase doesn't change
-        expect(hornPlay(toss({ to: 6 }), "rifle", rows)!.phase).toBe(-4.5);
+    it("plays a move with a shorter prep from its own row, which starts where the event does", () => {
+        // right behind another move: no prep, so the row starts on the release
+        const behind = toss({
+            from: 5,
+            work: { ...toss().work!, prep: 0 },
+        });
+        const play = hornPlay(behind, "rifle", rows)!;
+        expect(play).toMatchObject({ row: 8, once: true, rate: 1, phase: -5 });
+        expect(rowTime(play, 5)).toBe(0);
+        expect(rowTime(play, 7)).toBe(2);
+        // trimmed at its end (its piece taken away): the phase doesn't change
+        expect(hornPlay(toss({ to: 6 }), "rifle", rows)!.phase).toBe(-4.25);
     });
 
     it("plays the hold underneath while a move's row isn't baked", () => {
@@ -265,39 +352,40 @@ describe("hornPlay", () => {
         ).toMatchObject({ row: 3, once: false });
     });
 
-    it("plays a move that settles into another position from its own row, and the hold it left until that bakes", () => {
-        const into = "work:rifle:rifle.toss1:up>rifle.vertical:L2:a0.5";
-        const arriving = toss({
-            state: "rifle.vertical",
-            work: { ...toss().work!, arrives: 7 },
-        });
+    it("plays a toss out of another position from its own row, and the hold it left until that bakes", () => {
+        const from = "work:rifle:rifle.toss:rifle.vertical>up:L2:a1:n2";
+        const out = toss({ fromState: "rifle.vertical" });
         expect(
-            hornPlay(arriving, "rifle", {
+            hornPlay(out, "rifle", {
                 ...rows,
-                [into]: { row: 9, frames: 105, counts: 3.5 },
+                [from]: { row: 9, frames: 83, counts: 2.75 },
             }),
-        ).toMatchObject({ row: 9, once: true, rate: 1, phase: -4.5 });
-        // not the row of the toss that comes back to "up", and not present early
-        expect(hornPlay(arriving, "rifle", rows)).toMatchObject({
-            row: 3,
+        ).toMatchObject({ row: 9, once: true, rate: 1, phase: -4.25 });
+        // not the row of the toss out of "up", and the catch position is not shown early
+        expect(hornPlay(out, "rifle", rows)).toMatchObject({
+            row: 5,
             once: false,
         });
     });
 
-    it("bakes a move's row out of the position before and into the one after", async () => {
+    it("bakes a move's row out of the position before and into the one it is caught in", async () => {
         const { skeleton } = (await fixture()).mesh;
         const row = hornRowSpec(
-            "work:rifle:rifle.toss1:up>rifle.vertical:L2:a0.5",
+            "work:rifle:rifle.toss:rifle.vertical>up:L2:a1:n2",
             skeleton,
         )!;
         const grip = (name: string) =>
             hornRowSpec(name, skeleton)!.from.grip.elements;
         const close = (a: THREE.Matrix4, b: ArrayLike<number>) =>
             a.elements.forEach((v, i) => expect(v).toBeCloseTo(b[i], 6));
-        close(row.at!(0).grip, grip("hold:rifle:up"));
-        // settled by the cue's last click, two and a half counts into three and a half
-        close(row.at!(2.5 / 3.5).grip, grip("hold:rifle:rifle.vertical"));
-        close(row.at!(1).grip, grip("hold:rifle:rifle.vertical"));
+        close(row.at!(0).grip, grip("hold:rifle:rifle.vertical"));
+        // caught on the row's last sample, in right flat (the rifle's "up"), and not before
+        close(row.at!(1).grip, grip("hold:rifle:up"));
+        const before = row.at!(2.5 / 2.75).grip.elements;
+        const caught = grip("hold:rifle:up");
+        expect(
+            Math.max(...before.map((v, i) => Math.abs(v - caught[i]))),
+        ).toBeGreaterThan(0.05);
     });
 
     it("plays the hold for a move cut down to nothing", () => {
@@ -384,7 +472,7 @@ describe("a work row composed onto a marching clip", () => {
         const under = holdOf(family, "up");
         const s = sampleMove(
             guardMoveById(id)!,
-            { length, airSeconds, from: under, to: under },
+            { length, airSeconds, turns: 2, from: under, to: under },
             t,
         );
         const { wrist, fingers } = s.hold.right;
@@ -399,7 +487,7 @@ describe("a work row composed onto a marching clip", () => {
 
     it("keeps the piece in the hands on a marching clip", async () => {
         const spin = "work:flag:flag.dropSpin:up>up:L8:a0";
-        const tossRow = "work:rifle:rifle.toss1:up>up:L2:a0.5";
+        const tossRow = TOSS_UP;
         const m = await marching([spin, tossRow]);
         // a flag spun for 8 counts from count 3, sampled every 0.1 count
         const spinEvent: HornEvent = {
@@ -430,28 +518,37 @@ describe("a work row composed onto a marching clip", () => {
         // a rifle through its prep, to the release, and from the catch on
         worst = 0;
         held = 0;
-        for (let k = -10; k <= 60; k++) {
+        for (let k = -15; k <= 60; k++) {
             const t = k / 20;
-            const s = sampled("rifle", "rifle.toss1", 2, 0.5, t);
-            if (!s.on.right) continue;
+            const s = sampled("rifle", "rifle.toss", 2, 1, t);
+            // holding it at the baked samples either side too: where the hand lets go to
+            // go round the rifle, a baked sample beside this one has it off the wood
+            const holds = [
+                t - 1 / SAMPLES_PER_COUNT,
+                t,
+                t + 1 / SAMPLES_PER_COUNT,
+            ]
+                .map((x) => sampled("rifle", "rifle.toss", 2, 1, x).on.right)
+                .every(Boolean);
+            if (!holds) continue;
             held++;
             const got = m.at(toss(), "rifle", 5 + t);
             worst = Math.max(worst, got.hand.distanceTo(got.prop(s.grip)));
         }
-        expect(held).toBeGreaterThan(20);
+        expect(held).toBeGreaterThan(15);
         expect(worst).toBeLessThan(0.01);
     });
 
     it("carries a piece in the air with the chest the feet move", async () => {
-        const m = await marching(["work:rifle:rifle.toss1:up>up:L2:a0.5"]);
+        const m = await marching([TOSS_UP]);
         const origin = new THREE.Vector3();
         let inAir = 0;
         let worst = 0;
         let moved = 0;
         let first: THREE.Vector3 | null = null;
-        for (let k = 1; k < 20; k++) {
+        for (let k = 1; k < 40; k++) {
             const t = k / 20;
-            const s = sampled("rifle", "rifle.toss1", 2, 0.5, t);
+            const s = sampled("rifle", "rifle.toss", 2, 1, t);
             if (!s.inAir) continue;
             inAir++;
             const got = m.at(toss(), "rifle", 5 + t);
@@ -489,10 +586,7 @@ describe("the bake time of a sampled row", () => {
         };
         base();
         const empty = base();
-        for (const name of [
-            "work:rifle:rifle.toss1:up>up:L2:a0.5",
-            "work:flag:flag.dropSpin:up>up:L4:a0",
-        ]) {
+        for (const name of [TOSS_UP, "work:flag:flag.dropSpin:up>up:L4:a0"]) {
             const times: number[] = [];
             let frames = 0;
             for (let i = 0; i < 3; i++) {

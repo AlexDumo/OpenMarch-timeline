@@ -210,24 +210,26 @@ describe("heldHornEvents", () => {
     const position = (id: number, count: number, value: string, length = 2) =>
         cue(id, "position", count, `builtin:${value}`, { length });
 
-    it("ends a rifle toss at a flag handed out inside it", () => {
+    it("catches a rifle toss where a flag is handed out inside its cue: the compile ends the cue there", () => {
         const events = eventsOf("Color Guard", [
             equipment(1, 0, "rifle"),
-            position(2, 5, "rifle.toss1"),
+            position(2, 5, "rifle.toss"),
             equipment(3, 6, "flag"),
         ]);
         const work = events.filter((e) => e.work);
+        // right flat, where it is caught, is the rifle's "up"
         expect(work).toEqual([
             {
-                from: 4.5,
+                from: 4.25,
                 to: 6,
                 state: "up",
                 fromState: "up",
                 work: {
-                    move: "rifle.toss1",
+                    move: "rifle.toss",
                     release: 5,
-                    length: 2,
+                    length: 1,
                     airSeconds: 0.5,
+                    turns: 1,
                 },
                 family: "rifle",
                 held: 1,
@@ -251,34 +253,86 @@ describe("heldHornEvents", () => {
         expect(events.every((e) => e.state === "up")).toBe(true);
     });
 
-    it("judges a move's piece at its recorded release, not from its start", () => {
-        // a toss whose prep was taken: it starts on its release click
-        const work = {
-            from: 5,
-            to: 8,
-            state: "up" as const,
-            fromState: "up" as const,
-            work: {
-                move: "rifle.toss1",
-                release: 5,
-                length: 2,
-                airSeconds: 0.5,
-            },
-        };
-        const events = heldHornEvents(
-            [{ from: 0, to: 0, state: "up", fromState: null }, work],
+    /** A toss right behind another move: it starts on its release click, on 5, and is caught on 7. */
+    const tossOn5 = {
+        from: 5,
+        to: 7,
+        state: "rifle.rightFlat" as const,
+        fromState: "up" as const,
+        work: {
+            move: "rifle.toss",
+            release: 5,
+            length: 2,
+            airSeconds: 0.75,
+            turns: 2,
+            prep: 0,
+        },
+    };
+    const caughtOn7 = {
+        from: 7,
+        to: 7,
+        state: "rifle.rightFlat" as const,
+        fromState: null,
+    };
+    const swappedAt = (swap: number) =>
+        heldHornEvents(
+            [
+                { from: 0, to: 0, state: "up", fromState: null },
+                tossOn5,
+                caughtOn7,
+            ],
             {
                 carries: [guardCarry("rifle"), carryForSection("Color Guard")],
                 spans: [
                     { from: 0, held: 0 },
-                    { from: 5.25, held: 1 },
+                    { from: swap, held: 1 },
                 ],
             },
             "up",
         );
+
+    it("judges a move's piece at its recorded release, and ends a toss whose piece is taken away in the air", () => {
+        const events = swappedAt(5.25);
         expect(events.filter((e) => e.work)).toEqual([
-            { ...work, to: 5.25, family: "rifle", held: 0 },
+            {
+                ...tossOn5,
+                state: "up",
+                to: 5.25,
+                family: "rifle",
+                held: 0,
+            },
         ]);
+        // the flag is on its default hold from the swap, and through the count the rifle would have landed on
+        expect(at(events, 5.25)).toEqual(["flag", "up", 1]);
+        expect(at(events, 7)).toEqual(["flag", "up", 1]);
+    });
+
+    it("a toss cut by the show's end or an equipment change yields no zero-length event", () => {
+        // the rifle taken away at every point of the toss, its clicks included
+        for (const swap of [4.5, 5, 5.01, 6, 6.99, 7, 7.5]) {
+            const events = swappedAt(swap);
+            for (const e of events.filter((e) => e.work)) {
+                expect(e.to, `swap at ${swap}`).toBeGreaterThan(e.from);
+                expect(e.family, `swap at ${swap}`).toBe("rifle");
+            }
+            for (const [i, e] of events.entries()) {
+                expect(e.to).toBeGreaterThanOrEqual(e.from);
+                if (i > 0) expect(e.from).toBeGreaterThan(events[i - 1].from);
+            }
+            // taken away on or before the release, the toss is not thrown at all
+            expect(events.some((e) => e.work)).toBe(swap > 5);
+        }
+        // through the compile: a 6-count toss two counts before the show's end is caught where the show ends
+        const late = eventsOf("Color Guard", [
+            equipment(1, 0, "rifle"),
+            position(2, COUNTS - 2, "rifle.toss", 6),
+        ]);
+        const [work] = late.filter((e) => e.work);
+        expect(work.to).toBeGreaterThan(work.from);
+        expect(work.work!.length).toBe(work.to - work.work!.release);
+        expect(late[late.length - 1].to).toBeGreaterThanOrEqual(
+            late[late.length - 1].from,
+        );
     });
 
     it("plays right flat as the rifle's up, so changing to it changes nothing", () => {
@@ -300,70 +354,58 @@ describe("heldHornEvents", () => {
         );
     });
 
-    it("plays a move through a position that only renames the hold under it", () => {
-        // a 1-count toss plays 2 counts; right flat, the rifle's "up", comes in on 6
+    it("a toss is caught in right flat, the rifle's up, and a later cue naming right flat changes nothing", () => {
         const events = eventsOf("Color Guard", [
             equipment(1, 0, "rifle"),
-            position(2, 5, "rifle.toss1", 1),
-            cue(3, "position", 6, "builtin:rifle.rightFlat"),
+            position(2, 5, "rifle.toss", 1),
+            cue(3, "position", 8, "builtin:rifle.rightFlat"),
         ]);
         expect(events.map((e) => [e.from, e.to, e.state, !!e.work])).toEqual([
             [0, 0, "up", false],
-            [4.5, 8, "up", true],
-            [8, 8, "up", false],
+            [4.25, 6, "up", true],
+            [6, 6, "up", false],
         ]);
     });
 
-    it("settles a move into a position that changes the hold, and ends it at a swap", () => {
-        const vertical = eventsOf("Color Guard", [
+    it("a toss out of vertical is caught in the rifle's up and stays, and a position on the catch count changes from it", () => {
+        const stays = eventsOf("Color Guard", [
             equipment(1, 0, "rifle"),
-            position(2, 5, "rifle.toss1", 1),
-            cue(3, "position", 6, "builtin:rifle.vertical"),
+            cue(2, "position", 2, "builtin:rifle.vertical"),
+            position(3, 5, "rifle.toss"),
         ]);
-        // vertical arrives on 6, before the toss has settled: the toss settles into it
-        expect(vertical.find((e) => e.work)).toMatchObject({
-            from: 4.5,
-            to: 8,
-            fromState: "up",
-            state: "rifle.vertical",
-            work: { arrives: 6 },
+        expect(stays.find((e) => e.work)).toMatchObject({
+            from: 4.25,
+            to: 7,
+            fromState: "rifle.vertical",
+            state: "up",
+            family: "rifle",
         });
-        // right flat on 6 keeps the toss going; the flag on 7 takes the rifle away
+        expect(at(stays, 7)).toEqual(["rifle", "up", 1]);
+        expect(at(stays, 30)).toEqual(["rifle", "up", 1]);
+        const changes = eventsOf("Color Guard", [
+            equipment(1, 0, "rifle"),
+            position(2, 5, "rifle.toss"),
+            cue(3, "position", 7, "builtin:rifle.vertical"),
+        ]);
+        expect(
+            changes.slice(-3).map((e) => [e.from, e.to, e.fromState, e.state]),
+        ).toEqual([
+            [4.25, 7, "up", "up"],
+            [7, 7.4, "up", "rifle.vertical"],
+            [7.4, 7.4, null, "rifle.vertical"],
+        ]);
+        // the flag on 6 takes the rifle away on the count the compile ends the toss
         const swapped = eventsOf("Color Guard", [
             equipment(1, 0, "rifle"),
-            position(2, 5, "rifle.toss1", 1),
-            cue(3, "position", 6, "builtin:rifle.rightFlat"),
-            equipment(4, 7, "flag"),
+            position(2, 5, "rifle.toss", 3),
+            equipment(4, 6, "flag"),
         ]);
-        expect(swapped.find((e) => e.work)?.to).toBe(7);
+        expect(swapped.find((e) => e.work)?.to).toBe(6);
         expect(swapped.map((e) => [e.from, e.family])).toEqual([
             [0, "rifle"],
-            [4.5, "rifle"],
-            [7, "flag"],
+            [4.25, "rifle"],
+            [6, "flag"],
         ]);
-    });
-
-    it("names a move's two positions as its piece does, and drops an arrival that changes nothing", () => {
-        // right flat is the rifle's "up": arriving as the toss ends, it changes nothing
-        const events = eventsOf("Color Guard", [
-            equipment(1, 0, "rifle"),
-            position(2, 5, "rifle.toss1"),
-            cue(3, "position", 7, "builtin:rifle.rightFlat"),
-        ]);
-        expect(events.find((e) => e.work)).toEqual({
-            from: 4.5,
-            to: 8,
-            state: "up",
-            fromState: "up",
-            work: {
-                move: "rifle.toss1",
-                release: 5,
-                length: 2,
-                airSeconds: 0.5,
-            },
-            family: "rifle",
-            held: 1,
-        });
     });
 
     it("holds a position that arrives with a new piece from the swap, not from the old piece's move's end", () => {
@@ -410,46 +452,71 @@ describe("familyHornEvents", () => {
         expect(swing.every((e) => e.state === "up")).toBe(true);
     });
 
-    it("plays a move through a position that only renames the hold under it", () => {
-        const events = planned("Rifle", [
-            cue(1, "position", 5, "builtin:rifle.toss1", { length: 2 }),
-            cue(2, "position", 8, "builtin:rifle.rightFlat"),
-        ]);
-        // as planned, right flat's snap cuts the settled toss 0.2 s before 8
-        expect(events.find((e) => e.work)?.to).toBe(7.6);
+    it("names a toss's catch position as the piece does: on a rifle, right flat is its up", () => {
+        const toss = cue(1, "position", 5, "builtin:rifle.toss", {
+            length: 2,
+        });
+        const events = planned("Rifle", [toss]);
+        // as planned, the toss is caught in right flat and the performer stays there
+        expect(events.find((e) => e.work)).toMatchObject({
+            to: 7,
+            fromState: "up",
+            state: "rifle.rightFlat",
+        });
+        expect(events[events.length - 1].state).toBe("rifle.rightFlat");
         expect(
             familyHornEvents(events, "rifle").map((e) => [
                 e.from,
                 e.to,
+                e.fromState,
                 e.state,
                 !!e.work,
             ]),
         ).toEqual([
-            [0, 0, "up", false],
-            [4.5, 8, "up", true],
-            [8, 8, "up", false],
+            [0, 0, null, "up", false],
+            [4.25, 7, "up", "up", true],
+            [7, 7, null, "up", false],
         ]);
+        // a later cue that names right flat changes nothing on a rifle either
+        expect(
+            familyHornEvents(
+                planned("Rifle", [
+                    toss,
+                    cue(2, "position", 9, "builtin:rifle.rightFlat"),
+                ]),
+                "rifle",
+            ),
+        ).toEqual(familyHornEvents(events, "rifle"));
     });
 
-    it("names an arriving position as the piece does", () => {
-        const toss = cue(1, "position", 5, "builtin:rifle.toss1", {
-            length: 2,
-        });
-        const events = planned("Rifle", [
-            toss,
-            cue(2, "position", 7, "builtin:rifle.rightFlat"),
+    it("plays a spin through a hold that only renames the position it ends in", () => {
+        // a spin over "up" on 5 for 2 counts, and a hold of the same name starting inside its last count
+        const spin = {
+            from: 5,
+            to: 7.6,
+            state: "up" as const,
+            fromState: "up" as const,
+            work: {
+                move: "flag.dropSpin",
+                release: 5,
+                length: 2,
+                airSeconds: 0,
+            },
+        };
+        expect(
+            familyHornEvents(
+                [
+                    { from: 0, to: 0, state: "up", fromState: null },
+                    spin,
+                    { from: 7.6, to: 7.6, state: "up", fromState: null },
+                ],
+                "flag",
+            ).map((e) => [e.from, e.to, e.state, !!e.work]),
+        ).toEqual([
+            [0, 0, "up", false],
+            [5, 8, "up", true],
+            [8, 8, "up", false],
         ]);
-        // as planned, the toss settles into right flat, which arrives on 7
-        expect(events.find((e) => e.work)).toMatchObject({
-            to: 8,
-            fromState: "up",
-            state: "rifle.rightFlat",
-            work: { arrives: 7 },
-        });
-        // on a rifle that is "up": nothing arrives
-        expect(familyHornEvents(events, "rifle")).toEqual(
-            familyHornEvents(planned("Rifle", [toss]), "rifle"),
-        );
     });
 
     it("returns the events as planned for a performer with no guard cue", () => {

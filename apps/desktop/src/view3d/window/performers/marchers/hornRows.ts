@@ -11,10 +11,10 @@
  * | `trans:trumpet:up>carry`              | two horn states' arm bones slerped      | once, stretched to the event |
  * | `gpos:rifle:up>rifle.vertical`        | `sampleChange` per sample: a change to  | once, stretched to the event |
  * |                                       | or from a guard position, hands carried |                              |
- * | `work:rifle:rifle.toss1:up>up:L2:a0.5` | `sampleMove` per sample: a guard move   | once, a count a count, from  |
- * |                                       | of 2 counts, 0.5 s in the air, from its | its lead before the release  |
- * |                                       | lead to the end of its settle count,    |                              |
- * |                                       | out of `up` and into `up`               |                              |
+ * | `work:rifle:rifle.toss:up>up:L4:a2:n6` | `sampleMove` per sample: a guard move,  | once, a count a count, from  |
+ * |                                       | here a 6 in the air 4 counts and 2 s,   | its prep before the release  |
+ * |                                       | from its prep to its catch, out of `up` |                              |
+ * |                                       | and caught in `up`                      |                              |
  *
  * A sampled row (`gpos:`, `work:`) poses both arms and places the piece
  * from one `Hold` per sample (`armHoldOf`): the grip puts the prop bone at
@@ -23,11 +23,13 @@
  * all of it with the chest.
  *
  * A work row's name is everything it depends on: the family, the move, the
- * position under it when it starts and the one it settles into
- * (`from>to`: an event's `fromState` and `state`, the same unless a
- * position arrives as the move ends, as in
- * `work:rifle:rifle.toss1:up>rifle.vertical:L2:a0.5`), the length it plays
- * at and its bucketed air time. Performers who toss alike share a row.
+ * position the performer is in when it starts and the one it is caught in
+ * or settles into (`from>to`: an event's `fromState` and `state`), the
+ * length it plays at, its bucketed air time, and then only when the event
+ * has them: `:n` and a toss's number (two tosses of one length turn a
+ * different number of times), and `:p` and the counts of prep a move right
+ * behind another has time for (`work:rifle:rifle.toss:up>up:L2:a1:n2:p0`
+ * leaves from the position itself). Performers who toss alike share a row.
  */
 import type * as THREE from "three";
 import type { ArmHold, HornRowSpec } from "@/view3d/render/channelBake";
@@ -44,7 +46,13 @@ import {
     isHoldState,
     type HoldRef,
 } from "@/view3d/core/guard";
-import { moveSpan, sampleChange, sampleMove } from "@/view3d/core/guard/sample";
+import {
+    moveSpan,
+    prepCounts,
+    sampleChange,
+    sampleMove,
+    type MoveContext,
+} from "@/view3d/core/guard/sample";
 import type { HornEvent } from "@/view3d/core/marchers/hornChannel";
 import { poseArms } from "./armPose";
 import { gripMatrix } from "./instrumentGeometry";
@@ -64,7 +72,9 @@ const num = (x: number) => String(Math.round(x * 1000) / 1000);
 
 /**
  * The bake row of guard move `move` (its id) played at `length` counts with
- * `airSeconds` in the air, over position `from` before and `to` after.
+ * `airSeconds` in the air, out of position `from` and into `to`; a toss
+ * thrown by its number at `turns`, and a move with less prep than its lead
+ * with `prep` counts of it.
  */
 export const workRowName = (
     family: HoldFamily,
@@ -73,7 +83,12 @@ export const workRowName = (
     to: HoldRef,
     length: number,
     airSeconds: number,
-) => `work:${family}:${move}:${from}>${to}:L${num(length)}:a${num(airSeconds)}`;
+    turns?: number,
+    prep?: number,
+) =>
+    `work:${family}:${move}:${from}>${to}:L${num(length)}:a${num(airSeconds)}` +
+    (turns === undefined ? "" : `:n${num(turns)}`) +
+    (prep === undefined ? "" : `:p${num(prep)}`);
 
 /** The bake row of a change from one hold to another where either is a guard position. */
 export const changeRowName = (family: HoldFamily, from: HoldRef, to: HoldRef) =>
@@ -93,9 +108,9 @@ const betweenRowName = (family: HoldFamily, from: HoldRef, to: HoldRef) =>
         : changeRowName(family, from, to);
 
 /**
- * The row of the move `event` plays, from the position under it at its
- * start (`fromState`) into the one it settles into (`state`);
- * `event.work` must be set.
+ * The row of the move `event` plays, from the position the performer is in
+ * at its start (`fromState`) into the one it is caught in or settles into
+ * (`state`); `event.work` must be set.
  */
 const workRowOf = (family: HoldFamily, event: HornEvent) =>
     workRowName(
@@ -105,6 +120,8 @@ const workRowOf = (family: HoldFamily, event: HornEvent) =>
         event.state,
         event.work!.length,
         event.work!.airSeconds,
+        event.work!.turns,
+        event.work!.prep,
     );
 
 /**
@@ -135,9 +152,9 @@ interface Rows {
  * What the channel plays for `event`:
  *
  * - a move: its work row once, a count of row per count. The row starts
- *   the move's lead before its release, so count clock `c` shows the row
- *   `c - (release - lead)` counts in, whether or not the event starts there
- *   (a move the event before it clipped starts partway in) or runs to the
+ *   the move's prep before its release (its lead, or the shorter prep the
+ *   event has time for), so count clock `c` shows the row
+ *   `c - (release - prep)` counts in, whether or not the event runs to the
  *   row's end;
  * - a transition or change of position: its row once, stretched from the
  *   event's start to its click;
@@ -167,7 +184,11 @@ export function hornPlay(
         const move = guardMoveById(event.work.move);
         // a move cut down to nothing plays the hold
         if (r && move && event.to > event.from)
-            return once(r, 1, event.work.release - move.lead);
+            return once(
+                r,
+                1,
+                event.work.release - prepCounts(move, event.work.prep),
+            );
     } else if (event.fromState !== null && event.to > event.from) {
         const r = rows[betweenRowName(family, event.fromState, event.state)];
         if (r) return once(r, r.counts / (event.to - event.from), event.from);
@@ -223,7 +244,7 @@ const HOLD_ROW = new RegExp(`^hold:([A-Za-z]+):${REF}$`);
 const TRANSITION_ROW = new RegExp(`^trans:([A-Za-z]+):${REF}>${REF}$`);
 const CHANGE_ROW = new RegExp(`^gpos:([A-Za-z]+):${REF}>${REF}$`);
 const WORK_ROW = new RegExp(
-    `^work:([A-Za-z]+):([A-Za-z]+${ID_PART}+):${REF}>${REF}:L${NUM}:a${NUM}$`,
+    `^work:([A-Za-z]+):([A-Za-z]+${ID_PART}+):${REF}>${REF}:L${NUM}:a${NUM}(?::n([0-9]+))?(?::p${NUM})?$`,
 );
 
 /** A row sampled from `hold`, a pose per point `u` (0 to 1) of the row. */
@@ -245,26 +266,29 @@ function sampledRow(
 
 /**
  * The spec of a work row: `sampleMove` at each sample, out of the name's
- * `from` position and into its `to`, a sample every
- * 1 / `SAMPLES_PER_COUNT` of a count from the move's lead before its
- * release to the end of its settle count. Null for a move that isn't the
- * family's, or a length that isn't one.
+ * `from` position and into its `to`, at its number and prep when it has
+ * them, a sample every 1 / `SAMPLES_PER_COUNT` of a count from the start
+ * of the move's prep to its end (a toss's catch, the end of a spin's settle
+ * count). Null for a move that isn't the family's, or a length that isn't
+ * one.
  */
 function workRowSpec(
     name: string,
     skeleton: THREE.Skeleton,
-    [, family, id, from, to, length, air]: RegExpExecArray,
+    [, family, id, from, to, length, air, turns, prep]: RegExpExecArray,
 ): HornRowSpec | null {
     const move = guardMoveById(id);
     if (!move || move.family !== family || !(Number(length) > 0)) return null;
     // what is fixed for the row is looked up once, not per sample
-    const ctx = {
+    const ctx: MoveContext = {
         length: Number(length),
         airSeconds: Number(air),
         from: holdOf(move.family, from as HoldRef),
         to: holdOf(move.family, to as HoldRef),
     };
-    const { lead, total } = moveSpan(move, ctx.length);
+    if (turns !== undefined) ctx.turns = Number(turns);
+    if (prep !== undefined) ctx.prep = Number(prep);
+    const { lead, total } = moveSpan(move, ctx.length, ctx.prep);
     // whole samples: a length that isn't a whole count holds its last pose a moment longer
     const frames = Math.ceil(total * SAMPLES_PER_COUNT - 1e-6);
     return sampledRow(

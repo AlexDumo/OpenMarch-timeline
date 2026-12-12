@@ -95,35 +95,40 @@ describe("the window's horn channel", () => {
 
 describe("a guard move", () => {
     const toss = {
-        from: 4.5,
-        to: 8,
-        state: "rifle.vertical" as const,
+        from: 4.25,
+        to: 9,
+        state: "up" as const,
         fromState: "rifle.vertical" as const,
         work: {
-            move: "rifle.toss1",
+            move: "rifle.toss",
             release: 5,
-            length: 2,
-            airSeconds: 0.5,
+            length: 4,
+            airSeconds: 2,
+            turns: 6,
         },
     };
-    const work = "work:rifle:rifle.toss1:rifle.vertical>rifle.vertical:L2:a0.5";
+    const work = "work:rifle:rifle.toss:rifle.vertical>up:L4:a2:n6";
     const rows = {
         "hold:rifle:rifle.vertical": { row: 3, frames: 1, counts: 1 / 30 },
-        [work]: { row: 5, frames: 105, counts: 3.5 },
+        "hold:rifle:up": { row: 4, frames: 1, counts: 1 / 30 },
+        [work]: { row: 5, frames: 143, counts: 4.75 },
     };
 
-    it("names its own row and the hold row of the position underneath", () => {
+    it("names its own row and the hold rows of the position before and the one it is caught in", () => {
         expect(hornRowsOf([toss], "rifle").sort()).toEqual([
             "hold:rifle:rifle.vertical",
+            "hold:rifle:up",
             work,
         ]);
     });
 
-    it("plays its row once, and the hold until that row is baked", () => {
+    it("plays its row once, and the hold it started from until that row is baked", () => {
         expect(hornPlay(toss, "rifle", rows)).toMatchObject({
             row: 5,
             once: true,
             rate: 1,
+            // the row starts three quarters of a count before the release
+            phase: -4.25,
         });
         const { [work]: _, ...holds } = rows;
         expect(hornPlay(toss, "rifle", holds)).toMatchObject({

@@ -1,7 +1,10 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { compileCues, type CueInput } from "@openmarch/core";
+import { compileCues, type CueInput, type CueSegment } from "@openmarch/core";
 import { guardMoveById, holdOf } from "../../guard";
+import { SPIN, TOSS } from "../../guard/__test__/fixtures";
+import { angleBetween, frameOf } from "../../guard/frame";
+import type { GuardMove } from "../../guard/move";
 import { sampleChange, sampleMove } from "../../guard/sample";
 import type { Hold } from "../../instruments/holds";
 import {
@@ -28,8 +31,12 @@ const cue = (
     marcherIds: [1],
     ...extra,
 });
-const toss = (id: number, count: number, length = 2) =>
-    cue(id, count, "builtin:rifle.toss1", { length });
+/** A rifle toss of `turns` (its number; a 1 when the cue gives none) released on `count`, caught `length` counts later. */
+const toss = (id: number, count: number, length = 2, turns?: number) =>
+    cue(id, count, "builtin:rifle.toss", {
+        length,
+        ...(turns === undefined ? {} : { settings: { turns } }),
+    });
 
 /** Marcher 1 of `section`'s Position segments over the show's cues. */
 const segmentsOf = (section: string, cues: CueInput[]) =>
@@ -79,9 +86,10 @@ describe("hornHoldOf", () => {
     });
 
     it("gives no hold for a toss, a spin or a value without one", () => {
+        expect(hornHoldOf("builtin:rifle.toss")).toBeNull();
         expect(hornHoldOf("builtin:rifle.toss1")).toBeNull();
         expect(hornHoldOf("builtin:flag.dropSpin")).toBeNull();
-        expect(hornHoldOf("builtin:sabre.toss1")).toBeNull();
+        expect(hornHoldOf("builtin:sabre.toss")).toBeNull();
         expect(hornHoldOf("builtin:flag.set")).toBeNull();
         expect(hornHoldOf(null)).toBeNull();
     });
@@ -100,25 +108,24 @@ describe("planHornChannel: guard positions", () => {
     });
 });
 
-describe("planHornChannel: a show that stored an old position id", () => {
-    const plan = (cues: CueInput[]) => {
-        const segments = segmentsOf("Rifle", cues);
-        return {
-            values: segments.map((s) => s.value),
-            events: planHornChannel(segments, {
-                defaultState: "up",
-                secondsPerCount: () => 0.5,
-            }),
-        };
-    };
+describe("planHornChannel: a show that stored an old id", () => {
+    const plan = (segments: readonly CueSegment[]) =>
+        planHornChannel(segments, {
+            defaultState: "up",
+            secondsPerCount: () => 0.5,
+        });
 
     it("draws a stored present as vertical: compile gives the planner the new id", () => {
-        const { values, events } = plan([
+        const segments = segmentsOf("Rifle", [
             cue(1, 4, "builtin:rifle.present", { transition: 2 }),
         ]);
-        expect(values).toContain("builtin:rifle.vertical");
-        expect(values).not.toContain("builtin:rifle.present");
-        expect(events).toEqual([
+        expect(segments.map((s) => s.value)).toContain(
+            "builtin:rifle.vertical",
+        );
+        expect(segments.map((s) => s.value)).not.toContain(
+            "builtin:rifle.present",
+        );
+        expect(plan(segments)).toEqual([
             { from: 0, to: 0, state: "up", fromState: null },
             { from: 3, to: 4, state: "rifle.vertical", fromState: "up" },
             { from: 4, to: 4, state: "rifle.vertical", fromState: null },
@@ -126,13 +133,17 @@ describe("planHornChannel: a show that stored an old position id", () => {
     });
 
     it("draws a stored port arms as right flat", () => {
-        const { values, events } = plan([
+        const segments = segmentsOf("Rifle", [
             cue(1, 2, "builtin:rifle.present"),
             cue(2, 6, "builtin:rifle.portArms", { transition: 2 }),
         ]);
-        expect(values).toContain("builtin:rifle.rightFlat");
-        expect(values).not.toContain("builtin:rifle.portArms");
-        expect(events.slice(-2)).toEqual([
+        expect(segments.map((s) => s.value)).toContain(
+            "builtin:rifle.rightFlat",
+        );
+        expect(segments.map((s) => s.value)).not.toContain(
+            "builtin:rifle.portArms",
+        );
+        expect(plan(segments).slice(-2)).toEqual([
             {
                 from: 5,
                 to: 6,
@@ -142,47 +153,271 @@ describe("planHornChannel: a show that stored an old position id", () => {
             { from: 6, to: 6, state: "rifle.rightFlat", fromState: null },
         ]);
     });
+
+    it.each([
+        ["builtin:rifle.toss1", 1],
+        ["builtin:rifle.toss2", 2],
+    ])("plays a stored %s as the toss, a %i", (stored, number) => {
+        const segments = segmentsOf("Rifle", [
+            cue(1, 5, stored, { length: 2 }),
+        ]);
+        const momentary = segments.find((s) => s.kind === "momentary")!;
+        expect(momentary.value).toBe("builtin:rifle.toss");
+        expect(momentary.settings).toEqual({ turns: number });
+        const [work] = works(plan(segments));
+        expect(work.work).toMatchObject({
+            move: "rifle.toss",
+            release: 5,
+            length: 2,
+            turns: number,
+        });
+    });
+
+    it("a stored double with a number of its own is that number", () => {
+        const segments = segmentsOf("Rifle", [
+            cue(1, 5, "builtin:rifle.toss2", {
+                length: 2,
+                settings: { turns: 5 },
+            }),
+        ]);
+        expect(works(plan(segments))[0].work!.turns).toBe(5);
+    });
+
+    it("compiles a stored sabre single as the sabre's toss, which has no move yet", () => {
+        const segments = segmentsOf("Color Guard", [
+            {
+                id: 9,
+                type: "equipment",
+                beatId: 100,
+                value: "builtin:equipment.sabre",
+                marcherIds: [1],
+            },
+            cue(1, 5, "builtin:sabre.toss1", { length: 2 }),
+        ]);
+        const momentary = segments.find((s) => s.kind === "momentary")!;
+        expect(momentary.value).toBe("builtin:sabre.toss");
+        expect(momentary.settings).toEqual({ turns: 1 });
+        expect(works(plan(segments))).toEqual([]);
+    });
 });
 
+/** A hand-made Position segment, for what the compile can't be asked for (half counts, test moves). */
+const seg = (
+    from: number,
+    to: number,
+    kind: CueSegment["kind"],
+    value: string,
+    cueId: number | null,
+    settings: Record<string, unknown> = {},
+): CueSegment => ({ from, to, kind, value, label: "", settings, cueId });
+const RIGHT_FLAT_VALUE = "builtin:rifle.rightFlat";
+const TOSS_VALUE = "builtin:rifle.toss";
+
+/** The hold the events pose at count clock `c`, through the real sampler; `moves` are test moves by id. */
+function holdAt(
+    events: readonly HornEvent[],
+    c: number,
+    moves: Readonly<Record<string, GuardMove>> = {},
+): Hold {
+    const e = events[hornEventAt(events, c)];
+    const [from, to] = [
+        holdOf("rifle", e.fromState ?? e.state),
+        holdOf("rifle", e.state),
+    ];
+    if (e.work && c < e.to)
+        return sampleMove(
+            moves[e.work.move] ?? guardMoveById(e.work.move)!,
+            { ...e.work, from, to },
+            c - e.work.release,
+        ).hold;
+    if (e.fromState !== null && c < e.to)
+        return sampleChange(from, to, (c - e.from) / (e.to - e.from));
+    return to;
+}
+
+/**
+ * The furthest the piece's origin and a wrist go, meters, and the piece
+ * turns, degrees, between two samples a sixtieth of a count apart, over
+ * the events from count clock `from` to `to`, and the most one such step
+ * is above the steps on both sides of it (a pop). In the air the piece is
+ * not counted: it flies.
+ */
+function stepsOver(
+    events: readonly HornEvent[],
+    from: number,
+    to: number,
+    moves: Readonly<Record<string, GuardMove>> = {},
+) {
+    const N = 60;
+    const inAir = (c: number) => {
+        const e = events[hornEventAt(events, c)];
+        return (
+            !!e.work &&
+            c < e.to &&
+            sampleMove(
+                moves[e.work.move] ?? guardMoveById(e.work.move)!,
+                {
+                    ...e.work,
+                    from: holdOf("rifle", e.fromState ?? e.state),
+                    to: holdOf("rifle", e.state),
+                },
+                c - e.work.release,
+            ).inAir
+        );
+    };
+    const dist = (a: readonly number[], b: readonly number[]) =>
+        Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+    const series: Record<"piece" | "turn" | "wrist", (number | null)[]> = {
+        piece: [],
+        turn: [],
+        wrist: [],
+    };
+    let before = holdAt(events, from, moves);
+    let flying = inAir(from);
+    for (let i = 1; i <= Math.round((to - from) * N); i++) {
+        const c = from + i / N;
+        const now = holdAt(events, c, moves);
+        const air = inAir(c);
+        const hand = flying || air;
+        series.piece.push(
+            hand ? null : dist(now.instrument.origin, before.instrument.origin),
+        );
+        series.turn.push(
+            hand
+                ? null
+                : (angleBetween(
+                      frameOf(now.instrument).q,
+                      frameOf(before.instrument).q,
+                  ) *
+                      180) /
+                      Math.PI,
+        );
+        series.wrist.push(
+            Math.max(
+                dist(now.right.wrist, before.right.wrist),
+                dist(now.left.wrist, before.left.wrist),
+            ),
+        );
+        before = now;
+        flying = air;
+    }
+    const worst = (steps: (number | null)[]) =>
+        Math.max(0, ...steps.filter((v): v is number => v !== null));
+    const pop = (steps: (number | null)[]) =>
+        Math.max(
+            0,
+            ...steps.map((step, i) => {
+                const beside = [steps[i - 1], steps[i + 1]].filter(
+                    (v): v is number => v !== null && v !== undefined,
+                );
+                return step === null || beside.length === 0
+                    ? 0
+                    : step - Math.max(...beside);
+            }),
+        );
+    return {
+        piece: worst(series.piece),
+        turn: worst(series.turn),
+        wrist: worst(series.wrist),
+        piecePop: pop(series.piece),
+        turnPop: pop(series.turn),
+        wristPop: pop(series.wrist),
+    };
+}
+/** `checkMove`'s limits (core/guard/__test__/checkMove.ts), which a join must stay inside too. */
+const LIMIT = {
+    wrist: 0.085,
+    piece: 0.13,
+    turn: 17,
+    pop: 0.01,
+    turnPop: 1.5,
+};
+const expectNoPop = (steps: ReturnType<typeof stepsOver>, where: string) => {
+    expect(steps.wrist, `${where}: wrist`).toBeLessThanOrEqual(LIMIT.wrist);
+    expect(steps.piece, `${where}: piece`).toBeLessThanOrEqual(LIMIT.piece);
+    expect(steps.turn, `${where}: turn`).toBeLessThanOrEqual(LIMIT.turn);
+    expect(steps.wristPop, `${where}: wrist pop`).toBeLessThanOrEqual(
+        LIMIT.pop,
+    );
+    expect(steps.piecePop, `${where}: piece pop`).toBeLessThanOrEqual(
+        LIMIT.pop,
+    );
+    expect(steps.turnPop, `${where}: turn pop`).toBeLessThanOrEqual(
+        LIMIT.turnPop,
+    );
+};
+
 describe("planHornChannel: moves", () => {
-    it("plays a toss from its lead to its settle, then holds the position underneath", () => {
+    it("plays a toss from its prep to its catch, then holds the position it is caught in", () => {
         const events = eventsOf([toss(1, 5)]);
-        // single toss: half a count of prep, 2 counts, 1 count to settle
+        // three quarters of a count of prep, released on 5, caught on 7
         expect(events).toEqual([
             { from: 0, to: 0, state: "up", fromState: null },
             {
-                from: 4.5,
-                to: 8,
-                state: "up",
+                from: 4.25,
+                to: 7,
+                state: "rifle.rightFlat",
                 fromState: "up",
                 work: {
-                    move: "rifle.toss1",
+                    move: "rifle.toss",
                     release: 5,
                     length: 2,
-                    airSeconds: 0.5,
+                    // a single's band stops changing its rise at 0.75 s
+                    airSeconds: 0.75,
+                    turns: 1,
                 },
             },
-            { from: 8, to: 8, state: "up", fromState: null },
+            { from: 7, to: 7, state: "rifle.rightFlat", fromState: null },
         ]);
     });
 
-    it("plays a too-short toss at its minimum length", () => {
-        const [work] = works(eventsOf([toss(1, 5, 1)]));
-        expect(work).toMatchObject({ from: 4.5, to: 8 });
-        expect(work.work!.length).toBe(2);
+    it("reads a toss's number from its cue's settings: a whole number from 1 to 10, 1 without one", () => {
+        const numberOf = (turns?: unknown) =>
+            works(
+                eventsOf([
+                    cue(1, 5, TOSS_VALUE, {
+                        length: 2,
+                        ...(turns === undefined ? {} : { settings: { turns } }),
+                    }),
+                ]),
+            )[0].work!.turns;
+        expect(numberOf()).toBe(1);
+        expect(numberOf(4)).toBe(4);
+        expect(numberOf(6)).toBe(6);
+        expect(numberOf(2.6)).toBe(3);
+        expect(numberOf(99)).toBe(10);
+        expect(numberOf(0)).toBe(1);
+        expect(numberOf(-2)).toBe(1);
+        expect(numberOf("six")).toBe(1);
     });
 
-    it("buckets a toss's air time at the tempo of its release count", () => {
-        // a 4-count toss is in the air 3 counts: 1.5 s at 0.5 s a count
-        expect(works(eventsOf([toss(1, 5, 4)]))[0].work!.airSeconds).toBe(1.5);
+    it("catches a toss its cue's length after its release, a 1-count cue one count later", () => {
+        expect(works(eventsOf([toss(1, 5, 1)]))[0]).toMatchObject({
+            from: 4.25,
+            to: 6,
+        });
+        expect(works(eventsOf([toss(1, 5, 4, 6)]))[0]).toMatchObject({
+            from: 4.25,
+            to: 9,
+            work: { length: 4, turns: 6 },
+        });
+    });
+
+    it("buckets a toss's air time at the tempo of its release count, for its number", () => {
+        // a six in the air 4 counts at 0.5 s a count: 2 s
+        expect(works(eventsOf([toss(1, 5, 4, 6)]))[0].work!.airSeconds).toBe(2);
+        // six counts: 3 s, past where a six's band stops the rise
+        expect(works(eventsOf([toss(1, 5, 6, 6)]))[0].work!.airSeconds).toBe(
+            2.25,
+        );
         // faster from count 5 on: 1 count at 0.3 s is 0.25 s, bucketed
         const fast = (k: number) => (k >= 5 ? 0.3 : 0.5);
         expect(
-            works(eventsOf([toss(1, 5)], "Rifle", fast))[0].work!.airSeconds,
+            works(eventsOf([toss(1, 5, 1)], "Rifle", fast))[0].work!.airSeconds,
         ).toBe(0.25);
     });
 
-    it("gives a spin no air time and no lead", () => {
+    it("gives a spin no air time, no lead and no number", () => {
         const [work] = works(
             eventsOf(
                 [cue(1, 5, "builtin:flag.dropSpin", { length: 2 })],
@@ -218,216 +453,435 @@ describe("planHornChannel: moves", () => {
                 ]),
                 { defaultState: "up", secondsPerCount: () => 0.5 },
             );
-        expect(
-            sabre([cue(1, 5, "builtin:sabre.toss1", { length: 2 })]),
-        ).toEqual(sabre([]));
+        expect(sabre([cue(1, 5, "builtin:sabre.toss", { length: 2 })])).toEqual(
+            sabre([]),
+        );
+    });
+});
+
+describe("planHornChannel: staying in the catch position (owner, 2026-12-12)", () => {
+    it("stays in right flat for the rest of the show after a toss from the default", () => {
+        const events = eventsOf([toss(1, 5)]);
+        expect(events[events.length - 1]).toEqual({
+            from: 7,
+            to: 7,
+            state: "rifle.rightFlat",
+            fromState: null,
+        });
+        expect(events).toHaveLength(3);
     });
 
-    it("settles a toss into the position that arrives where its cue ends", () => {
-        // a snap vertical on 6 inside a 4-count toss on 5: the compile brings it in at 9
-        for (const vertical of [
-            cue(2, 6, "builtin:rifle.vertical", { transition: 0 }),
-            cue(2, 7, "builtin:rifle.vertical", { transition: 1 }),
+    it("stays in right flat after a toss from vertical until the next position cue", () => {
+        // vertical is lasting to the show's end: the compile reports it again from 7
+        const cues = [cue(1, 2, "builtin:rifle.vertical"), toss(2, 5)];
+        const segments = segmentsOf("Rifle", cues);
+        expect(segments[segments.length - 1]).toMatchObject({
+            from: 7,
+            kind: "lasting",
+            value: "builtin:rifle.vertical",
+            cueId: 1,
+        });
+        const events = eventsOf(cues);
+        expect(events.slice(-2)).toEqual([
+            {
+                from: 4.25,
+                to: 7,
+                state: "rifle.rightFlat",
+                fromState: "rifle.vertical",
+                work: {
+                    move: "rifle.toss",
+                    release: 5,
+                    length: 2,
+                    airSeconds: 0.75,
+                    turns: 1,
+                },
+            },
+            { from: 7, to: 7, state: "rifle.rightFlat", fromState: null },
+        ]);
+        expect(holdAt(events, 7)).toEqual(holdOf("rifle", "rifle.rightFlat"));
+        expect(holdAt(events, 23)).toEqual(holdOf("rifle", "rifle.rightFlat"));
+    });
+
+    it("changes from the catch position by the next cue's own transition", () => {
+        // caught on 7; left flat on 9 over 2 counts
+        const events = eventsOf([
+            toss(1, 5),
+            cue(2, 9, "builtin:rifle.leftFlat", { transition: 2 }),
+        ]);
+        expect(events.slice(-3)).toEqual([
+            { from: 7, to: 7, state: "rifle.rightFlat", fromState: null },
+            {
+                from: 8,
+                to: 9,
+                state: "rifle.leftFlat",
+                fromState: "rifle.rightFlat",
+            },
+            { from: 9, to: 9, state: "rifle.leftFlat", fromState: null },
+        ]);
+        expectNoPop(stepsOver(events, 6.5, 10), "catch to left flat");
+    });
+
+    it("changes back to the position that was underneath when a new cue names it again", () => {
+        // vertical, a toss, and vertical cued again on 9: a new cue, so it is a change
+        const events = eventsOf([
+            cue(1, 2, "builtin:rifle.vertical"),
+            toss(2, 5),
+            cue(3, 9, "builtin:rifle.vertical", { transition: 2 }),
+        ]);
+        expect(events.slice(-2)).toEqual([
+            {
+                from: 8,
+                to: 9,
+                state: "rifle.vertical",
+                fromState: "rifle.rightFlat",
+            },
+            { from: 9, to: 9, state: "rifle.vertical", fromState: null },
+        ]);
+    });
+
+    it("moves nothing for a later cue that names the catch position", () => {
+        const events = eventsOf([
+            toss(1, 5),
+            cue(2, 9, "builtin:rifle.rightFlat", { transition: 2 }),
+        ]);
+        expect(events).toEqual(eventsOf([toss(1, 5)]));
+    });
+
+    it("leaves the catch position for the default when the momentary position that was underneath has ended", () => {
+        // a momentary vertical over 5 to 10 with a toss inside it on 6: the compile ends
+        // vertical at the toss and brings the default back on 8, the catch count. That is
+        // not the segment underneath going on, so it is a change: to the default, from the catch
+        const cues = [
+            cue(1, 5, "builtin:rifle.vertical", { length: 5 }),
+            toss(2, 6),
+        ];
+        const segments = segmentsOf("Rifle", cues);
+        expect(
+            segments.map((s) => [s.from, s.to, s.kind, s.cueId]).slice(-3),
+        ).toEqual([
+            [5, 6, "momentary", 1],
+            [6, 8, "momentary", 2],
+            [8, 24, "default", null],
+        ]);
+        const events = eventsOf(cues);
+        expect(
+            events.slice(-3).map((e) => [e.from, e.to, e.fromState, e.state]),
+        ).toEqual([
+            [5.25, 8, "rifle.vertical", "rifle.rightFlat"],
+            [8, 8.4, "rifle.rightFlat", "up"],
+            [8.4, 8.4, null, "up"],
+        ]);
+        wellFormed(events);
+    });
+
+    it("stays through a second toss and a value with no move", () => {
+        const events = eventsOf([
+            cue(1, 2, "builtin:rifle.vertical"),
+            toss(2, 5),
+            cue(3, 9, "builtin:rifle.dropSpin", { length: 2 }),
+            toss(4, 12),
+        ]);
+        const states = events.filter((e) => e.from >= 7).map((e) => e.state);
+        expect(new Set(states)).toEqual(new Set(["rifle.rightFlat"]));
+        expect(works(events)[1]).toMatchObject({
+            from: 11.25,
+            to: 14,
+            fromState: "rifle.rightFlat",
+            state: "rifle.rightFlat",
+        });
+    });
+
+    it("starts a position that takes effect on the catch count at the catch: the toss wins until it is caught", () => {
+        // caught on 7; left flat cued on 7, whose 2-count lead-in the compile drops, and as a snap
+        for (const leftFlat of [
+            cue(2, 7, "builtin:rifle.leftFlat", { transition: 2 }),
+            cue(2, 7, "builtin:rifle.leftFlat"),
         ]) {
-            const events = eventsOf([toss(1, 5, 4), vertical]);
-            expect(events).toEqual([
-                { from: 0, to: 0, state: "up", fromState: null },
+            const events = eventsOf([toss(1, 5), leftFlat]);
+            expect(events.slice(1)).toEqual([
                 {
-                    from: 4.5,
-                    to: 10,
-                    state: "rifle.vertical",
+                    from: 4.25,
+                    to: 7,
+                    state: "rifle.rightFlat",
                     fromState: "up",
                     work: {
-                        move: "rifle.toss1",
+                        move: "rifle.toss",
                         release: 5,
-                        length: 4,
-                        airSeconds: 1.5,
-                        arrives: 9,
+                        length: 2,
+                        airSeconds: 0.75,
+                        turns: 1,
                     },
                 },
-                { from: 10, to: 10, state: "rifle.vertical", fromState: null },
+                // a snap from the catch: 0.2 s at 0.5 s a count
+                {
+                    from: 7,
+                    to: 7.4,
+                    state: "rifle.leftFlat",
+                    fromState: "rifle.rightFlat",
+                },
+                {
+                    from: 7.4,
+                    to: 7.4,
+                    state: "rifle.leftFlat",
+                    fromState: null,
+                },
             ]);
+            wellFormed(events);
+            // the rifle is in right flat at the catch, and nothing jumps into the change
+            expect(holdAt(events, 7).instrument).toEqual(
+                holdOf("rifle", "rifle.rightFlat").instrument,
+            );
         }
     });
 
-    it("absorbs the snap of a position cued on the count after a toss", () => {
-        // toss on 5 and 6; vertical on 7, its default transition a snap from 6.6
+    it("clips a transition that would start before the catch to start at it", () => {
+        // caught on 7; vertical on 8 over 4 counts, of which the compile leaves 7 to 8
         const events = eventsOf([
             toss(1, 5),
-            cue(2, 7, "builtin:rifle.vertical"),
+            cue(2, 8, "builtin:rifle.vertical", { transition: 4 }),
+        ]);
+        expect(events.slice(-2)).toEqual([
+            {
+                from: 7,
+                to: 8,
+                state: "rifle.vertical",
+                fromState: "rifle.rightFlat",
+            },
+            { from: 8, to: 8, state: "rifle.vertical", fromState: null },
+        ]);
+        wellFormed(events);
+    });
+});
+
+describe("planHornChannel: moves back to back (owner, 2026-12-12: no pop)", () => {
+    const BPMS = [90, 120, 180];
+    /** Two tosses, the second released `gap` counts after the first is caught on 7. */
+    const twoTosses = (gap: number, bpm: number) =>
+        planHornChannel(
+            [
+                seg(0, 5, "default", RIGHT_FLAT_VALUE, null),
+                seg(5, 7, "momentary", TOSS_VALUE, 1, { turns: 2 }),
+                ...(gap > 0
+                    ? [seg(7, 7 + gap, "default", RIGHT_FLAT_VALUE, null)]
+                    : []),
+                seg(7 + gap, 9 + gap, "momentary", TOSS_VALUE, 2, { turns: 2 }),
+                seg(9 + gap, 24, "default", RIGHT_FLAT_VALUE, null),
+            ],
+            { defaultState: "up", secondsPerCount: () => 60 / bpm },
+        );
+
+    it("gives the second toss the prep there is time for", () => {
+        const second = (gap: number) => works(twoTosses(gap, 120))[1];
+        expect(second(0)).toMatchObject({
+            from: 7,
+            to: 9,
+            fromState: "rifle.rightFlat",
+            work: { release: 7, prep: 0 },
+        });
+        expect(second(0.5)).toMatchObject({
+            from: 7,
+            to: 9.5,
+            work: { release: 7.5, prep: 0.5 },
+        });
+        // a count is more than its lead: the whole prep
+        expect(second(1)).toMatchObject({ from: 7.25, to: 10 });
+        expect(second(1).work).not.toHaveProperty("prep");
+        for (const gap of [0, 0.5, 1]) {
+            const events = twoTosses(gap, 120);
+            wellFormed(events);
+            // the first is never cut: it is caught on 7
+            expect(works(events)[0]).toMatchObject({ from: 4.25, to: 7 });
+        }
+    });
+
+    it.each([0, 0.5, 1])(
+        "two tosses %s counts apart never step above the jump limit",
+        (gap) => {
+            for (const bpm of BPMS) {
+                const events = twoTosses(gap, bpm);
+                expectNoPop(
+                    stepsOver(events, 4, 11),
+                    `${gap} apart at ${bpm} bpm`,
+                );
+                // each is caught exactly in right flat
+                for (const c of [7, 9 + gap])
+                    expect(holdAt(events, c)).toEqual(
+                        holdOf("rifle", "rifle.rightFlat"),
+                    );
+            }
+        },
+    );
+
+    it("two compiled tosses on the count of each other's catch join without a jump", () => {
+        for (const bpm of BPMS) {
+            const events = eventsOf(
+                [toss(1, 5, 2, 2), toss(2, 7, 2, 2), toss(3, 9, 1, 1)],
+                "Rifle",
+                () => 60 / bpm,
+            );
+            expect(works(events).map((e) => [e.from, e.to])).toEqual([
+                [4.25, 7],
+                [7, 9],
+                [9, 10],
+            ]);
+            wellFormed(events);
+            expectNoPop(stepsOver(events, 4, 11), `${bpm} bpm`);
+        }
+    });
+
+    /** A test spin and a test toss of one family, by the values that play them. */
+    const TEST_MOVES: Record<string, GuardMove> = {
+        "test.spin": SPIN,
+        "test.toss": TOSS,
+    };
+    const testMove = (value: string | null) =>
+        (value !== null && TEST_MOVES[value.replace("builtin:", "")]) || null;
+    /** A 2-count spin on 5, then a toss released `gap` counts after the spin ends on 7. */
+    const spinThenToss = (gap: number, bpm: number) =>
+        planHornChannel(
+            [
+                seg(0, 5, "default", RIGHT_FLAT_VALUE, null),
+                seg(5, 7, "momentary", "builtin:test.spin", 1),
+                ...(gap > 0
+                    ? [seg(7, 7 + gap, "default", RIGHT_FLAT_VALUE, null)]
+                    : []),
+                seg(7 + gap, 9 + gap, "momentary", "builtin:test.toss", 2),
+                seg(9 + gap, 24, "default", RIGHT_FLAT_VALUE, null),
+            ],
+            {
+                defaultState: "up",
+                secondsPerCount: () => 60 / bpm,
+                moveOf: testMove,
+            },
+        );
+
+    it("a drop spin straight into a toss never steps above the jump limit", () => {
+        for (const gap of [0, 1])
+            for (const bpm of BPMS) {
+                const events = spinThenToss(gap, bpm);
+                const [spin, toss] = works(events);
+                // the spin is back in its position on 7 and ends where the toss starts
+                expect(spin).toMatchObject({ from: 5, to: toss.from });
+                expect(toss.from).toBe(gap === 0 ? 7 : 7.5);
+                expect(toss.work!.prep).toBe(gap === 0 ? 0 : undefined);
+                wellFormed(events);
+                expectNoPop(
+                    stepsOver(events, 4.5, 10 + gap, TEST_MOVES),
+                    `${gap} apart at ${bpm} bpm`,
+                );
+            }
+    });
+
+    it("a toss right behind a change of position leaves from the position, on its click", () => {
+        // vertical's transition runs 4 to 5, and the toss is released on 5
+        const events = eventsOf([
+            cue(1, 5, "builtin:rifle.vertical", { transition: 2 }),
+            toss(2, 5),
+        ]);
+        const [work] = works(events);
+        expect(work).toMatchObject({
+            from: 5,
+            to: 7,
+            fromState: "rifle.vertical",
+            work: { release: 5, prep: 0 },
+        });
+        wellFormed(events);
+        for (const bpm of BPMS)
+            expectNoPop(stepsOver(events, 3.5, 8), `${bpm} bpm`);
+    });
+
+    it("a toss on the show's first count has no prep, and one cut by the show's end is caught there", () => {
+        const first = eventsOf([toss(1, 0)]);
+        expect(works(first)[0]).toMatchObject({
+            from: 0,
+            to: 2,
+            work: { prep: 0 },
+        });
+        // a 6-count toss on 22 of a 24-count show: the compile ends it on 24
+        const last = eventsOf([toss(1, 22, 6, 6)]);
+        expect(works(last)[0]).toMatchObject({
+            from: 21.25,
+            to: 24,
+            work: { length: 2, turns: 6 },
+        });
+        for (const events of [first, last]) {
+            wellFormed(events);
+            for (const e of works(events)) expect(e.to).toBeGreaterThan(e.from);
+        }
+    });
+});
+
+describe("planHornChannel: a move with no end position (a spin)", () => {
+    const VERTICAL_VALUE = "builtin:rifle.vertical";
+    const plan = (segments: CueSegment[]) =>
+        planHornChannel(segments, {
+            defaultState: "up",
+            secondsPerCount: () => 0.5,
+            moveOf: (value) => (value === "builtin:test.spin" ? SPIN : null),
+        });
+    const spin = seg(5, 9, "momentary", "builtin:test.spin", 1);
+
+    it("goes back to the position underneath", () => {
+        const events = plan([
+            seg(0, 2, "default", RIGHT_FLAT_VALUE, null),
+            seg(2, 5, "lasting", VERTICAL_VALUE, 3),
+            spin,
+            seg(9, 24, "lasting", VERTICAL_VALUE, 3),
+        ]);
+        expect(events.slice(-2)).toEqual([
+            {
+                from: 5,
+                to: 10,
+                state: "rifle.vertical",
+                fromState: "rifle.vertical",
+                work: {
+                    move: "test.spin",
+                    release: 5,
+                    length: 4,
+                    airSeconds: 0,
+                },
+            },
+            { from: 10, to: 10, state: "rifle.vertical", fromState: null },
+        ]);
+    });
+
+    it("settles into the position that arrives where its cue ends, as before", () => {
+        const events = plan([
+            seg(0, 5, "default", RIGHT_FLAT_VALUE, null),
+            spin,
+            seg(9, 24, "lasting", VERTICAL_VALUE, 2),
         ]);
         expect(events).toEqual([
             { from: 0, to: 0, state: "up", fromState: null },
             {
-                from: 4.5,
-                to: 8,
+                from: 5,
+                to: 10,
                 state: "rifle.vertical",
                 fromState: "up",
                 work: {
-                    move: "rifle.toss1",
+                    move: "test.spin",
                     release: 5,
-                    length: 2,
-                    airSeconds: 0.5,
-                    arrives: 7,
+                    length: 4,
+                    airSeconds: 0,
+                    arrives: 9,
                 },
             },
-            { from: 8, to: 8, state: "rifle.vertical", fromState: null },
-        ]);
-        expect(events.some((e) => e.from === 6.6 || e.to === 6.6)).toBe(false);
-    });
-
-    it("carries the piece through count 7 without a jump when a position follows a toss", () => {
-        const PER_COUNT = 60;
-        /** The rifle's origin and a point 1 m along it, as the events pose it at count clock `c`. */
-        const pieceAt = (events: readonly HornEvent[], c: number) => {
-            const e = events[hornEventAt(events, c)];
-            const [from, to] = [
-                holdOf("rifle", e.fromState ?? e.state),
-                holdOf("rifle", e.state),
-            ];
-            let hold: Hold = to;
-            if (e.work && c < e.to)
-                hold = sampleMove(
-                    guardMoveById(e.work.move)!,
-                    { ...e.work, from, to },
-                    c - e.work.release,
-                ).hold;
-            else if (e.fromState !== null && c < e.to)
-                hold = sampleChange(from, to, (c - e.from) / (e.to - e.from));
-            const { origin, bellAxis } = hold.instrument;
-            return [origin, origin.map((v, i) => v + bellAxis[i])];
-        };
-        for (const bpm of [120, 180]) {
-            const events = eventsOf(
-                [toss(1, 5), cue(2, 7, "builtin:rifle.vertical")],
-                "Rifle",
-                () => 60 / bpm,
-            );
-            let worst = 0;
-            let before = pieceAt(events, 6);
-            // from the catch on 6, through the settle, to well into the hold
-            for (let i = 1; i <= 3 * PER_COUNT; i++) {
-                const now = pieceAt(events, 6 + i / PER_COUNT);
-                for (const [k, p] of now.entries()) {
-                    const [x, y, z] = before[k];
-                    worst = Math.max(
-                        worst,
-                        Math.hypot(p[0] - x, p[1] - y, p[2] - z),
-                    );
-                }
-                before = now;
-            }
-            expect(worst, `${bpm} bpm`).toBeLessThan(0.05);
-            // and it is in vertical on the click of 7
-            expect(pieceAt(events, 7)[0]).toEqual(
-                holdOf("rifle", "rifle.vertical").instrument.origin,
-            );
-        }
-    });
-
-    it("leaves a position cued two counts after a toss ends an ordinary change", () => {
-        // the toss's cue ends on 7 and its event on 8; vertical snaps into 9 from 8.6
-        const events = eventsOf([
-            toss(1, 5),
-            cue(2, 9, "builtin:rifle.vertical"),
-        ]);
-        expect(events).toEqual([
-            ...eventsOf([toss(1, 5)]),
-            { from: 8.6, to: 9, state: "rifle.vertical", fromState: "up" },
-            { from: 9, to: 9, state: "rifle.vertical", fromState: null },
+            { from: 10, to: 10, state: "rifle.vertical", fromState: null },
         ]);
     });
 
-    it("lets a snap in a toss's last count, when the toss has settled, cut it without a jump", () => {
-        // the toss is back in "up" from 7; vertical snaps into 8 from 7.6
-        const events = eventsOf([
-            toss(1, 5),
-            cue(2, 8, "builtin:rifle.vertical"),
-        ]);
-        expect(events.slice(1)).toEqual([
-            {
-                from: 4.5,
-                to: 7.6,
-                state: "up",
-                fromState: "up",
-                work: {
-                    move: "rifle.toss1",
-                    release: 5,
-                    length: 2,
-                    airSeconds: 0.5,
-                },
-            },
-            { from: 7.6, to: 8, state: "rifle.vertical", fromState: "up" },
-            { from: 8, to: 8, state: "rifle.vertical", fromState: null },
-        ]);
-    });
-
-    it("starts a change that lands after a too-short toss has settled where it settles", () => {
-        // a 1-count toss on 5 plays 2 counts and settles on 7; vertical's 4-count change into 10
-        // would start on 7 anyway; into 9 it would start on 6, mid-settle, so it starts on 7
-        const events = eventsOf([
-            toss(1, 5, 1),
-            cue(2, 9, "builtin:rifle.vertical", { transition: 4 }),
+    it("starts a change that lands later no sooner than the spin has settled", () => {
+        const events = plan([
+            seg(0, 5, "default", RIGHT_FLAT_VALUE, null),
+            spin,
+            seg(9, 9.5, "default", RIGHT_FLAT_VALUE, null),
+            { ...seg(9.5, 10.5, "transition", VERTICAL_VALUE, 2) },
+            seg(10.5, 24, "lasting", VERTICAL_VALUE, 2),
         ]);
         expect(events.slice(1).map((e) => [e.from, e.to, e.state])).toEqual([
-            [4.5, 7, "up"],
-            [7, 9, "rifle.vertical"],
-            [9, 9, "rifle.vertical"],
-        ]);
-        wellFormed(events);
-    });
-
-    it("records the release of a toss whose prep a transition before it takes", () => {
-        // vertical's transition runs 4 to 5, so the toss starts on its release click
-        const [work] = works(
-            eventsOf([
-                cue(1, 5, "builtin:rifle.vertical", { transition: 2 }),
-                toss(2, 5),
-            ]),
-        );
-        expect(work.from).toBe(5);
-        expect(work.work!.release).toBe(5);
-        // with nothing before it, a toss starts its lead before its release
-        const [free] = works(eventsOf([toss(1, 5)]));
-        expect(free.from).toBe(free.work!.release - 0.5);
-    });
-
-    it("lets a second toss starting in the first one's settle win from its start", () => {
-        const events = eventsOf([toss(1, 5), toss(2, 6)]);
-        const [first, second] = works(events);
-        // the second cue cuts the first to 1 count, which plays at 2
-        expect(first).toMatchObject({ from: 4.5, to: 5.5 });
-        expect(second).toMatchObject({ from: 5.5, to: 9 });
-        expect(events[events.length - 1]).toEqual({
-            from: 9,
-            to: 9,
-            state: "up",
-            fromState: null,
-        });
-        wellFormed(events);
-    });
-
-    it("lets a lasting position's transition landing inside a toss win from its start", () => {
-        // a 3-count toss on 5 settles until 9; vertical's transition runs from 8 to 9
-        const events = eventsOf([
-            toss(1, 5, 3),
-            cue(2, 9, "builtin:rifle.vertical", { transition: 2 }),
-        ]);
-        expect(events.slice(1)).toEqual([
-            {
-                from: 4.5,
-                to: 8,
-                state: "up",
-                fromState: "up",
-                work: {
-                    move: "rifle.toss1",
-                    release: 5,
-                    length: 3,
-                    airSeconds: 1,
-                },
-            },
-            { from: 8, to: 9, state: "rifle.vertical", fromState: "up" },
-            { from: 9, to: 9, state: "rifle.vertical", fromState: null },
+            [5, 9.5, "up"],
+            [9.5, 10.5, "rifle.vertical"],
+            [10.5, 10.5, "rifle.vertical"],
         ]);
         wellFormed(events);
     });

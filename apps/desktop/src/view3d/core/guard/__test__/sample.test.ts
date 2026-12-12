@@ -8,20 +8,25 @@ import {
     type Hold,
 } from "../../instruments/holds";
 import type { Vec3 } from "../../instruments/mesh";
-import { RISE_MAX, RISE_MIN, airBucket, riseFor } from "../arc";
+import { RISE_BAND, airBucket, nominalRise, riseFor } from "../arc";
 import { angleBetween, frameOf, toFrame } from "../frame";
 import { holdOf } from "../index";
+import { sectionOf } from "../section";
 import type { GuardMove } from "../move";
 import { READY_ARMS } from "../pose";
 import {
+    HANDS_EARLY,
+    changeSample,
     moveSpan,
     sampleChange,
     sampleMove,
+    tossTurns,
     type MoveContext,
 } from "../sample";
 import {
     BALANCE,
     CATCH,
+    CAUGHT,
     DIP,
     RELEASE,
     SPIN,
@@ -33,11 +38,18 @@ import {
 const RIGHT_FLAT = holdOf("rifle", "rifle.rightFlat");
 const VERTICAL = holdOf("rifle", "rifle.vertical");
 
+const LEFT_FLAT = holdOf("rifle", "rifle.leftFlat");
+
 const ctx = (length: number, secondsPerCount = 0.5): MoveContext => ({
     length,
-    airSeconds: airBucket((length - 1) * secondsPerCount),
+    airSeconds: airBucket(length * secondsPerCount, 1),
     from: RIGHT_FLAT,
     to: RIGHT_FLAT,
+});
+/** The same, caught level at `CATCH`. */
+const caughtCtx = (length: number, secondsPerCount = 0.5): MoveContext => ({
+    ...ctx(length, secondsPerCount),
+    to: CAUGHT,
 });
 const spinCtx = (length: number): MoveContext => ({
     length,
@@ -74,20 +86,20 @@ function turnsSeen(move: GuardMove, c: MoveContext, until: number): number {
 }
 
 describe("a toss", () => {
-    it("releases on the first click and catches on the last", () => {
+    it("releases on the first click and is caught the cue's length later", () => {
         const L = 3;
         expect(sampleMove(TOSS, ctx(L), 0).inAir).toBe(false);
         expect(sampleMove(TOSS, ctx(L), 0.01).inAir).toBe(true);
-        expect(sampleMove(TOSS, ctx(L), L - 1 - 0.01).inAir).toBe(true);
-        expect(sampleMove(TOSS, ctx(L), L - 1).inAir).toBe(false);
+        expect(sampleMove(TOSS, ctx(L), L - 0.01).inAir).toBe(true);
+        expect(sampleMove(TOSS, ctx(L), L).inAir).toBe(false);
     });
 
     it("says which hands hold the piece: both in the hand, neither in the air", () => {
         const c = ctx(3);
         const both = { right: true, left: true };
-        for (const t of [-0.5, -0.4, -0.25, 0, 2, 2.5, 3, 4])
+        for (const t of [-0.5, -0.4, -0.25, 0, 3, 3.5, 4])
             expect(sampleMove(TOSS, c, t).on).toEqual(both);
-        for (const t of [0.01, 1, 1.99])
+        for (const t of [0.01, 1, 2.99])
             expect(sampleMove(TOSS, c, t).on).toEqual({
                 right: false,
                 left: false,
@@ -114,12 +126,19 @@ describe("a toss", () => {
         expect(sampleMove(move, c, 0).on.left).toBe(true); // the release key
     });
 
-    it("starts in the position underneath and ends in the one after", () => {
+    it("starts in the position before and is caught in the position after, with no settle", () => {
         const c = { ...ctx(2), to: VERTICAL };
         expect(sampleMove(TOSS, c, -0.5).hold).toEqual(RIGHT_FLAT);
         expect(sampleMove(TOSS, c, 2).hold).toEqual(VERTICAL);
         expect(sampleMove(TOSS, c, 3).hold).toEqual(VERTICAL);
         expect(sampleMove(TOSS, c, 1.5).hold.state).toBe("rifle.vertical");
+        // an instant before the catch the piece is where the position has it
+        const before = sampleMove(TOSS, c, 2 - 1e-7).hold;
+        close(before.instrument.origin, VERTICAL.instrument.origin, 4);
+        close(before.instrument.bellAxis, VERTICAL.instrument.bellAxis, 4);
+        close(before.instrument.capsAxis, VERTICAL.instrument.capsAxis, 4);
+        expect(moveSpan(TOSS, 2)).toEqual({ lead: 0.5, total: 2.5 });
+        expect(moveSpan(TOSS, 4)).toEqual({ lead: 0.5, total: 4.5 });
     });
 
     it("goes through its prep keys and leaves from the release key", () => {
@@ -136,16 +155,18 @@ describe("a toss", () => {
     });
 
     it("peaks halfway by riseFor", () => {
-        const c = ctx(3); // two counts in the air at 0.5 s a count
-        expect(c.airSeconds).toBe(1);
+        const c = caughtCtx(2); // two counts in the air at 0.5 s a count
+        // a single's band stops changing its rise at the 0.75 s bucket
+        expect(c.airSeconds).toBe(0.75);
         const mid = balanceOf(sampleMove(TOSS, c, 1).hold);
         const line = (RELEASE[1] + CATCH[1]) / 2;
-        expect(mid[1] - line).toBeCloseTo(riseFor(1), 6);
+        expect(mid[1] - line).toBeCloseTo(riseFor(0.75, 1), 6);
+        expect(mid[1] - line).toBeCloseTo(1.5 * nominalRise(1), 6);
         expect(mid[0]).toBeCloseTo(RELEASE[0] + BALANCE, 6);
     });
 
     it("turns exactly once in the air", () => {
-        const c = ctx(3);
+        const c = caughtCtx(2);
         expect(turnsSeen(TOSS, c, 2)).toBeCloseTo(1, 6);
         expect(sampleMove(TOSS, c, 1).turnRate).toBeCloseTo(0.5, 9); // one turn in two counts
         expect(sampleMove(TOSS, c, 1).plane).toBe("toaster");
@@ -154,14 +175,32 @@ describe("a toss", () => {
         expect(sampleMove(TOSS, c, 2.5).turnRate).toBe(0);
     });
 
+    it("turns its number of times when the move takes its turns from the cue, the way its sign says", () => {
+        const numbered = tossWith({ turns: "setting" });
+        expect(tossTurns(numbered, 4)).toBe(4);
+        expect(tossTurns(numbered, undefined)).toBe(1);
+        expect(tossTurns(numbered, 40)).toBe(10);
+        expect(tossTurns(tossWith({ turns: "setting", turnSign: -1 }), 3)).toBe(
+            -3,
+        );
+        expect(tossTurns(TOSS, 7)).toBe(1); // its own turns, whatever the cue says
+        const c = { ...caughtCtx(3), turns: 4 };
+        expect(turnsSeen(numbered, c, 3)).toBeCloseTo(4, 6);
+        expect(sampleMove(numbered, c, 1).turnRate).toBeCloseTo(4 / 3, 9);
+        // the same air, however many turns: only the spin is faster
+        expect(turnsSeen(numbered, { ...c, turns: 6 }, 3)).toBeCloseTo(6, 6);
+    });
+
     it("a positive turn in the toaster plane is counterclockwise as the performer sees it: the tip, starting on the performer's left, goes down first", () => {
         // an eighth of the air is an eighth of a turn
-        const tip = sampleMove(TOSS, ctx(2), 0.125).hold.instrument.bellAxis;
+        const tip = sampleMove(TOSS, caughtCtx(1), 0.125).hold.instrument
+            .bellAxis;
         expect(tip[0]).toBeGreaterThan(0.5); // still to the left
         expect(tip[1]).toBeLessThan(-0.5); // and now pointing down
         expect(tip[2]).toBeCloseTo(0, 9); // in the plane across the body
         const back = tossWith({ turns: -1 });
-        const other = sampleMove(back, ctx(2), 0.125).hold.instrument.bellAxis;
+        const other = sampleMove(back, caughtCtx(1), 0.125).hold.instrument
+            .bellAxis;
         expect(other[1]).toBeGreaterThan(0.5); // a negative turn takes it up first
     });
 
@@ -174,80 +213,116 @@ describe("a toss", () => {
         const move: GuardMove = {
             ...TOSS,
             keys: [{ ...TOSS.keys[1], piece: flat(RELEASE) }],
-            air: {
-                ...TOSS.air!,
-                plane: "parallel",
-                catch: { ...TOSS.air!.catch, piece: flat(CATCH) },
-            },
+            air: { ...TOSS.air!, plane: "parallel" },
         };
-        const tip = sampleMove(move, ctx(2), 0.125).hold.instrument.bellAxis;
+        const c = {
+            ...caughtCtx(1),
+            to: { ...CAUGHT, instrument: flat(CATCH) },
+        };
+        const tip = sampleMove(move, c, 0.125).hold.instrument.bellAxis;
         expect(tip[0]).toBeGreaterThan(0.5); // +X is the performer's left
         expect(tip[1]).toBeCloseTo(0, 9); // level all the way round
-        expect(sampleMove(move, ctx(2), 0.5).plane).toBe("parallel");
+        expect(sampleMove(move, c, 0.5).plane).toBe("parallel");
     });
 
     it("a positive turn in the 45 plane is counterclockwise seen from above too", () => {
         const move = tossWith({ plane: "45" });
         // the tip starts on the performer's left: an eighth of a turn takes it back, behind the plane across the body
-        const tip = sampleMove(move, ctx(2), 0.125).hold.instrument.bellAxis;
+        const tip = sampleMove(move, caughtCtx(1), 0.125).hold.instrument
+            .bellAxis;
         expect(tip[2]).toBeLessThan(-0.3);
         expect(tip[0]).toBeGreaterThan(0.5);
     });
 
-    it("catches half a count early when the move says so", () => {
-        const early = tossWith({ catchEarly: 0.5 });
-        const c = ctx(3);
-        expect(sampleMove(early, c, 1.49).inAir).toBe(true);
-        const caught = sampleMove(early, c, 1.5);
-        expect(caught.inAir).toBe(false);
-        close(caught.hold.instrument.origin, CATCH);
-        expect(sampleMove(early, c, 3).hold).toEqual(RIGHT_FLAT);
-        // one turn in a count and a half
-        expect(sampleMove(early, c, 1).turnRate).toBeCloseTo(1 / 1.5, 9);
+    it("stays in its plane when the catch position is rolled from the release: the swing joins the turns", () => {
+        // released level, caught upright with its top turned to the performer
+        const c = { ...ctx(2), to: VERTICAL };
+        for (let t = 0; t <= 2; t += 1 / 30)
+            expect(
+                sampleMove(TOSS, c, t).hold.instrument.bellAxis[2],
+            ).toBeCloseTo(0, 9);
     });
 
-    it("settles from the catch into the position after it by the last click", () => {
-        const c = ctx(2);
-        close(sampleMove(TOSS, c, 1).hold.instrument.origin, CATCH);
-        const half = sampleMove(TOSS, c, 1.5).hold.instrument.origin;
-        close(half, mul(add(CATCH, RIGHT_FLAT.instrument.origin), 0.5));
-        expect(sampleMove(TOSS, c, 2).hold).toEqual(RIGHT_FLAT);
-    });
-
-    it("treats a too-short cue as the minimum length", () => {
-        const short = { ...ctx(2), length: 1 };
-        for (const t of [-0.5, -0.1, 0.3, 1, 1.4, 2, 3])
+    it("plays a cue shorter than a count at a count", () => {
+        const short = { ...ctx(1), length: 0.5 };
+        for (const t of [-0.5, -0.1, 0.3, 0.9, 1, 2])
             expect(sampleMove(TOSS, short, t)).toEqual(
-                sampleMove(TOSS, ctx(2), t),
+                sampleMove(TOSS, ctx(1), t),
             );
-        expect(sampleMove(TOSS, short, 0.5).inAir).toBe(true);
-        expect(moveSpan(TOSS, 1)).toEqual({ lead: 0.5, total: 3.5 });
-        expect(moveSpan(TOSS, 4)).toEqual({ lead: 0.5, total: 5.5 });
+        expect(sampleMove(TOSS, short, 0.75).inAir).toBe(true);
+        expect(moveSpan(TOSS, 0.5)).toEqual({ lead: 0.5, total: 1.5 });
     });
 
-    it("survives 40 bpm at length 6 and 220 bpm at length 2", () => {
+    it("survives 40 bpm at length 6 and 220 bpm at length 1", () => {
         for (const [bpm, L, rise] of [
-            [40, 6, RISE_MAX],
-            [220, 2, RISE_MIN],
+            [40, 6, RISE_BAND[1] * nominalRise(1)],
+            [220, 1, RISE_BAND[0] * nominalRise(1)],
         ] as const) {
-            const c = ctx(L, 60 / bpm);
-            expect(riseFor(c.airSeconds)).toBe(rise);
+            const c = caughtCtx(L, 60 / bpm);
+            expect(riseFor(c.airSeconds, 1)).toBeCloseTo(rise, 9);
             for (let t = -0.5; t <= L + 1; t += 1 / 60) {
                 const s = sampleMove(TOSS, c, t);
                 expect(numbersOf(s).every(Number.isFinite)).toBe(true);
             }
-            const top = balanceOf(sampleMove(TOSS, c, (L - 1) / 2).hold);
+            const top = balanceOf(sampleMove(TOSS, c, L / 2).hold);
             expect(top[1] - (RELEASE[1] + CATCH[1]) / 2).toBeCloseTo(rise, 6);
-            expect(turnsSeen(TOSS, c, L - 1)).toBeCloseTo(1, 6);
+            expect(turnsSeen(TOSS, c, L)).toBeCloseTo(1, 6);
         }
     });
 
     it("moves the hands to the ready pose while the piece is up, and looks up", () => {
-        const s = sampleMove(TOSS, ctx(5), 2).hold; // mid-air of four counts
+        const s = sampleMove(TOSS, ctx(4), 2).hold; // mid-air of four counts
         close(s.right.wrist, [-0.2, 1.3, 0.28]);
         close(s.left.wrist, [0.2, 1.3, 0.28]);
         expect(s.head).toEqual({ pitch: 25, roll: 0, yaw: 0 });
-        expect(sampleMove(TOSS, ctx(5), 0).hold.head).toBeUndefined();
+        expect(sampleMove(TOSS, ctx(4), 0).hold.head).toBeUndefined();
+    });
+
+    it("has the hands on the catch position's grips a quarter count before the piece lands, and still", () => {
+        expect(HANDS_EARLY).toBe(0.25);
+        for (const L of [1, 2, 4]) {
+            const c = { ...ctx(L), to: VERTICAL };
+            for (const t of [L - 0.25, L - 0.2, L - 0.1, L - 1e-9]) {
+                const s = sampleMove(TOSS, c, t);
+                expect(s.inAir).toBe(true);
+                expect(s.on).toEqual({ right: false, left: false });
+                for (const side of ["right", "left"] as const) {
+                    close(s.hold[side].wrist, VERTICAL[side].wrist);
+                    // a hold's own elbow is rounded to the millimeter
+                    close(s.hold[side].elbow, VERTICAL[side].elbow, 2);
+                    close(s.hold[side].fingers, VERTICAL[side].fingers);
+                }
+            }
+            // and not long before: just ahead of that they are still on their way
+            const early = sampleMove(TOSS, c, L - 0.4).hold;
+            expect(
+                Math.hypot(...sub(early.left.wrist, VERTICAL.left.wrist)),
+            ).toBeGreaterThan(0.01);
+        }
+    });
+
+    it("with a short prep, starts later and goes part of the way to the release; with none, leaves from the position", () => {
+        const half = { ...ctx(2), prep: 0.25 };
+        expect(moveSpan(TOSS, 2, 0.25)).toEqual({ lead: 0.25, total: 2.25 });
+        expect(sampleMove(TOSS, half, -0.25).hold).toEqual(RIGHT_FLAT);
+        const release = sampleMove(TOSS, half, 0).hold.instrument.origin;
+        close(release, mul(add(RIGHT_FLAT.instrument.origin, RELEASE), 0.5));
+        // the air starts where the hands left it
+        const after = sampleMove(TOSS, half, 1e-6).hold.instrument.origin;
+        close(after, release, 4);
+        const none = { ...ctx(2), prep: 0 };
+        expect(moveSpan(TOSS, 2, 0)).toEqual({ lead: 0, total: 2 });
+        expect(sampleMove(TOSS, none, 0).hold).toEqual(RIGHT_FLAT);
+        close(
+            sampleMove(TOSS, none, 1e-6).hold.instrument.origin,
+            RIGHT_FLAT.instrument.origin,
+            4,
+        );
+        expect(sampleMove(TOSS, none, 0.5).inAir).toBe(true);
+        // more time than the lead changes nothing
+        expect(sampleMove(TOSS, { ...ctx(2), prep: 3 }, -0.3)).toEqual(
+            sampleMove(TOSS, ctx(2), -0.3),
+        );
     });
 
     it("waits with the shared arms when a toss gives none, and a toss may give one arm of its own", () => {
@@ -260,14 +335,14 @@ describe("a toss", () => {
         ];
         // no `ready` at all: both arms wait as every toss's do
         const { ready: _, ...air } = TOSS.air!;
-        const plain = sampleMove({ ...TOSS, air }, ctx(5), 2).hold;
+        const plain = sampleMove({ ...TOSS, air }, ctx(4), 2).hold;
         close(plain.left.wrist, up, 3);
         close(plain.right.wrist, down, 3);
         expect(plain.head).toBeUndefined();
         // the left arm its own, the right left out
         const own = sampleMove(
             tossWith({ ready: { left: TOSS.air!.ready!.left } }),
-            ctx(5),
+            ctx(4),
             2,
         ).hold;
         close(own.left.wrist, [0.2, 1.3, 0.28]);
@@ -426,5 +501,71 @@ describe("a change between two positions", () => {
         const tip = sampleChange(RIGHT_FLAT, VERTICAL, 0.37).instrument
             .bellAxis;
         expect(Math.hypot(...tip)).toBeCloseTo(1, 9);
+    });
+
+    it("a hand on top of the rifle in one flat and under it in the other goes round the wood, not through it (owner, 2026-12-12)", () => {
+        const section = sectionOf("rifle")!;
+        for (const [from, to] of [
+            [RIGHT_FLAT, LEFT_FLAT],
+            [LEFT_FLAT, RIGHT_FLAT],
+        ])
+            for (let i = 1; i < 120; i++) {
+                const { hold, on } = changeSample(from, to, i / 120);
+                const frame = frameOf(hold.instrument);
+                // one hand always has the rifle
+                expect(on.right || on.left).toBe(true);
+                for (const side of ["right", "left"] as const) {
+                    const arm = hold[side];
+                    const c = toFrame(
+                        frame,
+                        add(arm.wrist, mul(arm.fingers, 0.075)),
+                    );
+                    const s = section(c[2]);
+                    const inside =
+                        Math.abs(c[0]) < s.half &&
+                        c[1] < s.top &&
+                        c[1] > s.bottom;
+                    expect(inside, `${side} at ${i}/120`).toBe(false);
+                    // off the rifle, it is clear of the wood by a hand's thickness
+                    if (!on[side]) {
+                        const clear = Math.max(
+                            Math.abs(c[0]) - s.half,
+                            c[1] - s.top,
+                            s.bottom - c[1],
+                        );
+                        expect(clear, `${side} at ${i}/120`).toBeGreaterThan(0);
+                    }
+                }
+            }
+        // each hand is off the rifle for its own half of the change, the one on top first
+        expect(changeSample(RIGHT_FLAT, LEFT_FLAT, 0.25).on).toEqual({
+            right: true,
+            left: false,
+        });
+        expect(changeSample(RIGHT_FLAT, LEFT_FLAT, 0.75).on).toEqual({
+            right: false,
+            left: true,
+        });
+        expect(changeSample(LEFT_FLAT, RIGHT_FLAT, 0.25).on).toEqual({
+            right: false,
+            left: true,
+        });
+        // halfway round, a hand's middle is beside the wood, a hand's thickness clear
+        const mid = changeSample(RIGHT_FLAT, LEFT_FLAT, 0.25).hold;
+        const c = toFrame(
+            frameOf(mid.instrument),
+            add(mid.left.wrist, mul(mid.left.fingers, 0.075)),
+        );
+        expect(Math.abs(c[0]) - section(c[2]).half).toBeGreaterThan(0.025);
+    });
+
+    it("a hand that keeps its face is carried as before, and says so", () => {
+        expect(changeSample(RIGHT_FLAT, VERTICAL, 0.5).on).toEqual({
+            right: true,
+            left: true,
+        });
+        expect(changeSample(RIGHT_FLAT, VERTICAL, 0.5).hold).toEqual(
+            sampleChange(RIGHT_FLAT, VERTICAL, 0.5),
+        );
     });
 });

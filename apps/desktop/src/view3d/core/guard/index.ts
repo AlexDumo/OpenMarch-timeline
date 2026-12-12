@@ -73,7 +73,7 @@ export function guardPositionOf(value: string | null): HoldRef | null {
         : null;
 }
 
-/** The move with id `id` (its cue value without "builtin:", e.g. "rifle.toss1"), or null. */
+/** The move with id `id` (its cue value without "builtin:", e.g. "rifle.toss"), or null. */
 export function guardMoveById(id: string): GuardMove | null {
     const family = id.slice(0, id.indexOf("."));
     if (!isGuardFamily(family)) return null;
@@ -81,8 +81,12 @@ export function guardMoveById(id: string): GuardMove | null {
     return Object.hasOwn(moves, id) ? moves[id] : null;
 }
 
-/** The move a Position cue value plays, or null: a position, or a toss or spin with no move yet. */
+/**
+ * The move a Position cue value plays, or null: a position, or a toss or
+ * spin with no move yet. A renamed value's old id plays the move under its
+ * new one (`CUE_VALUE_ALIASES`), as `guardPositionOf` names positions.
+ */
 export function guardMoveOf(value: string | null): GuardMove | null {
     if (!value?.startsWith(BUILTIN)) return null;
-    return guardMoveById(value.slice(BUILTIN.length));
+    return guardMoveById(currentCueValueId(value).slice(BUILTIN.length));
 }

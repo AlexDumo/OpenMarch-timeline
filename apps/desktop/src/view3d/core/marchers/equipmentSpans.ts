@@ -15,14 +15,19 @@
  *   where an Equipment cue takes that piece away; a move of another family
  *   (a flag spin for a swing flag) plays nothing. A position that is one
  *   of the piece's horn states (the rifle's right flat is its "up") is
- *   named by that state, so changing to it changes nothing: a move plays
+ *   named by that state, so changing to it changes nothing: a spin plays
  *   on through a hold that only renames the position it ends in
  *   (`throughSameHold`).
- * - A move's two positions, the one under it at its start and the one it
- *   settles into (`HornEvent.work`), are both named as its piece names
- *   them; when that makes them one hold, nothing arrives. A position that
+ * - A move's two positions, the one the performer is in at its start and
+ *   the one it is caught in or settles into (`HornEvent.work`), are both
+ *   named as its piece names them (a rifle toss out of "up" is caught in
+ *   right flat, which is the rifle's "up": no new hold, and no new look);
+ *   when that makes them one hold, nothing arrives. A position that
  *   arrives on the count the piece is swapped holds on the new piece from
  *   the swap.
+ * - A toss cut by an Equipment cue while its piece is in the air ends on
+ *   the swap; the catch position it would have held is the new piece's
+ *   default.
  *
  * Pure: no three.js.
  */
@@ -31,6 +36,7 @@ import { carryForModel, type Carry } from "../instruments/catalog";
 import { modelOfValue } from "@/cues/equipmentItems";
 import { hold, HOLD_STATES, type HoldFamily } from "../instruments/holds";
 import { guardMoveById, holdOf, isHoldState, type HoldRef } from "../guard";
+import { moveSpan } from "../guard/sample";
 import { DEFAULT_SILK_SHAPE, type SilkShapeId } from "../sizes/silkShapes";
 import { performerCarryOf, type HornEvent } from "./hornChannel";
 
@@ -191,16 +197,20 @@ function inFamily<E extends HornEvent>(
     return { ...e, state, fromState };
 }
 
-/** Count clock where a move's row ends: the end of its settle count. */
-const workEnd = (work: NonNullable<HornEvent["work"]>) =>
-    work.release + work.length + 1;
+/** Count clock where a move's row ends: a toss's catch, the end of a spin's settle count. */
+function workEnd(work: NonNullable<HornEvent["work"]>): number {
+    const move = guardMoveById(work.move);
+    if (!move) return work.release + work.length;
+    const { lead, total } = moveSpan(move, work.length, work.prep);
+    return work.release - lead + total;
+}
 
 /**
  * `events` (in a family's names, `inFamily`) with each move played through
  * the holds inside it that change nothing. The planner, which doesn't know
  * the piece, ends a move where a change to another position starts; when
- * that position is another name for the hold the move ends in (right flat
- * after a rifle toss over "up"), the move keeps its row to the end, or to
+ * that position is another name for the hold the move ends in (the piece's
+ * "up" by its own id, after a spin over "up"), the move keeps its row to the end, or to
  * the next event that does change something, and the hold starts there.
  */
 function throughSameHold<E extends HornEvent & { held?: number }>(

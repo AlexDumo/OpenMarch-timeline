@@ -48,7 +48,7 @@ export interface MoveKey {
     head?: Hold["head"];
 }
 export interface GuardMove {
-    /** The cue value it plays, without the "builtin:" prefix: "rifle.toss1". */
+    /** The cue value it plays, without the "builtin:" prefix: "rifle.toss". */
     id: string;
     family: GuardFamilyId;
     kind: "toss" | "spin";
@@ -63,6 +63,13 @@ export interface GuardMove {
      * than half a turn apart.
      */
     keys: readonly MoveKey[];
+    /**
+     * The position the move leaves the performer in, by its id
+     * ("rifle.rightFlat"): a toss is caught directly in it, and the
+     * performer stays in it until their next lasting Position cue. Absent:
+     * the move ends in the position underneath it.
+     */
+    ends?: string;
     /** spin only: counts per loop. A cue spins whole loops and holds for what is left. */
     loop?: number;
     /** spin only: the plane it turns in, for the silk. Absent: toaster. */
@@ -70,22 +77,22 @@ export interface GuardMove {
     /** toss only */
     air?: {
         /**
-         * Whole turns, signed. In the toaster plane + is counterclockwise
-         * as the performer sees it; in the parallel and 45 planes + is
-         * counterclockwise seen from above. On the 45 plane the performer,
-         * who faces it from below, sees that as clockwise: the opposite
-         * way round from a positive toaster turn.
+         * Whole turns in the air. `"setting"`: the toss's number, from its
+         * cue's `turns` setting (1 to 10), turning the way `turnSign`
+         * says. A number: always that many, signed.
+         *
+         * In the toaster plane + is counterclockwise as the performer sees
+         * it; in the parallel and 45 planes + is counterclockwise seen
+         * from above. On the 45 plane the performer, who faces it from
+         * below, sees that as clockwise: the opposite way round from a
+         * positive toaster turn.
          */
-        turns: number;
+        turns: number | "setting";
+        /** The direction when `turns` is `"setting"`; absent: 1. */
+        turnSign?: 1 | -1;
         plane: Plane;
         /** Meters along +Z from the origin to the balance point. */
         balance: number;
-        /** Counts before the cue's last click that the piece is caught. */
-        catchEarly: 0 | 0.5;
-        /** The shortest cue it plays at; a shorter one plays at this length. */
-        minLength: number;
-        /** The catch: the piece's frame and hands as it lands. Its `at` is ignored. */
-        catch: MoveKey;
         /**
          * The arms while the piece is up, and the head. An arm left out
          * waits as every toss's does (`READY_ARMS` in `pose.ts`): the left

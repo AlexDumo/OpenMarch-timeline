@@ -1,3 +1,4 @@
+// cspell:words regrip
 /**
  * The move player: a move, a cue length and a point in counts to a `Hold`
  * (both arms' targets and the piece's frame). A bake row is this sampled
@@ -5,14 +6,16 @@
  * the hands are, so one sample drives the arms and the piece, in the hand
  * or in the air. Pure: no three.js.
  */
-import { FOREARM, UPPER_ARM, mul, sub, unit } from "../instruments/arm";
+import { FOREARM, UPPER_ARM, dot, mul, sub, unit } from "../instruments/arm";
 import type { Hold } from "../instruments/holds";
 import type { Vec3 } from "../instruments/mesh";
-import { arcPoint, riseFor } from "./arc";
+import { arcPoint, riseFor, tossNumber } from "./arc";
 import {
+    across,
     axisAngle,
     conj,
     compose,
+    cross,
     rotate,
     slerp,
     twist,
@@ -31,19 +34,40 @@ import {
     poseOfKey,
     reachOfHand,
     reachLength,
+    swingReach,
     trackPose,
     type Pose,
+    type Reach,
+    type Regrip,
     type Side,
 } from "./pose";
+import { sectionOf } from "./section";
 
 export interface MoveContext {
-    /** The cue's length in counts. */
+    /** The cue's length in counts: for a toss, from its release to its catch. */
     length: number;
     /** Seconds the piece is in the air, already bucketed (`airBucket`); ignored for a spin. */
     airSeconds: number;
-    /** The position underneath, before. */
+    /**
+     * A toss's number, for a toss that takes it from its cue
+     * (`air.turns: "setting"`): its whole turns in the air, 1 to 10.
+     * Absent: 1.
+     */
+    turns?: number;
+    /**
+     * Counts of prep there is time for before the first click, when that
+     * is less than the move's `lead` (a move right behind another). The
+     * prep is that much shorter and smaller; at 0 the toss leaves from the
+     * position itself. Absent: the whole lead.
+     */
+    prep?: number;
+    /** The position the performer is in before the move. */
     from: Hold;
-    /** The position underneath, after. */
+    /**
+     * The position after: the one a toss is caught in (the move's `ends`,
+     * or the one underneath for a move without), and the one a spin
+     * blends into.
+     */
     to: Hold;
 }
 export interface MoveSample {
@@ -52,8 +76,9 @@ export interface MoveSample {
     inAir: boolean;
     /**
      * Whether each hand is holding the piece at this instant. False in the
-     * air, for a free hand at a key or on its way to or from one, and for
-     * a hand that has let go in a spin's blend.
+     * air, for a free hand at a key or on its way to or from one, for a
+     * hand going round the piece to its other face, and for a hand that
+     * has let go in a spin's blend.
      */
     on: { right: boolean; left: boolean };
     /** Turns per count in the plane at this instant, signed as a toss's `turns`. */
@@ -74,65 +99,118 @@ export const PLANE_AXIS: Record<Plane, Vec3> = {
     parallel: [0, 1, 0],
     "45": unit([0, 1, 1]),
 };
-/** `turns` in `plane` as a rotation. */
-const turned = (plane: Plane, turns: number): Quat =>
-    axisAngle(PLANE_AXIS[plane], 2 * Math.PI * turns);
 /** The turns rotation `q` makes in `plane`, signed as a toss's `turns`, from -0.5 to 0.5. */
 export const turnsIn = (plane: Plane, q: Quat): number =>
     twist(q, PLANE_AXIS[plane]) / (2 * Math.PI);
 
+const clamp01 = (u: number) => Math.min(1, Math.max(0, u));
 const smooth = (u: number) => {
-    const c = Math.min(1, Math.max(0, u));
+    const c = clamp01(u);
     return c * c * (3 - 2 * c);
 };
-/** The length a cue of `length` counts plays at: a toss is never shorter than its minimum. */
-export const playedLength = (move: GuardMove, length: number) =>
-    Math.max(length, move.air?.minLength ?? 0);
+/** How a change of `family`'s piece takes a hand round it, `at` of the way through in even time. */
+const regripOf = (family: string, at: number): Regrip | undefined => {
+    const section = sectionOf(family);
+    return section ? { section, at } : undefined;
+};
 
-/** Counts of row before the first click, and the row's whole length (lead + length + 1 settle count). */
+/** The length a cue of `length` counts plays at: a toss is in the air for a count at least. */
+export const playedLength = (move: GuardMove, length: number) =>
+    move.kind === "toss" ? Math.max(1, length) : length;
+
+/** The counts of prep a move plays when there is time for `prep`: its lead, or less. */
+export const prepCounts = (move: GuardMove, prep?: number) =>
+    Math.min(move.lead, Math.max(0, prep ?? move.lead));
+
+/**
+ * The signed whole turns a toss makes in the air: its own, or its number
+ * (`turns`, a cue's setting) the way its `turnSign` says. 0 for a spin.
+ */
+export function tossTurns(move: GuardMove, turns?: number): number {
+    if (!move.air) return 0;
+    return move.air.turns === "setting"
+        ? (move.air.turnSign ?? 1) * tossNumber(turns)
+        : move.air.turns;
+}
+
+/**
+ * Counts of row before the first click (the prep it has time for), and the
+ * row's whole length. A toss's row ends at its catch; a spin's has one
+ * more count, standing in the position after.
+ */
 export function moveSpan(
     move: GuardMove,
     length: number,
+    prep?: number,
 ): { lead: number; total: number } {
+    const lead = prepCounts(move, prep);
     return {
-        lead: move.lead,
-        total: move.lead + playedLength(move, length) + 1,
+        lead,
+        total:
+            lead + playedLength(move, length) + (move.kind === "spin" ? 1 : 0),
     };
 }
 
 /** Counts from the release to the catch of a toss played at `length`; zero when it has no air. */
 export function airCounts(move: GuardMove, length: number): number {
-    if (!move.air) return 0;
-    return Math.max(0, playedLength(move, length) - 1 - move.air.catchEarly);
+    return move.air ? playedLength(move, length) : 0;
 }
 
 /**
- * A change between two positions of one family at `u` (0 to 1): the
- * piece's frame eased, both hands kept on their grip points.
+ * A change between two positions of one family at `u` (0 to 1), and which
+ * hands hold the piece: the piece's frame eased, both hands kept on their
+ * grip points. A hand that is on top of the piece in one position and
+ * under it in the other lets go and goes round it (`changePose`), one hand
+ * at a time.
  */
-export function sampleChange(from: Hold, to: Hold, u: number): Hold {
-    if (u <= 0) return from;
-    if (u >= 1) return to;
-    return holdOfPose(
-        changePose(poseOfHold(from), poseOfHold(to), smooth(u)),
-        to,
+export function changeSample(
+    from: Hold,
+    to: Hold,
+    u: number,
+): { hold: Hold; on: Pose["on"] } {
+    if (u <= 0) return { hold: from, on: poseOfHold(from).on };
+    if (u >= 1) return { hold: to, on: poseOfHold(to).on };
+    const pose = changePose(
+        poseOfHold(from),
+        poseOfHold(to),
+        smooth(u),
+        regripOf(to.family, u),
     );
+    return { hold: holdOfPose(pose, to), on: pose.on };
 }
+/** The hold of a change between two positions at `u` (`changeSample`). */
+export const sampleChange = (from: Hold, to: Hold, u: number): Hold =>
+    changeSample(from, to, u).hold;
 
 type Air = NonNullable<GuardMove["air"]>;
 
-/** The piece `u` of the way through the air: its balance point on the arc, turning about it. */
+/** The piece `u` of the way through the air: its balance point on the arc, turning `turns` times about it. */
 function airFrame(
     air: Air,
+    turns: number,
     release: Frame,
     caught: Frame,
     rise: number,
     u: number,
 ): Frame {
-    // whole turns, so the piece lands as the catch has it
+    // Whole turns, so the piece lands as the catch position has it. What
+    // the catch differs from the release by is split in two: the swing in
+    // the plane joins the turns, and the rest (a roll about the piece's
+    // own length, when it lies in the plane at both ends) is eased in
+    // beside it, so the piece stays in its plane all the way round.
+    const axis = PLANE_AXIS[air.plane];
+    const between = compose(caught.q, conj(release.q));
+    const [from, to] = [release.q, caught.q].map((q) =>
+        across(rotate(q, [0, 0, 1]), axis),
+    );
+    const swing =
+        Math.hypot(...from) > 1e-3 && Math.hypot(...to) > 1e-3
+            ? Math.atan2(dot(cross(from, to), axis), dot(from, to))
+            : twist(between, axis);
+    const rest = compose(axisAngle(axis, -swing), between);
     const q = compose(
-        turned(air.plane, air.turns * u),
-        slerp(release.q, caught.q, u),
+        axisAngle(axis, (2 * Math.PI * turns + swing) * u),
+        compose(slerp([0, 0, 0, 1], rest, u), release.q),
     );
     const balance = arcPoint(
         balancePoint(release, air.balance),
@@ -144,14 +222,59 @@ function airFrame(
 }
 
 /**
- * Counts an arm takes to leave the release for where it waits, and to come
- * from there to the catch: a quarter count, and never more than a quarter
- * of the air time, so the arms wait through the middle half of it and are
- * on the catch grips as the piece lands.
+ * The arms while a piece is in the air. They are on the catch position's
+ * grips, still, `HANDS_EARLY` counts before the piece lands: the arms are
+ * already down when it arrives (owner, 2026-12-12). Before that each arm
+ * leaves the release for where it waits and comes from there to the catch
+ * grips with its wrist going `ARM_SPEED` meters a count on average (never
+ * in under `ARM_COUNTS`, since a hand turns over on the way however near
+ * it is), a pace that keeps the arm's bones inside the checks' limits, and
+ * waits between.
+ * A short air has no time for both trips: the arm then goes only as far
+ * toward where it waits as the time allows, at the same pace, and is
+ * still on the catch grips on time.
  */
-const HAND_COUNTS = 0.25;
+export const HANDS_EARLY = 0.25;
+const ARM_SPEED = 1.8;
+const ARM_COUNTS = 0.3;
 
-/** The toss in the air at count `t` of `counts`: the arms leave the release, wait (`READY_ARMS`, or the move's own) and reach for the catch. */
+/** How an arm spends the air: counts to leave, counts to come back, when it starts back, and how far toward its wait it gets (0 to 1). */
+function armTiming(
+    [release, ready, caught]: [Reach, Reach, Reach],
+    counts: number,
+) {
+    const far = (a: Reach, b: Reach) => Math.hypot(...sub(a.wrist, b.wrist));
+    const free = Math.max(0, counts - HANDS_EARLY);
+    // a short trip still turns the hand over: it takes `ARM_COUNTS` at least
+    const [out, back] = [far(release, ready), far(ready, caught)].map((d) =>
+        Math.max(ARM_COUNTS, d / ARM_SPEED),
+    );
+    const share = out + back > free ? free / (out + back) : 1;
+    return {
+        out: out * share,
+        back: back * share,
+        returns: free - back * share,
+        share,
+    };
+}
+
+/** The pose a toss leaves the hands in: its release key, or with a short prep as far toward it as the prep got. */
+function releasePose(move: GuardMove, ctx: MoveContext): Pose {
+    const release = poseOfKey(move.keys[move.keys.length - 1]);
+    const k = prepCounts(move, ctx.prep) / move.lead;
+    if (!(k < 1)) return release;
+    const from = poseOfHold(ctx.from);
+    return k > 0
+        ? changePose(from, release, k, regripOf(move.family, k))
+        : from;
+}
+
+/**
+ * The toss in the air at count `t` of `counts`: the piece on its arc into
+ * the catch position `ctx.to`; the arms leave the release, wait
+ * (`READY_ARMS`, or the move's own) and are on the catch position's grips
+ * before it lands.
+ */
 function airPose(
     move: GuardMove,
     air: Air,
@@ -159,51 +282,77 @@ function airPose(
     t: number,
     counts: number,
 ): Pose {
-    const release = poseOfKey(move.keys[move.keys.length - 1]);
-    const caught = poseOfKey(air.catch);
+    const release = releasePose(move, ctx);
+    const caught = poseOfHold(ctx.to);
+    const turns = tossTurns(move, ctx.turns);
     const frame = airFrame(
         air,
+        turns,
         release.frame,
         caught.frame,
-        riseFor(ctx.airSeconds),
+        riseFor(ctx.airSeconds, turns),
         t / counts,
     );
-    const reach = Math.min(HAND_COUNTS, counts / 4);
     const ready = air.ready ?? {};
-    const leave = smooth(t / reach);
-    const arrive = smooth((t - (counts - reach)) / reach);
-    const hand = (side: Side) =>
-        mixReach(
-            mixReach(
+    /** How far through a trip of `length` counts that started at `start` the arm is, eased. */
+    const through = (start: number, length: number) =>
+        length > 0 ? smooth((t - start) / length) : t >= start ? 1 : 0;
+    const hand = (side: Side) => {
+        const waits = reachOfHand(ready[side] ?? READY_ARMS[side], frame, side);
+        const time = armTiming([release[side], waits, caught[side]], counts);
+        // each trip swings the arm about its shoulder
+        return swingReach(
+            swingReach(
                 release[side],
-                reachOfHand(ready[side] ?? READY_ARMS[side], frame, side),
+                waits,
                 side,
-                leave,
+                through(0, time.out) * time.share,
             ),
             caught[side],
             side,
-            arrive,
+            through(time.returns, time.back),
         );
+    };
+    // the head goes up and comes down with the slower arm, a quarter count each way at most
+    const turn = Math.min(0.25, Math.max(0, counts - HANDS_EARLY) / 2);
     return {
         frame,
         right: hand("right"),
         left: hand("left"),
         head: mixHead(
-            mixHead(release.head, ready.head, leave),
+            mixHead(release.head, ready.head, through(0, turn)),
             caught.head,
-            arrive,
+            through(counts - HANDS_EARLY - turn, turn),
         ),
         on: { right: false, left: false },
     };
 }
 
-/** The prep at count `t` (after -lead, up to 0): out of the position before, through the keys to the release. */
-function prepPose(move: GuardMove, ctx: MoveContext, t: number): Pose {
-    const track = trackPose(move.keys, t);
+/**
+ * The prep at count `t` (after -`prep`, up to 0): out of the position
+ * before, through the keys to the release. A prep shorter than the lead
+ * plays the keys that much faster and goes only that share of the way from
+ * the position toward them, so it moves no faster than the whole prep.
+ */
+function prepPose(
+    move: GuardMove,
+    ctx: MoveContext,
+    t: number,
+    prep: number,
+): Pose {
+    const k = prep / move.lead;
+    const at = t / k;
+    const track = trackPose(move.keys, at);
     // the position before gives way by the first key after the prep starts
-    const first = move.keys.find((k) => k.at > -move.lead)?.at ?? 0;
-    const w = smooth((t + move.lead) / (first + move.lead));
-    return w < 1 ? changePose(poseOfHold(ctx.from), track, w) : track;
+    const first = move.keys.find((key) => key.at > -move.lead)?.at ?? 0;
+    const gone = clamp01((at + move.lead) / (first + move.lead));
+    if (k >= 1 && gone >= 1) return track;
+    return changePose(
+        poseOfHold(ctx.from),
+        track,
+        k * smooth(gone),
+        regripOf(move.family, k * gone),
+    );
 }
 
 function sampleToss(
@@ -213,27 +362,27 @@ function sampleToss(
     t: number,
 ): MoveSample {
     const length = playedLength(move, ctx.length);
-    const counts = airCounts(move, ctx.length);
-    const inAir = t > 0 && t < counts;
+    const prep = prepCounts(move, ctx.prep);
+    const inAir = t > 0 && t < length;
     const sample = (hold: Hold, on: Pose["on"]): MoveSample => ({
         hold,
         inAir,
         on,
-        turnRate: inAir ? air.turns / counts : 0,
+        turnRate: inAir ? tossTurns(move, ctx.turns) / length : 0,
         plane: air.plane,
     });
     const posed = (pose: Pose) => sample(holdOfPose(pose, ctx.to), pose.on);
-    if (t <= -move.lead) return sample(ctx.from, poseOfHold(ctx.from).on);
+    if (t <= -prep) return sample(ctx.from, poseOfHold(ctx.from).on);
+    // caught: exactly the catch position, and nothing after
     if (t >= length) return sample(ctx.to, poseOfHold(ctx.to).on);
-    if (t <= 0) return posed(prepPose(move, ctx, t));
-    if (inAir) return posed(airPose(move, air, ctx, t, counts));
-    // the settle: from the catch into the position after, by the last click
-    const u = smooth((t - counts) / (length - counts));
-    return posed(changePose(poseOfKey(air.catch), poseOfHold(ctx.to), u));
+    if (t <= 0) return posed(prepPose(move, ctx, t, prep));
+    return posed(airPose(move, air, ctx, t, length));
 }
 
-/** A blend between two poses that may both be moving: at count `x`, the two poses and how far between them. */
-type Blend = (x: number) => [from: Pose, to: Pose, u: number];
+/** A blend between two poses that may both be moving: at count `x`, the two poses, how far between them, and how a hand goes round the piece on the way. */
+type Blend = (
+    x: number,
+) => [from: Pose, to: Pose, u: number, regrip: Regrip | undefined];
 /** How many points of a blend are tried to see whether a hand can stay on the piece through it. */
 const BLEND_STEPS = 16;
 
@@ -262,8 +411,8 @@ function staysInReach(
  * it, and it holds the piece again when the blend is over.
  */
 function blendPose(blend: Blend, span: [number, number], t: number): Pose {
-    const [from, to, u] = blend(t);
-    const pose = changePose(from, to, u);
+    const [from, to, u, regrip] = blend(t);
+    const pose = changePose(from, to, u, regrip);
     for (const side of ["right", "left"] as const) {
         if (staysInReach(blend, span, side)) continue;
         pose[side] = mixReach(from[side], to[side], side, u);
@@ -314,13 +463,23 @@ function sampleSpin(move: GuardMove, ctx: MoveContext, t: number): MoveSample {
     let pose = track(t);
     if (t < blend)
         pose = blendPose(
-            (x) => [from, track(x), smooth(x / blend)],
+            (x) => [
+                from,
+                track(x),
+                smooth(x / blend),
+                regripOf(move.family, clamp01(x / blend)),
+            ],
             [0, blend],
             t,
         );
     else if (t > length - blend)
         pose = blendPose(
-            (x) => [track(x), to, smooth((x - (length - blend)) / blend)],
+            (x) => [
+                track(x),
+                to,
+                smooth((x - (length - blend)) / blend),
+                regripOf(move.family, clamp01((x - (length - blend)) / blend)),
+            ],
             [length - blend, length],
             t,
         );
@@ -328,12 +487,13 @@ function sampleSpin(move: GuardMove, ctx: MoveContext, t: number): MoveSample {
 }
 
 /**
- * `t` in counts from the first click, from -lead to length + 1.
+ * `t` in counts from the first click, from -lead on.
  *
- * A toss of length L: from -lead to 0 it leaves `ctx.from` through the
- * prep keys to the release key; it is in the air until L - 1 - catchEarly;
- * then it settles from the catch into `ctx.to` by L and holds it. A cue
- * shorter than the toss's minimum plays at the minimum.
+ * A toss of length L: from -lead (or the shorter prep `ctx.prep` leaves
+ * time for) to 0 it leaves `ctx.from` through the prep keys to the release
+ * key; it is in the air for L counts, turning its number of times; at L it
+ * is caught, exactly in `ctx.to`, and stays there. A cue shorter than a
+ * count plays at a count.
  *
  * A spin of length L loops its keys from 0 for as many whole loops as fit
  * in L, leaving `ctx.from` over the first quarter count and reaching

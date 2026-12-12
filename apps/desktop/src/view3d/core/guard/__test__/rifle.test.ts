@@ -12,77 +12,233 @@ import {
 } from "../../instruments/arm";
 import type { Hold } from "../../instruments/holds";
 import type { Vec3 } from "../../instruments/mesh";
-import { airBucket } from "../arc";
+import { G, airBucket, nominalRise, tossCounts } from "../arc";
 import { guardMoveOf, holdOf } from "../index";
 import { palmOf } from "../pose";
-import { sampleMove, type MoveContext } from "../sample";
+import { HANDS_EARLY, moveSpan, sampleMove, type MoveContext } from "../sample";
 import { checkMove } from "./checkMove";
 
 const RIGHT_FLAT = holdOf("rifle", "rifle.rightFlat");
 const LEFT_FLAT = holdOf("rifle", "rifle.leftFlat");
 const VERTICAL = holdOf("rifle", "rifle.vertical");
-const TOSS = guardMoveOf("builtin:rifle.toss1")!;
+const TOSS = guardMoveOf("builtin:rifle.toss")!;
 const AIR = TOSS.air!;
 
-/** A cue of `length` counts in right flat, at 120 bpm unless told. */
-const ctx = (length: number, secondsPerCount = 0.5): MoveContext => ({
+/** A toss of `turns` cued for `length` counts out of right flat, at 120 bpm unless told. */
+const ctx = (
+    length: number,
+    turns = 1,
+    secondsPerCount = 0.5,
+): MoveContext => ({
     length,
-    airSeconds: airBucket((length - 1) * secondsPerCount),
+    turns,
+    airSeconds: airBucket(length * secondsPerCount, turns),
     from: RIGHT_FLAT,
     to: RIGHT_FLAT,
 });
-const at = (t: number, length = 2): Hold =>
-    sampleMove(TOSS, ctx(length), t).hold;
+const at = (t: number, length = 1, turns = 1): Hold =>
+    sampleMove(TOSS, ctx(length, turns), t).hold;
 /** A point `on` meters up the rifle from the wrist of the stock. */
 const pointOn = (h: Hold, on: number): Vec3 =>
     add(h.instrument.origin, mul(h.instrument.bellAxis, on));
+/** Whole turns of the rifle in the plane across the body from count 0 to `until`, clockwise as the performer sees it. */
+function turnsSeen(c: MoveContext, until: number): number {
+    let total = 0;
+    let last: Vec3 | null = null;
+    const n = 2400;
+    for (let i = 0; i <= n; i++) {
+        const z = sampleMove(TOSS, c, (until * i) / n).hold.instrument.bellAxis;
+        if (last)
+            total += Math.atan2(
+                last[0] * z[1] - last[1] * z[0],
+                last[0] * z[0] + last[1] * z[1],
+            );
+        last = z;
+    }
+    return total / (2 * Math.PI);
+}
+/** How far the balance point peaks above the straight line from release to catch. */
+function riseOf(c: MoveContext): number {
+    const L = c.length;
+    const [from, to] = [0, L].map(
+        (t) => pointOn(sampleMove(TOSS, c, t).hold, AIR.balance)[1],
+    );
+    return (
+        pointOn(sampleMove(TOSS, c, L / 2).hold, AIR.balance)[1] -
+        (from + to) / 2
+    );
+}
 
-describe("the rifle single toss", () => {
-    it("is one turn in the toaster plane about the bolt, with half a count of prep", () => {
+describe("the rifle toss", () => {
+    it("is thrown by its number in the toaster plane about the bolt, and ends in right flat", () => {
         expect(TOSS).toMatchObject({
-            id: "rifle.toss1",
+            id: "rifle.toss",
             family: "rifle",
             kind: "toss",
-            lead: 0.5,
+            ends: "rifle.rightFlat",
         });
-        expect(Math.abs(AIR.turns)).toBe(1);
-        expect(AIR).toMatchObject({
-            plane: "toaster",
-            catchEarly: 0,
-            minLength: 2,
-        });
+        expect(TOSS.lead).toBeGreaterThan(0);
+        expect(TOSS.lead).toBeLessThan(1);
+        expect(AIR).toMatchObject({ plane: "toaster", turns: "setting" });
         // the bolt plate runs from 0.045 to 0.205 m up the rifle (guard.ts)
         expect(AIR.balance).toBeGreaterThan(0.045);
         expect(AIR.balance).toBeLessThan(0.205);
     });
 
-    it("passes the move checks in right flat", () =>
-        checkMove(TOSS, {
-            from: RIGHT_FLAT,
-            to: RIGHT_FLAT,
-            lengths: [2, 3, 6],
-        }));
-
-    it("passes the move checks from and into every rifle position", () => {
-        const all = [RIGHT_FLAT, LEFT_FLAT, VERTICAL];
-        for (const from of all)
-            for (const to of all) checkMove(TOSS, { from, to });
+    it("passes the move checks out of right flat, at every number's natural length and a count either side", () => {
+        for (const turns of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+            for (const spc of [60 / 90, 0.5, 60 / 180]) {
+                const natural = tossCounts(turns, spc);
+                checkMove(TOSS, {
+                    from: RIGHT_FLAT,
+                    to: RIGHT_FLAT,
+                    turns: [turns],
+                    lengths: [Math.max(1, natural - 1), natural, natural + 1],
+                });
+            }
     });
 
-    it("releases at shoulder height and peaks about 1 ft above it at 120 bpm, length 2", () => {
+    it("passes the move checks out of every rifle position", () => {
+        for (const from of [RIGHT_FLAT, LEFT_FLAT, VERTICAL])
+            checkMove(TOSS, { from, to: RIGHT_FLAT });
+    });
+
+    it("a 4 cued for 3 counts takes three counts and turns four times", () => {
+        const c = ctx(3, 4);
+        expect(sampleMove(TOSS, c, 0).inAir).toBe(false);
+        expect(sampleMove(TOSS, c, 0.001).inAir).toBe(true);
+        expect(sampleMove(TOSS, c, 2.999).inAir).toBe(true);
+        expect(sampleMove(TOSS, c, 3).inAir).toBe(false);
+        expect(turnsSeen(c, 3)).toBeCloseTo(4 - 30 / 360, 2);
+        expect(sampleMove(TOSS, c, 1.5).turnRate).toBeCloseTo(-4 / 3, 9);
+    });
+
+    it("a 1 is caught one count after its release", () => {
+        const c = ctx(1, 1);
+        expect(sampleMove(TOSS, c, 0.999).inAir).toBe(true);
+        expect(sampleMove(TOSS, c, 1).inAir).toBe(false);
+        expect(sampleMove(TOSS, c, 1).hold).toEqual(RIGHT_FLAT);
+    });
+
+    it("is caught exactly in right flat, and the row ends there", () => {
+        for (const [length, turns] of [
+            [1, 1],
+            [3, 4],
+            [4, 6],
+        ]) {
+            const c = { ...ctx(length, turns), from: VERTICAL };
+            const s = sampleMove(TOSS, c, length);
+            expect(s.hold).toEqual(holdOf("rifle", "rifle.rightFlat"));
+            expect(s.on).toEqual({ right: true, left: true });
+            expect(sampleMove(TOSS, c, length + 0.5).hold).toEqual(RIGHT_FLAT);
+            expect(moveSpan(TOSS, length)).toEqual({
+                lead: TOSS.lead,
+                total: TOSS.lead + length,
+            });
+            // the rifle comes down into the hands: no step at the catch beyond its fall
+            const before = sampleMove(TOSS, c, length - 1e-6).hold;
+            for (let i = 0; i < 3; i++) {
+                expect(before.instrument.origin[i]).toBeCloseTo(
+                    RIGHT_FLAT.instrument.origin[i],
+                    4,
+                );
+                expect(before.instrument.bellAxis[i]).toBeCloseTo(
+                    RIGHT_FLAT.instrument.bellAxis[i],
+                    4,
+                );
+            }
+        }
+    });
+
+    it("has the hands at the catch grips a quarter count before the catch, and still until it", () => {
+        expect(HANDS_EARLY).toBe(0.25);
+        // the shortest air the checks play, and longer ones
+        for (const [length, turns] of [
+            [1, 1],
+            [1, 6],
+            [2, 2],
+            [4, 6],
+        ])
+            for (let i = 0; i <= 15; i++) {
+                const t =
+                    length - 0.25 + (0.25 * i) / 15 - (i === 15 ? 1e-9 : 0);
+                const s = sampleMove(TOSS, ctx(length, turns), t);
+                expect(s.inAir).toBe(true);
+                for (const side of ["right", "left"] as const) {
+                    for (let k = 0; k < 3; k++) {
+                        expect(s.hold[side].wrist[k]).toBeCloseTo(
+                            RIGHT_FLAT[side].wrist[k],
+                            6,
+                        );
+                        expect(s.hold[side].elbow[k]).toBeCloseTo(
+                            RIGHT_FLAT[side].elbow[k],
+                            6,
+                        );
+                        expect(s.hold[side].fingers[k]).toBeCloseTo(
+                            RIGHT_FLAT[side].fingers[k],
+                            6,
+                        );
+                    }
+                    expect(s.hold[side].handTurn).toBeCloseTo(
+                        RIGHT_FLAT[side].handTurn!,
+                        6,
+                    );
+                }
+            }
+    });
+
+    it("a six at its natural length peaks within 10% of its nominal rise (3.75 m)", () => {
+        const spc = 60 / 200;
+        const length = tossCounts(6, spc);
+        expect(length).toBe(6);
+        const rise = riseOf(ctx(length, 6, spc));
+        expect(nominalRise(6)).toBeCloseTo(3.755, 3);
+        expect(Math.abs(rise - 3.755) / 3.755).toBeLessThan(0.1);
+    });
+
+    it("a six stretched to twice its natural length stops rising at 1.5 times nominal and still turns six times", () => {
+        const spc = 60 / 200;
+        const c = ctx(12, 6, spc);
+        expect(riseOf(c)).toBeCloseTo(1.5 * nominalRise(6), 6);
+        expect(turnsSeen(c, 12)).toBeCloseTo(6 - 30 / 360, 2);
+    });
+
+    it("a six at 60 bpm cued for six counts is six seconds up: the rise is capped, it turns six times and nothing is NaN", () => {
+        const c = ctx(6, 6, 1);
+        expect(riseOf(c)).toBeCloseTo(1.5 * nominalRise(6), 6);
+        expect(riseOf(c)).toBeLessThan((G * 36) / 8);
+        expect(turnsSeen(c, 6)).toBeCloseTo(6 - 30 / 360, 2);
+        const numbers = (v: unknown): number[] =>
+            typeof v === "number"
+                ? [v]
+                : v && typeof v === "object"
+                  ? Object.values(v).flatMap(numbers)
+                  : [];
+        for (let t = -1; t <= 7; t += 1 / 30)
+            expect(
+                numbers(sampleMove(TOSS, c, t).hold).every(Number.isFinite),
+            ).toBe(true);
+        expect(sampleMove(TOSS, c, 6).hold).toEqual(RIGHT_FLAT);
+    });
+
+    it("a single never rises more than 1.5 times its nominal 0.28 m", () => {
+        expect(nominalRise(1)).toBeCloseTo(0.28, 2);
+        for (const spc of [0.25, 0.5, 1, 2])
+            for (const length of [1, 2, 6])
+                expect(riseOf(ctx(length, 1, spc))).toBeLessThanOrEqual(
+                    1.5 * nominalRise(1) + 1e-9,
+                );
+    });
+
+    it("releases at shoulder height", () => {
         const release = pointOn(at(0), AIR.balance)[1];
         expect(release).toBeGreaterThan(1.3);
         expect(release).toBeLessThan(1.5);
-        let peak = -Infinity;
-        for (let t = 0; t <= 1; t += 1 / 240)
-            peak = Math.max(peak, pointOn(at(t), AIR.balance)[1]);
-        expect(peak - release).toBeGreaterThan(0.28);
-        expect(peak - release).toBeLessThan(0.33);
     });
 
     it("rises through the prep without a dip", () => {
-        let last = pointOn(at(-0.5), AIR.balance)[1];
-        for (let t = -0.5 + 1 / 60; t <= 0; t += 1 / 60) {
+        let last = pointOn(at(-TOSS.lead), AIR.balance)[1];
+        for (let t = -TOSS.lead + 1 / 60; t <= 0; t += 1 / 60) {
             const y = pointOn(at(t), AIR.balance)[1];
             expect(y).toBeGreaterThanOrEqual(last - 1e-9);
             last = y;
@@ -143,7 +299,7 @@ describe("the rifle single toss", () => {
         expect(palmOf("right", release.right)[1]).toBeLessThan(-0.9);
         expect(along(release, release.right)).toBeLessThan(BUTT + 0.08);
         expect(along(release, release.right)).toBeGreaterThan(BUTT);
-        const caught = at(1);
+        const caught = at(1 - 1e-9);
         // left on top of the edge of the tip, palm down
         expect(above(caught, caught.left)).toBeGreaterThan(0.02);
         expect(tipsAbove(caught, caught.left)).toBeGreaterThan(0);
@@ -155,31 +311,6 @@ describe("the rifle single toss", () => {
         expect(tipsAbove(caught, caught.right)).toBeLessThan(0);
         expect(palmOf("right", caught.right)[1]).toBeGreaterThan(0.9);
         expect(along(caught, caught.right)).toBeCloseTo(0, 3);
-    });
-
-    it("is caught level on count 2: right hand under at the neck, left over the muzzle end, wrists below elbows", () => {
-        const s = sampleMove(TOSS, ctx(2), 1);
-        expect(s.inAir).toBe(false);
-        const h = s.hold;
-        expect(h.instrument.bellAxis[0]).toBeGreaterThan(0.999); // level, muzzle to the performer's left
-        expect(h.instrument.capsAxis[1]).toBeGreaterThan(0.999); // top up
-        // each hand's middle is at the rifle: the right at the neck, on
-        // the wood's underside just below the rifle's line, the left near
-        // the muzzle
-        const middle = (arm: Hold["right"]) =>
-            add(arm.wrist, mul(arm.fingers, 0.075));
-        expect(middle(h.right)[0]).toBeCloseTo(pointOn(h, 0)[0], 6);
-        expect(middle(h.right)[2]).toBeCloseTo(pointOn(h, 0)[2], 6);
-        expect(pointOn(h, 0)[1] - middle(h.right)[1]).toBeCloseTo(0.04, 6);
-        expect(middle(h.left)[0]).toBeGreaterThan(pointOn(h, 0.5)[0]);
-        expect(middle(h.left)[0]).toBeLessThan(pointOn(h, 0.61)[0]);
-        // under and over
-        expect(h.right.wrist[1]).toBeLessThan(h.instrument.origin[1]);
-        expect(palmOf("right", h.right)[1]).toBeGreaterThan(0.95);
-        expect(h.left.wrist[1]).toBeGreaterThan(h.instrument.origin[1]);
-        expect(palmOf("left", h.left)[1]).toBeLessThan(-0.95);
-        expect(h.right.wrist[1]).toBeLessThan(h.right.elbow[1]);
-        expect(h.left.wrist[1]).toBeLessThan(h.left.elbow[1]);
     });
 
     it("waits with the left arm straight up and the right straight down by the leg while the rifle is up (owner, 2026-12-11)", () => {
@@ -214,10 +345,10 @@ describe("the rifle single toss", () => {
             );
         };
         for (const length of [2, 3]) {
-            const air = length - 1;
-            // the middle half of the air time
+            const air = length;
+            // after the arms have left the release, until they start down for the catch
             for (let i = 0; i <= 20; i++) {
-                const t = air * (0.25 + (0.5 * i) / 20);
+                const t = 0.35 + ((air - 1.1) * i) / 20;
                 const s = sampleMove(TOSS, ctx(length), t);
                 const where = `L${length} t=${t.toFixed(3)}`;
                 expect(s.inAir, where).toBe(true);
@@ -247,18 +378,22 @@ describe("the rifle single toss", () => {
         }
     });
 
-    it("has the hands on the catch grips by the catch, not after it", () => {
-        for (const length of [2, 3]) {
-            const air = length - 1;
-            const before = sampleMove(TOSS, ctx(length), air - 1e-6).hold;
-            const caught = sampleMove(TOSS, ctx(length), air).hold;
-            for (const side of ["right", "left"] as const)
-                for (let i = 0; i < 3; i++)
-                    expect(before[side].wrist[i]).toBeCloseTo(
-                        caught[side].wrist[i],
-                        4,
-                    );
-        }
+    it("a toss right behind another leaves from where the performer is: with no time for a prep, from the position itself", () => {
+        const none = { ...ctx(2, 2), prep: 0 };
+        expect(moveSpan(TOSS, 2, 0)).toEqual({ lead: 0, total: 2 });
+        expect(sampleMove(TOSS, none, 0).hold).toEqual(RIGHT_FLAT);
+        const first = sampleMove(TOSS, none, 1e-6).hold;
+        for (let i = 0; i < 3; i++)
+            expect(first.instrument.origin[i]).toBeCloseTo(
+                RIGHT_FLAT.instrument.origin[i],
+                4,
+            );
+        // half the lead: it starts that much before the click, and gets part of the way up
+        const half = { ...ctx(2, 2), prep: TOSS.lead / 2 };
+        expect(sampleMove(TOSS, half, -TOSS.lead / 2).hold).toEqual(RIGHT_FLAT);
+        const release = pointOn(sampleMove(TOSS, half, 0).hold, AIR.balance)[1];
+        expect(release).toBeGreaterThan(1.08);
+        expect(release).toBeLessThan(pointOn(at(0), AIR.balance)[1]);
     });
 
     it("looks up 25 degrees while the piece is up, and not before or after", () => {

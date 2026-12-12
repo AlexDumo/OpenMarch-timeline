@@ -5,6 +5,11 @@
  * bakes and plays the rows a show would.
  */
 import {
+    CUE_ALIAS_SETTINGS,
+    currentCueValueId,
+    type CueSegment,
+} from "@openmarch/core";
+import {
     GUARD_FAMILIES,
     guardMoveById,
     holdOf,
@@ -12,19 +17,29 @@ import {
     type GuardFamilyId,
     type HoldRef,
 } from "@/view3d/core/guard";
-import { airBucket, G } from "@/view3d/core/guard/arc";
+import {
+    MAX_TOSS,
+    arcPoint,
+    nominalRise,
+    tossCounts,
+    tossNumber,
+} from "@/view3d/core/guard/arc";
 import { frameOf } from "@/view3d/core/guard/frame";
 import type { GuardMove } from "@/view3d/core/guard/move";
 import { balancePoint } from "@/view3d/core/guard/pose";
 import {
-    airCounts,
-    moveSpan,
     playedLength,
     sampleMove,
+    type MoveContext,
     type MoveSample,
 } from "@/view3d/core/guard/sample";
 import { HOLD_STATES, hold, type Hold } from "@/view3d/core/instruments/holds";
-import type { HornEvent } from "@/view3d/core/marchers/hornChannel";
+import { familyHornEvents } from "@/view3d/core/marchers/equipmentSpans";
+import {
+    hornEventAt,
+    planHornChannel,
+    type HornEvent,
+} from "@/view3d/core/marchers/hornChannel";
 
 export const FEET = ["stand", "inPlace", "forward"] as const;
 export type Feet = (typeof FEET)[number];
@@ -38,17 +53,26 @@ export const STEPS = [0.5, 0.25] as const;
 
 export interface ScrubState {
     piece: GuardFamilyId;
-    /** A move's id ("rifle.toss1") or a position ("rifle.vertical", "up"). */
+    /** A move's id ("rifle.toss") or a position ("rifle.vertical", "up"). */
     move: string;
-    /** The position underneath a move; the position a change starts in. */
+    /** The position the performer is in before a move; the position a change starts in. */
     from: HoldRef;
     /**
-     * The position a move settles into, when another arrives as its cue
-     * ends; null for the one underneath. Ignored for a change of position.
+     * The position a move without an end position of its own (a spin)
+     * settles into, when another arrives as its cue ends; null for the one
+     * underneath. Ignored for a toss, which is caught in its own, and for a
+     * change of position.
      */
     to: HoldRef | null;
-    /** Counts: a move's cue length, or how long a change of position takes. */
+    /** Counts: a move's cue length (a toss: from its release to its catch), or how long a change of position takes. */
     length: number;
+    /** A toss's number: its whole turns in the air, 1 to 10. */
+    turns: number;
+    /**
+     * The same move again, this many counts after the first one ends (0:
+     * on the count of its catch); null for one move.
+     */
+    again: number | null;
     bpm: number;
     /** Counts from the first click; negative in a move's prep. */
     t: number;
@@ -101,6 +125,15 @@ const numberOr = (v: string | null, d: number, min: number, max: number) => {
     return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : d;
 };
 
+const BUILTIN = "builtin:";
+/**
+ * A move's or position's id as it is named today: a link saved before a
+ * rename (`rifle.present`, `rifle.toss1`) still opens the same thing
+ * (`CUE_VALUE_ALIASES`).
+ */
+const currentId = (id: string | null): string | null =>
+    id === null ? null : currentCueValueId(BUILTIN + id).slice(BUILTIN.length);
+
 /** The state a query string names; anything missing or unknown takes its default. */
 export function parseState(search: string): ScrubState {
     const q = new URLSearchParams(search);
@@ -109,17 +142,24 @@ export function parseState(search: string): ScrubState {
     const moves = movesOf(piece);
     const move = pick(
         [...moves, ...positions],
-        q.get("move"),
+        currentId(q.get("move")),
         moves[0] ?? positions[0],
     );
+    const to = currentId(q.get("to")) as HoldRef | null;
+    // what an old id said with its name: the double toss was a 2
+    const stored = CUE_ALIAS_SETTINGS[BUILTIN + q.get("move")]?.turns;
+    const again = q.get("again");
     return {
         piece,
         move,
-        from: pick(positions, q.get("from"), positions[0]),
-        to: positions.includes(q.get("to") as HoldRef)
-            ? (q.get("to") as HoldRef)
-            : null,
+        from: pick(positions, currentId(q.get("from")), positions[0]),
+        to: to !== null && positions.includes(to) ? to : null,
         length: numberOr(q.get("length"), 2, 0.5, 64),
+        turns: tossNumber(
+            numberOr(q.get("turns"), Number(stored ?? 1), 1, MAX_TOSS),
+        ),
+        again:
+            again === null || again === "" ? null : numberOr(again, 0, 0, 16),
         bpm: numberOr(q.get("bpm"), 120, 30, 300),
         t: numberOr(q.get("t"), 0, -16, 128),
         view: pick(VIEWS, q.get("view"), "both"),
@@ -141,31 +181,51 @@ export function stateSearch(s: ScrubState): string {
         view: s.view,
     });
     if (s.to !== null) q.set("to", s.to);
+    if (s.turns !== 1) q.set("turns", String(s.turns));
+    if (s.again !== null) q.set("again", String(s.again));
     if (s.feet !== "stand") q.set("feet", s.feet);
     if (s.step !== 0.5) q.set("step", String(s.step));
     if (s.zoom !== "fit") q.set("zoom", s.zoom);
     return `?${q.toString()}`;
 }
 
+/** What the page says of a toss: its number, how long it is in the air and how high it goes. */
+export interface TossFacts {
+    /** Its number: whole turns in the air. */
+    turns: number;
+    /** Counts from its release to its catch. */
+    length: number;
+    /** The length a toss of its number takes at this tempo (`tossCounts`). */
+    natural: number;
+    /** Counts from the first click to its catch: the release is count 0. */
+    catchAt: number;
+    /** Where its balance point peaks, meters above the ground, as baked. */
+    peak: number;
+    /** Where it would peak at its number's nominal rise. */
+    nominalPeak: number;
+    /** The air time its row was baked at, seconds (the tempo's, to the nearest bucket of its number's). */
+    airSeconds: number;
+}
+
 export interface ScrubPlan {
     kind: "move" | "change" | "hold";
     piece: GuardFamilyId;
-    /** What the Horn/Equipment channel plays, in a show's count clock. */
-    event: HornEvent;
+    /**
+     * What the Horn/Equipment channel plays, in a show's count clock: for a
+     * move, the events the planner makes of its cue (and of the same cue
+     * again, with `again`), named as the piece names them.
+     */
+    events: HornEvent[];
     /** The first and last count the page scrubs, from the first click. */
     start: number;
     end: number;
     move: GuardMove | null;
     /** What the sampler says of count `t`: in the air, each hand on the piece. Null for a position. */
     sample(t: number): MoveSample | null;
-    /**
-     * Where the balance point peaks at this tempo, meters above the ground:
-     * a body in free fall for the time between release and catch, from the
-     * heights the move releases and catches at. Null without a toss.
-     */
+    /** The first toss's facts; null without a toss. */
+    toss: TossFacts | null;
+    /** Where the balance point peaks, meters above the ground, as baked. Null without a toss. */
     peak: number | null;
-    /** The air time the row was baked at, seconds (the tempo's, to the nearest bucket). */
-    airSeconds: number;
     /** The highest either end of the piece gets, meters, for framing. */
     top: number;
 }
@@ -180,12 +240,75 @@ function endsOf(piece: GuardFamilyId, inst: Hold["instrument"]) {
 
 type PlanInput = Pick<
     ScrubState,
-    "piece" | "move" | "from" | "to" | "length" | "bpm" | "feet"
+    | "piece"
+    | "move"
+    | "from"
+    | "to"
+    | "length"
+    | "turns"
+    | "again"
+    | "bpm"
+    | "feet"
 >;
 
+/** The cue value that names hold `ref`: a guard position's, or the horn value of a hold state. */
+const valueOf = (ref: HoldRef): string =>
+    ref === "up"
+        ? "builtin:horn.up"
+        : ref === "carry"
+          ? "builtin:horn.down"
+          : ref === "trail"
+            ? "builtin:horn.trail"
+            : BUILTIN + ref;
+
+/** The facts of `move`, a toss, played with `ctx` at `secondsPerCount`. */
+function tossFacts(
+    move: GuardMove,
+    ctx: MoveContext,
+    secondsPerCount: number,
+): TossFacts {
+    const { length } = ctx;
+    const balance = move.air!.balance;
+    /** How high the balance point is at count `t`. */
+    const heightAt = (t: number) =>
+        balancePoint(
+            frameOf(sampleMove(move, ctx, t).hold.instrument),
+            balance,
+        )[1];
+    const [released, caught] = [heightAt(0), heightAt(length)];
+    let peak = -Infinity;
+    let nominalPeak = -Infinity;
+    const turns = ctx.turns ?? 1;
+    for (let i = 0; i <= 400; i++) {
+        peak = Math.max(peak, heightAt((length * i) / 400));
+        // the same release and catch under the number's nominal rise
+        nominalPeak = Math.max(
+            nominalPeak,
+            arcPoint(
+                [0, released, 0],
+                [0, caught, 0],
+                nominalRise(turns),
+                i / 400,
+            )[1],
+        );
+    }
+    return {
+        turns,
+        length,
+        natural: tossCounts(turns, secondsPerCount),
+        catchAt: length,
+        peak,
+        nominalPeak,
+        airSeconds: ctx.airSeconds,
+    };
+}
+
 /**
- * The plan of `move` over position `from`, settling into `to`: its event as
- * a Position cue makes it, with `to` arriving on the click its cue ends.
+ * The plan of `move` out of position `from`: its events as the planner
+ * makes them of a Position cue on count `BASE_COUNT` (`planHornChannel`),
+ * so the page shows what a show would. With `again`, the same cue a second
+ * time that many counts after the first ends. A move without an end
+ * position settles into `to`, arriving on the click its cue ends.
  */
 function movePlan(
     s: PlanInput,
@@ -194,63 +317,94 @@ function movePlan(
     to: HoldRef,
 ): ScrubPlan {
     const length = playedLength(move, s.length);
-    const { lead, total } = moveSpan(move, length);
-    const counts = airCounts(move, length);
-    const seconds = (counts * 60) / s.bpm;
-    const airSeconds = move.air ? airBucket(seconds) : 0;
-    const ctx = {
-        length,
-        airSeconds,
-        from: holdOf(s.piece, from),
-        to: holdOf(s.piece, to),
+    const secondsPerCount = 60 / s.bpm;
+    const settings = { turns: s.turns };
+    const value = BUILTIN + move.id;
+    const segment = (
+        at: number,
+        until: number,
+        kind: CueSegment["kind"],
+        v: string,
+        cueId: number | null,
+    ): CueSegment => ({
+        from: at,
+        to: until,
+        kind,
+        value: v,
+        label: "",
+        settings: kind === "momentary" ? settings : {},
+        cueId,
+    });
+    const first = BASE_COUNT + length;
+    const second = s.again === null ? null : first + s.again;
+    const last = second === null ? first : second + length;
+    const under = valueOf(from);
+    const segments = [
+        segment(0, BASE_COUNT, "lasting", under, 1),
+        segment(BASE_COUNT, first, "momentary", value, 2),
+        ...(second !== null && second > first
+            ? [segment(first, second, "lasting", under, 1)]
+            : []),
+        ...(second !== null
+            ? [segment(second, last, "momentary", value, 3)]
+            : []),
+        // the position underneath going on, or another arriving as the cue ends
+        to === from
+            ? segment(last, last + 64, "lasting", under, 1)
+            : segment(last, last + 64, "lasting", valueOf(to), 4),
+    ];
+    const events = familyHornEvents(
+        planHornChannel(segments, {
+            defaultState: from,
+            secondsPerCount: () => secondsPerCount,
+        }),
+        s.piece,
+    );
+    const works = events.filter((e) => e.work);
+    const ctxOf = (e: HornEvent): MoveContext => ({
+        ...e.work!,
+        from: holdOf(s.piece, e.fromState ?? e.state),
+        to: holdOf(s.piece, e.state),
+    });
+    const sample = (t: number): MoveSample | null => {
+        const c = BASE_COUNT + t;
+        const e = events[hornEventAt(events, c)];
+        return e.work && c < e.to
+            ? sampleMove(move, ctxOf(e), c - e.work.release)
+            : null;
     };
-    let peak: number | null = null;
-    if (move.air) {
-        const release = balancePoint(
-            frameOf(move.keys[move.keys.length - 1].piece),
-            move.air.balance,
-        )[1];
-        const caught = balancePoint(
-            frameOf(move.air.catch.piece),
-            move.air.balance,
-        )[1];
-        // free fall from `release` to `caught` in `seconds`
-        const v = (caught - release) / seconds + (G * seconds) / 2;
-        peak = release + (v > 0 ? (v * v) / (2 * G) : 0);
-    }
+    const start = works[0].from - BASE_COUNT;
+    // a count past the last move's end, to see that nothing moves after it
+    const end = works[works.length - 1].to - BASE_COUNT + 1;
     let top = 0;
-    for (let t = -lead; t <= length + 1; t += 1 / 16)
-        top = Math.max(
-            top,
-            ...endsOf(s.piece, sampleMove(move, ctx, t).hold.instrument),
-        );
+    for (let t = start; t <= end; t += 1 / 16) {
+        const c = BASE_COUNT + t;
+        const e = events[hornEventAt(events, c)];
+        const held = sample(t)?.hold ?? holdOf(s.piece, e.state);
+        top = Math.max(top, ...endsOf(s.piece, held.instrument));
+    }
+    const toss = move.air
+        ? tossFacts(move, ctxOf(works[0]), secondsPerCount)
+        : null;
     return {
         kind: "move",
         piece: s.piece,
-        event: {
-            from: BASE_COUNT - lead,
-            to: BASE_COUNT - lead + total,
-            state: to,
-            fromState: from,
-            work: {
-                move: move.id,
-                release: BASE_COUNT,
-                length,
-                airSeconds,
-                ...(to === from ? {} : { arrives: BASE_COUNT + length }),
-            },
-        },
-        start: -lead,
-        end: length + 1,
+        events,
+        start,
+        end,
         move,
-        sample: (t) => sampleMove(move, ctx, t),
-        peak,
-        airSeconds,
-        top: Math.max(top, peak ?? 0),
+        sample,
+        toss,
+        peak: toss?.peak ?? null,
+        top: Math.max(top, toss?.peak ?? 0),
     };
 }
 
-/** The event and scrub range of `s`. */
+/** The event `plan` plays at count `t` from the first click. */
+export const eventAt = (plan: ScrubPlan, t: number): HornEvent =>
+    plan.events[hornEventAt(plan.events, BASE_COUNT + t)];
+
+/** The events and scrub range of `s`. */
 export function planOf(s: PlanInput): ScrubPlan {
     const from = showRef(s.piece, s.from);
     const move = guardMoveById(s.move);
@@ -258,8 +412,8 @@ export function planOf(s: PlanInput): ScrubPlan {
         return movePlan(
             s,
             move,
-            from,
-            s.to === null ? from : showRef(s.piece, s.to),
+            s.from,
+            s.to === null || move.ends !== undefined ? s.from : s.to,
         );
     const to = showRef(s.piece, s.move as HoldRef);
     const tops = [
@@ -270,15 +424,15 @@ export function planOf(s: PlanInput): ScrubPlan {
         piece: s.piece,
         move: null,
         sample: () => null,
+        toss: null,
         peak: null,
-        airSeconds: 0,
         top: Math.max(...tops),
     };
     if (to === from)
         return {
             ...base,
             kind: "hold",
-            event: { from: 0, to: 0, state: to, fromState: null },
+            events: [{ from: 0, to: 0, state: to, fromState: null }],
             start: 0,
             // nothing to scrub standing; marching, a few counts of feet
             end: s.feet === "stand" ? 0 : s.length,
@@ -286,12 +440,21 @@ export function planOf(s: PlanInput): ScrubPlan {
     return {
         ...base,
         kind: "change",
-        event: {
-            from: BASE_COUNT,
-            to: BASE_COUNT + s.length,
-            state: to,
-            fromState: from,
-        },
+        events: [
+            { from: 0, to: 0, state: from, fromState: null },
+            {
+                from: BASE_COUNT,
+                to: BASE_COUNT + s.length,
+                state: to,
+                fromState: from,
+            },
+            {
+                from: BASE_COUNT + s.length,
+                to: BASE_COUNT + s.length,
+                state: to,
+                fromState: null,
+            },
+        ],
         start: 0,
         end: s.length,
     };

@@ -49,13 +49,9 @@ const LIFT = {
     underForeEnd: -0.034,
     overTip: 0.026,
 } as const;
-/** At the catch: the elbows out to the sides at shoulder height, so the wrists hang below them. */
-const ELBOW_OUT_RIGHT: Vec3 = [-1, 0.15, 0];
-const ELBOW_OUT_LEFT: Vec3 = [1, 0.15, 0];
-
 /** How far in front of the body a toss turns, clear of the face. */
 const TOSS_PLANE = 0.3;
-/** Shoulder height: where the bolt is when a single leaves the hands. */
+/** Shoulder height: where the bolt is when a toss leaves the hands. */
 const SHOULDER_HEIGHT = 1.4;
 
 /**
@@ -116,7 +112,7 @@ const RIGHT_FLAT = {
 
 /**
  * The grips of the rifle's two flats, as hand keys on the rifle: the one
- * definition the positions and the single toss's release and catch share.
+ * definition the positions and the toss's release and catch share.
  */
 export const RIFLE_GRIPS = {
     leftFlat: LEFT_FLAT,
@@ -218,43 +214,43 @@ const RIFLE_VERTICAL: Hold = {
 };
 
 /**
- * The single: one turn in the plane across the body, left flat to right
- * flat. The push is on the "and" before the release: the right hand
+ * The toss, thrown by its number (owner, 2026-12-12; docs/3d/technique.md):
+ * the cue's `turns` setting is how many times the rifle turns in the air,
+ * and sets how high it goes. It turns in the plane across the body, leaves
+ * from left flat's grips and is caught directly in right flat, where the
+ * performer stays.
+ *
+ * The prep: over the first half count the hands trade to left flat's grips,
+ * going round the rifle one at a time, as it comes up off the waist. The
+ * push is the last quarter count before the release: the right hand
  * presses the butt down while the left lifts under the fore-end, a third
  * of the rifle back from its tip, so the butt drops, the muzzle comes up
  * on the performer's left and goes over the top. Seen by the performer
- * that is clockwise, so `turns` is -1. No dip: the rifle only rises
+ * that is clockwise, so `turnSign` is -1. No dip: the rifle only rises
  * through the prep.
  *
  * A first take: the direction follows the right hand pushing the butt down
- * from right flat (muzzle to the performer's left). The owner has not yet
+ * from a flat (muzzle to the performer's left). The owner has not yet
  * checked it against video.
  */
-const SINGLE: GuardMove = {
-    id: "rifle.toss1",
+const TOSS: GuardMove = {
+    id: "rifle.toss",
     family: "rifle",
     kind: "toss",
-    lead: 0.5,
+    lead: 0.75,
     keys: [
         // the hands have taken left flat's grips and the push starts, the rifle already rising
         { at: -0.25, piece: rifleAcross(1.2, 8), ...LEFT_FLAT },
         // the release: the left hand opens under the bolt at shoulder height, the butt already on its way down
         { at: 0, piece: rifleAcross(SHOULDER_HEIGHT, 30), ...LEFT_FLAT },
     ],
+    // caught in right flat's grips at the waist, the arms already down and waiting
+    ends: "rifle.rightFlat",
     air: {
-        turns: -1,
+        turns: "setting",
+        turnSign: -1,
         plane: "toaster",
         balance: ON.bolt,
-        catchEarly: 0,
-        minLength: 2,
-        // caught level in right flat's grips at the chest, a little under the release, the elbows
-        // out to the sides; ridden down into the next position
-        catch: {
-            at: 0,
-            piece: rifleAcross(1.36, 0),
-            right: { ...RIGHT_FLAT.right, out: ELBOW_OUT_RIGHT },
-            left: { ...RIGHT_FLAT.left, out: ELBOW_OUT_LEFT },
-        },
         // the arms wait as every toss's do (`READY_ARMS`), the eyes on the rifle
         ready: { head: { pitch: 25, roll: 0 } },
     },
@@ -266,6 +262,6 @@ export const RIFLE: GuardFamily = {
         "rifle.leftFlat": LEFT_FLAT_HOLD,
         "rifle.vertical": RIFLE_VERTICAL,
     },
-    moves: { "rifle.toss1": SINGLE },
+    moves: { "rifle.toss": TOSS },
     defaultPosition: "rifle.rightFlat",
 };

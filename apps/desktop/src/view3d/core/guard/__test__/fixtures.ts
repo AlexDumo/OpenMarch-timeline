@@ -42,11 +42,20 @@ export const LEVEL: Hold = {
 const BOTH = { right: { on: 0 }, left: { on: 0.36 } } as const;
 
 export const RELEASE: Vec3 = [-0.18, 1.3, 0.3];
+/** Where `CAUGHT` holds the piece. */
 export const CATCH: Vec3 = [-0.18, 1.2, 0.3];
+/** A position to catch the test toss in: `LEVEL`, moved to `CATCH`. */
+export const CAUGHT: Hold = {
+    ...LEVEL,
+    state: "rifle.caught" as Hold["state"],
+    right: { ...LEVEL.right, wrist: CATCH },
+    left: { ...LEVEL.left, wrist: [CATCH[0] + 0.36, CATCH[1], CATCH[2]] },
+    instrument: { ...LEVEL.instrument, origin: CATCH },
+};
 export const DIP: Vec3 = [-0.15, 1.0, 0.25];
 export const BALANCE = 0.18;
 
-/** One turn in the toaster plane from a level rifle, half a count of prep. */
+/** One turn in the toaster plane from a level rifle, half a count of prep, caught in the position after. */
 export const TOSS: GuardMove = {
     id: "test.toss",
     family: "rifle",
@@ -60,9 +69,6 @@ export const TOSS: GuardMove = {
         turns: 1,
         plane: "toaster",
         balance: BALANCE,
-        catchEarly: 0,
-        minLength: 2,
-        catch: { at: 0, piece: level(CATCH), ...BOTH },
         ready: {
             right: { wrist: [-0.2, 1.3, 0.28], fingers: [0, 1, 0] },
             left: { wrist: [0.2, 1.3, 0.28], fingers: [0, 1, 0] },

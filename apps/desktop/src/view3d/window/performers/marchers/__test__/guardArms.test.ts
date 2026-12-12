@@ -4,8 +4,8 @@
  * author who trips one of these: here is what they are.
  *
  * - No jump: no arm bone turns more than `MAX_TURN` (40 degrees) between
- *   two samples in a row. The worst honest case today is 36, the left
- *   forearm coming down from overhead to a rifle toss's catch.
+ *   two samples in a row. The worst honest case today is 38, the left
+ *   hand going round the rifle in a rifle toss's prep out of right flat.
  * - Thickness: neither the forearm nor the hand is turned more than
  *   `MAX_TWIST` (100 degrees) about its length from the bone before it.
  *   The worst honest case today is 82.
@@ -28,12 +28,15 @@ import {
     type HoldRef,
 } from "@/view3d/core/guard";
 import { airBucket } from "@/view3d/core/guard/arc";
+import type { GuardMove } from "@/view3d/core/guard/move";
 import {
     airCounts,
     moveSpan,
     playedLength,
     sampleChange,
     sampleMove,
+    tossTurns,
+    type MoveContext,
 } from "@/view3d/core/guard/sample";
 import type { Hold } from "@/view3d/core/instruments/holds";
 import { SAMPLES_PER_COUNT } from "@/view3d/render/bakeLayout";
@@ -59,9 +62,9 @@ async function skeletonOf(): Promise<THREE.Skeleton> {
 const DEG = 180 / Math.PI;
 /**
  * The most an arm bone may turn between two baked samples, degrees. The
- * fastest honest turn today is the left forearm coming down from overhead
- * to a rifle toss's catch, 36 (a hand coming back to the flag's pole at
- * the end of a drop spin is 34). A bone whose roll jumps to the other way
+ * fastest honest turn today is the left hand going round the rifle in a
+ * rifle toss's prep out of right flat, 38 (a hand coming back to the
+ * flag's pole at the end of a drop spin is 34). A bone whose roll jumps to the other way
  * round turns about 180, and the renderer, which blends neighboring
  * samples, draws the arm collapsed between them.
  */
@@ -161,11 +164,50 @@ function worstTurn(skeleton: THREE.Skeleton, holds: Hold[]) {
     return worst;
 }
 
+/** `move` out of `ref` and into `into` as it bakes, and its name: at a length, and for a toss a number and a prep. */
+function moveRow(
+    family: GuardFamilyId,
+    move: GuardMove,
+    [ref, into]: [HoldRef, HoldRef],
+    asked: number,
+    turns?: number,
+    prep?: number,
+): { name: string; holds: Hold[] } {
+    const length = playedLength(move, asked);
+    const ctx: MoveContext = {
+        length,
+        airSeconds: airBucket(
+            airCounts(move, length) * 0.5,
+            tossTurns(move, turns),
+        ),
+        from: holdOf(family, ref),
+        to: holdOf(family, into),
+    };
+    if (turns !== undefined) ctx.turns = turns;
+    if (prep !== undefined) ctx.prep = prep;
+    const { lead, total } = moveSpan(move, length, prep);
+    // whole samples, as the row bakes (`workRowSpec`): the last is at or past the move's end
+    const frames = Math.ceil(total * SAMPLES_PER_COUNT - 1e-6);
+    const holds: Hold[] = [];
+    for (let i = 0; i <= frames; i++)
+        holds.push(sampleMove(move, ctx, i / SAMPLES_PER_COUNT - lead).hold);
+    const toss =
+        (turns === undefined ? "" : `, a ${turns}`) +
+        (prep === undefined ? "" : `, ${prep} counts of prep`);
+    return {
+        name: `${move.id} from ${ref} into ${into}, ${length} counts${toss} (sample 0 is count ${-lead})`,
+        holds,
+    };
+}
+
 /**
- * Every registered move over every position at three lengths, and from
- * every position into every other (a move settles into a position that
- * arrives as it ends) at one; and every change of position. Sampled as
- * they bake.
+ * Every registered move and every change of position, sampled as they
+ * bake. A move that ends in a position of its own (a toss, caught in it)
+ * plays out of every position into that one: at three lengths, the
+ * shortest included, for a 1 and a 6, and at one length with the shorter
+ * preps a move right behind another has. A move without one plays over
+ * every position at three lengths, and from every position into every
+ * other (it settles into a position that arrives as it ends) at one.
  */
 function* everyRow(): Generator<{ name: string; holds: Hold[] }> {
     for (const [family, { positions, moves }] of Object.entries(
@@ -176,33 +218,26 @@ function* everyRow(): Generator<{ name: string; holds: Hold[] }> {
             ...(Object.keys(positions) as HoldRef[]),
         ];
         for (const move of Object.values(moves))
-            for (const ref of refs)
-                for (const into of refs)
-                    for (const asked of ref === into ? [2, 3, 4] : [2]) {
-                        const length = playedLength(move, asked);
-                        const ctx = {
-                            length,
-                            airSeconds: airBucket(
-                                airCounts(move, length) * 0.5,
-                            ),
-                            from: holdOf(family, ref),
-                            to: holdOf(family, into),
-                        };
-                        const { lead, total } = moveSpan(move, length);
-                        const holds: Hold[] = [];
-                        for (let i = 0; i <= total * SAMPLES_PER_COUNT; i++)
-                            holds.push(
-                                sampleMove(
-                                    move,
-                                    ctx,
-                                    i / SAMPLES_PER_COUNT - lead,
-                                ).hold,
-                            );
-                        yield {
-                            name: `${move.id} from ${ref} into ${into}, ${length} counts (sample 0 is count ${-lead})`,
-                            holds,
-                        };
+            for (const ref of refs) {
+                if (move.ends !== undefined) {
+                    const ends: [HoldRef, HoldRef] = [
+                        ref,
+                        move.ends as HoldRef,
+                    ];
+                    const numbers =
+                        move.air?.turns === "setting" ? [1, 6] : [undefined];
+                    for (const turns of numbers) {
+                        for (const asked of [1, 2, 4])
+                            yield moveRow(family, move, ends, asked, turns);
+                        for (const prep of [move.lead / 2, 0])
+                            yield moveRow(family, move, ends, 2, turns, prep);
                     }
+                    continue;
+                }
+                for (const into of refs)
+                    for (const asked of ref === into ? [2, 3, 4] : [2])
+                        yield moveRow(family, move, [ref, into], asked);
+            }
         for (const from of refs)
             for (const to of refs) {
                 if (from === to) continue;
@@ -266,11 +301,11 @@ describe("the arms through guard moves and changes of position", () => {
         // a level rifle with its wrists on the line, as the rifle's up was before right flat: a
         // palm on a hand bent back at the wrist, as right flat's are, the arm reads another way
         const under = palmWritten(LEVEL, 40, -30);
-        const move = GUARD_FAMILIES.rifle.moves["rifle.toss1"];
-        const ctx = { length: 2, airSeconds: 0.5, from: under, to: under };
+        const move = GUARD_FAMILIES.rifle.moves["rifle.toss"];
+        const ctx = { length: 2, airSeconds: 0.75, from: under, to: under };
         const { lead, total } = moveSpan(move, 2);
         const holds: Hold[] = [];
-        for (let i = 0; i <= total * SAMPLES_PER_COUNT; i++)
+        for (let i = 0; i <= Math.ceil(total * SAMPLES_PER_COUNT); i++)
             holds.push(
                 sampleMove(move, ctx, i / SAMPLES_PER_COUNT - lead).hold,
             );
@@ -279,12 +314,14 @@ describe("the arms through guard moves and changes of position", () => {
         expect(holds[1].right.palm).toBeUndefined();
         expect(firstWrung(skeleton, holds)).toBeNull();
         expect(worstTurn(skeleton, holds).turn).toBeLessThan(MAX_TURN);
-        // the first step out of it and the last step back into it are small
+        // the first step out of it is small, and so is the last into it: the catch, where
+        // the arms have been on its grips for a quarter count
         const last = holds.length - 1;
         expect(worstTurn(skeleton, holds.slice(0, 2)).turn).toBeLessThan(10);
-        expect(
-            worstTurn(skeleton, holds.slice(last - SAMPLES_PER_COUNT - 1)).turn,
-        ).toBeLessThan(10);
+        expect(holds[last].right.palm).toBeDefined();
+        expect(worstTurn(skeleton, holds.slice(last - 1)).turn).toBeLessThan(
+            10,
+        );
     });
 
     it("a change between two palm-written positions turns the hands steadily, not all at once halfway", async () => {

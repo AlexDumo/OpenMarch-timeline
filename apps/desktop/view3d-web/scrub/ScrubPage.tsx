@@ -33,6 +33,7 @@ import {
     PlayIcon,
 } from "@phosphor-icons/react";
 import type { GuardFamilyId, HoldRef } from "@/view3d/core/guard";
+import { MAX_TOSS, tossCounts } from "@/view3d/core/guard/arc";
 import { SKIN_TONES, sectionUniform } from "@/view3d/core/marchers/looks";
 import {
     hornPlay,
@@ -49,6 +50,7 @@ import {
     FT,
     PIECES,
     STEP_M,
+    eventAt,
     framingOf,
     movesOf,
     parseState,
@@ -74,6 +76,12 @@ export interface ScrubApi {
         rows: string[];
         peakFt: number | null;
         airSeconds: number;
+        /** A toss's number, the counts it is in the air, the count it is caught on and its number's nominal peak. */
+        turns: number | null;
+        length: number | null;
+        natural: number | null;
+        catchAt: number | null;
+        nominalPeakFt: number | null;
     };
     /** One view at count `t` as a PNG data URL, and what the sampler says of that count. */
     shot(
@@ -125,6 +133,20 @@ const positionLabel = (ref: HoldRef) =>
 
 /** The "Position after" picker's choice for the position underneath: no `to`. */
 const SAME = "same";
+/** The "Then again" picker's choice for one move: no `again`. */
+const ONCE = "once";
+/** Counts after the first move ends that the page can start it again. */
+const AGAIN_OPTIONS = [0, 0.5, 1, 2];
+/** A count as the readout says it: whole, or to two places. */
+const counts = (n: number) =>
+    String(Math.round(n * 100) / 100) + (n === 1 ? " count" : " counts");
+
+/** What the readout says of a toss: its number, its length, the count it is caught on and how high it peaks. */
+function tossLine(plan: ScrubPlan): string {
+    const toss = plan.toss;
+    if (!toss) return "";
+    return `a ${toss.turns} · ${counts(toss.length)} · caught on count ${toss.catchAt} · peak ${(toss.peak / FT).toFixed(1)} ft`;
+}
 
 /** What the sampler says of count `t`, for a readout or a sheet's label. */
 function noteAt(plan: ScrubPlan, t: number): string {
@@ -218,16 +240,27 @@ export function ScrubPage() {
     );
 
     // everything but the count: scrubbing doesn't plan or bake again
-    const { piece, move, from, to, length, bpm, feet, view, step, zoom, t } =
-        state;
+    const {
+        piece,
+        move,
+        from,
+        to,
+        length,
+        turns,
+        again,
+        bpm,
+        feet,
+        view,
+        step,
+        zoom,
+        t,
+    } = state;
     const plan = useMemo(
-        () => planOf({ piece, move, from, to, length, bpm, feet }),
-        [piece, move, from, to, length, bpm, feet],
+        () =>
+            planOf({ piece, move, from, to, length, turns, again, bpm, feet }),
+        [piece, move, from, to, length, turns, again, bpm, feet],
     );
-    const hornRows = useMemo(
-        () => hornRowsOf([plan.event], plan.piece),
-        [plan],
-    );
+    const hornRows = useMemo(() => hornRowsOf(plan.events, plan.piece), [plan]);
     const looks = useMemo<MarcherSlotLook[]>(
         () => [
             {
@@ -271,29 +304,34 @@ export function ScrubPage() {
 
     // the count stays inside what the plan scrubs
     const count = Math.min(plan.end, Math.max(plan.start, t));
-    const latest = useRef({ plan, state, count });
-    latest.current = { plan, state, count };
+    const latest = useRef({ plan, state, count, bodies });
+    latest.current = { plan, state, count, bodies };
+
+    /** Sets the Horn/Equipment channel to the event the plan plays at count `at`, as `MarcherMotion` does over a show. */
+    const playAt = useCallback((at: number) => {
+        const { plan, bodies } = latest.current;
+        bodies?.setHorn(
+            0,
+            hornPlay(eventAt(plan, at), plan.piece, bodies.bake.rows),
+        );
+    }, []);
 
     const draw = useCallback(() => {
         const { plan, state, count } = latest.current;
+        playAt(count);
         stageRef.current?.draw(
             frameAt(plan, state, count),
             viewsOf(state.view),
         );
-    }, []);
+    }, [playAt]);
 
     // what the channels play, as `MarcherMotion` sets them from a show's events
     useEffect(() => {
         const stage = stageRef.current;
         if (!stage) return;
         stage.setBodies(bodies);
-        if (bodies) {
+        if (bodies)
             bodies.setClip(0, { row: bodies.bake.rows[FEET_ROW[feet]] });
-            bodies.setHorn(
-                0,
-                hornPlay(plan.event, plan.piece, bodies.bake.rows),
-            );
-        }
         draw();
         return () => stage.setBodies(null);
     }, [bodies, plan, feet, draw]);
@@ -342,13 +380,21 @@ export function ScrubPage() {
                     end: plan.end,
                     rows: hornRows,
                     peakFt: plan.peak === null ? null : plan.peak / FT,
-                    airSeconds: plan.airSeconds,
+                    airSeconds: plan.toss?.airSeconds ?? 0,
+                    turns: plan.toss?.turns ?? null,
+                    length: plan.toss?.length ?? null,
+                    natural: plan.toss?.natural ?? null,
+                    catchAt: plan.toss?.catchAt ?? null,
+                    nominalPeakFt: plan.toss
+                        ? plan.toss.nominalPeak / FT
+                        : null,
                 };
             },
             shot: (at, which, width, height) => {
                 const { plan, state } = latest.current;
                 const stage = stageRef.current;
                 if (!stage) throw new Error("the stage isn't up");
+                playAt(at);
                 return {
                     url: stage.shot(
                         frameAt(plan, state, at),
@@ -363,7 +409,7 @@ export function ScrubPage() {
         return () => {
             delete window.scrub;
         };
-    }, [ready, hornRows]);
+    }, [ready, hornRows, playAt]);
 
     const stepTo = (to: number) => {
         setPlaying(false);
@@ -373,6 +419,8 @@ export function ScrubPage() {
     const moves = movesOf(piece);
     const positions = positionsOf(piece);
     const note = noteAt(plan, count);
+    const numbered = plan.move?.air?.turns === "setting";
+    const natural = tossCounts(turns, 60 / bpm);
     const missing = bodies
         ? hornRows.filter((r) => bodies.bake.rows[r] === undefined)
         : [];
@@ -458,7 +506,12 @@ export function ScrubPage() {
                         </SelectContent>
                     </Select>
                 </Field>
-                {plan.kind === "move" && (
+                {plan.kind === "move" && plan.move?.ends !== undefined && (
+                    <p className="text-sub text-text-subtitle">
+                        Caught in {plan.move.ends}, where the performer stays.
+                    </p>
+                )}
+                {plan.kind === "move" && plan.move?.ends === undefined && (
                     <Field label="Position after">
                         <Select
                             value={to ?? SAME}
@@ -477,6 +530,54 @@ export function ScrubPage() {
                                 {positions.map((ref) => (
                                     <SelectItem key={ref} value={ref}>
                                         {positionLabel(ref)}
+                                    </SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+                    </Field>
+                )}
+                {numbered && (
+                    <div className="grid grid-cols-2 items-end gap-8">
+                        <NumberField
+                            label={`Number (1 to ${MAX_TOSS})`}
+                            value={turns}
+                            min={1}
+                            step={1}
+                            onChange={(v) =>
+                                set({
+                                    turns: Math.min(MAX_TOSS, Math.round(v)),
+                                })
+                            }
+                        />
+                        <Button
+                            variant="secondary"
+                            size="compact"
+                            disabled={length === natural}
+                            onClick={() => set({ length: natural, t: 0 })}
+                        >
+                            Natural length: {natural}
+                        </Button>
+                    </div>
+                )}
+                {plan.kind === "move" && (
+                    <Field label="Then the same move again">
+                        <Select
+                            value={again === null ? ONCE : String(again)}
+                            onValueChange={(v) =>
+                                set({ again: v === ONCE ? null : Number(v) })
+                            }
+                        >
+                            <SelectTriggerButton
+                                label="Then again"
+                                className="w-full px-12"
+                            />
+                            <SelectContent>
+                                <SelectItem value={ONCE}>no</SelectItem>
+                                {AGAIN_OPTIONS.map((gap) => (
+                                    <SelectItem key={gap} value={String(gap)}>
+                                        {gap === 0
+                                            ? "on the count it ends"
+                                            : `${counts(gap)} after it ends`}
                                     </SelectItem>
                                 ))}
                             </SelectContent>
@@ -532,14 +633,18 @@ export function ScrubPage() {
                     />
                 </Field>
                 <dl className="text-sub text-text-subtitle mt-auto flex flex-col gap-8">
-                    {plan.peak !== null && (
+                    {plan.toss && (
                         <div>
                             <dt className="text-text">Orange line</dt>
                             <dd>
-                                Where the balance point peaks in free fall at
-                                this tempo: {(plan.peak / FT).toFixed(1)} ft.
-                                The row is baked for {plan.airSeconds} s in the
-                                air.
+                                Where the balance point peaks:{" "}
+                                {(plan.toss.peak / FT).toFixed(1)} ft off the
+                                ground. A {plan.toss.turns} at its usual height
+                                peaks at{" "}
+                                {(plan.toss.nominalPeak / FT).toFixed(1)} ft and
+                                takes {counts(plan.toss.natural)} at this tempo.
+                                The row is baked for {plan.toss.airSeconds} s in
+                                the air.
                             </dd>
                         </div>
                     )}
@@ -620,7 +725,7 @@ export function ScrubPage() {
                         onValueChange={([v]) => stepTo(v)}
                     />
                     <div
-                        className="text-body w-280 shrink-0 font-mono whitespace-nowrap"
+                        className="text-body shrink-0 font-mono whitespace-nowrap"
                         data-testid="scrub-readout"
                     >
                         count {count.toFixed(2)}
@@ -628,6 +733,12 @@ export function ScrubPage() {
                             <span className="text-text-subtitle">
                                 {" "}
                                 · {note}
+                            </span>
+                        )}
+                        {plan.toss && (
+                            <span className="text-text-subtitle">
+                                {" "}
+                                · {tossLine(plan)}
                             </span>
                         )}
                     </div>

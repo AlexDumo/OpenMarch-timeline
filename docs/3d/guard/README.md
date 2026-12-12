@@ -8,8 +8,8 @@ the design in [plans/2026-12-10-guard-moves.md](../plans/2026-12-10-guard-moves.
 says more, the code wins.
 
 Built so far: the rifle's `rifle.rightFlat`, `rifle.leftFlat` and
-`rifle.vertical`, the rifle single toss
-(`rifle.toss1`) and the flag drop spin (`flag.dropSpin`). The sabre has holds
+`rifle.vertical`, the rifle toss, thrown by its number
+(`rifle.toss`), and the flag drop spin (`flag.dropSpin`). The sabre has holds
 and no positions or moves yet. Counts and technique rules are in
 [technique.md](../technique.md); the channel and bake are in
 [performer-behavior.md](../performer-behavior.md) sections 2.2 and 8.3.
@@ -23,6 +23,8 @@ and no positions or moves yet. Counts and technique rules are in
 | The cue value for either | `packages/core/src/cues/library/guard<Family>.ts` (`position(...)` or `toss(...)`)             |
 | The registry             | `core/guard/index.ts`: `GUARD_FAMILIES` joins the three family files                           |
 | The sampler              | `core/guard/sample.ts` (`sampleMove`, `sampleChange`), with `pose.ts`, `frame.ts` and `arc.ts` |
+| A toss's number and arc  | `core/guard/arc.ts` (`TOSS_SECONDS`, `tossCounts`, `riseFor`)                                  |
+| A piece's cross-section  | `core/guard/section.ts`: which face of the piece a hand is on                                  |
 | The format's types       | `core/guard/move.ts` (`GuardMove`, `MoveKey`, `HandKey`)                                       |
 | The checks               | `core/guard/__test__/checkMove.ts` (`checkMove`, `checkChange`)                                |
 | The piece's model        | `core/instruments/guard.ts`: where its origin, ends and landmarks are                          |
@@ -39,11 +41,11 @@ the state `"up"`, and the channel names it `up`.
 
 A position may be built from a move's grips: the rifle's two flats are
 `RIFLE_GRIPS` (hand keys on the rifle) on one line, turned into a hold with
-`poseOfKey` and `holdOfPose`, and the single toss releases from left flat's
-grips and is caught in right flat's. One definition, so they can't drift.
+`poseOfKey` and `holdOfPose`, and the toss releases from left flat's
+grips and is caught in right flat itself. One definition, so they can't drift.
 
 **A move** is keyed poses of the piece and both hands, in counts, in a
-`GuardMove`. It is filed under its cue value's id: `"rifle.toss1"`,
+`GuardMove`. It is filed under its cue value's id: `"rifle.toss"`,
 `"flag.dropSpin"`. `kind` is `"toss"` or `"spin"`.
 
 ## What each author edits
@@ -58,19 +60,26 @@ Box B (flag), C (rifle) and D (sabre) each work in their own family's files.
   `sabre.set` have values and no hold yet.
 - **A move:** add the `GuardMove` to `core/guard/<family>.ts` and list it in
   `moves` under its id. Its cue value must exist. Today these do:
-  `flag.dropSpin`, `flag.toss1`, `rifle.dropSpin`, `rifle.toss1`,
-  `rifle.toss2`, `sabre.toss1`. A new one is
-  `toss("<family>.<id>", name, label, RIFLE, 2)` in the family's cue file.
+  `flag.dropSpin`, `flag.toss1`, `rifle.dropSpin`, `rifle.toss`,
+  `sabre.toss`. A new one is
+  `toss("<family>.<id>", name, label, RIFLE, 2)` in the family's cue file;
+  one thrown by its number adds `{ settings: [TOSS_TURNS] }`, as the rifle's
+  does.
 - **A new cue value's id:** add it to the family's pinned list in
   `packages/core/src/cues/__test__/guard<Family>.test.ts`, at the same place
   as in the cue file. Shows store these ids, so never rename, reorder or
   remove one. A move or hold for a value that already exists does not touch
-  it. The one exception was the owner's (2026-12-12: modern color guard
-  names): `rifle.portArms` became `rifle.rightFlat` and `rifle.present`
-  became `rifle.vertical`. A renamed id stays in `CUE_VALUE_ALIASES`
+  it. The exceptions were the owner's (2026-12-12): modern color guard
+  names made `rifle.portArms` `rifle.rightFlat` and `rifle.present`
+  `rifle.vertical`, and one toss thrown by its number replaced
+  `rifle.toss1`, `rifle.toss2` (both now `rifle.toss`) and `sabre.toss1`
+  (`sabre.toss`). A renamed id stays in `CUE_VALUE_ALIASES`
   (`packages/core/src/cues/library.ts`), which every value lookup goes
   through, so compile and the 3D View see the new id for a stored old one
-  and no picker offers the old one.
+  and no picker offers the old one. When the old id said something the new
+  value says with a setting, `CUE_ALIAS_SETTINGS` gives that setting's
+  default for cues stored under it: a stored `rifle.toss2` is a toss whose
+  `turns` is 2.
 - **Its test:** add or extend `core/guard/__test__/<family>.test.ts` (`rifle`
   and `flag` exist; the sabre's does not). It calls `checkMove`.
 
@@ -84,20 +93,20 @@ the guard values and the order of the three families.
 
 ```ts
 const MY_TOSS: GuardMove = {
-    id: "rifle.toss2",
-    family: "rifle",
+    id: "sabre.toss",
+    family: "sabre",
     kind: "toss",
-    lead: 0.5,
+    lead: 0.75,
     keys: [
         { at: -0.25, piece: /* frame */, right: { on: 0 }, left: { on: 0.3 } },
         { at: 0, piece: /* frame */, right: { on: 0 }, left: { on: 0.3 } }, // the release
     ],
-    air: { turns: -2, plane: "toaster", balance: 0.125, catchEarly: 0,
-           minLength: 3, catch: { /* a MoveKey */ } },
+    ends: "sabre.set", // the position it is caught in
+    air: { turns: "setting", turnSign: -1, plane: "toaster", balance: 0.125 },
 };
-export const RIFLE: GuardFamily = {
+export const SABRE: GuardFamily = {
     positions: { /* ... */ },
-    moves: { "rifle.toss1": SINGLE, "rifle.toss2": MY_TOSS },
+    moves: { "sabre.toss": MY_TOSS },
 };
 ```
 
@@ -174,20 +183,21 @@ key needs at least one hand on the piece. Keys are strictly in order.
   end before a change of piece it releases after, and then plays nothing.
 - `keys`: the prep. The first key is after `-lead` (at `-lead` the piece is
   still in the position before). The last is at 0: the release.
-- `air.turns`: whole turns, signed. In the toaster plane (across the body) a
-  positive turn is counterclockwise as the performer sees it. In the
-  `parallel` (level) and `45` planes a positive turn is counterclockwise seen
-  from above; on the 45 plane the performer sees that as clockwise. The rifle
-  single is `-1`: clockwise from the performer's view.
+- `ends`: the position the toss is caught in, by its id
+  (`"rifle.rightFlat"`). The catch is that position's hold exactly, and
+  the performer stays in it (see Timing). Catching in another position is a
+  matter of data: the sampler catches into whatever position it is given.
+  Without `ends` a toss is caught in the position the performer was in.
+- `air.turns`: `"setting"` for a toss thrown by its number: it turns the
+  cue's `turns` setting times (1 to 10), the way `air.turnSign` says (1 or
+  -1; absent: 1). Or a whole number, signed, for a toss that always turns
+  that many times. In the toaster plane (across the body) a positive turn
+  is counterclockwise as the performer sees it. In the `parallel` (level)
+  and `45` planes a positive turn is counterclockwise seen from above; on
+  the 45 plane the performer sees that as clockwise. The rifle toss's
+  `turnSign` is `-1`: clockwise from the performer's view.
 - `air.balance`: meters along +Z from the origin to the balance point. The
   piece turns about it and it follows the arc.
-- `air.catchEarly`: `0` or `0.5` counts before the cue's last click that the
-  piece is caught.
-- `air.minLength`: the shortest cue it plays at. A shorter cue plays at this
-  length. It must leave time in the air.
-- `air.catch`: a `MoveKey` for the piece's frame and hands as it lands (its
-  `at` is ignored). It must be less than 90 degrees from the release, because
-  whole turns can't land it further round.
 - `air.ready`: optional. The arms while the piece is up, and the head.
   Leave the arms out and they wait as every toss's do (`READY_ARMS` in
   `pose.ts`; owner, 2026-12-11): the left arm straight up from the
@@ -196,9 +206,24 @@ key needs at least one hand on the piece. Keys are strictly in order.
   the body. Do not retype it. A toss with free-hand work of its own gives
   that arm a `HandKey`: `ready: { left: { wrist, fingers, out?, palm? } }`
   overrides the left and keeps the right; `ready: { head: { pitch: 25,
-roll: 0 } }` only tips the head. The arms take a quarter count (at most
-  a quarter of the air time) to leave the release grips and as long to
-  reach the catch grips, and are on them as the piece lands.
+roll: 0 } }` only tips the head.
+
+**In the air** the piece's balance point follows the arc into the catch
+position and the piece turns its number of times at a steady rate, however
+long the air is. It stays in its plane: what the catch position differs
+from the release by is split into a swing in the plane, which joins the
+turns the short way round, and a roll about the piece's own length, which
+is eased in beside it. So a catch position must not be half a turn round
+from the release in the plane (`checkMove` says so).
+
+**The arms in the air** (`sample.ts`; owner, 2026-12-12): they are on the
+catch position's grips, at its height and still, a quarter count before
+the piece lands (`HANDS_EARLY`). Before that each arm swings about its
+shoulder from the release to where it waits and from there to the catch
+grips, its wrist going 1.8 meters a count on average (never in under 0.3
+of a count), and waits between. A short air has no time for both trips:
+the arm then goes only as far toward where it waits as the time allows,
+and is still on the catch grips on time.
 
 **A spin** (`kind: "spin"`):
 
@@ -214,66 +239,121 @@ roll: 0 } }` only tips the head. The arms take a quarter count (at most
   reason.
 
 **At the ends.** A toss leaves the position before through its prep keys
-(from `-lead`), and after the catch it settles into the position after,
-reaching it a count after the catch (one and a half with `catchEarly: 0.5`),
-on the click of count `L + 1`. A spin blends from the position before
-over its first quarter count and into the position after over its last.
+(from `-lead`) and ends at its catch, in its catch position: there is no
+settle. A spin blends from the position before over its first quarter
+count and into the position after over its last.
 
-The position after is usually the position before. It is another one when a
-Position cue brings one in as the move ends (see Timing), so every move must
-work between any two of its family's positions.
+For a spin the position after is usually the position before. It is another
+one when a Position cue brings one in as the spin ends (see Timing), so a
+spin must work between any two of its family's positions. A toss must work
+out of every position of its family.
 
 A spin's blend carries each hand with the piece. A hand that cannot stay on
 the piece without leaving the arm's reach lets go, its wrist goes straight
 to where the other pose has it, and it takes the piece again when the blend
 is over (`MoveSample.on` says which hands hold it at each instant). That
-rule is for a spin's two blends only. A toss's prep and settle always carry
-the hands with the piece, so a position too far from the toss's release or
-catch grips takes a wrist out of reach and fails `checkMove`: move the
-position or the grips.
+rule is for a spin's two blends only. A toss's prep always carries the
+hands with the piece, so a position too far from the toss's release grips
+takes a wrist out of reach and fails `checkMove`: move the position or the
+grips.
+
+**A hand that trades faces goes round the piece** (owner, 2026-12-12;
+`changePose` in `pose.ts`). In every change from one pose to another (a
+change of position, a toss's prep out of a position, a spin's blends), a
+hand that lies on top of the piece in the one and under it in the other
+does not pass through it. It lets go, its middle swings round the outside
+of the piece's cross-section (`section.ts`) on the side its wrist is on,
+0.04 m clear of the corners, and it takes the piece again on the other
+face; `MoveSample.on` is false for it on the way. When both hands trade
+faces they go one after the other, the one on top first, so one hand always
+has the piece: the first in the first half of the change, the second in the
+second. A hand "lies on a face" when its middle (a palm's length from the
+wrist along the fingers) is at or past the section's top or bottom, within
+its width: what a key's `lift` says. A hand wrapped round the piece, its
+middle on the piece's line, is on neither face and is carried as before.
+The rifle's two flats trade both hands, so a change between them, and the
+toss's prep out of right flat, are two trips.
 
 ## Timing
 
-Counts are inclusive ([technique.md](../technique.md), "Counting and
-facing"). A toss of length `L` on count 1:
+The owner's rulings of 2026-12-12 ([technique.md](../technique.md), "Color
+guard and props") replaced the first version of this section.
 
-- the prep starts `lead` counts before the click of 1;
-- it is released on the click of 1 and caught on the click of `L`, or half a
-  count earlier with `catchEarly: 0.5`. Time in the air is `L - 1 -
-catchEarly` counts;
-- it settles into the position after on the way to the next count, and the
-  hold resumes on count `L + 1`;
-- a cue shorter than `minLength` plays at `minLength`.
+**A toss is thrown by its number.** `rifle.toss` takes one cue setting,
+`turns`: a whole number from 1 to 10, 1 when the cue gives none. It is the
+toss's rotations, and it sets how high the toss goes.
 
-A longer cue is a higher, slower toss. The rise comes from the seconds in the
-air at the tempo of the release count, rounded to a quarter second
-(`airBucket`, never below one bucket): the balance point peaks `g t^2 / 8`
-above the straight line from release to catch, kept between 0.3 m and 6 m
-(about 1 ft to 20 ft). The rise stops growing at 2.21 s, so the buckets stop
-at 2.25 s: every longer toss shares that arc. At 120 bpm a length-2 rifle single is in the air for
-one count, 0.5 s, and rises about 1 ft. Tempos that round alike share one
-baked row.
+A toss of length `L` on count `c`:
 
-**A move settles into the position that arrives as it ends.** A toss on 5
-for 2 counts covers counts 5 and 6. Cue `rifle.vertical` on 7 and the toss
-does not come back to the position it left: it goes from the catch straight
-into vertical and is there on the click of 7. The same happens for a
-position cued inside the move, which the cue compile brings in on the count
-after the move's last. The rule (`hornChannel.ts`): a position that takes
-effect no later than the move has settled (`length` counts after its
-release) is the move's position after. Its own snap or transition is not
-played. The 2D figures show the old position until the click the new one
-takes effect and the new one from it, never early.
+- the prep starts `lead` counts before the click of `c`;
+- it is released on the click of `c` and caught on the click of `c + L`:
+  `L` whole counts in the air, and the catch always on a beat. The
+  shortest toss is one count;
+- it is caught directly in its `ends` position and the row ends there.
 
-A position that lands later is an ordinary change after the move, and
-starts no sooner than the move has settled. A move cued inside another move
-cuts it from its own start. A position that only renames the hold under the
-move (right flat is the rifle's `up`) changes nothing.
+**The natural length.** Each number has a nominal time in the air, in
+seconds, whatever the tempo (`TOSS_SECONDS` in `arc.ts`): 0.48, 0.71, 0.95,
+1.19, 1.43, 1.75, 2.05, 2.35, 2.6 and 2.85 for a 1 to a 10. It is a first
+take, from physics on a guard release-point chart at about 126 bpm,
+smoothed above a five. `tossCounts(turns, secondsPerCount)` is the length a
+toss of that number takes at a tempo: the nominal time in whole counts,
+never under one. A six is 6 counts at about 200 bpm, 4 at 120 and 3 at 100.
+The scrub page's "Natural length" button uses it, and the Position lane (a
+later box) will offer it as the length when a toss is placed. The cue
+library's default length for a toss is 1.
 
-For an author this means a move's row is baked for each pair of positions a
-show uses (`work:rifle:rifle.toss1:up>rifle.vertical:L2:a0.5`), and the move
-has to pass its checks between every two positions of its family, not only
-over each one.
+**The height follows the number.** The balance point peaks above the
+straight line from release to catch by free fall for the actual time in
+the air, `g t^2 / 8`, at the tempo of the release count, kept inside a band
+around the number's nominal rise (free fall for its nominal time): from 0.6
+to 1.5 times it (`riseFor`). A toss at its natural length peaks at its
+number's usual height (a 1 about 1 ft above that line, a 6 about 12 ft); a
+catch dragged a count early or late is lower or higher within the band;
+past it the piece hangs or drops instead. The seconds in the air are
+rounded to a quarter second (`airBucket`), never below one bucket and never
+outside the buckets where the number's band stops changing the rise, so
+tempos that round alike share one baked row.
+
+**The performer stays in the catch position.** After a move with `ends` the
+performer holds that position until their next lasting Position cue starts,
+then changes to it by that cue's own transition. The cue compile reports
+the value underneath a momentary move again when the move ends; the planner
+(`hornChannel.ts`, whose header has the rule in full) does not take that
+for a change back. It keeps the cue of the last position segment it saw and
+skips every later segment of that same cue while the performer is in a
+catch position. The first position segment of another cue is the next
+position. The 2D figures show the catch position from the catch. Right flat
+is the rifle's `up`, so a rifle toss out of the default makes no new look.
+An Equipment cue still resets to the new piece's default.
+
+A position that takes effect on the very count of a catch has no time
+before it. The toss wins until it is caught, and the change plays from the
+catch as a snap (0.2 s, never more than a count).
+
+**Back to back.** A move starts from wherever the performer is: the catch
+position of the move before it, or the position underneath. When there is
+less time than `lead` since the performer came to rest (the catch of the
+move before, the click of the change before), the prep is that much
+shorter: it plays its keys that much faster and goes only that share of the
+way from the position toward them, so it moves no faster than the whole
+prep. With no time at all (a release on the count of a catch) the toss
+leaves from the position itself. `checkMove` plays every toss with its
+whole prep, half of it and none.
+
+**A spin settles into the position that arrives as it ends.** A move
+without `ends` blends back into the position underneath, or into a position
+that takes effect no later than the spin has settled (`length` counts after
+its first click): that position's own snap or transition is not played, and
+the 2D figures show the old position until the click the new one takes
+effect. A position that lands later is an ordinary change, and starts no
+sooner than the spin has settled.
+
+**Row names.** A move's row is baked for everything it depends on:
+`work:rifle:rifle.toss:rifle.vertical>up:L4:a2:n6` is the toss out of
+vertical, caught in right flat (the rifle's `up`), 4 counts and 2 s in the
+air, a 6. `:p0.375` follows when the prep is shorter than the lead. So a
+toss has to pass its checks out of every position of its family, and a
+spin between every two.
 
 ## What a position may not set
 
@@ -301,23 +381,26 @@ that grips further off reads as not held, and the checks fail loudly.
 The same file runs `checkChange` on every change between two of a family's
 holds and positions (`up`, `carry`, `trail` and each position, each way), so
 a new position is checked against all the others without a line of test:
-every wrist stays within reach, a hand that holds the piece at both ends
-stays on it, and the whole piece stays out of the head and the torso on the
-way. It also runs `checkMove` on every registered move over each of those
-holds and to and from `up`, as a floor under the family's own test.
+every wrist stays within reach, a hand the sampler says is on the piece is
+on it, one hand always has the piece when a hand holds it at both ends, no
+hand trades faces of the piece through it, and the whole piece stays out of
+the head and the torso on the way. It also runs `checkMove` on every
+registered move out of each of those holds (a toss into its `ends`; a spin
+over each, and to and from `up`), as a floor under the family's own test.
 
 ## What the arms must stay inside
 
 `apps/desktop/src/view3d/window/performers/marchers/__test__/guardArms.test.ts`
-poses every registered move over every position of its family and from each
-position into each other, and every change of position, on the real
-skeleton, sample by sample as the bake poses them. Its header states the
+poses every registered move (a toss out of every position of its family,
+for a 1 and a 6, at three lengths and with the shorter preps; a spin over
+every position and from each into each other) and every change of position,
+on the real skeleton, sample by sample as the bake poses them. Its header states the
 limits:
 
 - **No jump:** no arm bone turns more than 40 degrees between two samples in
-  a row. The worst case today is 36, the left forearm coming down from overhead to
-  a rifle toss's catch (34: a hand coming back to the flag's pole at
-  the end of a drop spin).
+  a row. The worst case today is 38, the left hand going round the rifle
+  in a rifle toss's prep out of right flat (34: a hand coming back to the
+  flag's pole at the end of a drop spin).
 - **Thickness:** neither the forearm nor the hand is turned more than 100
   degrees about its length from the bone before it (worst today: 82),
   and the upper arm's thumb side stays on its bend plane's side at every
@@ -333,24 +416,31 @@ An arm rolls with `handTurn`, never with `upperArm`, `halfTurn` or a far
 
    ```ts
    checkMove(move, {
-     from: holdOf("rifle", "rifle.rightFlat"),
-     to: holdOf("rifle", "rifle.vertical"),
+     from: holdOf("rifle", "rifle.vertical"),
+     to: holdOf("rifle", "rifle.rightFlat"), // a toss: its `ends`
    });
    ```
 
    It plays the move at several lengths and at 0.25, 0.5 and 1.0 s a count,
-   60 samples a count, and throws on the first sample that breaks a rule,
-   naming the move, length, tempo and count (`t`, counts after the first
-   click). It checks:
-   - the keys: order, a lead under a count, release at 0, whole turns, the
-     catch's distance from the release, a spin's closed loop;
-   - that it starts in `from` and ends in `to`;
-   - that a toss is released on a click and caught on a click or an "and";
+   60 samples a count (a toss thrown by its number as a 1 and a 6, and with
+   its whole prep, half of it and none), and throws on the first sample that
+   breaks a rule, naming the move, length, number, prep, tempo and count
+   (`t`, counts after the first click). It checks:
+   - the keys: order, a lead under a count, release at 0, whole turns, a
+     spin's closed loop; and that a toss's catch position has a hand on the
+     piece and is not half a turn round from the release;
+   - that it starts in `from` and ends in `to`: for a toss, from the catch;
+   - that a toss is released on a click and caught the cue's length later,
+     on a click;
    - that the wrists reach their shoulders, that at least one hand is on
      the piece whenever it is not in the air and none while it is, and that
      each hand the sampler calls on has its wrist within `PALM + SLACK`
      (0.095 m) of the piece, end to end: past the butt or the tip counts as
      off;
+   - that no hand goes from on top of the piece to under it, or back,
+     through it: between holding it on one face and on the other the hand's
+     middle is never inside the piece's cross-section and goes beside it, a
+     hand's thickness (0.025 m) clear;
    - that the whole piece, a point every 0.1 m from end to end, stays out
      of the head (a 0.14 m sphere at 1.62 m) and the torso (a box 0.34 m
      wide and 0.22 m deep from 0.95 m to 1.5 m up), in the hand and in the
@@ -360,19 +450,19 @@ An arm rolls with `handTurn`, never with `upperArm`, `halfTurn` or a far
      0.13 m for the piece's origin and 17 degrees of turn;
    - that nothing jumps: no step is more than 0.01 m, or 1.5 degrees, above
      the steps on both sides of it;
-   - that the air follows the arc and turns `turns` times.
+   - that the air follows the arc for its number and turns that many times.
 
    The speed limits and what was measured are beside the constants in
    `checkMove.ts`. If a move trips one for a reason that is not a defect,
    say so in the pull request and raise it there, with the new measurement
    in the comment; do not work around it in the move.
 
-   `lengths` defaults to the toss's `minLength`, one more and 6; for a spin
-   1, 2, 3 and 6. Pass the lengths a cue will use: the value's
-   `defaultLength` (2) and a length that is not a whole number of loops.
-   Check over every position the family has, and from each into each other
-   (the rifle's test checks every pair of its three positions): a move settles
-   into whatever position arrives as it ends.
+   `lengths` defaults to 1, 2 and 6 for a toss and 1, 2, 3 and 6 for a spin;
+   `turns` to 1 and 6; `preps` to the lead, half of it and 0. Pass what a cue
+   will use: the rifle's test plays every number from 1 to 10 at its natural
+   length at 90, 120 and 180 bpm and a count either side. Check a toss out of
+   every position the family has, and a spin over each and from each into
+   each other: a spin settles into whatever position arrives as it ends.
 
    A new position needs no call of its own: the registry test runs
    `checkChange(from, to)` on every pair (above).
@@ -386,13 +476,18 @@ An arm rolls with `handTurn`, never with `upperArm`, `halfTurn` or a far
 
    ```bash
    pnpm run view3d-web:dev
-   # http://localhost:5173/scrub/?piece=rifle&move=rifle.toss1&from=rifle.rightFlat&length=2&bpm=120&t=0.5&view=both
+   # http://localhost:5173/scrub/?piece=rifle&move=rifle.toss&turns=4&length=2&bpm=120&t=0.5&view=both
    ```
 
    The query string holds the whole state (`piece`, `move`, `from`, `to`,
-   `length`, `bpm`, `t`, `view`, `feet`, `zoom`, `step`), so a link is one
-   frame. `move` takes a move or a position. `to` is the position a move
-   settles into when it is not the one underneath (`from`). The pickers list `GUARD_FAMILIES`.
+   `length`, `turns`, `again`, `bpm`, `t`, `view`, `feet`, `zoom`, `step`),
+   so a link is one frame. `move` takes a move or a position. `turns` is a
+   toss's number, and "Natural length" sets the length it takes at the
+   tempo. `again` plays the move a second time, that many counts after the
+   first ends (0: on its catch), to see two moves join. `to` is the
+   position a spin settles into when it is not the one underneath (`from`).
+   The readout under the views gives a toss's number, its length, the count
+   it is caught on and its peak in feet. The pickers list `GUARD_FAMILIES`.
    The page draws through the window's own bake and playback. Details are in
    `apps/desktop/view3d-web/README.md`.
 
@@ -400,12 +495,15 @@ An arm rolls with `handTurn`, never with `upperArm`, `halfTurn` or a far
    half count, labeled with the count and what the sampler says.
 
    ```bash
-   pnpm run view3d-scrub:sheet --move rifle.toss1 --from rifle.rightFlat --length 2 --bpm 120 --out /abs/path/.scratch/guard-moves/sheets/rifle-toss1-L2-120.png
+   pnpm run view3d-scrub:sheet --move rifle.toss --turns 4 --length natural --bpm 120 --out /abs/path/.scratch/guard-moves/sheets/rifle-toss-n4-120.png
    ```
 
    Give `--out` an absolute path: it resolves from the directory you run in.
-   Useful flags: `--to rifle.vertical` (the position the move settles into),
-   `--step 0.25`, `--zoom close` (the hands), `--feet forward` (marching),
+   Useful flags: `--turns` (a toss's number), `--length natural` (the length
+   that number takes at the tempo), `--again 0` (the move a second time, on
+   the count the first ends), `--from rifle.vertical`, `--to` (the position
+   a spin settles into), `--step 0.25` (or finer: `0.0625` shows a hand going
+   round the rifle), `--zoom close` (the hands), `--feet forward` (marching),
    `--start`, `--end`, `--tile 600x640`. The command drives Playwright's
    Chromium. If it says the browser is missing, install it once:
    `pnpm --dir apps/desktop exec playwright install chromium`. Open the sheet and look
@@ -419,9 +517,6 @@ it so in a comment on the move and with a dated line in
 
 ## Known gaps
 
-- **A length-1 pop toss can't be written.** `catchEarly` is `0 | 0.5`, and a
-  toss needs time in the air (`minLength - 1 - catchEarly > 0`), so a toss
-  that is caught on the click it was released on has no way to be said.
 - **The flag's default hold is far from a spin.** From `up` into
   `flag.dropSpin`, the pole drops through the hands in the first quarter
   count. The hands let go and take it again (the blend above), which is
@@ -436,20 +531,29 @@ it so in a comment on the move and with a dated line in
 - **The head tips 25 degrees during a toss** in `ready`, an absolute pitch.
   The default is 15.
 - **A hold's `on` is a guess** from the wrist's place (see above).
-- **First takes the owner has not confirmed:** the rifle single turns
-  clockwise from the performer's view; `rifle.vertical` (center line, hands
-  at belly and chest, muzzle at about nose height); the elbows flared at
-  shoulder height at the catch.
-- **A second move right behind a move still cuts it.** A toss cued on the
-  count after a toss starts its prep half a count early, inside the first
-  one's settle, and the first ends there, not yet in its position.
-- **A change between right flat and left flat passes the hands through the
-  wood.** Each hand holds the rifle at both ends, so the change carries it
-  straight from over to under (or back) on its line, and halfway it is in
-  the rifle. A hand that trades sides should go round the wood.
-- **A position's own transition is not played when it arrives as a move
-  ends.** The move's settle takes its place, a count long.
-- **Cue values with no move yet:** `flag.toss1`, `rifle.dropSpin`,
-  `rifle.toss2` and `sabre.toss1` are cues that keep the hold underneath
-  until their move is registered. [technique.md](../technique.md) has the
-  owner's rifle drop spin direction (2026-10-10).
+- **First takes the owner has not confirmed:** the rifle toss turns
+  clockwise from the performer's view; each number's time in the air and
+  height (`TOSS_SECONDS`); the prep's three quarters of a count;
+  `rifle.vertical` (center line, hands at belly and chest, muzzle at about
+  nose height); the elbows' hang in the two flats.
+- **Numbers share a length at some tempos.** The natural length is whole
+  counts, so at 120 bpm a 3 and a 4 are both 2 counts and peak alike, as
+  are a 6 and a 7 (4 counts, about 20 ft off the ground, above a 6's usual
+  16 ft). The designer can drag the catch a count; the band keeps the
+  height near the number's.
+- **A toss with no time for its prep leaves from the position itself**, not
+  from the release grips at shoulder height: right behind a catch it goes up
+  from the waist, in right flat's grips, and its arms get only part of the
+  way to where they wait.
+- **A hand going round the rifle is open and a little stiff.** Its middle
+  clears the wood; the fingers can't curl, so on a close sheet the hand
+  reads as a flat hand passing behind the rifle.
+- **A position cued on the count of a catch changes after it**, over a snap,
+  whatever transition its cue asked for: the compile leaves the planner no
+  length for a transition the toss covered.
+- **A spin's arriving position is not played by its own transition.** The
+  spin's last quarter count takes its place.
+- **Cue values with no move yet:** `flag.toss1`, `rifle.dropSpin` and
+  `sabre.toss` are cues that keep the hold underneath until their move is
+  registered. [technique.md](../technique.md) has the owner's rifle drop
+  spin direction (2026-10-10).

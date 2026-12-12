@@ -416,15 +416,55 @@ per height class, loaded only for a show with percussion.
 - A rifle toss trades the hands over and under (owner, 2026-12-11). It
   leaves the hands in left flat's grips and is caught in right flat's
   (`RIFLE_GRIPS` in `core/guard/rifle.ts`, one definition for both the
-  positions and the toss). The prep takes the hands from the position
-  underneath to the release grips and the settle takes them back.
-- First takes (2026-12-11), to check against video before they are rules:
-  the rifle single turns clockwise as the performer sees it (the right
-  hand pushes the butt down, the muzzle comes up on the performer's left
-  and goes over the top); vertical as above; the elbows flare out at
-  shoulder height at the catch; the flag drop spin's hands work at the tape where the silk starts
-  and the pole turns about it. Each move's comment in `core/guard/` says
-  what it follows.
+  positions and the toss). The prep takes the hands from the position the
+  performer is in to the release grips.
+- **A toss is thrown by its number** (owner, 2026-12-12). On rifle and
+  sabre a toss is chosen by its number, and the number is its rotations: a
+  1 turns once in the air, a 6 six times. Up to a 10 for now.
+- **The number sets the height** (owner, 2026-12-12): "the height needs to
+  be dynamic; it changes based on the height of the toss", and 30 ft is
+  "way too high for a 6". Each number has a usual time in the air, whatever
+  the tempo, and so a usual height: a 1 rises about 1 ft above the line
+  from its release to its catch, a 6 about 12 ft (about 16 ft off the
+  ground). The table of times (`TOSS_SECONDS` in `core/guard/arc.ts`: 0.48,
+  0.71, 0.95, 1.19, 1.43, 1.75, 2.05, 2.35, 2.6 and 2.85 seconds for a 1 to
+  a 10) is a first take, from physics on a guard release-point chart at
+  about 126 bpm, smoothed above a five. The owner has not checked the
+  heights number by number.
+- **Every catch is on a beat, never on an "and"** (owner, 2026-12-12). The
+  time in the air follows from the height, so the count a toss is caught on
+  depends on the tempo: the performer "could just rotate the rifle faster",
+  and a 6 at 120 bpm "would not take the full 6 counts". At fast tempos the
+  counts usually match the number. A cue's length is the counts from the
+  release to the catch; the length a number takes at a tempo is its usual
+  time rounded to whole counts (`tossCounts`: a 6 is 6 counts at about
+  200 bpm, 4 at 120 and 3 at 100). A cue dragged a count shorter or longer
+  than that is a lower or higher toss, between 0.6 and 1.5 times the
+  number's usual rise and no further.
+- **A toss is caught into a position, and the performer stays there**
+  (owner, 2026-12-12). When a piece is caught the arms are already down in
+  the catch position: the hands are on its grips, at its height, a quarter
+  count before the piece arrives. There is no catch and then a settle, and
+  the hands do not go back to an earlier grip: "it should stay in the catch
+  grip after a catch." A rifle toss is caught in right flat. The performer
+  holds the catch position until their next lasting Position cue.
+- **A hand that trades faces goes round the rifle** (owner, 2026-12-12). A
+  hand that is on top of the rifle in one grip and under it in the next
+  lets go, goes round the outside of the wood and takes it again; it never
+  passes through. Two hands do not let go together while the rifle is held:
+  the hand on top goes first, and one hand always has it.
+- **Two moves back to back never pop** (owner, 2026-12-12). A move starts
+  from wherever the performer is: the catch position of the move before
+  it, with as much of its prep as there is time for.
+- First takes (2026-12-11 and 2026-12-12), to check against video before
+  they are rules: the rifle toss turns clockwise as the performer sees it
+  (the right hand pushes the butt down, the muzzle comes up on the
+  performer's left and goes over the top); vertical as above; the elbows'
+  hang in right flat and left flat (down by the sides and a little back);
+  each number's time in the air and height; the three quarters of a count a
+  rifle toss's prep takes; the flag drop spin's hands work at the tape where
+  the silk starts and the pole turns about it. Each move's comment in
+  `core/guard/` says what it follows.
 - While a rifle or any other piece is in the air (owner, 2026-12-11): the
   left arm is straight up and the right arm straight down by the right leg,
   on the outside of the leg, with blade hands (all fingers touching and
@@ -471,15 +511,17 @@ their channels.
   on 7. A change can be given as its start count or as its length.
 - **A state lands on its count.** "Horns up on 7" means in position on 7; the
   motion comes before it.
-- **Moves count the same way.** A 3-count toss on 1 releases on 1 and catches
-  on 3, and the hold resumes on 4. A toss of length L releases on its first
-  click and is caught on its last, or half a count earlier if the move says
-  so. The prep comes before the release: a toss with half a count of prep
-  starts half a count before its first click. A longer cue is a higher,
-  slower toss; how high comes from the seconds in the air (2026-12-11,
-  `core/guard/arc.ts`). A spin turns whole loops from its first click, holds
-  its first pose for what is left of the cue, and blends from and to the
-  position underneath in a quarter count at each end.
+- **Moves count the same way.** A spin turns whole loops from its first
+  click, holds its first pose for what is left of the cue, and blends from
+  and to the position underneath in a quarter count at each end.
+- **A toss counts from its release to its catch** (owner, 2026-12-12). A
+  toss of length L on count c is released on the click of c and caught on
+  the click of c + L: L whole counts in the air, the catch always on a
+  beat. The prep comes before the release. See "A toss is thrown by its
+  number" under "Color guard and props".
+  _Superseded 2026-12-12:_ the 2026-10-10 rule that "a 3-count toss on 1
+  releases on 1 and catches on 3, and the hold resumes on 4", with a catch
+  half a count early if the move said so.
 - **Facing is the whole performer.** At rest the feet point where the facing
   says. Moving, the upper body holds the facing and the legs do the most
   logical thing: facing the backfield and moving back is a forward march;
