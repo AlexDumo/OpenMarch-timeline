@@ -121,6 +121,10 @@ import {
     type EncodingSupport,
 } from "./video/exportSettings";
 import { formatList } from "@/utilities/formatList";
+import {
+    liveTotal,
+    useLiveProgressStore,
+} from "@/view3d/window/performers/liveProgressStore";
 
 /** The error message `readExportPositions` throws when the show changed mid-export (P7.7). */
 const showChangedMessage = () =>
@@ -1310,6 +1314,11 @@ function VideoExport() {
     const [isLoading, setIsLoading] = useState(false);
     const [progress, setProgress] = useState(0);
     const [currentStep, setCurrentStep] = useState("");
+    // A 3D export is loading its scene: the step shows direction changes built so far
+    const [loading3d, setLoading3d] = useState(false);
+    // A 3D export filmed with some direction changes that didn't fit: they snap
+    const [noRoomNote, setNoRoomNote] = useState<string | null>(null);
+    const liveProgress = useLiveProgressStore();
     const progressRef = useRef<HTMLDivElement>(null);
     const isCancelled = useRef(false);
     const t = tolgee.t;
@@ -1523,7 +1532,9 @@ function VideoExport() {
         setProgress(0);
         setCurrentStep(t("exportCoordinates.videoRendering"));
         setFinishedVideo(null);
+        setNoRoomNote(null);
         let finishedOnWeb = false;
+        let noRoom: string | null = null;
         // Tablets dim and lock the screen, which stops the export
         const wakeLock = isWebBuild ? keepScreenAwake() : null;
 
@@ -1561,14 +1572,24 @@ function VideoExport() {
                       fps: frameRate,
                       videoTheme,
                       onProgress: (fraction) => setProgress(fraction * 100),
-                      onLoading: (loading) =>
+                      onNoRoom: (count, total) => {
+                          // Frames draw once their changes are built; these had no room
+                          noRoom = t("exportCoordinates.video3dNoRoom", {
+                              count,
+                              total,
+                          });
+                          setNoRoomNote(noRoom);
+                      },
+                      onLoading: (loading) => {
+                          setLoading3d(loading);
                           setCurrentStep(
                               t(
                                   loading
                                       ? "exportCoordinates.video3dLoading"
                                       : "exportCoordinates.videoRendering",
                               ),
-                          ),
+                          );
+                      },
                       isCancelled: () => isCancelled.current,
                   })
                 : await exportVideo({
@@ -1617,6 +1638,7 @@ function VideoExport() {
                 return;
             }
             toast.success(t("exportCoordinates.videoExported"), {
+                description: noRoom ?? undefined,
                 duration: ACTION_TOAST_DURATION_MS,
                 action: {
                     label: t("exportCoordinates.openVideo"),
@@ -1637,6 +1659,7 @@ function VideoExport() {
                 }),
             );
         } finally {
+            setLoading3d(false);
             wakeLock?.release();
             if (finishedOnWeb) {
                 isCancelled.current = false;
@@ -2049,6 +2072,7 @@ function VideoExport() {
             {isWebBuild && finishedVideo && (
                 <WebFinishedVideo
                     video={finishedVideo}
+                    note={noRoomNote}
                     saving={savingVideo}
                     setSaving={setSavingVideo}
                 />
@@ -2063,7 +2087,15 @@ function VideoExport() {
                 >
                     <div className="flex items-center justify-between gap-12">
                         <span className="text-body text-text/75">
-                            {currentStep}
+                            {loading3d && liveProgress.waiting > 0
+                                ? t(
+                                      "exportCoordinates.video3dBuildingChanges",
+                                      {
+                                          built: liveProgress.built,
+                                          total: liveTotal(liveProgress),
+                                      },
+                                  )
+                                : currentStep}
                         </span>
                         <span className="flex items-center gap-12">
                             <span className="text-sub text-text/60">
@@ -2096,6 +2128,9 @@ function VideoExport() {
                             }}
                         />
                     </div>
+                    {noRoomNote && (
+                        <p className="text-sub text-text/75">{noRoomNote}</p>
+                    )}
                 </div>
             )}
         </div>
@@ -2133,10 +2168,13 @@ function WebVideoNotes({ support }: { support: EncodingSupport }) {
  */
 function WebFinishedVideo({
     video,
+    note,
     saving,
     setSaving,
 }: {
     video: { path: string; hasAudio: boolean };
+    /** Direction changes that didn't fit and snap in this video */
+    note: string | null;
     saving: boolean;
     setSaving: (saving: boolean) => void;
 }) {
@@ -2173,6 +2211,7 @@ function WebFinishedVideo({
                     {t("exportCoordinates.videoWebReadySilent")}
                 </p>
             )}
+            {note && <p className="text-sub text-text/75">{note}</p>}
             {isAppleTouchDevice() && (
                 <p className="text-sub text-text/75">
                     {t("exportCoordinates.videoWebSaveHintApple")}

@@ -46,7 +46,17 @@ import {
 } from "../window/Scene";
 import TransitionDraw from "../window/TransitionDraw";
 import { useFieldImage } from "../window/useFieldImage";
-import { useView3dSceneStore } from "../window/sceneStore";
+import {
+    INITIAL_LOADING_STATE,
+    useView3dSceneStore,
+} from "../window/sceneStore";
+import {
+    NO_LIVE_PROGRESS,
+    prepareLiveChanges,
+    publishLiveProgress,
+    useLiveProgressStore,
+    type LiveFrame,
+} from "../window/performers/liveProgressStore";
 import { setPictureTransition } from "../window/cinema/pictureTransition";
 import ExportCamera, { type ExportShot } from "./ExportCamera";
 import { pitModelLoadsPending } from "../window/props/PitModels";
@@ -55,7 +65,10 @@ import { setFullDetail } from "../core/exportDetail";
 /** At the latest, how long after an export the viewer's quality comes back (ms). */
 const RESTORE_FALLBACK_MS = 2000;
 
-/** How long the scene may take to load everything before the export gives up (ms). */
+/**
+ * How long loading may go without getting anywhere before the export gives up (ms). Building
+ * direction changes on a big show takes a minute or more; while it keeps building, it waits.
+ */
 const READY_TIMEOUT_MS = 180_000;
 
 export class SceneNotReadyError extends Error {
@@ -65,11 +78,23 @@ export class SceneNotReadyError extends Error {
     }
 }
 
+/** The GPU dropped the scene's context, most often out of memory: the export can't go on. */
+const contextLostError = () =>
+    new Error("The 3D View's graphics context was lost");
+
 export interface OffscreenScene {
     /** The drawn frame, `width` × `height` pixels. */
     readonly canvas: HTMLCanvasElement;
-    /** Resolves once the venue, crowd, field and performers have all loaded. */
+    /**
+     * Resolves once the venue, crowd, field and performers have all loaded and the performers'
+     * plans name every direction change they play; each frame builds its own (`prepare`).
+     */
     readonly ready: Promise<void>;
+    /**
+     * Builds the direction changes the frame at `showMs` and the next few counts play
+     * (`prepareLiveChanges`): call before `draw`, so every machine draws the same frame.
+     */
+    prepare(showMs: number): Promise<LiveFrame>;
     /** Draws the show at `showMs`. */
     draw(showMs: number): void;
     dispose(): void;
@@ -137,6 +162,13 @@ function ExportScene({ shot }: { shot: ExportShot }) {
     );
 }
 
+/** What has loaded and been built so far: loading that still changes this isn't stuck. */
+function loadingProgress(): string {
+    const { loading } = useView3dSceneStore.getState();
+    const live = useLiveProgressStore.getState();
+    return JSON.stringify([loading, live, pitModelLoadsPending()]);
+}
+
 /** Whether everything the scene loads in stages has landed. */
 function sceneLoaded(): boolean {
     const { loading, cameras } = useView3dSceneStore.getState();
@@ -147,6 +179,7 @@ function sceneLoaded(): boolean {
         loading.crowdReady &&
         loading.performersReady &&
         loading.performersFullReady &&
+        loading.directionChangesReady &&
         cameras.length > 0 &&
         // Props shown as models have them, not the stand-in they draw until then
         pitModelLoadsPending() === 0
@@ -181,6 +214,9 @@ export async function createOffscreenScene(
     const scene = useView3dSceneStore.getState();
     scene._setSoftwareGl(probeWebGL().kind === "software");
     scene._setExporting(true);
+    // An earlier export's scene left these set: this one loads afresh
+    scene._setLoading({ ...INITIAL_LOADING_STATE });
+    publishLiveProgress(NO_LIVE_PROGRESS);
     const qualityBefore = {
         quality: scene.quality,
         heavyModelsLightened: scene.heavyModelsLightened,
@@ -277,14 +313,25 @@ export async function createOffscreenScene(
     // that wait for one go on
     const ready = new Promise<void>((resolve, reject) => {
         const started = performance.now();
+        let lastProgress = "";
+        let progressedAt = started;
         const tick = () => {
             if (!root) return reject(new SceneNotReadyError());
             if (renderError) return reject(renderError);
             if (args.isCancelled?.()) return reject(new ExportCancelledError());
-            const elapsed = performance.now() - started;
-            step(elapsed / 1000);
+            const now = performance.now();
+            step((now - started) / 1000);
+            // the biggest bake lands while loading (all direction changes built): out of GPU
+            // memory, say so now instead of waiting out the timeout
+            if (state?.gl.getContext().isContextLost())
+                return reject(contextLostError());
             if (sceneLoaded()) return resolve();
-            if (elapsed > READY_TIMEOUT_MS)
+            const progress = loadingProgress();
+            if (progress !== lastProgress) {
+                lastProgress = progress;
+                progressedAt = now;
+            }
+            if (now - progressedAt > READY_TIMEOUT_MS)
                 return reject(new SceneNotReadyError());
             window.setTimeout(tick, 100);
         };
@@ -295,13 +342,13 @@ export async function createOffscreenScene(
     return {
         canvas,
         ready,
+        prepare: (showMs) => prepareLiveChanges(showMs),
         draw(showMs) {
             if (!state) return;
             setExportClock(showMs, true);
             showStart ??= clockSeconds + 1 - showMs / 1000;
             step(showStart + showMs / 1000);
-            if (state.gl.getContext().isContextLost())
-                throw new Error("The 3D View's graphics context was lost");
+            if (state.gl.getContext().isContextLost()) throw contextLostError();
         },
         dispose() {
             if (!root) return;
