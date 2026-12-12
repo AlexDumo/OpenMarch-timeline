@@ -362,7 +362,7 @@ describe("planHornChannel: moves", () => {
                     move: "rifle.toss",
                     release: 5,
                     length: 2,
-                    airSeconds: 1,
+                    nudge: 2,
                     turns: 1,
                 },
             },
@@ -402,29 +402,34 @@ describe("planHornChannel: moves", () => {
         });
     });
 
-    it("buckets a toss's air time at the tempo of its release count, for its number", () => {
-        // a six in the air 4 counts at 0.5 s a count: 2 s; six counts: 3 s
-        expect(works(eventsOf([toss(1, 5, 4, 6)]))[0].work!.airSeconds).toBe(2);
-        expect(works(eventsOf([toss(1, 5, 6, 6)]))[0].work!.airSeconds).toBe(3);
-        // the number doesn't change the bucket: the time only nudges the height
-        expect(works(eventsOf([toss(1, 5, 4, 1)]))[0].work!.airSeconds).toBe(2);
-        // very long airs share the last bucket, where the nudge has stopped
-        const slow = () => 4;
-        expect(
-            works(eventsOf([toss(1, 5, 6, 6)], "Rifle", slow))[0].work!
-                .airSeconds,
-        ).toBe(
-            works(eventsOf([toss(1, 5, 12, 6)], "Rifle", slow))[0].work!
-                .airSeconds,
-        );
-        // faster from count 5 on: 1 count at 0.3 s is 0.25 s, bucketed
+    it("gives a toss its height's nudge step for its time in the air at the tempo of its release count", () => {
+        const nudgeOf = (
+            length: number,
+            turns: number,
+            spc: (k: number) => number = () => 0.5,
+        ) =>
+            works(eventsOf([toss(1, 5, length, turns)], "Rifle", spc))[0].work!
+                .nudge;
+        // a six takes 1.65 s: 3 counts at 0.5 s a count is its natural length, no nudge
+        expect(nudgeOf(3, 6)).toBe(0);
+        // 4 counts is a fifth longer: still none; 5 a half longer: one step; 7 over twice: the most
+        expect(nudgeOf(4, 6)).toBe(0);
+        expect(nudgeOf(5, 6)).toBe(1);
+        expect(nudgeOf(7, 6)).toBe(2);
+        expect(nudgeOf(12, 6)).toBe(2);
+        // short of it: a step down, and two for a count of it
+        expect(nudgeOf(2, 6)).toBe(-1);
+        expect(nudgeOf(1, 6)).toBe(-1);
+        expect(nudgeOf(1, 10)).toBe(-2);
+        // a single takes 0.46 s: a count at 0.5 s is natural, two counts the most
+        expect(nudgeOf(1, 1)).toBe(0);
+        expect(nudgeOf(2, 1)).toBe(2);
+        // the tempo is the release count's: faster from 5 on, a six's 3 counts are short
         const fast = (k: number) => (k >= 5 ? 0.3 : 0.5);
-        expect(
-            works(eventsOf([toss(1, 5, 1)], "Rifle", fast))[0].work!.airSeconds,
-        ).toBe(0.25);
+        expect(nudgeOf(3, 6, fast)).toBe(-1);
     });
 
-    it("gives a spin no air time, no lead and no number", () => {
+    it("gives a spin no nudge, no lead and no number", () => {
         const [work] = works(
             eventsOf(
                 [cue(1, 5, "builtin:flag.dropSpin", { length: 2 })],
@@ -440,7 +445,7 @@ describe("planHornChannel: moves", () => {
                 move: "flag.dropSpin",
                 release: 5,
                 length: 2,
-                airSeconds: 0,
+                nudge: 0,
             },
         });
     });
@@ -499,7 +504,7 @@ describe("planHornChannel: staying in the catch position (owner, 2026-12-12)", (
                     move: "rifle.toss",
                     release: 5,
                     length: 2,
-                    airSeconds: 1,
+                    nudge: 2,
                     turns: 1,
                 },
             },
@@ -614,7 +619,7 @@ describe("planHornChannel: staying in the catch position (owner, 2026-12-12)", (
                         move: "rifle.toss",
                         release: 5,
                         length: 2,
-                        airSeconds: 1,
+                        nudge: 2,
                         turns: 1,
                     },
                 },
@@ -1046,7 +1051,7 @@ describe("planHornChannel: a move with no end position (a spin)", () => {
                     move: "test.spin",
                     release: 5,
                     length: 4,
-                    airSeconds: 0,
+                    nudge: 0,
                 },
             },
             { from: 10, to: 10, state: "rifle.vertical", fromState: null },
@@ -1070,7 +1075,7 @@ describe("planHornChannel: a move with no end position (a spin)", () => {
                     move: "test.spin",
                     release: 5,
                     length: 4,
-                    airSeconds: 0,
+                    nudge: 0,
                     arrives: 9,
                 },
             },

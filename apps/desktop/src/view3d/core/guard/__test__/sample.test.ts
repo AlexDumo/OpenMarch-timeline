@@ -8,7 +8,7 @@ import {
     type Hold,
 } from "../../instruments/holds";
 import type { Vec3 } from "../../instruments/mesh";
-import { airBucket, riseFor } from "../arc";
+import { riseFor } from "../arc";
 import { angleBetween, frameOf, toFrame } from "../frame";
 import { holdOf } from "../index";
 import { sectionOf } from "../section";
@@ -18,6 +18,7 @@ import {
     HANDS_EARLY,
     changeSample,
     moveSpan,
+    nudgeOf,
     sampleChange,
     sampleMove,
     tossTurns,
@@ -39,10 +40,13 @@ const RIGHT_FLAT = holdOf("rifle", "rifle.rightFlat");
 const VERTICAL = holdOf("rifle", "rifle.vertical");
 
 const LEFT_FLAT = holdOf("rifle", "rifle.leftFlat");
+/** The fixture toss's nudge step for `seconds` in the air, out of right flat and back into it. */
+const nudgeStep = (seconds: number) =>
+    nudgeOf(TOSS, { from: RIGHT_FLAT, to: RIGHT_FLAT }, seconds);
 
 const ctx = (length: number, secondsPerCount = 0.5): MoveContext => ({
     length,
-    airSeconds: airBucket(length * secondsPerCount),
+    nudge: nudgeStep(length * secondsPerCount),
     from: RIGHT_FLAT,
     to: RIGHT_FLAT,
 });
@@ -53,7 +57,6 @@ const caughtCtx = (length: number, secondsPerCount = 0.5): MoveContext => ({
 });
 const spinCtx = (length: number): MoveContext => ({
     length,
-    airSeconds: 0.25,
     from: RIGHT_FLAT,
     to: VERTICAL,
 });
@@ -156,11 +159,12 @@ describe("a toss", () => {
 
     it("rises by riseFor for its number, between the heights it leaves from and lands at", () => {
         const c = caughtCtx(2); // two counts in the air at 0.5 s a count
-        expect(c.airSeconds).toBe(1);
+        // a second in the air is over twice a single's time: the most nudge
+        expect(c.nudge).toBe(2);
         const ends: [number, number] = [RELEASE[1], CATCH[1]];
         const mid = balanceOf(sampleMove(TOSS, c, 1).hold);
         const line = (RELEASE[1] + CATCH[1]) / 2;
-        expect(mid[1] - line).toBeCloseTo(riseFor(1, 1, ends), 6);
+        expect(mid[1] - line).toBeCloseTo(riseFor(1, 2, ends), 6);
         expect(mid[0]).toBeCloseTo(RELEASE[0] + BALANCE, 6);
         // a single: about 5 ft off the floor, a little higher for a second in the air
         expect(mid[1] / 0.3048).toBeGreaterThan(5);
@@ -262,7 +266,7 @@ describe("a toss", () => {
             [220, 1],
         ] as const) {
             const c = caughtCtx(L, 60 / bpm);
-            const rise = riseFor(1, c.airSeconds, ends);
+            const rise = riseFor(1, c.nudge ?? 0, ends);
             for (let t = -0.5; t <= L + 1; t += 1 / 60) {
                 const s = sampleMove(TOSS, c, t);
                 expect(numbersOf(s).every(Number.isFinite)).toBe(true);

@@ -11,6 +11,7 @@ import type { Hold } from "../instruments/holds";
 import type { Vec3 } from "../instruments/mesh";
 import {
     arcPoint,
+    nudgeStep,
     riseFor,
     tossCounts,
     tossNumber,
@@ -53,8 +54,12 @@ import { sectionOf } from "./section";
 export interface MoveContext {
     /** The cue's length in counts: for a toss, from its release to its catch. */
     length: number;
-    /** Seconds the piece is in the air, already bucketed (`airBucket`); ignored for a spin. */
-    airSeconds: number;
+    /**
+     * A toss's height nudge, in steps (`nudgeStep`): how far its time in
+     * the air moves its rise from its number's, -2 (a tenth less) to 2 (a
+     * tenth more). Absent: none. Ignored for a spin.
+     */
+    nudge?: number;
     /**
      * A toss's number, for a toss that takes it from its cue
      * (`air.turns: "setting"`): its whole turns in the air, 1 to 10.
@@ -304,7 +309,7 @@ type TossOf = Pick<MoveContext, "from" | "to" | "turns" | "prep">;
  */
 function tossEnds(move: GuardMove, toss: TossOf): Ends {
     const balance = move.air?.balance ?? 0;
-    const ctx = { ...toss, length: 1, airSeconds: 0 };
+    const ctx = { ...toss, length: 1 };
     return [
         balancePoint(releasePose(move, ctx).frame, balance)[1],
         balancePoint(poseOfHold(toss.to).frame, balance)[1],
@@ -336,6 +341,17 @@ export const naturalCounts = (
     );
 
 /**
+ * The height nudge of `move`, a toss thrown as `toss` says, for `seconds`
+ * in the air: its step (`nudgeStep`) against its natural time. What a
+ * row's name and `MoveContext.nudge` carry in place of the seconds.
+ */
+export const nudgeOf = (
+    move: GuardMove,
+    toss: TossOf,
+    seconds: number,
+): number => nudgeStep(seconds, naturalSeconds(move, toss));
+
+/**
  * The toss in the air at count `t` of `counts`: the piece on its arc into
  * the catch position `ctx.to`; the arms leave the release, wait
  * (`READY_ARMS`, or the move's own) and are on the catch position's grips
@@ -360,7 +376,7 @@ function airPose(
         turns,
         release.frame,
         caught.frame,
-        riseFor(turns, ctx.airSeconds, ends),
+        riseFor(turns, ctx.nudge ?? 0, ends),
         t / counts,
     );
     const ready = air.ready ?? {};

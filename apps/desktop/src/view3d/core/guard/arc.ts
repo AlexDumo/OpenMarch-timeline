@@ -31,8 +31,12 @@ export const TOSS_PEAK: readonly number[] = [
  * the very most, and one cued short a little lower.
  */
 export const RISE_NUDGE = 0.1;
-/** Times in the air are rounded to this, so tempos that are close share a baked row. */
-export const AIR_BUCKET_S = 0.25;
+/**
+ * The nudge goes in whole steps, this many each way of none: five in all,
+ * a tenth less, a twentieth less, none, a twentieth more and a tenth more.
+ * A baked row is named by its step, so tempos don't each make a row.
+ */
+export const NUDGE_STEPS = 2;
 /** The least an arc rises above its line, meters, when its number's peak is no higher than where it leaves from or lands. */
 const LEAST_RISE = 0.05;
 
@@ -93,36 +97,26 @@ export function tossCounts(
 }
 
 /**
- * Rise above the straight line from release to catch for a toss of `turns`
- * between `ends` that is `seconds` in the air. The number sets it: the
- * rise that peaks at the number's height (`TOSS_PEAK`). The time only
- * nudges it, by `RISE_NUDGE` of it for a time twice the natural one or
- * more, and as much less for no time at all.
+ * The nudge step of a toss that is `seconds` in the air when its natural
+ * time is `natural`: a whole number from -`NUDGE_STEPS` to `NUDGE_STEPS`.
+ * None within a quarter of the natural time either way; the most at twice
+ * the natural time or more, and the least under a quarter of it.
  */
-export function riseFor(turns: number, seconds: number, ends: Ends): number {
-    const rise = riseTo(peakOf(turns), ends);
-    const natural = Math.sqrt((8 * rise) / G);
+export function nudgeStep(seconds: number, natural: number): number {
     const off = Math.min(1, Math.max(-1, seconds / natural - 1));
-    return rise * (1 + RISE_NUDGE * off);
+    // `+ 0`: a step of none is 0, not -0
+    return Math.round(off * NUDGE_STEPS) + 0;
 }
 
 /**
- * The last bucket: the first at twice the longest natural time any number
- * can have (a 10 thrown and caught at the floor). From there no toss's
- * rise grows with its time.
+ * Rise above the straight line from release to catch for a toss of `turns`
+ * between `ends`. The number sets it: the rise that peaks at the number's
+ * height (`TOSS_PEAK`). `step` (`nudgeStep`) moves it by a share of
+ * `RISE_NUDGE` of it: nothing at 0, all of it at `NUDGE_STEPS` either way.
  */
-const TOP_BUCKET = Math.ceil(
-    (2 * Math.sqrt((8 * Math.max(...TOSS_PEAK)) / G)) / AIR_BUCKET_S,
-);
-
-/**
- * Seconds in the air, rounded to the bucket: never below one bucket, and
- * never above the one where the time stops nudging any toss's rise, so
- * tempos that bake the same arc share a row.
- */
-export function airBucket(seconds: number): number {
-    const bucket = Math.round(seconds / AIR_BUCKET_S);
-    return Math.min(TOP_BUCKET, Math.max(1, bucket)) * AIR_BUCKET_S;
+export function riseFor(turns: number, step: number, ends: Ends): number {
+    const share = Math.min(1, Math.max(-1, step / NUDGE_STEPS));
+    return riseTo(peakOf(turns), ends) * (1 + RISE_NUDGE * share);
 }
 
 /**

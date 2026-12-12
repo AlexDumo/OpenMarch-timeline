@@ -222,8 +222,8 @@ export interface TossFacts {
     naturalSeconds: number;
     /** What is unreal about the cued time, or null: under 0.6 or over 1.6 times the natural time. */
     warning: string | null;
-    /** The air time its row was baked at, seconds (the tempo's, to the nearest bucket). */
-    airSeconds: number;
+    /** Its height's nudge step, -2 to 2: what its row was baked at (`nudgeStep`). */
+    nudge: number;
 }
 
 /** A cued time in the air under this share of the natural one is faster than a real toss; over the other, it hangs. */
@@ -342,7 +342,7 @@ function tossFacts(
                 : share > REAL_TOSS[1]
                   ? "hangs longer than a real toss"
                   : null,
-        airSeconds: ctx.airSeconds,
+        nudge: ctx.nudge ?? 0,
     };
 }
 

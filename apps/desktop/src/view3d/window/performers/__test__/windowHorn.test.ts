@@ -103,11 +103,11 @@ describe("a guard move", () => {
             move: "rifle.toss",
             release: 5,
             length: 4,
-            airSeconds: 2,
+            nudge: 0,
             turns: 6,
         },
     };
-    const work = "work:rifle:rifle.toss:rifle.vertical>up:L4:a2:n6";
+    const work = "work:rifle:rifle.toss:rifle.vertical>up:L4:h0:n6";
     const rows = {
         "hold:rifle:rifle.vertical": { row: 3, frames: 1, counts: 1 / 30 },
         "hold:rifle:up": { row: 4, frames: 1, counts: 1 / 30 },

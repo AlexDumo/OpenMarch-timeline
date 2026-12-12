@@ -22,7 +22,7 @@ import {
     type Hold,
 } from "../../instruments/holds";
 import type { Vec3 } from "../../instruments/mesh";
-import { G, airBucket, arcPoint, riseFor } from "../arc";
+import { G, arcPoint, riseFor } from "../arc";
 import {
     angleBetween,
     conj,
@@ -40,6 +40,7 @@ import {
     moveSpan,
     naturalCounts,
     naturalSeconds,
+    nudgeOf,
     PLANE_AXIS,
     sampleMove,
     tossTurns,
@@ -274,12 +275,13 @@ function play(
     const turns = tossTurns(move, number);
     const ctx: MoveContext = {
         length,
-        airSeconds: airBucket(air * secondsPerCount),
+        nudge: 0,
         from: check.from,
         to: check.to,
     };
     if (number !== undefined) ctx.turns = number;
     if (prep !== undefined) ctx.prep = prep;
+    if (move.air) ctx.nudge = nudgeOf(move, ctx, air * secondsPerCount);
     const { lead, total } = moveSpan(move, length, prep);
     const player = check.sample ?? sampleMove;
     const at = (t: number) => player(move, ctx, t);
@@ -546,7 +548,7 @@ function checkAir({ move, at, ctx, air, turns, samples, fail }: Run): void {
     const [release, caught] = [0, air].map((t) =>
         balancePoint(frameOf(at(t).hold.instrument), balance),
     );
-    const rise = riseFor(turns, ctx.airSeconds, [release[1], caught[1]]);
+    const rise = riseFor(turns, ctx.nudge ?? 0, [release[1], caught[1]]);
     const axis = PLANE_AXIS[plane];
     /** The piece's length as it lies in the plane. */
     const lying = (hold: Hold): Vec3 => {

@@ -76,7 +76,7 @@ export interface ScrubApi {
         end: number;
         rows: string[];
         peakFt: number | null;
-        airSeconds: number;
+        nudge: number;
         /** A toss's number, the counts it is in the air, the count it is caught on, its number's height by the table and what is unreal about its time. */
         turns: number | null;
         length: number | null;
@@ -397,7 +397,7 @@ export function ScrubPage() {
                     end: plan.end,
                     rows: hornRows,
                     peakFt: plan.toss ? plan.toss.peak / FT : null,
-                    airSeconds: plan.toss?.airSeconds ?? 0,
+                    nudge: plan.toss?.nudge ?? 0,
                     turns: plan.toss?.turns ?? null,
                     length: plan.toss?.length ?? null,
                     natural: plan.toss?.natural ?? null,

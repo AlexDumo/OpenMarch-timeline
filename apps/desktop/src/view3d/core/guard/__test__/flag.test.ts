@@ -18,7 +18,6 @@ const TAB = 0.345;
 
 const ctx = (length: number): MoveContext => ({
     length,
-    airSeconds: 0.25,
     from: UP,
     to: UP,
 });

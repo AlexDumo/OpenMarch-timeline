@@ -12,7 +12,7 @@ import {
 } from "../../instruments/arm";
 import type { Hold } from "../../instruments/holds";
 import type { Vec3 } from "../../instruments/mesh";
-import { airBucket, peakOf } from "../arc";
+import { peakOf } from "../arc";
 import { frameOf, toFrame } from "../frame";
 import { guardMoveOf, holdOf } from "../index";
 import { palmOf } from "../pose";
@@ -20,6 +20,7 @@ import {
     HANDS_EARLY,
     moveSpan,
     naturalCounts,
+    nudgeOf,
     sampleMove,
     type MoveContext,
 } from "../sample";
@@ -39,7 +40,11 @@ const ctx = (
 ): MoveContext => ({
     length,
     turns,
-    airSeconds: airBucket(length * secondsPerCount),
+    nudge: nudgeOf(
+        TOSS,
+        { from: RIGHT_FLAT, to: RIGHT_FLAT, turns },
+        length * secondsPerCount,
+    ),
     from: RIGHT_FLAT,
     to: RIGHT_FLAT,
 });
@@ -235,8 +240,12 @@ describe("the rifle toss", () => {
         );
         expect(Math.abs(three - 15) / 15).toBeLessThan(0.1);
         expect(Math.abs(four - 15) / 15).toBeLessThan(0.1);
-        // a little longer is a little higher
-        expect(four).toBeGreaterThan(three);
+        // both within a quarter of its natural time: the same height, in steps
+        expect(four).toBeCloseTo(three, 3);
+        // a good deal longer is a little higher, and no more than a tenth of the rise
+        const six = peakHeight(ctx(6, 6, 0.5)) / FT;
+        expect(six).toBeGreaterThan(four + 0.4);
+        expect(six).toBeLessThan(15 * 1.1);
         expect(turnsSeen(ctx(4, 6, 0.5), 4)).toBeCloseTo(6 - 30 / 360, 2);
     });
 

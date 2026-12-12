@@ -1,13 +1,13 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import {
-    AIR_BUCKET_S,
     G,
     MAX_TOSS,
+    NUDGE_STEPS,
     RISE_NUDGE,
     TOSS_PEAK,
-    airBucket,
     arcPoint,
+    nudgeStep,
     peakOf,
     riseFor,
     tossCounts,
@@ -61,56 +61,57 @@ describe("the toss arc", () => {
             for (const ends of [RIFLE, [1.08, 1.08], [1.1, 1.45]] as [
                 number,
                 number,
-            ][]) {
-                const natural = tossSeconds(n, ends);
-                expect(apex(ends, riseFor(n, natural, ends))).toBeCloseTo(
+            ][])
+                expect(apex(ends, riseFor(n, 0, ends))).toBeCloseTo(
                     peakOf(n),
                     4,
                 );
-            }
     });
 
     it("has a natural time in the air: free fall for that rise", () => {
         for (let n = 1; n <= MAX_TOSS; n++) {
             const t = tossSeconds(n, RIFLE);
-            expect(riseFor(n, t, RIFLE)).toBeCloseTo((G * t * t) / 8, 9);
+            expect(riseFor(n, 0, RIFLE)).toBeCloseTo((G * t * t) / 8, 9);
         }
         expect(tossSeconds(1, RIFLE)).toBeCloseTo(0.46, 2);
         expect(tossSeconds(6, RIFLE)).toBeCloseTo(1.648, 3);
         expect(tossSeconds(10, RIFLE)).toBeCloseTo(2.387, 3);
     });
 
-    it("lets the time in the air nudge the rise by a tenth at most, either way", () => {
+    it("lets the time in the air nudge the rise in five steps: a tenth less, a twentieth less, none, and as much more", () => {
         expect(RISE_NUDGE).toBe(0.1);
+        expect(NUDGE_STEPS).toBe(2);
+        const step = (share: number) => nudgeStep(share * 2, 2);
+        // within a quarter of the natural time: no nudge
+        expect([0.76, 0.9, 1, 1.1, 1.24].map(step)).toEqual([0, 0, 0, 0, 0]);
+        // a little long goes a little higher, a little short a little lower
+        expect([1.26, 1.5, 1.74].map(step)).toEqual([1, 1, 1]);
+        expect([0.74, 0.5, 0.26].map(step)).toEqual([-1, -1, -1]);
+        // and no further than a tenth, however long or short
+        expect([1.76, 2, 3, 30].map(step)).toEqual([2, 2, 2, 2]);
+        expect([0.24, 0.1, 0].map(step)).toEqual([-2, -2, -2]);
+        // never a negative zero, which would name a row of its own
+        expect(Object.is(step(0.9), 0)).toBe(true);
         for (const n of [1, 6, 10]) {
-            const natural = tossSeconds(n, RIFLE);
-            const usual = riseFor(n, natural, RIFLE);
-            // a little long goes a little higher
-            expect(riseFor(n, natural * 1.2, RIFLE)).toBeCloseTo(
-                usual * 1.02,
-                6,
-            );
-            expect(riseFor(n, natural * 0.5, RIFLE)).toBeCloseTo(
-                usual * 0.95,
-                6,
-            );
-            // and no further than a tenth, however long or short
-            expect(riseFor(n, natural * 2, RIFLE)).toBeCloseTo(usual * 1.1, 6);
-            expect(riseFor(n, 60, RIFLE)).toBeCloseTo(usual * 1.1, 6);
-            expect(riseFor(n, 0, RIFLE)).toBeCloseTo(usual * 0.9, 6);
+            const usual = riseFor(n, 0, RIFLE);
+            expect(riseFor(n, 1, RIFLE)).toBeCloseTo(usual * 1.05, 9);
+            expect(riseFor(n, 2, RIFLE)).toBeCloseTo(usual * 1.1, 9);
+            expect(riseFor(n, -1, RIFLE)).toBeCloseTo(usual * 0.95, 9);
+            expect(riseFor(n, -2, RIFLE)).toBeCloseTo(usual * 0.9, 9);
+            // a step past the last is the last
+            expect(riseFor(n, 5, RIFLE)).toBe(riseFor(n, 2, RIFLE));
+            expect(riseFor(n, -5, RIFLE)).toBe(riseFor(n, -2, RIFLE));
         }
     });
 
-    it("never takes a 10 above 30 ft, at any time in the air", () => {
-        for (const seconds of [0.25, 1, 2.4, 5, 12])
-            expect(apex(RIFLE, riseFor(10, seconds, RIFLE)) / FT).toBeLessThan(
-                30,
-            );
+    it("never takes a 10 above 30 ft, at any step", () => {
+        for (const step of [-2, -1, 0, 1, 2])
+            expect(apex(RIFLE, riseFor(10, step, RIFLE)) / FT).toBeLessThan(30);
     });
 
     it("still rises a little when the number's peak is under where it leaves from", () => {
         // a 1 thrown from overhead: it can't peak at 5 ft
-        expect(riseFor(1, 0.5, [2, 1.08])).toBeGreaterThan(0);
+        expect(riseFor(1, 0, [2, 1.08])).toBeGreaterThan(0);
         expect(Number.isFinite(tossSeconds(1, [2, 1.08]))).toBe(true);
     });
 
@@ -130,21 +131,6 @@ describe("the toss arc", () => {
         expect(tossCounts(6, six / 2.5, RIFLE)).toBe(2);
         expect(tossCounts(6, six / 2.51, RIFLE)).toBe(3);
         expect(tossCounts(6, six / 2.49, RIFLE)).toBe(2);
-    });
-
-    it("rounds the time in the air to the bucket, never below one, and no further than the nudge reaches", () => {
-        expect(airBucket(0.62)).toBe(0.5);
-        expect(airBucket(0.05)).toBe(0.25);
-        expect(airBucket(0)).toBe(AIR_BUCKET_S);
-        expect(airBucket(1.4)).toBe(1.5);
-        const top = airBucket(1000);
-        expect(airBucket(top + 3)).toBe(top);
-        // at the top bucket every number's rise has stopped growing
-        for (let n = 1; n <= MAX_TOSS; n++)
-            expect(riseFor(n, top, RIFLE)).toBeCloseTo(
-                riseFor(n, 1000, RIFLE),
-                9,
-            );
     });
 
     it("carries the balance point from release to catch over the rise", () => {

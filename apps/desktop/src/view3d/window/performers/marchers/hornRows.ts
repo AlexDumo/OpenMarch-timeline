@@ -11,8 +11,9 @@
  * | `trans:trumpet:up>carry`              | two horn states' arm bones slerped      | once, stretched to the event |
  * | `gpos:rifle:up>rifle.vertical`        | `sampleChange` per sample: a change to  | once, stretched to the event |
  * |                                       | or from a guard position, hands carried |                              |
- * | `work:rifle:rifle.toss:up>up:L4:a2:n6` | `sampleMove` per sample: a guard move,  | once, a count a count, from  |
- * |                                       | here a 6 in the air 4 counts and 2 s,   | its prep before the release  |
+ * | `work:rifle:rifle.toss:up>up:L4:h0:n6` | `sampleMove` per sample: a guard move,  | once, a count a count, from  |
+ * |                                       | here a 6 in the air 4 counts, its       | its prep before the release  |
+ * |                                       | height not nudged,                      |                              |
  * |                                       | from its prep to its catch, out of `up` |                              |
  * |                                       | and caught in `up`                      |                              |
  *
@@ -25,10 +26,11 @@
  * A work row's name is everything it depends on: the family, the move, the
  * position the performer is in when it starts and the one it is caught in
  * or settles into (`from>to`: an event's `fromState` and `state`), the
- * length it plays at, its bucketed air time, and then only when the event
+ * length it plays at, its height's nudge step (`:h`, -2 to 2: all the
+ * tempo changes about a row beyond its length), and then only when the event
  * has them: `:n` and a toss's number (two tosses of one length turn a
  * different number of times), and `:p` and the counts of prep a move right
- * behind another has time for (`work:rifle:rifle.toss:up>up:L2:a1:n2:p0`
+ * behind another has time for (`work:rifle:rifle.toss:up>up:L2:h0:n2:p0`
  * leaves from the position itself). Performers who toss alike share a row.
  */
 import type * as THREE from "three";
@@ -72,7 +74,7 @@ const num = (x: number) => String(Math.round(x * 1000) / 1000);
 
 /**
  * The bake row of guard move `move` (its id) played at `length` counts with
- * `airSeconds` in the air, out of position `from` and into `to`; a toss
+ * its height nudged `nudge` steps, out of position `from` and into `to`; a toss
  * thrown by its number at `turns`, and a move with less prep than its lead
  * with `prep` counts of it.
  */
@@ -82,11 +84,11 @@ export const workRowName = (
     from: HoldRef,
     to: HoldRef,
     length: number,
-    airSeconds: number,
+    nudge: number,
     turns?: number,
     prep?: number,
 ) =>
-    `work:${family}:${move}:${from}>${to}:L${num(length)}:a${num(airSeconds)}` +
+    `work:${family}:${move}:${from}>${to}:L${num(length)}:h${Math.round(nudge) + 0}` +
     (turns === undefined ? "" : `:n${num(turns)}`) +
     (prep === undefined ? "" : `:p${num(prep)}`);
 
@@ -119,7 +121,7 @@ const workRowOf = (family: HoldFamily, event: HornEvent) =>
         event.fromState ?? event.state,
         event.state,
         event.work!.length,
-        event.work!.airSeconds,
+        event.work!.nudge,
         event.work!.turns,
         event.work!.prep,
     );
@@ -244,7 +246,7 @@ const HOLD_ROW = new RegExp(`^hold:([A-Za-z]+):${REF}$`);
 const TRANSITION_ROW = new RegExp(`^trans:([A-Za-z]+):${REF}>${REF}$`);
 const CHANGE_ROW = new RegExp(`^gpos:([A-Za-z]+):${REF}>${REF}$`);
 const WORK_ROW = new RegExp(
-    `^work:([A-Za-z]+):([A-Za-z]+${ID_PART}+):${REF}>${REF}:L${NUM}:a${NUM}(?::n([0-9]+))?(?::p${NUM})?$`,
+    `^work:([A-Za-z]+):([A-Za-z]+${ID_PART}+):${REF}>${REF}:L${NUM}:h(-?[0-9]+)(?::n([0-9]+))?(?::p${NUM})?$`,
 );
 
 /** A row sampled from `hold`, a pose per point `u` (0 to 1) of the row. */
@@ -275,14 +277,14 @@ function sampledRow(
 function workRowSpec(
     name: string,
     skeleton: THREE.Skeleton,
-    [, family, id, from, to, length, air, turns, prep]: RegExpExecArray,
+    [, family, id, from, to, length, nudge, turns, prep]: RegExpExecArray,
 ): HornRowSpec | null {
     const move = guardMoveById(id);
     if (!move || move.family !== family || !(Number(length) > 0)) return null;
     // what is fixed for the row is looked up once, not per sample
     const ctx: MoveContext = {
         length: Number(length),
-        airSeconds: Number(air),
+        nudge: Number(nudge),
         from: holdOf(move.family, from as HoldRef),
         to: holdOf(move.family, to as HoldRef),
     };

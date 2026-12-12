@@ -29,10 +29,8 @@ import {
     type GuardFamilyId,
     type HoldRef,
 } from "@/view3d/core/guard";
-import { airBucket } from "@/view3d/core/guard/arc";
 import type { GuardMove } from "@/view3d/core/guard/move";
 import {
-    airCounts,
     moveSpan,
     playedLength,
     sampleChange,
@@ -178,7 +176,6 @@ function moveRow(
     const length = playedLength(move, asked);
     const ctx: MoveContext = {
         length,
-        airSeconds: airBucket(airCounts(move, length) * 0.5),
         from: holdOf(family, ref),
         to: holdOf(family, into),
     };
@@ -342,7 +339,7 @@ describe("the arms through guard moves and changes of position", () => {
         // palm on a hand bent back at the wrist, as right flat's are, the arm reads another way
         const under = palmWritten(LEVEL, 40, -30);
         const move = GUARD_FAMILIES.rifle.moves["rifle.toss"];
-        const ctx = { length: 2, airSeconds: 0.75, from: under, to: under };
+        const ctx = { length: 2, from: under, to: under };
         const { lead, total } = moveSpan(move, 2);
         const holds: Hold[] = [];
         for (let i = 0; i <= Math.ceil(total * SAMPLES_PER_COUNT); i++)

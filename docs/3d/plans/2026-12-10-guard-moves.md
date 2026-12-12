@@ -173,13 +173,13 @@ about it at a constant rate, its number of times. The height follows the number 
 a ten at 40 ft): one table gives each number's peak above the floor, 5 ft for a single
 to 27 ft for a ten, 15 ft for a six. The ten's 25 to 30 ft is the owner's cap; the rest
 is a first take. The rise of the arc is what takes it from the performer's release and
-catch heights to that peak. The time in the air only nudges it, by a tenth of the rise at
-most either way, so a six peaks at about 15 ft whether it is caught on 3 counts or 4.
+catch heights to that peak. The time in the air only nudges it, in five steps up to a
+tenth of the rise either way, so a six peaks at about 15 ft whether it is caught on 3 counts or 4.
 At its natural length the vertical motion is free fall; at other lengths it reads slower
 or faster than gravity, which is accepted, and the scrub page says when it is far off.
 
 Bake rows are keyed in counts, and the row name carries the length, the number and the
-seconds in the air rounded to a quarter second (for the nudge). Balance points: rifle
+nudge as one of five steps, so tempos that bake the same arc share a row. Balance points: rifle
 near the bolt, sabre toward the hilt, flag near the middle of the pole.
 
 ### In the renderer

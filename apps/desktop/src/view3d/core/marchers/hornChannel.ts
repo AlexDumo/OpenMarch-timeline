@@ -92,7 +92,7 @@
  * (`hornRows.ts`): a hold row looping; for a transition, a row of the two
  * holds blended, played once over the event; for a move, a row sampled
  * from the move between its two positions at its `work.length`,
- * `work.airSeconds`, `work.turns` and `work.prep`, played once, a count a
+ * `work.nudge`, `work.turns` and `work.prep`, played once, a count a
  * count, phased from `work.release`. Pure: no three.js.
  */
 import type { CueSegment, PerformerCarry } from "@openmarch/core";
@@ -101,12 +101,13 @@ import { carryForSection } from "../instruments/catalog";
 import {
     guardMoveOf,
     guardPositionOf,
+    holdOf,
     isHoldState,
     type HoldRef,
 } from "../guard";
-import { airBucket, tossNumber } from "../guard/arc";
+import { tossNumber } from "../guard/arc";
 import type { GuardMove } from "../guard/move";
-import { airCounts, moveSpan, playedLength, tossTurns } from "../guard/sample";
+import { airCounts, moveSpan, nudgeOf, playedLength } from "../guard/sample";
 
 /**
  * What a marcher carries, for the cues that fit them: their section's usual
@@ -171,8 +172,13 @@ export interface HornWork {
     release: number;
     /** The counts it plays at: the cue's (a toss: from its release to its catch, a count at least). */
     length: number;
-    /** A toss's seconds in the air, bucketed for its number (`airBucket`); 0 for a spin. */
-    airSeconds: number;
+    /**
+     * A toss's height nudge, in steps (`nudgeStep`): -2 to 2, how far its
+     * time in the air at the tempo of its release moves its rise from its
+     * number's, a twentieth a step. 0 for a spin. Beyond its length in
+     * counts it is all the tempo changes about a move's row.
+     */
+    nudge: number;
     /**
      * A toss's number, for a toss thrown by one: its whole turns in the
      * air, from its cue's `turns` setting (1 to 10; 1 when the cue gives
@@ -246,29 +252,40 @@ function settleInto(
 /**
  * What momentary segment `seg` plays of `move`, with `time` counts since
  * the performer came to rest and `secondsPerCount` at its first click: its
- * length, a toss's number and bucketed air time, and its prep when there
- * is less time for one than its lead.
+ * length, a toss's number and height nudge out of position `from`, and
+ * its prep when there is less time for one than its lead.
  */
 function workOf(
     move: GuardMove,
     seg: CueSegment,
     time: number,
     secondsPerCount: number,
+    from: HoldRef,
 ): HornWork {
     const length = playedLength(move, seg.to - seg.from);
     const numbered = move.air?.turns === "setting";
     const turns = numbered ? tossNumber(seg.settings.turns) : undefined;
+    // in quarter counts, rounded down, so the tempo doesn't make a row of its own
+    const prep = time < move.lead ? Math.floor(time * 4 + 1e-9) / 4 : undefined;
     const work: HornWork = {
         move: move.id,
         release: seg.from,
         length,
-        airSeconds: move.air
-            ? airBucket(airCounts(move, length) * secondsPerCount)
+        nudge: move.air
+            ? nudgeOf(
+                  move,
+                  {
+                      from: holdOf(move.family, from),
+                      to: holdOf(move.family, (move.ends ?? from) as HoldRef),
+                      turns,
+                      prep,
+                  },
+                  airCounts(move, length) * secondsPerCount,
+              )
             : 0,
     };
     if (turns !== undefined) work.turns = turns;
-    // in quarter counts, rounded down, so the tempo doesn't make a row of its own
-    if (time < move.lead) work.prep = Math.floor(time * 4 + 1e-9) / 4;
+    if (prep !== undefined) work.prep = prep;
     return work;
 }
 
@@ -402,6 +419,7 @@ export function planHornChannel(
                 seg,
                 Math.max(0, seg.from - rest),
                 secondsPerCount(seg.from),
+                current,
             );
             const { length } = work;
             const { lead, total } = moveSpan(move, length, work.prep);

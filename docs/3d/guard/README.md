@@ -316,11 +316,13 @@ high each number's toss peaks: its balance point above the floor
 lower numbers are a first take he will tune, so nothing else may write a
 height. The arc's rise is what takes it from this performer's release and
 catch heights up to that peak (`riseFor`). The time in the air only nudges
-it: by a tenth of the rise for a time twice the natural one or more, and as
-much less for no time. So a 6 peaks at about 15 ft whether it is caught on
-3 counts or 4, and a 3 and a 4 cued for the same counts differ in height
-as well as spin. The seconds in the air are still rounded to a quarter
-second for the row's name (`airBucket`), because of that nudge.
+it, in five steps (`nudgeStep`): none within a quarter of the natural time
+either way, a twentieth of the rise more from there and a tenth at twice
+the natural time or beyond, and as much less on the short side. So a 6
+peaks at about 15 ft whether it is caught on 3 counts or 4, and a 3 and a 4
+cued for the same counts differ in height as well as spin. The step is in
+the row's name (`:h0`), and it is all the tempo changes about a row beyond
+its length in counts: two rows that would bake the same have one name.
 
 **The natural length** comes from the height: a toss's natural time in the
 air is free fall for its rise (`tossSeconds`), and `tossCounts` is that
@@ -390,9 +392,10 @@ effect. A position that lands later is an ordinary change, and starts no
 sooner than the spin has settled.
 
 **Row names.** A move's row is baked for everything it depends on:
-`work:rifle:rifle.toss:rifle.vertical>up:L4:a2:n6` is the toss out of
-vertical, caught in right flat (the rifle's `up`), 4 counts and 2 s in the
-air, a 6. `:p0.375` follows when the prep is shorter than the lead. So a
+`work:rifle:rifle.toss:rifle.vertical>up:L4:h0:n6` is the toss out of
+vertical, caught in right flat (the rifle's `up`), 4 counts in the air,
+its height not nudged, a 6. `:p0.25` follows when the prep is shorter than
+the lead (in quarter counts, rounded down). So a
 toss has to pass its checks out of every position of its family, and a
 spin between every two.
 

@@ -535,9 +535,9 @@ from the planner.
   shrink bones.
 - **Guard rows are sampled.** A change between two holds where either is a
   guard position (`gpos:rifle:up>rifle.vertical`) and a guard move
-  (`work:rifle:rifle.toss:up>up:L4:a2:n6`: family, move, the position the
+  (`work:rifle:rifle.toss:up>up:L4:h0:n6`: family, move, the position the
   performer is in when it starts and the one it is caught in or settles
-  into, the length it plays at, its bucketed seconds in the air, and for a
+  into, the length it plays at, its height's nudge step (-2 to 2), and for a
   toss its number; `:p` and a count of prep follow for a move right behind
   another) are baked pose by pose from `sampleChange`
   and `sampleMove`, at `SAMPLES_PER_COUNT` samples a count. A work row plays once, a count a

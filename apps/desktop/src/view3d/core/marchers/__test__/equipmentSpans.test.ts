@@ -228,7 +228,7 @@ describe("heldHornEvents", () => {
                     move: "rifle.toss",
                     release: 5,
                     length: 1,
-                    airSeconds: 0.5,
+                    nudge: 0,
                     turns: 1,
                 },
                 family: "rifle",
@@ -263,7 +263,7 @@ describe("heldHornEvents", () => {
             move: "rifle.toss",
             release: 5,
             length: 2,
-            airSeconds: 0.75,
+            nudge: 0,
             turns: 2,
             prep: 0,
         },
@@ -675,7 +675,7 @@ describe("familyHornEvents", () => {
                 move: "flag.dropSpin",
                 release: 5,
                 length: 2,
-                airSeconds: 0,
+                nudge: 0,
             },
         };
         expect(
