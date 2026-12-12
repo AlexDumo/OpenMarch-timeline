@@ -76,6 +76,7 @@ import { liveTargets } from "@/shapes/placed/liveBox";
 import type { PlacedBox } from "@/shapes/placed/placedBox";
 import { invalidatePlacedBoxes } from "@/shapes/placed/placedBoxStore";
 import { placedOrderChoice } from "@/shapes/placed/placedOrder";
+import { recipeCount } from "@/shapes/placed/recipeCount";
 import {
     nobodyMovesIn,
     writePlacementIn,
@@ -1469,7 +1470,7 @@ async function runEditShape(
         const outcome = await writeStep(ctx, "editShapeRecipe", async (tx) =>
             saveShapeRecipeInTransaction({
                 tx,
-                timelineId: box.recipe.timelineId,
+                beat: recipeCount(box.recipe),
                 recipe: placement.recipe,
                 members: placement.members,
                 replaces: box.recipe.id,
@@ -1521,11 +1522,6 @@ async function runEditShape(
     const warnings = [
         ...planWarnings,
         ...warningFor("kept_in_move", "commands.warnings.keptInMove", skipped),
-        ...warningFor(
-            "not_in_shape",
-            "commands.placeShape.warnings.notInShape",
-            written.leftOut,
-        ),
     ];
     return succeed(
         tolgee.t("commands.editShape.summary", {

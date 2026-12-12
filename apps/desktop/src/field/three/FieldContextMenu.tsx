@@ -20,6 +20,7 @@ import {
     PencilSimpleIcon,
     PlusIcon,
     TrashIcon,
+    UserMinusIcon,
     type Icon,
 } from "@phosphor-icons/react";
 import clsx from "clsx";
@@ -69,6 +70,8 @@ import { selectByLabelKey } from "@/selection/selectBy";
 import { elementToField, fieldToElement, useFieldViewStore } from "./fieldView";
 import { useFieldMenuPointStore } from "./fieldMenuPoint";
 import type { PointerKind } from "@/field/editor/pointerThresholds";
+import { useBoxSelectionStore } from "@/shapes/placed/boxSelectionStore";
+import { isolatedShapeReason } from "@/shapes/placed/shapeLock";
 import {
     MENU_CONTENT_CLASS,
     POINT_MENU_PLACEMENT,
@@ -92,6 +95,9 @@ import {
  *   Unavailable with nobody selected, and the pastes with nothing copied.
  * - **Group** or **Ungroup**, each shown only while it's available: Group with two or
  *   more marchers selected that aren't one placed shape (#603), Ungroup with one selected whole.
+ *   **Remove from shape** while a selected marcher's spot in a placed shape is open (ADR 0006
+ *   §9.1); a right-click or long press on the open spot's ring opens a menu of it alone
+ *   (`OPEN_SPOT_MENU`), with that marcher selected.
  *   With one selected whole and the menu opened on one of its marchers, **Select only this
  *   marcher** goes inside it there, as a double-click on that marcher does (tablet 1.5).
  * - The **Path** group (pathways, interaction system rule 4), in the path bar's order: **Edit
@@ -207,6 +213,8 @@ const GROUPS: readonly (readonly MenuEntry[])[] = [
         "shapeGroup",
         "shapeUngroup",
         "shapeEnterBox",
+        "shapeRemoveFromShape",
+        "shapeMatchPreviousPage",
         "shapeSplitHere",
         "shapeSplitFromHere",
         "shapeSplit",
@@ -353,7 +361,10 @@ const ORDER: ReadonlySet<ActionId> = new Set([
     "clearMarcherOrder",
 ]);
 
-/** Shown only while available, as Group is: Hold over the window in Expert with a window (#476) */
+/**
+ * Shown only while available, as Group is: Hold over the window in Expert with a window (#476).
+ * A shape locked in isolation (ADR 0006 §3) still shows its entries, greyed with why
+ */
 const WHILE_AVAILABLE: ReadonlySet<ActionId> = new Set([
     "editSelectedItem",
     "resizeSelectedItem",
@@ -361,6 +372,7 @@ const WHILE_AVAILABLE: ReadonlySet<ActionId> = new Set([
     "shapeGroup",
     "shapeUngroup",
     "shapeEnterBox",
+    "shapeRemoveFromShape",
     "timelineHoldOverWindow",
 ]);
 
@@ -378,6 +390,12 @@ const AT_A_PLACE: ReadonlySet<ActionId> = new Set([
  * they stand in for the entries about a place; a right-click offers those instead
  */
 const AWAY_FROM_A_PLACE: ReadonlySet<ActionId> = new Set(["shapeSplit"]);
+
+/**
+ * Entries about the placed shape selected whole: shown only while one is (greyed with why when it
+ * can't run there), not for every selection
+ */
+const ON_A_SHAPE: ReadonlySet<ActionId> = new Set(["shapeMatchPreviousPage"]);
 
 /** Entries about the marcher the menu was opened on: shown only when it was opened on one */
 const ON_A_MARCHER: ReadonlySet<ActionId> = new Set(["shapeEnterBox"]);
@@ -410,6 +428,7 @@ const MODE_ICONS: Partial<Record<ActionId, Icon>> = {
     removePath: TrashIcon,
     unlockSelectedItem: LockOpenIcon,
     editSelectedItem: PencilSimpleIcon,
+    shapeRemoveFromShape: UserMinusIcon,
 };
 /** A second line under an entry's name, saying what a weighty one does (its i18n key) */
 const NOTES: Partial<Record<ActionId, string>> = {
@@ -490,24 +509,28 @@ export default function FieldContextMenu({
             ? pathShown(id)
             : ON_A_MARCHER.has(id) && marcher === null
               ? false
-              : AWAY_FROM_A_PLACE.has(id)
-                ? useFieldMenuPointStore.getState().at === null
-                : AT_A_PLACE.has(id)
-                  ? isActionEnabled(id) ||
-                    actionDisabledReason(id) !== undefined
-                  : HOLD_STYLES.has(id)
-                    ? holdStyles
-                    : WHILE_AVAILABLE.has(id)
-                      ? isActionEnabled(id)
-                      : HOLDS.has(id)
-                        ? timelineMode
-                        : MOVES.has(id)
-                          ? timelineMode && hasActionHandler(id)
-                          : ORDER.has(id)
-                            ? timelineMode &&
-                              selectedCount >= 2 &&
-                              hasActionHandler(id)
-                            : true;
+              : ON_A_SHAPE.has(id) &&
+                  useBoxSelectionStore.getState().selected === null
+                ? false
+                : AWAY_FROM_A_PLACE.has(id)
+                  ? useFieldMenuPointStore.getState().at === null
+                  : AT_A_PLACE.has(id)
+                    ? isActionEnabled(id) ||
+                      actionDisabledReason(id) !== undefined
+                    : HOLD_STYLES.has(id)
+                      ? holdStyles
+                      : WHILE_AVAILABLE.has(id)
+                        ? isActionEnabled(id) ||
+                          actionDisabledReason(id) === isolatedShapeReason()
+                        : HOLDS.has(id)
+                          ? timelineMode
+                          : MOVES.has(id)
+                            ? timelineMode && hasActionHandler(id)
+                            : ORDER.has(id)
+                              ? timelineMode &&
+                                selectedCount >= 2 &&
+                                hasActionHandler(id)
+                              : true;
     // Swap's handler counts the marchers (props aren't swapped), so its own state is the answer
     const enabled = (id: ActionId) => isActionEnabled(id);
     // An entry that can't run and can't say why isn't shown: with nobody selected, that's every

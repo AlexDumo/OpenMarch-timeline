@@ -37,7 +37,8 @@ function placed<P>(kind: ShapeKind<P>, params: P, n: number): PlacedBox<P> {
         recipes: [
             {
                 id: 1,
-                timelineId: 3,
+                beat: 0,
+                shapeKey: 1,
                 kind: kind.id,
                 kindVersion: kind.version,
                 params: { ...params, spots: n },
@@ -46,7 +47,6 @@ function placed<P>(kind: ShapeKind<P>, params: P, n: number): PlacedBox<P> {
                 members,
             },
         ],
-        endBeatOf: () => 0,
         beat: 0,
         positionOf: (id) => at.get(id),
     });

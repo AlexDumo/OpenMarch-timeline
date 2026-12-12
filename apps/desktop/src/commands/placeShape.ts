@@ -7,7 +7,6 @@ import { idSchema } from "@/agents/agentIds";
 import { showRevision } from "@/agents/showRevision";
 import { getMarcherRowsIncludingItems } from "@/db-functions/marcher";
 import { readShapeRecipesOf } from "@/db-functions/shapeRecipes";
-import { readTimelineEndBeats } from "@/db-functions/timelines";
 import { lockedItemMarcherIdsInTransaction } from "@/db-functions/lockedItems";
 import type { DbTransaction } from "@/db-functions/types";
 import { fieldPropertiesQueryOptions } from "@/hooks/queries/useFieldProperties";
@@ -639,15 +638,10 @@ async function placesNothingFor(
         ...r,
         members: r.members.filter((m) => !stays.has(m.marcherId)),
     }));
-    const ends = await readTimelineEndBeats(
-        ctx.db,
-        recipes.flatMap((r) => (r.timelineId === null ? [] : [r.timelineId])),
-    );
     return standsAsPlaced(
         placement,
         boxesAt({
             recipes,
-            endBeatOf: (id) => (id === null ? 0 : ends.get(id)),
             beat,
             positionOf: at,
         }),
@@ -826,11 +820,6 @@ async function runPlaceShape(
     const warnings = [
         ...planWarnings,
         ...warningFor("kept_in_move", "commands.warnings.keptInMove", skipped),
-        ...warningFor(
-            "not_in_shape",
-            "commands.placeShape.warnings.notInShape",
-            written.leftOut,
-        ),
     ];
     return succeed(
         tolgee.t("commands.placeShape.summary", {

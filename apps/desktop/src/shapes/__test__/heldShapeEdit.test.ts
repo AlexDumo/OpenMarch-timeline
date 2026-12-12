@@ -27,7 +27,7 @@ import { partlyHeldAt, writePlacement } from "../tool/shapePlacement";
 /**
  * A box placed on page 2 and Held through page 3 (owner, 2026-11-15: a hold links counts, a shape
  * only arranges marchers), then changed on page 3 through the shape tool's write: the change goes
- * to page 2, members and recipe, and page 3 gets no copy of its own. A box only partly Held there
+ * to page 2, members and recipe (at page 2's count), and page 3 gets no copy of its own. A box only partly Held there
  * is refused, writing nothing.
  */
 
@@ -63,19 +63,19 @@ const show = async (db: DbConnection) => {
         x: 100 + 20 * i,
         y: 50,
     }));
-    let saved: { recipeId: number; timelineId: number | null } | undefined;
+    let saved: { recipeId: number; beat: number } | undefined;
     await moveMarchersInTarget({
         db,
         target: { kind: "range", ...PAGE2 },
         moves: members.map(({ marcherId, x, y }) => ({ marcherId, x, y })),
-        afterWrite: async (tx, timelineId) => {
+        afterWrite: async (tx, beat) => {
             const recipeId = await saveShapeRecipeInTransaction({
                 tx,
-                timelineId,
+                beat,
                 recipe: BOX,
                 members,
             });
-            saved = { recipeId, timelineId };
+            saved = { recipeId, beat };
         },
     });
     await timelineResolverSettled();
@@ -99,7 +99,7 @@ const PAGE3_PLAN: CanvasEditPlan = {
 
 /** The change `commitBox` writes on page 3, where the box is Held from page 2 */
 const change = (
-    { recipeId, timelineId }: Awaited<ReturnType<typeof show>>,
+    { recipeId, beat }: Awaited<ReturnType<typeof show>>,
     params: Record<string, unknown>,
     members: readonly ShapeRecipeMember[],
 ) =>
@@ -107,7 +107,7 @@ const change = (
         {
             recipe: { ...BOX, params: { ...BOX.params, ...params } },
             members,
-            replaces: { id: recipeId, timelineId },
+            replaces: { id: recipeId, beat, shapeKey: recipeId },
             setAll: true,
         },
         new QueryClient(),
@@ -137,7 +137,7 @@ const undoSteps = async (db: DbConnection) =>
 const recipes = async (db: DbConnection) =>
     (await readAllShapeRecipes(db)).map((r) => ({
         id: r.id,
-        timelineId: r.timelineId,
+        beat: r.beat,
         params: r.params,
         members: r.members.map((m) => [m.marcherId, m.x, m.y]),
     }));
@@ -167,7 +167,7 @@ describeDbTests("a box Held from an earlier page, changed there", (it) => {
         const after = await recipes(db);
         expect(after).toHaveLength(1);
         expect(after[0]!.id).toBe(placed.recipeId);
-        expect(after[0]!.timelineId).toBe(placed.timelineId);
+        expect(after[0]!.beat).toBe(placed.beat);
         expect(after[0]!.params).toMatchObject({ center: "moved" });
         for (const m of moved)
             expect(await atPages2And3(db, m.marcherId)).toEqual([
@@ -199,7 +199,7 @@ describeDbTests("a box Held from an earlier page, changed there", (it) => {
         expect(after).toHaveLength(1);
         expect(after[0]).toMatchObject({
             id: placed.recipeId,
-            timelineId: placed.timelineId,
+            beat: placed.beat,
             params: { pivot: "se" },
         });
     });

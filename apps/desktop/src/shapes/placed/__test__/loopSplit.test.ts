@@ -35,7 +35,8 @@ function placed(
     const spots = lineSpots(params, n);
     const recipe: PlacedRecipe = {
         id: 1,
-        timelineId: 3,
+        beat: 0,
+        shapeKey: 1,
         kind: kind.id,
         kindVersion: kind.version,
         params: { ...params, spots: n },
@@ -51,7 +52,6 @@ function placed(
     const at = new Map(recipe.members.map((m) => [m.marcherId, m]));
     const [box] = boxesAt({
         recipes: [recipe],
-        endBeatOf: () => 0,
         beat: 0,
         positionOf: (id) => at.get(id),
     });

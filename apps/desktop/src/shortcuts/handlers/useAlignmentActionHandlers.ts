@@ -8,6 +8,7 @@ import { runCommand } from "@/commands/runCommand";
 import { swapMarchersCommand } from "@/commands/swapMarchers";
 import { arrangePerformersCommand, type ArrangeOp } from "@/commands/arrange";
 import { toastTimelineError } from "@/timeline/timelineErrorMessages";
+import { selectionLockReason } from "../workspaceActions";
 import { useActionHandler } from "../useActionHandler";
 import { useEditorReadiness } from "./useEditorReadiness";
 
@@ -92,6 +93,9 @@ export function useAlignmentActionHandlers() {
         pivotPixels?: { x: number; y: number },
         onWritten?: () => void,
     ) => {
+        // A locked shape selected, faded members included: its controls are greyed out and say
+        // why (`setSelectionLock`), and nothing edits it
+        if (selectionLockReason()) return;
         const pivot =
             pivotPixels && fieldProperties
                 ? {
@@ -190,7 +194,7 @@ export function useAlignmentActionHandlers() {
         "swapMarchers",
         () => {
             // Greyed out otherwise, saying why
-            if (selectedEditable.length !== 2) return;
+            if (selectedEditable.length !== 2 || selectionLockReason()) return;
             // Each marcher takes the other's position where the selection edits: the command
             // agents call too (fork #1503), on the two selected
             void runCommand(

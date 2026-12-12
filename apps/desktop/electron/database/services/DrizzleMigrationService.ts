@@ -29,6 +29,7 @@ import {
     readUserVersion,
     markLaneModelIfLaned,
     markOrderModelIfOrdered,
+    markShapeAtCountModel,
 } from "../fileVersion";
 
 /**
@@ -363,6 +364,8 @@ export class DrizzleMigrationService {
             markLaneModelIfLaned(this.rawDb);
             // A file at 8 or below holding an order mark saved before #1099 is written as 21
             markOrderModelIfOrdered(this.rawDb);
+            // Every file 0032 has run on is written as 26, so builds before it refuse it
+            markShapeAtCountModel(this.rawDb);
 
             console.log("Drizzle migrations applied successfully.");
         } catch (error) {

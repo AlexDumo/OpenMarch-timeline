@@ -1737,13 +1737,6 @@
     },
     "shapes": {
         "box": {
-            "left": {
-                "closeUp": "補齊空位",
-                "hint": "原位置會保持空缺，按「復原」即可放回。",
-                "many": "{count, plural, other {#名隊員離開了方陣}}",
-                "one": "{name}離開了方陣",
-                "resplit": "重新均分"
-            },
             "params": {
                 "fewerAcross": "寬度減少一列",
                 "moreAcross": "寬度增加一列",

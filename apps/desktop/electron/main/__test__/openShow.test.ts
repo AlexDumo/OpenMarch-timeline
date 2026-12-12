@@ -43,6 +43,11 @@ import {
     stateOf,
     withDb,
 } from "@om-electron/database/__test__/convertOnOpenFixtures";
+import {
+    rollBackMigrationsFrom,
+    SHAPE_AT_COUNT_MIGRATION,
+} from "@om-electron/database/__test__/migrationRollback";
+import { SHAPE_AT_COUNT_USER_VERSION } from "@om-electron/database/fileVersion";
 import type { ConvertOnOpenDialogs } from "../convertOnOpenFlow";
 import {
     openOnce,
@@ -210,7 +215,7 @@ describe("opening a show with convert on open", () => {
         expect(await sqlProxyWorks()).toBe(true);
         expect(calls).toEqual(["preparing"]);
         expect(stateOf(showPath)).toMatchObject({
-            userVersion: 8,
+            userVersion: SHAPE_AT_COUNT_USER_VERSION,
             pageEraTables: [],
         });
     });
@@ -313,7 +318,7 @@ describe("opening a show with convert on open", () => {
                 path.basename(shown).replace(/\.dots$/, "-2.dots"),
             ].sort(),
         );
-        expect(stateOf(showPath).userVersion).toBe(8);
+        expect(stateOf(showPath).userVersion).toBe(SHAPE_AT_COUNT_USER_VERSION);
     });
 
     it("two opens of the same file at once: converted once, both open quietly", async () => {
@@ -330,7 +335,7 @@ describe("opening a show with convert on open", () => {
         expect(second.calls).toEqual([]);
         expect(backupsIn(tempDir)).toHaveLength(1);
         expect(stateOf(showPath)).toMatchObject({
-            userVersion: 8,
+            userVersion: SHAPE_AT_COUNT_USER_VERSION,
             // One timeline per page move (pages 1 to 6)
             timelines: 6,
         });
@@ -366,8 +371,10 @@ describe("opening a show with convert on open", () => {
         const [a, b] = await Promise.all([firstOpen, secondOpen]);
         expect([a.status, b.status]).toEqual([200, 200]);
         expect(DatabaseServices.getDbPath()).toBe(otherPath);
-        expect(stateOf(showPath).userVersion).toBe(8);
-        expect(stateOf(otherPath).userVersion).toBe(8);
+        expect(stateOf(showPath).userVersion).toBe(SHAPE_AT_COUNT_USER_VERSION);
+        expect(stateOf(otherPath).userVersion).toBe(
+            SHAPE_AT_COUNT_USER_VERSION,
+        );
     });
 
     describe("the renderer's SQL", () => {
@@ -427,7 +434,9 @@ describe("opening a show with convert on open", () => {
             reloadB.emit("did-navigate");
             await resumedB;
             expect(await sqlProxyWorks()).toBe(true);
-            expect(stateOf(otherPath).userVersion).toBe(8);
+            expect(stateOf(otherPath).userVersion).toBe(
+                SHAPE_AT_COUNT_USER_VERSION,
+            );
         });
 
         it("resumes after the fallback when the reload never navigates, and at once without a window", async () => {
@@ -527,7 +536,7 @@ describe("opening a show with convert on open", () => {
             expect(backupsIn(tempDir)).toEqual([]);
             const state = stateOf(newPath);
             expect(state).toMatchObject({
-                userVersion: 8,
+                userVersion: SHAPE_AT_COUNT_USER_VERSION,
                 pageEraTables: [],
                 timelines: 0,
             });
@@ -559,37 +568,88 @@ describe("opening a show with convert on open", () => {
             return { result, backedUp };
         }
 
-        it("an up-to-date file at 8 with an order mark saved before #1099 is backed up, then written as 21", async () => {
+        it("a file at 8 with an order mark saved before #1099 is backed up, then opens with the mark's members and count, written as 26", async () => {
             const markedPath = path.join(tempDir, "marked.dots");
             await createNewTimelineShow(markedPath);
+            // As a build from before #1099 saved it: before shapes at a count (0032), so its
+            // recipes hang off a move (`timeline_id`), and an order mark is in none, its count in
+            // its params, and the file at 8 (`TIMELINE_MODEL_USER_VERSION`)
+            rollBackMigrationsFrom(markedPath, SHAPE_AT_COUNT_MIGRATION.idx);
             withDb(markedPath, (db) =>
-                db
-                    .prepare(
-                        "INSERT INTO timeline_shape_recipes (timeline_id, kind, kind_version, params, order_mode) VALUES (NULL, 'order', 1, '{}', 'keep')",
-                    )
-                    .run(),
+                db.exec(`
+                    PRAGMA user_version = 8;
+                    INSERT INTO marchers (id, section, drill_prefix, drill_order) VALUES
+                      (1, 'Brass', 'B', 1), (2, 'Brass', 'B', 2);
+                    INSERT INTO timeline_shape_recipes (id, timeline_id, kind, kind_version, params, order_mode)
+                      VALUES (1, NULL, 'order', 1, '{"beat":4}', 'keep');
+                    INSERT INTO timeline_shape_recipe_marchers (recipe_id, marcher_id, slot, x, y) VALUES
+                      (1, 2, 0, 10, 0), (1, 1, 1, 20, 0);
+                `),
             );
+            expect(stateOf(markedPath).userVersion).toBe(8);
 
             const { result, backedUp } = await openRecordingBackup(markedPath);
 
             expect(result.status).toBe(200);
             expect(backedUp).toEqual([markedPath]);
-            expect(stateOf(markedPath).userVersion).toBe(21);
+            expect(stateOf(markedPath).userVersion).toBe(
+                SHAPE_AT_COUNT_USER_VERSION,
+            );
+            withDb(markedPath, (db) => {
+                // The mark stands at its count (`beat`), taken out of its params
+                expect(
+                    db
+                        .prepare(
+                            "SELECT id, beat, shape_key, kind, params, order_mode FROM timeline_shape_recipes",
+                        )
+                        .all()
+                        .map((row) => ({ ...row })),
+                ).toEqual([
+                    {
+                        id: 1,
+                        beat: 4,
+                        shape_key: 1,
+                        kind: "order",
+                        params: "{}",
+                        order_mode: "keep",
+                    },
+                ]);
+                // In the order it was set
+                expect(
+                    db
+                        .prepare(
+                            "SELECT recipe_id, marcher_id, slot FROM timeline_shape_recipe_marchers ORDER BY slot",
+                        )
+                        .all()
+                        .map((row) => ({ ...row })),
+                ).toEqual([
+                    { recipe_id: 1, marcher_id: 2, slot: 0 },
+                    { recipe_id: 1, marcher_id: 1, slot: 1 },
+                ]);
+            });
             // Opened again: nothing to raise, no backup
             expect((await openRecordingBackup(markedPath)).backedUp).toEqual(
                 [],
             );
+            expect(stateOf(markedPath).userVersion).toBe(
+                SHAPE_AT_COUNT_USER_VERSION,
+            );
         });
 
         it("an up-to-date file with nothing to raise isn't backed up", async () => {
+            // Written by this build: a new file is at 26 from its first open
             const plainPath = path.join(tempDir, "plain.dots");
-            await createNewTimelineShow(plainPath);
+            expect((await open(plainPath, { isNewFile: true })).status).toBe(
+                200,
+            );
 
             const { result, backedUp } = await openRecordingBackup(plainPath);
 
             expect(result.status).toBe(200);
             expect(backedUp).toEqual([]);
-            expect(stateOf(plainPath).userVersion).toBe(8);
+            expect(stateOf(plainPath).userVersion).toBe(
+                SHAPE_AT_COUNT_USER_VERSION,
+            );
         });
     });
 
@@ -639,7 +699,7 @@ describe("opening a show with convert on open", () => {
                 expect(connections[0]!.isOpen).toBe(false);
                 expect(result.db).toBe(connections[1]);
                 expect(result.db!.prepare("PRAGMA user_version").get()).toEqual(
-                    { user_version: 8 },
+                    { user_version: SHAPE_AT_COUNT_USER_VERSION },
                 );
                 expect(progress[0]).toEqual({ phase: "backup" });
                 expect(progress.at(-1)).toEqual({
@@ -710,7 +770,7 @@ describe("opening a show with convert on open", () => {
             try {
                 expect(result.status).toBe(200);
                 expect(result.db!.prepare("PRAGMA user_version").get()).toEqual(
-                    { user_version: 8 },
+                    { user_version: SHAPE_AT_COUNT_USER_VERSION },
                 );
             } finally {
                 result.db?.close();
@@ -747,7 +807,7 @@ describe("opening a show with convert on open", () => {
                 expect(result.status).toBe(200);
                 expect(calls).toEqual(["preparing"]);
                 expect(result.db!.prepare("PRAGMA user_version").get()).toEqual(
-                    { user_version: 8 },
+                    { user_version: SHAPE_AT_COUNT_USER_VERSION },
                 );
                 expect(result.db!.prepare("PRAGMA busy_timeout").get()).toEqual(
                     { timeout: 5000 },
@@ -791,9 +851,15 @@ describe("opening a show with convert on open", () => {
             expect(results.map((r) => r.status)).toEqual([200, 200]);
             // The second open only started once the first had converted its file.
             expect(order).toEqual(["first converting", "second preparing"]);
-            expect(firstVersionWhenSecondPrepared).toBe(8);
-            expect(stateOf(showPath).userVersion).toBe(8);
-            expect(stateOf(otherPath).userVersion).toBe(8);
+            expect(firstVersionWhenSecondPrepared).toBe(
+                SHAPE_AT_COUNT_USER_VERSION,
+            );
+            expect(stateOf(showPath).userVersion).toBe(
+                SHAPE_AT_COUNT_USER_VERSION,
+            );
+            expect(stateOf(otherPath).userVersion).toBe(
+                SHAPE_AT_COUNT_USER_VERSION,
+            );
             expect(DatabaseServices.getDbPath()).toBe(otherPath);
         });
     });

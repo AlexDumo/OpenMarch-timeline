@@ -49,7 +49,8 @@ function placedLine(dy = 0): PlacedBox<LineParams> {
     const spots = lineSpots(params, 5);
     const recipe: PlacedRecipe = {
         id: 1,
-        timelineId: 3,
+        beat: 0,
+        shapeKey: 1,
         kind: lineShape.id,
         kindVersion: lineShape.version,
         params: { ...params, spots: 5 },
@@ -65,7 +66,6 @@ function placedLine(dy = 0): PlacedBox<LineParams> {
     const at = new Map(recipe.members.map((m) => [m.marcherId, m]));
     return boxesAt({
         recipes: [recipe],
-        endBeatOf: () => 0,
         beat: 0,
         positionOf: (id) => at.get(id),
     })[0] as PlacedBox<LineParams>;

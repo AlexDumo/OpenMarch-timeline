@@ -85,6 +85,12 @@ export const LOCKED_ITEM_MENU: readonly string[] = [
     "editSelectedItem",
 ];
 
+/**
+ * The menu a right-click or long press on a placed shape's open spot opens (ADR 0006 §9.1): the
+ * spot's marcher, selected alone first, taken out of the shape.
+ */
+export const OPEN_SPOT_MENU: readonly string[] = ["shapeRemoveFromShape"];
+
 /** A point in field units, as the timeline stores positions. */
 
 export type FieldPoint = { x: number; y: number };
@@ -265,6 +271,32 @@ export type FieldEditorPorts = {
         hit: number | null,
         actions?: readonly string[],
     ): void;
+    /**
+     * The marcher whose open spot in a placed shape (a ring the field draws where a member isn't
+     * standing, ADR 0006 §9.1) is within `radius` field units of `point`, or null. A right-click
+     * or long press there opens {@link OPEN_SPOT_MENU} for that marcher.
+     */
+    openSpotAt?(point: FieldPoint, radius: number): number | null;
+    /**
+     * The members of the locked shape marcher `id` is in, or null (owner, 2026-12-11): while a
+     * move is isolated, a placed shape with members faded outside it can't be edited, but a press
+     * on any member, faded ones included, selects it whole so its greyed-out editor says why. Such
+     * a press, a click, a tap or a right-click, selects exactly those members; a drag from it
+     * moves nobody ({@link refusedEdit}). A faded member is pressed only for this: it's never
+     * picked alone, reached inside or taken by a marquee.
+     */
+    lockedShapeOf?(id: number): readonly number[] | null;
+    /**
+     * The members of a locked shape ({@link lockedShapeOf}) whose drawn outline passes within
+     * `reach` field units of `point`, or null: a click there selects it, as a click on a member
+     * does.
+     */
+    lockedShapeAt?(point: FieldPoint, reach: number): readonly number[] | null;
+    /**
+     * A drag or a turn refused because the selection holds marchers that can't be selected (a
+     * locked shape's faded members): nothing moved, so the app shows why.
+     */
+    refusedEdit?(): void;
 };
 
 export type DropResult = "saved" | "refused";
@@ -886,6 +918,8 @@ export class FieldEditor {
      * Mac's Ctrl-press too, whose click opens only a mode's menu (#569).
      */
     private rightPress: { start: FieldPointer; dragged: boolean } | null = null;
+    /** The drag starting now was refused (`refuseDrag`), so it draws no marquee instead */
+    private dragRefused = false;
     /** What made the last press: readouts by the pointer keep clear of a finger. */
     private lastPressKind: PointerKind = "mouse";
     private readonly listeners = new Set<() => void>();
@@ -1089,8 +1123,9 @@ export class FieldEditor {
             // is held. A mode's own menu first; then the field's, unless the
             // open shape is being edited (a Mac's Ctrl-click has none)
             if (!this.menuFree()) return;
-            if (this.modeMenu(pointer)) return;
-            if (!macCtrl && !this.blocksFieldMenu()) this.openMenu(pointer);
+            if (this.modeMenu(pointer) || macCtrl) return;
+            if (!this.openSpotMenu(pointer) && !this.blocksFieldMenu())
+                this.openMenu(pointer);
             return;
         }
         const modePress = this.modePress;
@@ -1206,6 +1241,7 @@ export class FieldEditor {
             this.lastClick = null;
         }
         if (this.modeMenu(pointer)) return true;
+        if (this.openSpotMenu(pointer)) return true;
         if (this.blocksFieldMenu()) return false;
         this.openMenu(pointer);
         return true;
@@ -1391,6 +1427,13 @@ export class FieldEditor {
     /** Selects the marchers in `ids` that are drawn and can be selected (an app action, such as "Select box"). */
     select(ids: readonly number[]): void {
         const wanted = new Set(ids);
+        // A locked shape asked for whole ("Select shape", leaving it) is selected whole, faded
+        // members included (`lockedShapeOf`)
+        const shape = this.lockedShape(ids[0] ?? null);
+        if (shape && sameIds(shape, ids)) {
+            this.write(shape);
+            return;
+        }
         const { ids: drawn, hidden } = this.ports.marchers();
         this.write(
             drawn.filter(
@@ -1398,6 +1441,27 @@ export class FieldEditor {
                     wanted.has(id) && !hidden?.[i] && this.ports.canSelect(id),
             ),
         );
+    }
+
+    /** The members of the locked shape `id` is in ({@link FieldEditorPorts.lockedShapeOf}), or null */
+    private lockedShape(id: number | null): readonly number[] | null {
+        return id === null ? null : (this.ports.lockedShapeOf?.(id) ?? null);
+    }
+
+    /**
+     * Whether `ids` holds a marcher that can't be selected: a locked shape's faded members, which
+     * no drag or turn may move. The press is refused and the app says why.
+     */
+    private refusesEdit(ids: readonly number[]): boolean {
+        if (ids.every((id) => this.ports.canSelect(id))) return false;
+        this.refuseDrag();
+        return true;
+    }
+
+    /** The drag starting now moves nobody: the app says why, and it draws no marquee instead */
+    private refuseDrag(): void {
+        this.dragRefused = true;
+        this.ports.refusedEdit?.();
     }
 
     /**
@@ -1923,6 +1987,7 @@ export class FieldEditor {
      */
     rotateSelection(degrees: number): void {
         if (this.gesture || this.modePress || this.mode?.locksSelection) return;
+        if (!this.typed && this.refusesEdit(this.ports.selection.get())) return;
         if (!this.typed) {
             const starts = this.drawnPositions(this.ports.selection.get());
             const box = boundsOf(starts);
@@ -2037,12 +2102,14 @@ export class FieldEditor {
      */
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     protected startDrag(press: FieldPress, pointer: FieldPointer) {
-        return (
+        this.dragRefused = false;
+        const gesture =
             this.startPivot(press) ??
             this.startTransform(press) ??
-            this.startMove(press) ??
-            (press.hit === null ? this.startArea(press) : null)
-        );
+            this.startMove(press);
+        // A drag refused (a locked shape's) is over: it draws no marquee instead
+        if (gesture || this.dragRefused) return gesture;
+        return press.hit === null ? this.startArea(press) : null;
     }
 
     /** Scaling or rotating the selection from one of its box's handles (#198). */
@@ -2050,6 +2117,7 @@ export class FieldEditor {
         if (!press.handle) return null;
         const item = this.selectedItem();
         if (item) return this.startItemTransform(press, press.handle, item);
+        if (this.refusesEdit(this.ports.selection.get())) return null;
         const starts = this.drawnPositions(this.ports.selection.get());
         const box = boundsOf(starts);
         if (starts.length < 2 || !box) return null;
@@ -2308,6 +2376,14 @@ export class FieldEditor {
             // The pill's Add is Shift at the press, with no key
             const adding = press.start.shift || press.add === true;
             const reach = this.reachInside(press.start, press.hit);
+            // A locked shape: the press selects it whole, alone, and moves nobody (owner,
+            // 2026-12-11). Reaching inside still picks a member in the move, as anywhere
+            const shape = reach === null ? this.lockedShape(press.hit) : null;
+            if (shape) {
+                this.write(shape);
+                this.refuseDrag();
+                return null;
+            }
             const chosen = this.ports.pressSelection?.(
                 press.hit,
                 adding,
@@ -2345,6 +2421,8 @@ export class FieldEditor {
         } else if (this.movesFromBox(this.areaStart(press), selection)) {
             ids = selection;
         } else return null;
+        // Never a drag of a locked shape's faded members, however the press came to hold them
+        if (this.refusesEdit(ids)) return null;
 
         const starts = this.drawnPositions(ids);
         if (starts.length === 0) return null;
@@ -2369,7 +2447,8 @@ export class FieldEditor {
      * a mode asks it too ({@link FieldModePress.reachesInside}).
      */
     private reachInside(keys: FieldPointer, hit: number | null) {
-        if (hit === null) return null;
+        // A locked shape's faded member is pressed only to select its shape, never alone
+        if (hit === null || !this.ports.canSelect(hit)) return null;
         const reach = pressChoiceOf(keys, "field", {
             applicable: REACH_INSIDE,
             isMac: this.options.isMac ?? false,
@@ -2560,6 +2639,24 @@ export class FieldEditor {
     }
 
     /**
+     * A placed shape's open spot under `pointer` (not over a marcher's dot): its menu opens with
+     * the spot's marcher selected alone, so Remove from shape acts on it. Says whether one opened.
+     */
+    private openSpotMenu(pointer: FieldPointer): boolean {
+        if (!this.ports.openSpotAt || this.marcherAt(pointer) !== null)
+            return false;
+        const id = this.ports.openSpotAt(
+            pointer.field,
+            hitRadius(this.ports.zoom(), pointer.kind),
+        );
+        if (id === null) return false;
+        this.ports.takePress?.();
+        this.write([id]);
+        this.ports.openMenu?.(pointer, id, OPEN_SPOT_MENU);
+        return true;
+    }
+
+    /**
      * The field's menu at a right-click (#315): it acts on the selection, so a
      * marcher clicked that isn't selected is selected first. Empty field (a
      * dimmed marcher, a handle) keeps the selection. A paused preview is
@@ -2577,7 +2674,8 @@ export class FieldEditor {
             return;
         }
         if (hit !== null && !this.ports.selection.get().includes(hit))
-            this.write([hit]);
+            // A locked shape's member selects the shape, whose entries say why they're greyed out
+            this.write(this.lockedShape(hit) ?? [hit]);
         this.ports.openMenu?.(pointer, hit);
     }
 
@@ -2623,6 +2721,23 @@ export class FieldEditor {
             press.hit === null ? this.lockedItemAt(press.start) : null,
             press.start.field,
         );
+        // A locked shape, by a member (faded or not) or its outline, is selected whole and alone
+        // (owner, 2026-12-11); reaching inside still picks a member in the move
+        const shape =
+            press.hit === null
+                ? shift
+                    ? null
+                    : (this.ports.lockedShapeAt?.(
+                          press.start.field,
+                          hitRadius(this.ports.zoom(), press.start.kind),
+                      ) ?? null)
+                : this.reachInside(press.start, press.hit) === null
+                  ? this.lockedShape(press.hit)
+                  : null;
+        if (shape) {
+            this.write(shape);
+            return;
+        }
         const chosen =
             press.hit === null
                 ? null
@@ -2668,7 +2783,11 @@ export class FieldEditor {
             this.ports.marchers(),
             point,
             hitRadius(this.ports.zoom(), kind),
-            (id) => !isItem(id) && !hidden(id) && this.ports.canSelect(id),
+            // A locked shape's faded member is pressed too, to select its shape (`lockedShapeOf`)
+            (id) =>
+                !isItem(id) &&
+                !hidden(id) &&
+                (this.ports.canSelect(id) || this.lockedShape(id) !== null),
         );
         if (performer !== null) return performer;
         const isLocked = this.ports.isLocked ?? (() => false);

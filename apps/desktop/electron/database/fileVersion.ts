@@ -49,8 +49,9 @@
  *   straight line between the ends, and edit it as a drawn path, so a file is written as 19 with its
  *   first exact path. A file without one stays at the version it had, and the number is not
  *   lowered when the last one goes.
- * - 20 is taken by shapes at a count (`shape-count/host`, not merged here), whose lab builds write
- *   it on every file. This build refuses it as unknown (`UNKNOWN_USER_VERSIONS`).
+ * - 20 was the lab number of shapes at a count (`shape-count/host` before it took in 21 and 22).
+ *   Its lab and dev builds wrote it on every file, with that step's migration numbered 0030, so it
+ *   is never reused and stays refused as unknown (`UNKNOWN_USER_VERSIONS`).
  * - 21: order marks (pathways step 4g, #1099): a line's order set or cleared by hand (Set order,
  *   Reverse, Clear order) is a shape recipe of kind `order` or `orderClear` in no move
  *   (`timeline_id` NULL, `marcherOrder.ts`). 0.2.0-beta.6 and later read them; 0.2.0-beta.5 and
@@ -70,8 +71,9 @@
  *   prop (`createCuesInTransaction`, `updateCuesInTransaction`), or when it opens holding a prop
  *   turned the old way, whose turns move into Facing cues (`movePropTurnsToFacing`). A file
  *   without one stays at the version it had, and the number is not lowered when the last one goes.
- * - 23 is taken by shapes at a count (`shape-count/host`, not merged here), whose lab builds write
- *   it. This build refuses it as unknown (`UNKNOWN_USER_VERSIONS`).
+ * - 23 was the second lab number of shapes at a count (`shape-count/host` after it took in 21 and
+ *   22). Its lab and dev builds wrote it on every file, with that step's migration numbered 0031,
+ *   so it is never reused and stays refused as unknown (`UNKNOWN_USER_VERSIONS`).
  * - 24: Visible cues (fork #1245, ADR 0015): a marcher or prop goes off the field and comes back
  *   on at a count, and Visible replaces the appearance eye. A build that doesn't know Visible cues
  *   draws everyone on the field all show, so a file is written as 24 with its first Visible cue
@@ -84,6 +86,14 @@
  *   written as 25 with its first shot (`addCameraCut`). Sequences without shots don't raise it. A
  *   file without a shot stays at the version it had, and the number is not lowered when the last
  *   one goes.
+ * - 26: shapes at a count (ADR 0006 revision of 2026-11-22, §1.8; migration
+ *   `0032_shape_recipes_at_count`): a placed shape's recipe stands at a count (`beat`) instead of
+ *   in a move (`timeline_id`), with a shape key (`shape_key`). A build before 0032 selects
+ *   `timeline_id` and would fail on every recipe query, so every file is written as 26 once 0032
+ *   has run on it, new files included (`markShapeAtCountModel`, after the migrations on every
+ *   open). Unlike the versions above, this one isn't kept for files that use a feature: every
+ *   file this build opens has the new column. It merged after 25, so it took the next number above
+ *   the newest rather than its lab numbers (20, then 23).
  */
 import type { DatabaseSync } from "node:sqlite";
 import { recoverParkedFloorInTransaction } from "./parkedFloor";
@@ -124,21 +134,26 @@ export const PROP_FACING_USER_VERSION = 22;
 export const VISIBLE_USER_VERSION = 24;
 /** Version of a file with a camera lane cut: a shot on a camera sequence (ADR 0021 D-10, #1519). */
 export const CAMERA_SHOT_USER_VERSION = 25;
+/**
+ * Version of every file migration 0032 has run on: shape recipes stand at a count (ADR 0006
+ * revision of 2026-11-22, §1.8)
+ */
+export const SHAPE_AT_COUNT_USER_VERSION = 26;
 
 /** Oldest version this build opens. Older files must go through 0.0.10 first. */
 export const MIN_SUPPORTED_USER_VERSION = PAGE_MODEL_USER_VERSION;
 /**
  * Versions below the newest that this build doesn't know (pathways steps 5, 26, 10 and 4g's lab
- * number, and shapes at a count's lab number and its 23, none merged here): refused as too new,
- * never played wrong. The Visible cue's 24 is merged and opens. A step
+ * number, and shapes at a count's two lab numbers): refused as too new, never played wrong. A step
  * that merges writes a number above the newest, and may take its lab number out of this list to
- * open its lab files.
+ * open its lab files. 20 and 23 stay: shapes-at-a-count lab files ran that step's migration as
+ * 0030 and 0031, numbers main's migrations now hold.
  */
 export const UNKNOWN_USER_VERSIONS: readonly number[] = [
     15, 16, 17, 18, 20, 23,
 ];
 /** Newest version this build opens. Anything higher was written by a newer release. */
-export const MAX_SUPPORTED_USER_VERSION = CAMERA_SHOT_USER_VERSION;
+export const MAX_SUPPORTED_USER_VERSION = SHAPE_AT_COUNT_USER_VERSION;
 
 /** Whether a newer build wrote `userVersion`: above the newest, or a number this build skips */
 export const isTooNewUserVersion = (userVersion: number): boolean =>
@@ -304,6 +319,29 @@ function orderMarkPending(db: DatabaseSync): boolean {
 export function markOrderModelIfOrdered(db: DatabaseSync): void {
     if (orderMarkPending(db))
         db.prepare(`PRAGMA user_version = ${ORDER_MODEL_USER_VERSION}`).run();
+}
+
+/**
+ * Writes the shape-at-a-count version (26) once migration 0032 has run on the file: its shape
+ * recipes have a `beat`. Run after the migrations, on every open (a new file and a converted one
+ * included), after the marks above. A page-model file waiting to convert stays at 7 (it hasn't
+ * taken 0032, and its conversion writes it as a timeline file first); a file already at 26 is left
+ * as it is (ADR 0006 revision of 2026-11-22, §1.8).
+ */
+export function markShapeAtCountModel(db: DatabaseSync): void {
+    const hasBeat = db
+        .prepare(
+            "SELECT 1 FROM pragma_table_info('timeline_shape_recipes') WHERE name = 'beat'",
+        )
+        .get();
+    if (!hasBeat) return;
+    const version = readUserVersion(db);
+    // A page-model file is written as a timeline file by its conversion, then as 26 when it opens
+    if (version === PAGE_MODEL_USER_VERSION) return;
+    if (version < SHAPE_AT_COUNT_USER_VERSION)
+        db.prepare(
+            `PRAGMA user_version = ${SHAPE_AT_COUNT_USER_VERSION}`,
+        ).run();
 }
 
 /**

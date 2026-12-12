@@ -1737,13 +1737,6 @@
     },
     "shapes": {
         "box": {
-            "left": {
-                "closeUp": "补齐空位",
-                "hint": "他们的位置将保持空缺。撤销可让他们回到原位。",
-                "many": "{count, plural, other {#名队员离开了方阵}}",
-                "one": "{name}离开了方阵",
-                "resplit": "重新分布"
-            },
             "params": {
                 "fewerAcross": "横向减少一列",
                 "moreAcross": "横向增加一列",

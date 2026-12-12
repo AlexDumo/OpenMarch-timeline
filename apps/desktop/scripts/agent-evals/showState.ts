@@ -91,7 +91,7 @@ export interface HeldMarkState {
 export interface ShapeRecipeState {
     readonly id: number;
     readonly kind: string;
-    readonly timelineId: number | null;
+    readonly beat: number;
     readonly marcherIds: readonly number[];
 }
 
@@ -313,14 +313,14 @@ function readRoutes(db: DatabaseSync, field: FieldMetrics): RouteState[] {
 function readShapeRecipes(db: DatabaseSync): ShapeRecipeState[] {
     const recipeRows = db
         .prepare(
-            `SELECT id, kind, timeline_id AS timelineId
+            `SELECT id, kind, beat
              FROM timeline_shape_recipes
              ORDER BY id ASC`,
         )
         .all() as unknown as {
         id: number;
         kind: string;
-        timelineId: number | null;
+        beat: number;
     }[];
     const recipeMemberRows = db
         .prepare(
@@ -338,7 +338,7 @@ function readShapeRecipes(db: DatabaseSync): ShapeRecipeState[] {
     return recipeRows.map((r) => ({
         id: r.id,
         kind: r.kind,
-        timelineId: r.timelineId,
+        beat: r.beat,
         marcherIds: membersByRecipe.get(r.id) ?? [],
     }));
 }

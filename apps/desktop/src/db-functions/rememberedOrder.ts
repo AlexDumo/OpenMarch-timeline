@@ -24,12 +24,11 @@ import { schema } from "@/global/database/db";
 import {
     ORDER_CLEAR_RECIPE_KIND,
     ORDER_RECIPE_KIND,
-    isOrderMarkKind,
-    orderMarkBeat,
     readShapeRecipesOf,
     UNGROUPED_RECIPE_KIND,
 } from "./shapeRecipes";
 import { readTimelineEndBeats } from "./timelines";
+import { recipeCount } from "@/shapes/placed/recipeCount";
 import { readTrails, type MoveTrail } from "./timelineTrails";
 import type { DbConnection, DbTransaction } from "./types";
 
@@ -234,7 +233,7 @@ async function trailsOf(
 
 /**
  * The forms that hold any of `marcherIds`: their trails, and the shape recipes and ungrouped marks
- * they are in. A form in a move that's gone is skipped.
+ * they are in. A trail in a move that's gone is skipped.
  */
 export async function readOrderForms(
     db: DbConnection | DbTransaction,
@@ -244,21 +243,15 @@ export async function readOrderForms(
     const want = new Set(marcherIds);
     const recipes = await readShapeRecipesOf({ db, marcherIds });
     const trails = await trailsOf(db, want);
-    const endBeats = await readTimelineEndBeats(db, [
-        ...recipes.flatMap((r) =>
-            r.timelineId === null ? [] : [r.timelineId],
-        ),
-        ...trails.map((t) => t.timelineId),
-    ]);
+    const endBeats = await readTimelineEndBeats(
+        db,
+        trails.map((t) => t.timelineId),
+    );
     const forms: OrderForm[] = [];
     for (const recipe of recipes) {
-        const moveEnd =
-            recipe.timelineId === null ? 0 : endBeats.get(recipe.timelineId);
-        if (moveEnd === undefined || recipe.members.length === 0) continue;
-        // An order mark is made at its own beat; one saved before marks kept it, at its move's end
-        const endBeat = isOrderMarkKind(recipe.kind)
-            ? (orderMarkBeat(recipe.params) ?? moveEnd)
-            : moveEnd;
+        // A recipe is made at its count, an order mark too
+        const endBeat = recipeCount(recipe);
+        if (recipe.members.length === 0) continue;
         if (recipe.kind === ORDER_CLEAR_RECIPE_KIND) {
             forms.push({
                 endBeat,

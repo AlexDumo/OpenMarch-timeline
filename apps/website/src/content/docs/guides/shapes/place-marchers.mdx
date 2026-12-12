@@ -1,6 +1,6 @@
 ---
 title: Change a placed shape
-description: Select a shape you've already placed and change it, split a line, box or circle in two, take one marcher out of it, group marchers into a shape where they stand, or ungroup it.
+description: Select a shape you've already placed and change it, split a line, box or circle in two, take one marcher out of it, see why a spot is empty, group marchers into a shape where they stand, or ungroup it.
 type: how-to
 covers:
   - apps/desktop/src/shapes/placed
@@ -15,8 +15,10 @@ covers:
   - action:shapeSplitHere
   - action:shapeSplitFromHere
   - action:shapeSplit
+  - action:shapeRemoveFromShape
+  - action:shapeMatchPreviousPage
+  - i18n:timeline.shapeMarks
   - i18n:shapes.placed
-  - i18n:shapes.box.left
   - i18n:shapes.edit
 sidebar:
   order: 7
@@ -46,18 +48,57 @@ Drag inside the shape, or press the arrow keys, to move it. Its handles and numb
 
 The editor's second row has <Ui k="shapes.edit.order.label" plain />, <Ui k="shapes.edit.recalculate.label" plain />, <Ui k="shapes.edit.preview.label" plain /> and the pathways button, as it had before you placed it. <Ui k="shapes.edit.order.label" plain /> offers the same options as before you placed the line, worked out from where the marchers stand at the start flag, so you can change the order later. To choose each marcher's spot yourself, see [Pick who goes where by hand](/guides/shapes/pick-who-goes-where/#on-a-placed-shape).
 
+## See where a shape changes
+
+A placed shape has a diamond on the timeline, on the top edge of the page row, at the page or count where it was placed. The diamond shows the shape's kind: a square for a box, a ring for a circle or arc, a line for a line or curve. When you change a shape on a later page, that page gets a diamond of its own, so one diamond means the shape stays the same, and two or more mean it changes between them. A later page with no diamond shows the shape as the page before it has it.
+
+Diamonds show for the selected marchers or shape: select a shape, or some of its marchers, to see its diamonds. A marcher in several shapes shows the diamonds of each. With nothing selected, there are none. Select a shape and its diamonds light up, joined by a line. When several shapes change on the same page, they share one diamond with a number on it. Click a diamond to move the playhead to it; the selection stays.
+
+<Media
+  id="shapes-diamonds"
+  alt="The timeline with a box of trumpets selected on Page 4. Two diamonds with a square inside, on Page 2's and Page 4's flags, are lit and joined by a line along the top of the page row. The line of baritones placed on Page 2 has no diamond, because none of its marchers is selected."
+/>
+
+### Undo a shape's change on one page
+
+To take back a shape's change on a page, so the page shows the shape as the previous page has it, go to that page, select the shape and right-click it, then choose <Ui k="actions.shape.matchPreviousPage" />. You can also right-click the page's diamond on the timeline (long press it on a tablet), or find the command in the command palette. On a diamond with a number, the menu lists each shape there by its kind, such as "Make box match previous page". The page's diamond goes, and its marchers go back to the shape's spots from the page before. It's one step you can undo.
+
+It's greyed out, and says why, on a page where the shape has no diamond, which already matches, on the shape's first page, which has no previous page to match, and while a move is isolated.
+
 ## Select one marcher in a shape
 
 Double-click a marcher in the shape to select that marcher alone. <Kbd keys="Mod" gesture="click" /> does it in one click, and so does right-clicking the marcher and choosing <Ui k="actions.shape.enterBox" />. Press <Kbd action="cancelAlignmentUpdates" /> to go back to the whole shape.
 
 ## Take a marcher out of a shape
 
-Move a marcher off their spot and they leave the shape; a notice says so, and their spot stays empty. In a closed shape, <Ui k="shapes.box.left.closeUp" /> in that notice, or in the floating editor while the shape is selected, lays the marchers left out in the shape again: a box in Grid takes the layout that fits the new count, or Short back, and an outline spreads round again. A box also offers <Ui k="shapes.box.left.resplit" />, which lays it out again for the marchers left. Undo puts the marcher back.
+Drag a marcher off their spot and they leave the shape. Their spot stays empty, and no notice appears. Clearing a marcher's position on the shape's own page or count, with <Ui k="timeline.terms.clearThisPage" /> or <Ui k="timeline.terms.removeKeyframe" /> (see [Reset or lock marchers on a page](/guides/timeline/reset-marchers/)), takes them out the same way, and their spot stays empty too. Clearing every marcher in the shape takes the shape away. Undo puts them back.
+
+In a closed shape, select the shape and then <Ui k="shapes.edit.closeUp.label" /> in the floating editor to lay the marchers left out in the shape again: a box in Grid takes the layout that fits the new count, or Short back, and an outline spreads round again.
 
 <Media
   id="shapes-take-out"
   alt="A placed 4 × 3 box of trumpets with one spot empty: its trumpet stands outside, beside the box. Clicking the box selects it. The pointer rests on Close up at the right end of the floating editor until its tooltip reads “Close up: fill the 1 empty spot with the marchers left”, clicks it, and the eleven trumpets left fill the box again, the back row one short."
 />
+
+## When a marcher isn't on their spot
+
+A placed shape stays on the field when some of its marchers aren't on their spots, for example after you drag a move so that a marcher gets there late. They're still in the shape. Each of their spots shows as an open ring, with the marcher and the reason beside it:
+
+- <Ui k="shapes.placed.open.late" values={{ name: "G20", where: "Page 4 count 3" }} plain />: the marcher gets to the spot after the shape's page or count.
+- <Ui k="shapes.placed.open.onTheWay" values={{ name: "G20" }} plain />: on a later page, the marcher is still walking to the spot.
+- <Ui k="shapes.placed.open.takenOver" values={{ name: "G20", where: "Page 3 count 5" }} plain />: another move takes the marcher over before they get there.
+- <Ui k="shapes.placed.open.left" values={{ name: "G20", where: "Page 5" }} plain />: on a later page, the marcher stood on the spot and then moved off.
+- <Ui k="shapes.placed.open.empty" values={{ name: "G20" }} plain />: the marcher is in another shape now.
+- <Ui k="shapes.placed.open.away" values={{ name: "G20" }} plain />: none of these.
+
+<Media
+  id="shapes-open-spot"
+  alt="A group of four guard marchers, selected, at the end of Page 3. G20's move now ends on Page 4, so it hasn't reached its spot yet: the spot is an open ring in the corner of the group's outline, with G20 a little short of it and the label “G20 · late, arrives Page 4 count 3” beside it. The other three stand on their spots."
+/>
+
+The labels show on the shape's own page or count, and on later pages while the shape is selected. The rings show whenever the shape does.
+
+To take such a marcher out of the shape for good, right-click their open ring and select <Ui k="actions.shape.removeFromShape" />. On a tablet, long press the ring. It's also in the field menu of the marcher, and in the command palette. The marcher and their spot leave the shape, and the shape spreads its spots again for the marchers left, as if you'd placed it with fewer marchers. It's one step you can undo. While a move is isolated (see [Work on one move alone](/guides/timeline/moves/#work-on-one-move-alone)), it's greyed out for a shape that has marchers in other moves, and says why: “<Ui k="shapes.placed.removeFromShape.isolated" plain />”
 
 ## Split a line in two
 
@@ -149,21 +190,29 @@ Lines, boxes, circles and closed lines can also be split without the pointer. Se
 
 To stop treating the marchers as a shape, select it and press <Kbd action="shapeUngroup" />, or right-click it and choose <Ui k="actions.shape.ungroup" />. Nobody moves.
 
+## Shapes while a move is isolated
+
+While a move is isolated (see [Work on one move alone](/guides/timeline/moves/#work-on-one-move-alone)), you can change or ungroup a shape only when that move brings all of its marchers onto it. Otherwise its floating editor and handles are greyed out, and so are <Ui k="actions.shape.ungroup" /> and its other entries in the field menu, and the editor says why: “<Ui k="shapes.placed.removeFromShape.isolated" plain />” Clicking any of its marchers, faded ones too, or its outline still selects the whole shape, so you can see this. A key, or a press on the shape, lights that reason up again. Select **Done** in the isolation bar, or press <Kbd keys="Escape" />, to change it outside isolation.
+
 ## Make a shape from where marchers stand
 
 Select the marchers, right-click one of them and choose <Ui k="actions.shape.group" /> (<Kbd action="shapeGroup" />). Nobody moves. From then on, clicking any of them selects them all, and you can move, turn, flip and scale them together with the shape's handles and floating editor. On a page whose move ends in the group, its editor also has <Ui k="shapes.edit.order.label" plain /> and <Ui k="shapes.edit.preview.label" plain />, so you can [pick who stands where by hand](/guides/shapes/pick-who-goes-where/) and watch the move.
 
 ## Shapes on later pages
 
-On the pages after, the shape is there too for as long as every one of its marchers stays on its spot, but they're Not defined there until you hold them. You can select it on those pages. Changing it on a page where it isn't held gives that page its own copy of the shape; the earlier page keeps the one it had.
-
-## Marchers with a position in the middle of the page (Basic)
-
-In Basic, a shape placed at a page's flag holds only the marchers whose last [position in the middle of the page](/guides/timeline/moves/#set-a-position-in-the-middle-of-a-page-basic) is at the same count. Marchers whose last one is at another count still go to their spots, but aren't part of the shape, and a notice names them. They won't move with the shape when you change it later. To keep everyone in it, take away the positions that differ, or give everyone theirs at the same count, then place the shape again.
-
-The same notice appears when you later give marchers in a shape positions in the middle of the page at different counts: the shape keeps the marchers of one count, and names the others.
+On the pages after, the shape is there too while at least one of its marchers is on their spot, but they're Not defined there until you hold them. You can select it on those pages. Changing it on a page where it isn't held gives that page its own copy of the shape, with a diamond on the timeline; the earlier page keeps the one it had. To undo that page's copy, see [Undo a shape's change on one page](#undo-a-shapes-change-on-one-page).
 
 To keep the shape the same over several pages, hold it there with <Ui k="timeline.terms.holdFromPrevious" />: changing it on any of those pages then changes it on the page it was placed or last changed on, and every Held page follows. Select the whole shape first: only the marchers you select are held. See [Make marchers stand still](/guides/timeline/holds/#hold-marchers-on-a-page).
+
+## When a move changes
+
+A placed shape belongs to the page or count it was placed at, not to the move that walks its marchers there. What changing moves and pages does to it:
+
+- When you drag a move, change its length or merge it, and every marcher in the shape now gets there at one new count, the shape moves to that count with them.
+- When only some of them get there at another count, the shape stays where it is, and those marchers show as [not on their spot](#when-a-marcher-isnt-on-their-spot).
+- When you delete the move that brings all of its marchers into the shape, the shape goes with it. If the move brought only some of them, the shape stays.
+- Splitting a move, or adding a page inside one, leaves the shape as it is.
+- Changing a page's counts, the tempo or a page's flag moves the shape with the flag or count it's on.
 
 ## Related
 

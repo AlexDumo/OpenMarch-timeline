@@ -5,32 +5,28 @@ import {
     type StoredShapeRecipe,
 } from "@/db-functions/shapeRecipes";
 import { assignSlots, type AssignMarcher } from "../assign";
-import {
-    drawBox,
-    boxFrame,
-    boxNumbersReadable,
-    snapToGrid,
-    withBoxFrame,
-    type BoxParams,
-} from "../box/boxGeometry";
+import { boxNumbersReadable, type BoxParams } from "../box/boxGeometry";
 import { boxTool } from "../box/boxTool";
 import { groupTool } from "../group/groupTool";
 import type { AnyToolKind, ToolEnv } from "../tool/toolKind";
 import { SHAPE_TOOLS } from "../tool/shapeTools";
 import type { ShapeContext, XY } from "../types";
-import { frameToField, pivotPoint } from "../frame/frame";
+import { pivotPoint } from "../frame/frame";
 import { pivotOf } from "../frame/pivot";
 import { closedOf } from "../distribute/modes";
+import { recipeCount } from "./recipeCount";
 
 /**
  * Placed shapes (docs/timeline/research/shapes/07-placed-boxes.md): a shape's recipe, read back.
  * The box came first, so the names say box; a placed shape of any kind the shape tool draws works
  * the same way (#397), through its tool kind, which the recipe's kind and version name.
  *
- * A shape is shown at the end of the move it was placed in, and at every later moment while each
- * of its members still stands on its spot (the form is held). Its members are exactly the marchers
- * on its spots: one that moves away leaves the shape, leaving a hole, and moving every member the
- * same way moves the shape. Everything here is pure.
+ * A shape is shown from the count it was placed at (its mark), and at every later moment while at
+ * least one of its members stands on its spot (ADR 0006 revision of 2026-11-22, §9.1). Its members
+ * are the marchers listed on its spots, whether or not they stand there: a member off its spot is
+ * an open spot, which the field draws as a ring with its status (`openSpotStatus`). Dragging a
+ * member off its spot at the count takes it out, leaving a hole, and moving every member the same
+ * way moves the shape. Everything here is pure.
  */
 
 export type PlacedRecipe = Omit<StoredShapeRecipe, "members"> & {
@@ -48,11 +44,30 @@ export interface PlacedBox<P = unknown> {
     readonly params: P;
     /** Spots in the shape, holes included */
     readonly spots: number;
-    /** The beat the shape was placed at: its move's end (0 for homes) */
+    /** The beat the shape was placed at: its count (`recipeCount`) */
     readonly endBeat: number;
+    /**
+     * Its spots with no member on them at the beat it was read at (§9.1): members listed but
+     * standing elsewhere, and spots whose marcher a later shape has taken since (`taken`, shown
+     * "empty"). Taken ones are no longer in `recipe.members`, which lists who is in the shape there.
+     */
+    readonly open: readonly OpenSpot[];
 }
 
-/** Whether `placed` is a box, for what only a box has (its file count, Re-split) */
+/** A spot of a placed shape with no member on it: an open ring on the field */
+export interface OpenSpot extends ShapeRecipeMember {
+    /** Its marcher is in a later shape now (or ungrouped since): the spot is empty */
+    readonly taken: boolean;
+}
+
+/** The members of `box` standing on their spots where it was read: all but its open spots */
+export function membersHere(box: PlacedBox): ShapeRecipeMember[] {
+    if (box.open.length === 0) return [...box.recipe.members];
+    const away = new Set(box.open.map((o) => o.marcherId));
+    return box.recipe.members.filter((m) => !away.has(m.marcherId));
+}
+
+/** Whether `placed` is a box, for what only a box has (its file count) */
 export const isPlacedBox = (
     placed: PlacedBox,
 ): placed is PlacedBox<BoxParams> => placed.kind === boxTool;
@@ -124,31 +139,30 @@ export function placedOf(
 }
 
 /**
- * The placed shapes to show at `beat`: placed at or before it, with every member on its spot. A
- * marcher is in one shape at a time, the latest placed; one ungrouped since (`UNGROUPED_KIND`) is
- * in none.
+ * The placed shapes to show at `beat` (ADR 0006 revision of 2026-11-22, §9.1): each placed at or
+ * before it, with at least one member on its spot. A marcher is in one shape at a time, the latest
+ * placed that lists it, whether or not it stands there; one ungrouped since (`UNGROUPED_KIND`) is
+ * in none. Every listed spot is kept: members on theirs, the rest as open spots (`PlacedBox.open`),
+ * those a later shape took marked `taken` and left out of the members.
  *
- * @param endBeatOf the end beat of a move (`null`: homes, beat 0), undefined for a move that's gone
  * @param positionOf where a marcher stands at `beat`
  * @param kinds the kinds recipes are read back as: every kind the shape tool draws
  */
 export function boxesAt({
     recipes,
-    endBeatOf,
     beat,
     positionOf,
     kinds = PLACED_KINDS,
 }: {
     recipes: readonly PlacedRecipe[];
-    endBeatOf: (timelineId: number | null) => number | undefined;
     beat: number;
     positionOf: (marcherId: number) => XY | undefined;
     kinds?: readonly AnyToolKind[];
 }): PlacedBox[] {
-    const candidates: (PlacedBox | Ungrouped)[] = [];
+    const candidates: (Candidate | Ungrouped)[] = [];
     for (const recipe of recipes) {
-        const endBeat = endBeatOf(recipe.timelineId);
-        if (endBeat === undefined || endBeat > beat + 1e-9) continue;
+        const endBeat = recipeCount(recipe);
+        if (endBeat > beat + 1e-9) continue;
         if (recipe.members.length === 0) continue;
         // Ungrouped stays ungrouped wherever its members go next, until a later shape takes them
         if (isUngrouped(recipe)) {
@@ -156,28 +170,46 @@ export function boxesAt({
             continue;
         }
         const box = placedOf(recipe, kinds);
-        if (!box) continue;
-        const held = recipe.members.every((m) => {
-            const p = positionOf(m.marcherId);
-            return p !== undefined && same(p, m);
-        });
-        if (held) candidates.push({ recipe, ...box, endBeat });
+        if (box) candidates.push({ recipe, ...box, endBeat });
     }
     candidates.sort((a, b) => b.endBeat - a.endBeat);
     const claimed = new Set<number>();
     const out: PlacedBox[] = [];
     for (const box of candidates) {
-        // A mark keeps whoever a later shape hasn't taken; a shape needs all its members
+        // The latest shape or mark listing a marcher has it, standing on its spot or not
         if ("ungrouped" in box) {
             for (const m of box.recipe.members) claimed.add(m.marcherId);
             continue;
         }
-        if (box.recipe.members.some((m) => claimed.has(m.marcherId))) continue;
-        for (const m of box.recipe.members) claimed.add(m.marcherId);
-        out.push(box);
+        const members: ShapeRecipeMember[] = [];
+        const open: OpenSpot[] = [];
+        let here = 0;
+        for (const m of box.recipe.members) {
+            if (claimed.has(m.marcherId)) {
+                open.push({ ...m, taken: true });
+                continue;
+            }
+            members.push(m);
+            const p = positionOf(m.marcherId);
+            if (p !== undefined && same(p, m)) here++;
+            else open.push({ ...m, taken: false });
+        }
+        for (const m of members) claimed.add(m.marcherId);
+        if (here === 0) continue;
+        out.push({
+            ...box,
+            recipe:
+                members.length === box.recipe.members.length
+                    ? box.recipe
+                    : { ...box.recipe, members },
+            open,
+        });
     }
     return out;
 }
+
+/** A shape `boxesAt` weighs, before its open spots are known */
+type Candidate = Omit<PlacedBox, "open">;
 
 /** An ungrouped mark among the shapes `boxesAt` weighs: it claims its members and shows nothing */
 interface Ungrouped {
@@ -203,7 +235,10 @@ export function membershipAfter(
         return to !== undefined && !same(to, m);
     });
     if (off.length === 0) return { type: "none" };
-    if (off.length === box.recipe.members.length) {
+    // Every member on its spot moved, the same way: the shape moves, its open spots with it
+    const here = membersHere(box);
+    const offIds = new Set(off.map((m) => m.marcherId));
+    if (here.length > 0 && here.every((m) => offIds.has(m.marcherId))) {
         const first = off[0]!;
         const to = moved.get(first.marcherId)!;
         const delta = { x: to.x - first.x, y: to.y - first.y };
@@ -343,37 +378,4 @@ export function closeUp(
 ): BoxRecipe | null {
     const params = closedUpParams(box, marchers.length, env);
     return params === null ? null : placeOn(box.kind, params, marchers, ctx);
-}
-
-/**
- * **Re-split**: `marchers` split again by the evenness rule, inside the edges the box had with
- * all `spots` filled
- */
-export function resplit(
-    params: BoxParams,
-    spots: number,
-    marchers: readonly AssignMarcher[],
-    env: ToolEnv,
-    ctx: ShapeContext,
-): BoxRecipe<BoxParams> {
-    // Drawn again in the box's own axes, then turned and flipped back as it was
-    const frame = boxFrame(params, spots);
-    const flat = drawBox(
-        { x: -frame.halfWidth, y: -frame.halfDepth },
-        { x: frame.halfWidth, y: frame.halfDepth },
-        marchers.length,
-        // In the box's own axes, where the field's grid and lines don't apply
-        { ...env, gridSnap: (p) => p, fieldLines: undefined },
-    );
-    const redrawn = flat
-        ? snapToGrid(
-              withBoxFrame(flat, {
-                  ...frame,
-                  center: frameToField(frame, flat.center),
-              }),
-              marchers.length,
-              env,
-          )
-        : params;
-    return placeOn(boxTool, redrawn, marchers, ctx);
 }

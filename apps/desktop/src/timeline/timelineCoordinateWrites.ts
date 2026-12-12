@@ -1,5 +1,5 @@
 import {
-    type TimelineAfterWrite,
+    type AfterWrite,
     type TimelineEditTarget,
     type TimelineMarcherMove,
     type TimelineMovePage,
@@ -288,7 +288,7 @@ export async function transformMarchersInSelection<R extends MarcherXY>({
      */
     keepPlayhead?: boolean;
     /** App data written in the same edit, such as a shape recipe (ADR 0006), once per move written */
-    afterWrite?: TimelineAfterWrite;
+    afterWrite?: AfterWrite;
     /** `afterWrite` saves shape recipes itself, so placed boxes aren't kept up to date around it */
     writesShapes?: boolean;
     /**

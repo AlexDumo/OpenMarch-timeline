@@ -96,6 +96,8 @@ An end stops where it would run into another of the marchers' moves, and the lab
 
 Drag the middle of the bar sideways to move the whole move earlier or later. To change when a page's move ends, drag the page's flag; see [Change how many counts a page has](/guides/timeline/pages/#change-how-many-counts-a-page-has).
 
+A shape that the move walks all of its marchers into moves to the new count with them; see [When a move changes](/guides/shapes/place-marchers/#when-a-move-changes).
+
 ## Use the move's menu
 
 Right-click a move's bar, or select the ⋯ button on it, to open its menu.
@@ -109,7 +111,7 @@ Right-click a move's bar, or select the ⋯ button on it, to open its menu.
 - <Ui k="timeline.moveMenu.selectMarchers" /> selects everyone in the move.
 - <Ui k="timeline.moveMenu.rename" /> names the move. You can also press <Kbd keys="F2" /> on a selected bar.
 - <Ui k="timeline.moveMenu.splitAtPlayhead" /> cuts the move in two; see below.
-- <Ui k="timeline.moveMenu.delete" /> deletes the move. Its marchers go back to what the page's move does, and a message names any page that now looks different, with <Ui k="actions.edit.undo" />.
+- <Ui k="timeline.moveMenu.delete" /> deletes the move. Its marchers go back to what the page's move does, and a message names any page that now looks different, with <Ui k="actions.edit.undo" />. A shape that the move walked all of its marchers into goes with it.
 
 An item that can't be used right now is greyed out; point at the question mark beside it to see why. The menu works only while the show is paused.
 
@@ -139,7 +141,7 @@ If the two moves have different counts, the merged marchers are fitted to the ta
 
 Double-click a move's bar or a page's box, or select <Ui k="timeline.moveMenu.edit" /> in its menu. The move is isolated:
 
-- Everyone not in the move is dimmed and can't be selected.
+- Everyone not in the move is dimmed and can't be selected. A dimmed marcher in a shape is the exception: clicking them selects the whole shape, greyed out, with the reason it can't be changed (see [Shapes while a move is isolated](/guides/shapes/place-marchers/#shapes-while-a-move-is-isolated)).
 - The move's paths are drawn on the field, and dotted gray paths show where the move would take marchers who left it.
 - The loop is on, over the move's counts, so Play repeats it.
 - A bar at the top of the field names the move and how many marchers are in it.

@@ -77,7 +77,7 @@ afterEach(() => {
     useTimelineSelectionStore.getState().reset();
     useEditorModeStore.setState({ mode: "expert" });
     // What the person's field shows of placed shapes: the agent's checks never read it
-    usePlacedBoxStore.setState({ recipes: [], ends: new Map() });
+    usePlacedBoxStore.setState({ recipes: [] });
 });
 
 const IDS = [1, 2, 3, 4, 5, 6];
@@ -132,7 +132,7 @@ const spotsAt17 = (ids: readonly number[]) =>
 const comparable = (recipes: readonly StoredShapeRecipe[]) =>
     JSON.parse(
         JSON.stringify(
-            recipes.map(({ id: _, timelineId: __, members, ...recipe }) => ({
+            recipes.map(({ id: _, shapeKey: __, members, ...recipe }) => ({
                 ...recipe,
                 members: [...members].sort((a, b) => a.marcherId - b.marcherId),
             })),
@@ -958,7 +958,9 @@ describeDbTests("place_shape", (it) => {
         expect(await readAllShapeRecipes(db)).toEqual(recipes);
     });
 
-    it("in Basic, names a marcher set on its spot that the shape can't list, its move at other counts", async ({
+    // ADR 0006 revision of 2026-11-22, §1.3 and §5.4: the shape stands at a count and lists every
+    // member, whichever move brings it there, so nobody is left out and nothing warns
+    it("in Basic, lists a marcher set on its spot whose move is at other counts", async ({
         db,
         marchersAndPages: _,
     }) => {
@@ -985,10 +987,12 @@ describeDbTests("place_shape", (it) => {
         });
         expect(result).toMatchObject({ ok: true });
         expect(
-            (result.warnings as { code: string; ids: string[] }[]).find(
-                (w) => w.code === "not_in_shape",
-            ),
-        ).toMatchObject({ ids: ["m_4"] });
+            ((result.warnings ?? []) as { code: string }[]).map((w) => w.code),
+        ).not.toContain("not_in_shape");
+        const recipes = await readAllShapeRecipes(db);
+        expect(
+            recipes.some((r) => r.members.some((m) => m.marcherId === 4)),
+        ).toBe(true);
     });
 
     it("a dry run writes nothing; a show changed mid-call is refused as stale", async ({

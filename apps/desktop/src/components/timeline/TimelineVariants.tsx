@@ -840,6 +840,11 @@ const TimelineSurface = memo(function TimelineSurface({
     // The measure row under the page boxes (as `getTimelineRows`), where the simple-defaults
     // study's mid-page ticks sit
     const railHeight = measureRow ? (expanded ? 20 : 17) : 0;
+    // The Expert marks move clear of the shape diamonds on a box's start
+    const shapeMarkBeats = useMemo(
+        () => props.shapeMarks?.marks.map((mark) => mark.beat) ?? [],
+        [props.shapeMarks],
+    );
     const audioTop = basic ? basicAudioTop : rowsLayout.audioTop;
     const waveformHeight = basic
         ? basicWaveformHeight
@@ -1462,6 +1467,12 @@ const TimelineSurface = memo(function TimelineSurface({
                             }
                             keyframes={props.keyframes}
                             keyframeMenu={props.keyframeMenu}
+                            shapeMarks={props.shapeMarks}
+                            shapeMarkMenu={
+                                props.isPlaying
+                                    ? undefined
+                                    : props.shapeMarkMenu
+                            }
                             lineBeats={[
                                 positionBeat,
                                 ...(selectionRange && !basic && !bandFocus
@@ -1502,6 +1513,7 @@ const TimelineSurface = memo(function TimelineSurface({
                                 pages={model.pages}
                                 marks={props.expertMarks}
                                 pixelsPerBeat={pixelsPerBeat}
+                                shapeMarkBeats={shapeMarkBeats}
                             />
                         )}
                         {props.basicPoints && (

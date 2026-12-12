@@ -1850,11 +1850,10 @@ test("change: Close up shows only with holes, lays a box that lost two out for s
     await expect(page.getByTestId("shape-editor-close-up")).toHaveCount(0);
     await page.keyboard.press("Escape");
 
-    // Two leave: their spots stay empty, and the toast offers Close up
+    // Two leave: their spots stay empty, with no toast (ADR 0006 §4); the shape's bar offers Close up
     await dragOutOfBox(page, 7, { x: 0, y: 160 });
-    await expect(
-        toasts(page).filter({ hasText: "left the box" }),
-    ).toBeVisible();
+    await expect.poll(async () => (await latestRecipe(show)).members).toBe(7);
+    await expect(toasts(page).filter({ hasText: "left the" })).toHaveCount(0);
     await page.keyboard.press("Escape");
     await dragOutOfBox(page, 8, { x: 0, y: 160 });
     await page.keyboard.press("Escape");
@@ -4557,14 +4556,15 @@ async function pickPlacedPivot(page: Page, cell: string) {
 /** The toasts showing now, by their text */
 const toastTexts = (page: Page) => toasts(page).allInnerTexts();
 
-/** Each recipe's move and pivot, oldest first */
+/** Each recipe's count, shape and pivot, oldest first (ADR 0006 §1: a recipe stands at a count) */
 const storedPivots = async (show: Show) =>
     (
-        await show.query<{ timeline_id: number | null; params: string }>(
-            "SELECT timeline_id, params FROM timeline_shape_recipes ORDER BY id",
+        await show.query<{ beat: number; shape_key: number; params: string }>(
+            "SELECT beat, shape_key, params FROM timeline_shape_recipes ORDER BY id",
         )
     ).map((r) => ({
-        move: r.timeline_id,
+        beat: r.beat,
+        shapeKey: r.shape_key,
         pivot: JSON.parse(r.params).pivot ?? null,
     }));
 
@@ -4624,6 +4624,9 @@ const firstShapeItem = (menu: Locator) =>
         .first();
 
 test.describe("a box carried onto a page with no positions of its own (#485)", () => {
+    /** The counts Page 1 and Page 2 end on, where a box placed on each stands (ADR 0006 §1) */
+    const PAGE_1_COUNT = 32;
+    const PAGE_2_COUNT = 40;
     test.use({
         seedSql: seedShowSql({
             beats: 48,
@@ -4695,7 +4698,10 @@ test.describe("a box carried onto a page with no positions of its own (#485)", (
             await waitForIdle(page);
             const [first, second] = await storedPivots(show);
             expect(first).toEqual(home);
-            expect(second!.move).not.toBe(home!.move);
+            // The copy stands at Page 2's count, a mark of the same shape (ADR 0006 §1.5)
+            expect(home!.beat).toBe(PAGE_1_COUNT);
+            expect(second!.beat).toBe(PAGE_2_COUNT);
+            expect(second!.shapeKey).toBe(home!.shapeKey);
             expect(await laterMoves()).toBe(1);
             expect(await savedPositions(show, 1)).toEqual(placed);
             expect(await savedPositions(show, 2)).toEqual(placed);
@@ -4838,19 +4844,21 @@ test.describe("a box carried onto a page with no positions of its own (#485)", (
         await waitForIdle(page);
         expect(await undoSteps(show)).toBe(steps + 1);
 
-        // Page 2's own move holds the copy, its members on its wider spots
+        // The copy stands at Page 2's count, a mark of the same shape (ADR 0006 §1.5), its
+        // members on its wider spots
         const recipes = await show.query<{
-            timeline_id: number;
+            beat: number;
+            shape_key: number;
             params: string;
         }>(
-            "SELECT timeline_id, params FROM timeline_shape_recipes ORDER BY id",
+            "SELECT beat, shape_key, params FROM timeline_shape_recipes ORDER BY id",
         );
         expect(recipes[0]!.params).toBe(before!.params);
-        const [own] = await show.query<{ start_beat: number }>(
-            "SELECT start_beat FROM timelines WHERE id = ?",
-            recipes[1]!.timeline_id,
-        );
-        expect(own!.start_beat).toBeGreaterThanOrEqual(32);
+        expect(recipes.map((r) => r.beat)).toEqual([
+            PAGE_1_COUNT,
+            PAGE_2_COUNT,
+        ]);
+        expect(recipes[1]!.shape_key).toBe(recipes[0]!.shape_key);
         const onPage2 = await savedPositions(show, 2);
         const width = (ps: Position[]) =>
             Math.max(...ps.map((p) => p.x)) - Math.min(...ps.map((p) => p.x));
@@ -5128,8 +5136,8 @@ test.describe("a box carried onto a page with no positions of its own (#485)", (
         const members = await show.query<{ marcher_id: number }>(
             `SELECT m.marcher_id FROM timeline_shape_recipe_marchers m
              JOIN timeline_shape_recipes r ON r.id = m.recipe_id
-             JOIN timelines t ON t.id = r.timeline_id
-             WHERE t.start_beat >= 32 ORDER BY m.marcher_id`,
+             WHERE r.beat = ? ORDER BY m.marcher_id`,
+            PAGE_2_COUNT,
         );
         expect(members.map((m) => m.marcher_id)).toEqual(ALL);
         const at = await marcherScreen(page, side.id);

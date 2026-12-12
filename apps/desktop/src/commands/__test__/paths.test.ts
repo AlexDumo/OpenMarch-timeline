@@ -96,7 +96,7 @@ afterEach(() => {
     useEditorModeStore.setState({ mode: "expert" });
     useIsPlayingStore.setState({ isPlaying: false });
     usePreviewModeStore.setState({ isPreview: false });
-    usePlacedBoxStore.setState({ recipes: [], ends: new Map() });
+    usePlacedBoxStore.setState({ recipes: [] });
 });
 
 const resolver = () => useTimelineResolverStore.getState().resolver!;
@@ -225,7 +225,7 @@ async function pathState(db: DbConnection, ids: readonly number[]) {
         }))
         .sort((a, b) => a.move.localeCompare(b.move));
     const recipes = (await readAllShapeRecipes(db))
-        .map(({ id: _id, timelineId: _t, members, ...recipe }) => ({
+        .map(({ id: _id, shapeKey: _k, members, ...recipe }) => ({
             ...recipe,
             members: [...members].sort((a, b) => a.marcherId - b.marcherId),
         }))
@@ -564,7 +564,7 @@ describeDbTests("path tools for agents", (it) => {
                 await finishDrawing();
             },
             async () => {
-                usePlacedBoxStore.setState({ recipes: [], ends: new Map() });
+                usePlacedBoxStore.setState({ recipes: [] });
                 return agentCalls("set_path", {
                     performers: m(ids),
                     when: { page: `pg_${page2}` },

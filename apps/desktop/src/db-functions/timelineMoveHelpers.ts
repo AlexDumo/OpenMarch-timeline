@@ -10,7 +10,7 @@ import type { DbTransaction } from "./types";
 import type { DatabaseTimelineAssignment } from "./timelineAssignments";
 import { removeAssignmentRowsInTransaction } from "./timelineMembership";
 import { deleteTimelinesInTransaction, oldestOnSharedRange } from "./timelines";
-import { dropRecipeLeavers } from "./shapeRecipes";
+import { dropUngroupedLeavers } from "./shapeRecipes";
 
 /**
  * Two helpers the move writers share (`timelineMoves`, `timelinePointMoves`, `timelineUnset` and
@@ -66,10 +66,11 @@ export const sampleShape = (
  * a transition sharing a marcher with an inheriting follow-the-leader one, stays (`compact`).
  *
  * An emptied page timeline that a move split off it still shares the range with is kept, empty
- * (UI-25, `oldestOnSharedRange`). The moves' recipes, shapes and ungrouped marks, let go of
- * `dropLeavers`, the marchers the edit clears off them (`dropRecipeLeavers`); with
- * `shapesKeepLeavers`, only the ungrouped marks do, for an edit whose own after-write step takes
- * them out of its shapes and says so (a Basic point edit's box membership).
+ * (UI-25, `oldestOnSharedRange`). Ungrouped marks at the moves' ends let go of `dropLeavers`,
+ * the marchers the edit clears off them (`dropUngroupedLeavers`). A shape keeps them listed here:
+ * off their spots they show as open spots (ADR 0006 §9.1, ADR 0012 §8.4). Clear this page and
+ * Remove keyframe take them out of a shape at its own count afterwards
+ * (`leaveShapesAtCountInTransaction`); the hold commands don't.
  */
 export const clearOwnPageMoves = async (
     tx: DbTransaction,
@@ -77,13 +78,10 @@ export const clearOwnPageMoves = async (
     {
         tidyShared = false,
         dropLeavers = [],
-        shapesKeepLeavers = false,
     }: {
         tidyShared?: boolean;
-        /** The marchers cleared off these moves, who leave the moves' recipes (`dropRecipeLeavers`) */
+        /** The marchers cleared off these moves, who leave the ungrouped marks at their ends */
         dropLeavers?: readonly number[];
-        /** Leave the moves' shapes to the edit's own after-write step: only ungrouped marks drop them */
-        shapesKeepLeavers?: boolean;
     } = {},
 ): Promise<void> => {
     if (rows.length === 0) return;
@@ -106,10 +104,8 @@ export const clearOwnPageMoves = async (
         compact: tidyShared,
         deleteEmptied: tidyShared,
     });
-    // A shape or an Ungroup on a page they're cleared off no longer claims them
-    await dropRecipeLeavers(tx, timelineIds, dropLeavers, {
-        ungroupedOnly: shapesKeepLeavers,
-    });
+    // An Ungroup on a page they're cleared off no longer claims them (`dropUngroupedLeavers`)
+    await dropUngroupedLeavers(tx, timelineIds, dropLeavers);
     const left = new Set(
         (
             await tx

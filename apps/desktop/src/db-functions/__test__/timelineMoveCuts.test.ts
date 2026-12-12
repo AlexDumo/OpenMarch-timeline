@@ -310,7 +310,7 @@ describeDbTests("cut a move in time at a count", (it) => {
 });
 
 describeDbTests("cut: which part keeps the move's id", (it) => {
-    it("the part after would take over a newer page move: the part before keeps the id and name; the transitions after and the shape recipe go with the part after", async ({
+    it("the part after would take over a newer page move: the part before keeps the id and name; the transitions after go with the part after, and the shape recipe stays at its count", async ({
         db,
         marchersAndPages: _,
     }) => {
@@ -326,7 +326,7 @@ describeDbTests("cut: which part keeps the move's id", (it) => {
         await db.transaction((tx) =>
             saveShapeRecipeInTransaction({
                 tx,
-                timelineId: long.id,
+                beat: long.end_beat,
                 recipe: {
                     kind: "line",
                     kindVersion: 1,
@@ -358,7 +358,8 @@ describeDbTests("cut: which part keeps the move's id", (it) => {
             .select()
             .from(schema.timeline_shape_recipes)
             .all();
-        expect(recipes.map((r) => r.timeline_id)).toEqual([cut.after.id]);
+        // A recipe stands at a count, so the cut leaves it at the move's end
+        expect(recipes.map((r) => r.beat)).toEqual([25]);
         expectClose(before, track(await resolverOf(db), [a!, b!, c!], 25));
     });
 
@@ -632,7 +633,7 @@ describeDbTests("remove marchers from a move for a range of counts", (it) => {
         await db.transaction((tx) =>
             saveShapeRecipeInTransaction({
                 tx,
-                timelineId: pageMove.id,
+                beat: pageMove.end_beat,
                 recipe: {
                     kind: "line",
                     kindVersion: 1,
@@ -760,7 +761,7 @@ describeDbTests(
             expect(await dataOf(db)).toEqual(before);
         });
 
-        it("part of a placed shape stays and is named; nobody left to take writes nothing; the whole shape goes with its recipe", async ({
+        it("part of a placed shape is taken like anyone, and the shape keeps it listed at its count (ADR 0006 §4)", async ({
             db,
             marchersAndPages: _,
         }) => {
@@ -770,7 +771,7 @@ describeDbTests(
             await db.transaction((tx) =>
                 saveShapeRecipeInTransaction({
                     tx,
-                    timelineId: pageMove.id,
+                    beat: pageMove.end_beat,
                     recipe: {
                         kind: "line",
                         kindVersion: 1,
@@ -784,43 +785,34 @@ describeDbTests(
                     ],
                 }),
             );
-            const before = await dataOf(db);
+            const recipesBefore = await db
+                .select()
+                .from(schema.timeline_shape_recipes)
+                .all();
 
-            // Taken alone, a would leave the shape while still on its spot
-            const alone = await db.transaction((tx) =>
+            // A shape stands at a count, not in a move: taking a into a move of its own leaves it
+            // listed, whichever move brings it there ("Split marchers into a new move": nothing)
+            const alone = await transactionWithHistory(db, "take", (tx) =>
                 takeMarchersIntoOwnMoveInTransaction({
                     tx,
                     timelineId: pageMove.id,
                     marcherIds: [a!],
                 }),
             );
-            expect(alone).toEqual({
-                taken: [],
-                stayed: [
-                    { marcherId: a, timelineId: pageMove.id, reason: "shape" },
-                ],
-                timelineId: null,
-            });
-            expect(await dataOf(db)).toEqual(before);
-
-            const both = await transactionWithHistory(db, "take", (tx) =>
-                takeMarchersIntoOwnMoveInTransaction({
-                    tx,
-                    timelineId: pageMove.id,
-                    marcherIds: [a!, b!],
-                }),
-            );
-            expect(both.taken).toEqual([a, b].sort((x, y) => x! - y!));
-            expect(both.stayed).toEqual([]);
-            expect(await membersOf(db, both.timelineId!)).toEqual(
+            expect(alone.taken).toEqual([a]);
+            expect(alone.stayed).toEqual([]);
+            expect(alone.timelineId).not.toBe(pageMove.id);
+            expect(await membersOf(db, alone.timelineId!)).toEqual([a]);
+            expect(
+                await db.select().from(schema.timeline_shape_recipes).all(),
+            ).toEqual(recipesBefore);
+            const members = await db
+                .select()
+                .from(schema.timeline_shape_recipe_marchers)
+                .all();
+            expect(members.map((m) => m.marcher_id).sort()).toEqual(
                 [a, b].sort((x, y) => x! - y!),
             );
-            // The recipe went with them
-            const [recipe] = await db
-                .select()
-                .from(schema.timeline_shape_recipes)
-                .all();
-            expect(recipe!.timeline_id).toBe(both.timelineId);
         });
 
         it("a member of an ungrouped mark is taken: it isn't in a shape", async ({
@@ -834,7 +826,7 @@ describeDbTests(
             await db.transaction((tx) =>
                 saveShapeRecipeInTransaction({
                     tx,
-                    timelineId: pageMove.id,
+                    beat: pageMove.end_beat,
                     recipe: {
                         kind: UNGROUPED_RECIPE_KIND,
                         kindVersion: 1,
@@ -871,7 +863,7 @@ describeDbTests("the drag back (holds decision 16)", (it) => {
         await db.transaction((tx) =>
             saveShapeRecipeInTransaction({
                 tx,
-                timelineId: pageMove.id,
+                beat: pageMove.end_beat,
                 recipe: {
                     kind: "line",
                     kindVersion: 1,
@@ -965,7 +957,7 @@ describeDbTests(
             await db.transaction((tx) =>
                 saveShapeRecipeInTransaction({
                     tx,
-                    timelineId: arc.id,
+                    beat: arc.end_beat,
                     recipe: {
                         kind: "line",
                         kindVersion: 1,

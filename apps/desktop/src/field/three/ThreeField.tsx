@@ -69,9 +69,12 @@ import {
     canReachInside,
     enterBox,
 } from "@/shapes/placed/boxSelection";
+import { lockedShapeAt, lockedShapeOf } from "@/shapes/placed/lockedShapePress";
+import { flashShapeLock } from "@/shapes/editor/ShapeLockedNote";
 import {
     drawnPlacedBoxes,
     PlacedBoxesOverlay,
+    openSpotAt,
 } from "@/shapes/placed/PlacedBoxesOverlay";
 import { ShapeEditor } from "@/shapes/editor/ShapeEditorBar";
 import { PathEditor } from "@/pathways/PathEditor";
@@ -674,6 +677,14 @@ function ThreeFieldView() {
                     // #315: a right-click opens the field's menu there
                     openMenu: (at, hit, actions) =>
                         openMenuAt.current(at.screen, hit, actions, at.kind),
+                    // ADR 0006 §9.1: a placed shape's open spot opens Remove from shape
+                    openSpotAt,
+                    // Owner, 2026-12-11: a locked shape is selected whole, faded members included,
+                    // from a member or its outline; a drag of it lights up why it can't move
+                    lockedShapeOf: (id) => lockedShapeOf(id),
+                    lockedShapeAt: (point, reach) =>
+                        lockedShapeAt(point, reach),
+                    refusedEdit: flashShapeLock,
                 },
                 {
                     isMac: isMacPlatform(),

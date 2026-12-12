@@ -16,6 +16,7 @@ import {
 import { carriedOnto } from "@/shapes/placed/commitBox";
 import { invalidatePlacedBoxes } from "@/shapes/placed/placedBoxStore";
 import { UNGROUPED_RECIPE } from "@/shapes/placed/ungroupShape";
+import { recipeCount } from "@/shapes/placed/recipeCount";
 import { writePlacementIn } from "@/shapes/tool/shapePlacement";
 import { refuse, succeed } from "./runCommand";
 import {
@@ -153,7 +154,7 @@ async function runUngroupShape(
         const outcome = await writeStep(ctx, "ungroupShape", async (tx) => {
             await saveShapeRecipeInTransaction({
                 tx,
-                timelineId: box.recipe.timelineId,
+                beat: recipeCount(box.recipe),
                 recipe: UNGROUPED_RECIPE,
                 members: box.recipe.members,
                 replaces: box.recipe.id,

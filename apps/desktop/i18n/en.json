@@ -234,6 +234,10 @@
             "centerPivotKeywords": "pivot center centre reset turn flip around",
             "arc": "Shape: Arc",
             "discard": "Shape: Discard",
+            "removeFromShape": "Remove from shape",
+            "removeFromShapeKeywords": "remove take out drop open spot empty ring member shape",
+            "matchPreviousPage": "Make shape match previous page",
+            "matchPreviousPageKeywords": "match previous page same revert carry mark diamond shape change",
             "pickByHand": "Shape: Pick who goes where by hand",
             "previewMove": "Shape: Preview the move",
             "previewMoveKeywords": "preview play watch walk move stop"
@@ -681,7 +685,6 @@
             "unchanged": "These marchers already stand in this shape here, so nothing changed.",
             "warnings": {
                 "bigSteps": "These marchers would need steps bigger than the field's step size limit to reach their spots in the page's counts.",
-                "notInShape": "In Basic mode these marchers are on their spots, but aren't part of the shape: their last position on the page is at another count than the others'.",
                 "offField": "These marchers would stand off the field.",
                 "sameSpot": "These marchers would stand on the same spot.",
                 "tooClose": "These marchers would stand closer than one step apart."
@@ -2669,13 +2672,6 @@
     },
     "shapes": {
         "box": {
-            "left": {
-                "closeUp": "Close up",
-                "hint": "Their spots stay empty. Undo puts them back.",
-                "many": "{count, plural, one {# left the box} other {# left the box}}",
-                "one": "{name} left the box",
-                "resplit": "Re-split"
-            },
             "params": {
                 "fewerAcross": "One fewer across",
                 "moreAcross": "One more across",
@@ -2899,7 +2895,6 @@
             "name": "{shape} {size}",
             "layoutSize": "{layout, select, full {Full} stagger {Stagger} rounded {Rounded} notched {Notched} other {Short back}} {size}",
             "editError": "Couldn't edit the shape",
-            "fillError": "Couldn't fill the shape",
             "summary": {
                 "empty": "{count, plural, one {# empty} other {# empty}}",
                 "steps": "{count, plural, one {{interval} step} other {{interval} steps}}"
@@ -2907,21 +2902,31 @@
             "groupError": "Couldn't group the marchers",
             "groupNeedsTwo": "Select 2 or more marchers to group them",
             "ungroupError": "Couldn't ungroup the shape",
-            "ungroupIsolated": "Ungroup this shape outside isolation: it comes from an earlier page",
-            "droppedAtFlag": {
-                "many": "{count, plural, one {# marcher isn't part of the shape at this flag anymore} other {# marchers aren't part of the shape at this flag anymore}}",
-                "one": "{name} isn't part of the shape at this flag anymore"
-            },
-            "leftOut": {
-                "hint": "A shape holds only marchers whose last mid-page position on this page is at the same count. Remove the positions that differ, then place the shape again.",
-                "many": "{count, plural, one {# marcher is on its spot, but isn't part of the shape} other {# marchers are on their spots, but aren't part of the shape}}",
-                "one": "{name} is on its spot, but isn't part of the shape"
-            },
-            "leftShape": {
-                "many": "{count, plural, one {# left the {shape, select, block {box} circle {circle} other {shape}}} other {# left the {shape, select, block {box} circle {circle} other {shape}}}}",
-                "one": "{name} left the {shape, select, block {box} circle {circle} other {shape}}"
-            },
             "selectWholeShape": "Select {shape, select, block {box} circle {circle} other {shape}}",
+            "matchPrevious": {
+                "error": "Couldn't make the shape match the previous page",
+                "playing": "Pause to change the shape",
+                "toolOpen": "Place or discard the open shape first",
+                "isolated": "Leave the isolated move to match the previous page",
+                "noShape": "Select a shape first",
+                "noMarkHere": "The shape doesn't change here, so it already matches the previous page",
+                "firstMark": "This is the shape's first page, so there's no previous page to match"
+            },
+            "removeFromShape": {
+                "error": "Couldn't remove the marcher from the shape",
+                "isolated": "This shape has marchers in other moves. Edit it outside isolation.",
+                "needsOpenSpot": "Select a marcher whose spot in a shape is open",
+                "oneShape": "Select open spots in one shape at a time"
+            },
+            "open": {
+                "onTheWay": "{name} · on the way",
+                "late": "{name} · late, arrives {where}",
+                "takenOver": "{name} · taken over at {where}",
+                "left": "{name} · left at {where}",
+                "empty": "{name} · empty, in another shape",
+                "away": "{name} · not on its spot",
+                "count": "count {count}"
+            },
             "splitFilled": "A filled closed line can't be split yet",
             "splitRows": "A line with rows can't be split yet",
             "splitGroup": "A group can't be split",
@@ -2931,7 +2936,6 @@
             "splitEnd": "Open this menu between two marchers to split there",
             "splitError": "Couldn't split the shape",
             "splitLoose": "{count} loose",
-            "splitIsolated": "Split this shape outside isolation: it comes from an earlier page",
             "pick": {
                 "noMove": "Nobody walks into this shape here. Go to a page that moves into it."
             }
@@ -3512,6 +3516,11 @@
                 "keep": "Couldn't keep the marchers on the page",
                 "readKept": "Couldn't read the kept spots"
             }
+        },
+        "shapeMarks": {
+            "title": "{shape, select, block {Box} circle {Circle} arc {Arc} line {Line} group {Group} other {Shape}} · Page {page}, count {count}",
+            "stackTitle": "{shapes, plural, other {# shapes}} · Page {page}, count {count}",
+            "matchPrevious": "Make {shape, select, block {box} circle {circle} arc {arc} line {line} group {group} other {shape}} match previous page"
         },
         "keyframes": {
             "detail": "{set} of {total} selected",

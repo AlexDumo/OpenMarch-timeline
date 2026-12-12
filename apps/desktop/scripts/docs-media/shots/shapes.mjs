@@ -1559,6 +1559,156 @@ const shots = [
         },
     },
     {
+        id: "shapes-open-spot",
+        kind: "still",
+        // An open spot with its label (ADR 0006 §9.1). Four guard marchers in open field are
+        // grouped where they stand at the end of Page 3 (page id 11), G20 is split off into a
+        // move of its own, and that move's end is dragged 3 counts into Page 4. G20 now reaches
+        // its spot late, so at Page 3's end its spot is an open ring, "G20 · late, arrives Page 4
+        // count 3", with the label in clear field to its right, and the shape stays drawn
+        async setup({ page, wait }) {
+            const box = (id) =>
+                page.locator(`[data-timeline-range-page="${id}"]`).first();
+            const selectPage = async (id) => {
+                await box(id).click({ position: { x: 8, y: 13 } });
+                await wait(1200);
+            };
+            const byLabel = async () =>
+                new Map((await marchers(page)).map((m) => [m.label, m]));
+            await page.waitForFunction(
+                () => (window.fieldTest?.marchers().length ?? 0) > 0,
+                null,
+                { timeout: 60000 },
+            );
+            await wait(2500);
+            await tidy(page);
+            await selectPage(11);
+            const b = await box(11).boundingBox();
+            const first = Number(
+                await box(11).getAttribute("data-timeline-range-start"),
+            );
+            const last = Number(
+                await box(11).getAttribute("data-timeline-range-end"),
+            );
+            const perCount = b.width / (last - first);
+            // The four grouped at the page's end, where they stand
+            const labels = ["G13", "G15", "G18", "G20"];
+            const all = await byLabel();
+            await page.mouse.click(all.get(labels[0]).x, all.get(labels[0]).y);
+            await page.keyboard.down("Shift");
+            for (const l of labels.slice(1))
+                await page.mouse.click(all.get(l).x, all.get(l).y);
+            await page.keyboard.up("Shift");
+            await ensureSelected(page, labels);
+            await page.keyboard.press("Control+G");
+            await wait(1500);
+            await page.keyboard.press("Escape");
+            await wait(600);
+            // G20 alone (Ctrl-click inside the shape), split off into a move of its own
+            const late = (await byLabel()).get("G20");
+            await page.keyboard.down("Control");
+            await page.mouse.click(late.x, late.y);
+            await page.keyboard.up("Control");
+            await ensureSelected(page, ["G20"]);
+            await page.keyboard.press("Control+KeyK");
+            await wait(800);
+            await page.keyboard.type(
+                "Split selected marchers into a new move",
+                {
+                    delay: 20,
+                },
+            );
+            await wait(800);
+            await page.keyboard.press("Enter");
+            await wait(1500);
+            await page.keyboard.press("Escape");
+            await wait(600);
+            // That move's end dragged 3 counts into Page 4, with the playhead away from it
+            await selectPage(9);
+            const clip = await page
+                .locator("[data-timeline-range-track]")
+                .first()
+                .boundingBox();
+            const end = {
+                x: clip.x + clip.width - 2,
+                y: clip.y + clip.height / 2,
+            };
+            await quickDrag(
+                page,
+                end,
+                { x: end.x + perCount * 3, y: end.y },
+                12,
+            );
+            await wait(1500);
+            // Back at Page 3's end, the shape selected so its outline, ring and label show
+            await selectPage(11);
+            const other = (await byLabel()).get("G15");
+            await page.mouse.click(other.x, other.y);
+            await wait(1200);
+            await page.mouse.move(800, 990);
+            await wait(600);
+            await tidy(page);
+            const ring = page.locator('[data-testid="placedOpenSpot"]').first();
+            await ring.waitFor({ timeout: 10000 });
+            const r = await ring.boundingBox();
+            const now = await byLabel();
+            const points = [
+                ...labels.map((l) => now.get(l)),
+                { x: r.x, y: r.y },
+                { x: r.x + r.width, y: r.y + r.height },
+            ];
+            const x = Math.min(...points.map((p) => p.x));
+            const y = Math.min(...points.map((p) => p.y));
+            const right = Math.max(...points.map((p) => p.x));
+            const bottom = Math.max(...points.map((p) => p.y));
+            return {
+                box: inside(
+                    grow({ x, y, width: right - x, height: bottom - y }, 90),
+                    await fieldBox(page),
+                ),
+            };
+        },
+    },
+    {
+        id: "shapes-diamonds",
+        kind: "still",
+        // Shape diamonds on the timeline (ADR 0006 §8.7). The show (shows/shape-diamonds.dots):
+        // four baritones on a Line and eight trumpets in a Box placed on Page 2, the Box nudged on
+        // Page 4. At Page 4's flag, the Box selected: its two diamonds lit and joined along the
+        // page row's top edge. The Line lists none of the selected marchers, so it has none
+        show: "scripts/docs-media/shows/shape-diamonds.dots",
+        async setup({ page, wait }) {
+            await page.waitForFunction(
+                () => (window.fieldTest?.marchers().length ?? 0) > 0,
+                null,
+                { timeout: 60000 },
+            );
+            await wait(2500);
+            await tidy(page);
+            await page.getByTestId("timeline-readout").click();
+            const go = page.getByRole("textbox", {
+                name: "Go to a page, measure or rehearsal mark",
+            });
+            await go.fill("m9");
+            await go.press("Enter");
+            await wait(1200);
+            const t1 = (await marchers(page)).find((m) => m.label === "T1");
+            await page.mouse.click(t1.x, t1.y);
+            await wait(1200);
+            await page.mouse.move(800, 600);
+            await page
+                .locator(
+                    '[data-testid^="timeline-shape-mark-"][data-state="lit"]',
+                )
+                .first()
+                .waitFor({ timeout: 10000 });
+            await wait(600);
+            await tidy(page);
+            const pane = await page.getByTestId("timeline-pane").boundingBox();
+            return { box: pane };
+        },
+    },
+    {
         id: "shapes-box-editor",
         kind: "still",
         // An open 4 × 3 box's floating editor, both rows, menus closed

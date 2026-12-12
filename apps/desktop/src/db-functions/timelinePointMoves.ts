@@ -17,10 +17,7 @@ import { createTimelinesInTransaction, findTimelineByRange } from "./timelines";
 import { readPageGrid } from "./timelineRipple";
 import { updateTimelineSlotDestinationInTransaction } from "./timelineTransitions";
 import { clearOwnPageMoves } from "./timelineMoveHelpers";
-import {
-    recipesFollowMembersInTransaction,
-    snapshotRecipesInTransaction,
-} from "./shapeRecipes";
+import { leaveShapesAtCountInTransaction } from "./shapeRecipes";
 import { hasHeldMarksTable, readHeldMarks } from "./timelineHeldArrival";
 import {
     isPageBox,
@@ -449,11 +446,6 @@ const writePlan = async (
             slotIndex: row.slotIndex,
         });
     }
-    // Shapes placed in the moves this re-cuts, to follow their members afterwards
-    const recipes = await snapshotRecipesInTransaction(
-        tx,
-        plan.removed.map((r) => r.timelineId),
-    );
     if (plan.removed.length > 0) {
         const a = schema.timeline_assignments;
         const removed = await tx
@@ -466,12 +458,10 @@ const writePlan = async (
                 ),
             )
             .all();
-        // Only marchers cleared off the page leave its Ungroup; a mid-page point only re-cuts.
-        // Its shapes are the box membership step's, which leaves holes and offers to fill them
+        // Only marchers cleared off the page leave its Ungroup; a mid-page point only re-cuts
         await clearOwnPageMoves(tx, removed, {
             tidyShared: true,
             dropLeavers: plan.cleared,
-            shapesKeepLeavers: true,
         });
     }
 
@@ -506,8 +496,6 @@ const writePlan = async (
                 slotIndex: 0,
             });
     }
-    const dropped = await recipesFollowMembersInTransaction(tx, recipes);
-    if (dropped.length > 0) result.droppedFromShapes = dropped;
     if (plan.cleared.length > 0)
         result.cleared = [...new Set(plan.cleared)].sort((x, y) => x - y);
     return result;
@@ -586,7 +574,8 @@ export async function setPositionsAtBeatInTransaction({
  * move's start, a Held hold's start or the flag), arriving where it did (`planRejoinHold`). A move
  * either leaves going nowhere is deleted instead and the marcher listed in `cleared` (see the
  * module comment). Marchers without a move ending at `beat` are untouched, as is one whose Held
- * hold starts at `beat` (`rejoinedHoldEnd`).
+ * hold starts at `beat` (`rejoinedHoldEnd`). A marcher whose position goes leaves a shape at
+ * `beat` (`leaveShapesAtCountInTransaction`, owner 2026-12-06).
  * `beat` must be strictly inside `box`; non-simple marchers are refused as by
  * `setPositionsAtBeatInTransaction`.
  */
@@ -607,15 +596,21 @@ export async function removePositionAtBeatInTransaction({
     const ids = [...new Set(marcherIds)];
     const state = await readBoxState(tx, box, ids);
     const plan = emptyPlan();
+    const removing: number[] = [];
     for (const marcherId of ids) {
         const rows = state.rowsOf(marcherId);
         const first = rows.find((r) => r.end === beat);
         if (!first) continue;
+        removing.push(marcherId);
         const second = rows.find((r) => r.start === beat);
         if (second) await planMerge(plan, state, first, second);
         else await planRejoinHold(plan, state, box, first);
     }
-    return await writePlan(tx, plan);
+    const result = await writePlan(tx, plan);
+    // Cleared at a shape's own count: they leave it, their spots stay, empty (ADR 0006 §9.1). One
+    // whose point stays (a Held hold grows out of it) still arrives there, and stays in
+    await leaveShapesAtCountInTransaction(tx, beat, removing);
+    return result;
 }
 
 /**
@@ -729,12 +724,6 @@ export interface SplitMovesResult {
     split: number[];
     /** Marchers with a move across the beat that isn't simple on the box, left alone, by id */
     leftAlone: number[];
-    /**
-     * Members of a shape whose move the split re-cut that it no longer lists: they arrive at its
-     * count in another move than the one it followed, as `TimelineMoveResult.droppedFromShapes`.
-     * By id, for the toast
-     */
-    droppedFromShapes?: number[];
 }
 
 /**
@@ -824,12 +813,9 @@ export async function splitMovesAtBeatInTransaction({
         );
         split.push(marcherId);
     }
-    const written = await writePlan(tx, plan);
+    await writePlan(tx, plan);
     return {
         split,
         leftAlone: [...state.locked].sort((x, y) => x - y),
-        ...(written.droppedFromShapes
-            ? { droppedFromShapes: written.droppedFromShapes }
-            : {}),
     };
 }

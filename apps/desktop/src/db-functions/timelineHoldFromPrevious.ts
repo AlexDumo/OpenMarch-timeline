@@ -56,8 +56,8 @@ import { showStartBeat, type PageGrid } from "./timelinePageGrid";
  * - **Shape members hold like anyone** (owner, 2026-11-15, reversing 2026-11-01): a placed
  *   shape's move is an arrival like any other. Holds are per marcher (owner, 2026-12-01): only the
  *   marchers asked for are Held, so holding some of a shape leaves the rest as they are (select
- *   the shape to hold all of it). The page's own copy of the shape goes with the page's moves;
- *   members it keeps leave holes (`dropRecipeLeavers`).
+ *   the shape to hold all of it). The page's own copy of the shape stands at its count, and a
+ *   member Held off its spot stays listed there as an open spot (ADR 0006 §9.1).
  *
  * Left alone and reported, with why:
  * - `noArrival`: the row the hold would grow out of ends without arriving there (a lower layer's

@@ -15,7 +15,6 @@ import {
     type SplitIdKeeper,
     type SplitTimelineResult,
 } from "./timelineSplitAtBeat";
-import { hasShapeRecipes, shapeRecipesOnly } from "./shapeRecipes";
 import { setTimelineTransitionDestinationInTransaction } from "./timelineTransitionsInTransaction";
 import { timelinesWithRange } from "./timelines";
 import { clearOwnPageMoves, sampleShape } from "./timelineMoveHelpers";
@@ -68,10 +67,10 @@ import {
  * points first, as a canvas move switches it, so the marchers who stay keep their spots.
  *
  * **A placed shape's members go like anyone** (owner, 2026-11-15, reversing the 2026-10-30
- * interim rule for them): a cut keeps the move's recipe with the piece after it
- * (`splitTimelineAtBeatInTransaction`), and members removed from the piece holding it leave the
- * recipe with holes (`dropRecipeLeavers`). Only part of a shape taken into a move of its own stays,
- * named as in a shape (`partOfShapes`): it would leave the shape while still on its spots.
+ * interim rule for them). A shape stands at a count, not in a move (ADR 0006 revision of
+ * 2026-11-22): a cut or a split leaves it where it is, members taken into a move of their own stay
+ * listed, and a member cleared off the count shows as an open spot (§9.1), unless Clear this page
+ * or Remove keyframe cleared it at the shape's own count (`leaveShapesAtCountInTransaction`).
  *
  * **Into a move of their own** (`takeMarchersIntoOwnMoveInTransaction`, R4, #471): a removal over
  * the move's whole counts whose marchers aren't left with nothing there but go, rows and motion as
@@ -410,43 +409,6 @@ async function membersThatStay(
     return out;
 }
 
-/**
- * Those of `marcherIds` in a placed shape's recipe on move `timelineId` that wouldn't take the
- * whole shape with them (`shapeRecipesOnly`; an ungrouped mark is no shape). Taken into a move of
- * their own, a part of a shape would silently leave it while still standing on its spots
- * (`splitShapeRecipesInTransaction` drops them from it), so they stay, named as in a shape. A whole
- * shape goes, its recipe with it (owner, 2026-11-15: a placed shape's members are cleared like anyone).
- */
-async function partOfShapes(
-    tx: DbTransaction,
-    timelineId: number,
-    marcherIds: readonly number[],
-): Promise<number[]> {
-    if (marcherIds.length === 0 || !(await hasShapeRecipes(tx))) return [];
-    const recipes = schema.timeline_shape_recipes;
-    const members = schema.timeline_shape_recipe_marchers;
-    const rows = await tx
-        .select({ recipeId: recipes.id, marcherId: members.marcher_id })
-        .from(members)
-        .innerJoin(recipes, eq(recipes.id, members.recipe_id))
-        .where(and(eq(recipes.timeline_id, timelineId), shapeRecipesOnly()))
-        .all();
-    const going = new Set(marcherIds);
-    const byRecipe = new Map<number, number[]>();
-    for (const r of rows)
-        byRecipe.set(r.recipeId, [
-            ...(byRecipe.get(r.recipeId) ?? []),
-            r.marcherId,
-        ]);
-    const out = new Set<number>();
-    for (const ids of byRecipe.values()) {
-        const leaving = ids.filter((id) => going.has(id));
-        if (leaving.length > 0 && leaving.length < ids.length)
-            for (const id of leaving) out.add(id);
-    }
-    return ascending([...out]);
-}
-
 /** The counts of `range`'s ends that `leaving`'s rows cross, so the move is cut there. */
 const cutBeats = (leaving: readonly MoveRow[], range: BeatRange): number[] =>
     [range.start, range.end].filter((beat) =>
@@ -481,34 +443,20 @@ async function planCuts(
  * that has to stay in any of those moves (a shape or follow-the-leader member, or one split by
  * marcher won't take out of a move that needs a cut) stays in all of them. Marchers with no row
  * there are ignored.
- *
- * With `intoOwnMove` (a plan for `takeMarchersIntoOwnMoveInTransaction`, over the whole of move
- * `timelineId`), part of a placed shape stays too (`partOfShapes`).
  */
 export async function planRemovalFromRange({
     tx,
     marcherIds,
     range,
     timelineId = null,
-    intoOwnMove = false,
 }: {
     tx: DbTransaction;
     marcherIds: readonly number[];
     range: BeatRange;
     timelineId?: number | null;
-    intoOwnMove?: boolean;
 }): Promise<RemovalPlan> {
     const rows = await rowsIn(tx, timelineId, { marcherIds, range });
     const stay = await membersThatStay(tx, rows);
-    if (intoOwnMove && timelineId !== null)
-        for (const marcherId of await partOfShapes(
-            tx,
-            timelineId,
-            ascending(
-                rows.map((r) => r.row.marcher_id).filter((m) => !stay.has(m)),
-            ),
-        ))
-            stay.set(marcherId, { marcherId, timelineId, reason: "shape" });
     // A refusal to take some into a move of their own keeps them in every move, so plan again
     for (;;) {
         const moves: MoveRemovalPlan[] = [];
@@ -579,18 +527,6 @@ async function planMove(
             storedShapesSwitched: true,
         });
         if (why) return why;
-        // Part of a shape taken into a move of its own would leave it unseen: they stay
-        const part = await partOfShapes(tx, id, removed);
-        if (part.length > 0)
-            return {
-                reason: "shape",
-                leaving: part,
-                staying: ascending(
-                    rows
-                        .map((r) => r.row.marcher_id)
-                        .filter((m) => !part.includes(m)),
-                ),
-            };
     }
     const counts = { start: move.start_beat, end: move.end_beat };
     const { cuts, piece } = await planCuts(
@@ -779,24 +715,13 @@ export async function takeMarchersIntoOwnMoveInTransaction({
         marcherIds,
         range: { start: move.start_beat, end: move.end_beat },
         timelineId,
-        intoOwnMove: true,
     });
-    // Part of a shape stays, named, so it doesn't leave the shape unseen (`partOfShapes`)
-    const part = await partOfShapes(tx, timelineId, plan.removed);
-    const stayed: MoveMemberSkip[] = [
-        ...plan.skipped,
-        ...part.map((marcherId) => ({
-            marcherId,
-            timelineId,
-            reason: "shape" as const,
-        })),
-    ].sort((x, y) => x.marcherId - y.marcherId);
-    const taken = plan.removed.filter((id) => !part.includes(id));
-    if (taken.length === 0) return none(stayed);
+    const taken = plan.removed;
+    if (taken.length === 0) return none(plan.skipped);
     const rows = await rowsIn(tx, timelineId);
     const going = new Set(taken);
     if (rows.every((r) => going.has(r.row.marcher_id)))
-        return { taken, stayed, timelineId };
+        return { taken, stayed: plan.skipped, timelineId };
     // Only transitions shared with someone who stays are switched; a whole one keeps its shape
     const staying = new Set(
         rows
@@ -815,7 +740,7 @@ export async function takeMarchersIntoOwnMoveInTransaction({
         timelineId,
         marcherIds: taken,
     });
-    return { taken, stayed, timelineId: split.timeline.id };
+    return { taken, stayed: plan.skipped, timelineId: split.timeline.id };
 }
 
 const REASON_WORDS: Record<MoveMemberSkipReason, [string, string]> = {

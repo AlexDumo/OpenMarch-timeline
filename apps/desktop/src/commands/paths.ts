@@ -6,7 +6,6 @@ import { idSchema } from "@/agents/agentIds";
 import { getMarcherRowsIncludingItems } from "@/db-functions/marcher";
 import { lockedItemMarcherIdsInTransaction } from "@/db-functions/lockedItems";
 import { readShapeRecipesOf } from "@/db-functions/shapeRecipes";
-import { readTimelineEndBeats } from "@/db-functions/timelines";
 import { TimelineWriteError } from "@/db-functions/timelineErrors";
 import { lanesOfRoute } from "@/db-functions/timelineLanes";
 import {
@@ -418,15 +417,10 @@ export async function formsPlacedShape(
 ): Promise<boolean> {
     const recipes = await readShapeRecipesOf({ db: ctx.db, marcherIds: ids });
     if (recipes.length === 0) return false;
-    const ends = await readTimelineEndBeats(
-        ctx.db,
-        recipes.flatMap((r) => (r.timelineId === null ? [] : [r.timelineId])),
-    );
     const members = new Set(ids);
     return beats.some((beat) =>
         boxesAt({
             recipes,
-            endBeatOf: (id) => (id === null ? 0 : ends.get(id)),
             beat,
             positionOf: (id) => {
                 try {

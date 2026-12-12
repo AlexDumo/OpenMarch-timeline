@@ -5,7 +5,6 @@ import {
     readAllShapeRecipes,
     type StoredShapeRecipe,
 } from "@/db-functions/shapeRecipes";
-import { readTimelineEndBeats } from "@/db-functions/timelines";
 import {
     hasHeldMarksTable,
     readHeldMarks,
@@ -229,14 +228,12 @@ export async function partlyHeldRefusal(
 /** Pure reconstruction of placed shapes standing at `beat` from already-read DB snapshots */
 export function placedShapesFromSnapshot(
     recipes: readonly StoredShapeRecipe[],
-    ends: ReadonlyMap<number, number>,
     beat: number,
     resolver: Pick<Resolver, "positionAt">,
 ): PlacedBox[] {
     if (recipes.length === 0) return [];
     return boxesAt({
         recipes,
-        endBeatOf: (id) => (id === null ? 0 : ends.get(id)),
         beat,
         positionOf: (id) => {
             try {
@@ -259,12 +256,7 @@ export async function readPlacedShapesAt(
     resolver: Pick<Resolver, "positionAt">,
 ): Promise<PlacedBox[]> {
     const recipes = await readAllShapeRecipes(db);
-    if (recipes.length === 0) return [];
-    const ends = await readTimelineEndBeats(
-        db,
-        recipes.flatMap((r) => (r.timelineId === null ? [] : [r.timelineId])),
-    );
-    return placedShapesFromSnapshot(recipes, ends, beat, resolver);
+    return placedShapesFromSnapshot(recipes, beat, resolver);
 }
 
 /** Rows metadata in steps for a Line or Arc that has rows, or undefined for a single line */

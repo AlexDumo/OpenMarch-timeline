@@ -8,7 +8,7 @@ import {
     shapeBackedTransitionIds,
     shiftSlotDestinations,
     type SlotShift,
-    type TimelineAfterWrite,
+    type AfterWrite,
     type TimelineEditTarget,
     type TimelineMarcherMove,
     type TimelineMoveResult,
@@ -35,8 +35,6 @@ import { toastTimelineError } from "./timelineErrorMessages";
 import { toastPassThrough } from "./timelinePassThrough";
 import { offerOnlyThisPage, ownMovers } from "./timelineOnlyThisPage";
 import { boxMembershipEdit } from "@/shapes/placed/boxMembership";
-import { showLeftBoxToast } from "@/shapes/placed/leftBoxToast";
-import { showDroppedAtFlagToast } from "@/shapes/placed/leftOutToast";
 import { invalidatePlacedBoxes } from "@/shapes/placed/placedBoxStore";
 import { editingPositionAt } from "./timelineIsolationPlan";
 import {
@@ -83,7 +81,7 @@ export function editEndBeat(
     } | null = useTimelineSelectionStore.getState().isolation,
 ): number | null {
     if (target.kind === "range") return target.end;
-    if (target.kind === "point") return target.beat;
+    if (target.kind === "point" || target.kind === "count") return target.beat;
     if (target.kind === "home") return 0;
     return isolation?.timelineId === target.timelineId ? isolation.end : null;
 }
@@ -285,9 +283,11 @@ const windowKey = (target: TimelineEditTarget) =>
         ? `range:${target.start}-${target.end}`
         : target.kind === "point"
           ? `point:${target.beat}`
-          : target.kind === "home"
-            ? "home"
-            : `timeline:${target.timelineId}`;
+          : target.kind === "count"
+            ? `count:${target.window.start}-${target.beat}`
+            : target.kind === "home"
+              ? "home"
+              : `timeline:${target.timelineId}`;
 
 /**
  * A timeline coordinate edit (`moveMarchersInTarget`) with what it says after: the pass-through
@@ -332,7 +332,7 @@ export async function moveMarchersAndOfferFollowUp({
      */
     setAll?: boolean;
     /** App data written in the same edit (`moveMarchersInTarget`), once per move written */
-    afterWrite?: TimelineAfterWrite;
+    afterWrite?: AfterWrite;
     /**
      * The edit saves shape recipes itself (the Shape tool's Place, filling a box), so placed
      * boxes aren't kept up to date around it
@@ -340,7 +340,7 @@ export async function moveMarchersAndOfferFollowUp({
     writesShapes?: boolean;
     /**
      * An agent's edit (ADR 0022): nothing is toasted or offered to the person afterwards (no
-     * Move them too, no Only Page N, no left-the-box toast). Its result says what happened.
+     * Move them too, no Only Page N). Its result says what happened.
      */
     quiet?: boolean;
     /**
@@ -376,15 +376,11 @@ export async function moveMarchersAndOfferFollowUp({
         keepLaterPages,
         keepUnchanged,
         afterWrite: membership
-            ? async (tx, timelineId, written) => {
+            ? async (tx, beat, written) => {
                   const own = afterWrite
-                      ? (await afterWrite(tx, timelineId, written)) !== false
+                      ? (await afterWrite(tx, beat, written)) !== false
                       : false;
-                  const boxes = await membership.afterWrite(
-                      tx,
-                      timelineId,
-                      written,
-                  );
+                  const boxes = await membership.afterWrite(tx, beat, written);
                   return own || boxes;
               }
             : afterWrite,
@@ -405,19 +401,6 @@ export async function moveMarchersAndOfferFollowUp({
     // A drag back left shape and follow-the-leader members in their move: say who and why (a
     // warning, since the rest was written)
     if (result.skipped) toastTimelineError(result.skipped);
-    // A mid-page position that left members of the flag's shape in another move
-    if (result.droppedFromShapes)
-        showDroppedAtFlagToast(result.droppedFromShapes);
-    if (membership && membership.leaves.length > 0)
-        showLeftBoxToast(membership.leaves, (refill, save) =>
-            moveMarchersAndOfferFollowUp({
-                database,
-                target,
-                moves: refill,
-                afterWrite: save,
-                writesShapes: true,
-            }),
-        );
     toastPassThrough(result);
     // The pass-through toast and its Keep as a stop win: Move them too would replace it (same id)
     if (result.passThrough) return result;
@@ -447,7 +430,7 @@ export async function moveMarchersAndOfferFollowUp({
 function beatOfTarget(target: TimelineEditTarget): number | undefined {
     if (target.kind === "home") return 0;
     if (target.kind === "range") return target.end;
-    if (target.kind === "point") return target.beat;
+    if (target.kind === "point" || target.kind === "count") return target.beat;
     return useTimelineSelectionStore
         .getState()
         .storedTimelines?.find((t) => t.id === target.timelineId)?.end;

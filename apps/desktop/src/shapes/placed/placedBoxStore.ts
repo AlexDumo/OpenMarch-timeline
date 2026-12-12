@@ -1,7 +1,6 @@
 import { create } from "zustand";
 import { db } from "@/global/database/db";
 import { readAllShapeRecipes } from "@/db-functions/shapeRecipes";
-import { readTimelineEndBeats } from "@/db-functions/timelines";
 import { subscribeHistoryChanges } from "@/db-functions/history";
 import {
     displayedBeat,
@@ -16,16 +15,12 @@ import { boxesAt, type PlacedBox, type PlacedRecipe } from "./placedBox";
  * (docs/timeline/research/shapes/07-placed-boxes.md). Refreshed after every coordinate edit,
  * whenever the resolver takes a change, and after every undoable edit, undo and redo
  * (`followPlacedBoxChanges`).
- *
- * `ends` is the end beat of each recipe's move, read with the recipes, so `placedBoxesRead` covers
- * both. `storedTimelines` has them too, but it's reloaded on its own after an edit: a copy saved
- * on a new move could be read back before its move, show nowhere for a moment, and be copied
- * again by the next save (#514).
+ * A recipe stores its own count (`beat`, ADR 0006 revision of 2026-11-22), so nothing else is read
+ * with it.
  */
 export const usePlacedBoxStore = create<{
     readonly recipes: readonly PlacedRecipe[];
-    readonly ends: ReadonlyMap<number, number>;
-}>(() => ({ recipes: [], ends: new Map() }));
+}>(() => ({ recipes: [] }));
 
 let reading: Promise<void> | null = null;
 let again = false;
@@ -35,35 +30,17 @@ const sameRecipes = (a: readonly PlacedRecipe[], b: readonly PlacedRecipe[]) =>
     a === b ||
     (a.length === b.length && JSON.stringify(a) === JSON.stringify(b));
 
-const sameEnds = (
-    a: ReadonlyMap<number, number>,
-    b: ReadonlyMap<number, number>,
-) => a.size === b.size && [...a].every(([id, end]) => b.get(id) === end);
-
-/** The recipes, and the end beats of their moves */
-async function readPlacedRecipes() {
-    const recipes = await readAllShapeRecipes(db);
-    const ends = await readTimelineEndBeats(
-        db,
-        recipes.flatMap((r) => (r.timelineId === null ? [] : [r.timelineId])),
-    );
-    return { recipes, ends };
-}
-
 /** Reads the recipes again; calls while a read runs fold into one more read after it */
 export function invalidatePlacedBoxes(): void {
     if (reading) {
         again = true;
         return;
     }
-    reading = readPlacedRecipes()
-        .then(({ recipes, ends }) => {
+    reading = readAllShapeRecipes(db)
+        .then((recipes) => {
             const now = usePlacedBoxStore.getState();
-            const next = {
-                ...(sameRecipes(now.recipes, recipes) ? {} : { recipes }),
-                ...(sameEnds(now.ends, ends) ? {} : { ends }),
-            };
-            if (next.recipes || next.ends) usePlacedBoxStore.setState(next);
+            if (!sameRecipes(now.recipes, recipes))
+                usePlacedBoxStore.setState({ recipes });
         })
         .catch((e: unknown) => console.error("Couldn't read shapes", e))
         .finally(() => {
@@ -99,10 +76,8 @@ export function placedBoxesAt(
 ): PlacedBox[] {
     const resolver = useTimelineResolverStore.getState().resolver;
     if (!resolver || recipes.length === 0) return [];
-    const { ends } = usePlacedBoxStore.getState();
     return boxesAt({
         recipes,
-        endBeatOf: (id) => (id === null ? 0 : ends.get(id)),
         beat,
         positionOf: (id) => {
             try {

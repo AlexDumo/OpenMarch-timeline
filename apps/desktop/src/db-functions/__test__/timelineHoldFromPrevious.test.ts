@@ -2,7 +2,7 @@ import { refusalText } from "@/test/refusalText";
 import { afterEach, expect, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { countDistinct, eq as eqId, getTableName, sql } from "drizzle-orm";
+import { and, countDistinct, eq as eqId, getTableName, sql } from "drizzle-orm";
 import type { XY } from "@openmarch/core";
 import { DbConnection, describeDbTests, schema } from "@/test/base";
 import { keepFixturesInPageMode } from "@/test/timelineMode";
@@ -42,6 +42,7 @@ import { holdOverWindow } from "../timelineHoldOverWindow";
 import { setHoldEdge, splitHoldAt } from "../timelineHoldExtent";
 import { setAsShownOnPage } from "../timelineSetAsShown";
 import { unsetMarchersAt } from "../timelineUnset";
+import { removePositionAtBeat } from "../timelinePointMoves";
 import { setMarchersToNeighborPage } from "@/utilities/setMarchersToNeighborPage";
 
 keepFixturesInPageMode(
@@ -380,7 +381,8 @@ describeDbTests("Hold from last keyframe", (it) => {
             const [recipe] = await tx
                 .insert(schema.timeline_shape_recipes)
                 .values({
-                    timeline_id: transition!.timeline_id,
+                    beat: transition!.end_beat,
+                    shape_key: 0,
                     kind: "line",
                     kind_version: 1,
                     params: "{}",
@@ -422,7 +424,8 @@ describeDbTests("Hold from last keyframe", (it) => {
             const [recipe] = await tx
                 .insert(schema.timeline_shape_recipes)
                 .values({
-                    timeline_id: transition!.timeline_id,
+                    beat: transition!.end_beat,
+                    shape_key: 0,
                     kind: UNGROUPED_RECIPE_KIND,
                     kind_version: 1,
                     params: "{}",
@@ -488,7 +491,8 @@ const homeRecipe = (db: DbConnection, marcherId: number, kind: string) =>
         const [recipe] = await tx
             .insert(schema.timeline_shape_recipes)
             .values({
-                timeline_id: null,
+                beat: 0,
+                shape_key: 0,
                 kind,
                 kind_version: 1,
                 params: "{}",
@@ -817,7 +821,8 @@ describeDbTests("A drag inside a Held hold", (it) => {
             const [recipe] = await tx
                 .insert(schema.timeline_shape_recipes)
                 .values({
-                    timeline_id: transition!.timeline_id,
+                    beat: transition!.end_beat,
+                    shape_key: 0,
                     kind: "line",
                     kind_version: 1,
                     params: "{}",
@@ -901,7 +906,7 @@ describeDbTests(
             expect((await atFlags(db, a))[3]).toEqual(FAR);
         });
 
-        it("with only Held marchers dragged, the after-write step gets the arrival's move, and keepUnchanged writes a stay", async ({
+        it("with only Held marchers dragged, the after-write step gets the count the edit writes at, and keepUnchanged writes a stay", async ({
             db,
             marchersAndPages: _,
         }) => {
@@ -931,11 +936,13 @@ describeDbTests(
                     { marcherId: b, x: UP2[0], y: UP2[1] },
                 ],
                 keepUnchanged: true,
-                afterWrite: async (_tx, timelineId) => {
-                    seen.push(timelineId);
+                afterWrite: async (_tx, beat) => {
+                    seen.push(beat);
                 },
             });
-            expect(seen).toEqual([transition!.timeline_id]);
+            // The count the edit writes at: the end of the window (page 3), not the end of the
+            // arrival's move (page 2's flag), which is where the Held marchers' rows end
+            expect(seen).toEqual([PAGE3.end]);
             expect(result.slots.map((s) => s.marcherId).sort()).toEqual(
                 [a, b].sort(),
             );
@@ -951,18 +958,7 @@ describeDbTests(
                 pageBox: PAGE3,
                 marcherIds: [a, b],
             });
-            const timelineOf = async (row: { transition_id: number }) =>
-                (await db
-                    .select()
-                    .from(schema.timeline_transitions)
-                    .where(
-                        eqId(schema.timeline_transitions.id, row.transition_id),
-                    )
-                    .get())!.timeline_id;
-            const arrival = await timelineOf(
-                (await rowsOf(db, a)).find((r) => r.end_beat === PAGE3.start)!,
-            );
-            const seen: { timelineId: number | null; ids: number[] }[] = [];
+            const seen: { beat: number; ids: number[] }[] = [];
             await moveMarchersInTarget({
                 db,
                 target: { kind: "range", ...PAGE3 },
@@ -971,18 +967,15 @@ describeDbTests(
                     { marcherId: b, x: LEFT[0], y: LEFT[1] },
                     { marcherId: c, x: ELSEWHERE[0], y: ELSEWHERE[1] },
                 ],
-                afterWrite: async (_tx, timelineId, ids) => {
-                    seen.push({ timelineId, ids: [...ids].sort() });
+                afterWrite: async (_tx, beat, ids) => {
+                    seen.push({ beat, ids: [...ids].sort() });
                 },
             });
-            // The Held ones with the move arriving at their hold, c with page 3's new move
-            const page3 = await timelineOf(
-                (await rowsOf(db, c)).find((r) => r.end_beat === PAGE3.end)!,
-            );
-            expect(page3).not.toBe(arrival);
+            // The Held ones (written to the move arriving at their hold), then c (page 3's new
+            // move): two calls, each at the count the edit writes at
             expect(seen).toEqual([
-                { timelineId: arrival, ids: [a, b].sort() },
-                { timelineId: page3, ids: [c] },
+                { beat: PAGE3.end, ids: [a, b].sort() },
+                { beat: PAGE3.end, ids: [c] },
             ]);
         });
     },
@@ -1538,16 +1531,25 @@ const moveEndingAt = async (db: DbConnection, id: number, beat: number) => {
     return transition!.timeline_id;
 };
 
-/** Marks marchers ungrouped on move `timelineId`, as Ungroup does (`ungroupShape`) */
-const markUngrouped = (
+/** Where move `timelineId` ends: the count a recipe placed with it stands at */
+const endOfMove = async (db: DbConnection, timelineId: number) =>
+    (await db
+        .select({ end: schema.timelines.end_beat })
+        .from(schema.timelines)
+        .where(eqId(schema.timelines.id, timelineId))
+        .get())!.end;
+
+/** Marks marchers ungrouped at the end of move `timelineId`, as Ungroup does (`ungroupShape`) */
+const markUngrouped = async (
     db: DbConnection,
     timelineId: number,
     members: readonly { marcherId: number; xy: XY }[],
-) =>
-    transactionWithHistory(db, "test", (tx) =>
+) => {
+    const beat = await endOfMove(db, timelineId);
+    return transactionWithHistory(db, "test", (tx) =>
         saveShapeRecipeInTransaction({
             tx,
-            timelineId,
+            beat,
             recipe: {
                 kind: UNGROUPED_RECIPE_KIND,
                 kindVersion: 1,
@@ -1563,6 +1565,7 @@ const markUngrouped = (
             })),
         }),
     );
+};
 
 /** Both recipe tables, for exact undo/redo checks */
 const recipeTables = async (db: DbConnection) => ({
@@ -1573,9 +1576,9 @@ const recipeTables = async (db: DbConnection) => ({
         .all(),
 });
 
-/** Who move `timelineId`'s ungrouped marks list */
-const ungroupedOn = async (db: DbConnection, timelineId: number) =>
-    (
+/** Who the ungrouped marks at count `beat` list */
+const ungroupedOn = async (db: DbConnection, beat: number) => {
+    return (
         await db
             .select({
                 marcherId: schema.timeline_shape_recipe_marchers.marcher_id,
@@ -1588,11 +1591,20 @@ const ungroupedOn = async (db: DbConnection, timelineId: number) =>
                     schema.timeline_shape_recipe_marchers.recipe_id,
                 ),
             )
-            .where(eqId(schema.timeline_shape_recipes.timeline_id, timelineId))
+            .where(
+                and(
+                    eqId(schema.timeline_shape_recipes.beat, beat),
+                    eqId(
+                        schema.timeline_shape_recipes.kind,
+                        UNGROUPED_RECIPE_KIND,
+                    ),
+                ),
+            )
             .all()
     )
         .map((r) => r.marcherId)
         .sort((x, y) => x - y);
+};
 
 describeDbTests(
     "Holds and a shape ungrouped on a page it was carried onto (#618 review)",
@@ -1605,10 +1617,11 @@ describeDbTests(
             const arrival = await moveEndingAt(db, a, PAGE3.start);
             // A shape on page 2 holds a; Ungroup on page 3, where it's only carried, sets a and b
             // there and marks them ungrouped on page 3's move
+            const arrivalEnd = await endOfMove(db, arrival);
             await transactionWithHistory(db, "test", (tx) =>
                 saveShapeRecipeInTransaction({
                     tx,
-                    timelineId: arrival,
+                    beat: arrivalEnd,
                     recipe: {
                         kind: "line",
                         kindVersion: 1,
@@ -1647,6 +1660,7 @@ describeDbTests(
         }) => {
             const { a, b } = await show(db);
             const page2 = await moveEndingAt(db, a, PAGE3.start);
+            const page2End = PAGE3.start;
             await markUngrouped(db, page2, [
                 { marcherId: a, xy: UP },
                 { marcherId: b, xy: UP2 },
@@ -1667,7 +1681,7 @@ describeDbTests(
             const recipesBefore = await recipeTables(db);
             expect(await clear([a])).toBe(1);
             // The mark lists only who is still in the move, as when the move empties
-            expect(await ungroupedOn(db, page2)).toEqual([b]);
+            expect(await ungroupedOn(db, page2End)).toEqual([b]);
             // One undo step, exact both ways
             const recipesAfter = await recipeTables(db);
             await performUndo(db);
@@ -1675,7 +1689,7 @@ describeDbTests(
             await performRedo(db);
             expect(await recipeTables(db)).toEqual(recipesAfter);
             expect(await clear([b])).toBe(1);
-            expect(await ungroupedOn(db, page2)).toEqual([]);
+            expect(await ungroupedOn(db, page2End)).toEqual([]);
             expect(
                 await db
                     .select()
@@ -1703,6 +1717,8 @@ describeDbTests(
                 { marcherId: b, xy: there2 },
             ]);
             const page3 = await moveEndingAt(db, a, PAGE3.end);
+            const page2End = PAGE3.start;
+            const page3End = PAGE3.end;
             await markUngrouped(db, page2, [
                 { marcherId: a, xy: UP },
                 { marcherId: b, xy: UP2 },
@@ -1723,8 +1739,8 @@ describeDbTests(
                 notify: { success: vi.fn(), error: vi.fn() },
                 t: english,
             });
-            expect(await ungroupedOn(db, page2)).toEqual([b]);
-            expect(await ungroupedOn(db, page3)).toEqual(
+            expect(await ungroupedOn(db, page2End)).toEqual([b]);
+            expect(await ungroupedOn(db, page3End)).toEqual(
                 [a, b].sort((x, y) => x - y),
             );
         });
@@ -1810,11 +1826,11 @@ describeDbTests(
                     { marcherId: a, x: FAR[0], y: FAR[1] },
                     { marcherId: c, x: LEFT[0], y: LEFT[1] },
                 ],
-                afterWrite: async (tx, timelineId) => {
-                    seen.push(timelineId);
+                afterWrite: async (tx, beat) => {
+                    seen.push(beat);
                     await saveShapeRecipeInTransaction({
                         tx,
-                        timelineId,
+                        beat,
                         recipe: {
                             kind: "box",
                             kindVersion: 1,
@@ -1829,9 +1845,9 @@ describeDbTests(
                     });
                 },
             });
-            expect(seen).toEqual([null]);
+            expect(seen).toEqual([0]);
             const [recipe] = await recipes(db);
-            expect(recipe?.timeline_id).toBeNull();
+            expect(recipe?.beat).toBe(0);
             expect(await homeOf(db, a)).toEqual(FAR);
             expect(await homeOf(db, c)).toEqual(LEFT);
             // A hold links counts and a shape only arranges marchers: the holds stay
@@ -1856,10 +1872,10 @@ describeDbTests(
                 db,
                 target: { kind: "range", ...PAGE1 },
                 moves: [{ marcherId: c, x: LEFT[0], y: LEFT[1] }],
-                afterWrite: (tx, timelineId) =>
+                afterWrite: (tx, beat) =>
                     saveShapeRecipeInTransaction({
                         tx,
-                        timelineId,
+                        beat,
                         recipe: {
                             kind: "box",
                             kindVersion: 1,
@@ -1895,12 +1911,12 @@ describeDbTests(
                 db,
                 target: { kind: "range", ...PAGE1 },
                 moves: [{ marcherId: c, x: LEFT[0], y: LEFT[1] }],
-                afterWrite: async (_tx, timelineId) => {
-                    seen.push(timelineId);
+                afterWrite: async (_tx, beat) => {
+                    seen.push(beat);
                     return false;
                 },
             });
-            expect(seen).toEqual([null]);
+            expect(seen).toEqual([0]);
             expect(await marksOf(db, c)).toEqual([PAGE1]);
         });
     },
@@ -2005,7 +2021,7 @@ describeDbTests(
             return transactionWithHistory(db, "test", (tx) =>
                 saveShapeRecipeInTransaction({
                     tx,
-                    timelineId: null,
+                    beat: 0,
                     recipe: box,
                     members: [
                         { marcherId: c, slot: 0, x: LEFT[0], y: LEFT[1] },
@@ -2032,7 +2048,7 @@ describeDbTests(
                     {
                         recipe: {
                             id,
-                            timelineId: stored.timeline_id,
+                            beat: stored.beat,
                             members: [],
                         },
                         endBeat: 0,
@@ -2045,10 +2061,10 @@ describeDbTests(
                 target: { kind: "range", ...PAGE1 },
                 moves: [{ marcherId: c, x: LEFT[0], y: LEFT[1] }],
                 keepUnchanged: true,
-                afterWrite: (tx, timelineId) =>
+                afterWrite: (tx, beat) =>
                     saveShapeRecipeInTransaction({
                         tx,
-                        timelineId,
+                        beat,
                         recipe: ungrouped,
                         members: [
                             { marcherId: c, slot: 0, x: LEFT[0], y: LEFT[1] },
@@ -2077,7 +2093,7 @@ describeDbTests(
             const id = await placeAtHome(db, c);
             expect(
                 carriedOnto({ ok: true, target: { kind: "home" }, beat: 0 }, {
-                    recipe: { id, timelineId: null, members: [] },
+                    recipe: { id, beat: 0, members: [] },
                     endBeat: 0,
                 } as unknown as Parameters<typeof carriedOnto>[1]),
             ).toBe(false);
@@ -2085,7 +2101,7 @@ describeDbTests(
             await transactionWithHistory(db, "ungroupShape", (tx) =>
                 saveShapeRecipeInTransaction({
                     tx,
-                    timelineId: null,
+                    beat: 0,
                     recipe: ungrouped,
                     members: [
                         { marcherId: c, slot: 0, x: LEFT[0], y: LEFT[1] },
@@ -2247,10 +2263,10 @@ describeDbTests(
                 db,
                 target: { kind: "home" },
                 moves: [{ marcherId: c, x: LEFT[0], y: LEFT[1] }],
-                afterWrite: (tx, timelineId) =>
+                afterWrite: (tx, beat) =>
                     saveShapeRecipeInTransaction({
                         tx,
-                        timelineId,
+                        beat,
                         recipe: {
                             kind: "box",
                             kindVersion: 1,
@@ -2285,17 +2301,28 @@ describeDbTests(
     },
 );
 
-/** A box on move `timelineId` holding `members` where they stand, as the Shape tool saves it */
-const boxOn = (
+/** The count move `timelineId` ends at (0 for `null`, the starting spots): where its shape stands */
+const endOf = async (db: DbConnection, timelineId: number | null) =>
+    timelineId === null
+        ? 0
+        : (await db
+              .select({ end: schema.timelines.end_beat })
+              .from(schema.timelines)
+              .where(eqId(schema.timelines.id, timelineId))
+              .get())!.end;
+
+/** A box placed at the end of move `timelineId` (ADR 0006: it stands at that count) */
+const boxOn = async (
     db: DbConnection,
     timelineId: number | null,
     members: readonly { marcherId: number; xy: XY }[],
     params: Record<string, unknown> = {},
-) =>
-    transactionWithHistory(db, "test", (tx) =>
+) => {
+    const beat = await endOf(db, timelineId);
+    return transactionWithHistory(db, "test", (tx) =>
         saveShapeRecipeInTransaction({
             tx,
-            timelineId,
+            beat,
             recipe: {
                 kind: "box",
                 kindVersion: 1,
@@ -2311,12 +2338,13 @@ const boxOn = (
             })),
         }),
     );
+};
 
-/** Who each recipe on move `timelineId` holds, and its params */
-const recipesOn = async (db: DbConnection, timelineId: number) => {
+/** Who each recipe at count `beat` holds, and its params */
+const recipesAt = async (db: DbConnection, beat: number) => {
     const all = await recipeTables(db);
     return all.recipes
-        .filter((r) => r.timeline_id === timelineId)
+        .filter((r) => Math.abs(r.beat - beat) < 1e-9)
         .map((r) => ({
             kind: r.kind,
             params: JSON.parse(r.params) as Record<string, unknown>,
@@ -2393,7 +2421,7 @@ describeDbTests(
             });
             const moved: XY = [UP[0] + 40, UP[1] + 40];
             const moved2: XY = [UP2[0] + 40, UP2[1] + 40];
-            const seen: { timelineId: number | null; ids: number[] }[] = [];
+            const seen: { beat: number; ids: number[] }[] = [];
             await moveMarchersInTarget({
                 db,
                 target: { kind: "range", ...PAGE3 },
@@ -2401,13 +2429,14 @@ describeDbTests(
                     { marcherId: a, x: moved[0], y: moved[1] },
                     { marcherId: b, x: moved2[0], y: moved2[1] },
                 ],
-                afterWrite: async (_tx, timelineId, ids) => {
-                    seen.push({ timelineId, ids: [...ids].sort() });
+                afterWrite: async (_tx, beat, ids) => {
+                    seen.push({ beat, ids: [...ids].sort() });
                 },
             });
             await timelineResolverSettled();
+            // One call: both went to page 2's move, the one arriving at their holds
             expect(seen).toEqual([
-                { timelineId: page2, ids: [a, b].sort((x, y) => x - y) },
+                { beat: PAGE3.end, ids: [a, b].sort((x, y) => x - y) },
             ]);
             // Page 2 moved, and page 3 shows it; nothing of its own on page 3
             expect((await atFlags(db, a)).slice(2, 4)).toEqual([moved, moved]);
@@ -2460,8 +2489,8 @@ describeDbTests(
             });
             expect((await atFlags(db, a)).slice(2, 4)).toEqual([UP, UP]);
             expect((await atFlags(db, b)).slice(2, 4)).toEqual([UP2, UP2]);
-            expect(await recipesOn(db, page3)).toEqual([]);
-            expect(await recipesOn(db, page2)).toHaveLength(1);
+            expect(await recipesAt(db, PAGE3.end)).toEqual([]);
+            expect(await recipesAt(db, PAGE3.start)).toHaveLength(1);
             await roundTrip(db, before, await snapshot(db));
             expect(await recipeTables(db)).not.toEqual(recipesBefore);
             expect((await performUndo(db)).success).toBe(true);
@@ -2494,7 +2523,7 @@ describeDbTests(
             expect((await atFlags(db, b))[3]).toEqual(LEFT);
         });
 
-        it("members not held keep their spots in the page's copy, which keeps its holes", async ({
+        it("members not held keep their spots in the page's copy, and the held ones stay listed, off their spots", async ({
             db,
             marchersAndPages: _,
         }) => {
@@ -2521,9 +2550,14 @@ describeDbTests(
             });
             expect(await marksOf(db, c)).toEqual([]);
             expect((await atFlags(db, c))[3]).toEqual(ELSEWHERE);
-            // c keeps its spot in page 3's copy, and the copy keeps its three spots
-            expect(await recipesOn(db, page3)).toEqual([
-                { kind: "box", params: { spots: 3 }, members: [c] },
+            // c keeps its spot in page 3's copy. Membership changes only by editing the shape, so
+            // a and b stay listed there, as open spots (ADR 0006 §9.1, ADR 0012 §8.4)
+            expect(await recipesAt(db, PAGE3.end)).toEqual([
+                {
+                    kind: "box",
+                    params: {},
+                    members: [a, b, c].sort((x, y) => x - y),
+                },
             ]);
         });
 
@@ -2558,7 +2592,7 @@ describeDbTests(
                 skipped: [],
             });
             expect((await atFlags(db, a)).slice(2, 4)).toEqual([UP, UP]);
-            expect(await recipesOn(db, page3)).toEqual([]);
+            expect(await recipesAt(db, PAGE3.end)).toEqual([]);
         });
 
         it("Expert: holding one member leaves the rest of the box alone", async ({
@@ -2581,7 +2615,7 @@ describeDbTests(
             expect(await marksOf(db, b)).toEqual([]);
         });
 
-        it("Clear this page for part of a box's own copy leaves holes in it, and the rest on their spots", async ({
+        it("Clear this page for part of a box's own copy takes them out, keeps their spots empty, and the rest on their spots (owner, 2026-12-06)", async ({
             db,
             marchersAndPages: _,
         }) => {
@@ -2608,7 +2642,8 @@ describeDbTests(
             expect(result.skipped).toBeUndefined();
             expect((await atFlags(db, a))[3]).toEqual(UP);
             expect((await atFlags(db, b))[3]).toEqual(LEFT);
-            expect(await recipesOn(db, page3)).toEqual([
+            // Cleared at the box's own count, a leaves it; its spot stays, empty (ADR 0006 §9.1)
+            expect(await recipesAt(db, PAGE3.end)).toEqual([
                 {
                     kind: "box",
                     params: { spots: 3 },
@@ -2620,7 +2655,7 @@ describeDbTests(
             expect(await recipeTables(db)).toEqual(recipesBefore);
         });
 
-        it("Clear this page keeps an order mark on the page's move: an order isn't a shape", async ({
+        it("Clear this page keeps an order mark at the page's count: an order isn't a shape", async ({
             db,
             marchersAndPages: _,
         }) => {
@@ -2630,16 +2665,15 @@ describeDbTests(
                 { marcherId: b, xy: LEFT },
                 { marcherId: c, xy: ELSEWHERE },
             ]);
-            const page3 = await moveEndingAt(db, a, PAGE3.end);
-            // An order mark from before order marks moved off moves
+            // An order mark at the page's count
             await transactionWithHistory(db, "test", (tx) =>
                 saveShapeRecipeInTransaction({
                     tx,
-                    timelineId: page3,
+                    beat: PAGE3.end,
                     recipe: {
                         kind: ORDER_RECIPE_KIND,
                         kindVersion: 1,
-                        params: { spots: 3, beat: PAGE3.end },
+                        params: { spots: 3 },
                         orderMode: "keep",
                         reverse: false,
                     },
@@ -2657,10 +2691,10 @@ describeDbTests(
                 moves: [{ marcherId: a, x: UP[0], y: UP[1] }],
                 clearPage: true,
             });
-            expect(await recipesOn(db, page3)).toEqual([
+            expect(await recipesAt(db, PAGE3.end)).toEqual([
                 {
                     kind: ORDER_RECIPE_KIND,
-                    params: { spots: 3, beat: PAGE3.end },
+                    params: { spots: 3 },
                     members: [a, b, c].sort((x, y) => x - y),
                 },
             ]);
@@ -2763,6 +2797,317 @@ describeDbTests(
             expect(await marksOf(db, a)).toEqual([PAGE3]);
             expect(await marksOf(db, b)).toEqual([wholeHold]);
             await roundTrip(db, before, await snapshot(db));
+        });
+    },
+);
+
+/** A box of `members` saved straight at count `beat` (ADR 0006: a shape stands at a count) */
+const boxAt = (
+    db: DbConnection,
+    beat: number,
+    members: readonly { marcherId: number; xy: XY }[],
+    params: Record<string, unknown> = {},
+) =>
+    transactionWithHistory(db, "test", (tx) =>
+        saveShapeRecipeInTransaction({
+            tx,
+            beat,
+            recipe: {
+                kind: "box",
+                kindVersion: 1,
+                params,
+                orderMode: "nearest",
+                reverse: false,
+            },
+            members: members.map((m, slot) => ({
+                marcherId: m.marcherId,
+                slot,
+                x: m.xy[0],
+                y: m.xy[1],
+            })),
+        }),
+    );
+
+describeDbTests(
+    "Clearing a shape's member at the shape's own count takes it out, its spot staying empty (owner, 2026-12-06; ADR 0006 §9.1)",
+    (it) => {
+        /** a, b and c moved on page 3 and boxed at its flag */
+        const boxedPage3 = async (db: DbConnection) => {
+            const { a, b, c } = await show(db);
+            await move(db, PAGE3, [
+                { marcherId: a, xy: FAR },
+                { marcherId: b, xy: LEFT },
+                { marcherId: c, xy: ELSEWHERE },
+            ]);
+            await boxAt(db, PAGE3.end, [
+                { marcherId: a, xy: FAR },
+                { marcherId: b, xy: LEFT },
+                { marcherId: c, xy: ELSEWHERE },
+            ]);
+            return { a, b, c };
+        };
+
+        /** Clears `marcherIds` off a page and checks it is one undo step that restores everything */
+        const clearsInOneStep = async (
+            db: DbConnection,
+            clear: () => Promise<unknown>,
+        ) => {
+            const before = await snapshot(db);
+            const recipesBefore = await recipeTables(db);
+            const groups = await undoGroups(db);
+            await clear();
+            await timelineResolverSettled();
+            expect(await undoGroups(db)).toBe(groups + 1);
+            const after = await snapshot(db);
+            const recipesAfter = await recipeTables(db);
+            expect((await performUndo(db)).success).toBe(true);
+            expect(await snapshot(db)).toEqual(before);
+            expect(await recipeTables(db)).toEqual(recipesBefore);
+            expect((await performRedo(db)).success).toBe(true);
+            expect(await snapshot(db)).toEqual(after);
+            expect(await recipeTables(db)).toEqual(recipesAfter);
+            await timelineResolverSettled();
+        };
+
+        const leavesOne = async (
+            db: DbConnection,
+            { a, b, c }: { a: number; b: number; c: number },
+        ) => {
+            expect((await atFlags(db, a))[3]).toEqual(UP);
+            // The others stay where they are
+            expect((await atFlags(db, b))[3]).toEqual(LEFT);
+            expect((await atFlags(db, c))[3]).toEqual(ELSEWHERE);
+            // The box keeps three spots, a's empty
+            expect(await recipesAt(db, PAGE3.end)).toEqual([
+                {
+                    kind: "box",
+                    params: { spots: 3 },
+                    members: [b, c].sort((x, y) => x - y),
+                },
+            ]);
+        };
+
+        it("Clear this page (Expert) on one member", async ({
+            db,
+            marchersAndPages: _,
+        }) => {
+            const ids = await boxedPage3(db);
+            await clearsInOneStep(db, () =>
+                moveMarchersInTarget({
+                    db,
+                    target: { kind: "range", ...PAGE3 },
+                    moves: [{ marcherId: ids.a, x: UP[0], y: UP[1] }],
+                    clearPage: true,
+                    keepLaterPages: true,
+                }),
+            );
+            await leavesOne(db, ids);
+        });
+
+        it("Clear this page (Basic, on the page's flag) on one member", async ({
+            db,
+            marchersAndPages: _,
+        }) => {
+            const ids = await boxedPage3(db);
+            await clearsInOneStep(db, () =>
+                moveMarchersInTarget({
+                    db,
+                    target: { kind: "point", beat: PAGE3.end, box: PAGE3 },
+                    moves: [{ marcherId: ids.a, x: UP[0], y: UP[1] }],
+                    clearPage: true,
+                }),
+            );
+            await leavesOne(db, ids);
+        });
+
+        it("Remove keyframe (Expert) at the box's count on one member", async ({
+            db,
+            marchersAndPages: _,
+        }) => {
+            const ids = await boxedPage3(db);
+            await clearsInOneStep(db, () =>
+                unsetMarchersAt({ db, beat: PAGE3.end, marcherIds: [ids.a] }),
+            );
+            await leavesOne(db, ids);
+        });
+
+        it("Remove keyframe (Basic) at the box's count on one member", async ({
+            db,
+            marchersAndPages: _,
+        }) => {
+            const ids = await boxedPage3(db);
+            await clearsInOneStep(db, () =>
+                unsetMarchersAt({
+                    db,
+                    beat: PAGE3.end,
+                    marcherIds: [ids.a],
+                    tidyShared: true,
+                }),
+            );
+            await leavesOne(db, ids);
+        });
+
+        it("Basic's Remove this count's position at a box's mid-page count takes that member out", async ({
+            db,
+            marchersAndPages: _,
+        }) => {
+            const { a, b } = await show(db);
+            const MID = 21;
+            await edit(db, { kind: "point", beat: MID, box: PAGE3 }, [
+                { marcherId: a, xy: FAR },
+                { marcherId: b, xy: LEFT },
+            ]);
+            await boxAt(db, MID, [
+                { marcherId: a, xy: FAR },
+                { marcherId: b, xy: LEFT },
+            ]);
+            await clearsInOneStep(db, () =>
+                removePositionAtBeat({
+                    db,
+                    beat: MID,
+                    box: PAGE3,
+                    marcherIds: [a],
+                }),
+            );
+            expect(resolver().positionAt(b, MID)).toEqual(LEFT);
+            expect(await recipesAt(db, MID)).toEqual([
+                { kind: "box", params: { spots: 2 }, members: [b] },
+            ]);
+        });
+
+        it("a spot count already set is kept", async ({
+            db,
+            marchersAndPages: _,
+        }) => {
+            const { a, b } = await show(db);
+            await move(db, PAGE3, [
+                { marcherId: a, xy: FAR },
+                { marcherId: b, xy: LEFT },
+            ]);
+            await boxAt(
+                db,
+                PAGE3.end,
+                [
+                    { marcherId: a, xy: FAR },
+                    { marcherId: b, xy: LEFT },
+                ],
+                { spots: 4 },
+            );
+            await unsetMarchersAt({ db, beat: PAGE3.end, marcherIds: [a] });
+            expect(await recipesAt(db, PAGE3.end)).toEqual([
+                { kind: "box", params: { spots: 4 }, members: [b] },
+            ]);
+        });
+
+        it("clearing every member deletes the box, with Clear this page or Remove keyframe", async ({
+            db,
+            marchersAndPages: _,
+        }) => {
+            const { a, b, c } = await boxedPage3(db);
+            await clearsInOneStep(db, () =>
+                moveMarchersInTarget({
+                    db,
+                    target: { kind: "range", ...PAGE3 },
+                    moves: [a, b, c].map((marcherId) => ({
+                        marcherId,
+                        x: 0,
+                        y: 0,
+                    })),
+                    clearPage: true,
+                }),
+            );
+            expect(await recipesAt(db, PAGE3.end)).toEqual([]);
+            expect((await performUndo(db)).success).toBe(true);
+            await unsetMarchersAt({
+                db,
+                beat: PAGE3.end,
+                marcherIds: [a, b, c],
+            });
+            expect(await recipesAt(db, PAGE3.end)).toEqual([]);
+        });
+
+        it("Hold from previous page on a member keeps it listed, as an open spot", async ({
+            db,
+            marchersAndPages: _,
+        }) => {
+            const { a, b, c } = await boxedPage3(db);
+            await holdFromPreviousPage({
+                db,
+                pageBox: PAGE3,
+                marcherIds: [a],
+            });
+            expect((await atFlags(db, a))[3]).toEqual(UP);
+            expect(await recipesAt(db, PAGE3.end)).toEqual([
+                {
+                    kind: "box",
+                    params: {},
+                    members: [a, b, c].sort((x, y) => x - y),
+                },
+            ]);
+        });
+
+        it("a clear at another page leaves a box at this page alone", async ({
+            db,
+            marchersAndPages: _,
+        }) => {
+            const { a, b } = await show(db);
+            // Boxed at page 2's flag, which is where page 3 starts
+            await boxAt(db, PAGE2.end, [
+                { marcherId: a, xy: UP },
+                { marcherId: b, xy: UP2 },
+            ]);
+            await move(db, PAGE3, [{ marcherId: a, xy: FAR }]);
+            const recipesBefore = await recipeTables(db);
+            await moveMarchersInTarget({
+                db,
+                target: { kind: "range", ...PAGE3 },
+                moves: [{ marcherId: a, x: 0, y: 0 }],
+                clearPage: true,
+            });
+            expect(await recipeTables(db)).toEqual(recipesBefore);
+            await move(db, PAGE3, [{ marcherId: a, xy: FAR }]);
+            await unsetMarchersAt({ db, beat: PAGE3.end, marcherIds: [a] });
+            expect(await recipeTables(db)).toEqual(recipesBefore);
+        });
+
+        it("Clear this page and Remove keyframe keep an order mark's members", async ({
+            db,
+            marchersAndPages: _,
+        }) => {
+            const { a, b } = await show(db);
+            await move(db, PAGE3, [
+                { marcherId: a, xy: FAR },
+                { marcherId: b, xy: LEFT },
+            ]);
+            await transactionWithHistory(db, "test", (tx) =>
+                saveShapeRecipeInTransaction({
+                    tx,
+                    beat: PAGE3.end,
+                    recipe: {
+                        kind: ORDER_RECIPE_KIND,
+                        kindVersion: 1,
+                        params: {},
+                        orderMode: "keep",
+                        reverse: false,
+                    },
+                    members: [a, b].map((marcherId, slot) => ({
+                        marcherId,
+                        slot,
+                        x: 0,
+                        y: 0,
+                    })),
+                }),
+            );
+            const recipesBefore = await recipeTables(db);
+            await unsetMarchersAt({ db, beat: PAGE3.end, marcherIds: [a] });
+            expect(await recipeTables(db)).toEqual(recipesBefore);
+            await moveMarchersInTarget({
+                db,
+                target: { kind: "range", ...PAGE3 },
+                moves: [{ marcherId: b, x: 0, y: 0 }],
+                clearPage: true,
+            });
+            expect(await recipeTables(db)).toEqual(recipesBefore);
         });
     },
 );

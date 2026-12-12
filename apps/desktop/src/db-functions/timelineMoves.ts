@@ -1,4 +1,4 @@
-import { and, eq, gt, gte, inArray, lt } from "drizzle-orm";
+import { and, eq, gt, gte, inArray, lt, sql } from "drizzle-orm";
 import { createResolver, validateDestination, type XY } from "@openmarch/core";
 import { schema } from "@/global/database/db";
 import { readTimelineTables } from "@/timeline/timelineRows";
@@ -51,6 +51,7 @@ import {
     type HeldEditSkip,
     type HeldHomeEdit,
 } from "./timelineHeldMarks";
+import { arrivalRowSql } from "./timelineHeldArrival";
 import {
     arrivalHoldsLostInTransaction,
     readHeldArrivalsBefore,
@@ -61,6 +62,7 @@ import {
     takeMarchersOutOfRangeInTransaction,
 } from "./timelineMoveCuts";
 import { sampleShape } from "./timelineMoveHelpers";
+import { leaveShapesOnPageInTransaction, sameBeat } from "./shapeRecipes";
 import {
     keepNextPageInTransaction,
     readNextPageSpots,
@@ -131,12 +133,6 @@ export interface TimelineMoveResult {
      * it (Clear this page)
      */
     cleared?: number[];
-    /**
-     * A Basic edit that re-cut a page's moves: members of the shape placed at its flag whose
-     * positions there ended up in another move than the one the shape followed
-     * (`recipesFollowMembersInTransaction`), so it no longer lists them. By id, for the toast
-     */
-    droppedFromShapes?: number[];
     /**
      * Clear this page on the first page of a Held hold that runs on, or on the page a Held hold
      * arrives from: the marchers whose hold on the later pages went too (its arrival went), and
@@ -456,7 +452,35 @@ export type TimelineEditTarget =
           readonly kind: "point";
           readonly beat: number;
           readonly box: { readonly start: number; readonly end: number };
+      }
+    /**
+     * An Expert edit of a placed shape at its count `beat` (ADR 0006 §3, "Edits"; the Expert form
+     * of Basic's point target): a drag at that count of every member, whichever move holds its
+     * arrival (`editAtCountInTransaction`). A member Not defined there gets its move over
+     * `[window.start, beat)`, the selected window (joining `window.timelineId`, UI-25) or the
+     * page's.
+     */
+    | {
+          readonly kind: "count";
+          readonly beat: number;
+          readonly window: {
+              readonly start: number;
+              readonly timelineId?: number;
+          };
       };
+
+/**
+ * The count an edit to `target` writes at: the window's end, the point's or the count's beat, 0 for
+ * homes; undefined for a stored timeline, whose end must be read
+ */
+export const targetBeat = (target: TimelineEditTarget): number | undefined =>
+    target.kind === "range"
+        ? target.end
+        : target.kind === "point" || target.kind === "count"
+          ? target.beat
+          : target.kind === "home"
+            ? 0
+            : undefined;
 
 /**
  * UI-9 Editing: sets the **ending** of each moved marcher's transition in timeline `timelineId`,
@@ -1083,24 +1107,189 @@ export const moveMarchersFromFlagInstead = async ({
         },
     );
 
-/**
- * App data written inside a coordinate edit, after its positions (a shape recipe, ADR 0006): called
- * once per move the positions went to, with that move (`null` for starting spots) and the marchers
- * whose positions went there. A drag inside holds writes to each move arriving at them, beside the
- * window's move for everyone else, so one edit can call it several times. Resolving to `false`
- * says that call wrote nothing.
- */
-export type TimelineAfterWrite = (
-    tx: DbTransaction,
-    timelineId: number | null,
-    marcherIds: readonly number[],
-) => Promise<void | boolean>;
-
 /** Thrown inside an edit that turned out to write nothing, so it rolls back instead of failing. */
 class NothingWritten extends Error {
     constructor(readonly result: TimelineMoveResult) {
         super("nothing to write");
     }
+}
+
+/**
+ * **A shape edit at its count** (the count target, ADR 0006 §3 "Edits"): each member is set at
+ * count `beat` where its own arrival there is, so a shape over members arriving in several moves
+ * stays one edit and one undo step, and none is pulled into another move.
+ *
+ * - **Held** through the count (`splitHeldEditsInTransaction`, an Expert window starting inside the
+ *   hold winning as a drag's does): its hold's arrival moves, as a drag inside the hold does. A
+ *   shape only partly Held is refused by its writer (`oneMoveForShape`, fork #1460 to replace).
+ * - **Arriving** at the count (`arrivalRowSql`: its top row ending there, not buried): that row's
+ *   slot is set in place, in whatever move it is.
+ * - **Not defined** (standing since its last keyframe): it gets its move over
+ *   `[window.start, beat)` from the range writer, joining `window.timelineId` when given, as a
+ *   drag in that window does.
+ *
+ * `afterWrite` is called once for the Held members of each hold's arrival, once at count 0 for
+ * those Held from their starting spots, and once at `beat` for every other member, whichever move
+ * it went to: the recipe stands at the count (ADR 0006 §1.3).
+ */
+// eslint-disable-next-line max-lines-per-function
+async function editAtCountInTransaction({
+    tx,
+    beat: count,
+    window,
+    moves,
+    keepUnchanged,
+    afterWrite,
+}: {
+    tx: DbTransaction;
+    beat: number;
+    window: { readonly start: number; readonly timelineId?: number };
+    moves: readonly TimelineMarcherMove[];
+    keepUnchanged: boolean;
+    afterWrite?: AfterWrite;
+}): Promise<TimelineMoveResult> {
+    if (!(window.start < count))
+        refuse(
+            `the window's start ${window.start} isn't before the count ${count}`,
+        );
+    // The rows' own count: the arrival SQL compares it exactly (`arrivalRowSql`)
+    const beat = await storedCountNear(tx, count);
+    refuseDuplicateMarchers(moves);
+    for (const m of moves)
+        assertValid(validateDestination([m.x, m.y]), "position");
+    const { held, homes, skipped, rest } = await splitHeldEditsInTransaction(
+        tx,
+        beat,
+        moves,
+        { windowStart: window.start },
+    );
+    const arrivals = await arrivalRowsAt(
+        tx,
+        beat,
+        rest.map((m) => m.marcherId),
+    );
+    const inPlace = rest.filter((m) => arrivals.has(m.marcherId));
+    const notSet = rest.filter((m) => !arrivals.has(m.marcherId));
+    const result =
+        notSet.length === 0
+            ? emptyMoveResult()
+            : await moveMarchersInRangeInTransaction({
+                  tx,
+                  range: { start: window.start, end: beat },
+                  moves: notSet,
+                  keepUnchanged,
+                  alsoSkipped: skipped,
+                  ...(window.timelineId === undefined
+                      ? {}
+                      : { into: window.timelineId }),
+              });
+    if (notSet.length > 0)
+        await trimHeldMarksUnderRowsInTransaction(
+            tx,
+            notSet.map((m) => m.marcherId),
+        );
+    else if (skipped.length > 0) {
+        const refusal = await skippedRefusal(tx, skipped);
+        if (refusal) result.skipped = refusal;
+    }
+    const plans: SlotMovePlan[] = inPlace.map((move) => ({
+        move,
+        row: arrivals.get(move.marcherId)!,
+    }));
+    await writeSlotMoves({
+        tx,
+        plans: keepUnchanged ? plans : await changedPlans(tx, plans),
+        where: async () =>
+            beatWhere(beat, (await readMoveWords(tx)).boxes) ??
+            text.t("timeline.where.home"),
+        result,
+    });
+    await moveHeldArrivalsInTransaction(tx, held, result, {
+        basic: false,
+        keepUnchanged,
+    });
+    await moveHeldHomesInTransaction(tx, homes, result);
+    let wroteAppData = false;
+    if (afterWrite) {
+        const writes: { beat: number; ids: number[] }[] = [];
+        const byArrival = new Map<number, number[]>();
+        for (const h of held)
+            byArrival.set(h.timelineId, [
+                ...(byArrival.get(h.timelineId) ?? []),
+                h.move.marcherId,
+            ]);
+        for (const ids of byArrival.values()) writes.push({ beat, ids });
+        if (homes.length > 0)
+            writes.push({ beat: 0, ids: homes.map((h) => h.move.marcherId) });
+        if (rest.length > 0)
+            writes.push({ beat, ids: rest.map((m) => m.marcherId) });
+        for (const write of writes)
+            if ((await afterWrite(tx, write.beat, write.ids)) !== false)
+                wroteAppData = true;
+    }
+    if (!wroteAppData && !wroteSomething(result))
+        throw new NothingWritten(result);
+    return result;
+}
+
+/**
+ * The count the moves store for shape count `count`: a move ending the same count as stored
+ * (`sameBeat`), which a recipe's count read back may differ from in its last bits, else `count`
+ */
+async function storedCountNear(
+    tx: DbTransaction,
+    count: number,
+): Promise<number> {
+    const t = schema.timeline_transitions;
+    const ends = await tx
+        .selectDistinct({ end: t.end_beat })
+        .from(t)
+        .where(sql`${t.end_beat} BETWEEN ${count - 1e-9} AND ${count + 1e-9}`)
+        .all();
+    return ends.find((r) => sameBeat(r.end, count))?.end ?? count;
+}
+
+/**
+ * Each of `marcherIds`' row arriving at count `beat` (`arrivalRowSql`), with what setting its
+ * slot reads; a marcher with none (Not defined there, or still moving on a higher row) is left out
+ */
+async function arrivalRowsAt(
+    tx: DbTransaction,
+    beat: number,
+    marcherIds: readonly number[],
+): Promise<Map<number, SlotMovePlan["row"]>> {
+    const out = new Map<number, SlotMovePlan["row"]>();
+    if (marcherIds.length === 0) return out;
+    const found = (await tx.all(sql`
+        SELECT j.value AS marcher_id,
+               ${arrivalRowSql(sql.raw("j.value"), sql`${beat}`)} AS row_id
+          FROM json_each(${JSON.stringify([...new Set(marcherIds)])}) j`)) as unknown[];
+    const rowIds = found
+        .map((row) =>
+            Array.isArray(row)
+                ? row[1]
+                : (row as Record<string, unknown>).row_id,
+        )
+        .filter((id): id is number => id !== null && id !== undefined)
+        .map(Number);
+    if (rowIds.length === 0) return out;
+    const a = schema.timeline_assignments;
+    const t = schema.timeline_transitions;
+    const rows = await tx
+        .select({
+            marcherId: a.marcher_id,
+            transitionId: a.transition_id,
+            slotIndex: a.slot_index,
+            shapeId: t.dest_shape_id,
+            pathStyle: t.path_style,
+            slotCount: t.slot_count,
+        })
+        .from(a)
+        .innerJoin(t, eq(a.transition_id, t.id))
+        .where(inArray(a.id, rowIds))
+        .all();
+    for (const { marcherId, ...row } of rows) out.set(marcherId, row);
+    return out;
 }
 
 /**
@@ -1197,79 +1386,18 @@ const wroteSomething = (r: TimelineMoveResult): boolean =>
     r.convertedTransitionIds.length > 0 ||
     (r.cleared?.length ?? 0) > 0;
 
-/** The move whose beat range is exactly `range`, if there is one */
-async function timelineWithRange(
-    tx: DbTransaction,
-    range: { readonly start: number; readonly end: number },
-): Promise<number | null> {
-    const row = await tx
-        .select({ id: schema.timelines.id })
-        .from(schema.timelines)
-        .where(
-            and(
-                eq(schema.timelines.start_beat, range.start),
-                eq(schema.timelines.end_beat, range.end),
-            ),
-        )
-        .get();
-    return row?.id ?? null;
-}
-
 /**
- * The move, among those ending at `endBeat` (and starting at `startBeat` when given), that most
- * of `marcherIds` are in (the lowest id on a tie), or null for none: where an edit's positions
- * belong when several moves share its counts (UI-25)
+ * App data written inside a coordinate edit, after its positions (a shape recipe, which stands at
+ * a count, ADR 0006): called once per move the positions went to, with the count the edit writes
+ * at (0 for the starting spots) and the marchers whose positions went there. A drag inside holds
+ * writes Held marchers to the moves arriving at their holds, beside the window's move for everyone
+ * else, so one edit can call it several times. Resolving to `false` says that call wrote nothing.
  */
-async function timelineHoldingMost(
-    tx: DbTransaction,
-    marcherIds: readonly number[],
-    endBeat: number,
-    startBeat?: number,
-): Promise<number | null> {
-    const t = schema.timelines;
-    const tr = schema.timeline_transitions;
-    const a = schema.timeline_assignments;
-    const rows = await tx
-        .selectDistinct({ timelineId: t.id, marcherId: a.marcher_id })
-        .from(a)
-        .innerJoin(tr, eq(tr.id, a.transition_id))
-        .innerJoin(t, eq(t.id, tr.timeline_id))
-        .where(
-            and(
-                inArray(a.marcher_id, [...new Set(marcherIds)]),
-                eq(t.end_beat, endBeat),
-                startBeat === undefined
-                    ? undefined
-                    : eq(t.start_beat, startBeat),
-            ),
-        )
-        .all();
-    const counts = new Map<number, number>();
-    for (const r of rows)
-        counts.set(r.timelineId, (counts.get(r.timelineId) ?? 0) + 1);
-    let best: number | null = null;
-    for (const [id, n] of counts)
-        if (
-            best === null ||
-            n > counts.get(best)! ||
-            (n === counts.get(best)! && id < best)
-        )
-            best = id;
-    return best;
-}
-
-/** The move that ends at `beat`, if there is one (where a point edit's positions belong) */
-async function timelineEndingAt(
+export type AfterWrite = (
     tx: DbTransaction,
     beat: number,
-): Promise<number | null> {
-    const row = await tx
-        .select({ id: schema.timelines.id })
-        .from(schema.timelines)
-        .where(eq(schema.timelines.end_beat, beat))
-        .get();
-    return row?.id ?? null;
-}
+    marcherIds: readonly number[],
+) => Promise<void | boolean>;
 
 /**
  * A canvas move as one undoable edit (UI-9 Editing, Home; UI-10): the homes for `{kind: "home"}`,
@@ -1294,7 +1422,8 @@ export const moveMarchersInTarget = async ({
     moves: readonly TimelineMarcherMove[];
     /**
      * Range and point moves only: delete the marchers' own moves over the page box (set to
-     * previous page; a point move only when its beat is the box's flag)
+     * previous page; a point move only when its beat is the box's flag). Those it clears leave
+     * the shapes at the page's counts, their spots staying, empty (`leaveShapesOnPageInTransaction`)
      */
     clearPage?: boolean;
     /**
@@ -1316,11 +1445,11 @@ export const moveMarchersInTarget = async ({
     onStart?: () => void;
     /**
      * Called inside the edit after the positions are written, once per move they went to
-     * (`TimelineAfterWrite`), so app data about them (a shape recipe, ADR 0006) is part of the
-     * same undo step. Resolving to `false` every time says it wrote nothing, so an edit that
-     * changed no positions either is still no undo step.
+     * (`AfterWrite`), so app data about them (a shape recipe, which stands at a count, ADR 0006)
+     * is part of the same undo step. Resolving to `false` every time says it wrote nothing, so an
+     * edit that changed no positions either is still no undo step.
      */
-    afterWrite?: TimelineAfterWrite;
+    afterWrite?: AfterWrite;
 }): Promise<TimelineMoveResult> => {
     if (allMoves.length === 0) return emptyMoveResult();
     try {
@@ -1353,12 +1482,31 @@ export const moveMarchersInTarget = async ({
                 moves,
                 ghosts: target.ghosts ?? false,
             });
-            await afterWrite?.(
-                tx,
-                target.timelineId,
-                moves.map((m) => m.marcherId),
-            );
+            if (afterWrite) {
+                const end = await tx
+                    .select({ end: schema.timelines.end_beat })
+                    .from(schema.timelines)
+                    .where(eq(schema.timelines.id, target.timelineId))
+                    .get();
+                if (end)
+                    await afterWrite(
+                        tx,
+                        end.end,
+                        moves.map((m) => m.marcherId),
+                    );
+            }
             return result;
+        }
+        if (target.kind === "count") {
+            if (clearPage) refuse("Clear this page has no count target");
+            return await editAtCountInTransaction({
+                tx,
+                beat: target.beat,
+                window: target.window,
+                moves,
+                keepUnchanged,
+                afterWrite,
+            });
         }
         if (target.kind === "range" || target.kind === "point") {
             const pageBox = target.kind === "range" ? target : target.box;
@@ -1465,6 +1613,13 @@ export const moveMarchersInTarget = async ({
                     { cutMovesAcross: true },
                 );
                 if (kept.length > 0) result.keptLaterPages = kept;
+                // Cleared at a shape's own count: they leave it, their spots stay, empty (ADR
+                // 0006 §9.1, owner 2026-12-06)
+                await leaveShapesOnPageInTransaction(
+                    tx,
+                    pageBox,
+                    result.cleared ?? [],
+                );
             }
             await moveHeldArrivalsInTransaction(tx, held, result, {
                 basic: target.kind === "point",
@@ -1473,11 +1628,13 @@ export const moveMarchersInTarget = async ({
             await moveHeldHomesInTransaction(tx, homes, result);
             // App data goes with each move the positions went to: Held marchers' edits to the
             // moves arriving at their holds, those Held from their starting spots to the homes
-            // (`null`), and the rest to the window's move: the selected move, else the one they
-            // are in, since a move split off the page's shares its counts (UI-25). One call per
-            // move, so a shape whose members' edits went to one move (a Held shape) is saved with
-            // that move, whatever else the edit wrote
-            const writes: { timelineId: number | null; ids: number[] }[] = [];
+            // (count 0), and the rest to the window's move. One call per move, so a shape whose
+            // members went to two (some Held, some not) is told so (`oneMoveForShape`). A recipe
+            // stands at a count (ADR 0006): every call but the homes' gets the count the edit
+            // writes at, and the shape's writer works out where it stands from there
+            const editedBeat =
+                target.kind === "range" ? target.end : target.beat;
+            const writes: { beat: number; ids: number[] }[] = [];
             if (afterWrite) {
                 const byArrival = new Map<number, number[]>();
                 for (const h of held)
@@ -1485,54 +1642,22 @@ export const moveMarchersInTarget = async ({
                         ...(byArrival.get(h.timelineId) ?? []),
                         h.move.marcherId,
                     ]);
-                for (const [timelineId, ids] of byArrival)
-                    writes.push({ timelineId, ids });
+                for (const ids of byArrival.values())
+                    writes.push({ beat: editedBeat, ids });
                 if (homes.length > 0)
                     writes.push({
-                        timelineId: null,
+                        beat: 0,
                         ids: homes.map((h) => h.move.marcherId),
                     });
-                const marcherIds = rest.map((m) => m.marcherId);
-                const restTimeline =
-                    marcherIds.length === 0
-                        ? null
-                        : target.kind === "range"
-                          ? (target.timelineId ??
-                            (await timelineHoldingMost(
-                                tx,
-                                marcherIds,
-                                target.end,
-                                target.start,
-                            )) ??
-                            (await timelineWithRange(tx, target)))
-                          : // Basic edits only moves over the page box (an Expert move is
-                            // refused), so those first, should a file hold others
-                            ((await timelineHoldingMost(
-                                tx,
-                                marcherIds,
-                                target.beat,
-                                target.box.start,
-                            )) ??
-                            (await timelineHoldingMost(
-                                tx,
-                                marcherIds,
-                                target.beat,
-                            )) ??
-                            (await timelineEndingAt(tx, target.beat)));
-                // A range with no move to hold their positions has nothing to save beside
-                if (restTimeline !== null)
-                    writes.push({ timelineId: restTimeline, ids: marcherIds });
+                if (rest.length > 0)
+                    writes.push({
+                        beat: editedBeat,
+                        ids: rest.map((m) => m.marcherId),
+                    });
             }
-            // One call per move, should two writes have gone to the same one
-            const merged = new Map<number | null, number[]>();
-            for (const w of writes)
-                merged.set(w.timelineId, [
-                    ...(merged.get(w.timelineId) ?? []),
-                    ...w.ids,
-                ]);
             let wroteAppData = false;
-            for (const [timelineId, ids] of merged)
-                if ((await afterWrite!(tx, timelineId, ids)) !== false)
+            for (const { beat, ids } of writes)
+                if ((await afterWrite!(tx, beat, ids)) !== false)
                     wroteAppData = true;
             // An edit that writes nothing (and no app data beside it) can't be an undo step
             if (!wroteAppData && !wroteSomething(result))
@@ -1552,7 +1677,7 @@ export const moveMarchersInTarget = async ({
         if (afterWrite)
             await afterWrite(
                 tx,
-                null,
+                0,
                 moves.map((m) => m.marcherId),
             );
         return {

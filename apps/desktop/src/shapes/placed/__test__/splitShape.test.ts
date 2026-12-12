@@ -52,18 +52,19 @@ const arc = (from: XY, to: XY): LineParams => ({
     spacing: FIT,
 });
 
-/** A recipe of `kind` with members `ids` on its spots in order, in move `timelineId` */
+/** A recipe of `kind` with members `ids` on its spots in order, at count `beat` */
 function recipe(
     id: number,
     kind: { id: string; version: number },
     params: LineParams,
     ids: readonly number[],
-    timelineId: number | null = 5,
+    beat = 0,
 ): PlacedRecipe {
     const spots = lineSpots(params, ids.length);
     return {
         id,
-        timelineId,
+        beat,
+        shapeKey: id,
         kind: kind.id,
         kindVersion: kind.version,
         params: { ...params, spots: ids.length },
@@ -85,10 +86,10 @@ function placed(...recipes: PlacedRecipe[]): PlacedBox[] {
             r.members.map((m) => [m.marcherId, { x: m.x, y: m.y }] as const),
         ),
     );
+    // At the latest of their counts, so each shows
     return boxesAt({
         recipes,
-        endBeatOf: () => 0,
-        beat: 0,
+        beat: Math.max(0, ...recipes.map((r) => r.beat)),
         positionOf: (id) => at.get(id),
     });
 }
@@ -323,14 +324,14 @@ async function placeLine(
         db,
         target: { kind: "range", ...PAGE2 },
         moves: r.members.map(({ marcherId, x, y }) => ({ marcherId, x, y })),
-        afterWrite: async (tx, timelineId) => {
+        afterWrite: async (tx, beat) => {
             const id = await saveShapeRecipeInTransaction({
                 tx,
-                timelineId,
+                beat,
                 recipe: r,
                 members: r.members,
             });
-            saved = { ...r, id, timelineId };
+            saved = { ...r, id, beat, shapeKey: id };
         },
     });
     await timelineResolverSettled();
