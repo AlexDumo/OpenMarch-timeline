@@ -14,11 +14,13 @@
 
 1. References and vocabulary come from modern color guard and WGI or DCI choreography, never military color guard. Older military-derived names and poses may be rewritten.
 2. When a piece is caught, the arms are already down in the catch position. The performer does not catch and then settle, and the hands do not go back to an earlier grip: "it should stay in the catch grip after a catch."
-3. On rifle and sabre the number of counts is the number of rotations. "When something takes 4 counts, that should be a quad. There is never a 4-count single." The designer picks the starting count and says "throw a 6": it takes 6 counts and is caught after the sixth rotation, on count 7 if thrown on count 1.
+3. On rifle and sabre a toss is chosen by its number, and the number is its rotations. The number sets the height ("the height needs to be dynamic; it changes based on the height of the toss"; 30 ft is "way too high for a 6"). The time in the air follows from the height, so the catch count depends on the tempo: "they could just rotate the rifle faster", and a 6 at 120 bpm "would not take the full 6 counts". At fast tempos the counts usually match the number. Every catch is on a beat, never on an and.
 4. While a piece is in the air the left arm is straight up and the right arm straight down outside the right leg (already built, `READY_ARMS`).
 5. Rifle toss grips (already built): at the release the left hand is under the rifle a third back from the tip and the right hand on top of the butt; at the catch the left hand is on top of the edge of the tip and the right hand under at the neck.
 
-Ruling 3 replaces the 2026-10-10 rule in technique.md that "a 3-count toss on 1 releases on 1 and catches on 3". Record the new rule there, dated, and mark the old one superseded.
+Ruling 3 replaces the 2026-10-10 rule in technique.md that "a 3-count toss on 1 releases on 1 and catches on 3". Record the new rule there, dated, and mark the old one superseded. A cue of length L on count c now releases on the click of c and is caught on the click of c + L.
+
+Later work the owner has named (2026-12-12), not built here, which this revision must not make harder: the performer turning or doing other body work under the equipment while it is in the air, and catching in positions other than right flat. So a move's catch position is data (`ends`), never assumed by the sampler or the planner, and nothing may assume the feet stand still during a move.
 
 ## Global constraints
 
@@ -81,31 +83,36 @@ Ruling 3 replaces the 2026-10-10 rule in technique.md that "a 3-count toss on 1 
 ```ts
 // move.ts, in GuardMove.air
 turns: number | "length";   // "length": one turn per count of the cue (rifle and sabre tosses)
-turnSign?: 1 | -1;          // direction when turns is "length"; default 1
-// removed: catchEarly, minLength (a numbered toss needs neither)
+turnSign?: 1 | -1;          // direction when turns is "setting"; default 1
+// removed: catchEarly, minLength (a numbered toss needs neither). `turns: number | "setting"` — "setting" reads the cue's `turns` setting
 // GuardMove
 ends?: string;              // the position the move leaves the performer in, e.g. "rifle.rightFlat"
 ```
 
 **Rules:**
 
-- **Timing of a numbered toss.** A cue of length L on count c releases on the click of c and is caught on the click of c + L. L counts in the air, L turns, one turn per count at any tempo. The prep still leads into c by `lead` counts. Minimum L is 1; there is no maximum in the format (the lane may cap it later).
+- **The number.** `rifle.toss` has one cue setting, `turns` (a whole number from 1 to 10, default 1; 10 is the most for now, owner 2026-12-12): the toss's number. The move's `air.turns` is `"setting"`: the piece turns exactly `turns` whole turns in the air, however long the air is, so the spin rate is `turns / air seconds`. The setting travels from the compiled segment's settings to the work event (`work.turns`) and into the row name.
+- **Timing.** A cue of length L on count c releases on the click of c and is caught on the click of c + L: L whole counts in the air, the catch always on a beat. The prep leads into c by `lead` counts. Minimum L is 1.
+- **The natural length.** Each number has a nominal time in the air, in seconds, whatever the tempo (first take, from a guard release-point chart at about 126 bpm, smoothed above five): 1: 0.48, 2: 0.71, 3: 0.95, 4: 1.19, 5: 1.43, 6: 1.75, 7: 2.05, 8: 2.35, 9: 2.60, 10: 2.85. Export `tossCounts(turns, secondsPerCount) = max(1, round(nominal / secondsPerCount))` from the guard code: the length a toss of that number takes at that tempo. A six is 6 counts at about 200 bpm, 4 at 120 and 3 at 100. The Position lane (a later box) uses it as the default length when a toss is placed; the scrub page uses it now. The cue library's `defaultLength` for `rifle.toss` stays 1.
 - **One value per piece.** `rifle.toss` ("Toss", momentary, locked, default length 1) replaces `rifle.toss1` and `rifle.toss2`; `sabre.toss` replaces `sabre.toss1` (the value only: sabre has no move yet). Aliases map the old ids to the new ones. The move id is `rifle.toss`. `flag.dropSpin` and `flag.toss1` are untouched.
 - **The catch is the position.** A move with `ends` is caught directly in that position's hold: at the catch the piece's frame and both hands are exactly `holdOf(family, ends)`. There is no settle phase after the catch for such a move; the row ends at the catch. `rifle.toss` ends in `rifle.rightFlat`. The hands leave the waiting arms and reach the catch grips, at the catch position's height, a quarter count before the catch and wait there: the arms are already down when the rifle arrives.
 - **Staying there.** After a move with `ends`, the performer holds that position until the next lasting Position cue of theirs starts (a new compiled lasting segment from a different cue, or a different value), then changes to it by that cue's own transition. The value compile reports underneath the move does not bring the old position back. The 2D look follows the same rule. An equipment change still resets to the new piece's default.
 - **Back to back.** A move starts from wherever the performer is: the catch position of the move before it, or the position underneath. When there is less time than `lead` between the previous event's end and this move's first click, the prep is shortened to the time there is; with no time at all (a release on the count of a catch) the toss releases from the position itself. No sample-to-sample step of the piece or a wrist may exceed `checkMove`'s limits across the join. A spin cut by a following move's prep ends the same way: from the pose it is in.
-- **The arc.** Rise from the time in the air as today, capped at `RISE_MAX`; raise the cap to 9 m (about 30 ft) and the air bucket's cap with it. Above the cap the piece hangs longer than free fall would; that is accepted.
+- **The arc: height follows the number.** The rise is free fall for the actual time in the air (`G * t² / 8`, t = L × seconds per count), clamped to a band around the number's nominal rise (free fall for its nominal time): from 0.6 to 1.5 times it. So a toss whose length is its natural length peaks at its number's normal height (a six about 12 ft above the line from release to catch, roughly 16 ft above the ground; a single about 1 ft), a catch dragged a count early or late changes the height within what a performer would do, and beyond the band the piece hangs or drops rather than going higher or lower. `RISE_MAX` and the old fixed cap go; the air bucket in the row name stays, capped where the band stops changing the rise.
 - **Rows.** The work row is named by move, start position, end position, length and air bucket, as today; a shortened prep is part of the name only if the bake differs (prefer phasing the same row from its release and blending the join in the sampler's `from`, so no new row is needed).
 
 - [ ] **Step 1: Write the failing tests**
 
 ```ts
 // sample / rifle tests
-it("a 4 takes four counts and turns four times", ...);           // inAir on (0, 4); net turn 4; caught at t = 4
+it("a 4 cued for 3 counts takes three counts and turns four times", ...);   // inAir on (0, 3); net turn 4; caught at t = 3
 it("a 1 is caught one count after its release", ...);
 it("is caught exactly in right flat, and the row ends there", ...);   // hold at t = L equals holdOf("rifle","rifle.rightFlat"); moveSpan total = lead + L
 it("has the hands at the catch grips a quarter count before the catch", ...);
-it("a 6 at 60 bpm caps its rise and still turns six times", ...);
+it("tossCounts gives a six 6 counts at 200 bpm, 4 at 120 and 3 at 100", ...);
+it("a six at its natural length peaks within 10% of its nominal rise (3.75 m)", ...);
+it("a six stretched to twice its natural length stops rising at 1.5 times nominal and still turns six times", ...);
+it("a single never rises more than 1.5 times its nominal 0.28 m", ...);
 // planner tests (hornChannel / equipmentSpans / performerChannel)
 it("stays in right flat after a toss from vertical until the next position cue", ...);
 it("shows right flat on the 2D look from the catch", ...);
@@ -120,6 +127,6 @@ it("offers one toss value per weapon and resolves the old ids to it", ...);
 
 - [ ] **Step 2: Run** — FAIL
 - [ ] **Step 3: Implement**
-- [ ] **Step 4: Run** the checks in Global constraints — PASS. On the scrub page shoot `rifle.toss` at lengths 1, 2, 4 and 6 (120 bpm) and two tosses back to back (add what the page needs to show a second move, or shoot through a small test show), open every sheet, and confirm: one turn per count, left arm up and right arm down in the air, arms down at the catch grips before the rifle arrives, no movement after the catch
+- [ ] **Step 4: Run** the checks in Global constraints — PASS. On the scrub page add a number (turns) control for a toss and a "natural length" button that sets the length from `tossCounts`; shoot `rifle.toss` for numbers 1, 2, 4 and 6 at their natural lengths at 120 and 180 bpm, a 6 at 120 bpm dragged to 6 counts, and two tosses back to back (add what the page needs to show a second move, or shoot through a small test show); open every sheet and confirm: the right number of turns, the peak where the ruler says that number belongs, left arm up and right arm down in the air, arms down at the catch grips before the rifle arrives, no movement after the catch
 - [ ] **Step 5: Update the docs** named above, with the rulings dated and attributed to the owner; the guide's "known gaps" loses the back-to-back pop and the pop toss note, and its timing section is rewritten for numbered tosses
 - [ ] **Step 6: Commit** `feat(3d): a toss is thrown by its number and caught into right flat`
