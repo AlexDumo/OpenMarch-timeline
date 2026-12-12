@@ -37,6 +37,11 @@ export interface Video3dExportArgs {
     onProgress?: (fraction: number) => void;
     /** The scene starts loading (true), then is ready and frames are drawn (false) */
     onLoading?: (loading: boolean) => void;
+    /**
+     * Some direction changes didn't fit in the graphics memory, so their performers snap in
+     * this video: `count` of the `total` the show plays, so far. Called as the count grows.
+     */
+    onNoRoom?: (count: number, total: number) => void;
     isCancelled?: () => boolean;
 }
 
@@ -55,6 +60,7 @@ async function directorShot(
  * editor (`offscreenScene.tsx`), one frame per video frame at its show time, then copied onto the
  * export's 2D canvas with the corner branding; `encodeVideo` adds the audio and saves it.
  */
+// eslint-disable-next-line max-lines-per-function -- the frame source keeps loading, drawing and timing together
 export async function exportVideo3d(
     args: Video3dExportArgs,
 ): Promise<VideoExportResult> {
@@ -63,7 +69,15 @@ export async function exportVideo3d(
     let scene: OffscreenScene | null = null;
     let brandingLogo: HTMLImageElement | null = null;
     // How long loading and drawing took, for the log line at the end
-    const timing = { started: 0, ready: 0, drawMs: 0, frames: 0 };
+    const timing = {
+        started: 0,
+        ready: 0,
+        drawMs: 0,
+        frames: 0,
+        // waiting for each frame's direction changes to be built
+        buildMs: 0,
+    };
+    const noRoom = new Set<string>();
 
     return encodeVideo({
         durationSeconds,
@@ -104,8 +118,16 @@ export async function exportVideo3d(
                 args.onLoading?.(false);
                 timing.ready = performance.now();
             },
-            renderFrame: (ctx, timeSeconds) => {
+            renderFrame: async (ctx, timeSeconds) => {
                 if (!scene) return;
+                // the direction changes this frame and the next few counts play, built first
+                const built = performance.now();
+                const frame = await scene.prepare(timeSeconds * 1000);
+                timing.buildMs += performance.now() - built;
+                if (frame.noRoom.some((row) => !noRoom.has(row))) {
+                    for (const row of frame.noRoom) noRoom.add(row);
+                    args.onNoRoom?.(noRoom.size, frame.total);
+                }
                 const start = performance.now();
                 scene.draw(timeSeconds * 1000);
                 ctx.drawImage(scene.canvas, 0, 0, width, height);
@@ -121,7 +143,8 @@ export async function exportVideo3d(
                 // eslint-disable-next-line no-console -- how long a 3D export takes, for reports
                 console.info(
                     `3D video export: scene ready in ${Math.round((timing.ready - timing.started) / 1000)} s; ` +
-                        `${timing.frames} frames, ${Math.round(timing.drawMs / timing.frames)} ms drawing and ` +
+                        `${timing.frames} frames, ${Math.round(timing.drawMs / timing.frames)} ms drawing, ` +
+                        `${Math.round(timing.buildMs / timing.frames)} ms building direction changes and ` +
                         `${Math.round(total)} ms in all per frame`,
                 );
             },

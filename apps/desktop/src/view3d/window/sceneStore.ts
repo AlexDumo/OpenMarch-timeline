@@ -117,6 +117,13 @@ export interface View3dLoadingState {
     performersReady: boolean;
     /** Full performer clip sets (all height classes + crab) are baked. */
     performersFullReady: boolean;
+    /**
+     * Every direction change the current plans ask for is settled: built and baked, or
+     * swapping on the count for good (no room, or it can't be built). The live view
+     * doesn't wait for it; a video export does, so its frames don't change partway
+     * through (fork #1666).
+     */
+    directionChangesReady: boolean;
 }
 
 /** True once every progressive stage has finished (the loading notice is gone). */
@@ -139,6 +146,7 @@ export const INITIAL_LOADING_STATE: Readonly<View3dLoadingState> =
         fieldDetailReady: false,
         performersReady: false,
         performersFullReady: false,
+        directionChangesReady: false,
     });
 
 export interface View3dSceneState {

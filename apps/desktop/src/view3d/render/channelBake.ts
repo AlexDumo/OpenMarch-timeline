@@ -41,6 +41,7 @@ import {
     type BakeSource,
 } from "./bakeFormat";
 import { excerptBones } from "./composeMath";
+import { poolSlotCount, type PoolRequest } from "./livePool";
 import {
     bakeLayout,
     SAMPLES_PER_COUNT,
@@ -97,6 +98,12 @@ export interface ChannelBakeOptions {
     limits?: Partial<BakeLimits>;
     /** What the CPU keeps; `full` when omitted. */
     cpuCopy?: CpuCopy;
+    /**
+     * Slots kept free after the rows for built direction changes
+     * (`livePool.ts`, fork #1682), as many as `poolSlotCount` gives; none
+     * when omitted.
+     */
+    pool?: PoolRequest;
 }
 
 export interface ChannelBake {
@@ -105,6 +112,8 @@ export interface ChannelBake {
     texture: THREE.DataTexture;
     /** The limits the bake was laid out under, its memory budget included. */
     limits: BakeLimits;
+    /** The CPU copy of every texel when `cpuCopy` is `full`, which a pool writes into too. */
+    image: BakeImage | null;
     /** What CPU readers read (`Composer.animSource()`): all the texels, or an excerpt. */
     cpu: BakeSource;
     cpuCopy: CpuCopy;
@@ -129,6 +138,121 @@ const smooth = (u: number) => u * u * (3 - 2 * u);
 const framesOf = (clip: THREE.AnimationClip) =>
     Math.round((clip.duration / BAKED_COUNT_S) * SAMPLES_PER_COUNT);
 
+/**
+ * Samples clips on a rig into bake rows, as `bakeChannels` does: every bone's
+ * skinning matrix, and the prop bone (the right hand times a grip). The
+ * direction-change pool (`livePool.ts`) writes its rows with one too, so they
+ * are the same as a full bake's, float for float.
+ */
+export class BakeRowWriter {
+    readonly rig: THREE.Object3D;
+    readonly bones: THREE.Bone[];
+    /** Bones per row: the skeleton's and the prop bone. */
+    readonly stride: number;
+    readonly prop: number;
+    readonly turn: LegTurn | null;
+    readonly boneNames: string[];
+    private readonly inv: THREE.Matrix4[];
+    private readonly handR: number;
+    private readonly bind: THREE.Matrix4;
+    private readonly bindInv: THREE.Matrix4;
+    private readonly m = new THREE.Matrix4();
+    private readonly hand = new THREE.Matrix4();
+    private mixer: THREE.AnimationMixer | null = null;
+
+    constructor(root: THREE.Object3D) {
+        this.rig = cloneRig(THREE, root);
+        let mesh: THREE.SkinnedMesh | undefined;
+        this.rig.traverse((o) => {
+            if ((o as THREE.SkinnedMesh).isSkinnedMesh && !mesh)
+                mesh = o as THREE.SkinnedMesh;
+        });
+        if (!mesh) throw new Error("bakeChannels: no skinned mesh");
+        this.bones = mesh.skeleton.bones;
+        this.inv = mesh.skeleton.boneInverses;
+        const nb = this.bones.length;
+        this.prop = nb;
+        this.stride = nb + 1;
+        this.handR = this.bones.findIndex((b) => b.name === "DEF-handR");
+        if (this.handR < 0) throw new Error("bakeChannels: no DEF-handR bone");
+        // what three's skinning shader forms per bone: bindMatrixInverse * bone world * bone inverse * bindMatrix
+        this.bind = mesh.bindMatrix;
+        this.bindInv = this.bind.clone().invert();
+        this.turn = legTurnSetup(THREE, this.bones, this.inv, this.bindInv);
+        this.boneNames = [
+            ...this.bones.map((b) => b.name.replace(/\./g, "")),
+            "prop",
+        ];
+    }
+
+    /**
+     * Every bone of the rig as it stands into row `row` of `img`, and the
+     * prop bone: the hand times `gripAt`, or `propAt` itself (body space).
+     */
+    writeRow(
+        img: BakeImage,
+        row: number,
+        gripAt: THREE.Matrix4 | null,
+        propAt: THREE.Matrix4 | null = null,
+    ): void {
+        const { m, hand, bones, inv, stride } = this;
+        this.rig.updateMatrixWorld(true);
+        for (let b = 0; b < bones.length; b++) {
+            m.multiplyMatrices(this.bindInv, bones[b].matrixWorld)
+                .multiply(inv[b])
+                .multiply(this.bind);
+            writeBone(img, stride, row, b, m.elements);
+            if (b === this.handR) hand.copy(m);
+        }
+        writeBone(
+            img,
+            stride,
+            row,
+            this.prop,
+            (propAt ?? (gripAt ? m.multiplyMatrices(hand, gripAt) : hand))
+                .elements,
+        );
+    }
+
+    /** `clip`'s `frames + 1` samples into rows from `row`, a count's {@link SAMPLES_PER_COUNT}. */
+    writeClip(
+        img: BakeImage,
+        row: number,
+        frames: number,
+        clip: THREE.AnimationClip,
+    ): void {
+        this.mixer ??= new THREE.AnimationMixer(this.rig);
+        const action = this.mixer.clipAction(clip);
+        action.play();
+        action.paused = true;
+        for (let i = 0; i <= frames; i++) {
+            action.time = Math.min(
+                (i / SAMPLES_PER_COUNT) * BAKED_COUNT_S,
+                clip.duration,
+            );
+            this.mixer.update(0);
+            this.writeRow(img, row + i, null);
+        }
+        action.stop();
+    }
+
+    /** Lets the clips sampled so far go (the rig keeps its rest pose). */
+    release(): void {
+        if (!this.mixer) return;
+        this.mixer.stopAllAction();
+        this.mixer.uncacheRoot(this.rig);
+        this.mixer = null;
+    }
+
+    /** The leg turn's data (`writeTurnData`) for rows `from` up to `to`. */
+    writeTurns(img: BakeImage, from: number, to: number): void {
+        if (this.turn) writeTurnRows(img, this.stride, from, to, this.turn);
+    }
+}
+
+/** Samples in a clip's rows: a count's {@link SAMPLES_PER_COUNT}, by its length. */
+export const clipFrames = (clip: THREE.AnimationClip) => framesOf(clip);
+
 // eslint-disable-next-line max-lines-per-function -- one sampling loop per row kind, kept together
 export function bakeChannels(
     root: THREE.Object3D,
@@ -137,20 +261,8 @@ export function bakeChannels(
 ): ChannelBake {
     const limits: BakeLimits = { ...BASE_LIMITS, ...opts.limits };
     const cpuCopy = opts.cpuCopy ?? "full";
-    const rig = cloneRig(THREE, root);
-    let mesh: THREE.SkinnedMesh | undefined;
-    rig.traverse((o) => {
-        if ((o as THREE.SkinnedMesh).isSkinnedMesh && !mesh)
-            mesh = o as THREE.SkinnedMesh;
-    });
-    if (!mesh) throw new Error("bakeChannels: no skinned mesh");
-    const bones = mesh.skeleton.bones;
-    const inv = mesh.skeleton.boneInverses;
-    const nb = bones.length;
-    const prop = nb;
-    const stride = nb + 1;
-    const handR = bones.findIndex((b) => b.name === "DEF-handR");
-    if (handR < 0) throw new Error("bakeChannels: no DEF-handR bone");
+    const writer = new BakeRowWriter(root);
+    const { bones, stride, prop } = writer;
 
     const horn = spec.horn ?? [];
     const body = spec.body ?? {};
@@ -171,68 +283,37 @@ export function bakeChannels(
             frames: framesOf(clip),
         })),
     ];
-    const layout = bakeLayout(entries, {
+    const shape = {
         bones: stride,
         maxRows: limits.rowsPerColumn,
         maxWidth: limits.maxWidth,
+    };
+    // the pool takes what's left after the rows, within the budget
+    const slots = opts.pool
+        ? poolSlotCount(
+              opts.pool,
+              stride,
+              bakeLayout(entries, shape).total,
+              limits,
+          )
+        : 0;
+    const layout = bakeLayout(entries, {
+        ...shape,
+        pool: slots > 0 ? { slots, slotRows: opts.pool!.slotRows } : undefined,
     });
     const { width } = layout;
     const data = newBakeData(width, layout.rowsPerColumn);
     const img: BakeImage = { data, width, rowsPerColumn: layout.rowsPerColumn };
 
-    // what three's skinning shader forms per bone: bindMatrixInverse * bone world * bone inverse * bindMatrix
-    const bind = mesh.bindMatrix;
-    const bindInv = bind.clone().invert();
-    const m = new THREE.Matrix4();
-    const hand = new THREE.Matrix4();
     const grip = new THREE.Matrix4();
-    const put = (row: number, bone: number, mat: THREE.Matrix4) =>
-        writeBone(img, stride, row, bone, mat.elements);
-    /**
-     * Every bone of the rig as it stands, and the prop bone: the hand times
-     * `gripAt`, or `propAt` itself (body space) when given.
-     */
-    const writeRow = (
-        row: number,
-        gripAt: THREE.Matrix4 | null,
-        propAt: THREE.Matrix4 | null = null,
-    ) => {
-        rig.updateMatrixWorld(true);
-        for (let b = 0; b < nb; b++) {
-            m.multiplyMatrices(bindInv, bones[b].matrixWorld)
-                .multiply(inv[b])
-                .multiply(bind);
-            put(row, b, m);
-            if (b === handR) hand.copy(m);
-        }
-        put(
-            row,
-            prop,
-            propAt ?? (gripAt ? m.multiplyMatrices(hand, gripAt) : hand),
-        );
-    };
-
     const sampleClips = (
         clips: Readonly<Record<string, THREE.AnimationClip>>,
     ) => {
-        const mixer = new THREE.AnimationMixer(rig);
         for (const [name, clip] of Object.entries(clips)) {
             const r = layout.rows[name];
-            const action = mixer.clipAction(clip);
-            action.play();
-            action.paused = true;
-            for (let i = 0; i <= r.frames; i++) {
-                action.time = Math.min(
-                    (i / SAMPLES_PER_COUNT) * BAKED_COUNT_S,
-                    clip.duration,
-                );
-                mixer.update(0);
-                writeRow(r.row + i, null);
-            }
-            action.stop();
+            writer.writeClip(img, r.row, r.frames, clip);
         }
-        mixer.stopAllAction();
-        mixer.uncacheRoot(rig);
+        writer.release();
     };
     sampleClips(spec.feet);
 
@@ -267,7 +348,12 @@ export function bakeChannels(
                     scl[0].clone().lerp(scl[1], e),
                 );
             else grip.copy(h.from.grip);
-            writeRow(r.row + i, grip, h.propPath?.(i / r.frames) ?? null);
+            writer.writeRow(
+                img,
+                r.row + i,
+                grip,
+                h.propPath?.(i / r.frames) ?? null,
+            );
         }
     }
     bones.forEach((b, k) => {
@@ -277,11 +363,11 @@ export function bakeChannels(
     });
     sampleClips(body);
 
-    const turn = legTurnSetup(THREE, bones, inv, bindInv);
-    if (turn) writeTurnRows(img, layout, turn);
+    const { turn, boneNames } = writer;
+    // the pool's rows get theirs as they're filled
+    writer.writeTurns(img, 0, layout.baked);
 
     const texture = bakeTexture(THREE, data, width, layout.rowsPerColumn);
-    const boneNames = [...bones.map((b) => b.name.replace(/\./g, "")), "prop"];
     let cpu: BakeSource = img;
     if (cpuCopy === "excerpt") {
         cpu = bakeExcerpt(
@@ -300,6 +386,7 @@ export function bakeChannels(
         format: BAKE_FORMAT,
         texture,
         limits,
+        image: cpuCopy === "full" ? img : null,
         cpu,
         cpuCopy,
         cpuBytes: cpu.data.byteLength,
@@ -321,17 +408,18 @@ export function bakeChannels(
  */
 function writeTurnRows(
     img: BakeImage,
-    layout: Pick<BakeLayout, "bones" | "total">,
+    bones: number,
+    from: number,
+    to: number,
     turn: LegTurn,
 ): void {
     const w = new THREE.Matrix4();
     const m3 = new THREE.Matrix3();
     const p = new THREE.Vector3();
     const hip = new THREE.Vector3();
-    const { bones } = layout;
     const read = (row: number, bone: number) =>
         w.fromArray(readBone(img, bones, row, bone));
-    for (let row = 0; row < layout.total; row++) {
+    for (let row = from; row < to; row++) {
         p.copy(turn.upperHead).applyMatrix4(read(row, turn.upper));
         hip.copy(turn.hipLine).applyMatrix3(
             m3.setFromMatrix4(read(row, turn.pelvis)),

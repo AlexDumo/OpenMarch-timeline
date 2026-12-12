@@ -1113,6 +1113,8 @@
         "videoPictureNoCuts": "Director cameras (no cuts yet)",
         "videoPictureCamera": "One camera",
         "video3dLoading": "Loading the 3D View…",
+        "video3dBuildingChanges": "Building direction changes: {built, number} of {total, number}",
+        "video3dNoRoom": "{count, number} of {total, number} direction changes didn't fit in this device's graphics memory. Those performers snap to the new direction.",
         "videoQuality": "Quality",
         "videoQualityFull": "Full",
         "videoQualityDraft": "Draft",
@@ -2191,7 +2193,8 @@
                     "original": "Original"
                 },
                 "cost": "{triangles} triangles · adds {size} to the show · each copy draws like {performers, plural, one {# performer} other {# performers}}",
-                "heavy": "Fine on most recent computers. If the 3D View stutters, it draws a Light copy instead, which is kept in the show too."
+                "heavy": "Fine on most recent computers. If the 3D View stutters, it draws a Light copy instead, which is kept in the show too.",
+                "exportTextures": "Its textures are also kept larger (up to 4096 px), so video exports at Full quality show it sharp up close."
             },
             "compare": {
                 "open": "Compare in 3D…",
@@ -4701,7 +4704,8 @@
         },
         "directionChanges": {
             "title": "Direction changes",
-            "building": "Building direction changes: {done} of {total}",
+            "buildingNear": "Building direction changes near the playhead: {done} of {total}",
+            "nearNote": "These are the direction changes near the playhead. They're built as the playhead moves, and ones far from it are let go to save memory.",
             "snapUntilBuilt": "Until a change is built, its performers snap into the new direction.",
             "progress": "{done} of {total}",
             "built": "Built",
