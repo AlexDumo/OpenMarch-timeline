@@ -9,6 +9,7 @@ import {
     currentCueValueId,
     defaultCueValue,
 } from "../library";
+import { TOSS_TURNS, cueSettingNumber } from "../library/define";
 import { values } from "../library/guardRifle";
 
 /**
@@ -127,6 +128,54 @@ describe("the rifle's toss (owner, 2026-12-12: a toss is thrown by its number)",
         expect(
             values.filter((v) => v.natural === "momentary").map((v) => v.id),
         ).toEqual(["builtin:rifle.dropSpin", "builtin:rifle.toss"]);
+    });
+
+    it("says the number's range in the setting: a whole number from 1 to 10", () => {
+        expect(TOSS_TURNS).toEqual({
+            key: "turns",
+            kind: "number",
+            default: 1,
+            min: 1,
+            max: 10,
+            whole: true,
+        });
+        expect(cueLibraryValue("builtin:rifle.toss")?.settings).toEqual([
+            TOSS_TURNS,
+        ]);
+        expect(cueLibraryValue("builtin:sabre.toss")?.settings).toEqual([
+            TOSS_TURNS,
+        ]);
+    });
+
+    it("normalizes a stored number to its field: in range, whole, and a numeric string as its number", () => {
+        const turns = (stored: unknown) => cueSettingNumber(TOSS_TURNS, stored);
+        expect(turns(6)).toBe(6);
+        expect(turns("6")).toBe(6);
+        expect(turns(" 4 ")).toBe(4);
+        expect(turns(2.6)).toBe(3);
+        expect(turns("2.4")).toBe(2);
+        expect(turns(0)).toBe(1);
+        expect(turns(-3)).toBe(1);
+        expect(turns(99)).toBe(10);
+        expect(turns("99")).toBe(10);
+        // nothing that is a number: the field's default
+        for (const stored of [
+            undefined,
+            null,
+            "",
+            "six",
+            NaN,
+            Infinity,
+            {},
+            [],
+            true,
+        ])
+            expect(turns(stored)).toBe(1);
+        // a field with no range keeps the number as it is
+        const free = { key: "x", kind: "number", default: 0 } as const;
+        expect(cueSettingNumber(free, 12.5)).toBe(12.5);
+        expect(cueSettingNumber(free, "-3")).toBe(-3);
+        expect(cueSettingNumber(free, "x")).toBe(0);
     });
 
     it("offers one toss value per weapon and resolves the old ids to it", () => {

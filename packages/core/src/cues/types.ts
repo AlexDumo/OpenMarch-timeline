@@ -217,7 +217,16 @@ export type CueSettingField =
           options: readonly string[];
           default: string;
       }
-    | { key: string; kind: "number"; default: number };
+    | {
+          key: string;
+          kind: "number";
+          default: number;
+          /** The least and the most it may be; absent: no limit. */
+          min?: number;
+          max?: number;
+          /** Whether it is a whole number: a stored fraction is rounded. */
+          whole?: boolean;
+      };
 
 /** A value a cue of one type can set, with the rules for where it applies. */
 export interface CueValue {

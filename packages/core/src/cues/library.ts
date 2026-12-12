@@ -15,6 +15,8 @@ import { values as flagValues } from "./library/guardFlag";
 import { values as rifleValues } from "./library/guardRifle";
 import { values as sabreValues } from "./library/guardSabre";
 
+export { TOSS_TURNS, cueSettingNumber } from "./library/define";
+
 const choice = (
     key: string,
     options: readonly string[],
