@@ -22,6 +22,10 @@ export function openItemEditor(item: ItemWithMarcher) {
             />,
             FRONT_ENSEMBLE_PANEL_ID,
         );
-    else setContent(<PropEditContents itemId={item.id} />, "props");
+    else
+        setContent(
+            <PropEditContents itemId={item.id} marcherId={item.marcher_id} />,
+            "props",
+        );
     setOpen(true);
 }
