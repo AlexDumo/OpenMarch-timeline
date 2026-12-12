@@ -6,6 +6,7 @@ import {
     CircleNotchIcon,
 } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { toast, Toaster as ToasterPrimitive } from "sonner";
 import { useSidebarModalStore } from "@/stores/SidebarModalStore";
 import { useIsTouchMode } from "@/stores/InputModeStore";
@@ -160,6 +161,14 @@ export function useTapToDismiss(enabled: boolean) {
  * at the inspector's edge) and its +; floating above the timeline put them over the field. Sonner swaps in its mobile offset and full
  * width at 600px or narrower (a small window, the web editor), so that offset is 12px too. In a lab
  * build they start above the lab's feedback buttons instead (`LAB_FEEDBACK_CLEARANCE`).
+ *
+ * Rendered into `<body>`: the app's frame is `position: fixed`, which makes it its own stacking
+ * layer, so toasts inside it stayed under a sheet over the app (the web editor's Settings) however
+ * high their z-index.
+ *
+ * What this changes (fork #1497): toasts now draw above every modal and its overlay — dialogs,
+ * sheets and their dimmed backdrops — in the editor, on the launch page and in the Settings window,
+ * where before a modal covered any toast raised while it was open.
  */
 export default function Toaster() {
     const isTouch = useIsTouchMode();
@@ -171,7 +180,7 @@ export default function Toaster() {
     useTapToDismiss(isTouch);
     const bottom = isLabBuild ? LAB_FEEDBACK_CLEARANCE : EDGE;
     const edges = { top: EDGE, right: EDGE, bottom, left: EDGE };
-    return (
+    return createPortal(
         <ToasterPrimitive
             visibleToasts={6}
             offset={edges}
@@ -230,6 +239,7 @@ export default function Toaster() {
                 error: <SealWarningIcon size={16} className="text-red" />,
                 loading: <CircleNotchIcon size={16} className="text-text" />,
             }}
-        />
+        />,
+        document.body,
     );
 }
