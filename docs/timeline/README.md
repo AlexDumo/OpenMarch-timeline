@@ -64,7 +64,7 @@ claude --worktree p1-geometry     # a fresh work tree for this session
 ```
 
 Then type `/timeline-work P1.2`, or `/timeline-work` to take the next available
-package. The skill lives in `.claude/skills/timeline-work/` and only points to
+package. The skill lives in `.agents/skills/timeline-work/` and only points to
 `WORKER.md`.
 
 ### Parallel, from one lead session

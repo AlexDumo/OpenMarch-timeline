@@ -85,7 +85,7 @@ with `rel="alternate"` (`src/routeData.ts`). They read each page's HTML, so a ne
 must leave readable text there; `<Kbd>` writes a `.docs-kbd-text` span for it.
 
 To audit the whole guide as a reader would (missing pictures, missing context, drift from the
-app), agents use the `docs-audit` skill (`.claude/skills/docs-audit`).
+app), agents use the `docs-audit` skill (`.agents/skills/docs-audit`).
 
 To find a label's key, search `en.json` for the text the app shows
 (`grep -n '"Split page"' ../desktop/i18n/en.json`) and take the key path from the nesting.
