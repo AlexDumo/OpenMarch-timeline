@@ -31,6 +31,7 @@ import {
 import { useTranslate } from "@tolgee/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
+import { Tip } from "@/components/ui/Tip";
 import {
     LANE_LABEL_STICKY_CLASS,
     type TimelineBand,
@@ -770,7 +771,6 @@ function CutToCameraButton({
                     type="button"
                     data-testid="cameras-lane-cut"
                     data-timeline-interactive=""
-                    title={label}
                     className="hover:text-text text-text-subtitle touch:before:absolute touch:before:-inset-y-12 touch:before:inset-x-0 touch:before:content-[''] relative flex h-16 items-center gap-2 rounded-full px-4"
                 >
                     <VideoCameraIcon size={12} />
@@ -844,45 +844,51 @@ function CutBar({
     const { t } = useTranslate();
     const longPress = useLongPressMenu(onMenu);
     return (
-        <div
-            data-testid="cameras-lane-cut-bar"
-            data-cut-id={bar.cutId}
-            data-camera-id={bar.cameraId ?? undefined}
-            data-missing={bar.missing || undefined}
-            data-timeline-interactive=""
-            title={
+        // The name in full (a short bar cuts it off), or why it can't be dragged now
+        <Tip
+            label={
                 lockedReason ??
                 (bar.missing ? t("cameraLane.missingCameraHint") : name)
             }
-            className={clsx(
-                "text-micro rounded-4 text-text absolute top-2 flex touch-none items-center gap-4 px-4 leading-none font-medium whitespace-nowrap",
-                bar.missing
-                    ? "border-red/60 bg-red/10 border border-dashed"
-                    : "bg-accent/30",
-                !lockedReason && "cursor-grab",
-                picked && "ring-accent ring-2",
-                dragging && "z-[6] cursor-grabbing opacity-90 shadow-lg",
-            )}
-            style={{ left, width: Math.max(width - 1, 4), height: ROW - 4 }}
-            {...longPress.handlers}
-            onPointerDown={(e) => {
-                e.stopPropagation();
-                onPress(e);
-                longPress.start(e);
-            }}
+            side="top"
+            disabled={dragging}
         >
-            <span className="sticky left-0 flex min-w-0 items-center gap-4">
-                {bar.missing && (
-                    <WarningIcon size={12} className="text-red shrink-0" />
+            <div
+                data-testid="cameras-lane-cut-bar"
+                data-cut-id={bar.cutId}
+                data-camera-id={bar.cameraId ?? undefined}
+                data-missing={bar.missing || undefined}
+                data-timeline-interactive=""
+                className={clsx(
+                    "text-micro rounded-4 text-text absolute top-2 flex touch-none items-center gap-4 px-4 leading-none font-medium whitespace-nowrap",
+                    bar.missing
+                        ? "border-red/60 bg-red/10 border border-dashed"
+                        : "bg-accent/30",
+                    !lockedReason && "cursor-grab",
+                    picked && "ring-accent ring-2",
+                    dragging && "z-[6] cursor-grabbing opacity-90 shadow-lg",
                 )}
-                <span
-                    data-testid="cameras-lane-cut-name"
-                    className="min-w-0 truncate"
-                >
-                    {name}
+                style={{ left, width: Math.max(width - 1, 4), height: ROW - 4 }}
+                {...longPress.handlers}
+                onPointerDown={(e) => {
+                    e.stopPropagation();
+                    onPress(e);
+                    longPress.start(e);
+                }}
+            >
+                <span className="sticky left-0 flex min-w-0 items-center gap-4">
+                    {bar.missing && (
+                        <WarningIcon size={12} className="text-red shrink-0" />
+                    )}
+                    <span
+                        data-testid="cameras-lane-cut-name"
+                        className="min-w-0 truncate"
+                    >
+                        {name}
+                    </span>
                 </span>
-            </span>
-        </div>
+            </div>
+        </Tip>
     );
 }
 

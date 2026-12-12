@@ -7,7 +7,13 @@ import tolgee from "@/global/singletons/Tolgee";
  * change that doesn't have an undo step in one click.
  */
 
-export type AgentRevertCategory = "setting" | "playback" | "view" | "selection";
+/** `show`: a show setting outside undo (`configure_show_settings`); show-scoped like view */
+export type AgentRevertCategory =
+    | "setting"
+    | "show"
+    | "playback"
+    | "view"
+    | "selection";
 
 /** Plain primitive value displayed as before → after in the Revert drawer (never user prose). */
 export type RevertDisplayValue = string | number | boolean | null;

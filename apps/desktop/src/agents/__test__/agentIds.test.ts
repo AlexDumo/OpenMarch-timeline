@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { whenSchema } from "@/commands/when";
+import { agentCommandResultSchema } from "@/commands/result";
 import {
     agentIdOverride,
     decodeAgentIds,
@@ -162,6 +163,18 @@ describe("decoding an agent's ids", () => {
         expect(idKindAt(params, ["marchers"])).toBe("m");
         expect(idKindAt(params, ["marchers", "1"])).toBe("m");
         expect(idKindAt(params, ["note"])).toBeUndefined();
+        // A path past an id isn't one: a union's object option isn't taken for its list of ids
+        expect(idKindAt(params, ["marchers", "section"])).toBeUndefined();
+        expect(idKindAt(params, ["when", "page", "x"])).toBeUndefined();
+        const either = z.object({
+            who: z.union([
+                z.array(idSchema("m")),
+                z.object({ section: z.string() }),
+            ]),
+        });
+        expect(idKindAt(either, ["who", "section"])).toBeUndefined();
+        expect(idKindAt(either, ["who", "0"])).toBe("m");
+        expect(idKindAt(either, ["who"])).toBe("m");
         // A missing or null id says what it takes, never "a number"
         expect(
             agentRefusal(
@@ -189,8 +202,92 @@ describe("decoding an agent's ids", () => {
             ),
         ).toThrow(/id kind/);
         expect(() =>
-            agentResult({ ok: true, summary: "S.", changed: { shapes: [1] } }),
+            agentResult({ ok: true, summary: "S.", changed: { paths: [1] } }),
         ).toThrow(/id kind/);
+        // Placed shapes have their own prefix (fork #1600 plan, step "Shapes")
+        expect(
+            agentResult({
+                ok: true,
+                summary: "S.",
+                changed: {
+                    shapes: [7],
+                    removed_shapes: [8],
+                    ended_shapes: [9],
+                },
+            }),
+        ).toMatchObject({
+            changed: {
+                shapes: ["sh_7"],
+                removed_shapes: ["sh_8"],
+                ended_shapes: ["sh_9"],
+            },
+        });
+        // A refusal can state its own id kind when its ids are a different kind than `param`
+        const shapeParams = z.object({ shape: idSchema("sh") }).strict();
+        const memberRefusal = agentRefusal(
+            {
+                ok: false,
+                code: "locked",
+                reason: "Locked.",
+                param: "shape",
+                ids: [3, 5],
+                idsKind: "m",
+            },
+            shapeParams,
+        );
+        expect(memberRefusal).toEqual({
+            ok: false,
+            code: "locked",
+            reason: "Locked.",
+            param: "shape",
+            ids: ["m_3", "m_5"],
+        });
+        expect("idsKind" in memberRefusal).toBe(false);
+        // Without idsKind, `param: "shape"` still encodes as `sh_`
+        expect(
+            agentRefusal(
+                {
+                    ok: false,
+                    code: "not_found",
+                    reason: "Missing.",
+                    param: "shape",
+                    ids: [7],
+                },
+                shapeParams,
+            ),
+        ).toMatchObject({ ids: ["sh_7"] });
+        // `expected` still uses `param`'s own kind even when `idsKind` is given
+        expect(
+            agentRefusal(
+                {
+                    ok: false,
+                    code: "invalid_params",
+                    reason: "Bad.",
+                    param: "shape",
+                    expected: "a number",
+                    ids: [3],
+                    idsKind: "m",
+                },
+                shapeParams,
+            ),
+        ).toMatchObject({
+            expected: "a placed shape id like sh_41",
+            ids: ["m_3"],
+        });
+        // Explicit `idsKind` also works when `param` is not an id parameter
+        expect(
+            agentRefusal(
+                {
+                    ok: false,
+                    code: "edit_refused",
+                    reason: "Refused.",
+                    param: "note",
+                    ids: [4],
+                    idsKind: "m",
+                },
+                params,
+            ),
+        ).toMatchObject({ ids: ["m_4"] });
         // Cues have their own prefix (fork #1600 plan, step "Cues")
         expect(
             agentResult({
@@ -258,5 +355,34 @@ describe("encoding a command's result", () => {
     it("the server tells agents once what every tool shares", () => {
         for (const term of ["pg_31", "expect_revision", "get_context", "undo"])
             expect(SERVER_INSTRUCTIONS).toContain(term);
+        // A page's id is not its name: new pages' names come back in `new_pages` (#1659's eval)
+        expect(SERVER_INSTRUCTIONS).toContain("pg_3 may be page 7");
+        expect(SERVER_INSTRUCTIONS).toContain("`new_pages`");
+        // "4-to-5" is 2 of the field's 8-to-5 steps, not 4
+        expect(SERVER_INSTRUCTIONS).toContain(
+            "a 4-to-5 interval is spacing_steps 2",
+        );
+    });
+
+    it("encodes new pages' ids as pages, keeping their names and counts", () => {
+        const result = agentResult({
+            ok: true,
+            summary: "S.",
+            changed: { pages: [4, 5] },
+            new_pages: [
+                { id: 4, name: "7", counts: 16 },
+                { id: 5, name: "8", counts: 8 },
+            ],
+        });
+        expect(result).toEqual({
+            ok: true,
+            summary: "S.",
+            changed: { pages: ["pg_4", "pg_5"] },
+            new_pages: [
+                { id: "pg_4", name: "7", counts: 16 },
+                { id: "pg_5", name: "8", counts: 8 },
+            ],
+        });
+        expect(agentCommandResultSchema.safeParse(result).success).toBe(true);
     });
 });

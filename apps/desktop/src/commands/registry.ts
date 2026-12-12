@@ -3,6 +3,11 @@ import tolgee from "@/global/singletons/Tolgee";
 import { getActionDefinition } from "@/shortcuts/definitions";
 import { configureFieldCommand } from "./configureField";
 import { addPagesCommand, splitPageCommand } from "./pages";
+import { deletePagesCommand } from "./pageDeletes";
+import { mergeMoveCommand, splitMoveCommand } from "./moveEdits";
+import { setTempoCommand } from "./setTempo";
+import { setTimeSignatureCommand } from "./setTimeSignature";
+import { editPropsCommand } from "./editProps";
 import {
     arrangePerformersCommand,
     movePerformersCommand,
@@ -20,6 +25,12 @@ import { agentText } from "@/agents/agentText";
 import { agentCommandResultSchema } from "./result";
 import { swapMarchersCommand } from "./swapMarchers";
 import { CUE_COMMANDS } from "./cues";
+import { placeShapeCommand } from "./placeShape";
+import { editShapeCommand } from "./editShape";
+import { ungroupShapeCommand } from "./ungroupShape";
+import { removePathCommand, setPathCommand } from "./paths";
+import { setFollowCommand } from "./follow";
+import { setMarcherOrderCommand } from "./marcherOrder";
 import type { AnyCommand } from "./types";
 
 /**
@@ -32,6 +43,11 @@ export const COMMANDS: readonly AnyCommand[] = [
     configureFieldCommand,
     addPagesCommand,
     splitPageCommand,
+    deletePagesCommand,
+    splitMoveCommand,
+    mergeMoveCommand,
+    setTempoCommand,
+    setTimeSignatureCommand,
     arrangePerformersCommand,
     movePerformersCommand,
     placePerformersCommand,
@@ -42,6 +58,14 @@ export const COMMANDS: readonly AnyCommand[] = [
     setHoldStyleCommand,
     defineAsShownCommand,
     unsetKeyframesCommand,
+    editPropsCommand,
+    placeShapeCommand,
+    editShapeCommand,
+    ungroupShapeCommand,
+    setPathCommand,
+    removePathCommand,
+    setFollowCommand,
+    setMarcherOrderCommand,
 ];
 
 /** The commands agents may call: only those flagged `forAgents` */

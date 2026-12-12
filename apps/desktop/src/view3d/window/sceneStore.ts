@@ -117,6 +117,25 @@ export interface View3dLoadingState {
     performersReady: boolean;
     /** Full performer clip sets (all height classes + crab) are baked. */
     performersFullReady: boolean;
+    /**
+     * Every direction change the current plans ask for is settled: built and baked, or
+     * swapping on the count for good (no room, or it can't be built). The live view
+     * doesn't wait for it; a video export does, so its frames don't change partway
+     * through (fork #1666).
+     */
+    directionChangesReady: boolean;
+}
+
+/** True once every progressive stage has finished (the loading notice is gone). */
+export function isSceneSettled(loading: View3dLoadingState): boolean {
+    return (
+        loading.fieldReady &&
+        loading.venueReady &&
+        loading.crowdReady &&
+        loading.fieldDetailReady &&
+        loading.performersReady &&
+        loading.performersFullReady
+    );
 }
 
 export const INITIAL_LOADING_STATE: Readonly<View3dLoadingState> =
@@ -127,6 +146,7 @@ export const INITIAL_LOADING_STATE: Readonly<View3dLoadingState> =
         fieldDetailReady: false,
         performersReady: false,
         performersFullReady: false,
+        directionChangesReady: false,
     });
 
 export interface View3dSceneState {
@@ -158,6 +178,12 @@ export interface View3dSceneState {
     heavyModelsLightened: boolean;
     /** Scene only: the fallback's first step fired. */
     _lightenHeavyModels: () => void;
+    /**
+     * A video export draws this scene off screen, frame by frame (fork #1522): the automatic
+     * fallback stays off, since its frame times say nothing about how fast the scene draws.
+     */
+    exporting: boolean;
+    _setExporting: (exporting: boolean) => void;
     /** Whether the view draws any heavy imported model, so lightening them could help */
     hasHeavyModels: boolean;
     /** Props only: whether any drawn imported model has a Light copy */
@@ -243,6 +269,8 @@ export const useView3dSceneStore = create<View3dSceneState>()((set, get) => ({
     _autoLower: () => set({ quality: "low", autoLowered: true }),
     heavyModelsLightened: false,
     _lightenHeavyModels: () => set({ heavyModelsLightened: true }),
+    exporting: false,
+    _setExporting: (exporting) => set({ exporting }),
     hasHeavyModels: false,
     _setHasHeavyModels: (hasHeavyModels) => {
         if (get().hasHeavyModels !== hasHeavyModels) set({ hasHeavyModels });

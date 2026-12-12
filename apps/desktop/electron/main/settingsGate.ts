@@ -212,5 +212,25 @@ export function createSettingsGate<Sender>(deps: SettingsGateDeps<Sender>) {
             deps.broadcastToOthers(sender, change);
             return true;
         },
+
+        /**
+         * Narrow `workingCopy:setSaves` channel for the editor's person-confirmed request card.
+         * Writes only the boolean `workingCopySaves`, flushes any open working copy when turned
+         * off, and broadcasts the change to every window.
+         */
+        setWorkingCopySaves(sender: Sender, enabled: unknown): boolean {
+            if (deps.isEditorWindow && !deps.isEditorWindow(sender)) {
+                deps.onRefused?.(
+                    "Refused workingCopy:setSaves from non-editor window",
+                );
+                return false;
+            }
+            if (typeof enabled !== "boolean") return false;
+            const change = { [WORKING_COPY_SETTING]: enabled };
+            deps.store.set(WORKING_COPY_SETTING, enabled);
+            if (!enabled) deps.onWorkingCopyDisabled?.();
+            deps.broadcastToAll(change);
+            return true;
+        },
     };
 }

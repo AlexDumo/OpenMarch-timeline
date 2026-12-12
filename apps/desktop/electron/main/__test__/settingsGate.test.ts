@@ -271,4 +271,30 @@ describe("settingsGate: narrow editor channels", () => {
         expect(gate.setAnalyticsConsent("editor", false)).toBe(true);
         expect(store.get("optOutAnalytics")).toBe(false);
     });
+
+    it("workingCopy:setSaves writes only boolean workingCopySaves from the editor window", () => {
+        const { store, gate, broadcastToAll, onWorkingCopyDisabled } = setup({
+            workingCopySaves: true,
+        });
+
+        expect(gate.setWorkingCopySaves("other", false)).toBe(false);
+        expect(gate.setWorkingCopySaves("editor", "off")).toBe(false);
+        expect(store.get("workingCopySaves")).toBe(true);
+        expect(broadcastToAll).not.toHaveBeenCalled();
+        expect(onWorkingCopyDisabled).not.toHaveBeenCalled();
+
+        expect(gate.setWorkingCopySaves("editor", false)).toBe(true);
+        expect(store.get("workingCopySaves")).toBe(false);
+        expect(broadcastToAll).toHaveBeenCalledWith({
+            workingCopySaves: false,
+        });
+        expect(onWorkingCopyDisabled).toHaveBeenCalledTimes(1);
+
+        expect(gate.setWorkingCopySaves("editor", true)).toBe(true);
+        expect(store.get("workingCopySaves")).toBe(true);
+        expect(broadcastToAll).toHaveBeenLastCalledWith({
+            workingCopySaves: true,
+        });
+        expect(onWorkingCopyDisabled).toHaveBeenCalledTimes(1);
+    });
 });

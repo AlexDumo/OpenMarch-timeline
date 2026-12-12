@@ -1,8 +1,9 @@
 /**
- * Direction changes the 3D View builds after a show opens (`LiveChanges`):
- * a ring beside the settings button while they build, and the count in
- * Settings › Performers. Until a change is built, or when it can't be, its
- * performers snap into the new direction on the count.
+ * The direction changes near the playhead, which the 3D View builds as the
+ * playhead moves (`liveSites.ts`, fork #1682): a ring beside the settings
+ * button while some are still to build, and the counts in Settings ›
+ * Performers. Until a change is built, or when it can't be, its performers
+ * snap into the new direction on the count.
  */
 import { useTranslate } from "@tolgee/react";
 import { ToggleButton } from "./Panel";
@@ -49,7 +50,7 @@ export function DirectionChangeRing({ onOpen }: { onOpen: () => void }) {
     if (progress.waiting === 0) return null;
     const total = liveTotal(progress);
     const done = total - progress.waiting;
-    const label = t("view3d.directionChanges.building", {
+    const label = t("view3d.directionChanges.buildingNear", {
         done: done.toLocaleString(),
         total: total.toLocaleString(),
     });
@@ -78,7 +79,7 @@ function Count({ label, value }: { label: string; value: number }) {
     );
 }
 
-/** Settings › Performers: how many are built, and how many snap. */
+/** Settings › Performers: how many near the playhead are built, and how many snap. */
 export function DirectionChangeStatus() {
     const { t } = useTranslate();
     const progress = useLiveProgressStore();
@@ -111,6 +112,9 @@ export function DirectionChangeStatus() {
                     />
                 </div>
             )}
+            <p className="text-sub text-text/60">
+                {t("view3d.directionChanges.nearNote")}
+            </p>
             <dl className="text-sub grid grid-cols-[1fr_auto] gap-x-12 gap-y-2">
                 <Count
                     label={t("view3d.directionChanges.built")}

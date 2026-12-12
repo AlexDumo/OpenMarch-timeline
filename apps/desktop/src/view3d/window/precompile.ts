@@ -11,6 +11,7 @@ import {
 } from "three";
 import type { Environment } from "@/view3d/core/environment";
 import type { KitResult, LightingPreset } from "@/view3d/core/types";
+import { canParallelCompile } from "./stagePolicy";
 
 /** Renderer surface needed for parallel shader precompilation (mockable in tests). */
 export interface AsyncCompilerRenderer {
@@ -39,6 +40,8 @@ export interface PrecompileKitOptions {
     hideObject?: Object3D | null;
     /** Checked between texture upload slices to abort early on venue change/unmount. */
     isCancelled?(): boolean;
+    /** Software WebGL renders on the CPU even if ANGLE advertises parallel compile. */
+    softwareGl?: boolean;
 }
 
 const TEXTURE_SLOTS = [
@@ -132,10 +135,17 @@ export async function precompileKitAsync(
         bindTargetFor,
         hideObject,
         isCancelled,
+        softwareGl = false,
     }: PrecompileKitOptions,
 ): Promise<void> {
     kit.setLighting(targetPreset);
-    if (!gl.extensions.has("KHR_parallel_shader_compile")) return;
+    if (
+        !canParallelCompile(
+            gl.extensions.has("KHR_parallel_shader_compile"),
+            softwareGl,
+        )
+    )
+        return;
 
     const shadow = env.sun.shadow;
     const takeMap = (): typeof shadow.map => {
@@ -182,8 +192,15 @@ export async function precompileObjectAsync(
     camera: Camera,
     scene: Scene,
     bindTarget?: () => void,
+    softwareGl = false,
 ): Promise<void> {
-    if (!gl.extensions.has("KHR_parallel_shader_compile")) return;
+    if (
+        !canParallelCompile(
+            gl.extensions.has("KHR_parallel_shader_compile"),
+            softwareGl,
+        )
+    )
+        return;
     const prevTarget = gl.getRenderTarget();
     let pending: Promise<Object3D>;
     try {

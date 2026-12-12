@@ -69,12 +69,14 @@ import {
 } from "./pitModelAssets";
 import { propSolidsAt } from "./performerLift";
 import {
+    withExportTextures,
     acquireLibraryModel,
     holdChanges,
     LibraryModelReleased,
     releaseLibraryModel,
     setDrawnLibraryModels,
 } from "./libraryModelAssets";
+import { fullDetail } from "@/view3d/core/exportDetail";
 
 interface PitModelsProps {
     fieldProperties: FieldProperties;
@@ -101,6 +103,23 @@ interface ModelGroup {
 }
 
 const key = (name: string, detail: Detail) => `${name}|${detail}`;
+
+/** Model loads still in flight, for a video export to wait for (fork #1522). */
+let loadsPending = 0;
+
+/** How many prop models are still loading: 0 once every prop shown has its model. */
+export function pitModelLoadsPending(): number {
+    return loadsPending;
+}
+
+function trackLoad<T>(load: Promise<T>): Promise<T> {
+    loadsPending++;
+    const done = () => {
+        loadsPending--;
+    };
+    load.then(done, done);
+    return load;
+}
 
 /** Draws every item that names a model, following the editor's playback. */
 export default function PitModels({ fieldProperties }: PitModelsProps) {
@@ -203,15 +222,21 @@ export default function PitModels({ fieldProperties }: PitModelsProps) {
                     needed.set(
                         k,
                         detail === "high"
-                            ? lightenHeavy && imported.lightHash
-                                ? imported.lightHash
-                                : imported.modelHash
+                            ? fullDetail() && imported.exportTextures
+                                ? // A Full video export: its larger textures (#1522)
+                                  withExportTextures(
+                                      imported.modelHash,
+                                      imported.exportTextures,
+                                  )
+                                : lightenHeavy && imported.lightHash
+                                  ? imported.lightHash
+                                  : imported.modelHash
                             : imported.distantHash,
                     );
                     continue;
                 }
                 if (loaded.has(k)) continue;
-                loadPitModel(name, detail).then(
+                trackLoad(loadPitModel(name, detail)).then(
                     (parts) => {
                         if (!run.live) return;
                         setLoaded((before) =>
@@ -234,7 +259,7 @@ export default function PitModels({ fieldProperties }: PitModelsProps) {
         for (const [k, hash] of acquire) {
             const name = k.slice(0, k.lastIndexOf("|"));
             held.current.set(k, hash);
-            acquireLibraryModel(hash).then(
+            trackLoad(acquireLibraryModel(hash)).then(
                 (parts) => {
                     // Still wanted, and this view still mounted
                     if (held.current.get(k) !== hash) return;

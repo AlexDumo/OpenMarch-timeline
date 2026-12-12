@@ -4,6 +4,7 @@ import { describeDbTests } from "@/test/base";
 import { ACTIONS } from "@/shortcuts/definitions";
 import { configureFieldCommand } from "../configureField";
 import { REFUSAL_CODES } from "../result";
+import { N_TO_5_HINT } from "../spacing";
 import {
     agentCommands,
     agentToolOf,
@@ -23,10 +24,190 @@ const advertisedResult = z.fromJSONSchema(commandOutputSchema());
  * invalid ones. A new flagged command must add its own here.
  */
 const EXAMPLES: Record<string, { valid: unknown[]; invalid: unknown[] }> = {
+    // Placing a shape needs a show with pages and a running timeline: its valid calls are in
+    // placeShape.test.ts
+    place_shape: {
+        valid: [],
+        invalid: [
+            {},
+            {
+                performers: [1, 2],
+                shape: { kind: "circle", center: { x_steps: 0, y_steps: 30 } },
+            },
+            {
+                performers: [1, 2],
+                when: { page: 2 },
+                shape: { kind: "star", center: { x_steps: 0, y_steps: 30 } },
+            },
+            {
+                performers: [1, 1],
+                when: { page: 2 },
+                shape: { kind: "circle", center: { x_steps: 0, y_steps: 30 } },
+            },
+            {
+                performers: { section: "" },
+                when: { page: 2 },
+                shape: { kind: "box", center: { x_steps: 0, y_steps: 30 } },
+            },
+            {
+                performers: [1, 2],
+                when: { page: 2 },
+                shape: { kind: "box", center: { x_steps: 0 }, columns: 2 },
+            },
+            {
+                performers: [1, 2],
+                when: { page: 2 },
+                shape: {
+                    kind: "circle",
+                    center: { x_steps: 0, y_steps: 30 },
+                    columns: 2,
+                },
+            },
+            {
+                performers: [1, 2],
+                when: { page: 2 },
+                shape: {
+                    kind: "box",
+                    center: { x_steps: 0, y_steps: 30 },
+                    columns: 1.5,
+                },
+            },
+            {
+                performers: [1, 2],
+                when: { page: 2 },
+                shape: {
+                    kind: "line",
+                    start: { x_steps: 0 },
+                    end: { x_steps: 4, y_steps: 30 },
+                },
+            },
+            {
+                performers: [1, 2],
+                when: { page: 2 },
+                shape: {
+                    kind: "arc",
+                    start: { x_steps: -4, y_steps: 30 },
+                    end: { x_steps: 4, y_steps: 30 },
+                    ends: "square",
+                },
+            },
+        ],
+    },
+    edit_shape: {
+        valid: [],
+        invalid: [
+            {},
+            { shape: 1 },
+            { shape: 0, when: { page: 2 }, rotation_degrees: 45 },
+            { shape: 1, when: { page: 2 }, flip: "diagonal" },
+            { shape: 1, when: { page: 2 }, ends: "square" },
+            { shape: 1, when: { page: 2 }, row_counts: [] },
+            {
+                shape: 1,
+                when: { page: 2 },
+                points: [{ x_steps: 0, y_steps: 10 }],
+            },
+            { shape: 1, when: { page: 2 }, extra: true },
+        ],
+    },
+    ungroup_shape: {
+        valid: [],
+        invalid: [
+            {},
+            { shape: 1 },
+            { shape: 0, when: { page: 2 } },
+            { shape: 1, when: {} },
+            { shape: 1, when: { page: 2 }, extra: true },
+        ],
+    },
+    // The path tools need a show with moves and a running timeline: their valid calls are in
+    // paths.test.ts
+    set_path: {
+        valid: [],
+        invalid: [
+            {},
+            { performers: [1], points: [{ x_steps: 0, y_steps: 30 }] },
+            { performers: [1], when: { page: 2 }, points: [] },
+            {
+                performers: [],
+                when: { page: 2 },
+                points: [{ x_steps: 0, y_steps: 30 }],
+            },
+            {
+                performers: [1, 1],
+                when: { page: 2 },
+                points: [{ x_steps: 0, y_steps: 30 }],
+            },
+            {
+                performers: [1],
+                when: { page: 2 },
+                points: [{ x_steps: 0 }],
+            },
+            {
+                performers: [1],
+                when: { page: 2 },
+                points: [{ x_steps: 0, y_steps: 30, tension: 1 }],
+            },
+        ],
+    },
+    remove_path: {
+        valid: [],
+        invalid: [
+            {},
+            { performers: [1] },
+            { performers: [], when: { page: 2 } },
+        ],
+    },
+    set_follow: {
+        valid: [],
+        invalid: [
+            {},
+            {
+                performers: [1],
+                when: { page: 2 },
+                trail: [{ x_steps: 0, y_steps: 30 }],
+            },
+            { performers: [1, 2], when: { page: 2 }, trail: [] },
+            {
+                performers: [1, 2],
+                when: { page: 2 },
+                trail: [{ x_steps: 0, y_steps: 30 }],
+                ends: "ripple",
+            },
+            {
+                performers: [1, 2],
+                when: { page: 2 },
+                trail: [{ x_steps: 0, y_steps: 30 }],
+                spacing_steps: 0,
+            },
+            {
+                performers: [1, 2],
+                when: { page: 2 },
+                trail: [{ x_steps: 0, y_steps: 30 }],
+                leader: 0,
+            },
+        ],
+    },
+    set_marcher_order: {
+        valid: [],
+        invalid: [
+            {},
+            { action: "set", performers: [1, 2] },
+            { action: "set", performers: [1], when: { page: 2 } },
+            { action: "sort", performers: [1, 2], when: { page: 2 } },
+            { action: "reverse", performers: [1, 1], when: { page: 2 } },
+        ],
+    },
     configure_field: {
         valid: [
             { template: "COLLEGE_FOOTBALL_FIELD_WITH_END_ZONES" },
             { template: "PRO_FOOTBALL_FIELD_NO_END_ZONES", keep: "lines" },
+            { settings: { step_size_inches: 30, use_hashes: false } },
+            { lines: [{ op: "add", axis: "x" }] },
+            {
+                template: "COLLEGE_FOOTBALL_FIELD_WITH_END_ZONES",
+                lines: [{ op: "remove", lines: [{ axis: "x", steps: 80 }] }],
+            },
         ],
         invalid: [
             {},
@@ -34,6 +215,22 @@ const EXAMPLES: Record<string, { valid: unknown[]; invalid: unknown[] }> = {
             { template: "MOON" },
             { template: "PRO_FOOTBALL_FIELD_NO_END_ZONES", keep: "all" },
             { template: "PRO_FOOTBALL_FIELD_NO_END_ZONES", extra: true },
+            { keep: "none" },
+            { settings: { step_size: 30 } },
+            { settings: { image_opacity: 2 } },
+            { lines: [] },
+            { lines: [{ op: "spin", axis: "x" }] },
+            { lines: [{ op: "remove", lines: [{ axis: "x", steps: 3.3 }] }] },
+            {
+                lines: [
+                    {
+                        op: "move",
+                        lines: [{ axis: "x", steps: 0 }],
+                        by: 1,
+                        to: 2,
+                    },
+                ],
+            },
             null,
             [],
         ],
@@ -156,6 +353,77 @@ const EXAMPLES: Record<string, { valid: unknown[]; invalid: unknown[] }> = {
             { page: "2", at_count: 3 },
         ],
     },
+    // Structure edits need a show with pages: their valid calls are in structure.test.ts
+    delete_pages: {
+        valid: [],
+        invalid: [
+            {},
+            { pages: [2] },
+            { pages: [], moves: "keep" },
+            { pages: [2], moves: "merge" },
+            { pages: ["2"], moves: "keep" },
+            { pages: [2], moves: "keep", extra: true },
+        ],
+    },
+    split_move: {
+        valid: [],
+        invalid: [
+            {},
+            { performer: 1 },
+            { performer: 1, at: { page: 2 } },
+            { performer: 1, at: { page: 2, count: 0 } },
+            { performer: 1, at: { page: 2, count: 2.5 } },
+            { performers: [1], at: { page: 2, count: 2 } },
+        ],
+    },
+    merge_move_into_page: {
+        valid: [],
+        invalid: [
+            {},
+            { performer: 1, at: { page: 2, count: 0 } },
+            { performer: "1", at: { page: 2, count: 2 } },
+            { performer: 1, at: { beat: 4 } },
+        ],
+    },
+    set_tempo: {
+        valid: [],
+        invalid: [
+            {},
+            { range: { first_page: 2, last_page: 3 } },
+            { range: { first_page: 2, last_page: 3 }, bpm: 10 },
+            { range: { first_page: 2, last_page: 3 }, bpm: 120, to_bpm: 900 },
+            { range: { first_page: 2 }, bpm: 120 },
+            { range: { first_measure: 1, last_page: 3 }, bpm: 120 },
+            { range: { first_measure: 1.5, last_measure: 2 }, bpm: 120 },
+            { range: { start_beat: 1, end_beat: 9 }, bpm: 120 },
+        ],
+    },
+    // Time signatures need a show with counts: their valid calls are in setTimeSignature.test.ts
+    set_time_signature: {
+        valid: [],
+        invalid: [
+            {},
+            { measure: 1 },
+            { measure: 1.5, time_signature: "3/4" },
+            { measure: 1, time_signature: "7/5" },
+            { measure: 1, time_signature: "five four" },
+            { measure: 1, time_signature: "7/8", grouping: "2+2" },
+            { measure: 1, time_signature: "3/4", only_this_measure: "yes" },
+        ],
+    },
+    // Prop edits need props: their valid calls are in editProps.test.ts
+    edit_props: {
+        valid: [],
+        invalid: [
+            {},
+            { props: [] },
+            { props: [1] },
+            { props: [1, 1], locked: true },
+            { props: [1], surface: "lava" },
+            { props: [1], outline: { width_m: 2 } },
+            { props: [1], outline: { at: { beat: 1 }, width_m: -1 } },
+        ],
+    },
     // Cue edits need a show with pages: their valid calls are in cues.test.ts
     set_equipment: {
         valid: [],
@@ -231,6 +499,11 @@ describe("the command registry", () => {
             "configure_field",
             "add_pages",
             "split_page",
+            "delete_pages",
+            "split_move",
+            "merge_move_into_page",
+            "set_tempo",
+            "set_time_signature",
             "arrange_performers",
             "move_performers",
             "place_performers",
@@ -245,6 +518,14 @@ describe("the command registry", () => {
             "set_hold_style",
             "define_as_shown",
             "unset_keyframes",
+            "edit_props",
+            "place_shape",
+            "edit_shape",
+            "ungroup_shape",
+            "set_path",
+            "remove_path",
+            "set_follow",
+            "set_marcher_order",
         ]);
         // Swap says where with `when`, a page or the person's time selection as read (#1600)
         // Ids as agents give them, and `when` required for agents (council plan 2026-12-11)
@@ -257,6 +538,39 @@ describe("the command registry", () => {
             required: ["show", "marchers", "when"],
         });
     });
+
+    plainIt(
+        'says what drill\'s "N-to-5" spacing is on every spacing parameter',
+        () => {
+            // A model read "4-to-the-5" as 4 steps (#1659's eval); it is 2 of 8-to-5
+            const found: string[] = [];
+            const visit = (node: unknown, path: string) => {
+                if (Array.isArray(node))
+                    return node.forEach((n, i) => visit(n, `${path}.${i}`));
+                if (!node || typeof node !== "object") return;
+                for (const [key, value] of Object.entries(node)) {
+                    if (
+                        /^(spacing|depth)_steps$/.test(key) &&
+                        value &&
+                        typeof value === "object" &&
+                        "description" in value
+                    ) {
+                        found.push(`${path}.${key}`);
+                        expect(
+                            (value as { description: string }).description,
+                            `${path}.${key}`,
+                        ).toContain(N_TO_5_HINT);
+                    }
+                    visit(value, `${path}.${key}`);
+                }
+            };
+            for (const tool of agentTools()) visit(tool.inputSchema, tool.name);
+            // place_shape's circle and box, and set_follow, at least
+            expect(found.length).toBeGreaterThanOrEqual(4);
+            expect(found.some((p) => p.startsWith("set_follow."))).toBe(true);
+            expect(N_TO_5_HINT).toContain("4-to-5 is 2");
+        },
+    );
 
     plainIt(
         "gives every tool a title, a description, both schemas and its hints",
@@ -277,10 +591,9 @@ describe("the command registry", () => {
                 expect(JSON.parse(JSON.stringify(tool))).toEqual(tool);
             }
             const field = agentToolOf(configureFieldCommand)!;
-            // A write takes the open show's id first (ADR 0022 §4 "Which show")
-            expect(field.inputSchema).toMatchObject({
-                required: ["show", "template"],
-            });
+            // A write takes the open show's id first (ADR 0022 §4 "Which show"); the template,
+            // settings and lines are each optional, at least one checked when it runs
+            expect(field.inputSchema).toMatchObject({ required: ["show"] });
             expect(field.annotations).toMatchObject({
                 destructiveHint: true,
                 idempotentHint: true,

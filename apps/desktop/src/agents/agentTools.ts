@@ -6,12 +6,18 @@ import type { AgentToolSpec } from "./agentTool";
 import { agentText } from "./agentText";
 import { decodeAgentIds } from "./agentIds";
 import { agentRefusal, agentResult, idRefusal } from "./agentResults";
+import { appRequestTools } from "./tools/appRequestTools";
 import { contextTools } from "./tools/contextTools";
+import { runChecksTool } from "./tools/checkTools";
 import { listCuesTool } from "./tools/cueTools";
+import { exportTools } from "./tools/exportTools";
+import { listShapesTool } from "./tools/shapeTools";
 import { pagePreviewTool } from "./tools/pagePreview";
 import { readTools } from "./tools/readTools";
+import { requestLifecycleTools } from "./tools/requestTools";
 import { sessionTools } from "./tools/sessionTools";
 import { settingsTools } from "./tools/settingsTools";
+import { configureShowSettingsTool } from "./tools/showSettingsTools";
 import { undoTool } from "./tools/undoTool";
 
 /**
@@ -95,9 +101,15 @@ export function allAgentTools(): AgentToolSpec[] {
     return [
         ...readTools(),
         listCuesTool(),
+        listShapesTool(),
+        runChecksTool(),
         ...contextTools(),
         ...settingsTools(),
+        configureShowSettingsTool(),
         ...sessionTools(),
+        ...requestLifecycleTools(),
+        ...appRequestTools(),
+        ...exportTools(),
         pagePreviewTool(),
         ...agentCommands()
             .map(commandTool)

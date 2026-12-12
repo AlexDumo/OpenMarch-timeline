@@ -61,6 +61,7 @@ import { useProductionEnsemble } from "./queries/useProductionEnsemble";
 import { editorApiStatus } from "@/api/editor-client";
 import { ExpiryNotice } from "./EnsembleExpiry";
 import { formatExpiryDate } from "./utilities/ensembleExpiry";
+import { useMobileUploadDraftStore } from "./mobileUploadDraftStore";
 
 type UploadStatus = "idle" | "loading" | "error";
 
@@ -182,6 +183,19 @@ export const SubmitRevisionForm = ({
         isFirstRevision ? t("mobileExport.revision.initialTitle") : "",
     );
     const [titleError, setTitleError] = useState<string>("");
+    const draftNonce = useMobileUploadDraftStore((s) => s.nonce);
+    const draftTitle = useMobileUploadDraftStore((s) => s.pendingTitle);
+    const consumeDraftTitle = useMobileUploadDraftStore(
+        (s) => s.consumePendingTitle,
+    );
+    useEffect(() => {
+        if (draftTitle === null) return;
+        const consumed = consumeDraftTitle();
+        if (consumed !== null) {
+            setRevisionTitle(consumed);
+            setTitleError("");
+        }
+    }, [draftNonce, draftTitle, consumeDraftTitle]);
     const [confirmPublishOpen, setConfirmPublishOpen] = useState(false);
     const [audioSyncResult, setAudioSyncResult] =
         useState<AudioSyncResult | null>(null);
