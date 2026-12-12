@@ -99,8 +99,9 @@ export function tossCounts(
 /**
  * The nudge step of a toss that is `seconds` in the air when its natural
  * time is `natural`: a whole number from -`NUDGE_STEPS` to `NUDGE_STEPS`.
- * None within a quarter of the natural time either way; the most at twice
- * the natural time or more, and the least under a quarter of it.
+ * None within a quarter of the natural time either way; the most at one
+ * and three quarters times the natural time or more, and the least at a
+ * quarter of it or under.
  */
 export function nudgeStep(seconds: number, natural: number): number {
     const off = Math.min(1, Math.max(-1, seconds / natural - 1));

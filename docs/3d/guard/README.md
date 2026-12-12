@@ -317,8 +317,8 @@ lower numbers are a first take he will tune, so nothing else may write a
 height. The arc's rise is what takes it from this performer's release and
 catch heights up to that peak (`riseFor`). The time in the air only nudges
 it, in five steps (`nudgeStep`): none within a quarter of the natural time
-either way, a twentieth of the rise more from there and a tenth at twice
-the natural time or beyond, and as much less on the short side. So a 6
+either way, a twentieth of the rise more from there and a tenth at one and
+three quarters times the natural time or beyond, and as much less on the short side. So a 6
 peaks at about 15 ft whether it is caught on 3 counts or 4, and a 3 and a 4
 cued for the same counts differ in height as well as spin. The step is in
 the row's name (`:h0`), and it is all the tempo changes about a row beyond
