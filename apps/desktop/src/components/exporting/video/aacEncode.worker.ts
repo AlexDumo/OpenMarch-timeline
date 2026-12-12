@@ -21,19 +21,12 @@ import {
     Output,
     QUALITY_HIGH,
 } from "mediabunny";
-import type {
-    AacEncodeRequest,
-    AacEncodeResponse,
-    AacPacketData,
+import {
+    AAC_PRIMING_SAMPLES,
+    type AacEncodeRequest,
+    type AacEncodeResponse,
+    type AacPacketData,
 } from "./aacEncodeProtocol";
-
-/**
- * FFmpeg's AAC encoder starts its output with this many samples of its own ("priming"), and
- * mediabunny's MP4 can't mark them to be skipped. Measured in an export: the sound came 1024
- * samples late. So the first this many samples given are dropped and as many of silence end the
- * sound: it then lines up exactly, and only the show's first 23 ms (at 44.1 kHz) are lost.
- */
-const AAC_PRIMING_SAMPLES = 1024;
 
 interface Session {
     output: Output;
@@ -43,7 +36,7 @@ interface Session {
     numberOfChannels: number;
     /** Where the next slice starts, in seconds */
     timestamp: number;
-    /** Samples still to drop from the start (`AAC_PRIMING_SAMPLES`) */
+    /** Samples still to drop from the start (`AAC_PRIMING_SAMPLES`); as many of silence end it */
     toSkip: number;
 }
 

@@ -10,10 +10,13 @@ import {
 import { isWebBuild } from "@/utilities/webBuild";
 import { lazyAudioSlices, type AudioSlices } from "./videoExportAudio";
 import { chooseEncodingTarget } from "./encodingTarget";
-import type { AacEncoding } from "./aacWorker";
+import type { AacEncoding, AacTrack } from "./aacWorker";
+import { AAC_PRIMING_SAMPLES } from "./aacEncodeProtocol";
 
 const KEYFRAME_INTERVAL_SECONDS = 2;
 const AUDIO_SLICE_SECONDS = 1;
+/** The sound is decoded at this rate, whatever the file's */
+const EXPORT_SAMPLE_RATE = 44100;
 
 export type VideoExportResult =
     | {
@@ -70,8 +73,7 @@ async function prepareAudio(
 }> {
     // OfflineAudioContext decodes without touching audio hardware and
     // resamples to the context's rate, giving a deterministic sample rate.
-    const sampleRate = 44100;
-    const decodeContext = new OfflineAudioContext(2, 2, sampleRate);
+    const decodeContext = new OfflineAudioContext(2, 2, EXPORT_SAMPLE_RATE);
     const decoded = await decodeContext.decodeAudioData(audioData.slice(0));
 
     const channelData: Float32Array[] = [];
@@ -106,6 +108,32 @@ function channelsToAudioBuffer(
         buffer.copyToChannel(data as never, channel),
     );
     return buffer;
+}
+
+/** How often Cancel is checked while the sound finishes encoding (ms) */
+const CANCEL_POLL_MS = 200;
+
+/**
+ * The worker's encoded sound, or null as soon as Cancel is pressed (the encoding is then
+ * stopped). Rejects if the encoding fails.
+ */
+export async function untilCancelled(
+    aac: AacEncoding,
+    isCancelled: () => boolean,
+): Promise<AacTrack | null> {
+    let poll = 0;
+    const cancelled = new Promise<null>((resolve) => {
+        poll = window.setInterval(() => {
+            if (!isCancelled()) return;
+            aac.cancel();
+            resolve(null);
+        }, CANCEL_POLL_MS);
+    });
+    try {
+        return await Promise.race([aac.track, cancelled]);
+    } finally {
+        window.clearInterval(poll);
+    }
 }
 
 /**
@@ -150,7 +178,11 @@ export async function encodeVideo(
         const audio = audioCodec
             ? await prepareAudio(
                   args.audioData,
-                  args.audioOffsetSeconds,
+                  // The in-page AAC encoder's priming, dropped as the worker drops it
+                  encodingTarget.audio === "wasm"
+                      ? args.audioOffsetSeconds -
+                            AAC_PRIMING_SAMPLES / EXPORT_SAMPLE_RATE
+                      : args.audioOffsetSeconds,
                   durationSeconds,
               )
             : null;
@@ -172,12 +204,12 @@ export async function encodeVideo(
             // Cancel pressed while the picture was still loading
             if (!isCancelled()) throw error;
         }
+        const aacTrack = aac ? await untilCancelled(aac, isCancelled) : null;
         if (isCancelled()) {
             aac?.cancel();
             await window.electron.export.videoEnd(sessionId, false);
             return { state: "cancelled" };
         }
-        const aacTrack = aac ? await aac.track : null;
 
         const frameCanvas = document.createElement("canvas");
         frameCanvas.width = width;

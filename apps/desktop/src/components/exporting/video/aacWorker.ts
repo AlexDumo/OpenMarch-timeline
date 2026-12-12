@@ -11,12 +11,14 @@ import type { AudioSlices } from "./videoExportAudio";
 const PROBE_TIMEOUT_MS = 20_000;
 /** Slices sent ahead of the encoder, so the whole sound isn't copied into the worker at once */
 const SLICES_AHEAD = 4;
+/** How long the encoder may go without a word before the export gives up on it (ms) */
+const STALL_TIMEOUT_MS = 30_000;
 
 let probe: Promise<boolean> | null = null;
 
 /**
  * Whether the worker can encode AAC: it loads, compiles the encoder and encodes a moment of
- * silence. Asked once per session.
+ * silence. A yes holds for the session; after a no, the next export asks again.
  */
 export function aacWorkerWorks(): Promise<boolean> {
     probe ??= new Promise<boolean>((resolve) => {
@@ -37,6 +39,9 @@ export function aacWorkerWorks(): Promise<boolean> {
             done(event.data.type === "probe" && event.data.ok);
         worker.onerror = () => done(false);
         worker.postMessage({ type: "probe" } satisfies AacEncodeRequest);
+    }).then((ok) => {
+        if (!ok) probe = null;
+        return ok;
     });
     return probe;
 }
@@ -81,21 +86,34 @@ export function encodeAacInWorker(
 
     let cancel = () => {};
     const track = new Promise<AacTrack>((resolve, reject) => {
+        let stall = 0;
         const fail = (message: string) => {
+            window.clearTimeout(stall);
             worker.terminate();
             reject(new Error(message));
         };
+        // The encoder's own worker can die without a word: don't wait for it forever
+        const heard = () => {
+            window.clearTimeout(stall);
+            stall = window.setTimeout(
+                () => fail("The AAC encoder stopped responding"),
+                STALL_TIMEOUT_MS,
+            );
+        };
+        heard();
         cancel = () => fail("The sound encoding was cancelled");
         worker.onerror = (event) =>
             fail(event.message || "The AAC encoder stopped");
         worker.onmessage = (event: MessageEvent<AacEncodeResponse>) => {
             const response = event.data;
+            heard();
             if (response.type === "sliced") {
                 inFlight--;
                 sendMore();
             } else if (response.type === "error") {
                 fail(response.message);
             } else if (response.type === "encoded") {
+                window.clearTimeout(stall);
                 worker.terminate();
                 resolve({
                     decoderConfig: response.decoderConfig,
