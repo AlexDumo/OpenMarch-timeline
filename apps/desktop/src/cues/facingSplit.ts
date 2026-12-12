@@ -20,15 +20,19 @@ import {
     withEquipmentSet,
     type CueChange,
 } from "./equipment";
+import { rivalsOf } from "./cueGroups";
 
 /**
  * The selected performers of `cue` when they are some but not all of them (the cue is partly
  * selected), else null
  */
 export function partOf(
-    cue: Pick<DatabaseCue, "marcherIds">,
+    cue: Pick<DatabaseCue, "marcherIds"> &
+        Partial<Pick<DatabaseCue, "tagId" | "section">>,
     selectedIds: readonly number[],
 ): number[] | null {
+    // A cue that follows a tag or section is never split: it's the group's (#1621)
+    if (cue.tagId != null || cue.section != null) return null;
     const selected = new Set(selectedIds);
     const part = cue.marcherIds.filter((id) => selected.has(id));
     return part.length > 0 && part.length < cue.marcherIds.length ? part : null;
@@ -131,7 +135,9 @@ export function planFacingEdit({
     // Where it lands, a cue that sets the same thing the same way takes them in (a move joins
     // one already; a new angle or a split that matches one there too)
     const target = now.find((c) => c.id === targetId);
-    const match = target ? matchOnCount(now, target) : null;
+    // Only a cue of its own kind takes them in: hand-picked with hand-picked, a group's with its
+    // group's (`rivalsOf`); across kinds, the rank decides on the shared count
+    const match = target ? matchOnCount(rivalsOf(now, target), target) : null;
     if (target && match) {
         const joined = editedPerformers(match, target.marcherIds, "add");
         now = now

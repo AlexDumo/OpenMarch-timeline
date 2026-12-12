@@ -216,6 +216,30 @@ describe("stretching a turn (#993)", () => {
 });
 
 describe("the Facing lane (#993)", () => {
+    it("keeps a tag's name on the row of its members after one splits off with a cue of their own (#1621)", () => {
+        const cues = [
+            stored(8, "builtin:facing.back", [1, 2, 3], {
+                tagId: 5,
+                section: null,
+                rank: 2_000_000,
+                label: "Soloists",
+            }),
+            stored(8, "builtin:facing.front", [1], {
+                tagId: null,
+                section: null,
+                rank: 3_000_000,
+            }),
+        ];
+        const show = compileShowCues(MARCHERS, BEATS, cues);
+        const lane = facingLane({
+            compiled: show.compiled,
+            cues,
+            marcherIds: [1, 2, 3, 4],
+        });
+        const row = lane.rows.find((r) => r.marcherIds.join() === "2,3");
+        expect(row?.label).toBe("Soloists");
+    });
+
     it("draws a row per facing history: turns striped, holds solid", () => {
         const cues = [
             stored(8, "builtin:facing.side2", [1, 2], { transition: 3 }),

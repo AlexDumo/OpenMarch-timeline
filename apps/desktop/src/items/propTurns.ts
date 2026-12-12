@@ -27,6 +27,7 @@ import {
     type EquipmentSet,
 } from "@/cues/equipment";
 import type { DatabaseCue } from "@/db-functions/cues";
+import { handPickedCues } from "@/cues/cueGroups";
 
 /**
  * A prop's Outline rotation (degrees, clockwise on screen) at a beat position. `firstTurn` is
@@ -271,7 +272,9 @@ export function planPropTurn({
     const settings = { degrees };
     const made = { value, settings, transition } as unknown as DatabaseCue;
     const target = landOn({
-        cues,
+        // A prop's own turn joins and splits only hand-picked cues; a tag's or section's Facing
+        // cue stays the group's, and the prop's own cue wins by rank
+        cues: handPickedCues(cues),
         type: "facing",
         beatId,
         length: null,
