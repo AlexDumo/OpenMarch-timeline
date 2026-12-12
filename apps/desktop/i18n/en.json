@@ -2190,7 +2190,8 @@
                     "original": "Original"
                 },
                 "cost": "{triangles} triangles · adds {size} to the show · each copy draws like {performers, plural, one {# performer} other {# performers}}",
-                "heavy": "Fine on most recent computers. If the 3D View stutters, it draws a Light copy instead, which is kept in the show too."
+                "heavy": "Fine on most recent computers. If the 3D View stutters, it draws a Light copy instead, which is kept in the show too.",
+                "exportTextures": "Its textures are also kept larger (up to 4096 px), so video exports at Full quality show it sharp up close."
             },
             "compare": {
                 "open": "Compare in 3D…",

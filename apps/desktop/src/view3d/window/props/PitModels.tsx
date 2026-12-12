@@ -69,12 +69,14 @@ import {
 } from "./pitModelAssets";
 import { propSolidsAt } from "./performerLift";
 import {
+    withExportTextures,
     acquireLibraryModel,
     holdChanges,
     LibraryModelReleased,
     releaseLibraryModel,
     setDrawnLibraryModels,
 } from "./libraryModelAssets";
+import { fullDetail } from "@/view3d/core/exportDetail";
 
 interface PitModelsProps {
     fieldProperties: FieldProperties;
@@ -220,9 +222,15 @@ export default function PitModels({ fieldProperties }: PitModelsProps) {
                     needed.set(
                         k,
                         detail === "high"
-                            ? lightenHeavy && imported.lightHash
-                                ? imported.lightHash
-                                : imported.modelHash
+                            ? fullDetail() && imported.exportTextures
+                                ? // A Full video export: its larger textures (#1522)
+                                  withExportTextures(
+                                      imported.modelHash,
+                                      imported.exportTextures,
+                                  )
+                                : lightenHeavy && imported.lightHash
+                                  ? imported.lightHash
+                                  : imported.modelHash
                             : imported.distantHash,
                     );
                     continue;
