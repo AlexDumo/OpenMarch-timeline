@@ -235,7 +235,7 @@ const params = z
             .max(100)
             .optional()
             .describe(
-                "For an open line or arc with more than one row: steps between rows (Rows apart).",
+                `For an open line or arc with more than one row: steps between rows (Rows apart). ${N_TO_5_HINT}`,
             ),
         row_slant_steps: z
             .number()

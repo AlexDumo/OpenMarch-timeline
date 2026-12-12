@@ -55,6 +55,7 @@ describe("loadingSummary", () => {
             fieldDetailReady: true,
             performersReady: true,
             performersFullReady: true,
+            directionChangesReady: true,
         });
         expect(done).toBeNull();
     });
