@@ -281,31 +281,31 @@ describe("heldHornEvents", () => {
         ]);
     });
 
-    it("plays port arms as the rifle's up, so changing to it changes nothing", () => {
+    it("plays right flat as the rifle's up, so changing to it changes nothing", () => {
         const events = eventsOf("Color Guard", [
             equipment(1, 0, "rifle"),
-            cue(2, "position", 4, "builtin:rifle.present", { transition: 2 }),
-            cue(3, "position", 8, "builtin:rifle.portArms", {
+            cue(2, "position", 4, "builtin:rifle.vertical", { transition: 2 }),
+            cue(3, "position", 8, "builtin:rifle.rightFlat", {
                 transition: 2,
             }),
         ]);
         expect(events.map((e) => [e.from, e.to, e.fromState, e.state])).toEqual(
             [
                 [0, 0, null, "up"],
-                [3, 4, "up", "rifle.present"],
-                [4, 4, null, "rifle.present"],
-                [7, 8, "rifle.present", "up"],
+                [3, 4, "up", "rifle.vertical"],
+                [4, 4, null, "rifle.vertical"],
+                [7, 8, "rifle.vertical", "up"],
                 [8, 8, null, "up"],
             ],
         );
     });
 
     it("plays a move through a position that only renames the hold under it", () => {
-        // a 1-count toss plays 2 counts; port arms, the rifle's "up", comes in on 6
+        // a 1-count toss plays 2 counts; right flat, the rifle's "up", comes in on 6
         const events = eventsOf("Color Guard", [
             equipment(1, 0, "rifle"),
             position(2, 5, "rifle.toss1", 1),
-            cue(3, "position", 6, "builtin:rifle.portArms"),
+            cue(3, "position", 6, "builtin:rifle.rightFlat"),
         ]);
         expect(events.map((e) => [e.from, e.to, e.state, !!e.work])).toEqual([
             [0, 0, "up", false],
@@ -315,24 +315,24 @@ describe("heldHornEvents", () => {
     });
 
     it("settles a move into a position that changes the hold, and ends it at a swap", () => {
-        const present = eventsOf("Color Guard", [
+        const vertical = eventsOf("Color Guard", [
             equipment(1, 0, "rifle"),
             position(2, 5, "rifle.toss1", 1),
-            cue(3, "position", 6, "builtin:rifle.present"),
+            cue(3, "position", 6, "builtin:rifle.vertical"),
         ]);
-        // present arrives on 6, before the toss has settled: the toss settles into it
-        expect(present.find((e) => e.work)).toMatchObject({
+        // vertical arrives on 6, before the toss has settled: the toss settles into it
+        expect(vertical.find((e) => e.work)).toMatchObject({
             from: 4.5,
             to: 8,
             fromState: "up",
-            state: "rifle.present",
+            state: "rifle.vertical",
             work: { arrives: 6 },
         });
-        // port arms on 6 keeps the toss going; the flag on 7 takes the rifle away
+        // right flat on 6 keeps the toss going; the flag on 7 takes the rifle away
         const swapped = eventsOf("Color Guard", [
             equipment(1, 0, "rifle"),
             position(2, 5, "rifle.toss1", 1),
-            cue(3, "position", 6, "builtin:rifle.portArms"),
+            cue(3, "position", 6, "builtin:rifle.rightFlat"),
             equipment(4, 7, "flag"),
         ]);
         expect(swapped.find((e) => e.work)?.to).toBe(7);
@@ -344,11 +344,11 @@ describe("heldHornEvents", () => {
     });
 
     it("names a move's two positions as its piece does, and drops an arrival that changes nothing", () => {
-        // port arms is the rifle's "up": arriving as the toss ends, it changes nothing
+        // right flat is the rifle's "up": arriving as the toss ends, it changes nothing
         const events = eventsOf("Color Guard", [
             equipment(1, 0, "rifle"),
             position(2, 5, "rifle.toss1"),
-            cue(3, "position", 7, "builtin:rifle.portArms"),
+            cue(3, "position", 7, "builtin:rifle.rightFlat"),
         ]);
         expect(events.find((e) => e.work)).toEqual({
             from: 4.5,
@@ -367,11 +367,11 @@ describe("heldHornEvents", () => {
     });
 
     it("holds a position that arrives with a new piece from the swap, not from the old piece's move's end", () => {
-        // a flag's spin on 5 and 6; on 7 the rifle comes in, at present
+        // a flag's spin on 5 and 6; on 7 the rifle comes in, at vertical
         const events = eventsOf("Color Guard", [
             position(1, 5, "flag.dropSpin"),
             equipment(2, 7, "rifle"),
-            cue(3, "position", 7, "builtin:rifle.present"),
+            cue(3, "position", 7, "builtin:rifle.vertical"),
         ]);
         // the spin ends on the flag's own hold, where the flag is taken away
         expect(events.find((e) => e.work)).toMatchObject({
@@ -383,9 +383,9 @@ describe("heldHornEvents", () => {
         });
         expect(events.find((e) => e.work)?.work?.arrives).toBeUndefined();
         expect(at(events, 6.9)).toEqual(["flag", "up", 0]);
-        expect(at(events, 7)).toEqual(["rifle", "rifle.present", 1]);
-        expect(at(events, 7.5)).toEqual(["rifle", "rifle.present", 1]);
-        expect(at(events, 9)).toEqual(["rifle", "rifle.present", 1]);
+        expect(at(events, 7)).toEqual(["rifle", "rifle.vertical", 1]);
+        expect(at(events, 7.5)).toEqual(["rifle", "rifle.vertical", 1]);
+        expect(at(events, 9)).toEqual(["rifle", "rifle.vertical", 1]);
     });
 });
 
@@ -413,9 +413,9 @@ describe("familyHornEvents", () => {
     it("plays a move through a position that only renames the hold under it", () => {
         const events = planned("Rifle", [
             cue(1, "position", 5, "builtin:rifle.toss1", { length: 2 }),
-            cue(2, "position", 8, "builtin:rifle.portArms"),
+            cue(2, "position", 8, "builtin:rifle.rightFlat"),
         ]);
-        // as planned, port arms' snap cuts the settled toss 0.2 s before 8
+        // as planned, right flat' snap cuts the settled toss 0.2 s before 8
         expect(events.find((e) => e.work)?.to).toBe(7.6);
         expect(
             familyHornEvents(events, "rifle").map((e) => [
@@ -437,13 +437,13 @@ describe("familyHornEvents", () => {
         });
         const events = planned("Rifle", [
             toss,
-            cue(2, "position", 7, "builtin:rifle.portArms"),
+            cue(2, "position", 7, "builtin:rifle.rightFlat"),
         ]);
-        // as planned, the toss settles into port arms, which arrives on 7
+        // as planned, the toss settles into right flat, which arrives on 7
         expect(events.find((e) => e.work)).toMatchObject({
             to: 8,
             fromState: "up",
-            state: "rifle.portArms",
+            state: "rifle.rightFlat",
             work: { arrives: 7 },
         });
         // on a rifle that is "up": nothing arrives

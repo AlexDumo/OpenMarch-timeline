@@ -2,7 +2,7 @@
 // of front views over a row of side views, a frame every half count from the move's lead to a
 // count after its length, each labeled with its count and what the sampler says of it.
 // usage (from apps/desktop):
-//   pnpm view3d-scrub:sheet --move rifle.toss1 --from rifle.portArms --length 2 --bpm 120 --out sheet.png
+//   pnpm view3d-scrub:sheet --move rifle.toss1 --from rifle.rightFlat --length 2 --bpm 120 --out sheet.png
 //     [--piece rifle] [--feet stand|inPlace|forward] [--step 0.5] [--start -0.5] [--end 3]
 //     [--zoom fit|close] [--tile 300x460] [--url http://localhost:5173/scrub/] [--software]
 //

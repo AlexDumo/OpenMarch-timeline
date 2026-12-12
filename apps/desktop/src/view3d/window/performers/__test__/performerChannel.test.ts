@@ -33,9 +33,9 @@ const position = (count: number, value: string, extra = {}) => ({
 describe("performerLook: guard positions and moves", () => {
     it("holds a guard position as a look of its own", () => {
         const look = lookOf("Rifle", [
-            position(4, "rifle.present", { transition: 2 }),
+            position(4, "rifle.vertical", { transition: 2 }),
         ]);
-        expect(look.looks.map((l) => l.hold)).toEqual(["up", "rifle.present"]);
+        expect(look.looks.map((l) => l.hold)).toEqual(["up", "rifle.vertical"]);
         expect(look.events).toEqual([
             { from: 0, to: 0, look: 0, fromLook: null },
             { from: 3, to: 4, look: 1, fromLook: 0 },
@@ -45,10 +45,10 @@ describe("performerLook: guard positions and moves", () => {
 
     it("shows the position underneath during a toss, and adds no look for it", () => {
         const look = lookOf("Rifle", [
-            position(4, "rifle.present", { transition: 2 }),
+            position(4, "rifle.vertical", { transition: 2 }),
             position(8, "rifle.toss1", { length: 2 }),
         ]);
-        expect(look.looks.map((l) => l.hold)).toEqual(["up", "rifle.present"]);
+        expect(look.looks.map((l) => l.hold)).toEqual(["up", "rifle.vertical"]);
         // the toss is in the poses, for the 3D View
         expect(look.poses.filter((e) => e.work)).toHaveLength(1);
         // its look event is the position, with nothing to fade from
@@ -58,21 +58,21 @@ describe("performerLook: guard positions and moves", () => {
     });
 
     it("shows a position that comes in after a toss from that count, not before", () => {
-        for (const present of [
-            position(6, "rifle.present", { transition: 0 }),
-            position(7, "rifle.present", { transition: 1 }),
+        for (const vertical of [
+            position(6, "rifle.vertical", { transition: 0 }),
+            position(7, "rifle.vertical", { transition: 1 }),
         ]) {
             const look = lookOf("Rifle", [
                 position(5, "rifle.toss1", { length: 4 }),
-                present,
+                vertical,
             ]);
-            // the toss settles into present, which arrives on 9: one move, two looks
+            // the toss settles into vertical, which arrives on 9: one move, two looks
             const [work] = look.poses.filter((e) => e.work);
             expect(work).toMatchObject({
                 from: 4.5,
                 to: 10,
                 fromState: "up",
-                state: "rifle.present",
+                state: "rifle.vertical",
             });
             const before = look.events.filter((e) => e.from < 9);
             expect(before.map((e) => look.looks[e.look].hold)).toEqual([
@@ -82,20 +82,20 @@ describe("performerLook: guard positions and moves", () => {
             const after = look.events.filter((e) => e.from >= 9);
             expect(after.map((e) => [e.from, look.looks[e.look].hold])).toEqual(
                 [
-                    [9, "rifle.present"],
-                    [10, "rifle.present"],
+                    [9, "rifle.vertical"],
+                    [10, "rifle.vertical"],
                 ],
             );
             expect(look.events.every((e) => e.fromLook === null)).toBe(true);
         }
     });
 
-    it("names the present look from count 7 when present is cued on the count after a toss", () => {
+    it("names the vertical look from count 7 when vertical is cued on the count after a toss", () => {
         const look = lookOf("Rifle", [
             position(5, "rifle.toss1", { length: 2 }),
-            position(7, "rifle.present"),
+            position(7, "rifle.vertical"),
         ]);
-        expect(look.looks.map((l) => l.hold)).toEqual(["up", "rifle.present"]);
+        expect(look.looks.map((l) => l.hold)).toEqual(["up", "rifle.vertical"]);
         expect(look.events).toEqual([
             { from: 0, to: 0, look: 0, fromLook: null },
             { from: 4.5, to: 7, look: 0, fromLook: null },

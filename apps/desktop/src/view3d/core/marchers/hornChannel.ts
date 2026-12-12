@@ -5,7 +5,7 @@
  * move (a toss or spin) over the position underneath it.
  *
  * A hold is a horn state ("up", "carry", "trail") or a guard position by its
- * id ("rifle.present"): `HoldRef`.
+ * id ("rifle.vertical"): `HoldRef`.
  *
  * Timing, in the show's count clock (the number `c` is count c's click):
  *

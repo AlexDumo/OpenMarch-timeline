@@ -2,6 +2,7 @@
  * A small toss and a small spin for the sampler's own tests. The real
  * moves live in the family files; these only exercise the player.
  */
+import { unit } from "../../instruments/arm";
 import type { Hold } from "../../instruments/holds";
 import type { Vec3 } from "../../instruments/mesh";
 import type { GuardMove, MoveKey } from "../move";
@@ -11,7 +12,33 @@ const level = (origin: Vec3): Hold["instrument"] => ({
     bellAxis: [1, 0, 0], // the tip to the performer's left
     capsAxis: [0, 1, 0],
 });
-/** Both hands where port arms has them: the right at the origin, the left 0.36 m up the piece. */
+/**
+ * A rifle held level at the waist with both hands' wrists on its line, the
+ * right at the origin and the left 0.36 m up it, no roll said: the rifle's
+ * `up` before right flat (owner, 2026-12-12). The checks' own tests use it,
+ * so they test the checks and not the rifle's positions.
+ */
+export const LEVEL: Hold = {
+    family: "rifle",
+    state: "up",
+    right: {
+        elbow: [-0.276, 1.217, 0.033],
+        wrist: [-0.15, 1.08, 0.22],
+        fingers: unit([0.5, 0, 0.85]),
+    },
+    left: {
+        elbow: [0.301, 1.23, 0.022],
+        wrist: [0.21, 1.08, 0.22],
+        fingers: unit([-0.5, 0, 0.85]),
+    },
+    instrument: {
+        origin: [-0.15, 1.08, 0.22],
+        bellAxis: [1, 0, 0],
+        capsAxis: [0, 1, 0],
+    },
+};
+
+/** Both hands where `LEVEL` has them: the right at the origin, the left 0.36 m up the piece. */
 const BOTH = { right: { on: 0 }, left: { on: 0.36 } } as const;
 
 export const RELEASE: Vec3 = [-0.18, 1.3, 0.3];

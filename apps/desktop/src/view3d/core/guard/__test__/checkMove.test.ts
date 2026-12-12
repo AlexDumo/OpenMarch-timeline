@@ -6,11 +6,10 @@ import type { Hold } from "../../instruments/holds";
 import type { GuardMove } from "../move";
 import { sampleMove } from "../sample";
 import { checkChange, checkMove } from "./checkMove";
-import { SPIN, TOSS, tossWith } from "./fixtures";
+import { LEVEL, SPIN, TOSS, tossWith } from "./fixtures";
 
-const PORT = holdOf("rifle", "rifle.portArms");
-const PRESENT = holdOf("rifle", "rifle.present");
-const rifle = { from: PORT, to: PORT };
+const VERTICAL = holdOf("rifle", "rifle.vertical");
+const rifle = { from: LEVEL, to: LEVEL };
 
 const level = (origin: Vec3) => ({ ...TOSS.keys[1].piece, origin });
 /** The fixture toss released and caught at `release` and `caught`. */
@@ -26,14 +25,14 @@ const tossAt = (release: Vec3, caught: Vec3): GuardMove => ({
 describe("checkMove", () => {
     it("passes a sound toss between any two positions", () => {
         checkMove(TOSS, rifle);
-        checkMove(TOSS, { from: PRESENT, to: PORT });
-        checkMove(TOSS, { from: PORT, to: PRESENT });
+        checkMove(TOSS, { from: VERTICAL, to: LEVEL });
+        checkMove(TOSS, { from: LEVEL, to: VERTICAL });
         checkMove(tossWith({ catchEarly: 0.5, turns: 2 }), rifle);
     });
 
     it("passes a sound spin", () => {
         checkMove(SPIN, rifle);
-        checkMove(SPIN, { from: PRESENT, to: PORT });
+        checkMove(SPIN, { from: VERTICAL, to: LEVEL });
     });
 
     it("says which move, length, tempo and count failed", () => {
@@ -156,18 +155,18 @@ describe("checkMove", () => {
     });
 
     it("fails a move out of a position with no hand on the piece", () => {
-        // port arms with both hands 0.15 m behind the rifle, at the belly
+        // the level hold with both hands 0.15 m behind the rifle, at the belly
         const back = (wrist: Vec3): Vec3 => [
             wrist[0],
             wrist[1],
             wrist[2] - 0.15,
         ];
         const off: Hold = {
-            ...PORT,
-            right: { ...PORT.right, wrist: back(PORT.right.wrist) },
-            left: { ...PORT.left, wrist: back(PORT.left.wrist) },
+            ...LEVEL,
+            right: { ...LEVEL.right, wrist: back(LEVEL.right.wrist) },
+            left: { ...LEVEL.left, wrist: back(LEVEL.left.wrist) },
         };
-        expect(() => checkMove(TOSS, { from: off, to: PORT })).toThrow(
+        expect(() => checkMove(TOSS, { from: off, to: LEVEL })).toThrow(
             /^test\.toss L=2 0\.25s\/count t=-0\.500: no hand is on the piece/,
         );
     });
@@ -328,7 +327,7 @@ describe("checkMove", () => {
 });
 
 describe("checkChange", () => {
-    /** Port arms moved by `by`, hands and all. */
+    /** The level hold moved by `by`, hands and all. */
     const moved = (by: Vec3): Hold => {
         const at = (p: Vec3): Vec3 => [
             p[0] + by[0],
@@ -336,35 +335,35 @@ describe("checkChange", () => {
             p[2] + by[2],
         ];
         return {
-            ...PORT,
-            right: { ...PORT.right, wrist: at(PORT.right.wrist) },
-            left: { ...PORT.left, wrist: at(PORT.left.wrist) },
+            ...LEVEL,
+            right: { ...LEVEL.right, wrist: at(LEVEL.right.wrist) },
+            left: { ...LEVEL.left, wrist: at(LEVEL.left.wrist) },
             instrument: {
-                ...PORT.instrument,
-                origin: at(PORT.instrument.origin),
+                ...LEVEL.instrument,
+                origin: at(LEVEL.instrument.origin),
             },
         };
     };
 
     it("passes a sound change, each way", () => {
-        checkChange(PORT, PRESENT);
-        checkChange(PRESENT, PORT);
+        checkChange(LEVEL, VERTICAL);
+        checkChange(VERTICAL, LEVEL);
     });
 
     it("says which change failed and how far through it", () => {
         // the rifle pushed half a meter further forward than the arms are long
-        expect(() => checkChange(PORT, moved([0, 0, 0.5]))).toThrow(
+        expect(() => checkChange(LEVEL, moved([0, 0, 0.5]))).toThrow(
             /^rifle up to up u=\d\.\d{3}: the (right|left) wrist is .* out of reach/,
         );
     });
 
     it("fails a change that takes the piece through the body", () => {
         // from in front of the waist to behind the back
-        expect(() => checkChange(PORT, moved([0, 0, -0.42]))).toThrow(
+        expect(() => checkChange(LEVEL, moved([0, 0, -0.42]))).toThrow(
             /the piece is inside the torso/,
         );
         // and up in front of the chest into the face
-        expect(() => checkChange(PORT, moved([0, 0.54, -0.1]))).toThrow(
+        expect(() => checkChange(LEVEL, moved([0, 0.54, -0.1]))).toThrow(
             /the piece is inside the head/,
         );
     });
@@ -372,12 +371,12 @@ describe("checkChange", () => {
     it("fails a hand that holds the piece at both ends but not on the way", () => {
         // the sampler under test lifts the right hand off the rifle halfway
         const lifted: Parameters<typeof checkChange>[2] = (from, to, u) => {
-            const h = u === 0 ? from : u === 1 ? to : PORT;
+            const h = u === 0 ? from : u === 1 ? to : LEVEL;
             if (u < 0.4 || u > 0.6) return h;
             const [x, y, z] = h.right.wrist;
             return { ...h, right: { ...h.right, wrist: [x, y + 0.15, z] } };
         };
-        expect(() => checkChange(PORT, PORT, lifted)).toThrow(
+        expect(() => checkChange(LEVEL, LEVEL, lifted)).toThrow(
             /the right hand holds the piece at both ends, but its wrist is 0\.150 m from it/,
         );
     });

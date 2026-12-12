@@ -6,7 +6,9 @@ import before from "./holds-before.json";
 /**
  * Every family's hold in every state, as `hold()` gave it before the guard
  * tables moved out of `holds.ts` (captured from the untouched code). Moving
- * them must change nothing a performer draws.
+ * them must change nothing a performer draws. The rifle's rows are the one
+ * change on purpose: right flat in every state (owner, 2026-12-12), captured
+ * again then and the other rows left as they were.
  */
 const FAMILIES: HoldFamily[] = [
     "trumpet",

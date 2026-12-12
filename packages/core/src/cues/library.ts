@@ -188,10 +188,29 @@ export const VISIBLE_OFF = "builtin:visible.off";
 /** The Visible value that puts a marcher or prop on the field, everyone's default. */
 export const VISIBLE_ON = "builtin:visible.on";
 
+/**
+ * Built-in ids a show may have stored that the library has since renamed,
+ * to the id each is now. Looking a value up goes through this, so compile
+ * and every reader of its segments see the new id; no picker offers an
+ * old one, since `CUE_LIBRARY` doesn't list it. Never remove an entry:
+ * shows keep the ids they stored.
+ */
+export const CUE_VALUE_ALIASES: Readonly<Record<string, string>> = {
+    // modern color guard names, not military ones (owner, 2026-12-12)
+    "builtin:rifle.portArms": "builtin:rifle.rightFlat",
+    "builtin:rifle.present": "builtin:rifle.vertical",
+};
+
+/** The id a stored value id names today: its alias's, or itself. */
+export function currentCueValueId(id: string): string {
+    return Object.hasOwn(CUE_VALUE_ALIASES, id) ? CUE_VALUE_ALIASES[id]! : id;
+}
+
 const BY_ID = new Map(CUE_LIBRARY.map((v) => [v.id, v]));
 
+/** A built-in value by its id, or by an old id it was renamed from. */
 export function cueLibraryValue(id: string): CueValue | undefined {
-    return BY_ID.get(id);
+    return BY_ID.get(currentCueValueId(id));
 }
 
 /** Looks a cue value up in the built-in library or the values the show adds. */
@@ -211,7 +230,9 @@ export function equipmentValue(item: CueEquipment): CueValue {
 
 /**
  * A lookup over the built-ins plus the values the show adds. A built-in wins
- * over an added value of the same id, and of two added values the first.
+ * over an added value of the same id, and of two added values the first. A
+ * renamed built-in's old id gives the value under its new id
+ * (`CUE_VALUE_ALIASES`).
  */
 export function cueValueLookup(
     added: readonly CueValue[] = [],
@@ -219,7 +240,7 @@ export function cueValueLookup(
     const shown = new Map<string, CueValue>();
     for (const value of added)
         if (!shown.has(value.id)) shown.set(value.id, value);
-    return (id) => BY_ID.get(id) ?? shown.get(id);
+    return (id) => cueLibraryValue(id) ?? shown.get(id);
 }
 
 /** A value's settings: its defaults, overridden by the cue's own. */
@@ -236,7 +257,7 @@ const DEFAULT_POSITION: Record<PerformerCarry, string | null> = {
     winds: "builtin:horn.up",
     battery: "builtin:battery.playing",
     flag: "builtin:flag.set",
-    rifle: "builtin:rifle.portArms",
+    rifle: "builtin:rifle.rightFlat",
     sabre: "builtin:sabre.set",
     none: null,
 };

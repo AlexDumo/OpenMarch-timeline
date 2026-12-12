@@ -189,14 +189,14 @@ Each type controls one parameter and is one lane on the timeline (section
 7.3). Cues of different types never touch each other: a Position cue leaves
 Facing alone.
 
-| Group     | Cue type  | Parameter                 | Values                                                                     | Default                  | Built                                     |
-| --------- | --------- | ------------------------- | -------------------------------------------------------------------------- | ------------------------ | ----------------------------------------- |
-| Equipment | Equipment | What the performer holds  | A catalog item (guard, brass, woodwinds, drums), their own, nothing        | The section's usual      | End to end (fork #992)                    |
-| Equipment | Position  | How it is held            | Horn up, down, trail; sticks playing, in, down; set, port, present; tosses | Up, playing or set       | Compile; 3D horn holds. No editor         |
-| Equipment | Silk      | A held flag's design      | Plain color; artwork later                                                 | The section's color      | Compile only                              |
-| Looks     | Look      | Which uniform look        | A look from #972                                                           | The band or guard look   | Compile only; waits on #972               |
-| Facing    | Facing    | Where the performer faces | Front, back, side 1, side 2, direction of travel, an angle, toward a point | Front; bass drums side 2 | Compile; 3D headings. No editor           |
-| Body      | Posture   | The body's posture        | Neutral, kneel; body visuals later                                         | Neutral                  | Compile; the 3D feet stand. No kneel pose |
+| Group     | Cue type  | Parameter                 | Values                                                                             | Default                  | Built                                     |
+| --------- | --------- | ------------------------- | ---------------------------------------------------------------------------------- | ------------------------ | ----------------------------------------- |
+| Equipment | Equipment | What the performer holds  | A catalog item (guard, brass, woodwinds, drums), their own, nothing                | The section's usual      | End to end (fork #992)                    |
+| Equipment | Position  | How it is held            | Horn up, down, trail; sticks playing, in, down; set, port, flats, vertical; tosses | Up, playing or set       | Compile; 3D horn holds. No editor         |
+| Equipment | Silk      | A held flag's design      | Plain color; artwork later                                                         | The section's color      | Compile only                              |
+| Looks     | Look      | Which uniform look        | A look from #972                                                                   | The band or guard look   | Compile only; waits on #972               |
+| Facing    | Facing    | Where the performer faces | Front, back, side 1, side 2, direction of travel, an angle, toward a point         | Front; bass drums side 2 | Compile; 3D headings. No editor           |
+| Body      | Posture   | The body's posture        | Neutral, kneel; body visuals later                                                 | Neutral                  | Compile; the 3D feet stand. No kneel pose |
 
 - Equipment, Look and Facing are naturally lasting; a toss is momentary only.
   The choice stays open wherever it makes sense.
@@ -281,8 +281,8 @@ can add values of its own, such as a section's equipment.
   trail ("Trail"). Snap by default.
 - **Position, battery:** playing ("Play"), sticks in ("In"), sticks down
   ("Down").
-- **Position, guard:** flag set ("Set"), port ("Port"); rifle port arms
-  ("Port"), present ("Pres"); sabre set ("Set"). Tosses, momentary only and 2
+- **Position, guard:** flag set ("Set"), port ("Port"); rifle right flat
+  ("R flat"), left flat ("L flat"), vertical ("Vert"); sabre set ("Set"). Tosses, momentary only and 2
   counts by default: flag drop spin and single toss; rifle drop spin, single
   and double toss; sabre single toss.
 - **Silk:** plain ("Plain"), in the section's 2D color by default.
@@ -292,7 +292,7 @@ can add values of its own, such as a section's equipment.
 - **Posture:** neutral ("—"), kneel (3 counts by default; shows only on holds).
 
 In the 3D View the horn holds animate, and so do the guard positions that
-have a pose (`rifle.portArms`, `rifle.present`) and two guard moves: the
+have a pose (`rifle.rightFlat`, `rifle.leftFlat`, `rifle.vertical`) and two guard moves: the
 rifle single toss (`rifle.toss1`) and the flag drop spin (`flag.dropSpin`).
 Changing between holds where one is a guard position plays a blended
 change, and a move plays over the position underneath it, or out of it and
@@ -301,7 +301,7 @@ positions, the flag and sabre positions (none yet), and every toss or
 spin without a move (rifle drop spin and double toss, flag single toss,
 sabre single toss) keep the hold underneath (`hornChannel.ts`). How moves
 are written and checked is in [guard/README.md](guard/README.md); the rules
-are in technique.md. Rifle present and the rifle single are first takes to
+are in technique.md. Rifle vertical and the rifle single are first takes to
 check against video.
 
 Later additions (out of scope here): sit, lie down, horn flourishes, swing
@@ -532,7 +532,7 @@ from the planner.
 - **Transitions are baked rows**, not matrix lerps, so a horn snap doesn't
   shrink bones.
 - **Guard rows are sampled.** A change between two holds where either is a
-  guard position (`gpos:rifle:up>rifle.present`) and a guard move
+  guard position (`gpos:rifle:up>rifle.vertical`) and a guard move
   (`work:rifle:rifle.toss1:up>up:L2:a0.5`: family, move, the position under
   it when it starts and the one it settles into, the length it plays at, its
   bucketed seconds in the air) are baked pose by pose from `sampleChange`

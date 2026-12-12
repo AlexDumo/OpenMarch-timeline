@@ -288,7 +288,11 @@ describe("the arms' turn about their length (#980)", () => {
 
     it("turns the hand by a hold's hand turn, the forearm half as far and the upper arm not at all", async () => {
         const sk = await skeleton();
-        const h = hold("rifle", "up");
+        // the rifle's up with no turn of its own, so "no turn" is the bend plane's rule
+        const up = hold("rifle", "up");
+        const { handTurn: _r, ...right } = up.right;
+        const { handTurn: _l, ...left } = up.left;
+        const h = { ...up, right, left };
         const turned = (handTurn: number) =>
             poseArms(sk, {
                 ...h,

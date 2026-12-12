@@ -129,7 +129,7 @@ describe("defaults (ADR 0015 D-2)", () => {
         expect(only(1, "facing").value).toBe("builtin:facing.front");
         expect(only(1, "posture").value).toBe("builtin:posture.neutral");
         expect(only(3, "position").value).toBe("builtin:battery.playing");
-        expect(only(4, "position").value).toBe("builtin:rifle.portArms");
+        expect(only(4, "position").value).toBe("builtin:rifle.rightFlat");
         expect(only(4, "look").value).toBe("builtin:look.guard");
     });
 
@@ -389,9 +389,9 @@ describe("lasting and momentary cues (ADR 0015 D-2)", () => {
             cue(11, "position", 16, "builtin:rifle.toss1", [4], { length: 4 }),
         ]);
         expect(shape(compiled.segments(4, "position"))).toEqual([
-            [0, 16, "default", "builtin:rifle.portArms"],
+            [0, 16, "default", "builtin:rifle.rightFlat"],
             [16, 20, "momentary", "builtin:rifle.toss1"],
-            [20, 32, "default", "builtin:rifle.portArms"],
+            [20, 32, "default", "builtin:rifle.rightFlat"],
         ]);
         expect(compiled.flags).toEqual([
             { kind: "kind_not_allowed", cueIds: [10], marcherIds: [4] },
@@ -529,7 +529,7 @@ describe("where a value applies (ADR 0015 D-3)", () => {
             cue(13, "position", 16, "builtin:rifle.present", [4]),
         ]);
         expect(shape(compiled.segments(4, "position"))).toEqual([
-            [0, 8, "default", "builtin:rifle.portArms"],
+            [0, 8, "default", "builtin:rifle.rightFlat"],
             [8, 12, "default", "builtin:sabre.set"],
             [12, 14, "momentary", "builtin:sabre.toss1"],
             [14, 32, "default", "builtin:sabre.set"],
@@ -546,6 +546,7 @@ describe("where a value applies (ADR 0015 D-3)", () => {
     });
 
     it("returns Position to the new equipment's default when Equipment changes", () => {
+        // the cues store present's old id: it compiles as vertical, its new name
         const compiled = compile([
             cue(10, "position", 4, "builtin:rifle.present", [4]),
             cue(11, "equipment", 8, "builtin:equipment.flag", [4], {
@@ -554,15 +555,30 @@ describe("where a value applies (ADR 0015 D-3)", () => {
             cue(12, "position", 20, "builtin:rifle.present", [4]),
         ]);
         expect(shape(compiled.segments(4, "position"))).toEqual([
-            [0, 4, "default", "builtin:rifle.portArms"],
-            [4, 4, "transition", "builtin:rifle.present"],
-            [4, 8, "lasting", "builtin:rifle.present"],
+            [0, 4, "default", "builtin:rifle.rightFlat"],
+            [4, 4, "transition", "builtin:rifle.vertical"],
+            [4, 8, "lasting", "builtin:rifle.vertical"],
             // the flag's default, then the rifle's again: until the next cue
             [8, 16, "default", "builtin:flag.set"],
-            [16, 20, "default", "builtin:rifle.portArms"],
-            [20, 20, "transition", "builtin:rifle.present"],
-            [20, 32, "lasting", "builtin:rifle.present"],
+            [16, 20, "default", "builtin:rifle.rightFlat"],
+            [20, 20, "transition", "builtin:rifle.vertical"],
+            [20, 32, "lasting", "builtin:rifle.vertical"],
         ]);
+    });
+
+    it("compiles a rifle position stored under its old id as its new one, unflagged", () => {
+        const compiled = compile([
+            cue(10, "position", 4, "builtin:rifle.present", [4]),
+            cue(11, "position", 12, "builtin:rifle.portArms", [4]),
+        ]);
+        expect(shape(compiled.segments(4, "position"))).toEqual([
+            [0, 4, "default", "builtin:rifle.rightFlat"],
+            [4, 4, "transition", "builtin:rifle.vertical"],
+            [4, 12, "lasting", "builtin:rifle.vertical"],
+            [12, 12, "transition", "builtin:rifle.rightFlat"],
+            [12, 32, "lasting", "builtin:rifle.rightFlat"],
+        ]);
+        expect(compiled.flags).toEqual([]);
     });
 
     it("ends a momentary Position cue when Equipment changes under it", () => {
@@ -571,7 +587,7 @@ describe("where a value applies (ADR 0015 D-3)", () => {
             cue(11, "equipment", 8, "builtin:equipment.flag", [4]),
         ]);
         expect(shape(compiled.segments(4, "position"))).toEqual([
-            [0, 6, "default", "builtin:rifle.portArms"],
+            [0, 6, "default", "builtin:rifle.rightFlat"],
             [6, 8, "momentary", "builtin:rifle.toss2"],
             [8, 32, "default", "builtin:flag.set"],
         ]);
@@ -723,7 +739,7 @@ describe("recompile", () => {
         );
         // the flag arrives after the port cue now, so it no longer fits
         expect(shape(next.segments(4, "position"))).toEqual([
-            [0, 20, "default", "builtin:rifle.portArms"],
+            [0, 20, "default", "builtin:rifle.rightFlat"],
             [20, 32, "default", "builtin:flag.set"],
         ]);
         expect(next.segments(1, "facing")).toBe(first.segments(1, "facing"));

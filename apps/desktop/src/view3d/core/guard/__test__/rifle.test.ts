@@ -18,17 +18,18 @@ import { palmOf } from "../pose";
 import { sampleMove, type MoveContext } from "../sample";
 import { checkMove } from "./checkMove";
 
-const PORT = holdOf("rifle", "rifle.portArms");
-const PRESENT = holdOf("rifle", "rifle.present");
+const RIGHT_FLAT = holdOf("rifle", "rifle.rightFlat");
+const LEFT_FLAT = holdOf("rifle", "rifle.leftFlat");
+const VERTICAL = holdOf("rifle", "rifle.vertical");
 const TOSS = guardMoveOf("builtin:rifle.toss1")!;
 const AIR = TOSS.air!;
 
-/** A cue of `length` counts between port arms, at 120 bpm unless told. */
+/** A cue of `length` counts in right flat, at 120 bpm unless told. */
 const ctx = (length: number, secondsPerCount = 0.5): MoveContext => ({
     length,
     airSeconds: airBucket((length - 1) * secondsPerCount),
-    from: PORT,
-    to: PORT,
+    from: RIGHT_FLAT,
+    to: RIGHT_FLAT,
 });
 const at = (t: number, length = 2): Hold =>
     sampleMove(TOSS, ctx(length), t).hold;
@@ -55,13 +56,17 @@ describe("the rifle single toss", () => {
         expect(AIR.balance).toBeLessThan(0.205);
     });
 
-    it("passes the move checks from port arms", () =>
-        checkMove(TOSS, { from: PORT, to: PORT, lengths: [2, 3, 6] }));
+    it("passes the move checks in right flat", () =>
+        checkMove(TOSS, {
+            from: RIGHT_FLAT,
+            to: RIGHT_FLAT,
+            lengths: [2, 3, 6],
+        }));
 
-    it("passes the move checks from present", () => {
-        checkMove(TOSS, { from: PRESENT, to: PRESENT });
-        checkMove(TOSS, { from: PRESENT, to: PORT });
-        checkMove(TOSS, { from: PORT, to: PRESENT });
+    it("passes the move checks from and into every rifle position", () => {
+        const all = [RIGHT_FLAT, LEFT_FLAT, VERTICAL];
+        for (const from of all)
+            for (const to of all) checkMove(TOSS, { from, to });
     });
 
     it("releases at shoulder height and peaks about 1 ft above it at 120 bpm, length 2", () => {

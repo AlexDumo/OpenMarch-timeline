@@ -97,8 +97,8 @@ describe("a guard move", () => {
     const toss = {
         from: 4.5,
         to: 8,
-        state: "rifle.present" as const,
-        fromState: "rifle.present" as const,
+        state: "rifle.vertical" as const,
+        fromState: "rifle.vertical" as const,
         work: {
             move: "rifle.toss1",
             release: 5,
@@ -106,15 +106,15 @@ describe("a guard move", () => {
             airSeconds: 0.5,
         },
     };
-    const work = "work:rifle:rifle.toss1:rifle.present>rifle.present:L2:a0.5";
+    const work = "work:rifle:rifle.toss1:rifle.vertical>rifle.vertical:L2:a0.5";
     const rows = {
-        "hold:rifle:rifle.present": { row: 3, frames: 1, counts: 1 / 30 },
+        "hold:rifle:rifle.vertical": { row: 3, frames: 1, counts: 1 / 30 },
         [work]: { row: 5, frames: 105, counts: 3.5 },
     };
 
     it("names its own row and the hold row of the position underneath", () => {
         expect(hornRowsOf([toss], "rifle").sort()).toEqual([
-            "hold:rifle:rifle.present",
+            "hold:rifle:rifle.vertical",
             work,
         ]);
     });

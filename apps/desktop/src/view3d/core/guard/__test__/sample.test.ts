@@ -30,20 +30,20 @@ import {
     tossWith,
 } from "./fixtures";
 
-const PORT = holdOf("rifle", "rifle.portArms");
-const PRESENT = holdOf("rifle", "rifle.present");
+const RIGHT_FLAT = holdOf("rifle", "rifle.rightFlat");
+const VERTICAL = holdOf("rifle", "rifle.vertical");
 
 const ctx = (length: number, secondsPerCount = 0.5): MoveContext => ({
     length,
     airSeconds: airBucket((length - 1) * secondsPerCount),
-    from: PORT,
-    to: PORT,
+    from: RIGHT_FLAT,
+    to: RIGHT_FLAT,
 });
 const spinCtx = (length: number): MoveContext => ({
     length,
     airSeconds: 0.25,
-    from: PORT,
-    to: PRESENT,
+    from: RIGHT_FLAT,
+    to: VERTICAL,
 });
 const balanceOf = (h: Hold): Vec3 =>
     add(h.instrument.origin, mul(h.instrument.bellAxis, BALANCE));
@@ -104,7 +104,7 @@ describe("a toss", () => {
             keys: [{ ...TOSS.keys[0], left: free }, TOSS.keys[1]],
         };
         const c = ctx(2);
-        expect(sampleMove(move, c, -0.5).on.left).toBe(true); // port arms
+        expect(sampleMove(move, c, -0.5).on.left).toBe(true); // right flat
         expect(sampleMove(move, c, -0.4).on.left).toBe(false);
         expect(sampleMove(move, c, -0.25).on.left).toBe(false);
         expect(sampleMove(move, c, -0.1).on).toEqual({
@@ -115,11 +115,11 @@ describe("a toss", () => {
     });
 
     it("starts in the position underneath and ends in the one after", () => {
-        const c = { ...ctx(2), to: PRESENT };
-        expect(sampleMove(TOSS, c, -0.5).hold).toEqual(PORT);
-        expect(sampleMove(TOSS, c, 2).hold).toEqual(PRESENT);
-        expect(sampleMove(TOSS, c, 3).hold).toEqual(PRESENT);
-        expect(sampleMove(TOSS, c, 1.5).hold.state).toBe("rifle.present");
+        const c = { ...ctx(2), to: VERTICAL };
+        expect(sampleMove(TOSS, c, -0.5).hold).toEqual(RIGHT_FLAT);
+        expect(sampleMove(TOSS, c, 2).hold).toEqual(VERTICAL);
+        expect(sampleMove(TOSS, c, 3).hold).toEqual(VERTICAL);
+        expect(sampleMove(TOSS, c, 1.5).hold.state).toBe("rifle.vertical");
     });
 
     it("goes through its prep keys and leaves from the release key", () => {
@@ -201,7 +201,7 @@ describe("a toss", () => {
         const caught = sampleMove(early, c, 1.5);
         expect(caught.inAir).toBe(false);
         close(caught.hold.instrument.origin, CATCH);
-        expect(sampleMove(early, c, 3).hold).toEqual(PORT);
+        expect(sampleMove(early, c, 3).hold).toEqual(RIGHT_FLAT);
         // one turn in a count and a half
         expect(sampleMove(early, c, 1).turnRate).toBeCloseTo(1 / 1.5, 9);
     });
@@ -210,8 +210,8 @@ describe("a toss", () => {
         const c = ctx(2);
         close(sampleMove(TOSS, c, 1).hold.instrument.origin, CATCH);
         const half = sampleMove(TOSS, c, 1.5).hold.instrument.origin;
-        close(half, mul(add(CATCH, PORT.instrument.origin), 0.5));
-        expect(sampleMove(TOSS, c, 2).hold).toEqual(PORT);
+        close(half, mul(add(CATCH, RIGHT_FLAT.instrument.origin), 0.5));
+        expect(sampleMove(TOSS, c, 2).hold).toEqual(RIGHT_FLAT);
     });
 
     it("treats a too-short cue as the minimum length", () => {
@@ -349,15 +349,15 @@ describe("a spin", () => {
 
     it("blends in from the position before over a quarter count and out to the one after", () => {
         const c = spinCtx(4);
-        expect(sampleMove(SPIN, c, 0).hold).toEqual(PORT);
+        expect(sampleMove(SPIN, c, 0).hold).toEqual(RIGHT_FLAT);
         const start = sampleMove(SPIN, c, 0.125).hold.instrument.origin;
-        close(start, mul(add(PORT.instrument.origin, SPIN_CENTER), 0.5));
+        close(start, mul(add(RIGHT_FLAT.instrument.origin, SPIN_CENTER), 0.5));
         close(sampleMove(SPIN, c, 0.25).hold.instrument.origin, SPIN_CENTER);
         close(sampleMove(SPIN, c, 3.75).hold.instrument.origin, SPIN_CENTER);
         const end = sampleMove(SPIN, c, 3.875).hold.instrument.origin;
-        close(end, mul(add(PRESENT.instrument.origin, SPIN_CENTER), 0.5));
-        expect(sampleMove(SPIN, c, 4).hold).toEqual(PRESENT);
-        expect(sampleMove(SPIN, c, 5).hold).toEqual(PRESENT);
+        close(end, mul(add(VERTICAL.instrument.origin, SPIN_CENTER), 0.5));
+        expect(sampleMove(SPIN, c, 4).hold).toEqual(VERTICAL);
+        expect(sampleMove(SPIN, c, 5).hold).toEqual(VERTICAL);
         // both hands can stay on the rifle through the blends, and do
         for (const t of [0, 0.125, 0.25, 2, 3.875, 4])
             expect(sampleMove(SPIN, c, t).on).toEqual({
@@ -385,32 +385,37 @@ describe("a spin", () => {
 
 describe("a change between two positions", () => {
     it("a change keeps both hands on the piece", () => {
-        const mid = sampleChange(PORT, PRESENT, 0.5);
-        const [a, b, m] = [PORT, PRESENT, mid].map((h) =>
+        const mid = sampleChange(RIGHT_FLAT, VERTICAL, 0.5);
+        const [a, b, m] = [RIGHT_FLAT, VERTICAL, mid].map((h) =>
             frameOf(h.instrument),
         );
         for (const side of ["right", "left"] as const) {
-            const from = toFrame(a, PORT[side].wrist);
-            const to = toFrame(b, PRESENT[side].wrist);
+            const from = toFrame(a, RIGHT_FLAT[side].wrist);
+            const to = toFrame(b, VERTICAL[side].wrist);
             close(toFrame(m, mid[side].wrist), mul(add(from, to), 0.5));
         }
         close(
             mid.instrument.origin,
-            mul(add(PORT.instrument.origin, PRESENT.instrument.origin), 0.5),
+            mul(
+                add(RIGHT_FLAT.instrument.origin, VERTICAL.instrument.origin),
+                0.5,
+            ),
         );
     });
 
     it("is the first position at 0 and the second at 1", () => {
-        expect(sampleChange(PORT, PRESENT, 0)).toEqual(PORT);
-        expect(sampleChange(PORT, PRESENT, 1)).toEqual(PRESENT);
-        expect(sampleChange(PORT, PRESENT, 0.3).state).toBe("rifle.present");
+        expect(sampleChange(RIGHT_FLAT, VERTICAL, 0)).toEqual(RIGHT_FLAT);
+        expect(sampleChange(RIGHT_FLAT, VERTICAL, 1)).toEqual(VERTICAL);
+        expect(sampleChange(RIGHT_FLAT, VERTICAL, 0.3).state).toBe(
+            "rifle.vertical",
+        );
     });
 
     it("turns the piece the short way, eased at both ends", () => {
         const turnAt = (u: number) =>
             angleBetween(
-                frameOf(PORT.instrument).q,
-                frameOf(sampleChange(PORT, PRESENT, u).instrument).q,
+                frameOf(RIGHT_FLAT.instrument).q,
+                frameOf(sampleChange(RIGHT_FLAT, VERTICAL, u).instrument).q,
             );
         const whole = turnAt(1);
         expect(whole).toBeGreaterThan(Math.PI / 2 - 1e-6); // level to upright, at least
@@ -418,7 +423,8 @@ describe("a change between two positions", () => {
         expect(turnAt(0.5)).toBeCloseTo(whole / 2, 6);
         // smoothstep: a tenth of the time is 2.8% of the turn
         expect(turnAt(0.1)).toBeCloseTo(whole * 0.028, 6);
-        const tip = sampleChange(PORT, PRESENT, 0.37).instrument.bellAxis;
+        const tip = sampleChange(RIGHT_FLAT, VERTICAL, 0.37).instrument
+            .bellAxis;
         expect(Math.hypot(...tip)).toBeCloseTo(1, 9);
     });
 });

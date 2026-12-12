@@ -63,7 +63,7 @@ positions, at any length and tempo. It is for looking at the moves in
 ```bash
 pnpm run view3d-web:dev
 # then open
-# http://localhost:5173/scrub/?piece=rifle&move=rifle.toss1&from=rifle.portArms&length=2&bpm=120&t=0.5&view=both
+# http://localhost:5173/scrub/?piece=rifle&move=rifle.toss1&from=rifle.rightFlat&length=2&bpm=120&t=0.5&view=both
 ```
 
 The query string holds the whole state, so a link shows one frame:
@@ -71,7 +71,7 @@ The query string holds the whole state, so a link shows one frame:
 | Key      | Values                                                                                  |
 | -------- | --------------------------------------------------------------------------------------- |
 | `piece`  | `flag`, `rifle`, `sabre`                                                                |
-| `move`   | a move's id (`rifle.toss1`), or a position (`rifle.present`, `up`)                      |
+| `move`   | a move's id (`rifle.toss1`), or a position (`rifle.vertical`, `up`)                     |
 | `from`   | the position under a move; with a position in `move`, the position the change starts in |
 | `to`     | the position a move settles into, when another arrives as its cue ends; absent: `from`  |
 | `length` | counts: the move's cue length, or how long the change takes                             |
@@ -101,7 +101,7 @@ quarter second, `AIR_BUCKET_S`). The ticks on the ground are 8-to-5 steps.
 ### Contact sheets
 
 ```bash
-pnpm run view3d-scrub:sheet --move rifle.toss1 --from rifle.portArms --length 2 --bpm 120 --out sheet.png
+pnpm run view3d-scrub:sheet --move rifle.toss1 --from rifle.rightFlat --length 2 --bpm 120 --out sheet.png
 ```
 
 One PNG: a row of front views over a row of side views, a frame every half

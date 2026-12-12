@@ -10,6 +10,13 @@
 import type { ArmTargets } from "./holds";
 import type { Vec3 } from "./mesh";
 
+/**
+ * Every performer plays with the head up 15 degrees (owner, 2026-11-10).
+ * Here rather than in `holds.ts`, which re-exports it, so the guard's pose
+ * code can use it without importing `holds.ts`, which imports the guard.
+ */
+export const HEAD_UP = { pitch: 15, roll: 0 } as const;
+
 export const unit = (v: Vec3): Vec3 => {
     const l = Math.hypot(v[0], v[1], v[2]) || 1;
     return [v[0] / l, v[1] / l, v[2] / l];

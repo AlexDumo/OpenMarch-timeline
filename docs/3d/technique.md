@@ -390,29 +390,38 @@ per height class, loaded only for a show with percussion.
 
 - Equipment basics: 6 ft flag, swing flag, double swing flag, weapon (rifle),
   sabre.
-- A drill rifle is held parallel to the ground: level across the front of the
-  body at the waist, butt at the right hip, muzzle to the performer's left,
-  right hand at the wrist of the stock and left hand on the fore-end. It is
-  painted solid white, so it must never read as chrome (owner, 2026-10-09).
+- **Color guard names and poses come from modern color guard** (WGI and
+  DCI choreography), never from military drill (owner, 2026-12-11 and
+  2026-12-12). Port arms and present were military terms; the 3D View
+  dropped them on 2026-12-12 (shows that stored them play right flat and
+  vertical).
+- A drill rifle is painted solid white, so it must never read as chrome
+  (owner, 2026-10-09).
+- **Right flat** is the rifle's resting position and every rifle
+  performer's with no Position cue (owner, 2026-12-12; replaces the
+  2026-10-09 carry's grips): level across the front of the body at the
+  waist, butt out past the right hip, tip to the performer's left. The
+  right hand is under the rifle at the neck (where the butt meets the
+  middle), palm up; the left hand on top of the edge of the tip, palm
+  down; the wrists below the elbows. Label "R flat".
+- **Left flat** (owner, 2026-12-12): the same line, the hands traded. The
+  left hand is under the rifle a third of its length back from the tip,
+  palm up; the right hand on top of the butt, palm down. Label "L flat".
+- **Vertical** (first take, 2026-12-11, named 2026-12-12; it was
+  "present"): the rifle stands on the body's center line, muzzle up, its
+  top toward the performer, a hand's width in front of the chest. The
+  right hand holds the wrist of the stock near the belly button and the
+  left the fore-end at chest height, each wrapping the rifle from its own
+  side. Not yet checked by the owner. Label "Vert".
 - A rifle toss trades the hands over and under (owner, 2026-12-11). It
-  leaves the hands with the left hand under the rifle, palm up, a third of
-  the rifle's length back from the tip, and the right hand on top of the
-  butt, palm down. It is caught with the left hand on top of the edge of the
-  tip, palm down, and the right hand under the curve where the butt meets
-  the middle of the rifle (the wrist of the stock), palm up. The prep takes
-  the hands from the position underneath to the release grips and the
-  settle takes them back (`LEFT_FLAT` and `RIGHT_FLAT` in
-  `core/guard/rifle.ts`).
-- Rifle present (first take, 2026-12-11): the rifle stands on the body's
-  center line, muzzle up, its top toward the performer, a hand's width in
-  front of the chest. The right hand holds the wrist of the stock near the
-  belly button and the left the fore-end at chest height, each wrapping
-  the rifle from its own side. Not yet checked by the owner. Port arms is
-  the rifle's level carry above.
+  leaves the hands in left flat's grips and is caught in right flat's
+  (`RIFLE_GRIPS` in `core/guard/rifle.ts`, one definition for both the
+  positions and the toss). The prep takes the hands from the position
+  underneath to the release grips and the settle takes them back.
 - First takes (2026-12-11), to check against video before they are rules:
   the rifle single turns clockwise as the performer sees it (the right
   hand pushes the butt down, the muzzle comes up on the performer's left
-  and goes over the top); rifle present as above; the elbows flare out at
+  and goes over the top); vertical as above; the elbows flare out at
   shoulder height at the catch; the flag drop spin's hands work at the tape where the silk starts
   and the pole turns about it. Each move's comment in `core/guard/` says
   what it follows.

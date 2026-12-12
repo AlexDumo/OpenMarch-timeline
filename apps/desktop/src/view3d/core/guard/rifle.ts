@@ -7,85 +7,9 @@
 import { add, armTo, mul, sub, unit } from "../instruments/arm";
 import type { Hold, HoldState } from "../instruments/holds";
 import type { Vec3 } from "../instruments/mesh";
-import type { GuardFamily } from "./index";
-import type { GuardMove } from "./move";
-
-/**
- * The rifle carried level (owner, 2026-10-09): across the front of the
- * body at the waist, top up, the butt out past the right hip and the
- * muzzle to the performer's left. The right hand holds the wrist of the
- * stock, the left the fore-end. Port arms, and every state's hold until a
- * Position cue says otherwise.
- */
-const RIFLE_LEVEL = (state: HoldState): Hold => ({
-    family: "rifle",
-    state,
-    right: {
-        elbow: [-0.276, 1.217, 0.033],
-        wrist: [-0.15, 1.08, 0.22],
-        fingers: unit([0.5, 0, 0.85]),
-    },
-    left: {
-        elbow: [0.301, 1.23, 0.022],
-        wrist: [0.21, 1.08, 0.22],
-        fingers: unit([-0.5, 0, 0.85]),
-    },
-    instrument: {
-        origin: [-0.15, 1.08, 0.22],
-        bellAxis: [1.0, 0.0, 0.0],
-        capsAxis: [0.0, 1.0, 0.0],
-    },
-});
-
-/**
- * Present, a first take: the rifle vertical on the body's center line,
- * muzzle up, its top toward the performer and the sling out front. The
- * right hand holds the wrist of the stock near the belly button, the left
- * the fore-end at chest height, the rifle a hand's width in front of the
- * chest. Each hand wraps the rifle from its own side, the fingers across
- * the front.
- */
-const PRESENT_GRIP: Vec3 = [0, 1.06, 0.25];
-const PRESENT_UP: Vec3 = [0, 1, 0];
-/** How far up the rifle the left hand holds the fore-end. */
-const PRESENT_FORE_END = 0.28;
-/** From the wrist to where the hand closes on the rifle. */
-const PRESENT_PALM = 0.07;
-const PRESENT_RIGHT_FINGERS: Vec3 = unit([0.7, 0, 0.7]);
-const PRESENT_LEFT_FINGERS: Vec3 = unit([-0.7, 0, 0.7]);
-const RIFLE_PRESENT: Hold = {
-    family: "rifle",
-    state: "rifle.present",
-    right: armTo(
-        "right",
-        sub(PRESENT_GRIP, mul(PRESENT_RIGHT_FINGERS, PRESENT_PALM)),
-        PRESENT_RIGHT_FINGERS,
-        [-1, -0.4, 0.2],
-    ),
-    left: armTo(
-        "left",
-        sub(
-            add(PRESENT_GRIP, mul(PRESENT_UP, PRESENT_FORE_END)),
-            mul(PRESENT_LEFT_FINGERS, PRESENT_PALM),
-        ),
-        PRESENT_LEFT_FINGERS,
-        [1, -0.3, 0],
-    ),
-    instrument: {
-        origin: PRESENT_GRIP,
-        bellAxis: PRESENT_UP,
-        capsAxis: [0, 0, -1],
-    },
-};
-
-/** Port arms is the rifle's `up`, so it keeps that state. */
-const PORT_ARMS = RIFLE_LEVEL("up");
-
-export const RIFLE_HOLDS: Record<HoldState, Hold> = {
-    up: PORT_ARMS,
-    carry: RIFLE_LEVEL("carry"),
-    trail: RIFLE_LEVEL("trail"),
-};
+import type { GuardFamily, HoldRef } from "./index";
+import type { GuardMove, MoveKey } from "./move";
+import { holdOfPose, poseOfKey } from "./pose";
 
 /**
  * Where a hand goes on the rifle, meters up its +Z from the wrist of the
@@ -150,10 +74,10 @@ function rifleAcross(height: number, tiltDeg: number): Hold["instrument"] {
 }
 
 /**
- * The grips a toss leaves (owner, 2026-12-11, docs/3d/technique.md): the
- * left hand under the rifle, palm up, a third of its length back from the
- * tip; the right on top of the butt, palm down. It lands in `RIGHT_FLAT`,
- * the hands traded over and under.
+ * Left flat's grips, which a toss leaves (owner, 2026-12-11,
+ * docs/3d/technique.md): the left hand under the rifle, palm up, a third
+ * of its length back from the tip; the right on top of the butt, palm
+ * down. It lands in `RIGHT_FLAT`, the hands traded over and under.
  */
 const LEFT_FLAT = {
     right: {
@@ -170,9 +94,10 @@ const LEFT_FLAT = {
     },
 } as const;
 /**
- * The grips a toss lands in (owner, 2026-12-11): the right hand under the
- * curve where the butt meets the middle (the neck), palm up; the left on
- * top of the edge of the tip, palm down; wrists below elbows.
+ * Right flat's grips, which a toss lands in (owner, 2026-12-11): the right
+ * hand under the curve where the butt meets the middle (the neck), palm
+ * up; the left on top of the edge of the tip, palm down; wrists below
+ * elbows.
  */
 const RIGHT_FLAT = {
     right: {
@@ -180,16 +105,117 @@ const RIGHT_FLAT = {
         lift: LIFT.underNeck,
         fingers: FINGERS_UNDER,
         palm: PALM_UP,
-        out: ELBOW_OUT_RIGHT,
     },
     left: {
         on: ON.muzzle,
         lift: LIFT.overTip,
         fingers: FINGERS_OVER,
         palm: PALM_DOWN,
-        out: ELBOW_OUT_LEFT,
     },
 } as const;
+
+/**
+ * The grips of the rifle's two flats, as hand keys on the rifle: the one
+ * definition the positions and the single toss's release and catch share.
+ */
+export const RIFLE_GRIPS = {
+    leftFlat: LEFT_FLAT,
+    rightFlat: RIGHT_FLAT,
+} as const satisfies Record<string, Pick<MoveKey, "right" | "left">>;
+
+/**
+ * The line both flats hold the rifle on (owner, 2026-10-09, the line port
+ * arms had): level across the front of the body at the waist, top up, the
+ * neck in front of the right hip, the butt out past it and the tip to the
+ * performer's left.
+ */
+const FLAT_LINE: Hold["instrument"] = {
+    origin: [-0.15, 1.08, 0.22],
+    bellAxis: [1, 0, 0],
+    capsAxis: [0, 1, 0],
+};
+
+/**
+ * Where the elbows go in a flat: down by the sides and a little back, the
+ * arms hanging from the shoulders, not winged out.
+ */
+const FLAT_ELBOW_RIGHT: Vec3 = [-0.6, -1, -0.25];
+const FLAT_ELBOW_LEFT: Vec3 = [0.6, -1, -0.25];
+
+/** The rifle on the flat line in `grips`, as a hold of `state`. */
+const flatHold = (
+    state: HoldRef,
+    { right, left }: Pick<MoveKey, "right" | "left">,
+): Hold => ({
+    ...holdOfPose(
+        poseOfKey({
+            at: 0,
+            piece: FLAT_LINE,
+            right: { ...right, out: FLAT_ELBOW_RIGHT },
+            left: { ...left, out: FLAT_ELBOW_LEFT },
+        }),
+        { family: "rifle", state },
+    ),
+    // the line as written, not as it comes back through the piece's frame
+    instrument: FLAT_LINE,
+});
+
+/**
+ * Right flat (owner, 2026-12-12): the rifle's `up`, and so the hold of a
+ * rifle performer with no Position cue, so it keeps that state. Carry and
+ * trail are right flat too.
+ */
+const RIGHT_FLAT_HOLD = flatHold("up", RIGHT_FLAT);
+/** Left flat (owner, 2026-12-12): the line right flat has, the hands traded over and under. */
+const LEFT_FLAT_HOLD = flatHold("rifle.leftFlat", LEFT_FLAT);
+
+export const RIFLE_HOLDS: Record<HoldState, Hold> = {
+    up: RIGHT_FLAT_HOLD,
+    carry: flatHold("carry", RIGHT_FLAT),
+    trail: flatHold("trail", RIGHT_FLAT),
+};
+
+/**
+ * Vertical, a first take (it was "present" until the owner's 2026-12-12
+ * ruling retired the military names): the rifle vertical on the body's
+ * center line, muzzle up, its top toward the performer and the sling out
+ * front. The right hand holds the wrist of the stock near the belly
+ * button, the left the fore-end at chest height, the rifle a hand's width
+ * in front of the chest. Each hand wraps the rifle from its own side, the
+ * fingers across the front.
+ */
+const VERTICAL_GRIP: Vec3 = [0, 1.06, 0.25];
+const VERTICAL_UP: Vec3 = [0, 1, 0];
+/** How far up the rifle the left hand holds the fore-end. */
+const VERTICAL_FORE_END = 0.28;
+/** From the wrist to where the hand closes on the rifle. */
+const VERTICAL_PALM = 0.07;
+const VERTICAL_RIGHT_FINGERS: Vec3 = unit([0.7, 0, 0.7]);
+const VERTICAL_LEFT_FINGERS: Vec3 = unit([-0.7, 0, 0.7]);
+const RIFLE_VERTICAL: Hold = {
+    family: "rifle",
+    state: "rifle.vertical",
+    right: armTo(
+        "right",
+        sub(VERTICAL_GRIP, mul(VERTICAL_RIGHT_FINGERS, VERTICAL_PALM)),
+        VERTICAL_RIGHT_FINGERS,
+        [-1, -0.4, 0.2],
+    ),
+    left: armTo(
+        "left",
+        sub(
+            add(VERTICAL_GRIP, mul(VERTICAL_UP, VERTICAL_FORE_END)),
+            mul(VERTICAL_LEFT_FINGERS, VERTICAL_PALM),
+        ),
+        VERTICAL_LEFT_FINGERS,
+        [1, -0.3, 0],
+    ),
+    instrument: {
+        origin: VERTICAL_GRIP,
+        bellAxis: VERTICAL_UP,
+        capsAxis: [0, 0, -1],
+    },
+};
 
 /**
  * The single: one turn in the plane across the body, left flat to right
@@ -201,7 +227,7 @@ const RIGHT_FLAT = {
  * through the prep.
  *
  * A first take: the direction follows the right hand pushing the butt down
- * from port arms (muzzle to the performer's left). The owner has not yet
+ * from right flat (muzzle to the performer's left). The owner has not yet
  * checked it against video.
  */
 const SINGLE: GuardMove = {
@@ -221,8 +247,14 @@ const SINGLE: GuardMove = {
         balance: ON.bolt,
         catchEarly: 0,
         minLength: 2,
-        // caught level in right flat, a little under the release, and ridden down into the next position
-        catch: { at: 0, piece: rifleAcross(1.36, 0), ...RIGHT_FLAT },
+        // caught level in right flat's grips at the chest, a little under the release, the elbows
+        // out to the sides; ridden down into the next position
+        catch: {
+            at: 0,
+            piece: rifleAcross(1.36, 0),
+            right: { ...RIGHT_FLAT.right, out: ELBOW_OUT_RIGHT },
+            left: { ...RIGHT_FLAT.left, out: ELBOW_OUT_LEFT },
+        },
         // the arms wait as every toss's do (`READY_ARMS`), the eyes on the rifle
         ready: { head: { pitch: 25, roll: 0 } },
     },
@@ -230,9 +262,10 @@ const SINGLE: GuardMove = {
 
 export const RIFLE: GuardFamily = {
     positions: {
-        "rifle.portArms": PORT_ARMS,
-        "rifle.present": RIFLE_PRESENT,
+        "rifle.rightFlat": RIGHT_FLAT_HOLD,
+        "rifle.leftFlat": LEFT_FLAT_HOLD,
+        "rifle.vertical": RIFLE_VERTICAL,
     },
     moves: { "rifle.toss1": SINGLE },
-    defaultPosition: "rifle.portArms",
+    defaultPosition: "rifle.rightFlat",
 };

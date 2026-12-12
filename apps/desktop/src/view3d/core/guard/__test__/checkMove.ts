@@ -2,8 +2,8 @@
  * The checks every guard move and change of position must pass, for each
  * family's own tests:
  *
- *     checkMove(move, { from: holdOf("rifle", "rifle.portArms"), to: ... });
- *     checkChange(holdOf("rifle", "up"), holdOf("rifle", "rifle.present"));
+ *     checkMove(move, { from: holdOf("rifle", "rifle.rightFlat"), to: ... });
+ *     checkChange(holdOf("rifle", "up"), holdOf("rifle", "rifle.vertical"));
  *
  * `checkMove` plays the move at several lengths and tempos and throws on
  * the first sample that breaks a rule, naming the move, the length, the
@@ -58,7 +58,7 @@ export const CHECK_SAMPLES_PER_COUNT = 60;
  * | ------------- | ----------- | ------------------------------------------------ |
  * | a wrist       | 0.058 m     | `rifle.toss1`'s left arm, overhead to the catch  |
  * | the origin    | 0.087 m     | `flag.dropSpin`'s first quarter count out of up  |
- * | the turn      | 11.5        | `rifle.toss1`'s prep out of `rifle.present`      |
+ * | the turn      | 11.5        | `rifle.toss1`'s prep out of `rifle.vertical`     |
  *
  * A sample is a sixtieth of a count, not of a second: a move is keyed in
  * counts, so these are the same at every tempo, and they are what sets how

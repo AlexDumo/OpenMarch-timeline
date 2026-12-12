@@ -8,9 +8,12 @@ import {
     UPPER_ARM,
     hold,
 } from "../../instruments/holds";
+import { add, dot, mul, sub } from "../../instruments/arm";
+import type { Hold } from "../../instruments/holds";
 import type { Vec3 } from "../../instruments/mesh";
-import type { MoveKey } from "../move";
-import { poseOfKey, turnOfArm } from "../pose";
+import type { HandKey, MoveKey } from "../move";
+import { PALM, palmOf, poseOfKey, turnOfArm } from "../pose";
+import { RIFLE_GRIPS } from "../rifle";
 import {
     GUARD_FAMILIES,
     guardMoveOf,
@@ -25,19 +28,97 @@ const dist = (a: Vec3, b: Vec3) =>
     Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 
 describe("guard positions", () => {
-    it("port arms is today's level pose", () => {
-        expect(holdOf("rifle", "rifle.portArms")).toEqual(hold("rifle", "up"));
+    it("right flat is the rifle's up, carry and trail (owner, 2026-12-12)", () => {
+        const flat = holdOf("rifle", "rifle.rightFlat");
+        expect(holdOf("rifle", "up")).toBe(flat);
+        for (const state of ["carry", "trail"] as const) {
+            const { state: own, ...rest } = hold("rifle", state);
+            const { state: _up, ...same } = flat;
+            expect(own).toBe(state);
+            expect(rest).toEqual(same);
+        }
     });
 
-    it("present stands the rifle up on the center line", () => {
-        const h = holdOf("rifle", "rifle.present");
+    describe("the rifle's flats, on the line it has always had: level at the waist, butt past the right hip, tip to the performer's left", () => {
+        const LENGTH = 0.91;
+        const [BUTT, TIP] = [-0.3, 0.61];
+        /** How far a wrist is above the rifle's line, along its top. */
+        const above = (h: Hold, arm: Hold["right"]) =>
+            dot(sub(arm.wrist, h.instrument.origin), h.instrument.capsAxis);
+        /** How far up the rifle from the neck a hand's middle is. */
+        const along = (h: Hold, arm: Hold["right"]) =>
+            dot(
+                sub(
+                    add(arm.wrist, mul(arm.fingers, PALM)),
+                    h.instrument.origin,
+                ),
+                h.instrument.bellAxis,
+            );
+        const level = (h: Hold) => {
+            expect(Math.abs(h.instrument.bellAxis[1])).toBeLessThan(0.05);
+            expect(h.instrument.bellAxis[0]).toBeGreaterThan(0.99); // tip to the performer's left
+            expect(h.instrument.capsAxis[1]).toBeGreaterThan(0.99); // top up
+            // where port arms had it: the neck in front of the right hip at the waist
+            expect(dist(h.instrument.origin, [-0.15, 1.08, 0.22])).toBeLessThan(
+                0.03,
+            );
+            const reach = UPPER_ARM + FOREARM + 1e-3;
+            expect(dist(h.right.wrist, SHOULDER_R)).toBeLessThanOrEqual(reach);
+            expect(dist(h.left.wrist, SHOULDER_L)).toBeLessThanOrEqual(reach);
+        };
+
+        it("right flat: the right hand under at the neck, palm up; the left on top of the edge of the tip, palm down; wrists below elbows", () => {
+            const h = holdOf("rifle", "rifle.rightFlat");
+            level(h);
+            expect(above(h, h.right)).toBeLessThan(-0.02);
+            expect(palmOf("right", h.right)[1]).toBeGreaterThan(0.9);
+            expect(Math.abs(along(h, h.right))).toBeLessThan(0.01);
+            expect(above(h, h.left)).toBeGreaterThan(0.02);
+            expect(palmOf("left", h.left)[1]).toBeLessThan(-0.9);
+            expect(along(h, h.left)).toBeLessThanOrEqual(TIP);
+            expect(along(h, h.left)).toBeGreaterThanOrEqual(TIP - 0.05 - 1e-6);
+            expect(h.right.wrist[1]).toBeLessThan(h.right.elbow[1]);
+            expect(h.left.wrist[1]).toBeLessThan(h.left.elbow[1]);
+        });
+
+        it("left flat: the left hand under a third of the rifle back from the tip, palm up; the right on top of the butt, palm down", () => {
+            const h = holdOf("rifle", "rifle.leftFlat");
+            level(h);
+            expect(h.state).toBe("rifle.leftFlat");
+            expect(above(h, h.left)).toBeLessThan(-0.02);
+            expect(palmOf("left", h.left)[1]).toBeGreaterThan(0.9);
+            expect(along(h, h.left)).toBeCloseTo(TIP - LENGTH / 3, 2);
+            expect(above(h, h.right)).toBeGreaterThan(0.02);
+            expect(palmOf("right", h.right)[1]).toBeLessThan(-0.9);
+            expect(along(h, h.right)).toBeGreaterThan(BUTT);
+            expect(along(h, h.right)).toBeLessThan(BUTT + 0.08);
+        });
+
+        it("each flat's grips are the single toss's: left flat's at its release, right flat's at its catch", () => {
+            const toss = guardMoveOf("builtin:rifle.toss1")!;
+            const release = toss.keys[toss.keys.length - 1];
+            const grips = (k: MoveKey) => ({ right: k.right, left: k.left });
+            expect(grips(release)).toEqual(RIFLE_GRIPS.leftFlat);
+            const { right, left } = toss.air!.catch;
+            // the catch is at the chest, so its elbows go out wider; the grips are the same
+            const noOut = ({
+                out: _out,
+                ...hand
+            }: HandKey & { out?: unknown }) => hand;
+            expect(noOut(right)).toEqual(noOut(RIFLE_GRIPS.rightFlat.right));
+            expect(noOut(left)).toEqual(noOut(RIFLE_GRIPS.rightFlat.left));
+        });
+    });
+
+    it("vertical stands the rifle up on the center line", () => {
+        const h = holdOf("rifle", "rifle.vertical");
         expect(h.instrument.bellAxis[1]).toBeGreaterThan(0.95); // +Z of the piece points up
         expect(Math.abs(h.instrument.origin[0])).toBeLessThan(0.05);
         expect(h.left.wrist[1]).toBeGreaterThan(h.right.wrist[1]);
     });
 
     it("a position of another family falls back on the family's up", () => {
-        expect(holdOf("flag", "rifle.present")).toEqual(hold("flag", "up"));
+        expect(holdOf("flag", "rifle.vertical")).toEqual(hold("flag", "up"));
     });
 
     it("a hold state still names the family's table", () => {
@@ -46,10 +127,22 @@ describe("guard positions", () => {
     });
 
     it("names positions from cue values", () => {
-        expect(guardPositionOf("builtin:rifle.present")).toBe("rifle.present");
+        expect(guardPositionOf("builtin:rifle.vertical")).toBe(
+            "rifle.vertical",
+        );
+        expect(guardPositionOf("builtin:rifle.leftFlat")).toBe(
+            "rifle.leftFlat",
+        );
         expect(guardPositionOf("builtin:horn.up")).toBeNull();
         expect(guardPositionOf("builtin:rifle.toss1")).toBeNull();
         expect(guardPositionOf(null)).toBeNull();
+    });
+
+    it("names the rifle's renamed positions from the ids a show stored before (owner, 2026-12-12)", () => {
+        expect(guardPositionOf("builtin:rifle.portArms")).toBe(
+            "rifle.rightFlat",
+        );
+        expect(guardPositionOf("builtin:rifle.present")).toBe("rifle.vertical");
     });
 
     it("a value naming a key every object inherits is not a position", () => {
@@ -158,6 +251,7 @@ describe("guard moves", () => {
     });
 
     it("a position, another kind of value and nothing give null", () => {
+        expect(guardMoveOf("builtin:rifle.vertical")).toBeNull();
         expect(guardMoveOf("builtin:rifle.present")).toBeNull();
         expect(guardMoveOf("rifle.toss1")).toBeNull();
         expect(guardMoveOf("builtin:trumpet.toss1")).toBeNull();

@@ -28,6 +28,7 @@ import {
     armTo,
     dot,
     elbowFor,
+    HEAD_UP,
     mul,
     round3,
     SHOULDER_L,
@@ -129,8 +130,6 @@ export interface Hold {
     head?: { pitch: number; roll: number; yaw?: number };
 }
 
-/** Every performer plays with the head up 15 degrees (owner, 2026-11-10). */
-export const HEAD_UP = { pitch: 15, roll: 0 } as const;
 /** The head's joint (DEF-spine006) at bind, class 1.00: the head turns about it. */
 const HEAD_JOINT: Vec3 = [0, 1.565, -0.005];
 
@@ -193,6 +192,7 @@ export {
     armTo,
     elbowFor,
     FOREARM,
+    HEAD_UP,
     SHOULDER_L,
     SHOULDER_R,
     UPPER_ARM,

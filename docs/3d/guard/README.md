@@ -7,7 +7,8 @@ add positions and moves to one family. It describes the code as built. Where
 the design in [plans/2026-12-10-guard-moves.md](../plans/2026-12-10-guard-moves.md)
 says more, the code wins.
 
-Built so far: `rifle.portArms`, `rifle.present`, the rifle single toss
+Built so far: the rifle's `rifle.rightFlat`, `rifle.leftFlat` and
+`rifle.vertical`, the rifle single toss
 (`rifle.toss1`) and the flag drop spin (`flag.dropSpin`). The sabre has holds
 and no positions or moves yet. Counts and technique rules are in
 [technique.md](../technique.md); the channel and bake are in
@@ -31,10 +32,15 @@ Everything is pure data and pure functions: no three.js in `core/guard/`.
 
 **A position** is a `Hold` (both arms' targets and the piece's frame), the
 same type the horn holds use. It is filed under its cue value's id without the
-`builtin:` prefix: `"rifle.present"`. Its `family` is the family's id and its
+`builtin:` prefix: `"rifle.vertical"`. Its `family` is the family's id and its
 `state` is its own id. The one exception is a family's `defaultPosition`: the
-position that is the family's own `up` (the rifle's `rifle.portArms`) keeps
+position that is the family's own `up` (the rifle's `rifle.rightFlat`) keeps
 the state `"up"`, and the channel names it `up`.
+
+A position may be built from a move's grips: the rifle's two flats are
+`RIFLE_GRIPS` (hand keys on the rifle) on one line, turned into a hold with
+`poseOfKey` and `holdOfPose`, and the single toss releases from left flat's
+grips and is caught in right flat's. One definition, so they can't drift.
 
 **A move** is keyed poses of the piece and both hands, in counts, in a
 `GuardMove`. It is filed under its cue value's id: `"rifle.toss1"`,
@@ -59,7 +65,12 @@ Box B (flag), C (rifle) and D (sabre) each work in their own family's files.
   `packages/core/src/cues/__test__/guard<Family>.test.ts`, at the same place
   as in the cue file. Shows store these ids, so never rename, reorder or
   remove one. A move or hold for a value that already exists does not touch
-  it.
+  it. The one exception was the owner's (2026-12-12: modern color guard
+  names): `rifle.portArms` became `rifle.rightFlat` and `rifle.present`
+  became `rifle.vertical`. A renamed id stays in `CUE_VALUE_ALIASES`
+  (`packages/core/src/cues/library.ts`), which every value lookup goes
+  through, so compile and the 3D View see the new id for a stored old one
+  and no picker offers the old one.
 - **Its test:** add or extend `core/guard/__test__/<family>.test.ts` (`rifle`
   and `flag` exist; the sabre's does not). It calls `checkMove`.
 
@@ -244,9 +255,9 @@ one count, 0.5 s, and rises about 1 ft. Tempos that round alike share one
 baked row.
 
 **A move settles into the position that arrives as it ends.** A toss on 5
-for 2 counts covers counts 5 and 6. Cue `rifle.present` on 7 and the toss
+for 2 counts covers counts 5 and 6. Cue `rifle.vertical` on 7 and the toss
 does not come back to the position it left: it goes from the catch straight
-into present and is there on the click of 7. The same happens for a
+into vertical and is there on the click of 7. The same happens for a
 position cued inside the move, which the cue compile brings in on the count
 after the move's last. The rule (`hornChannel.ts`): a position that takes
 effect no later than the move has settled (`length` counts after its
@@ -257,10 +268,10 @@ takes effect and the new one from it, never early.
 A position that lands later is an ordinary change after the move, and
 starts no sooner than the move has settled. A move cued inside another move
 cuts it from its own start. A position that only renames the hold under the
-move (port arms is the rifle's `up`) changes nothing.
+move (right flat is the rifle's `up`) changes nothing.
 
 For an author this means a move's row is baked for each pair of positions a
-show uses (`work:rifle:rifle.toss1:up>rifle.present:L2:a0.5`), and the move
+show uses (`work:rifle:rifle.toss1:up>rifle.vertical:L2:a0.5`), and the move
 has to pass its checks between every two positions of its family, not only
 over each one.
 
@@ -322,8 +333,8 @@ An arm rolls with `handTurn`, never with `upperArm`, `halfTurn` or a far
 
    ```ts
    checkMove(move, {
-     from: holdOf("rifle", "rifle.portArms"),
-     to: holdOf("rifle", "rifle.present"),
+     from: holdOf("rifle", "rifle.rightFlat"),
+     to: holdOf("rifle", "rifle.vertical"),
    });
    ```
 
@@ -360,7 +371,7 @@ An arm rolls with `handTurn`, never with `upperArm`, `halfTurn` or a far
    1, 2, 3 and 6. Pass the lengths a cue will use: the value's
    `defaultLength` (2) and a length that is not a whole number of loops.
    Check over every position the family has, and from each into each other
-   (the rifle's test checks port arms and present each way): a move settles
+   (the rifle's test checks every pair of its three positions): a move settles
    into whatever position arrives as it ends.
 
    A new position needs no call of its own: the registry test runs
@@ -375,7 +386,7 @@ An arm rolls with `handTurn`, never with `upperArm`, `halfTurn` or a far
 
    ```bash
    pnpm run view3d-web:dev
-   # http://localhost:5173/scrub/?piece=rifle&move=rifle.toss1&from=rifle.portArms&length=2&bpm=120&t=0.5&view=both
+   # http://localhost:5173/scrub/?piece=rifle&move=rifle.toss1&from=rifle.rightFlat&length=2&bpm=120&t=0.5&view=both
    ```
 
    The query string holds the whole state (`piece`, `move`, `from`, `to`,
@@ -389,11 +400,11 @@ An arm rolls with `handTurn`, never with `upperArm`, `halfTurn` or a far
    half count, labeled with the count and what the sampler says.
 
    ```bash
-   pnpm run view3d-scrub:sheet --move rifle.toss1 --from rifle.portArms --length 2 --bpm 120 --out /abs/path/.scratch/guard-moves/sheets/rifle-toss1-L2-120.png
+   pnpm run view3d-scrub:sheet --move rifle.toss1 --from rifle.rightFlat --length 2 --bpm 120 --out /abs/path/.scratch/guard-moves/sheets/rifle-toss1-L2-120.png
    ```
 
    Give `--out` an absolute path: it resolves from the directory you run in.
-   Useful flags: `--to rifle.present` (the position the move settles into),
+   Useful flags: `--to rifle.vertical` (the position the move settles into),
    `--step 0.25`, `--zoom close` (the hands), `--feet forward` (marching),
    `--start`, `--end`, `--tile 600x640`. The command drives Playwright's
    Chromium. If it says the browser is missing, install it once:
@@ -426,12 +437,16 @@ it so in a comment on the move and with a dated line in
   The default is 15.
 - **A hold's `on` is a guess** from the wrist's place (see above).
 - **First takes the owner has not confirmed:** the rifle single turns
-  clockwise from the performer's view; `rifle.present` (center line, hands
+  clockwise from the performer's view; `rifle.vertical` (center line, hands
   at belly and chest, muzzle at about nose height); the elbows flared at
   shoulder height at the catch.
 - **A second move right behind a move still cuts it.** A toss cued on the
   count after a toss starts its prep half a count early, inside the first
   one's settle, and the first ends there, not yet in its position.
+- **A change between right flat and left flat passes the hands through the
+  wood.** Each hand holds the rifle at both ends, so the change carries it
+  straight from over to under (or back) on its line, and halfway it is in
+  the rifle. A hand that trades sides should go round the wood.
 - **A position's own transition is not played when it arrives as a move
   ends.** The move's settle takes its place, a count long.
 - **Cue values with no move yet:** `flag.toss1`, `rifle.dropSpin`,

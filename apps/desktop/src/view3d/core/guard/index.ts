@@ -6,6 +6,7 @@
  * the "builtin:" prefix. How to add a position or a move: docs/3d/guard/README.md.
  * Pure: no three.js.
  */
+import { currentCueValueId } from "@openmarch/core";
 import {
     hold,
     type Hold,
@@ -20,7 +21,7 @@ import { SABRE } from "./sabre";
 export type { GuardFamilyId } from "./move";
 
 export interface GuardFamily {
-    /** Position cue value (no "builtin:" prefix) to its hold, e.g. "rifle.present". */
+    /** Position cue value (no "builtin:" prefix) to its hold, e.g. "rifle.vertical". */
     positions: Readonly<Record<string, Hold>>;
     /** Toss and spin cue values (no "builtin:" prefix) to their moves. */
     moves: Readonly<Record<string, GuardMove>>;
@@ -56,10 +57,15 @@ export function holdOf(family: HoldFamily, ref: HoldRef): Hold {
 
 const BUILTIN = "builtin:";
 
-/** The guard position a Position cue value names, or null. */
+/**
+ * The guard position a Position cue value names, or null. A renamed
+ * value's old id names the position under its new one
+ * (`CUE_VALUE_ALIASES`): compile already gives the new id, and this covers
+ * a value that reaches the 3D View another way.
+ */
 export function guardPositionOf(value: string | null): HoldRef | null {
     if (!value?.startsWith(BUILTIN)) return null;
-    const id = value.slice(BUILTIN.length);
+    const id = currentCueValueId(value).slice(BUILTIN.length);
     const family = id.slice(0, id.indexOf("."));
     if (!isGuardFamily(family)) return null;
     return Object.hasOwn(GUARD_FAMILIES[family].positions, id)

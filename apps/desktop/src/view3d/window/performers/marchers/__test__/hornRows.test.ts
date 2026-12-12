@@ -59,7 +59,7 @@ async function fixture() {
     return { scene: body.scene, mesh: mesh! as THREE.SkinnedMesh, clips };
 }
 
-const TOSS = "work:rifle:rifle.toss1:rifle.portArms>rifle.portArms:L2:a0.5";
+const TOSS = "work:rifle:rifle.toss1:rifle.rightFlat>rifle.rightFlat:L2:a0.5";
 const SPIN = "work:flag:flag.dropSpin:up>up:L4:a0";
 
 /** A 2-count rifle toss released on count 5, over the rifle's "up". */
@@ -79,27 +79,27 @@ describe("row names", () => {
             workRowName(
                 "rifle",
                 "rifle.toss1",
-                "rifle.portArms",
-                "rifle.portArms",
+                "rifle.rightFlat",
+                "rifle.rightFlat",
                 2,
                 0.5,
             ),
         ).toBe(TOSS);
-        expect(changeRowName("rifle", "rifle.portArms", "rifle.present")).toBe(
-            "gpos:rifle:rifle.portArms>rifle.present",
-        );
+        expect(
+            changeRowName("rifle", "rifle.rightFlat", "rifle.vertical"),
+        ).toBe("gpos:rifle:rifle.rightFlat>rifle.vertical");
         const work = hornRowSpec(TOSS, skeleton);
         const { total } = moveSpan(guardMoveById("rifle.toss1")!, 2);
         expect(work?.frames).toBe(total * SAMPLES_PER_COUNT);
         expect(work?.at).toBeTypeOf("function");
         expect(hornRowSpec(SPIN, skeleton)?.frames).toBe(5 * SAMPLES_PER_COUNT);
         const change = hornRowSpec(
-            "gpos:rifle:rifle.portArms>rifle.present",
+            "gpos:rifle:rifle.rightFlat>rifle.vertical",
             skeleton,
         );
         expect(change?.at).toBeTypeOf("function");
         expect(change?.frames).toBeUndefined();
-        const position = hornRowSpec("hold:rifle:rifle.present", skeleton);
+        const position = hornRowSpec("hold:rifle:rifle.vertical", skeleton);
         expect(position).not.toBeNull();
         expect(position?.at).toBeUndefined();
         // a horn-state transition is still two holds slerped
@@ -114,8 +114,8 @@ describe("row names", () => {
             "work:flag:rifle.toss1:up>up:L2:a0.5", // a rifle's move on a flag
             "work:swingFlag:flag.dropSpin:up>up:L4:a0",
             "work:rifle:rifle.toss1:up>up:L0:a0.5",
-            "gpos:rifle:rifle.present",
-            "gpos:rifle:>rifle.present",
+            "gpos:rifle:rifle.vertical",
+            "gpos:rifle:>rifle.vertical",
             "nope:rifle:up",
         ])
             expect(hornRowSpec(bad, skeleton), bad).toBeNull();
@@ -182,26 +182,36 @@ describe("row names", () => {
         ]);
         // a move that settles into an arriving position: one row from the one to the other
         expect(
-            hornRowsOf([toss({ state: "rifle.present" })], "rifle").sort(),
+            hornRowsOf([toss({ state: "rifle.vertical" })], "rifle").sort(),
         ).toEqual([
-            "hold:rifle:rifle.present",
+            "hold:rifle:rifle.vertical",
             "hold:rifle:up",
-            "work:rifle:rifle.toss1:up>rifle.present:L2:a0.5",
+            "work:rifle:rifle.toss1:up>rifle.vertical:L2:a0.5",
         ]);
         expect(
             hornRowsOf(
                 [
-                    { from: 3, to: 4, state: "rifle.present", fromState: "up" },
-                    { from: 7, to: 8, state: "up", fromState: "rifle.present" },
+                    {
+                        from: 3,
+                        to: 4,
+                        state: "rifle.vertical",
+                        fromState: "up",
+                    },
+                    {
+                        from: 7,
+                        to: 8,
+                        state: "up",
+                        fromState: "rifle.vertical",
+                    },
                     { from: 9, to: 10, state: "carry", fromState: "up" },
                 ],
                 "rifle",
             ).sort(),
         ).toEqual([
-            "gpos:rifle:rifle.present>up",
-            "gpos:rifle:up>rifle.present",
+            "gpos:rifle:rifle.vertical>up",
+            "gpos:rifle:up>rifle.vertical",
             "hold:rifle:carry",
-            "hold:rifle:rifle.present",
+            "hold:rifle:rifle.vertical",
             "hold:rifle:up",
             "trans:rifle:up>carry",
         ]);
@@ -211,13 +221,13 @@ describe("row names", () => {
 describe("hornPlay", () => {
     const rows = {
         "hold:rifle:up": { row: 3, frames: 1, counts: 1 / 30 },
-        "hold:rifle:rifle.present": { row: 5, frames: 1, counts: 1 / 30 },
+        "hold:rifle:rifle.vertical": { row: 5, frames: 1, counts: 1 / 30 },
         "work:rifle:rifle.toss1:up>up:L2:a0.5": {
             row: 7,
             frames: 105,
             counts: 3.5,
         },
-        "gpos:rifle:up>rifle.present": { row: 113, frames: 30, counts: 1 },
+        "gpos:rifle:up>rifle.vertical": { row: 113, frames: 30, counts: 1 },
     };
     /** Counts into the row that `play` shows at count clock `c`. */
     const rowTime = (play: { phase: number; rate: number }, c: number) =>
@@ -256,9 +266,9 @@ describe("hornPlay", () => {
     });
 
     it("plays a move that settles into another position from its own row, and the hold it left until that bakes", () => {
-        const into = "work:rifle:rifle.toss1:up>rifle.present:L2:a0.5";
+        const into = "work:rifle:rifle.toss1:up>rifle.vertical:L2:a0.5";
         const arriving = toss({
-            state: "rifle.present",
+            state: "rifle.vertical",
             work: { ...toss().work!, arrives: 7 },
         });
         expect(
@@ -277,7 +287,7 @@ describe("hornPlay", () => {
     it("bakes a move's row out of the position before and into the one after", async () => {
         const { skeleton } = (await fixture()).mesh;
         const row = hornRowSpec(
-            "work:rifle:rifle.toss1:up>rifle.present:L2:a0.5",
+            "work:rifle:rifle.toss1:up>rifle.vertical:L2:a0.5",
             skeleton,
         )!;
         const grip = (name: string) =>
@@ -286,8 +296,8 @@ describe("hornPlay", () => {
             a.elements.forEach((v, i) => expect(v).toBeCloseTo(b[i], 6));
         close(row.at!(0).grip, grip("hold:rifle:up"));
         // settled by the cue's last click, two and a half counts into three and a half
-        close(row.at!(2.5 / 3.5).grip, grip("hold:rifle:rifle.present"));
-        close(row.at!(1).grip, grip("hold:rifle:rifle.present"));
+        close(row.at!(2.5 / 3.5).grip, grip("hold:rifle:rifle.vertical"));
+        close(row.at!(1).grip, grip("hold:rifle:rifle.vertical"));
     });
 
     it("plays the hold for a move cut down to nothing", () => {
@@ -298,7 +308,7 @@ describe("hornPlay", () => {
 
     it("plays a change of position like a transition: once, stretched to the event", () => {
         const play = hornPlay(
-            { from: 2, to: 4, state: "rifle.present", fromState: "up" },
+            { from: 2, to: 4, state: "rifle.vertical", fromState: "up" },
             "rifle",
             rows,
         )!;

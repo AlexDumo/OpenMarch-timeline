@@ -38,7 +38,7 @@ export const STEPS = [0.5, 0.25] as const;
 
 export interface ScrubState {
     piece: GuardFamilyId;
-    /** A move's id ("rifle.toss1") or a position ("rifle.present", "up"). */
+    /** A move's id ("rifle.toss1") or a position ("rifle.vertical", "up"). */
     move: string;
     /** The position underneath a move; the position a change starts in. */
     from: HoldRef;
@@ -68,7 +68,7 @@ export const PIECES = Object.keys(GUARD_FAMILIES) as GuardFamilyId[];
 
 /**
  * `ref` by the horn state that is the same hold, if one is: the rifle's
- * port arms is its "up". As `familyRef` in `equipmentSpans.ts` names a
+ * right flat is its "up". As `familyRef` in `equipmentSpans.ts` names a
  * show's events, so the page's rows have the names a show's do.
  */
 export function showRef(piece: GuardFamilyId, ref: HoldRef): HoldRef {

@@ -167,7 +167,7 @@ describe("bakeChannels", () => {
         const { skeleton } = f.mesh;
         const [from, to] = [
             holdOf("rifle", "up"),
-            holdOf("rifle", "rifle.present"),
+            holdOf("rifle", "rifle.vertical"),
         ];
         const frames = 6;
         let calls = 0;

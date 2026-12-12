@@ -14,7 +14,7 @@
  *   family: a move plays in the piece in hand at its release, and ends
  *   where an Equipment cue takes that piece away; a move of another family
  *   (a flag spin for a swing flag) plays nothing. A position that is one
- *   of the piece's horn states (the rifle's port arms is its "up") is
+ *   of the piece's horn states (the rifle's right flat is its "up") is
  *   named by that state, so changing to it changes nothing: a move plays
  *   on through a hold that only renames the position it ends in
  *   (`throughSameHold`).
@@ -153,7 +153,7 @@ export interface HeldHornEvent extends HornEvent {
 
 /**
  * `ref` by the horn state that is the same hold in `family`, if one is
- * (the rifle's port arms is its "up"; another family's position is the
+ * (the rifle's right flat is its "up"; another family's position is the
  * family's "up", as `holdOf` plays it), else `ref`.
  */
 function familyRef(family: HoldFamily, ref: HoldRef): HoldRef {
@@ -199,7 +199,7 @@ const workEnd = (work: NonNullable<HornEvent["work"]>) =>
  * `events` (in a family's names, `inFamily`) with each move played through
  * the holds inside it that change nothing. The planner, which doesn't know
  * the piece, ends a move where a change to another position starts; when
- * that position is another name for the hold the move ends in (port arms
+ * that position is another name for the hold the move ends in (right flat
  * after a rifle toss over "up"), the move keeps its row to the end, or to
  * the next event that does change something, and the hold starts there.
  */

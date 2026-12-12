@@ -7,9 +7,9 @@
  *
  * | Row                                   | Bakes                                   | Plays                        |
  * | ------------------------------------- | --------------------------------------- | ---------------------------- |
- * | `hold:rifle:rifle.present`            | one hold, one sample                    | looping                      |
+ * | `hold:rifle:rifle.vertical`           | one hold, one sample                    | looping                      |
  * | `trans:trumpet:up>carry`              | two horn states' arm bones slerped      | once, stretched to the event |
- * | `gpos:rifle:up>rifle.present`         | `sampleChange` per sample: a change to  | once, stretched to the event |
+ * | `gpos:rifle:up>rifle.vertical`        | `sampleChange` per sample: a change to  | once, stretched to the event |
  * |                                       | or from a guard position, hands carried |                              |
  * | `work:rifle:rifle.toss1:up>up:L2:a0.5` | `sampleMove` per sample: a guard move   | once, a count a count, from  |
  * |                                       | of 2 counts, 0.5 s in the air, from its | its lead before the release  |
@@ -26,7 +26,7 @@
  * position under it when it starts and the one it settles into
  * (`from>to`: an event's `fromState` and `state`, the same unless a
  * position arrives as the move ends, as in
- * `work:rifle:rifle.toss1:up>rifle.present:L2:a0.5`), the length it plays
+ * `work:rifle:rifle.toss1:up>rifle.vertical:L2:a0.5`), the length it plays
  * at and its bucketed air time. Performers who toss alike share a row.
  */
 import type * as THREE from "three";
@@ -216,7 +216,7 @@ export function hornRowsOf(
  * which the row names split on.
  */
 const ID_PART = "(?:\\.[A-Za-z0-9_-]+)";
-/** A hold's name in a row name: a horn state ("up") or a guard position ("rifle.present"). */
+/** A hold's name in a row name: a horn state ("up") or a guard position ("rifle.vertical"). */
 const REF = `([A-Za-z]+${ID_PART}*)`;
 const NUM = "([0-9]+(?:\\.[0-9]+)?)";
 const HOLD_ROW = new RegExp(`^hold:([A-Za-z]+):${REF}$`);

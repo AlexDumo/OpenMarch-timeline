@@ -37,6 +37,7 @@ import {
 } from "@/view3d/core/guard/sample";
 import type { Hold } from "@/view3d/core/instruments/holds";
 import { SAMPLES_PER_COUNT } from "@/view3d/render/bakeLayout";
+import { LEVEL } from "@/view3d/core/guard/__test__/fixtures";
 import { palmOf } from "@/view3d/core/guard/pose";
 import { ARM_BONES, poseArms } from "../armPose";
 
@@ -237,33 +238,34 @@ describe("the arms through guard moves and changes of position", () => {
 
     it("tells a wrung arm from a sound one", async () => {
         const skeleton = await skeletonOf();
-        const port = holdOf("rifle", "up");
-        expect(wrung(skeleton, port)).toBeNull();
+        const up = holdOf("rifle", "up");
+        expect(wrung(skeleton, up)).toBeNull();
         // the way a palm used to turn the upper arm mid-toss: its thumb side off the bend plane's
+        const { handTurn: _, ...left } = up.left;
         expect(
             wrung(skeleton, {
-                ...port,
-                left: { ...port.left, halfTurn: true },
+                ...up,
+                left: { ...left, halfTurn: true },
             }),
         ).toMatch(/upper arm/);
     });
 
-    /** `h` with each palm written out, turned `right` and `left` degrees from its bend plane. */
-    const palmWritten = (h: Hold, right: number, left: number): Hold => ({
-        ...h,
-        right: {
-            ...h.right,
-            palm: palmOf("right", { ...h.right, handTurn: right }),
-        },
-        left: {
-            ...h.left,
-            palm: palmOf("left", { ...h.left, handTurn: left }),
-        },
-    });
+    /** `h` with each palm written out, turned `right` and `left` degrees from its bend plane, and no hand turn. */
+    const palmWritten = (h: Hold, right: number, left: number): Hold => {
+        const { handTurn: _r, ...r } = h.right;
+        const { handTurn: _l, ...l } = h.left;
+        return {
+            ...h,
+            right: { ...r, palm: palmOf("right", { ...r, handTurn: right }) },
+            left: { ...l, palm: palmOf("left", { ...l, handTurn: left }) },
+        };
+    };
 
     it("a move over a palm-written position starts and ends without a jump", async () => {
         const skeleton = await skeletonOf();
-        const under = palmWritten(holdOf("rifle", "up"), 40, -30);
+        // a level rifle with its wrists on the line, as the rifle's up was before right flat: a
+        // palm on a hand bent back at the wrist, as right flat's are, the arm reads another way
+        const under = palmWritten(LEVEL, 40, -30);
         const move = GUARD_FAMILIES.rifle.moves["rifle.toss1"];
         const ctx = { length: 2, airSeconds: 0.5, from: under, to: under };
         const { lead, total } = moveSpan(move, 2);
@@ -287,8 +289,8 @@ describe("the arms through guard moves and changes of position", () => {
 
     it("a change between two palm-written positions turns the hands steadily, not all at once halfway", async () => {
         const skeleton = await skeletonOf();
-        const from = palmWritten(holdOf("rifle", "up"), 40, -30);
-        const to = palmWritten(holdOf("rifle", "rifle.present"), -50, 60);
+        const from = palmWritten(LEVEL, 40, -30);
+        const to = palmWritten(holdOf("rifle", "rifle.vertical"), -50, 60);
         const holds: Hold[] = [];
         for (let i = 0; i <= SAMPLES_PER_COUNT; i++)
             holds.push(sampleChange(from, to, i / SAMPLES_PER_COUNT));

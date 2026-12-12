@@ -5,6 +5,7 @@
  */
 import {
     FOREARM,
+    HEAD_UP,
     SHOULDER_L,
     SHOULDER_R,
     UPPER_ARM,
@@ -15,7 +16,7 @@ import {
     sub,
     unit,
 } from "../instruments/arm";
-import { HEAD_UP, type ArmTargets, type Hold } from "../instruments/holds";
+import type { ArmTargets, Hold } from "../instruments/holds";
 import type { Vec3 } from "../instruments/mesh";
 import {
     across,
@@ -98,7 +99,10 @@ export function poseOfHold(h: Hold): Pose {
     };
 }
 /** The pose as a hold of `like`'s family and state. */
-export function holdOfPose(p: Pose, like: Hold): Hold {
+export function holdOfPose(
+    p: Pose,
+    like: Pick<Hold, "family" | "state">,
+): Hold {
     const h: Hold = {
         family: like.family,
         state: like.state,
