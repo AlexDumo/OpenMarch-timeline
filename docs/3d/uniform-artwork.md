@@ -365,7 +365,7 @@ Every way in produces the same pack. Nothing downstream knows which way a pack c
 
 ### Agent tools
 
-Built in step 6 (fork #1260). The skill `.claude/skills/uniform-from-photos` takes an agent from
+Built in step 6 (fork #1260). The skill `.agents/skills/uniform-from-photos` takes an agent from
 photos to a pack: an inventory of every garment element, color and mode, SVG flats drawn against
 `regions.json`, items, a build, then up to 3 rounds of rendering and comparing with the photos. It
 uses three commands in `apps/desktop` (`scripts/uniform-pack/README.md`), which run the app's own
