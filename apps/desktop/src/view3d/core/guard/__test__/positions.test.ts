@@ -97,8 +97,16 @@ describe("guard positions", () => {
         it("each flat's grips are the toss's: left flat's at its release, and right flat is the position it is caught in", () => {
             const toss = guardMoveOf("builtin:rifle.toss")!;
             const release = toss.keys[toss.keys.length - 1];
-            const grips = (k: MoveKey) => ({ right: k.right, left: k.left });
-            expect(grips(release)).toEqual(RIFLE_GRIPS.leftFlat);
+            // the grips, whatever way the elbows bend
+            const grips = (k: Pick<MoveKey, "right" | "left">) => {
+                const { out: _r, ...right } = k.right;
+                const { out: _l, ...left } = k.left;
+                return { right, left };
+            };
+            expect(grips(release)).toEqual(grips(RIFLE_GRIPS.leftFlat));
+            // and all the way from the dip
+            for (const key of toss.keys)
+                expect(grips(key)).toEqual(grips(RIFLE_GRIPS.leftFlat));
             expect(toss.ends).toBe("rifle.rightFlat");
         });
     });

@@ -52,7 +52,7 @@ describe("performerLook: guard positions and moves", () => {
         expect(look.poses.filter((e) => e.work)).toHaveLength(1);
         expect(look.events).toEqual([
             { from: 0, to: 0, look: 0, fromLook: null },
-            { from: 7.25, to: 10, look: 0, fromLook: null },
+            { from: 6.5, to: 10, look: 0, fromLook: null },
             { from: 10, to: 10, look: 0, fromLook: null },
         ]);
     });
@@ -63,8 +63,8 @@ describe("performerLook: guard positions and moves", () => {
             position(8, "rifle.toss", { length: 2 }),
         ]);
         expect(look.looks.map((l) => l.hold)).toEqual(["up", "rifle.vertical"]);
-        expect(look.events.filter((e) => e.from === 7.25)).toEqual([
-            { from: 7.25, to: 10, look: 1, fromLook: null },
+        expect(look.events.filter((e) => e.from === 6.5)).toEqual([
+            { from: 6.5, to: 10, look: 1, fromLook: null },
         ]);
     });
 
@@ -102,7 +102,7 @@ describe("performerLook: guard positions and moves", () => {
         expect(look.looks.map((l) => l.hold)).toEqual(["up", "rifle.vertical"]);
         expect(look.events).toEqual([
             { from: 0, to: 0, look: 0, fromLook: null },
-            { from: 4.25, to: 7, look: 0, fromLook: null },
+            { from: 3.5, to: 7, look: 0, fromLook: null },
             { from: 7, to: 7, look: 0, fromLook: null },
             { from: 8, to: 9, look: 1, fromLook: 0 },
             { from: 9, to: 9, look: 1, fromLook: null },
@@ -117,7 +117,7 @@ describe("performerLook: guard positions and moves", () => {
         expect(look.looks.map((l) => l.hold)).toEqual(["up", "rifle.vertical"]);
         expect(look.events).toEqual([
             { from: 0, to: 0, look: 0, fromLook: null },
-            { from: 4.25, to: 7, look: 0, fromLook: null },
+            { from: 3.5, to: 7, look: 0, fromLook: null },
             { from: 7, to: 7.4, look: 1, fromLook: 0 },
             { from: 7.4, to: 7.4, look: 1, fromLook: null },
         ]);

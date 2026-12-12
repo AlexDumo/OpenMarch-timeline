@@ -13,6 +13,7 @@ import {
 import type { Hold } from "../../instruments/holds";
 import type { Vec3 } from "../../instruments/mesh";
 import { G, airBucket, nominalRise, tossCounts } from "../arc";
+import { frameOf, toFrame } from "../frame";
 import { guardMoveOf, holdOf } from "../index";
 import { palmOf } from "../pose";
 import { HANDS_EARLY, moveSpan, sampleMove, type MoveContext } from "../sample";
@@ -38,6 +39,9 @@ const ctx = (
 });
 const at = (t: number, length = 1, turns = 1): Hold =>
     sampleMove(TOSS, ctx(length, turns), t).hold;
+/** How far above level the rifle's muzzle is, degrees (below: negative). */
+const tiltAt = (h: Hold): number =>
+    (Math.asin(h.instrument.bellAxis[1]) * 180) / Math.PI;
 /** A point `on` meters up the rifle from the wrist of the stock. */
 const pointOn = (h: Hold, on: number): Vec3 =>
     add(h.instrument.origin, mul(h.instrument.bellAxis, on));
@@ -77,8 +81,9 @@ describe("the rifle toss", () => {
             kind: "toss",
             ends: "rifle.rightFlat",
         });
-        expect(TOSS.lead).toBeGreaterThan(0);
-        expect(TOSS.lead).toBeLessThan(1);
+        // half a count into the dip and a count from the dip to the release
+        expect(TOSS.lead).toBe(1.5);
+        expect(TOSS.dip).toBe(45);
         expect(AIR).toMatchObject({ plane: "toaster", turns: "setting" });
         // the bolt plate runs from 0.045 to 0.205 m up the rifle (guard.ts)
         expect(AIR.balance).toBeGreaterThan(0.045);
@@ -236,9 +241,96 @@ describe("the rifle toss", () => {
         expect(release).toBeLessThan(1.5);
     });
 
-    it("rises through the prep without a dip", () => {
-        let last = pointOn(at(-TOSS.lead), AIR.balance)[1];
-        for (let t = -TOSS.lead + 1 / 60; t <= 0; t += 1 / 60) {
+    describe("the dip, on the count before the release (owner, 2026-12-12)", () => {
+        const LEAD = 1.5;
+        const sample = (t: number, from = RIGHT_FLAT) =>
+            sampleMove(TOSS, { ...ctx(1), from }, t);
+
+        it("is the position underneath a count and a half before the release", () => {
+            for (const from of [RIGHT_FLAT, LEFT_FLAT, VERTICAL]) {
+                expect(sample(-LEAD, from).hold).toEqual(from);
+                expect(sample(-LEAD - 0.5, from).hold).toEqual(from);
+            }
+        });
+
+        it("has the rifle 45 degrees to the ground on the count before: the tip and the left hand down, the butt and the right hand up, both hands on", () => {
+            for (const from of [RIGHT_FLAT, LEFT_FLAT, VERTICAL]) {
+                const s = sample(-1, from);
+                const h = s.hold;
+                // the muzzle, on the performer's left, 45 degrees below level, in the plane across the body
+                expect(Math.abs(tiltAt(h) + 45)).toBeLessThan(3);
+                expect(h.instrument.bellAxis[0]).toBeGreaterThan(0.6);
+                expect(h.instrument.bellAxis[2]).toBeCloseTo(0, 6);
+                // the tip below the butt
+                expect(pointOn(h, 0.61)[1]).toBeLessThan(pointOn(h, -0.3)[1]);
+                // the left hand below where right flat has it, the right above
+                expect(h.left.wrist[1]).toBeLessThan(RIGHT_FLAT.left.wrist[1]);
+                expect(h.right.wrist[1]).toBeGreaterThan(
+                    RIGHT_FLAT.right.wrist[1],
+                );
+                // below and above the flats' line, too
+                expect(h.left.wrist[1]).toBeLessThan(
+                    RIGHT_FLAT.instrument.origin[1],
+                );
+                expect(h.right.wrist[1]).toBeGreaterThan(
+                    RIGHT_FLAT.instrument.origin[1],
+                );
+                expect(s.on).toEqual({ right: true, left: true });
+                expect(s.inAir).toBe(false);
+            }
+        });
+
+        it("has the hands on the release grips at the dip: the left under a third back from the tip, the right on top of the butt", () => {
+            const dip = sample(-1).hold;
+            const release = sample(0).hold;
+            const frame = (h: Hold) => frameOf(h.instrument);
+            // each hand's middle is where it is at the release, on the rifle
+            for (const side of ["right", "left"] as const) {
+                const middle = (h: Hold) =>
+                    toFrame(
+                        frame(h),
+                        add(h[side].wrist, mul(h[side].fingers, 0.075)),
+                    );
+                const [a, b] = [middle(dip), middle(release)];
+                // along the rifle and off its line; the fingers' lean turns with the rifle
+                expect(a[2]).toBeCloseTo(b[2], 6);
+                expect(a[1]).toBeCloseTo(b[1], 6);
+            }
+        });
+
+        it("swings up through level from the dip and reaches the release pose on the click, gathering speed", () => {
+            const tilts: number[] = [];
+            for (let i = 0; i <= 60; i++)
+                tilts.push(tiltAt(sample(-1 + i / 60).hold));
+            // only ever up
+            for (let i = 1; i < tilts.length; i++)
+                expect(tilts[i]).toBeGreaterThanOrEqual(tilts[i - 1] - 1e-9);
+            // level somewhere between the dip and the release, and 30 degrees up at it
+            expect(tilts[0]).toBeLessThan(-40);
+            expect(tilts.some((v) => Math.abs(v) < 1.5)).toBe(true);
+            expect(tilts[60]).toBeCloseTo(30, 6);
+            // the throw: slow out of the dip, fastest into the release
+            const first = tilts[15] - tilts[0];
+            const last = tilts[60] - tilts[45];
+            expect(last).toBeGreaterThan(3 * first);
+            // and the air turns on the way the swing goes: the muzzle keeps coming up
+            expect(tiltAt(sample(0.05).hold)).toBeGreaterThan(30);
+        });
+
+        it("keeps the rifle out of the head and the torso through the dip, and passes the checks from every position", () => {
+            for (const from of [RIGHT_FLAT, LEFT_FLAT, VERTICAL])
+                checkMove(TOSS, {
+                    from,
+                    to: RIGHT_FLAT,
+                    lengths: [1],
+                    turns: [1],
+                });
+        });
+    });
+
+    it("rises through the swing from the dip", () => {
+        let last = pointOn(at(-1), AIR.balance)[1];
+        for (let t = -1 + 1 / 60; t <= 0; t += 1 / 60) {
             const y = pointOn(at(t), AIR.balance)[1];
             expect(y).toBeGreaterThanOrEqual(last - 1e-9);
             last = y;
@@ -388,10 +480,18 @@ describe("the rifle toss", () => {
                 RIGHT_FLAT.instrument.origin[i],
                 4,
             );
-        // half the lead: it starts that much before the click, and gets part of the way up
-        const half = { ...ctx(2, 2), prep: TOSS.lead / 2 };
-        expect(sampleMove(TOSS, half, -TOSS.lead / 2).hold).toEqual(RIGHT_FLAT);
-        const release = pointOn(sampleMove(TOSS, half, 0).hold, AIR.balance)[1];
+        // a count: it starts on the dip's count in right flat and goes straight into a quick dip and throw
+        const count = { ...ctx(2, 2), prep: 1 };
+        expect(sampleMove(TOSS, count, -1).hold).toEqual(RIGHT_FLAT);
+        expect(tiltAt(sampleMove(TOSS, count, -0.5).hold)).toBeLessThan(-15);
+        expect(sampleMove(TOSS, count, 0).hold).toEqual(at(0, 2, 2));
+        // a quarter count: less than it takes to leave the position, so it is released part of the way up
+        const quarter = { ...ctx(2, 2), prep: 0.25 };
+        expect(sampleMove(TOSS, quarter, -0.25).hold).toEqual(RIGHT_FLAT);
+        const release = pointOn(
+            sampleMove(TOSS, quarter, 0).hold,
+            AIR.balance,
+        )[1];
         expect(release).toBeGreaterThan(1.08);
         expect(release).toBeLessThan(pointOn(at(0), AIR.balance)[1]);
     });

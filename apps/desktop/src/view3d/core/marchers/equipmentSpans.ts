@@ -264,7 +264,9 @@ export function familyHornEvents(
  * (a move, when it releases), and each change of piece starts on
  * `defaultState`, the new piece's default hold, until the next event. A
  * transition or move that would start before its piece is in hand starts
- * on the swap, and a move ends at the next one. A move of another family
+ * on the swap (a move with the prep there is left before its release, out
+ * of the default hold, however long its lead is), and a move ends at the
+ * next one. A move of another family
  * than the piece's plays nothing, and a move plays through a hold that
  * changes nothing (`throughSameHold`). The position a move settles into,
  * when it arrives on the count the move's piece is taken away, holds on
@@ -289,6 +291,25 @@ export function heldHornEvents(
         // a move ends where its piece is taken away
         const end = e.work ? (spans[k + 1]?.from ?? Infinity) : Infinity;
         const to = Math.max(Math.min(e.to, end), from);
+        // A move whose piece comes into the hands inside its prep has the
+        // prep there is left, out of the new piece's default hold: as a
+        // move right behind another has (`HornWork.prep`).
+        if (e.work && from > e.from)
+            return inFamily(
+                {
+                    ...e,
+                    from,
+                    to,
+                    family,
+                    held,
+                    fromState: defaultState,
+                    work: {
+                        ...e.work,
+                        prep: Math.max(0, e.work.release - from),
+                    },
+                },
+                family,
+            );
         return inFamily({ ...e, from, to, family, held }, family);
     };
     /** Where `e` lands: a move's release, a transition's click. */

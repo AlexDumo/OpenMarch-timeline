@@ -220,7 +220,7 @@ describe("heldHornEvents", () => {
         // right flat, where it is caught, is the rifle's "up"
         expect(work).toEqual([
             {
-                from: 4.25,
+                from: 3.5,
                 to: 6,
                 state: "up",
                 fromState: "up",
@@ -307,6 +307,83 @@ describe("heldHornEvents", () => {
         expect(at(events, 7)).toEqual(["flag", "up", 1]);
     });
 
+    it("gives a toss whose rifle comes into the hands between its dip and its release the prep there is left", () => {
+        // a toss released on 5 with its whole prep: it would start on 3.5 and dip on 4
+        const whole = {
+            ...tossOn5,
+            from: 3.5,
+            fromState: "rifle.vertical" as const,
+            work: { ...tossOn5.work, prep: undefined },
+        };
+        delete (whole.work as { prep?: number }).prep;
+        const comesIn = (swap: number) =>
+            heldHornEvents(
+                [
+                    { from: 0, to: 0, state: "up", fromState: null },
+                    whole,
+                    caughtOn7,
+                ],
+                {
+                    carries: [
+                        carryForSection("Color Guard"),
+                        guardCarry("rifle"),
+                    ],
+                    spans: [
+                        { from: 0, held: 0 },
+                        { from: swap, held: 1 },
+                    ],
+                },
+                "up",
+            );
+        // handed the rifle on 4.5, between the dip and the release: half a count of prep, out of its default hold
+        const [late] = comesIn(4.5).filter((e) => e.work);
+        expect(late).toMatchObject({
+            from: 4.5,
+            to: 7,
+            fromState: "up",
+            state: "up",
+            family: "rifle",
+            held: 1,
+            work: { release: 5, prep: 0.5 },
+        });
+        // on the dip's count: a count of prep; on the release's: none
+        expect(comesIn(4).find((e) => e.work)).toMatchObject({
+            from: 4,
+            work: { prep: 1 },
+        });
+        expect(comesIn(5).find((e) => e.work)).toMatchObject({
+            from: 5,
+            work: { prep: 0 },
+        });
+        // before the prep starts: the whole prep, as planned
+        const [early] = comesIn(3).filter((e) => e.work);
+        expect(early.from).toBe(3.5);
+        expect(early.work).not.toHaveProperty("prep");
+        expect(early.fromState).toBe("rifle.vertical");
+        // and the row it plays starts where the event does
+        for (const swap of [4, 4.5, 5]) {
+            const [e] = comesIn(swap).filter((e) => e.work);
+            expect(e.work!.release - e.work!.prep!).toBe(e.from);
+        }
+    });
+
+    it("through the compile: a rifle handed out on the count before a toss gives it a count of prep, from right flat", () => {
+        const events = eventsOf("Color Guard", [
+            equipment(1, 4, "rifle"),
+            position(2, 5, "rifle.toss"),
+        ]);
+        expect(events.find((e) => e.work)).toMatchObject({
+            from: 4,
+            to: 7,
+            fromState: "up",
+            state: "up",
+            family: "rifle",
+            work: { release: 5, prep: 1 },
+        });
+        for (const [i, e] of events.entries())
+            if (i > 0) expect(e.from).toBeGreaterThan(events[i - 1].from);
+    });
+
     it("a toss cut by the show's end or an equipment change yields no zero-length event", () => {
         // the rifle taken away at every point of the toss, its clicks included
         for (const swap of [4.5, 5, 5.01, 6, 6.99, 7, 7.5]) {
@@ -362,7 +439,7 @@ describe("heldHornEvents", () => {
         ]);
         expect(events.map((e) => [e.from, e.to, e.state, !!e.work])).toEqual([
             [0, 0, "up", false],
-            [4.25, 6, "up", true],
+            [3.5, 6, "up", true],
             [6, 6, "up", false],
         ]);
     });
@@ -374,7 +451,7 @@ describe("heldHornEvents", () => {
             position(3, 5, "rifle.toss"),
         ]);
         expect(stays.find((e) => e.work)).toMatchObject({
-            from: 4.25,
+            from: 3.5,
             to: 7,
             fromState: "rifle.vertical",
             state: "up",
@@ -390,7 +467,7 @@ describe("heldHornEvents", () => {
         expect(
             changes.slice(-3).map((e) => [e.from, e.to, e.fromState, e.state]),
         ).toEqual([
-            [4.25, 7, "up", "up"],
+            [3.5, 7, "up", "up"],
             [7, 7.4, "up", "rifle.vertical"],
             [7.4, 7.4, null, "rifle.vertical"],
         ]);
@@ -403,7 +480,7 @@ describe("heldHornEvents", () => {
         expect(swapped.find((e) => e.work)?.to).toBe(6);
         expect(swapped.map((e) => [e.from, e.family])).toEqual([
             [0, "rifle"],
-            [4.25, "rifle"],
+            [3.5, "rifle"],
             [6, "flag"],
         ]);
     });
@@ -474,7 +551,7 @@ describe("familyHornEvents", () => {
             ]),
         ).toEqual([
             [0, 0, null, "up", false],
-            [4.25, 7, "up", "up", true],
+            [3.5, 7, "up", "up", true],
             [7, 7, null, "up", false],
         ]);
         // a later cue that names right flat changes nothing on a rifle either

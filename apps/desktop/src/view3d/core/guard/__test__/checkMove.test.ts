@@ -201,12 +201,25 @@ describe("checkMove", () => {
         );
     });
 
-    it("fails a lead of a count or more, which a change of piece would clip to nothing", () => {
-        expect(() => checkMove({ ...TOSS, lead: 1 }, rifle)).toThrow(
-            /^test\.toss: its lead is 1: a lead must be under a count/,
+    it("takes a lead of a count or more: a change of piece inside a prep leaves the move the prep there is", () => {
+        // the fixture toss with a count more of prep: it stands in the position a count longer
+        checkMove({ ...TOSS, lead: 1.5 }, rifle);
+        checkMove(guardMoveById("rifle.toss")!, {
+            from: RIGHT_FLAT,
+            to: RIGHT_FLAT,
+        });
+        expect(guardMoveById("rifle.toss")!.lead).toBe(1.5);
+    });
+
+    it("fails a lead that is not a length of time", () => {
+        expect(() => checkMove({ ...TOSS, lead: -0.5 }, rifle)).toThrow(
+            /^test\.toss: its lead is -0\.5: a lead is a number of counts, 0 or more/,
         );
-        expect(() => checkMove({ ...TOSS, lead: 1.5 }, rifle)).toThrow(
-            /a lead must be under a count/,
+        expect(() => checkMove({ ...TOSS, lead: NaN }, rifle)).toThrow(
+            /a lead is a number of counts, 0 or more/,
+        );
+        expect(() => checkMove({ ...TOSS, lead: Infinity }, rifle)).toThrow(
+            /a lead is a number of counts, 0 or more/,
         );
     });
 
@@ -371,7 +384,7 @@ describe("checkMove", () => {
         };
         const check = { from: RIGHT_FLAT, to: RIGHT_FLAT, preps: [toss.lead] };
         expect(() => checkMove(toss, { ...check, sample: through })).toThrow(
-            /^rifle\.toss L=1 number 1 prep 0\.75 0\.25s\/count t=-0\.\d{3}: the (right|left) hand goes from (over|under) the piece to (under|over) it through the piece/,
+            /^rifle\.toss L=1 number 1 prep 1\.5 0\.25s\/count t=-1\.\d{3}: the (right|left) hand goes from (over|under) the piece to (under|over) it through the piece/,
         );
         checkMove(toss, check);
     });

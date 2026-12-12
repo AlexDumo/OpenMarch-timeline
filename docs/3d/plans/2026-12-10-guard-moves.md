@@ -125,6 +125,11 @@ caught on the cue's last click, with catches on an "and" and a settle after the 
 - **Its counts:** a cue of length L on count c releases on the click of c and is caught
   on the click of c + L: L whole counts in the air, and every catch on a beat. The prep
   leads into c. The shortest toss is one count.
+- **Its prep and the dip:** the rifle toss's prep is a count and a half. On the count
+  before the release the rifle is at the dip (owner, 2026-12-12): 45 degrees to the
+  ground, the tip and the left hand down, the butt and the right hand up. It gets there
+  over the half count before, and swings up from it through level to the release over
+  the count after, gathering speed. The dip's size is data on the move.
 - **Its natural length:** each number has a nominal time in the air in seconds, whatever
   the tempo (the table is in `core/guard/arc.ts`; a first take from physics on a guard
   release-point chart, smoothed above a five). The length a number takes at a tempo is

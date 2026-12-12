@@ -4,8 +4,9 @@
  * author who trips one of these: here is what they are.
  *
  * - No jump: no arm bone turns more than `MAX_TURN` (40 degrees) between
- *   two samples in a row. The worst honest case today is 38, the left
- *   hand going round the rifle in a rifle toss's prep out of right flat.
+ *   two samples in a row. The worst honest case today is 38, the right
+ *   upper arm as its hand goes round the rifle up to the butt in a rifle
+ *   toss's dip out of right flat.
  * - Thickness: neither the forearm nor the hand is turned more than
  *   `MAX_TWIST` (100 degrees) about its length from the bone before it.
  *   The worst honest case today is 82.
@@ -62,8 +63,9 @@ async function skeletonOf(): Promise<THREE.Skeleton> {
 const DEG = 180 / Math.PI;
 /**
  * The most an arm bone may turn between two baked samples, degrees. The
- * fastest honest turn today is the left hand going round the rifle in a
- * rifle toss's prep out of right flat, 38 (a hand coming back to the
+ * fastest honest turn today is the right upper arm as its hand goes round
+ * the rifle up to the butt in a rifle toss's dip out of right flat, 38
+ * (the left hand going round before it is 37; a hand coming back to the
  * flag's pole at the end of a drop spin is 34). A bone whose roll jumps to the other way
  * round turns about 180, and the renderer, which blends neighboring
  * samples, draws the arm collapsed between them.
@@ -205,7 +207,8 @@ function moveRow(
  * bake. A move that ends in a position of its own (a toss, caught in it)
  * plays out of every position into that one: at three lengths, the
  * shortest included, for a 1 and a 6, and at one length with the shorter
- * preps a move right behind another has. A move without one plays over
+ * preps a move right behind another has (two thirds, a third and a sixth
+ * of its lead, and none). A move without one plays over
  * every position at three lengths, and from every position into every
  * other (it settles into a position that arrives as it ends) at one.
  */
@@ -229,7 +232,12 @@ function* everyRow(): Generator<{ name: string; holds: Hold[] }> {
                     for (const turns of numbers) {
                         for (const asked of [1, 2, 4])
                             yield moveRow(family, move, ends, asked, turns);
-                        for (const prep of [move.lead / 2, 0])
+                        for (const prep of [
+                            (move.lead * 2) / 3,
+                            move.lead / 3,
+                            move.lead / 6,
+                            0,
+                        ])
                             yield moveRow(family, move, ends, 2, turns, prep);
                     }
                     continue;

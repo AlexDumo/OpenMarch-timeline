@@ -441,6 +441,19 @@ per height class, loaded only for a show with percussion.
   200 bpm, 4 at 120 and 3 at 100). A cue dragged a count shorter or longer
   than that is a lower or higher toss, between 0.6 and 1.5 times the
   number's usual rise and no further.
+- **The dip** (owner, 2026-12-12): "one thing we are missing is the count
+  before the toss there is a 'dip'. the left tip of the rifle and hand go
+  down, to a 45 degree angle to the ground. then the butt of the rifle and
+  the right hand go up 45 degrees to 'prep the toss'." So on the count
+  before a rifle toss is released the rifle is tilted 45 degrees to the
+  ground in the plane facing the audience, the tip (on the performer's
+  left) and the left hand down, the butt and the right hand up, the hands
+  on the release grips. It gets there from the position the performer is
+  in over the half count before, and from the dip the right hand drives the
+  butt down and the left lifts the tip: the rifle swings up through level,
+  gathering speed, and leaves the hands a count later, turning on the same
+  way in the air. Every numbered rifle toss has the dip, a 1 included. Its
+  prep is a count and a half.
 - **A toss is caught into a position, and the performer stays there**
   (owner, 2026-12-12). When a piece is caught the arms are already down in
   the catch position: the hands are on its grips, at its height, a quarter
@@ -461,8 +474,8 @@ per height class, loaded only for a show with percussion.
   (the right hand pushes the butt down, the muzzle comes up on the
   performer's left and goes over the top); vertical as above; the elbows'
   hang in right flat and left flat (down by the sides and a little back);
-  each number's time in the air and height; the three quarters of a count a
-  rifle toss's prep takes; the flag drop spin's hands work at the tape where
+  each number's time in the air and height; where the dip sits in front of
+  the body; the flag drop spin's hands work at the tape where
   the silk starts and the pole turns about it. Each move's comment in
   `core/guard/` says what it follows.
 - While a rifle or any other piece is in the air (owner, 2026-12-11): the

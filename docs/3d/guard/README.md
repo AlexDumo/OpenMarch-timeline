@@ -96,7 +96,7 @@ const MY_TOSS: GuardMove = {
     id: "sabre.toss",
     family: "sabre",
     kind: "toss",
-    lead: 0.75,
+    lead: 0.5,
     keys: [
         { at: -0.25, piece: /* frame */, right: { on: 0 }, left: { on: 0.3 } },
         { at: 0, piece: /* frame */, right: { on: 0 }, left: { on: 0.3 } }, // the release
@@ -178,9 +178,16 @@ key needs at least one hand on the piece. Keys are strictly in order.
 
 **A toss** (`kind: "toss"`):
 
-- `lead`: counts of prep before the first click. A toss needs one above 0,
-  and every move's must be under a count: a prep a count or more long can
-  end before a change of piece it releases after, and then plays nothing.
+- `lead`: counts of prep before the first click. A toss needs one above 0.
+  It may be longer than a count: the rifle toss's is one and a half. (It
+  had to be under a count until 2026-12-12, because a change of piece
+  inside a longer prep started the move partway into its row. Now a move
+  whose piece comes into the hands inside its prep has the prep there is
+  left, as a move right behind another has: `heldHornEvents`.)
+- `dip`: for a toss that dips on the count before its release, how far,
+  in degrees below level on the tip's side (the rifle toss: 45). It records
+  what the keys were built from (`dipAndThrow` in `rifle.ts`); a later move
+  can dip less or not at all.
 - `keys`: the prep. The first key is after `-lead` (at `-lead` the piece is
   still in the position before). The last is at 0: the release.
 - `ends`: the position the toss is caught in, by its id
@@ -285,7 +292,16 @@ toss's rotations, and it sets how high the toss goes.
 
 A toss of length `L` on count `c`:
 
-- the prep starts `lead` counts before the click of `c`;
+- the prep starts `lead` counts before the click of `c`. The rifle toss's
+  is a count and a half: over the half count from `c - 1.5` the hands trade
+  to the release grips, going round the rifle, as it goes into **the dip**,
+  which is hit on the click of `c - 1` (owner, 2026-12-12): the rifle 45
+  degrees to the ground in the plane across the body, the tip and the left
+  hand down, the butt and the right hand up. Over the count from the dip
+  the right hand drives the butt down and the left lifts the tip, the
+  rifle swinging up through level and gathering speed (the keys follow the
+  square of the time since the dip), and it leaves the hands on the click
+  of `c`, turning on in the air the way the swing goes;
 - it is released on the click of `c` and caught on the click of `c + L`:
   `L` whole counts in the air, and the catch always on a beat. The
   shortest toss is one count;
@@ -334,11 +350,17 @@ catch as a snap (0.2 s, never more than a count).
 position of the move before it, or the position underneath. When there is
 less time than `lead` since the performer came to rest (the catch of the
 move before, the click of the change before), the prep is that much
-shorter: it plays its keys that much faster and goes only that share of the
-way from the position toward them, so it moves no faster than the whole
-prep. With no time at all (a release on the count of a catch) the toss
-leaves from the position itself. `checkMove` plays every toss with its
-whole prep, half of it and none.
+shorter. It keeps its end and drops its start: the keys play in their own
+time, and the performer leaves the position for them over the same half
+count a whole prep takes, starting when the short prep does. So with one
+count between a catch and the next release the performer goes from the
+catch position straight into a quick dip and throw, without reaching the
+full dip. With less than that half count the toss is released part of the
+way out of the position, and with no time at all (a release on the count of
+a catch) it leaves from the position itself. `checkMove` plays every toss
+with its whole prep, two thirds, a third and a sixth of it, and none. A
+piece that comes into the hands inside a move's prep does the same: the
+move has the prep there is left, out of the new piece's default hold.
 
 **A spin settles into the position that arrives as it ends.** A move
 without `ends` blends back into the position underneath, or into a position
@@ -426,7 +448,7 @@ An arm rolls with `handTurn`, never with `upperArm`, `halfTurn` or a far
    its whole prep, half of it and none), and throws on the first sample that
    breaks a rule, naming the move, length, number, prep, tempo and count
    (`t`, counts after the first click). It checks:
-   - the keys: order, a lead under a count, release at 0, whole turns, a
+   - the keys: order, a lead that is a length of time, release at 0, whole turns, a
      spin's closed loop; and that a toss's catch position has a hand on the
      piece and is not half a turn round from the release;
    - that it starts in `from` and ends in `to`: for a toss, from the catch;
@@ -458,7 +480,8 @@ An arm rolls with `handTurn`, never with `upperArm`, `halfTurn` or a far
    in the comment; do not work around it in the move.
 
    `lengths` defaults to 1, 2 and 6 for a toss and 1, 2, 3 and 6 for a spin;
-   `turns` to 1 and 6; `preps` to the lead, half of it and 0. Pass what a cue
+   `turns` to 1 and 6; `preps` to the lead, two thirds, a third and a sixth
+   of it, and 0. Pass what a cue
    will use: the rifle's test plays every number from 1 to 10 at its natural
    length at 90, 120 and 180 bpm and a count either side. Check a toss out of
    every position the family has, and a spin over each and from each into
@@ -533,7 +556,9 @@ it so in a comment on the move and with a dated line in
 - **A hold's `on` is a guess** from the wrist's place (see above).
 - **First takes the owner has not confirmed:** the rifle toss turns
   clockwise from the performer's view; each number's time in the air and
-  height (`TOSS_SECONDS`); the prep's three quarters of a count;
+  height (`TOSS_SECONDS`); where the dip sits (its pivot 0.12 m above the
+  flats' line and 0.14 m to the performer's right of center, so both arms
+  reach it); the right elbow hanging through the swing;
   `rifle.vertical` (center line, hands at belly and chest, muzzle at about
   nose height); the elbows' hang in the two flats.
 - **Numbers share a length at some tempos.** The natural length is whole

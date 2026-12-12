@@ -301,14 +301,23 @@ describe("a toss", () => {
         }
     });
 
-    it("with a short prep, starts later and goes part of the way to the release; with none, leaves from the position", () => {
-        const half = { ...ctx(2), prep: 0.25 };
+    it("with a short prep keeps the prep's end and drops its start; with none, leaves from the position", () => {
+        // a quarter count: the time it takes to leave the position (to the first key), so it gets to the release
+        const quarter = { ...ctx(2), prep: 0.25 };
         expect(moveSpan(TOSS, 2, 0.25)).toEqual({ lead: 0.25, total: 2.25 });
-        expect(sampleMove(TOSS, half, -0.25).hold).toEqual(RIGHT_FLAT);
-        const release = sampleMove(TOSS, half, 0).hold.instrument.origin;
+        expect(sampleMove(TOSS, quarter, -0.25).hold).toEqual(RIGHT_FLAT);
+        expect(sampleMove(TOSS, quarter, -0.3).hold).toEqual(RIGHT_FLAT);
+        close(sampleMove(TOSS, quarter, 0).hold.instrument.origin, RELEASE);
+        // on the way it is between the position and where the keys are at that moment, not at the key
+        const mid = sampleMove(TOSS, quarter, -0.125).hold.instrument.origin;
+        const keys = sampleMove(TOSS, ctx(2), -0.125).hold.instrument.origin;
+        close(mid, mul(add(RIGHT_FLAT.instrument.origin, keys), 0.5));
+        // an eighth: half the time it takes to leave the position, so it is released half out of it
+        const eighth = { ...ctx(2), prep: 0.125 };
+        const release = sampleMove(TOSS, eighth, 0).hold.instrument.origin;
         close(release, mul(add(RIGHT_FLAT.instrument.origin, RELEASE), 0.5));
         // the air starts where the hands left it
-        const after = sampleMove(TOSS, half, 1e-6).hold.instrument.origin;
+        const after = sampleMove(TOSS, eighth, 1e-6).hold.instrument.origin;
         close(after, release, 4);
         const none = { ...ctx(2), prep: 0 };
         expect(moveSpan(TOSS, 2, 0)).toEqual({ lead: 0, total: 2 });

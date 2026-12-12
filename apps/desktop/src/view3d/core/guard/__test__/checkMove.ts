@@ -58,7 +58,8 @@ export interface MoveCheck {
     turns?: readonly number[];
     /**
      * The counts of prep a toss is played with; absent: its whole lead,
-     * half of it and none (a toss right behind another move).
+     * two thirds, a third and a sixth of it, and none (a toss right behind
+     * another move).
      */
     preps?: readonly number[];
     /** The player to check; absent: `sampleMove`. For the checks' own tests. */
@@ -234,9 +235,13 @@ function checkKeys(move: GuardMove): void {
     };
     const { keys } = move;
     if (keys.length === 0) fail("no keys");
-    // a prep that long could end before a change of piece it releases after, and play nothing
-    if (!(move.lead < 1))
-        fail(`its lead is ${move.lead}: a lead must be under a count`);
+    // A lead may be longer than a count: a change of piece inside a prep
+    // gives the move the prep there is left (`heldHornEvents`), as a move
+    // behind another gets. It only has to be a length of time.
+    if (!(Number.isFinite(move.lead) && move.lead >= 0))
+        fail(
+            `its lead is ${move.lead}: a lead is a number of counts, 0 or more`,
+        );
     keys.forEach((k, i) => {
         if (!hasHandOn(k)) fail(`key ${i} has no hand on the piece`);
         if (i === 0) return;
@@ -298,8 +303,10 @@ function checkEnds({ move, at, ctx, air, samples, fail }: Run): void {
     const { lead, total } = moveSpan(move, ctx.length, ctx.prep);
     if (!same(at(-lead).hold, ctx.from))
         fail(-lead, "the hold is not the position before");
+    // the count the row ends on, from its cue's length: a toss's catch, a spin's settle count's end
     const last = move.kind === "toss" ? air : ctx.length;
-    for (const t of [last, total - lead, total - lead + 1])
+    const end = last + (total - lead > last + 0.5 ? 1 : 0);
+    for (const t of [last, end, end + 1])
         if (!same(at(t).hold, ctx.to))
             fail(t, "the hold is not the position after");
     for (const { t, s } of samples)
@@ -626,7 +633,13 @@ export function checkMove(move: GuardMove, check: MoveCheck): void {
             ? (check.turns ?? TOSS_NUMBERS)
             : [undefined];
     const preps: readonly (number | undefined)[] = toss
-        ? (check.preps ?? [undefined, move.lead / 2, 0])
+        ? (check.preps ?? [
+              undefined,
+              (move.lead * 2) / 3,
+              move.lead / 3,
+              move.lead / 6,
+              0,
+          ])
         : [undefined];
     for (const length of check.lengths ?? (toss ? TOSS_LENGTHS : SPIN_LENGTHS))
         for (const secondsPerCount of CHECK_SECONDS_PER_COUNT)

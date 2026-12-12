@@ -95,7 +95,7 @@ describe("the window's horn channel", () => {
 
 describe("a guard move", () => {
     const toss = {
-        from: 4.25,
+        from: 3.5,
         to: 9,
         state: "up" as const,
         fromState: "rifle.vertical" as const,
@@ -111,7 +111,7 @@ describe("a guard move", () => {
     const rows = {
         "hold:rifle:rifle.vertical": { row: 3, frames: 1, counts: 1 / 30 },
         "hold:rifle:up": { row: 4, frames: 1, counts: 1 / 30 },
-        [work]: { row: 5, frames: 143, counts: 4.75 },
+        [work]: { row: 5, frames: 165, counts: 5.5 },
     };
 
     it("names its own row and the hold rows of the position before and the one it is caught in", () => {
@@ -127,8 +127,8 @@ describe("a guard move", () => {
             row: 5,
             once: true,
             rate: 1,
-            // the row starts three quarters of a count before the release
-            phase: -4.25,
+            // the row starts a count and a half before the release
+            phase: -3.5,
         });
         const { [work]: _, ...holds } = rows;
         expect(hornPlay(toss, "rifle", holds)).toMatchObject({

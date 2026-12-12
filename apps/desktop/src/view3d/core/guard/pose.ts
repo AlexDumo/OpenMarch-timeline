@@ -318,6 +318,15 @@ export function faceOf(c: Vec3, section: SectionAt): "over" | "under" | null {
         return "under";
     return null;
 }
+/**
+ * The share of a change the first of two hands takes to go round the
+ * piece; the second has the rest. A little over half: the first leaves a
+ * piece that is still where the position had it, from on top of it, and
+ * turns its hand over the furthest (the rifle's left hand out of right
+ * flat: 171 degrees), so it needs the longer trip to stay inside the arms'
+ * limits (`guardArms.test.ts`).
+ */
+const FIRST_TRIP = 0.54;
 /** Whether a hand on the piece in both poses is over it in one and under it in the other: it must go round. */
 function tradesFaces(a: Pose, b: Pose, side: Side, section: SectionAt) {
     if (!(a.on[side] && b.on[side])) return false;
@@ -351,8 +360,8 @@ function regripWindows(
         faceOf(middleIn(a.left, a.frame), section) === "over" &&
         faceOf(middleIn(a.right, a.frame), section) !== "over";
     return leftFirst
-        ? { left: [0, 0.5], right: [0.5, 1] }
-        : { right: [0, 0.5], left: [0.5, 1] };
+        ? { left: [0, FIRST_TRIP], right: [FIRST_TRIP, 1] }
+        : { right: [0, FIRST_TRIP], left: [FIRST_TRIP, 1] };
 }
 /**
  * A hand `at` (0 to 1, in even time) of its way round the piece from its grip in `a` to

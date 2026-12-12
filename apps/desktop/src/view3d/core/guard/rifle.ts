@@ -56,14 +56,21 @@ const SHOULDER_HEIGHT = 1.4;
 
 /**
  * The rifle in the plane across the body, muzzle to the performer's left:
- * its bolt at `height` on the center line, the muzzle raised `tiltDeg`
- * above level (the butt as far below).
+ * its bolt at `height`, `plane` in front of the body (absent: where a
+ * toss turns) and `side` to the performer's left of the center line
+ * (absent: on it), the muzzle raised `tiltDeg` above level (the butt as far
+ * below).
  */
-function rifleAcross(height: number, tiltDeg: number): Hold["instrument"] {
+function rifleAcross(
+    height: number,
+    tiltDeg: number,
+    plane = TOSS_PLANE,
+    side = 0,
+): Hold["instrument"] {
     const a = (tiltDeg * Math.PI) / 180;
     const toMuzzle: Vec3 = [Math.cos(a), Math.sin(a), 0];
     return {
-        origin: sub([0, height, TOSS_PLANE], mul(toMuzzle, ON.bolt)),
+        origin: sub([side, height, plane], mul(toMuzzle, ON.bolt)),
         bellAxis: toMuzzle,
         capsAxis: [-Math.sin(a), Math.cos(a), 0],
     };
@@ -214,20 +221,70 @@ const RIFLE_VERTICAL: Hold = {
 };
 
 /**
+ * Where the bolt is at the dip: a little above the flats' line, as far in
+ * front of the body as they hold the rifle, so the left hand, down at the
+ * end of its arm under the dipped fore-end, still reaches it.
+ */
+const DIP_HEIGHT = FLAT_LINE.origin[1] + 0.12;
+const DIP_PLANE = FLAT_LINE.origin[2];
+/**
+ * And a little to the performer's right of the center line, so the right
+ * hand, up on the butt, is out beside the shoulder and not folded against
+ * it.
+ */
+const DIP_SIDE = -0.14;
+/** How far above level the muzzle is when the rifle leaves the hands, degrees. */
+const RELEASE_TILT = 30;
+/**
+ * The prep of a toss that dips `dip` degrees: its keys from the dip, on the
+ * count before the release, to the release. On that count the rifle is
+ * tilted `dip` degrees to the ground about its bolt, the tip and the left
+ * hand down and the butt and the right hand up (owner, 2026-12-12), in
+ * left flat's grips. From there the right hand drives the butt down and
+ * the left lifts the tip: the rifle swings up through level and leaves the
+ * hands a count later, on the click, the muzzle `RELEASE_TILT` above
+ * level at shoulder height. The swing is the throw, so it gathers speed:
+ * the keys follow the square of the time since the dip, closer together
+ * toward the release, where the rifle moves fastest.
+ */
+function dipAndThrow(dip: number): MoveKey[] {
+    /** The rifle `at` counts before the release, that far through the swing. */
+    const swing = (at: number): MoveKey => {
+        const through = (1 + at) ** 2;
+        return {
+            at,
+            piece: rifleAcross(
+                DIP_HEIGHT + (SHOULDER_HEIGHT - DIP_HEIGHT) * through,
+                -dip + (RELEASE_TILT + dip) * through,
+                DIP_PLANE + (TOSS_PLANE - DIP_PLANE) * through,
+                DIP_SIDE * (1 - through),
+            ),
+            ...LEFT_FLAT,
+            right: { ...LEFT_FLAT.right, out: FLAT_ELBOW_RIGHT },
+        };
+    };
+    return [-1, -0.75, -0.5, -0.375, -0.25, -0.125, 0].map(swing);
+}
+
+/** The rifle toss's dip, degrees (owner, 2026-12-12). */
+const TOSS_DIP = 45;
+
+/**
  * The toss, thrown by its number (owner, 2026-12-12; docs/3d/technique.md):
  * the cue's `turns` setting is how many times the rifle turns in the air,
  * and sets how high it goes. It turns in the plane across the body, leaves
  * from left flat's grips and is caught directly in right flat, where the
  * performer stays.
  *
- * The prep: over the first half count the hands trade to left flat's grips,
- * going round the rifle one at a time, as it comes up off the waist. The
- * push is the last quarter count before the release: the right hand
- * presses the butt down while the left lifts under the fore-end, a third
- * of the rifle back from its tip, so the butt drops, the muzzle comes up
- * on the performer's left and goes over the top. Seen by the performer
- * that is clockwise, so `turnSign` is -1. No dip: the rifle only rises
- * through the prep.
+ * The prep is a count and a half. Over the first half count the hands
+ * trade to left flat's grips, going round the rifle one at a time, as the
+ * rifle goes into the dip. The dip is hit on the count before the release
+ * (`dipAndThrow`): the tip and the left hand down 45 degrees, the butt and
+ * the right hand up. Over the last count the right hand presses the butt
+ * down while the left lifts under the fore-end, a third of the rifle back
+ * from its tip, so the muzzle comes up on the performer's left and, in the
+ * air, goes over the top: the air's turn carries on the way the swing
+ * goes. Seen by the performer that is clockwise, so `turnSign` is -1.
  *
  * A first take: the direction follows the right hand pushing the butt down
  * from a flat (muzzle to the performer's left). The owner has not yet
@@ -237,13 +294,9 @@ const TOSS: GuardMove = {
     id: "rifle.toss",
     family: "rifle",
     kind: "toss",
-    lead: 0.75,
-    keys: [
-        // the hands have taken left flat's grips and the push starts, the rifle already rising
-        { at: -0.25, piece: rifleAcross(1.2, 8), ...LEFT_FLAT },
-        // the release: the left hand opens under the bolt at shoulder height, the butt already on its way down
-        { at: 0, piece: rifleAcross(SHOULDER_HEIGHT, 30), ...LEFT_FLAT },
-    ],
+    lead: 1.5,
+    dip: TOSS_DIP,
+    keys: dipAndThrow(TOSS_DIP),
     // caught in right flat's grips at the waist, the arms already down and waiting
     ends: "rifle.rightFlat",
     air: {

@@ -350,11 +350,11 @@ const expectNoPop = (steps: ReturnType<typeof stepsOver>, where: string) => {
 describe("planHornChannel: moves", () => {
     it("plays a toss from its prep to its catch, then holds the position it is caught in", () => {
         const events = eventsOf([toss(1, 5)]);
-        // three quarters of a count of prep, released on 5, caught on 7
+        // a count and a half of prep (the dip is on 4), released on 5, caught on 7
         expect(events).toEqual([
             { from: 0, to: 0, state: "up", fromState: null },
             {
-                from: 4.25,
+                from: 3.5,
                 to: 7,
                 state: "rifle.rightFlat",
                 fromState: "up",
@@ -393,11 +393,11 @@ describe("planHornChannel: moves", () => {
 
     it("catches a toss its cue's length after its release, a 1-count cue one count later", () => {
         expect(works(eventsOf([toss(1, 5, 1)]))[0]).toMatchObject({
-            from: 4.25,
+            from: 3.5,
             to: 6,
         });
         expect(works(eventsOf([toss(1, 5, 4, 6)]))[0]).toMatchObject({
-            from: 4.25,
+            from: 3.5,
             to: 9,
             work: { length: 4, turns: 6 },
         });
@@ -484,7 +484,7 @@ describe("planHornChannel: staying in the catch position (owner, 2026-12-12)", (
         const events = eventsOf(cues);
         expect(events.slice(-2)).toEqual([
             {
-                from: 4.25,
+                from: 3.5,
                 to: 7,
                 state: "rifle.rightFlat",
                 fromState: "rifle.vertical",
@@ -567,7 +567,7 @@ describe("planHornChannel: staying in the catch position (owner, 2026-12-12)", (
         expect(
             events.slice(-3).map((e) => [e.from, e.to, e.fromState, e.state]),
         ).toEqual([
-            [5.25, 8, "rifle.vertical", "rifle.rightFlat"],
+            [5, 8, "rifle.vertical", "rifle.rightFlat"],
             [8, 8.4, "rifle.rightFlat", "up"],
             [8.4, 8.4, null, "up"],
         ]);
@@ -584,7 +584,7 @@ describe("planHornChannel: staying in the catch position (owner, 2026-12-12)", (
         const states = events.filter((e) => e.from >= 7).map((e) => e.state);
         expect(new Set(states)).toEqual(new Set(["rifle.rightFlat"]));
         expect(works(events)[1]).toMatchObject({
-            from: 11.25,
+            from: 10.5,
             to: 14,
             fromState: "rifle.rightFlat",
             state: "rifle.rightFlat",
@@ -600,7 +600,7 @@ describe("planHornChannel: staying in the catch position (owner, 2026-12-12)", (
             const events = eventsOf([toss(1, 5), leftFlat]);
             expect(events.slice(1)).toEqual([
                 {
-                    from: 4.25,
+                    from: 3.5,
                     to: 7,
                     state: "rifle.rightFlat",
                     fromState: "up",
@@ -655,6 +655,8 @@ describe("planHornChannel: staying in the catch position (owner, 2026-12-12)", (
 
 describe("planHornChannel: moves back to back (owner, 2026-12-12: no pop)", () => {
     const BPMS = [90, 120, 180];
+    /** Counts between a catch and the next release: none, and up to more than the toss's whole prep. */
+    const GAPS = [0, 0.5, 1, 1.5, 2];
     /** Two tosses, the second released `gap` counts after the first is caught on 7. */
     const twoTosses = (gap: number, bpm: number) =>
         planHornChannel(
@@ -683,24 +685,32 @@ describe("planHornChannel: moves back to back (owner, 2026-12-12: no pop)", () =
             to: 9.5,
             work: { release: 7.5, prep: 0.5 },
         });
-        // a count is more than its lead: the whole prep
-        expect(second(1)).toMatchObject({ from: 7.25, to: 10 });
-        expect(second(1).work).not.toHaveProperty("prep");
-        for (const gap of [0, 0.5, 1]) {
+        // a count: straight from the catch into a quick dip and throw
+        expect(second(1)).toMatchObject({
+            from: 7,
+            to: 10,
+            work: { release: 8, prep: 1 },
+        });
+        // a count and a half is its whole lead, and two counts leave it half a count to stand
+        expect(second(1.5)).toMatchObject({ from: 7, to: 10.5 });
+        expect(second(1.5).work).not.toHaveProperty("prep");
+        expect(second(2)).toMatchObject({ from: 7.5, to: 11 });
+        expect(second(2).work).not.toHaveProperty("prep");
+        for (const gap of GAPS) {
             const events = twoTosses(gap, 120);
             wellFormed(events);
             // the first is never cut: it is caught on 7
-            expect(works(events)[0]).toMatchObject({ from: 4.25, to: 7 });
+            expect(works(events)[0]).toMatchObject({ from: 3.5, to: 7 });
         }
     });
 
-    it.each([0, 0.5, 1])(
+    it.each(GAPS)(
         "two tosses %s counts apart never step above the jump limit",
         (gap) => {
             for (const bpm of BPMS) {
                 const events = twoTosses(gap, bpm);
                 expectNoPop(
-                    stepsOver(events, 4, 11),
+                    stepsOver(events, 3, 12),
                     `${gap} apart at ${bpm} bpm`,
                 );
                 // each is caught exactly in right flat
@@ -720,12 +730,12 @@ describe("planHornChannel: moves back to back (owner, 2026-12-12: no pop)", () =
                 () => 60 / bpm,
             );
             expect(works(events).map((e) => [e.from, e.to])).toEqual([
-                [4.25, 7],
+                [3.5, 7],
                 [7, 9],
                 [9, 10],
             ]);
             wellFormed(events);
-            expectNoPop(stepsOver(events, 4, 11), `${bpm} bpm`);
+            expectNoPop(stepsOver(events, 3, 11), `${bpm} bpm`);
         }
     });
 
@@ -800,7 +810,7 @@ describe("planHornChannel: moves back to back (owner, 2026-12-12: no pop)", () =
         // a 6-count toss on 22 of a 24-count show: the compile ends it on 24
         const last = eventsOf([toss(1, 22, 6, 6)]);
         expect(works(last)[0]).toMatchObject({
-            from: 21.25,
+            from: 20.5,
             to: 24,
             work: { length: 2, turns: 6 },
         });

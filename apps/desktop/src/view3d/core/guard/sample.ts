@@ -57,8 +57,8 @@ export interface MoveContext {
     /**
      * Counts of prep there is time for before the first click, when that
      * is less than the move's `lead` (a move right behind another). The
-     * prep is that much shorter and smaller; at 0 the toss leaves from the
-     * position itself. Absent: the whole lead.
+     * prep keeps its end and drops its start; at 0 the toss leaves from
+     * the position itself. Absent: the whole lead.
      */
     prep?: number;
     /** The position the performer is in before the move. */
@@ -258,14 +258,32 @@ function armTiming(
     };
 }
 
-/** The pose a toss leaves the hands in: its release key, or with a short prep as far toward it as the prep got. */
+/** Counts a toss's prep takes to leave the position before for its keys: from its start to its first key. */
+function leaveCounts(move: GuardMove): number {
+    // the position before gives way by the first key after the prep starts
+    const first = move.keys.find((key) => key.at > -move.lead)?.at ?? 0;
+    return first + move.lead;
+}
+
+/**
+ * How far out of the position before a toss's prep is, `since` counts
+ * after it started (0 to 1, in even time): all the way after
+ * `leaveCounts`, whenever the prep starts.
+ */
+const goneBy = (move: GuardMove, since: number) =>
+    clamp01(since / leaveCounts(move));
+
+/**
+ * The pose a toss leaves the hands in: its release key, or with a prep too
+ * short to leave the position before, as far toward it as the prep got.
+ */
 function releasePose(move: GuardMove, ctx: MoveContext): Pose {
     const release = poseOfKey(move.keys[move.keys.length - 1]);
-    const k = prepCounts(move, ctx.prep) / move.lead;
-    if (!(k < 1)) return release;
+    const gone = goneBy(move, prepCounts(move, ctx.prep));
+    if (gone >= 1) return release;
     const from = poseOfHold(ctx.from);
-    return k > 0
-        ? changePose(from, release, k, regripOf(move.family, k))
+    return gone > 0
+        ? changePose(from, release, smooth(gone), regripOf(move.family, gone))
         : from;
 }
 
@@ -330,9 +348,13 @@ function airPose(
 
 /**
  * The prep at count `t` (after -`prep`, up to 0): out of the position
- * before, through the keys to the release. A prep shorter than the lead
- * plays the keys that much faster and goes only that share of the way from
- * the position toward them, so it moves no faster than the whole prep.
+ * before and through the keys to the release. A prep shorter than the lead
+ * keeps its end and drops its start: the keys play in their own time, and
+ * the performer leaves the position for them over the same counts a whole
+ * prep takes to (`leaveCounts`), starting when the short prep does. So a
+ * toss a count behind a catch goes from the catch position straight into a
+ * quick dip and throw; with less time than it takes to leave the position,
+ * the toss is released that far out of it.
  */
 function prepPose(
     move: GuardMove,
@@ -340,18 +362,14 @@ function prepPose(
     t: number,
     prep: number,
 ): Pose {
-    const k = prep / move.lead;
-    const at = t / k;
-    const track = trackPose(move.keys, at);
-    // the position before gives way by the first key after the prep starts
-    const first = move.keys.find((key) => key.at > -move.lead)?.at ?? 0;
-    const gone = clamp01((at + move.lead) / (first + move.lead));
-    if (k >= 1 && gone >= 1) return track;
+    const track = trackPose(move.keys, t);
+    const gone = goneBy(move, t + prep);
+    if (gone >= 1) return track;
     return changePose(
         poseOfHold(ctx.from),
         track,
-        k * smooth(gone),
-        regripOf(move.family, k * gone),
+        smooth(gone),
+        regripOf(move.family, gone),
     );
 }
 

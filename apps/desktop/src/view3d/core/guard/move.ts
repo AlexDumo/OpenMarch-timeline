@@ -52,8 +52,19 @@ export interface GuardMove {
     id: string;
     family: GuardFamilyId;
     kind: "toss" | "spin";
-    /** Counts of prep before the first click. A spin has none: 0. */
+    /**
+     * Counts of prep before the first click. A spin has none: 0. A prep
+     * may be longer than a count (the rifle toss's is one and a half: half
+     * a count into its dip, a count from the dip to the release).
+     */
     lead: number;
+    /**
+     * toss only: how far the piece dips on the count before the release,
+     * degrees below level on its tip's side (owner, 2026-12-12: 45 for the
+     * rifle toss). It says what the prep's keys were built from; absent
+     * or 0, the move has no dip.
+     */
+    dip?: number;
     /**
      * toss: the prep's keys, the first after -lead (at -lead the piece is
      * still in the position before) and the last at 0, the release. spin:

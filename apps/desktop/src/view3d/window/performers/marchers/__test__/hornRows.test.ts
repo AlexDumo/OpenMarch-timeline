@@ -67,7 +67,7 @@ const SPIN = "work:flag:flag.dropSpin:up>up:L4:a0";
 
 /** A rifle 2 released on count 5 and caught on 7, out of the rifle's "up" and into it (right flat). */
 const toss = (over: Partial<HornEvent> = {}): HornEvent => ({
-    from: 4.25,
+    from: 3.5,
     to: 7,
     state: "up",
     fromState: "up",
@@ -109,9 +109,9 @@ describe("row names", () => {
             changeRowName("rifle", "rifle.rightFlat", "rifle.vertical"),
         ).toBe("gpos:rifle:rifle.rightFlat>rifle.vertical");
         const work = hornRowSpec(TOSS, skeleton);
-        // from its prep to its catch: three quarters of a count and two counts
+        // from its prep to its catch: a count and a half and two counts
         const { total } = moveSpan(guardMoveById("rifle.toss")!, 2);
-        expect(total).toBe(2.75);
+        expect(total).toBe(3.5);
         expect(work?.frames).toBe(Math.ceil(total * SAMPLES_PER_COUNT));
         expect(work?.at).toBeTypeOf("function");
         // with no prep the row is the air alone
@@ -302,7 +302,7 @@ describe("hornPlay", () => {
     const rows = {
         "hold:rifle:up": { row: 3, frames: 1, counts: 1 / 30 },
         "hold:rifle:rifle.vertical": { row: 5, frames: 1, counts: 1 / 30 },
-        [TOSS_UP]: { row: 7, frames: 83, counts: 2.75 },
+        [TOSS_UP]: { row: 7, frames: 105, counts: 3.5 },
         "work:rifle:rifle.toss:up>up:L2:a1:n2:p0": {
             row: 8,
             frames: 60,
@@ -318,16 +318,17 @@ describe("hornPlay", () => {
         const play = hornPlay(toss(), "rifle", rows)!;
         expect(play).toMatchObject({
             row: 7,
-            frames: 83,
-            counts: 2.75,
+            frames: 105,
+            counts: 3.5,
             once: true,
             rate: 1,
-            phase: -4.25,
+            phase: -3.5,
         });
-        // the row's start on the event's start, its release three quarters of a count in
-        expect(rowTime(play, 4.25)).toBe(0);
-        expect(rowTime(play, 5)).toBe(0.75);
-        expect(rowTime(play, 7)).toBe(2.75);
+        // the row's start on the event's start, its dip half a count in and its release a count after
+        expect(rowTime(play, 3.5)).toBe(0);
+        expect(rowTime(play, 4)).toBe(0.5);
+        expect(rowTime(play, 5)).toBe(1.5);
+        expect(rowTime(play, 7)).toBe(3.5);
     });
 
     it("plays a move with a shorter prep from its own row, which starts where the event does", () => {
@@ -341,7 +342,7 @@ describe("hornPlay", () => {
         expect(rowTime(play, 5)).toBe(0);
         expect(rowTime(play, 7)).toBe(2);
         // trimmed at its end (its piece taken away): the phase doesn't change
-        expect(hornPlay(toss({ to: 6 }), "rifle", rows)!.phase).toBe(-4.25);
+        expect(hornPlay(toss({ to: 6 }), "rifle", rows)!.phase).toBe(-3.5);
     });
 
     it("plays the hold underneath while a move's row isn't baked", () => {
@@ -358,9 +359,9 @@ describe("hornPlay", () => {
         expect(
             hornPlay(out, "rifle", {
                 ...rows,
-                [from]: { row: 9, frames: 83, counts: 2.75 },
+                [from]: { row: 9, frames: 105, counts: 3.5 },
             }),
-        ).toMatchObject({ row: 9, once: true, rate: 1, phase: -4.25 });
+        ).toMatchObject({ row: 9, once: true, rate: 1, phase: -3.5 });
         // not the row of the toss out of "up", and the catch position is not shown early
         expect(hornPlay(out, "rifle", rows)).toMatchObject({
             row: 5,
@@ -381,7 +382,7 @@ describe("hornPlay", () => {
         close(row.at!(0).grip, grip("hold:rifle:rifle.vertical"));
         // caught on the row's last sample, in right flat (the rifle's "up"), and not before
         close(row.at!(1).grip, grip("hold:rifle:up"));
-        const before = row.at!(2.5 / 2.75).grip.elements;
+        const before = row.at!(3.25 / 3.5).grip.elements;
         const caught = grip("hold:rifle:up");
         expect(
             Math.max(...before.map((v, i) => Math.abs(v - caught[i]))),
@@ -518,7 +519,7 @@ describe("a work row composed onto a marching clip", () => {
         // a rifle through its prep, to the release, and from the catch on
         worst = 0;
         held = 0;
-        for (let k = -15; k <= 60; k++) {
+        for (let k = -30; k <= 60; k++) {
             const t = k / 20;
             const s = sampled("rifle", "rifle.toss", 2, 1, t);
             // holding it at the baked samples either side too: where the hand lets go to
