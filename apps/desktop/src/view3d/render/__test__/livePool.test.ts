@@ -297,4 +297,36 @@ describe("a change written into the pool", async () => {
         pool.drop("another");
         expect(pool.put("loop", clips["8to5"])).toBe(false);
     });
+
+    it("gives the slot back and resets the writer when a write throws", () => {
+        class FailingWriter extends BakeRowWriter {
+            failNext = true;
+            released = 0;
+            override writeClip(
+                ...args: Parameters<BakeRowWriter["writeClip"]>
+            ) {
+                if (this.failNext) {
+                    this.failNext = false;
+                    throw new Error("bad clip");
+                }
+                return super.writeClip(...args);
+            }
+            override release() {
+                this.released++;
+                return super.release();
+            }
+        }
+        const writer = new FailingWriter(body.scene);
+        const pool = new LivePool(pooled, writer, null);
+        expect(() => pool.put(changes[0], clips[changes[0]])).toThrow(
+            "bad clip",
+        );
+        expect(writer.released).toBe(1);
+        expect(pool.has(changes[0])).toBe(false);
+        expect(pooled.rows[changes[0]]).toBeUndefined();
+        // both slots are still there
+        expect(pool.put(changes[0], clips[changes[0]])).toBe(true);
+        expect(pool.put(changes[1], clips[changes[1]])).toBe(true);
+        expect(pool.full).toBe(true);
+    });
 });

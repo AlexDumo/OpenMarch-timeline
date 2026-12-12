@@ -788,7 +788,12 @@ export default function Performers({ fieldProperties }: PerformersProps) {
             }
             if (!did || performance.now() - shown > LIVE_PROGRESS_MS) {
                 shown = performance.now();
-                publishLiveProgress(liveScheduler.progress(planC, playing));
+                try {
+                    publishLiveProgress(liveScheduler.progress(planC, playing));
+                } catch (error) {
+                    // the ring is only a report: building goes on
+                    console.warn("3D View: direction change progress", error);
+                }
             }
             timer = window.setTimeout(work, did ? 0 : LIVE_IDLE_MS);
         };

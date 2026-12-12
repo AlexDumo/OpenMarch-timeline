@@ -39,8 +39,8 @@ const framesOf = (clip: THREE.AnimationClip) =>
  * What the pool may take of the texture on each platform when a show has
  * more direction changes than that: enough for every change within half a
  * minute of busy drill on a 200-performer show. A single export frame's
- * changes always get room, if the memory budget has it
- * (`poolSlotCount`).
+ * changes always get room, past the memory budget if
+ * need be, within the device's texture (`poolSlotCount`).
  */
 export const POOL_BYTES = {
     desktop: 32 * MiB,
@@ -238,12 +238,22 @@ export class LivePool {
         if (frames + 1 > this.slotRows || this.free.length === 0) return false;
         const slot = this.free.pop()!;
         const { writer, staging, bake } = this;
-        writer.writeClip(staging, 0, frames, clip);
-        writer.release();
-        writer.writeTurns(staging, 0, frames + 1);
         const start = this.starts[slot];
-        this.copyToCpu(start, frames + 1);
-        this.upload(slot, frames + 1);
+        try {
+            try {
+                writer.writeClip(staging, 0, frames, clip);
+            } finally {
+                // a throw mid-write mustn't leave its action blending into the next change
+                writer.release();
+            }
+            writer.writeTurns(staging, 0, frames + 1);
+            this.copyToCpu(start, frames + 1);
+            this.upload(slot, frames + 1);
+        } catch (error) {
+            // nothing plays the slot yet: give it back, or the pool shrinks for good
+            this.free.push(slot);
+            throw error;
+        }
         this.names[slot] = name;
         this.slotOf.set(name, slot);
         bake.rows[name] = {
