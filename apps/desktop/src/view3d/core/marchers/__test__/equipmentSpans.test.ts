@@ -415,7 +415,7 @@ describe("familyHornEvents", () => {
             cue(1, "position", 5, "builtin:rifle.toss1", { length: 2 }),
             cue(2, "position", 8, "builtin:rifle.rightFlat"),
         ]);
-        // as planned, right flat' snap cuts the settled toss 0.2 s before 8
+        // as planned, right flat's snap cuts the settled toss 0.2 s before 8
         expect(events.find((e) => e.work)?.to).toBe(7.6);
         expect(
             familyHornEvents(events, "rifle").map((e) => [

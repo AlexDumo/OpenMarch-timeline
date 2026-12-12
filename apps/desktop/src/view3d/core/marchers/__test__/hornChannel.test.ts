@@ -74,8 +74,8 @@ describe("hornHoldOf", () => {
     });
 
     it("names a renamed rifle position by its new id from the old one a show stored", () => {
-        expect(hornHoldOf("builtin:rifle.vertical")).toBe("rifle.vertical");
-        expect(hornHoldOf("builtin:rifle.rightFlat")).toBe("rifle.rightFlat");
+        expect(hornHoldOf("builtin:rifle.present")).toBe("rifle.vertical");
+        expect(hornHoldOf("builtin:rifle.portArms")).toBe("rifle.rightFlat");
     });
 
     it("gives no hold for a toss, a spin or a value without one", () => {
@@ -100,23 +100,46 @@ describe("planHornChannel: guard positions", () => {
     });
 });
 
-describe("planHornChannel: a show that stored present's old id", () => {
-    it("draws it as vertical", () => {
-        const segments = segmentsOf("Rifle", [
-            cue(1, 4, "builtin:rifle.vertical", { transition: 2 }),
-        ]);
-        expect(segments.map((s) => s.value)).toContain(
-            "builtin:rifle.vertical",
-        );
-        expect(
-            planHornChannel(segments, {
+describe("planHornChannel: a show that stored an old position id", () => {
+    const plan = (cues: CueInput[]) => {
+        const segments = segmentsOf("Rifle", cues);
+        return {
+            values: segments.map((s) => s.value),
+            events: planHornChannel(segments, {
                 defaultState: "up",
                 secondsPerCount: () => 0.5,
             }),
-        ).toEqual([
+        };
+    };
+
+    it("draws a stored present as vertical: compile gives the planner the new id", () => {
+        const { values, events } = plan([
+            cue(1, 4, "builtin:rifle.present", { transition: 2 }),
+        ]);
+        expect(values).toContain("builtin:rifle.vertical");
+        expect(values).not.toContain("builtin:rifle.present");
+        expect(events).toEqual([
             { from: 0, to: 0, state: "up", fromState: null },
             { from: 3, to: 4, state: "rifle.vertical", fromState: "up" },
             { from: 4, to: 4, state: "rifle.vertical", fromState: null },
+        ]);
+    });
+
+    it("draws a stored port arms as right flat", () => {
+        const { values, events } = plan([
+            cue(1, 2, "builtin:rifle.present"),
+            cue(2, 6, "builtin:rifle.portArms", { transition: 2 }),
+        ]);
+        expect(values).toContain("builtin:rifle.rightFlat");
+        expect(values).not.toContain("builtin:rifle.portArms");
+        expect(events.slice(-2)).toEqual([
+            {
+                from: 5,
+                to: 6,
+                state: "rifle.rightFlat",
+                fromState: "rifle.vertical",
+            },
+            { from: 6, to: 6, state: "rifle.rightFlat", fromState: null },
         ]);
     });
 });
