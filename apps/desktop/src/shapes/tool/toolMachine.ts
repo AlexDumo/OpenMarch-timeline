@@ -1,5 +1,6 @@
 import {
     assignSlots,
+    keepsOrder,
     orderFields,
     orderOn,
     withPins,
@@ -22,10 +23,12 @@ import { gapPickAt } from "../distribute/outlineGap";
 import type { ShapeContext, Slot, XY } from "../types";
 import type { AnyToolKind, ClickedPoint, ToolEnv } from "./toolKind";
 import {
-    PENCIL_MIN_GAP_STEPS,
     pencilPoints,
     STROKE_CLOSE_STEPS,
+    clearOfEnd,
     strokeBends,
+    strokeGap,
+    type PencilPoint,
 } from "../pencil/pencilStroke";
 import type { FlipAxis } from "../frame/frame";
 import {
@@ -249,13 +252,8 @@ const snapshot = (s: ToolState): ToolSnapshot => ({
     mirror: s.mirror,
 });
 
-/**
- * Whether every marcher has a place along one line (a placed Line's, or an order set by hand), so
- * their order there can be kept. Marchers from two lines (`lane`) aren't one order: Zipper is theirs.
- */
-const keepsOrder = (marchers: readonly AssignMarcher[]) =>
-    marchers.length > 0 &&
-    marchers.every((m) => m.along !== undefined && m.lane === undefined);
+// Moved to assign.ts, where a placed shape reads it too
+export { orderRefusal, type OrderRefusal } from "../assign";
 
 /**
  * Whether Keep order is offered (#528): every selected marcher is a member of one placed Line.
@@ -263,52 +261,6 @@ const keepsOrder = (marchers: readonly AssignMarcher[]) =>
  */
 export const keepOrderOffered = (state: ToolState): boolean =>
     keepsOrder(state.marchers);
-
-/**
- * Why a choice of who goes where doesn't fit these marchers (09-who-goes-where.md), or null when
- * it does: Keep order and Inside out need an order along a line (a placed Line's, or one set by
- * hand); Zipper needs two such lines; Within sections needs two sections or more. Least travel and
- * Reverse always fit, as before.
- */
-export type OrderRefusal =
-    | "noOrder"
-    | "twoLines"
-    | "notTwoLines"
-    | "oneSection";
-
-/** Whether every marcher comes from one of exactly two lines with an order (Zipper's) */
-const fromTwoLines = (marchers: readonly AssignMarcher[]) => {
-    const lanes = new Set(marchers.map((m) => m.lane));
-    return (
-        marchers.every((m) => m.along !== undefined) &&
-        lanes.size === 2 &&
-        lanes.has(0) &&
-        lanes.has(1)
-    );
-};
-
-export function orderRefusal(
-    marchers: readonly AssignMarcher[],
-    choice: OrderChoice,
-): OrderRefusal | null {
-    switch (choice) {
-        case "keep":
-        case "inside":
-            return keepsOrder(marchers)
-                ? null
-                : fromTwoLines(marchers)
-                  ? "twoLines"
-                  : "noOrder";
-        case "zipper":
-            return fromTwoLines(marchers) ? null : "notTwoLines";
-        case "sections":
-            return new Set(marchers.map((m) => m.section ?? "")).size >= 2
-                ? null
-                : "oneSection";
-        default:
-            return null;
-    }
-}
 
 /** Who goes where as the open shape works it out: least travel unless its kind has an order */
 export const orderOf = (state: Pick<ToolState, "kind" | "order">) =>
@@ -538,34 +490,36 @@ function strokeOn(
 ): { readonly points: readonly ClickedPoint[]; readonly closes: boolean } {
     const draw = state.kind.clickPoints!;
     const last = g.points.at(-1)!;
-    const gap = PENCIL_MIN_GAP_STEPS * env.stepPx;
+    const gap = strokeGap(env);
     const landed = draw.land(g.points, stroke[0]!, env);
     const start =
         g.onLast || Math.hypot(landed.x - last.x, landed.y - last.y) < gap
             ? null
             : landed;
     const before = start ? [...g.points, start] : g.points;
-    const drawn = pencilPoints(before.at(-1)!, stroke, env.stepPx).map(
-        ({ at }) => at,
-    );
+    const drawn = pencilPoints(before.at(-1)!, stroke, env);
     if (drawn.length === 0) return { points: before, closes: false };
+    const xy = (p: readonly PencilPoint[]) => p.map(({ at }) => at);
     const end = draw.land(
-        [...before, ...drawn.slice(0, -1)],
-        drawn.at(-1)!,
+        [...before, ...xy(drawn.slice(0, -1))],
+        drawn.at(-1)!.at,
         env,
     );
     const first = before[0]!;
+    // The points before the stroke's end keep clear of where it lands, or of the first point
+    // when it closes the line (#1419)
+    const around = xy(clearOfEnd(drawn.slice(0, -1), first, env));
     const closes =
         draw.close !== undefined &&
-        before.length + drawn.length >= 3 &&
+        before.length + around.length >= 2 &&
         Math.hypot(end.x - first.x, end.y - first.y) <=
             STROKE_CLOSE_STEPS * env.stepPx;
     return closes
-        ? { points: [...before, ...drawn.slice(0, -1)], closes }
+        ? { points: [...before, ...around], closes }
         : {
               points: [
                   ...before,
-                  ...drawn.slice(0, -1),
+                  ...xy(clearOfEnd(drawn.slice(0, -1), end, env)),
                   { ...end, tension: 0 },
               ],
               closes,
@@ -670,15 +624,24 @@ export function removeLastPoint(state: ToolState, env: ToolEnv): ToolState {
     );
 }
 
-export function pointerMove(state: ToolState, at: XY, env: ToolEnv): ToolState {
+/**
+ * The pointer moved to `at`. `samples`: every position the move merged (#1430), oldest first and
+ * `at` last, which a stroke drawn by hand takes; the rest reads `at` alone.
+ */
+export function pointerMove(
+    state: ToolState,
+    at: XY,
+    env: ToolEnv,
+    samples: readonly XY[] = [at],
+): ToolState {
     const g = state.gesture;
     if (!g || g.type === "edit") return state;
     const n = state.spots;
     state = { ...state, pointer: at };
     if (g.type === "points") {
         if (!g.pressed || !g.stroke) return previewPoints(state, g, at, env);
-        const stroke = [...g.stroke, at];
-        const bent = g.bent || strokeBends(stroke, env.stepPx);
+        const stroke = [...g.stroke, ...samples];
+        const bent = g.bent || strokeBends(stroke, env);
         // Bent: drawn on freehand from the points. Straight so far: a click where it's let go
         if (!bent) return previewPoints(state, { ...g, stroke }, at, env);
         const drawnOn = strokeOn(state, g, stroke, env);
@@ -697,8 +660,8 @@ export function pointerMove(state: ToolState, at: XY, env: ToolEnv): ToolState {
             : { ...state, mirror, params: mirroredOf(state.kind, n, mirror) };
     }
     if (g.type === "draw" && g.sketch && state.kind.sketch) {
-        const sketch = [...g.sketch, at];
-        const bent = g.bent || strokeBends(sketch, env.stepPx);
+        const sketch = [...g.sketch, ...samples];
+        const bent = g.bent || strokeBends(sketch, env);
         state = { ...state, gesture: { ...g, sketch, bent } };
         // Curved: drawn freehand. Too short to be a shape, the one being replaced shows until
         // the stroke is one

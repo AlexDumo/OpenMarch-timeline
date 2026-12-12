@@ -2,8 +2,35 @@ import { z } from "zod";
 import tolgee from "@/global/singletons/Tolgee";
 import { getActionDefinition } from "@/shortcuts/definitions";
 import { configureFieldCommand } from "./configureField";
-import { commandResultSchema } from "./result";
+import { addPagesCommand, splitPageCommand } from "./pages";
+import { deletePagesCommand } from "./pageDeletes";
+import { mergeMoveCommand, splitMoveCommand } from "./moveEdits";
+import { setTempoCommand } from "./setTempo";
+import { setTimeSignatureCommand } from "./setTimeSignature";
+import { editPropsCommand } from "./editProps";
+import {
+    arrangePerformersCommand,
+    movePerformersCommand,
+    placePerformersCommand,
+} from "./arrange";
+import { clearPositionsCommand, copyPositionsCommand } from "./neighborPages";
+import {
+    defineAsShownCommand,
+    setHoldCommand,
+    setHoldStyleCommand,
+    unsetKeyframesCommand,
+} from "./holds";
+import { agentIdOverride } from "@/agents/agentIds";
+import { agentText } from "@/agents/agentText";
+import { agentCommandResultSchema } from "./result";
 import { swapMarchersCommand } from "./swapMarchers";
+import { CUE_COMMANDS } from "./cues";
+import { placeShapeCommand } from "./placeShape";
+import { editShapeCommand } from "./editShape";
+import { ungroupShapeCommand } from "./ungroupShape";
+import { removePathCommand, setPathCommand } from "./paths";
+import { setFollowCommand } from "./follow";
+import { setMarcherOrderCommand } from "./marcherOrder";
 import type { AnyCommand } from "./types";
 
 /**
@@ -14,6 +41,31 @@ import type { AnyCommand } from "./types";
 export const COMMANDS: readonly AnyCommand[] = [
     swapMarchersCommand,
     configureFieldCommand,
+    addPagesCommand,
+    splitPageCommand,
+    deletePagesCommand,
+    splitMoveCommand,
+    mergeMoveCommand,
+    setTempoCommand,
+    setTimeSignatureCommand,
+    arrangePerformersCommand,
+    movePerformersCommand,
+    placePerformersCommand,
+    clearPositionsCommand,
+    copyPositionsCommand,
+    ...CUE_COMMANDS,
+    setHoldCommand,
+    setHoldStyleCommand,
+    defineAsShownCommand,
+    unsetKeyframesCommand,
+    editPropsCommand,
+    placeShapeCommand,
+    editShapeCommand,
+    ungroupShapeCommand,
+    setPathCommand,
+    removePathCommand,
+    setFollowCommand,
+    setMarcherOrderCommand,
 ];
 
 /** The commands agents may call: only those flagged `forAgents` */
@@ -48,11 +100,22 @@ const SCHEMA_TARGET = { target: "draft-2020-12" } as const;
 export const SHOW_PARAM = "show";
 export const SHOW_PARAM_SCHEMA = {
     type: "string",
-    description:
-        "The open show's id, from `show.id` in any earlier result (read the show summary first). If another show is open now, the call is refused with `show_changed`.",
+    description: "The open show's id, `show.id` from any result.",
 } as const;
 
-/** `schema` (an object's JSON Schema) with the required `show` parameter added */
+/**
+ * The optional `expect_revision` parameter every write tool takes (fork #1600): the show's
+ * revision when the agent read what this change depends on. The renderer refuses the call with
+ * `stale_revision` when the show has changed since.
+ */
+export const REVISION_PARAM = "expect_revision";
+export const REVISION_PARAM_SCHEMA = {
+    type: "integer",
+    description:
+        "Optional. `show.revision` from the read this change depends on; refused with stale_revision if the show changed since.",
+} as const;
+
+/** `schema` (an object's JSON Schema) with the required `show` and optional `expect_revision` */
 export function withShowParam(schema: JsonSchema): JsonSchema {
     const properties = (schema.properties ?? {}) as Record<string, unknown>;
     const required = Array.isArray(schema.required)
@@ -60,7 +123,11 @@ export function withShowParam(schema: JsonSchema): JsonSchema {
         : [];
     return {
         ...schema,
-        properties: { [SHOW_PARAM]: SHOW_PARAM_SCHEMA, ...properties },
+        properties: {
+            [SHOW_PARAM]: SHOW_PARAM_SCHEMA,
+            [REVISION_PARAM]: REVISION_PARAM_SCHEMA,
+            ...properties,
+        },
         required: [SHOW_PARAM, ...required.filter((r) => r !== SHOW_PARAM)],
     };
 }
@@ -72,13 +139,13 @@ export function withShowParam(schema: JsonSchema): JsonSchema {
 export function commandOutputSchema(): JsonSchema {
     return {
         type: "object",
-        ...z.toJSONSchema(commandResultSchema, SCHEMA_TARGET),
+        ...z.toJSONSchema(agentCommandResultSchema, SCHEMA_TARGET),
     };
 }
 
 /**
- * `command`'s agent tool: its name, title and description in the app's language (saying when it
- * is Expert-only), the JSON Schema 2020-12 of its parameters and its result, and the behavior hints
+ * `command`'s agent tool: its name, its title in the app's language, its description in English
+ * (saying when it is Expert-only), the JSON Schema 2020-12 of its parameters and its result, and the behavior hints
  * from the registry, never set by hand (ADR 0022, Implementation notes > Tools and results).
  * Undefined for a command that isn't flagged.
  */
@@ -89,12 +156,14 @@ export function agentToolOf(command: AnyCommand): AgentTool | undefined {
         command.expertOnly === true ||
         (command.actionId !== undefined &&
             getActionDefinition(command.actionId).expertOnly === true);
-    const description = tolgee.t(forAgents.descriptionKey);
+    // The description is for the agent's model: English (`agentText`); the title is shown to the
+    // person in their agent app, in their language
+    const description = agentText(forAgents.descriptionKey);
     return {
         name: forAgents.name,
         title: tolgee.t(forAgents.titleKey),
         description: expertOnly
-            ? `${description} ${tolgee.t("commands.agents.expertOnlyNote")}`
+            ? `${description} ${agentText("commands.agents.expertOnlyNote")}`
             : description,
         inputSchema: inputSchemaOf(command),
         outputSchema: commandOutputSchema(),
@@ -112,7 +181,20 @@ function inputSchemaOf(command: AnyCommand): JsonSchema {
     const schema = z.toJSONSchema(command.params, {
         ...SCHEMA_TARGET,
         io: "input",
+        // Ids as agents give them: `m_41`, `pg_31` (agents/agentIds.ts)
+        override: agentIdOverride,
     }) as JsonSchema;
+    // Parameters the person's surfaces may leave out but an agent must give (`when`)
+    const agentRequired = command.forAgents?.required ?? [];
+    if (agentRequired.length > 0) {
+        const required = Array.isArray(schema.required)
+            ? (schema.required as string[])
+            : [];
+        schema.required = [
+            ...required,
+            ...agentRequired.filter((name) => !required.includes(name)),
+        ];
+    }
     return command.writes ? withShowParam(schema) : schema;
 }
 

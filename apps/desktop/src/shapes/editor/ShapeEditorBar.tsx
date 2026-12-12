@@ -1920,7 +1920,7 @@ const MoveControls = memo(function MoveControls({
             <Divider />
             <span className="flex items-center gap-2">
                 <MovePreviewControl refusal={refusal} />
-                {canPlace && <PathwaysButton />}
+                <PathwaysButton refusal={refusal} />
             </span>
             <span className="ml-auto flex items-center gap-6 pl-12">
                 <CommitControls live={target} canPlace={canPlace} />
@@ -2134,7 +2134,7 @@ function RowsMenu({ target }: { target: ShapeEditTarget }) {
                                                 : "hover:text-accent",
                                         )}
                                     >
-                                        {`${pick.perRow} × ${pick.rows}`}
+                                        {pick.label}
                                     </button>
                                 </Tip>
                             ))}
@@ -3171,25 +3171,26 @@ function HideMarchersButton() {
 }
 
 /**
- * Pathways (#403): shows or hides the open shape's walks; its start rings always show (#417).
- * Off until asked for, so the shape reads clearly while it's drawn; the choice is remembered.
+ * Pathways (#403): shows or hides the shape's walks, open or placed; an open shape's start rings
+ * always show (#417). Off until asked for, so the shape reads clearly while it's drawn; the choice
+ * is remembered, one for both. Greyed, saying why, on a placed shape nobody walks into here.
  */
-function PathwaysButton() {
+function PathwaysButton({ refusal = null }: { refusal?: string | null }) {
     const shown = useUiSettingsStore((s) => s.uiSettings.shapeWalks ?? false);
+    const label = shown
+        ? tolgee.t(
+              "shapes.edit.pathways.hide",
+              "Hide the pathways from the start flag",
+          )
+        : tolgee.t(
+              "shapes.edit.pathways.show",
+              "Show the pathways from the start flag",
+          );
     return (
         <IconButton
-            label={
-                shown
-                    ? tolgee.t(
-                          "shapes.edit.pathways.hide",
-                          "Hide the pathways from the start flag",
-                      )
-                    : tolgee.t(
-                          "shapes.edit.pathways.show",
-                          "Show the pathways from the start flag",
-                      )
-            }
-            pressed={shown}
+            label={refusal ? `${label}: ${refusal}` : label}
+            disabled={refusal !== null}
+            pressed={refusal === null && shown}
             onClick={() => {
                 const { uiSettings, setUiSettings } =
                     useUiSettingsStore.getState();

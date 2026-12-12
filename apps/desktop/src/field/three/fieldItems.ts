@@ -52,6 +52,9 @@ export type DrawnItemOutline = {
     readonly plan: PlacedPitPlan | null;
 };
 
+/** What {@link FieldItems.set} takes: the show's items as the field draws them. */
+export type FieldItemsData = Parameters<FieldItems["set"]>[0];
+
 /**
  * The show's items on the field (C2.1, ADR 0010 D-10): each one's Outline at
  * the beat the marchers are drawn at, around where the timeline (or a drag)
@@ -92,10 +95,19 @@ export class FieldItems implements FieldItemSource {
         { key: string; plan: PlacedPitPlan | null }
     >();
     private readonly listeners = new Set<() => void>();
+    private readonly unsubscribePlans: () => void;
 
-    constructor(private readonly marchers: FieldMarchers) {
+    /**
+     * @param viewTurn degrees every Outline is drawn turned by, on top of its own turn: 180 for an
+     * export seen from the performers' side, whose positions are turned half a turn about the
+     * field's center (`turnedPositionSource`), so each Outline turns with the field.
+     */
+    constructor(
+        private readonly marchers: FieldMarchers,
+        private readonly viewTurn = 0,
+    ) {
         // The models' plans load on their own: draw them once they're here
-        subscribePitPlans(() => {
+        this.unsubscribePlans = subscribePitPlans(() => {
             this.placedPlans.clear();
             this.changed();
         });
@@ -187,7 +199,10 @@ export class FieldItems implements FieldItemSource {
                 const id = ids[i];
                 const stored = this.geometryAt(id, beat);
                 if (!stored) continue;
-                const geometry = { ...stored, ...this.previews.get(id) };
+                const shown = { ...stored, ...this.previews.get(id) };
+                const geometry = this.viewTurn
+                    ? { ...shown, rotation: shown.rotation + this.viewTurn }
+                    : shown;
                 const center = { x: positions[i * 2], y: positions[i * 2 + 1] };
                 const shape = outlineShape(
                     geometry.outlineType,
@@ -335,20 +350,22 @@ export class FieldItems implements FieldItemSource {
     ): PlacedPitPlan | null {
         const model = this.models.get(id);
         if (!model) return null;
-        const imported = this.library.get(model);
-        const scale = imported
-            ? modelScale(geometry, imported.sidecar.sizeM)
-            : 1;
-        const { rotation } = geometry;
-        const key = `${model}|${center.x}|${center.y}|${rotation}|${scale}`;
+        const { rotation, width, depth } = geometry;
+        const key = `${model}|${center.x}|${center.y}|${rotation}|${width}|${depth}`;
         const cached = this.placedPlans.get(id);
         if (cached?.key === key) return cached.plan;
-        const plan = imported ? imported.sidecar.plan : pitPlanOf(model);
-        const placed = plan
-            ? placePitPlan(plan, center, rotation, PIXELS_PER_METER * scale)
-            : null;
+        const placed = placeItemPlan(model, this.library, center, geometry);
         this.placedPlans.set(id, { key, plan: placed });
         return placed;
+    }
+
+    /**
+     * Stops waiting for the models' plans. Until they load, the wait holds on to these items, so
+     * a field that goes before they do (the video export's, made for each preview) lets go here.
+     */
+    dispose() {
+        this.unsubscribePlans();
+        this.listeners.clear();
     }
 
     private changed() {
@@ -359,6 +376,30 @@ export class FieldItems implements FieldItemSource {
     private emit() {
         for (const listener of this.listeners) listener();
     }
+}
+
+/**
+ * An item's model from above, placed at `center` turned as `geometry` is, or null for an item
+ * without a model, or a built-in one whose plans haven't loaded (`loadPitPlans`): a built-in at
+ * real size, an imported model scaled to the Outline as the 3D View scales it (`modelScale`).
+ */
+export function placeItemPlan(
+    model: string | null | undefined,
+    library: ReadonlyMap<string, LibraryModel>,
+    center: Pt,
+    geometry: Pick<ItemGeometry, "width" | "depth" | "rotation">,
+): PlacedPitPlan | null {
+    if (!model) return null;
+    const imported = library.get(model);
+    const plan = imported ? imported.sidecar.plan : pitPlanOf(model);
+    if (!plan) return null;
+    const scale = imported ? modelScale(geometry, imported.sidecar.sizeM) : 1;
+    return placePitPlan(
+        plan,
+        center,
+        geometry.rotation,
+        PIXELS_PER_METER * scale,
+    );
 }
 
 /** Whether `point` lands on `outline`: on its model's silhouette when it's drawn as one. */

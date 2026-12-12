@@ -10,12 +10,11 @@ import {
 } from "@openmarch/ui";
 import type { DrillShow } from "@openmarch/drill-interop";
 import { db } from "@/global/database/db";
-import { transactionWithHistory } from "@/db-functions/history";
 import { useQueryClient } from "@tanstack/react-query";
 import tolgee from "@/global/singletons/Tolgee";
 import { readDrillFile } from "./importDrill";
 import {
-    appendDrillInTransaction,
+    addDrillToShow,
     planDrillAppendInTransaction,
 } from "./appendDrillImport";
 import { reportExtras, reportOf } from "./importReport";
@@ -110,14 +109,10 @@ export default function AddDrillDialog() {
     const add = async () => {
         setAdding(true);
         try {
-            const result = await transactionWithHistory(
-                db,
-                "importDrill",
-                (tx) =>
-                    appendDrillInTransaction(tx, pending.show, {
-                        leadInCounts: leadIn,
-                    }),
-            );
+            // The props it adds wear their pictures; one matched to the show's keeps its model
+            const result = await addDrillToShow(db, pending.show, {
+                leadInCounts: leadIn,
+            });
             await queryClient.invalidateQueries();
             const report = reportOf(
                 result.notices.filter(
@@ -128,13 +123,19 @@ export default function AddDrillDialog() {
                 t(key, params as Record<string, string | number>),
             );
             const lead =
-                report.notices > 0
-                    ? t("addDrill.doneCheck", {
-                          page: pending.page,
-                          count: report.notices,
-                          pages: listed(report.pages),
-                      })
-                    : t("addDrill.done", { page: pending.page });
+                report.notices === 0
+                    ? t("addDrill.done", { page: pending.page })
+                    : // Every notice is about the whole drill: no page to name
+                      report.pages.length === 0
+                      ? t("addDrill.doneCheckShow", {
+                            page: pending.page,
+                            count: report.notices,
+                        })
+                      : t("addDrill.doneCheck", {
+                            page: pending.page,
+                            count: report.notices,
+                            pages: listed(report.pages),
+                        });
             // Asks whether it looks right; without reports, a plain toast says what happened
             checkDrillImport({ lines: [lead, ...extras], source: "add drill" });
             setAdding(false);

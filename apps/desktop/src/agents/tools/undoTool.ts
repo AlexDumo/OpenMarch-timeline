@@ -1,13 +1,14 @@
 import { z } from "zod";
 import tolgee from "@/global/singletons/Tolgee";
 import { queryClient } from "@/global/queryClient";
-import { checkParams, refuse } from "@/commands/runCommand";
+import { refuse } from "@/commands/runCommand";
 import { withShowParam } from "@/commands/registry";
 import { locateStep, stepInGroup } from "@/db-functions/historySteps";
 import { runAgentUndo } from "@/hooks/queries/useHistory";
 import { getIsPlaying } from "@/stores/IsPlayingStore";
 import { isPreviewMode } from "@/stores/PreviewModeStore";
 import {
+    checkAgentParams,
     jsonSchemaOf,
     listingOf,
     showSchema,
@@ -80,7 +81,7 @@ export function undoTool(): AgentToolSpec {
                         tolgee.t("commands.refusals.playing"),
                     ),
                 };
-            const parsed = checkParams(params, args);
+            const parsed = checkAgentParams(params, args);
             if ("refusal" in parsed) return { result: parsed.refusal };
             if (signal.aborted)
                 return {

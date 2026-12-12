@@ -170,7 +170,17 @@ export interface ShapeIssue {
     readonly slots?: readonly number[];
     /** `steps`: steps too big, drawn apart from the rest */
     readonly mark?: "steps";
+    /** Which check found it, for code that reports issues without their text (an agent's result) */
+    readonly code?: ShapeIssueCode;
 }
+
+/** The checks every kind gets (`validate.ts`) */
+export type ShapeIssueCode =
+    | "no_position"
+    | "same_spot"
+    | "too_close"
+    | "off_field"
+    | "big_steps";
 
 /**
  * A parameter the panel renders without knowing the kind. `key` names a top-level field of the

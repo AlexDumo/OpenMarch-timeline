@@ -5697,6 +5697,9 @@ const circleInterval = (page: Page) =>
         .getByTestId("shape-editor-interval")
         .innerText();
 
+/** Steps between neighbors when 8 marchers stand round a circle `r` steps out */
+const chord8 = (r: number) => 2 * r * Math.sin(Math.PI / 8);
+
 /** Each spot's distance to the next one round `center` */
 function chords(spots: readonly Point[], center: Point): number[] {
     const round = [...spots].sort(
@@ -5710,7 +5713,7 @@ function chords(spots: readonly Point[], center: Point): number[] {
     });
 }
 
-test("change: O opens the circle tool; a drag from the center draws it, its handle sets the interval, and Enter places everyone one interval apart", async ({
+test("change: O opens the circle tool; a drag from the center draws it, its handle sets the radius, and Enter places everyone one interval apart", async ({
     show,
 }) => {
     const { page } = show;
@@ -5724,21 +5727,21 @@ test("change: O opens the circle tool; a drag from the center draws it, its hand
         "draw a circle",
     );
 
-    // From the center out to a rim 8 steps away: 8 marchers, a chord of 6.1,
-    // so 6 steps apart
+    // From the center out to a rim 8 steps away: the radius is 8 steps, on the
+    // grid, so the 8 marchers are 6.12 steps apart
     const center = { x: cf.x - 10 * S, y: cf.y - 22 * S };
     await drag(
         page,
         await toScreen(page, center),
         await toScreen(page, { x: center.x + 8 * S, y: center.y }),
     );
-    await expect.poll(() => circleInterval(page)).toBe("6");
+    await expect.poll(() => circleInterval(page)).toBe("6.12");
     const drawn = (await shapeOverlay(page))!;
     expect(drawn.spots).toHaveLength(ALL.length);
     for (const chord of chords(drawn.spots, center))
-        expect(Math.abs(chord - 6 * S)).toBeLessThan(CLOSE);
-    // The first marcher stands front-center
-    const r = (6 * S) / (2 * Math.sin(Math.PI / 8));
+        expect(Math.abs(chord - chord8(8) * S)).toBeLessThan(CLOSE);
+    // The first marcher stands front-center, 8 steps out
+    const r = 8 * S;
     expect(
         drawn.spots.some(
             (p) =>
@@ -5756,18 +5759,18 @@ test("change: O opens the circle tool; a drag from the center draws it, its hand
     );
     expect(await modeNames(page)).toEqual(["Outline", "Spread"]);
 
-    // One handle, on the rim: dragged out to 12 steps it makes the marchers 9
-    // steps apart, the center kept
+    // One handle, on the rim: dragged out to 12 steps it makes the marchers
+    // 9.18 steps apart, the center kept
     expect(drawn.handles).toHaveLength(1);
     await drag(
         page,
         drawn.handles[0],
         await toScreen(page, { x: center.x + 12 * S, y: center.y }),
     );
-    await expect.poll(() => circleInterval(page)).toBe("9");
+    await expect.poll(() => circleInterval(page)).toBe("9.18");
     const resized = (await shapeOverlay(page))!;
     for (const chord of chords(resized.spots, center))
-        expect(Math.abs(chord - 9 * S)).toBeLessThan(CLOSE);
+        expect(Math.abs(chord - chord8(12) * S)).toBeLessThan(CLOSE);
 
     // Enter places everyone on the spots as one undo step, and the recipe is
     // the circle's, in Outline
@@ -5787,7 +5790,7 @@ test("change: O opens the circle tool; a drag from the center draws it, its hand
         mode: "outline",
         oddGap: { side: "back", at: null, style: "spread" },
     });
-    expect(stored.interval).toBeCloseTo(9 * S);
+    expect(stored.interval).toBeCloseTo(chord8(12) * S);
 });
 
 test("change: the circle comes after Box in the Shapes tab, the ring and the command bar, which asks its interval", async ({
@@ -5871,7 +5874,7 @@ test("change: a click on a placed circle's member selects it whole, its handle c
         await toScreen(page, center),
         await toScreen(page, { x: center.x + 8 * S, y: center.y }),
     );
-    await expect.poll(() => circleInterval(page)).toBe("6");
+    await expect.poll(() => circleInterval(page)).toBe("6.12");
     const spots = (await shapeOverlay(page))!.spots;
     await page.keyboard.press("Enter");
     await expect(page.getByTestId("shape-tool-readout")).toBeHidden();
@@ -5903,10 +5906,10 @@ test("change: a click on a placed circle's member selects it whole, its handle c
         page
             .getByTestId("placed-box-readout")
             .getByTestId("shape-editor-interval"),
-    ).toHaveText("6");
+    ).toHaveText("6.12");
 
     // Its handle, dragged out to 12 steps, saves at once as one undo step:
-    // everyone 9 steps from the next, round the same center
+    // everyone 9.18 steps from the next, round the same center
     const steps = await undoSteps(show);
     const [handle] = (await shapeOverlay(page))!.handles;
     await drag(
@@ -5921,18 +5924,18 @@ test("change: a click on a placed circle's member selects it whole, its handle c
             );
             return JSON.parse(row.params).interval / S;
         })
-        .toBeCloseTo(9);
+        .toBeCloseTo(chord8(12));
     await waitForIdle(page);
     expect(await undoSteps(show)).toBe(steps + 1);
     const after = await savedPositions(show, 0);
     for (const chord of chords(after, center))
-        expect(Math.abs(chord - 9 * S)).toBeLessThan(CLOSE);
+        expect(Math.abs(chord - chord8(12) * S)).toBeLessThan(CLOSE);
     expect((await readField(page)).selection).toEqual(ALL);
     await expect(
         page
             .getByTestId("placed-box-readout")
             .getByTestId("shape-editor-interval"),
-    ).toHaveText("9");
+    ).toHaveText("9.18");
     await expectCanvasMatchesShow(show);
 
     // Inside it, the outline of the rest is drawn and labelled
@@ -5942,7 +5945,7 @@ test("change: a click on a placed circle's member selects it whole, its handle c
         .toHaveLength(1);
     await expect
         .poll(async () => (await placedBoxes(page)).map((b) => b.label))
-        .toEqual(["Circle · 9 steps"]);
+        .toEqual(["Circle · 9.18 steps"]);
 });
 
 // Tablets (#1060 tablet layout, merged from main): an Apple Pencil edits the field as a mouse

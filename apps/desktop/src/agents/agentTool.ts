@@ -1,6 +1,10 @@
 import { z } from "zod";
 import tolgee from "@/global/singletons/Tolgee";
-import { commandRefusalSchema, type CommandRefusal } from "@/commands/result";
+import { checkParams } from "@/commands/runCommand";
+import { agentRefusalSchema, type AgentRefusal } from "@/commands/result";
+import { agentIdOverride, decodeAgentIds } from "./agentIds";
+import { agentRefusal, idRefusal } from "./agentResults";
+import { agentText } from "./agentText";
 import type { AgentImage, AgentJsonSchema, AgentToolListing } from "./protocol";
 import type { OpenShow } from "./openShow";
 
@@ -14,6 +18,11 @@ import type { OpenShow } from "./openShow";
 export interface AgentToolContext {
     /** The agent's name as the app shows it */
     readonly agent: string;
+    /**
+     * Who is asking, as main knows it (`AgentCall.requester`), never the name the agent reports:
+     * request limits go by this (fork #1654)
+     */
+    readonly requester: string;
     readonly signal: AbortSignal;
     /** The open show; null only for a tool that works with none (`worksWithoutShow`) */
     readonly show: OpenShow | null;
@@ -28,6 +37,8 @@ export type AgentToolResult = { readonly ok: boolean } & Record<
 export interface AgentToolOutput {
     readonly result: AgentToolResult;
     readonly image?: AgentImage;
+    /** A write's revision right after it committed (`runCommand`), for `show.revision` */
+    readonly revision?: number;
 }
 
 export interface AgentToolSpec {
@@ -38,6 +49,12 @@ export interface AgentToolSpec {
     readonly takesShow: boolean;
     /** Runs with no show open (`create_show`, #1505) */
     readonly worksWithoutShow?: boolean;
+    /**
+     * Asks the person before anything happens (council plan 2026-12-11: mobile upload, removing
+     * unused assets, Basic and Expert, opening and closing shows). Its result is
+     * `status: "waiting_for_person"` with a `request_id`; it never waits inside the call queue.
+     */
+    readonly requiresPerson?: boolean;
     /** Runs the tool; `args` without `show`. Never throws on purpose: a throw is `internal_error` */
     readonly run: (
         args: Record<string, unknown>,
@@ -49,11 +66,15 @@ const SCHEMA_TARGET = { target: "draft-2020-12" } as const;
 
 /** The open show as a result carries it */
 export const showSchema = z
-    .object({ id: z.string(), name: z.string() })
+    .object({
+        id: z.string(),
+        name: z.string(),
+        revision: z.number().int().optional(),
+    })
     .strict();
 
-/** A refusal from a tool outside the registry: the commands' refusal */
-export const toolRefusalSchema = commandRefusalSchema;
+/** A refusal from a tool outside the registry: the commands' refusal, as agents get it */
+export const toolRefusalSchema = agentRefusalSchema;
 
 /**
  * The output schema of a read tool: `ok: true` with a one-sentence `summary`, the show, and the
@@ -81,6 +102,8 @@ export function jsonSchemaOf(
     const json = z.toJSONSchema(schema, {
         ...SCHEMA_TARGET,
         io,
+        // Ids as agents give them: `m_41`, `pg_31`
+        override: agentIdOverride,
     }) as AgentJsonSchema;
     return json.type === "object" ? json : { type: "object", ...json };
 }
@@ -108,7 +131,8 @@ export function listingOf({
     return {
         name,
         title: tolgee.t(titleKey),
-        description: tolgee.t(descriptionKey),
+        // For the agent's model: English; the title is shown to the person
+        description: agentText(descriptionKey),
         inputSchema: input,
         outputSchema: jsonSchemaOf(output, "output"),
         annotations: {
@@ -121,4 +145,29 @@ export function listingOf({
 }
 
 /** A refusal's JSON */
-export type ToolRefusal = CommandRefusal;
+export type ToolRefusal = AgentRefusal;
+
+/**
+ * An agent's `args` for a tool outside the registry: ids decoded from their prefixed strings
+ * (`agentIds.ts`), then checked against `schema`; or the refusal, as the agent gets it
+ */
+export function checkAgentParams<P>(
+    schema: z.ZodType<P>,
+    args: unknown,
+): { data: P } | { refusal: AgentRefusal } {
+    const decoded = decodeAgentIds(schema, args);
+    if ("error" in decoded)
+        return {
+            refusal: idRefusal(
+                decoded.error.path,
+                decoded.error.kind,
+                agentText("commands.refusals.invalidParams", {
+                    param: decoded.error.path,
+                }),
+            ),
+        };
+    const parsed = checkParams(schema, decoded.value);
+    return "refusal" in parsed
+        ? { refusal: agentRefusal(parsed.refusal, schema) }
+        : parsed;
+}

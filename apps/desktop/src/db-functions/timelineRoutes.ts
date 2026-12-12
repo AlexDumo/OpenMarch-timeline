@@ -162,7 +162,10 @@ export async function refuseSharedSpot(
 }
 
 /** A marcher's drill number, as refusals name it. */
-export const marcherName = async (tx: DbTransaction, marcherId: number) => {
+export const marcherName = async (
+    tx: DbConnection | DbTransaction,
+    marcherId: number,
+) => {
     const m = await tx
         .select({
             prefix: schema.marchers.drill_prefix,
@@ -175,7 +178,10 @@ export const marcherName = async (tx: DbTransaction, marcherId: number) => {
 };
 
 /** How refusals name the move (timeline) `timelineId`. */
-export const moveNameOf = async (tx: DbTransaction, timelineId: number) => {
+export const moveNameOf = async (
+    tx: DbConnection | DbTransaction,
+    timelineId: number,
+) => {
     const t = await tx
         .select()
         .from(schema.timelines)
@@ -567,7 +573,7 @@ export async function drawRouteInTransaction({
 
 /** Where slot `slot` of `transition` ends (R-13): its shape's sample or its placed point. */
 export async function destinationOf(
-    tx: DbTransaction,
+    tx: DbConnection | DbTransaction,
     transition: typeof schema.timeline_transitions.$inferSelect,
     slot: number,
 ): Promise<XY> {

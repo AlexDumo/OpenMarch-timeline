@@ -2,7 +2,9 @@ import { z } from "zod";
 import tolgee from "@/global/singletons/Tolgee";
 import { db } from "@/global/database/db";
 import { queryClient } from "@/global/queryClient";
-import { checkParams, refuse } from "@/commands/runCommand";
+import { refuse } from "@/commands/runCommand";
+import { encodeId, idSchema } from "../agentIds";
+import { agentRefusal } from "../agentResults";
 import { withTimelineWriteLock } from "@/db-functions/history";
 import { getSectionAppearances } from "@/db-functions/sectionAppearance";
 import { pagePositionMapFromRows } from "@/components/exporting/utils/exportPagePositions";
@@ -13,11 +15,13 @@ import {
 import { allMarchersQueryOptions } from "@/hooks/queries/useMarchers";
 import { fieldPropertiesQueryOptions } from "@/hooks/queries/useFieldProperties";
 import { readShowTiming } from "@/timeline/showTiming";
+import { readDrillChartProps } from "@/components/exporting/utils/readDrillChartProps";
 import {
     readTimelinePageSnapshot,
     sampleTimelinePagePositions,
 } from "@/timeline/timelinePagePositions";
 import {
+    checkAgentParams,
     jsonSchemaOf,
     listingOf,
     readResultSchema,
@@ -36,15 +40,15 @@ export const PREVIEW_MAX_SIDE = 1600;
 
 const params = z
     .object({
-        page: z
-            .number()
-            .int()
-            .describe("The page's id, from the show summary's `pages`."),
+        page: idSchema(
+            "pg",
+            "The page's id like pg_31, from the show summary's `pages` (not its number).",
+        ),
     })
     .strict();
 
 const output = readResultSchema({
-    page_id: z.number().int(),
+    page_id: z.string(),
     width: z.number().int(),
     height: z.number().int(),
 });
@@ -105,28 +109,31 @@ export function pagePreviewTool(): AgentToolSpec {
         output,
         takesShow: false,
         run: async (args) => {
-            const parsed = checkParams(params, args);
+            const parsed = checkAgentParams(params, args);
             if ("refusal" in parsed) return { result: parsed.refusal };
-            const { pages } = await readShowTiming(db);
+            const { pages, beats } = await readShowTiming(db);
             const page = pages.find((p) => p.id === parsed.data.page);
             if (!page)
                 return {
-                    result: refuse(
-                        "not_found",
-                        tolgee.t("commands.refusals.notFound", {
-                            param: "page",
-                        }),
-                        { param: "page", ids: [parsed.data.page] },
+                    result: agentRefusal(
+                        refuse(
+                            "not_found",
+                            tolgee.t("commands.refusals.notFound", {
+                                param: "page",
+                            }),
+                            { param: "page", ids: [parsed.data.page] },
+                        ),
+                        params,
                     ),
                 };
             const [
                 fieldProperties,
-                marchers,
+                { marchers, items, offFieldAt },
                 sectionAppearances,
                 backgroundImage,
             ] = await Promise.all([
                 queryClient.fetchQuery(fieldPropertiesQueryOptions()),
-                queryClient.fetchQuery(allMarchersQueryOptions()),
+                marchersAndProps(beats),
                 getSectionAppearances({ db }),
                 getFieldImageForExport(),
             ]);
@@ -148,6 +155,8 @@ export function pagePreviewTool(): AgentToolSpec {
                 halfLines: true,
                 individualCharts: false,
                 useImagePlaceholder: false,
+                items,
+                offFieldAt,
             });
             const svg = SVGs[0]?.[0];
             if (!svg) throw new Error("The drill chart came out empty");
@@ -156,7 +165,7 @@ export function pagePreviewTool(): AgentToolSpec {
                 result: {
                     ok: true,
                     summary: tolgee.t("agents.tools.pagePreview.summary"),
-                    page_id: page.id,
+                    page_id: encodeId("pg", page.id),
                     width,
                     height,
                 },
@@ -164,4 +173,12 @@ export function pagePreviewTool(): AgentToolSpec {
             };
         },
     };
+}
+
+/** The performers, and the props and who's off the field as the drill charts draw them (#1589) */
+async function marchersAndProps(
+    beats: Parameters<typeof readDrillChartProps>[0],
+) {
+    const marchers = await queryClient.fetchQuery(allMarchersQueryOptions());
+    return { marchers, ...(await readDrillChartProps(beats, marchers)) };
 }

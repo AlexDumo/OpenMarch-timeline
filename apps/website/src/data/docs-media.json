@@ -356,7 +356,7 @@
         "chapter": "marchers",
         "kind": "still",
         "width": 768,
-        "height": 748
+        "height": 680
     },
     "marchers-equipment-drag": {
         "chapter": "marchers",
@@ -664,6 +664,45 @@
         "kind": "still",
         "width": 1600,
         "height": 344
+    },
+    "paths-follow-bar": {
+        "chapter": "paths",
+        "kind": "still",
+        "width": 1440,
+        "height": 116
+    },
+    "paths-follow-trail": {
+        "chapter": "paths",
+        "kind": "clip",
+        "width": 1280,
+        "height": 754,
+        "seconds": 7.1
+    },
+    "paths-line-order": {
+        "chapter": "paths",
+        "kind": "still",
+        "width": 1288,
+        "height": 500
+    },
+    "paths-ripple-in": {
+        "chapter": "paths",
+        "kind": "clip",
+        "width": 1280,
+        "height": 722,
+        "seconds": 7.6
+    },
+    "paths-set-order": {
+        "chapter": "paths",
+        "kind": "clip",
+        "width": 1280,
+        "height": 644,
+        "seconds": 6.6
+    },
+    "paths-toolbar": {
+        "chapter": "paths",
+        "kind": "still",
+        "width": 1048,
+        "height": 172
     },
     "reference-agents-settings": {
         "chapter": "reference",
@@ -1256,6 +1295,12 @@
         "kind": "still",
         "width": 860,
         "height": 144
+    },
+    "workspace-agent-request-card": {
+        "chapter": "workspace",
+        "kind": "still",
+        "width": 820,
+        "height": 464
     },
     "workspace-pan-zoom": {
         "chapter": "workspace",
