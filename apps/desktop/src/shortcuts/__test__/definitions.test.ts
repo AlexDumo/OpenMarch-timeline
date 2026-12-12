@@ -3,6 +3,12 @@ import { describe, expect, it } from "vitest";
 import tolgee from "@/global/singletons/Tolgee";
 import { getActionLabel } from "../labels";
 import en from "../../../i18n/en.json";
+import {
+    NEW_MENU_ACTION,
+    OPEN_MENU_ACTION,
+    SAVE_NOW_MENU_ACTION,
+} from "@/global/menuActions";
+import { bindingToAccelerator } from "../menuShortcuts";
 import { canonicalBinding } from "../bindings";
 import {
     ACTIONS,
@@ -107,6 +113,57 @@ describe("ACTIONS", () => {
         expect(ACTIONS.moveSelectedMarchersUp.defaultBindings).toEqual([
             "ArrowUp",
         ]);
+    });
+
+    it("gives the Mac's own keys back and saves on Cmd/Ctrl+S (fork #1491)", () => {
+        // K first: tooltips show an action's first key, and ⌘M minimizes on a Mac
+        expect(ACTIONS.toggleMetronome.defaultBindings).toEqual([
+            "K",
+            "Control+M",
+        ]);
+        // ⌘H hides the app on a Mac
+        expect(ACTIONS.timelineHoldFromPrevious.defaultBindings).toEqual([
+            "Control+H",
+        ]);
+        expect(ACTIONS.saveNow.defaultBindings).toEqual(["$mod+S"]);
+        expect(ACTIONS.swapMarchers.defaultBindings).toEqual(["$mod+Shift+S"]);
+        // File ▸ Save Now shows the same key until the editor sends the user's
+        expect(SAVE_NOW_MENU_ACTION.accelerator).toBe(
+            bindingToAccelerator(ACTIONS.saveNow.defaultBindings[0]),
+        );
+    });
+
+    it("gives Open and New their File menu keys on desktop, in a text field and over a dialog too (fork #1494)", () => {
+        expect(ACTIONS.launchLoadFileDialogue.defaultBindings).toEqual([
+            "$mod+O",
+        ]);
+        expect(ACTIONS.launchNewFileDialogue.defaultBindings).toEqual([
+            "$mod+N",
+        ]);
+        for (const [id, item] of [
+            ["launchLoadFileDialogue", OPEN_MENU_ACTION],
+            ["launchNewFileDialogue", NEW_MENU_ACTION],
+        ] as const) {
+            expect(item.action).toBe(id);
+            expect(item.accelerator).toBe(
+                bindingToAccelerator(ACTIONS[id].defaultBindings[0]),
+            );
+            // As their native menu items' registered keys always worked
+            expect(ACTIONS[id]).toMatchObject({
+                scope: "global",
+                allowInInputs: true,
+                allowInModals: true,
+            });
+        }
+        // No other action ships on their keys
+        const keys = ["$mod+O", "$mod+N"].map(canonicalBinding);
+        expect(
+            ACTION_IDS.filter((id) =>
+                ACTIONS[id].defaultBindings.some((b) =>
+                    keys.includes(canonicalBinding(b)),
+                ),
+            ).sort(),
+        ).toEqual(["launchLoadFileDialogue", "launchNewFileDialogue"]);
     });
 
     it("lists every action with a default shortcut in the palette, except those that can't work from it (#411)", () => {

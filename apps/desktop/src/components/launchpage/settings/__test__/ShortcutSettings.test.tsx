@@ -296,6 +296,52 @@ describe("ShortcutSettings", () => {
         expect(useShortcutOverridesStore.getState().overrides).toEqual({});
     });
 
+    it("shows a default that yields to a key the user gave another action as unset, and says who has it (fork #1491)", () => {
+        act(() => {
+            useShortcutOverridesStore.setState({
+                overrides: { swapMarchers: ["$mod+S"] },
+            });
+        });
+        render(<ShortcutSettings />, { wrapper: Providers });
+        search("save now");
+        const row = rowFor(/^Save now$/);
+        // No key, and nothing to reset: the user never changed Save now
+        expect(row.querySelector("kbd")).toBeNull();
+        expect(within(row).queryByLabelText(/Reset/)).toBeNull();
+
+        // Asking for the key names the action that holds it, as any taken key does
+        fireEvent.click(within(row).getByLabelText(/Add shortcut/));
+        press({ key: "s", code: "KeyS", ctrlKey: true });
+        const alert = within(row).getByRole("alert");
+        expect(alert).toHaveTextContent(/Swap two marchers/);
+        fireEvent.click(
+            within(alert).getByRole("button", { name: /Reassign/ }),
+        );
+        // The key leaves Swap, and Save now is back on its default with nothing saved for it
+        expect(useShortcutOverridesStore.getState().overrides).toEqual({
+            swapMarchers: [],
+        });
+        expect(row.querySelector("kbd")).not.toBeNull();
+        expect(within(row).queryByLabelText(/Reset/)).toBeNull();
+    });
+
+    it("lists Open and New with their keys, and changes them like any other (fork #1494)", () => {
+        render(<ShortcutSettings />, { wrapper: Providers });
+        search("new file");
+        expect(rowFor(/^New file…$/).textContent).toContain("Ctrl+N");
+
+        search("open file");
+        const row = rowFor(/^Open file…$/);
+        expect(row.textContent).toContain("Ctrl+O");
+        fireEvent.click(within(row).getByLabelText("Remove Ctrl+O"));
+        fireEvent.click(within(row).getByLabelText(/Add shortcut/));
+        press({ key: "o", code: "KeyO", ctrlKey: true, shiftKey: true });
+        expect(row.textContent).toContain("Ctrl+Shift+O");
+        expect(useShortcutOverridesStore.getState().overrides).toEqual({
+            launchLoadFileDialogue: ["$mod+Shift+O"],
+        });
+    });
+
     it("shows every group open, with page navigation in Timeline, without any click", () => {
         const { container } = render(<ShortcutSettings />, {
             wrapper: Providers,

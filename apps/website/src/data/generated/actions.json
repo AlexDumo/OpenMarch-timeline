@@ -2,7 +2,22 @@
     "launchLoadFileDialogue": {
         "label": "Open file…",
         "category": "file",
-        "bindings": []
+        "bindings": [
+            {
+                "mac": {
+                    "keys": [
+                        "⌘",
+                        "O"
+                    ]
+                },
+                "other": {
+                    "keys": [
+                        "Ctrl",
+                        "O"
+                    ]
+                }
+            }
+        ]
     },
     "launchSaveFileDialogue": {
         "label": "Save a copy…",
@@ -12,12 +27,42 @@
     "saveNow": {
         "label": "Save now",
         "category": "file",
-        "bindings": []
+        "bindings": [
+            {
+                "mac": {
+                    "keys": [
+                        "⌘",
+                        "S"
+                    ]
+                },
+                "other": {
+                    "keys": [
+                        "Ctrl",
+                        "S"
+                    ]
+                }
+            }
+        ]
     },
     "launchNewFileDialogue": {
         "label": "New file…",
         "category": "file",
-        "bindings": []
+        "bindings": [
+            {
+                "mac": {
+                    "keys": [
+                        "⌘",
+                        "N"
+                    ]
+                },
+                "other": {
+                    "keys": [
+                        "Ctrl",
+                        "N"
+                    ]
+                }
+            }
+        ]
     },
     "importDrillIntoShow": {
         "label": "Add a drill from another app…",
@@ -446,6 +491,18 @@
         "label": "Toggle metronome",
         "category": "playback",
         "bindings": [
+            {
+                "mac": {
+                    "keys": [
+                        "K"
+                    ]
+                },
+                "other": {
+                    "keys": [
+                        "K"
+                    ]
+                }
+            },
             {
                 "mac": {
                     "keys": [
@@ -1116,6 +1173,7 @@
             {
                 "mac": {
                     "keys": [
+                        "⇧",
                         "⌘",
                         "S"
                     ]
@@ -1123,20 +1181,7 @@
                 "other": {
                     "keys": [
                         "Ctrl",
-                        "S"
-                    ]
-                }
-            },
-            {
-                "mac": {
-                    "keys": [
-                        "⌃",
-                        "S"
-                    ]
-                },
-                "other": {
-                    "keys": [
-                        "Ctrl",
+                        "Shift",
                         "S"
                     ]
                 }
