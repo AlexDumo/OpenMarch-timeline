@@ -350,7 +350,9 @@ export interface PlanInput {
     /**
      * Names a change of move no shipped clip covers (the 3D View's live
      * changes, `window/performers/marchers/liveChange.ts`), without building
-     * it; null when it's known not to build. Without it, those changes swap.
+     * it. Null leaves the change unnamed, as without it: it swaps with no
+     * site. The 3D View always names it (`LiveChanges.request`), so a change
+     * that won't build keeps its site's swap, however its plan was made.
      * `mirrored` is true when the move plays off the right foot. The plan
      * holds the change and its stand-in, the swap (`MarcherPlan.sites`);
      * playback picks between them as the change is built (`resolveSites`).

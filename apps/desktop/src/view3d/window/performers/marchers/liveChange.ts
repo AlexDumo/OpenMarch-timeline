@@ -37,7 +37,6 @@ import type {
     LiveChangeRequest,
     LiveChange,
 } from "@/view3d/core/marchers/planner";
-import { mirrorName } from "./mirrorClip";
 
 /** Samples per count, as om-pose's clips. */
 const SPC = 30;
@@ -625,14 +624,13 @@ export class LiveChanges {
 
     /**
      * Names the change the planner asks for, building nothing: its clip's
-     * name and the leg turn left over (null when it's known not to hold up,
-     * or, off the right foot, its mirrored partner). `mirrored` is true for a
-     * right-foot move, which plays its partner mirrored.
+     * name and the leg turn left over. Always a name, even for a change known
+     * not to hold up: its performers keep the swap (the site's stand-in),
+     * whether their plan was made before or after the build failed. A
+     * right-foot move plays its partner mirrored; the bake builds both.
      */
-    request = (r: LiveChangeRequest, mirrored = false): LiveChange | null => {
+    request = (r: LiveChangeRequest): LiveChange => {
         const key = liveName(r);
-        if (this.made.get(key) === null) return null;
-        if (mirrored && this.made.get(mirrorName(key)) === null) return null;
         const qa = Math.round(r.yawA / LIVE_YAW_STEP) * LIVE_YAW_STEP;
         const qb = Math.round(r.yawB / LIVE_YAW_STEP) * LIVE_YAW_STEP;
         return { name: key, residual: [r.yawA - qa, r.yawB - qb] };

@@ -92,6 +92,7 @@ import {
     EXPORT_AHEAD,
     LiveScheduler,
     LiveSiteIndex,
+    NO_POOL,
 } from "./marchers/liveSites";
 import {
     NO_LIVE_PROGRESS,
@@ -735,16 +736,20 @@ export default function Performers({ fieldProperties }: PerformersProps) {
     useEffect(() => () => livePool?.pool.dispose(), [livePool]);
     // what plays the rows: the scheduler lets go of a row only when it says so
     const motionRef = useRef<MarcherMotion | null>(null);
+    // A bake with no room left for a pool still gets a scheduler: it refuses every change
+    // for room, so its performers swap, the status says so, and an export doesn't wait
     const liveScheduler = useMemo(() => {
-        if (!marcherAssets || !liveIndex || !livePool) return null;
-        const { pool, rig } = livePool;
+        if (!marcherAssets || !liveIndex || !bake) return null;
         return new LiveScheduler({
             index: liveIndex,
-            pool,
-            clipFor: (row) => liveRowClip(marcherAssets, row, rig),
-            release: (row) => motionRef.current?.release(row) ?? true,
+            pool: livePool?.pool ?? NO_POOL,
+            clipFor: livePool
+                ? (row) => liveRowClip(marcherAssets, row, livePool.rig)
+                : () => null,
+            release: (row, planC) =>
+                motionRef.current?.release(row, planC) ?? true,
         });
-    }, [marcherAssets, liveIndex, livePool]);
+    }, [marcherAssets, liveIndex, livePool, bake]);
     // Builds the changes nearest the playhead between frames, one at a time (about 25 ms)
     useEffect(() => {
         if (!liveScheduler) return;
@@ -753,10 +758,23 @@ export default function Performers({ fieldProperties }: PerformersProps) {
         let first = true;
         const started = performance.now();
         const work = () => {
+            // a video export builds its frames' changes itself (`ensure`, below): left to
+            // this loop too, which changes go for room would depend on timing
+            if (useView3dSceneStore.getState().exporting) {
+                timer = window.setTimeout(work, LIVE_IDLE_MS);
+                return;
+            }
             const sync = useView3dSyncStore.getState();
             const playing = !!sync.clock?.playing;
             const planC = countAt(clock, sync.showMs(), 0) + STEP_AHEAD;
-            const did = liveScheduler.step(planC, playing);
+            let did = false;
+            try {
+                did = liveScheduler.step(planC, playing);
+            } catch (e) {
+                // the scheduler marks a change that won't build; anything else, try again later
+                // eslint-disable-next-line no-console -- say why building paused
+                console.warn("3D View: building direction changes failed", e);
+            }
             if (did) {
                 // the change shows in the next frame
                 requestDraw(100);
@@ -827,8 +845,15 @@ export default function Performers({ fieldProperties }: PerformersProps) {
     // built: the same video on every machine (fork #1666)
     useEffect(() => {
         if (!liveScheduler || !liveIndex) return;
+        let first = true;
         setLivePrepare(async (showMs) => {
             const planC = countAt(clock, showMs, 0) + STEP_AHEAD;
+            if (first) {
+                // the first frame plays what's built, wherever performers are: the same start
+                // whatever the scene played while it loaded (paused pose included)
+                first = false;
+                motionRef.current?.unlock();
+            }
             for (;;) {
                 const { left, noRoom } = liveScheduler.ensure(
                     planC - 2,
@@ -917,11 +942,11 @@ export default function Performers({ fieldProperties }: PerformersProps) {
                       ),
                       eyesFront,
                       crabs ?? [],
-                      liveIndex && livePool && liveScheduler
+                      liveIndex && liveScheduler
                           ? {
                                 index: liveIndex,
-                                has: (row) => livePool.pool.has(row),
-                                version: () => livePool.pool.version,
+                                has: (row) => livePool?.pool.has(row) ?? false,
+                                version: () => livePool?.pool.version ?? 0,
                                 failed: (row) => liveScheduler.failed.has(row),
                             }
                           : null,

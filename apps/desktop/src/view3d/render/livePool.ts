@@ -63,7 +63,11 @@ export interface PoolRequest {
  * How many slots a bake with `bones` bones a row and `baked` rows of its
  * own gives its pool: as many as {@link PoolRequest.bytes} pays for, at
  * least {@link PoolRequest.need}, at most one per change, and no more than
- * the texture's room under the memory budget (`bakeCapacity`) leaves.
+ * the texture's room under the memory budget (`bakeCapacity`) leaves. When
+ * the show's own rows leave the budget less than one export frame's
+ * changes, the pool still gets those ({@link PoolRequest.need}) if the
+ * texture is wide enough: going a little over the budget beats an export
+ * whose performers snap.
  */
 export function poolSlotCount(
     req: PoolRequest,
@@ -72,6 +76,7 @@ export function poolSlotCount(
     limits: BakeLimits,
 ): number {
     if (req.changes <= 0 || req.slotRows <= 0) return 0;
+    if (Math.floor(limits.rowsPerColumn / req.slotRows) <= 0) return 0;
     const slotBytes =
         req.slotRows *
         rowTexels(bones) *
@@ -81,14 +86,32 @@ export function poolSlotCount(
         req.changes,
         Math.max(req.need, Math.floor(req.bytes / slotBytes)),
     );
-    // whole slots in the columns the budget leaves, none crossing a column
-    const capacity = bakeCapacity(bones, limits);
-    const perColumn = Math.floor(limits.rowsPerColumn / req.slotRows);
-    if (capacity <= baked || perColumn <= 0) return 0;
+    const fit = slotsWithin(
+        req,
+        baked,
+        want,
+        bakeCapacity(bones, limits),
+        limits,
+    );
+    const need = Math.min(req.changes, req.need);
+    if (fit >= need) return fit;
+    // the budget has too little left: one frame's changes, as the texture's width allows
+    const wide = bakeCapacity(bones, { ...limits, maxBytes: Infinity });
+    return Math.max(fit, slotsWithin(req, baked, need, wide, limits));
+}
+
+/** The most slots, up to `want`, whose rows end within `capacity` (whole slots, none crossing a column). */
+function slotsWithin(
+    req: PoolRequest,
+    baked: number,
+    want: number,
+    capacity: number,
+    limits: BakeLimits,
+): number {
+    if (capacity <= baked) return 0;
     let fit = 0;
     let lo = 0;
     let hi = want;
-    // the largest count whose slots end within the capacity
     while (lo <= hi) {
         const mid = (lo + hi) >> 1;
         const { end } = poolSlots(

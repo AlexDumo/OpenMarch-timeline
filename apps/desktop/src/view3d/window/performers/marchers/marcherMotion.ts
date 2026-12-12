@@ -451,9 +451,8 @@ export class MarcherMotion {
     private readonly plans: (MarcherPlan | null)[];
     /** Per slot, per site: 1 where the built change plays. */
     private readonly chosen: (Uint8Array | null)[];
-    /** The plan count the last `update` played, and whether it could switch anywhere. */
+    /** The plan count the last `update` played. */
     private lastPlanC = Number.NaN;
-    private lastFree = true;
     /** The next `update` may switch anywhere (after `updateClosed`). */
     private freeNext = true;
     private seenVersion = -1;
@@ -505,6 +504,15 @@ export class MarcherMotion {
         this.hornCursor = new Int32Array(base.length).fill(-1);
     }
 
+    /**
+     * Lets the next `update` switch every change to built or swap at once,
+     * wherever the performers are, as after a jump: a video export's first
+     * frame, so it starts the same whatever the frames before it played.
+     */
+    unlock(): void {
+        this.freeNext = true;
+    }
+
     /** Slot `slot`'s plan as it plays now: its built changes in, the swap for the rest. */
     planOf(slot: number): MarcherPlan | null {
         return this.plans[slot];
@@ -549,7 +557,6 @@ export class MarcherMotion {
             });
         }
         this.lastPlanC = planC;
-        this.lastFree = free;
         const version = live.version();
         if (!free && !this.pending && version === this.seenVersion) return;
         this.seenVersion = version;
@@ -571,20 +578,23 @@ export class MarcherMotion {
     }
 
     /**
-     * Lets go of row `row` (a built change leaving the pool): its performers
-     * play the swap from the next `update`. False while one of them is in
-     * the change, playing on, or about to be: the row must stay.
+     * Lets go of row `row` (a built change leaving the pool), the playhead at
+     * plan count `planC`: its performers play the swap from the next
+     * `update`. False while one of them plays the change or is about to, at
+     * `planC` or where the last `update` left them, paused or not: a paused
+     * show may play on from there, and the next frame mustn't switch the
+     * change out partway.
      */
-    release(row: string): boolean {
+    release(row: string, planC: number = this.lastPlanC): boolean {
         const refs = this.live?.index.byRow.get(row);
         if (!refs) return true;
-        if (!this.lastFree)
-            for (const r of refs)
-                if (
-                    this.chosen[r.slot]?.[r.site] &&
-                    MarcherMotion.locked(r, this.lastPlanC)
-                )
-                    return false;
+        for (const r of refs)
+            if (
+                this.chosen[r.slot]?.[r.site] &&
+                (MarcherMotion.locked(r, this.lastPlanC) ||
+                    MarcherMotion.locked(r, planC))
+            )
+                return false;
         const dirty = new Set<number>();
         for (const r of refs) {
             const chosen = this.chosen[r.slot];

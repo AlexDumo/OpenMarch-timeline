@@ -49,6 +49,8 @@ export const BEHIND_PAUSED = 8;
 export const BEHIND_WEIGHT = 2;
 /** An export frame waits for the changes up to this many counts after it. */
 export const EXPORT_AHEAD = 4;
+/** How far before a change's end `LiveSiteIndex.peak` starts a window (counts). */
+const PEAK_EPSILON = 1e-6;
 
 /** One performer's change: where it plays in its plan (count clock). */
 export interface SiteRef {
@@ -132,20 +134,22 @@ export class LiveSiteIndex {
      */
     peak(span: number): number {
         if (this.refs.length === 0) return 0;
-        // windows starting at each change's start cover every maximum
+        // As a window [s, s + span) slides on, a change leaves it once s
+        // reaches its end, so the most it meets is just before one leaves:
+        // windows starting a hair before each change's end cover every
+        // maximum.
+        const byTo = [...this.refs].sort((a, b) => a.to - b.to);
         const inWindow = new Map<string, number>();
         let most = 0;
-        // ends sorted, to let changes out of the window as it moves on
-        const byTo = [...this.refs].sort((a, b) => a.to - b.to);
-        let j = 0;
         let i = 0;
-        for (const start of this.starts) {
-            const hi = start + span;
-            for (; i < this.refs.length && this.refs[i].from < hi; i++) {
+        let j = 0;
+        for (const ref of byTo) {
+            const s = ref.to - PEAK_EPSILON;
+            for (; i < this.refs.length && this.refs[i].from < s + span; i++) {
                 const row = this.refs[i].row;
                 inWindow.set(row, (inWindow.get(row) ?? 0) + 1);
             }
-            for (; j < byTo.length && byTo[j].to <= start; j++) {
+            for (; j < byTo.length && byTo[j].to <= s; j++) {
                 const row = byTo[j].row;
                 const n = (inWindow.get(row) ?? 0) - 1;
                 if (n <= 0) inWindow.delete(row);
@@ -183,25 +187,47 @@ export interface LivePoolLike {
     resident(): IterableIterator<string>;
 }
 
+/**
+ * A pool with no slots, for a bake whose own rows leave no room under the
+ * memory budget: every change is refused for room, and its performers swap.
+ */
+export const NO_POOL: LivePoolLike = {
+    slots: 0,
+    full: true,
+    has: () => false,
+    put: () => false,
+    drop: () => false,
+    resident: () => [][Symbol.iterator](),
+};
+
 export interface LiveSchedulerDeps {
     index: LiveSiteIndex;
     pool: LivePoolLike;
     /** Row `row`'s clip, built if need be (about 25 ms): null when it can't be built. */
     clipFor: (row: string) => AnimationClip | null;
-    /** Lets go of a row nothing may play any more: false while a performer plays it. */
-    release: (row: string) => boolean;
+    /**
+     * Lets go of a row nothing may play any more, the playhead at plan count
+     * `planC`: false while a performer plays it or is about to.
+     */
+    release: (row: string, planC: number) => boolean;
 }
 
 /** Builds the changes near the playhead into the pool, nearest first. */
 export class LiveScheduler {
     /** Rows that can't be built: their performers keep the swap. */
     readonly failed = new Set<string>();
-    /** Rows refused for want of room, with the count they were refused at. */
+    /** Rows refused for want of room, with the plan count they were last refused at. */
     private readonly noRoom = new Map<string, number>();
     /** Rows put in the pool so far, again ones included. */
     built = 0;
     /** Rows dropped to make room. */
     dropped = 0;
+    /**
+     * Set once a video export builds its frames (`ensure`): from then on only
+     * the export decides what's in the pool, so the same changes have room
+     * on every machine. A scheduler serves one scene; an export has its own.
+     */
+    private exporting = false;
 
     constructor(private readonly deps: LiveSchedulerDeps) {}
 
@@ -262,7 +288,7 @@ export class LiveScheduler {
                     }
                 }
                 if (victim === null) return "noRoom";
-                if (release(victim)) {
+                if (release(victim, planC)) {
                     pool.drop(victim);
                     this.dropped++;
                     break;
@@ -270,13 +296,18 @@ export class LiveScheduler {
                 refused.add(victim);
             }
         }
-        const clip = clipFor(row);
-        if (!clip) {
-            this.failed.add(row);
-            return "failed";
+        let placed = false;
+        try {
+            const clip = clipFor(row);
+            placed = !!clip && pool.put(row, clip);
+        } catch (e) {
+            // one change that won't build mustn't stop the rest: it swaps
+            // eslint-disable-next-line no-console -- say why it swaps
+            console.warn(`3D View: direction change ${row} failed`, e);
         }
-        if (!pool.put(row, clip)) {
+        if (!placed) {
             this.failed.add(row);
+            this.noRoom.delete(row);
             return "failed";
         }
         this.built++;
@@ -286,9 +317,11 @@ export class LiveScheduler {
 
     /**
      * Builds the nearest change still to build around plan count `planC`:
-     * false when there's none left (or no room for them).
+     * false when there's none left (or no room for them), and always once an
+     * export builds its own (`ensure`).
      */
     step(planC: number, playing: boolean): boolean {
+        if (this.exporting) return false;
         for (const { row, d } of this.wanted(planC, playing)) {
             const got = this.place(row, d, planC, playing, null);
             if (got === "noRoom") {
@@ -313,6 +346,7 @@ export class LiveScheduler {
         planC: number,
         budgetMs = Infinity,
     ): { left: number; noRoom: string[] } {
+        this.exporting = true;
         const need = this.deps.index.rowsTouching(lo, hi);
         const start = performance.now();
         const noRoom: string[] = [];
@@ -323,27 +357,44 @@ export class LiveScheduler {
                 left++;
                 continue;
             }
-            if (this.place(row, 0, planC, true, need) === "noRoom")
+            if (this.place(row, 0, planC, true, need) === "noRoom") {
+                this.noRoom.set(row, Math.floor(planC));
                 noRoom.push(row);
+            }
         }
         return { left, noRoom };
     }
 
     /**
      * The changes around `planC` for the overlay: the window the scheduler
-     * builds in, by row.
+     * builds in, by row. While playing, that's the changes still ahead of
+     * the performers (`wanted`): one they're in keeps its swap to its end. A
+     * change counts as having no room while its last refusal is this count
+     * or the one before; after that the scheduler tries it again.
      */
     progress(planC: number, playing: boolean): LiveProgress {
         const { index, pool } = this.deps;
-        const lo = playing ? planC : planC - BEHIND_PAUSED;
+        const lo = playing ? planC + 1 : planC - BEHIND_PAUSED;
         const hi = planC + (playing ? AHEAD_PLAYING : AHEAD_PAUSED);
+        const at = Math.floor(planC);
         const out = { built: 0, waiting: 0, failed: 0, noRoom: 0 };
-        for (const row of index.rowsTouching(lo, hi)) {
+        const rows = new Set<string>();
+        index.touching(lo, hi, (r) => {
+            if (siteDistance(r, planC, playing) !== Infinity) rows.add(r.row);
+        });
+        for (const row of rows) {
             if (pool.has(row)) out.built++;
             else if (this.failed.has(row)) out.failed++;
-            else if (pool.slots === 0 || this.noRoom.has(row)) out.noRoom++;
+            else if (pool.slots === 0 || this.refusedNear(row, at))
+                out.noRoom++;
             else out.waiting++;
         }
         return out;
+    }
+
+    /** Whether `row` was refused for room at count `at` or the one before. */
+    private refusedNear(row: string, at: number): boolean {
+        const when = this.noRoom.get(row);
+        return when !== undefined && Math.abs(at - when) <= 1;
     }
 }

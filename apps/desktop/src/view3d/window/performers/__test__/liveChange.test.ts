@@ -240,19 +240,19 @@ describe("naming a change (fork #1682)", () => {
         expect(all).toHaveLength(1);
     });
 
-    it("says no once a change didn't hold up, and for a right-foot move whose partner didn't", async () => {
+    it("names a change that didn't hold up as well: its performers keep the swap wherever they're planned", async () => {
         const { live } = await setup();
         // no such loop: it can't be built
         const r = request("8to5", "noSuchLoop", 1);
-        const got = live.request(r)!;
+        const got = live.request(r);
         expect(live.build(got.name)).toBeNull();
         expect(live.failed(got.name)).toBe(true);
-        expect(live.request(r)).toBeNull();
-        const req = request("8to5", "crabL045_8to5", 1, { yawA: 0.1 });
-        const key = liveName(req);
-        live.build(key.replace("crabL", "crabR").replace("@L2", "@R2"));
-        // the partner built fine: the pair may play
-        expect(live.request(req, true)).not.toBeNull();
+        // planned again after the failure: the same name, the same swap
+        expect(live.request(r).name).toBe(got.name);
+        expect(live.builds).toBe(1);
+        // asking to build it again doesn't try again
+        expect(live.build(got.name)).toBeNull();
+        expect(live.builds).toBe(1);
     });
 });
 

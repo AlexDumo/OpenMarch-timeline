@@ -1268,6 +1268,40 @@ describe("playing a built direction change (fork #1682)", () => {
         expect(m.release(site.row)).toBe(false);
     });
 
+    it("won't let go of a change a performer is in while paused there, so playing on keeps it", () => {
+        const { m, build, at, walk, playsChange } = motion();
+        at(site.from - 3);
+        build();
+        walk(site.from - 2.75, site.from + 0.25);
+        // paused partway through the change, then played on
+        at(site.from + 0.2, true);
+        expect(m.release(site.row, site.from + 0.2)).toBe(false);
+        at(site.from + 0.25);
+        expect(playsChange()).toBe(true);
+    });
+
+    it("won't let go of a change the playhead has reached since the last frame", () => {
+        const { m, build, at, walk } = motion();
+        at(site.from - 3);
+        build();
+        walk(site.from - 2.75, site.from - 2.5);
+        // the last frame was far from it, but the playhead is at it now
+        expect(m.release(site.row, site.from)).toBe(false);
+        expect(m.release(site.row, site.from - 2.5)).toBe(true);
+    });
+
+    it("switches anywhere once unlocked, as an export's first frame does", () => {
+        const { m, build, at, playsChange } = motion();
+        at(site.from - 1.5);
+        at(site.from - 1);
+        build();
+        at(site.from - 0.75);
+        expect(playsChange()).toBe(false);
+        m.unlock();
+        at(site.from - 0.5);
+        expect(playsChange()).toBe(true);
+    });
+
     it("counts the changes performers start built, and as the swap", () => {
         const late = motion();
         late.walk(site.from - 1, site.from + 0.25);

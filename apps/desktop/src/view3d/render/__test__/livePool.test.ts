@@ -112,6 +112,35 @@ describe("how many slots a bake's pool gets", () => {
             0,
         );
     });
+
+    it("still holds one export frame's changes when the show's rows fill the budget, if the texture is wide enough", () => {
+        const budget: BakeLimits = {
+            ...limits,
+            maxBytes: 2 * 2048 * rowTexels(25) * TEXEL_FLOATS * 4,
+        };
+        // the rows alone are over the budget: the frame's 20 changes go past it
+        expect(
+            poolSlotCount(
+                { ...req, need: 20, bytes: Infinity },
+                25,
+                5000,
+                budget,
+            ),
+        ).toBe(20);
+        // but never wider than the device allows
+        const narrow: BakeLimits = {
+            ...budget,
+            maxWidth: 3 * rowTexels(25),
+        };
+        expect(
+            poolSlotCount(
+                { ...req, need: 20, bytes: Infinity },
+                25,
+                3 * 2048,
+                narrow,
+            ),
+        ).toBe(0);
+    });
 });
 
 async function setup() {
