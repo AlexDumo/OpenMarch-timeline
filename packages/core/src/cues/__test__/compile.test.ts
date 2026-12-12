@@ -85,7 +85,7 @@ describe("the library", () => {
     });
 
     it("locks a toss to momentary", () => {
-        expect(cueLibraryValue("builtin:rifle.toss1")).toMatchObject({
+        expect(cueLibraryValue("builtin:rifle.toss")).toMatchObject({
             natural: "momentary",
             locked: true,
         });
@@ -385,12 +385,12 @@ describe("lasting and momentary cues (ADR 0015 D-2)", () => {
 
     it("ignores a lasting toss, and says so", () => {
         const compiled = compile([
-            cue(10, "position", 8, "builtin:rifle.toss1", [4]),
-            cue(11, "position", 16, "builtin:rifle.toss1", [4], { length: 4 }),
+            cue(10, "position", 8, "builtin:rifle.toss", [4]),
+            cue(11, "position", 16, "builtin:rifle.toss", [4], { length: 4 }),
         ]);
         expect(shape(compiled.segments(4, "position"))).toEqual([
             [0, 16, "default", "builtin:rifle.rightFlat"],
-            [16, 20, "momentary", "builtin:rifle.toss1"],
+            [16, 20, "momentary", "builtin:rifle.toss"],
             [20, 32, "default", "builtin:rifle.rightFlat"],
         ]);
         expect(compiled.flags).toEqual([
@@ -524,14 +524,14 @@ describe("where a value applies (ADR 0015 D-3)", () => {
     it("checks the fit against what Equipment gives on the cue's count", () => {
         const compiled = compile([
             cue(10, "equipment", 8, "builtin:equipment.sabre", [4]),
-            cue(11, "position", 4, "builtin:sabre.toss1", [4], { length: 2 }),
-            cue(12, "position", 12, "builtin:sabre.toss1", [4], { length: 2 }),
+            cue(11, "position", 4, "builtin:sabre.toss", [4], { length: 2 }),
+            cue(12, "position", 12, "builtin:sabre.toss", [4], { length: 2 }),
             cue(13, "position", 16, "builtin:rifle.present", [4]),
         ]);
         expect(shape(compiled.segments(4, "position"))).toEqual([
             [0, 8, "default", "builtin:rifle.rightFlat"],
             [8, 12, "default", "builtin:sabre.set"],
-            [12, 14, "momentary", "builtin:sabre.toss1"],
+            [12, 14, "momentary", "builtin:sabre.toss"],
             [14, 32, "default", "builtin:sabre.set"],
         ]);
         // both are skipped for what Equipment gives then: a quiet note each
@@ -583,12 +583,12 @@ describe("where a value applies (ADR 0015 D-3)", () => {
 
     it("ends a momentary Position cue when Equipment changes under it", () => {
         const compiled = compile([
-            cue(10, "position", 6, "builtin:rifle.toss2", [4], { length: 8 }),
+            cue(10, "position", 6, "builtin:rifle.toss", [4], { length: 8 }),
             cue(11, "equipment", 8, "builtin:equipment.flag", [4]),
         ]);
         expect(shape(compiled.segments(4, "position"))).toEqual([
             [0, 6, "default", "builtin:rifle.rightFlat"],
-            [6, 8, "momentary", "builtin:rifle.toss2"],
+            [6, 8, "momentary", "builtin:rifle.toss"],
             [8, 32, "default", "builtin:flag.set"],
         ]);
     });

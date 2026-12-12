@@ -199,6 +199,21 @@ export const CUE_VALUE_ALIASES: Readonly<Record<string, string>> = {
     // modern color guard names, not military ones (owner, 2026-12-12)
     "builtin:rifle.portArms": "builtin:rifle.rightFlat",
     "builtin:rifle.present": "builtin:rifle.vertical",
+    // one toss per weapon, thrown by its number (owner, 2026-12-12)
+    "builtin:rifle.toss1": "builtin:rifle.toss",
+    "builtin:rifle.toss2": "builtin:rifle.toss",
+    "builtin:sabre.toss1": "builtin:sabre.toss",
+};
+
+/**
+ * What an old id meant that its new value says with a setting: the
+ * settings' defaults for a cue stored under that id. The double toss is
+ * the toss as a 2. A cue's own settings still win.
+ */
+export const CUE_ALIAS_SETTINGS: Readonly<
+    Record<string, Readonly<Record<string, string | number>>>
+> = {
+    "builtin:rifle.toss2": { turns: 2 },
 };
 
 /** The id a stored value id names today: its alias's, or itself. */
@@ -208,9 +223,36 @@ export function currentCueValueId(id: string): string {
 
 const BY_ID = new Map(CUE_LIBRARY.map((v) => [v.id, v]));
 
-/** A built-in value by its id, or by an old id it was renamed from. */
+/** `value` with the settings' defaults an old id stood for. */
+function withDefaults(
+    value: CueValue,
+    defaults: Readonly<Record<string, string | number>>,
+): CueValue {
+    return {
+        ...value,
+        settings: (value.settings ?? []).map((field) =>
+            Object.hasOwn(defaults, field.key)
+                ? ({ ...field, default: defaults[field.key] } as typeof field)
+                : field,
+        ),
+    };
+}
+
+/** The values old ids give, each with the defaults that id stood for (`CUE_ALIAS_SETTINGS`). */
+const BY_OLD_ID = new Map(
+    Object.entries(CUE_ALIAS_SETTINGS).flatMap(([old, defaults]) => {
+        const value = BY_ID.get(currentCueValueId(old));
+        return value ? [[old, withDefaults(value, defaults)] as const] : [];
+    }),
+);
+
+/**
+ * A built-in value by its id, or by an old id it was renamed from. An old
+ * id that meant a setting's value (`CUE_ALIAS_SETTINGS`) gives the value
+ * with that as the setting's default, under its new id.
+ */
 export function cueLibraryValue(id: string): CueValue | undefined {
-    return BY_ID.get(currentCueValueId(id));
+    return BY_OLD_ID.get(id) ?? BY_ID.get(currentCueValueId(id));
 }
 
 /** Looks a cue value up in the built-in library or the values the show adds. */
