@@ -307,6 +307,104 @@ describe("heldHornEvents", () => {
         expect(at(events, 7)).toEqual(["flag", "up", 1]);
     });
 
+    describe("an Equipment change cuts on its count", () => {
+        /** The planner's events for marcher 1, before the pieces are told apart. */
+        const planned = (section: string, cues: CueInput[]) =>
+            planHornChannel(
+                compile(section, cues).compiled.segments(1, "position"),
+                { defaultState: "up", secondsPerCount: () => 0.5 },
+            );
+        /** No change of position is under way at or after count `c`: only holds. */
+        const cutsOn = (
+            events: readonly { from: number; to: number; fromState: unknown }[],
+            c: number,
+        ) => {
+            for (const e of events)
+                if (e.to > c && e.from <= c + 1)
+                    expect(e.fromState, `event from ${e.from}`).toBeNull();
+        };
+        const vertical = cue(2, "position", 4, "builtin:rifle.vertical", {
+            transition: 2,
+        });
+
+        it("to another family: the planner holds the default from the swap's count", () => {
+            const cues = [
+                equipment(1, 0, "rifle"),
+                vertical,
+                equipment(3, 10, "flag"),
+            ];
+            const events = planned("Color Guard", cues);
+            expect(events[events.length - 1]).toEqual({
+                from: 10,
+                to: 10,
+                state: "up",
+                fromState: null,
+            });
+            const held = eventsOf("Color Guard", cues);
+            expect(at(held, 9.9)).toEqual(["rifle", "rifle.vertical", 1]);
+            expect(at(held, 10)).toEqual(["flag", "up", 0]);
+            cutsOn(held, 10);
+        });
+
+        it("to a piece of the same family: no snap out of the old position on the new piece", () => {
+            // the planner's events for a rifle in vertical that is swapped on 10, played over two rifles
+            const events = planned("Color Guard", [
+                equipment(1, 0, "rifle"),
+                vertical,
+                equipment(3, 10, "flag"),
+            ]);
+            const held = heldHornEvents(
+                events,
+                {
+                    carries: [
+                        guardCarry("rifle"),
+                        { ...guardCarry("rifle"), artwork: "another" },
+                    ],
+                    spans: [
+                        { from: 0, held: 0 },
+                        { from: 10, held: 1 },
+                    ],
+                },
+                "up",
+            );
+            expect(at(held, 9.9)).toEqual(["rifle", "rifle.vertical", 0]);
+            expect(at(held, 10)).toEqual(["rifle", "up", 1]);
+            expect(at(held, 10.2)).toEqual(["rifle", "up", 1]);
+            cutsOn(held, 10);
+        });
+
+        it("while the performer is staying in a catch position, thrown from the default or from vertical", () => {
+            for (const before of [[], [vertical]]) {
+                const cues = [
+                    equipment(1, 0, "rifle"),
+                    ...before,
+                    position(4, 6, "rifle.toss"),
+                    equipment(5, 10, "flag"),
+                ];
+                const events = planned("Color Guard", cues);
+                // caught on 8 in right flat; nothing changes position on 10 but the swap
+                cutsOn(events, 10);
+                const held = eventsOf("Color Guard", cues);
+                expect(at(held, 9.9)).toEqual(["rifle", "up", 1]);
+                expect(at(held, 10)).toEqual(["flag", "up", 0]);
+                cutsOn(held, 10);
+            }
+        });
+
+        it("on the very count of a catch", () => {
+            const cues = [
+                equipment(1, 0, "rifle"),
+                vertical,
+                position(4, 6, "rifle.toss"),
+                equipment(5, 8, "flag"),
+            ];
+            cutsOn(planned("Color Guard", cues), 8);
+            const held = eventsOf("Color Guard", cues);
+            expect(at(held, 8)).toEqual(["flag", "up", 0]);
+            cutsOn(held, 8);
+        });
+    });
+
     it("gives a toss whose rifle comes into the hands between its dip and its release the prep there is left", () => {
         // a toss released on 5 with its whole prep: it would start on 3.5 and dip on 4
         const whole = {

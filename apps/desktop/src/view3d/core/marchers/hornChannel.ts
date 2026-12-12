@@ -76,7 +76,10 @@
  * count), ending after its click. The same goes for any guard position
  * the compile gives no lead-in (one that takes over on the count a
  * momentary cue ends): a guard position never cuts in, it changes over a
- * snap from its click. Horn states cut on their click as they always have.
+ * snap from its click. Horn states cut on their click as they always have,
+ * and so does the default the compile brings back where Equipment changes:
+ * a change of piece cuts on its count, whatever position the performer was
+ * in and also on the count of a catch.
  *
  * The planner doesn't know the performer's piece: it plays every move and
  * position the cues name, and `equipmentSpans.ts` keeps those that fit the
@@ -466,16 +469,21 @@ export function planHornChannel(
             continue;
         }
         // On the count of a catch there is no time before it: a snap from
-        // the catch. And a guard position never cuts in: one the compile
-        // gives no lead-in (it takes over on the count another cue ends)
-        // changes over a snap from its click.
+        // the catch. And a guard position a cue brings in never cuts in:
+        // one the compile gives no lead-in (it takes over on the count
+        // another cue ends) changes over a snap from its click. The
+        // default is not a cue's position: the compile brings it back where
+        // Equipment changes, and a change of piece cuts on its count, also
+        // on the count of a catch.
         const guard = !(isHoldState(target) && isHoldState(current));
-        const late =
-            caught !== null && at <= caught
-                ? caught
-                : seg.kind !== "transition" && guard
-                  ? Math.max(seg.from, rest)
-                  : null;
+        const cued = seg.kind !== "default";
+        const late = !cued
+            ? null
+            : caught !== null && at <= caught
+              ? caught
+              : seg.kind !== "transition" && guard
+                ? Math.max(seg.from, rest)
+                : null;
         let took = 0;
         if (late !== null) {
             const to = late + snapCounts(Math.floor(late));
