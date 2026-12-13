@@ -5202,7 +5202,8 @@
             "importDrill": "Add a Drill from Another App…",
             "openRecent": "Open Recent",
             "close": "Close",
-            "exit": "Exit"
+            "exit": "Exit",
+            "quit": "Quit"
         },
         "view": {
             "title": "View",

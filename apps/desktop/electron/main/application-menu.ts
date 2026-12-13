@@ -106,6 +106,7 @@ export function buildApplicationMenu({
             recentFiles,
             developer: !app.isPackaged,
             isMacOS: process.platform === "darwin",
+            isWindows: process.platform === "win32",
         }),
     );
 }
@@ -169,6 +170,7 @@ export function applicationMenuTemplate({
     recentFiles = [],
     developer = false,
     isMacOS,
+    isWindows = false,
 }: {
     basic: boolean;
     /** File ▸ Open Recent's shows */
@@ -182,6 +184,8 @@ export function applicationMenuTemplate({
     /** Which ticked items are on, by action (`MENU_CHECKED_CHANNEL`) */
     checked?: Readonly<Record<string, boolean>>;
     isMacOS: boolean;
+    /** Windows says Exit, with no key of its own (Alt+F4); Linux says Quit, with Ctrl+Q */
+    isWindows?: boolean;
 }): MenuItemConstructorOptions[] {
     const appName = app.name;
     const template: MenuItemConstructorOptions[] = [];
@@ -279,11 +283,11 @@ export function applicationMenuTemplate({
                           settingsItem(),
                           { type: "separator" },
                           {
-                              // Alt+F4 quits on Windows; no key of the menu's own
-                              label: t("menu.file.exit"),
-                              click() {
-                                  app.quit();
-                              },
+                              // The quit role's key: none on Windows (Alt+F4 quits), Ctrl+Q on Linux
+                              role: "quit",
+                              label: isWindows
+                                  ? t("menu.file.exit")
+                                  : t("menu.file.quit"),
                           },
                       ] satisfies MenuItemConstructorOptions[])),
             ],
