@@ -12,6 +12,8 @@ import {
     heldHornEvents,
     slotEquipment,
 } from "../equipmentSpans";
+import { guardMoveById, holdOf } from "../../guard";
+import { nudgeOf } from "../../guard/sample";
 import { hornEventAt, planHornChannel, sectionCueCarry } from "../hornChannel";
 
 const COUNTS = 24;
@@ -463,6 +465,78 @@ describe("heldHornEvents", () => {
             const [e] = comesIn(swap).filter((e) => e.work);
             expect(e.work!.release - e.work!.prep!).toBe(e.from);
         }
+    });
+
+    it("reckons a toss's height nudge again for the prep a swap leaves it", () => {
+        const toss = guardMoveById("rifle.toss")!;
+        const [vertical, rightFlat] = [
+            holdOf("rifle", "rifle.vertical"),
+            holdOf("rifle", "rifle.rightFlat"),
+        ];
+        // 150 bpm: a 1 caught a count later, out of vertical with its whole prep, is not nudged
+        const tempo = () => 0.4;
+        const planned = nudgeOf(
+            toss,
+            { from: vertical, to: rightFlat, turns: 1 },
+            0.4,
+        );
+        const whole = {
+            from: 3.5,
+            to: 6,
+            state: "rifle.rightFlat" as const,
+            fromState: "rifle.vertical" as const,
+            work: {
+                move: "rifle.toss",
+                release: 5,
+                length: 1,
+                nudge: planned,
+                turns: 1,
+            },
+        };
+        const comesIn = (swap: number, spc?: (k: number) => number) =>
+            heldHornEvents(
+                [{ from: 0, to: 0, state: "up", fromState: null }, whole],
+                {
+                    carries: [
+                        carryForSection("Color Guard"),
+                        guardCarry("rifle"),
+                    ],
+                    spans: [
+                        { from: 0, held: 0 },
+                        { from: swap, held: 1 },
+                    ],
+                },
+                "up",
+                spc,
+            ).find((e) => e.work)!.work!;
+        // handed the rifle on the release's count it leaves from the waist, in right flat:
+        // further to rise, so the same count in the air is short for it
+        const cut = nudgeOf(
+            toss,
+            { from: rightFlat, to: rightFlat, turns: 1, prep: 0 },
+            0.4,
+        );
+        expect(cut).not.toBe(planned);
+        expect(comesIn(5, tempo)).toMatchObject({ prep: 0, nudge: cut });
+        // each prep there is left has its own
+        for (const [swap, prep] of [
+            [4, 1],
+            [4.5, 0.5],
+            [4.75, 0.25],
+        ])
+            expect(comesIn(swap, tempo)).toMatchObject({
+                prep,
+                nudge: nudgeOf(
+                    toss,
+                    { from: rightFlat, to: rightFlat, turns: 1, prep },
+                    0.4,
+                ),
+            });
+        // the tempo is the one at the release's count
+        expect(comesIn(5, (k) => (k === 5 ? 0.4 : 2)).nudge).toBe(cut);
+        // a toss whose prep is not cut keeps the planner's, and so does one played without a tempo
+        expect(comesIn(3, tempo)).toEqual(whole.work);
+        expect(comesIn(5).nudge).toBe(planned);
     });
 
     it("through the compile: a rifle handed out on the count before a toss gives it a count of prep, from right flat", () => {
