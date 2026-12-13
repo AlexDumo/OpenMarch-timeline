@@ -11,4 +11,15 @@ export interface Demo {
 
 export const DEMOS: Demo[] = [
     { id: "part1", name: "Part 1 Demo", file: "demos/part1-demo.dots" },
+    // Preview only for Extra effects (view3d/high-end-effects): drop before merging
+    {
+        id: "fx-night",
+        name: "Extra effects: stadium at night",
+        file: "demos/effects-night.dots",
+    },
+    {
+        id: "fx-indoor",
+        name: "Extra effects: indoor arena",
+        file: "demos/effects-indoor.dots",
+    },
 ];
