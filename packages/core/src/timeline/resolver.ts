@@ -35,6 +35,7 @@ import {
     alongPoint,
     adjustDiagnostics,
     groupSchedule,
+    pointsPath,
     resolveAdjust,
     walkedPoint,
     type GroupSchedule,
@@ -43,6 +44,7 @@ import {
     type RouteWalk,
 } from "./geom";
 import { exactWalker, type ExactWalker } from "./exactPath";
+import { frameMotion, type FrameMotion } from "./frame";
 import type {
     AssignmentRow,
     Beat,
@@ -88,6 +90,11 @@ interface Entry {
     target: Map<number, XY>;
     /** R-13″: set when the ends are along the way */
     along?: { turn: XY[]; straight: number[] };
+    /**
+     * R-21: the trail route's frame, and each member's target pulled into the start pose (the
+     * trail and its destination are worked out there, then pushed); absent for none
+     */
+    frame?: { motion: FrameMotion; target: Map<number, XY> };
 }
 
 /** A node of the dependency graph (9.3): an origin or an FTL entry. */
@@ -346,6 +353,8 @@ export function createCachedResolver(host: TimelineSnapshot): CachedResolver {
             schedule: GroupSchedule | null;
             /** An exact path's walker (ADR 0018 step 3), keeping its last followed player */
             exact: ExactWalker | null;
+            /** R-21: the route's frame, ready to walk in; null for none */
+            frame: FrameMotion | null;
         }
     >();
     // ---- cascading caches (9.2 #5-6)
@@ -426,6 +435,7 @@ export function createCachedResolver(host: TimelineSnapshot): CachedResolver {
                 },
                 schedule: null,
                 exact: r.exact ? exactWalker(r.exact) : null,
+                frame: r.geometry.frame ? frameMotion(r.geometry.frame) : null,
             });
     }
     for (const t of Object.values(host.transitions)) {
@@ -576,20 +586,9 @@ export function createCachedResolver(host: TimelineSnapshot): CachedResolver {
             const p = clamp01((b - t.start) / (t.end - t.start));
             if (p <= 0) return origin(s); // endpoints exact (8.10)
             if (p >= 1) return e.target.get(s.m)!;
-            if (e.along)
-                // R-13″: along the way to its end, then straight to its spot
-                return alongPoint(
-                    e.trail,
-                    e.startDist[q]!,
-                    e.endDist[q]!,
-                    e.along.turn[q]!,
-                    e.along.straight[q]!,
-                    e.target.get(s.m)!,
-                    p,
-                );
-            return e.trail.at(
-                e.startDist[q]! + (e.endDist[q]! - e.startDist[q]!) * p,
-            );
+            if (e.frame)
+                return e.frame.motion.push(p, trailPoint(e, q, s.m, p)); // R-21
+            return trailPoint(e, q, s.m, p);
         }
         const p = progress(s, t, b); // R-5
         const o = origin(s);
@@ -605,6 +604,26 @@ export function createCachedResolver(host: TimelineSnapshot): CachedResolver {
             founding(s),
         );
     }
+    /**
+     * R-10, R-13″: where founding member `m` (at `q` in the order) is on entry `e`'s trail at
+     * progress `p`, in the trail's own coordinates (the start pose, when it has a frame).
+     */
+    function trailPoint(e: Entry, q: number, m: number, p: number): XY {
+        if (e.along)
+            // R-13″: along the way to its end, then straight to its spot
+            return alongPoint(
+                e.trail,
+                e.startDist[q]!,
+                e.endDist[q]!,
+                e.along.turn[q]!,
+                e.along.straight[q]!,
+                (e.frame?.target ?? e.target).get(m)!,
+                p,
+            );
+        return e.trail.at(
+            e.startDist[q]! + (e.endDist[q]! - e.startDist[q]!) * p,
+        );
+    }
     /** R-14′: the lane on slot `slot` of `tid` with its route's cached geometry, if any. */
     function laneWalk(tid: number, slot: number): LaneWalk | undefined {
         const id = laneAt.get(slotKey(tid, slot));
@@ -615,6 +634,20 @@ export function createCachedResolver(host: TimelineSnapshot): CachedResolver {
             throw new Error(
                 `lane ${id} on ${tid}:${slot} has no route ${lane.route} (I-D3)`,
             );
+        const walk = laneWalkOf(id, lane, geo);
+        // R-21: the lane walks inside its route's frame
+        if (geo.frame) walk.frame = geo.frame;
+        return walk;
+    }
+    function laneWalkOf(
+        id: number,
+        lane: LaneRow,
+        geo: {
+            walk: RouteWalk;
+            schedule: GroupSchedule | null;
+            exact: ExactWalker | null;
+        },
+    ): LaneWalk {
         if (geo.exact)
             return { route: geo.walk, offset: null, exact: geo.exact };
         if (lane.offset === null) return { route: geo.walk, offset: null };
@@ -661,20 +694,25 @@ export function createCachedResolver(host: TimelineSnapshot): CachedResolver {
             throw new Error(
                 `follow-the-leader transition ${tid} has no destination path`,
             );
-        const dest = ftlDestination(path, sign < 0);
         // R-9′: the trail route's drawn part, from the cached route geometry (T-15: none when
         // the route is missing)
-        const route = t.route == null ? null : routeGeo.get(t.route)?.walk;
+        const geo = t.route == null ? null : routeGeo.get(t.route);
+        const route = geo?.walk;
+        // R-21: with a frame on the trail route, the trail runs to the spots pulled into the
+        // start pose
+        const motion = geo?.frame ?? null;
+        const spots = dests.get(tid)!;
+        const pts = motion ? spots.map((xy) => motion.pull(xy)) : spots;
+        const dest = ftlDestination(motion ? pointsPath(pts) : path, sign < 0);
         // R-13″: with its ends along the way, there is no destination path
         const along = t.params?.ends === "along";
         const trail = along
             ? makeAlongTrail(os, route)
             : makeTrail(os, t.params?.waypoints ?? [], dest.walked, route);
-        const pts = dests.get(tid)!;
         // each member's point: its own slot's destination (R-13′)
         const pointOf = keyed.map(([, s]) => s.row!.slot);
         const target = new Map<number, XY>(
-            members.map((mm, q) => [mm, pts[pointOf[q]!]!]),
+            members.map((mm, q) => [mm, spots[pointOf[q]!]!]),
         );
         const startDist = os.map((_, q) => trail.cum[q]!);
         const ends = along
@@ -688,7 +726,7 @@ export function createCachedResolver(host: TimelineSnapshot): CachedResolver {
         rowsOfTransition(tid)
             .filter((r) => !target.has(r.marcher))
             .sort((a, b) => a.slot - b.slot || a.marcher - b.marcher)
-            .forEach((r) => target.set(r.marcher, pts[r.slot]!));
+            .forEach((r) => target.set(r.marcher, spots[r.slot]!));
         entries.set(tid, {
             members,
             source,
@@ -701,6 +739,16 @@ export function createCachedResolver(host: TimelineSnapshot): CachedResolver {
             target,
             ...(ends
                 ? { along: { turn: ends.turn, straight: ends.straight } }
+                : {}),
+            ...(motion
+                ? {
+                      frame: {
+                          motion,
+                          target: new Map(
+                              members.map((mm, q) => [mm, pts[pointOf[q]!]!]),
+                          ),
+                      },
+                  }
                 : {}),
         });
         C.ftlEntriesComputed++;
