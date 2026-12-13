@@ -901,7 +901,8 @@ A shape belongs to a count on the timeline, not to a clip.
   Isolation promises edits stay in one move, and this keeps that promise. It generalises today's
   Ungroup refusal (`ungroupShape.ts`).
 - **Carries:** a shape is shown at later counts while its members stand on their spots
-  (revision of 2026-10-14), unchanged.
+  (revision of 2026-10-14). At a count it's only carried onto, a spot counts as filled by any
+  member standing on it, not only the one listed there (§9.3, 2026-12-13).
 
 **As built (step 5, 2026-12-11).** What the build settled:
 
@@ -1144,6 +1145,31 @@ marks together. Every mark now carries `shape_key` (1.5):
   show **on the way** until they arrive.
 - The shape-over-time link (fork PR #1247) joins two marks of one key.
 
+**9.3. Carried shapes keep permuted members (2026-12-13, bean council D2).** A count with no mark
+of its own carries the shape from its last mark, and that mark lists each member on its spot.
+Members who swap spots by hand on a later page, or slide round the shape, stand on each other's
+spots there. As first written, a member was **here** only on its own listed spot, so the shape
+showed rings for them, or vanished when nobody was on their own spot (`boxesAt`, `here === 0`).
+
+- **Who fills a spot:** at a count the shape is only carried onto, a spot is filled by any
+  listed member standing on it. A spot is filled once; a second member on it is away. A spot whose
+  marcher a later shape took stays **empty** and isn't filled. At the shape's own count nothing
+  changes: only the member listed on a spot fills it, and anyone else is an open spot there.
+- **How it reads back:** the carried shape lists each member on the spot it stands on. The members
+  on no spot are listed on the spots left open: their own spot first, then the open spots in
+  order, so a ring names who is missing. The stored mark is unchanged; this is how the shape is
+  read at that count.
+- **Drags:** on a page the shape is only carried onto, a member dragged onto another member's spot
+  fills it and stays in the shape. Members swapped there by hand write nothing; only a member left
+  on no spot leaves, and the copy that saves lists the others where they landed.
+- **The first edit** at a carried count (the floating editor, Remove from shape, a drag that
+  moves the shape) saves the page's own mark with each member on the spot it stands on, so nobody
+  is sent back to the earlier mark's spot.
+- **Unchanged:** when every member stands on its own spot or on none, the shape reads back exactly
+  as before. Statuses (§9.1) are worked out as before for each open spot's member. Make shape match
+  previous page deletes the page's mark and puts its members back where the previous mark carries
+  them, as before. Isolation locks a carried shape as before: membership is still by listing.
+
 ### Verification
 
 - Migration tests: 0029 on a 0017 file with recipes in moves, in no move and order marks, keeps
@@ -1154,6 +1180,11 @@ marks together. Every mark now carries `shape_key` (1.5):
   Held members are kept; upkeep drops leavers and deletes empty recipes in the same undo step.
 - `basicDrift.test.ts` "BUG 2" passes as a plain `it`.
 - Edit tests for each row of the table in §4, with undo and redo.
+- `carriedPermuted.test.ts` and `carriedPermutedEdits.test.ts` (§9.3): swapped members keep a
+  carried shape whole and its first edit keeps them where they stand; statuses, Make shape match
+  previous page, Remove from shape and the isolation lock with swapped members; and a parity test
+  that `boxesAt` reads back exactly what it did before when everyone stands on their own spot or on
+  none.
 - Browser scenarios: Basic mid-page position then a shape at the flag lists everyone; in Expert,
   a shape whose members arrive in two moves is selected from its mark, edited, and refused while
   one move is isolated.
