@@ -1168,10 +1168,13 @@ showed rings for them, or vanished when nobody was on their own spot (`boxesAt`,
   writes nothing; only a member left on no spot leaves, and the copy that saves lists the others
   where they landed. (One drag moves every selected marcher the same way, so swapping two members
   by hand takes two drags: the first leaves a member on a filled spot, and it leaves.) A drag is
-  judged on everyone it writes at a count, though it writes Held members to the moves arriving at
-  their holds in separate steps: a whole shape dragged with some members Held moves whole. A drag
-  that writes at the shape's own count (starting spots moved for a shape at count 0) changes its
-  own listing, never the one read at the later count.
+  judged on the whole edit, though it writes Held members to the moves arriving at their holds,
+  and those Held from their starting spots to count 0, in separate steps. At the drag's count
+  everyone it wrote stands where they were dragged, so a whole shape dragged with some members
+  Held moves whole. Who is in a shape is read from every recipe listing its members, so a member a
+  later shape took stays taken, whoever was dragged. Starting spots a drag moves (the start flag
+  at 0) are judged against the shapes at count 0 as they stand there, on their own listing: count
+  0 keeps one recipe per shape, and members whose starting spots moved leave it there.
 - **The first edit** at a carried count (the floating editor, Remove from shape, a drag that
   moves the shape) saves the page's own mark with each member on the spot it stands on, so nobody
   is sent back to the earlier mark's spot. When the save falls back onto the earlier mark itself

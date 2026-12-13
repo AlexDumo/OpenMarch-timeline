@@ -1278,11 +1278,8 @@ async function editAtCountInTransaction({
         for (const ids of byArrival.values()) writes.push({ beat, ids });
         if (homes.length > 0)
             writes.push({ beat: 0, ids: homes.map((h) => h.move.marcherId) });
-        for (const write of withAtCount(writes))
-            if (
-                (await afterWrite(tx, write.beat, write.ids, write.atCount)) !==
-                false
-            )
+        for (const write of writes)
+            if ((await afterWrite(tx, write.beat, write.ids, writes)) !== false)
                 wroteAppData = true;
     }
     if (!wroteAppData && !wroteSomething(result))
@@ -1445,26 +1442,21 @@ const wroteSomething = (r: TimelineMoveResult): boolean =>
  * at (0 for the starting spots) and the marchers whose positions went there. A drag inside holds
  * writes Held marchers to the moves arriving at their holds, beside the window's move for everyone
  * else, so one edit can call it several times. Resolving to `false` says that call wrote nothing.
- * `atCount`, when given, is every marcher the edit writes at this count across all its calls, so
- * app data about several of them (a shape's members) can be judged on the whole write.
+ * `edit`, when given, is every call the edit makes (each count and the marchers written there),
+ * so app data about several marchers (a shape's members) can be judged on the whole write.
  */
 export type AfterWrite = (
     tx: DbTransaction,
     beat: number,
     marcherIds: readonly number[],
-    atCount?: readonly number[],
+    edit?: readonly EditWrite[],
 ) => Promise<void | boolean>;
 
-/** Each of `writes` with every marcher written at its count, for `AfterWrite`'s `atCount` */
-const withAtCount = (
-    writes: readonly { beat: number; ids: number[] }[],
-): { beat: number; ids: number[]; atCount: number[] }[] =>
-    writes.map((write) => ({
-        ...write,
-        atCount: writes
-            .filter((other) => other.beat === write.beat)
-            .flatMap((other) => other.ids),
-    }));
+/** One `AfterWrite` call of an edit: the count it writes at and the marchers whose positions went there */
+export interface EditWrite {
+    readonly beat: number;
+    readonly ids: readonly number[];
+}
 
 /**
  * A canvas move as one undoable edit (UI-9 Editing, Home; UI-10): the homes for `{kind: "home"}`,
@@ -1733,8 +1725,8 @@ export const moveMarchersInTarget = async ({
                     });
             }
             let wroteAppData = false;
-            for (const { beat, ids, atCount } of withAtCount(writes))
-                if ((await afterWrite!(tx, beat, ids, atCount)) !== false)
+            for (const { beat, ids } of writes)
+                if ((await afterWrite!(tx, beat, ids, writes)) !== false)
                     wroteAppData = true;
             // An edit that writes nothing (and no app data beside it) can't be an undo step
             if (!wroteAppData && !wroteSomething(result))
