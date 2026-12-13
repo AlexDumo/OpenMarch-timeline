@@ -35,6 +35,12 @@
  *    curve (`EYE_LIFT_GLSL`). Lens ghosts are placed in the picture, as a
  *    camera's are, then looked up through the lens.
  *
+ * With the viewer's extra effects (`extraEffects.ts`: opt-in, high quality
+ * only), between 1b and 4 the lit air in the lamps' beams and the contact
+ * shading are drawn at half size from the depth buffer, and the composite
+ * lays them, and a vignette, over the scene. Their targets and shaders are
+ * made the first time a frame asks for them.
+ *
  * Nothing here keeps state between frames, so a paused show with a still
  * camera still draws nothing (`drawPolicy.ts`).
  */
@@ -60,6 +66,8 @@ import {
     ReinhardToneMapping,
     SRGBTransfer,
     Vector2,
+    Vector3,
+    Vector4,
     WebGLRenderTarget,
     type Camera,
     type Scene,
@@ -70,6 +78,15 @@ import {
 import { blurScalePx } from "../cameraSettings";
 import { EYE_LIFT_GLSL, PANINI_GLSL } from "./panini";
 import { fullDetail } from "../exportDetail";
+import {
+    AO,
+    AO_BLUR,
+    BEAMS,
+    EXTRA_LOOK,
+    MAX_BEAM_LIGHTS,
+    beamCoreRadius,
+    type ExtraEffectsFrame,
+} from "./extraEffects";
 
 /** How a venue's lamps bloom. Every field can change between frames. */
 export interface BloomSettings {
@@ -142,6 +159,8 @@ export interface PostLens {
 export interface PostFrame {
     focus?: FocusFrame | null;
     lens?: PostLens | null;
+    /** The viewer's extra effects (`extraEffects.ts`), or none. */
+    effects?: ExtraEffectsFrame | null;
     /**
      * Multisampling for the scene (4 when left out). Low quality draws the
      * Human eye lens's big source without it.
@@ -377,6 +396,19 @@ uniform vec3 uGhostTint;
 uniform float uInverseExposure;
 varying vec2 vUv;
 
+// Extra effects (extraEffects.ts).
+#ifdef AO
+uniform sampler2D tAo;
+uniform float uAo;
+#endif
+#ifdef BEAMS
+uniform sampler2D tBeams;
+uniform vec2 uBeamsTexel;
+#endif
+#ifdef VIGNETTE
+uniform float uVignette;
+#endif
+
 #ifdef PANINI
 uniform vec2 uSourceTexel;
 ${PANINI_GLSL}
@@ -430,6 +462,14 @@ void main() {
     vec2 c = vUv;
     vec3 color = texture2D(tScene, c).rgb;
 #endif
+#ifdef AO
+    {
+        // Lamps and LED boards are light: nothing shades them.
+        float bright = max(color.r, max(color.g, color.b)) * toneMappingExposure;
+        float open = texture2D(tAo, c).r;
+        color *= mix(1.0, open, uAo * (1.0 - smoothstep(1.2, 2.4, bright)));
+    }
+#endif
     vec3 glow = vec3(0.0);
 #ifdef BLOOM
     // The blur is of exposed light; the scene is not exposed yet. It was
@@ -444,7 +484,23 @@ void main() {
     float far = texture2D(tGhost, sourceAt(0.5 + fromCenter / 1.16)).a;
     glow += uGhostTint * uGhost * (near + 0.15 * far);
 #endif
+#ifdef BEAMS
+    {
+        // The lit air is exposed light, like the glow. Four taps between the half-size texels: the steps' noise averages out.
+        vec2 o = uBeamsTexel * 0.75;
+        glow += 0.25 * (
+            texture2D(tBeams, c + o).rgb + texture2D(tBeams, c - o).rgb +
+            texture2D(tBeams, c + vec2(o.x, -o.y)).rgb +
+            texture2D(tBeams, c + vec2(-o.x, o.y)).rgb);
+    }
+#endif
     gl_FragColor = vec4(color + glow * uInverseExposure, 1.0);
+#ifdef VIGNETTE
+    {
+        vec2 q = (vUv - 0.5) * 2.0;
+        gl_FragColor.rgb *= 1.0 - uVignette * smoothstep(0.45, 2.0, dot(q, q));
+    }
+#endif
 
 #ifdef LINEAR_TONE_MAPPING
     gl_FragColor.rgb = LinearToneMapping(gl_FragColor.rgb);
@@ -644,6 +700,12 @@ export function createPostPipeline(
         uPictureTexel: new Vector2(1, 1),
         tPaniniColumns: null,
         uEyeLift: new Vector2(),
+        // Extra effects.
+        tAo: null,
+        uAo: 0,
+        tBeams: null,
+        uBeamsTexel: new Vector2(1, 1),
+        uVignette: 0,
     });
     const quad = new Mesh(geometry, prefilter);
     quad.frustumCulled = false;
@@ -715,6 +777,121 @@ export function createPostPipeline(
         depthOfFieldMix.uniforms.tBlur.value = focusBlurTarget.texture;
         draw(depthOfFieldMix, focusTarget);
         return focusTarget.texture;
+    };
+
+    // Extra effects: made the first time a frame asks for them, so a viewer
+    // who never turns them on builds and compiles none of this.
+    const buildExtras = () => {
+        const depth = () => ({
+            tDepth: null,
+            uNear: 0.1,
+            uFar: 1000,
+            uProj: new Vector2(1, 1),
+            uDepthTexel: new Vector2(1, 1),
+        });
+        const target = (float: boolean) => {
+            const t = new WebGLRenderTarget(1, 1, {
+                ...(float ? { type: HalfFloatType } : {}),
+                minFilter: LinearFilter,
+                magFilter: LinearFilter,
+                depthBuffer: false,
+                stencilBuffer: false,
+            });
+            return t;
+        };
+        const lights = <T>(make: () => T) =>
+            Array.from({ length: MAX_BEAM_LIGHTS }, make);
+        return {
+            beamsTarget: target(true),
+            aoTarget: target(false),
+            aoBlurTarget: target(false),
+            beams: pass(BEAMS, {
+                ...depth(),
+                uCount: 0,
+                uPos: lights(() => new Vector3()),
+                uAxis: lights(() => new Vector3(0, -1, 0)),
+                uCone: lights(() => new Vector4(0, 1, 1, 1)),
+                uColor: lights(() => new Vector3()),
+                uStrength: 0,
+            }),
+            ao: pass(AO, {
+                ...depth(),
+                uTexel: new Vector2(),
+                uRadius: EXTRA_LOOK.aoRadius,
+                uIntensity: EXTRA_LOOK.aoIntensity,
+                uProjScale: 1,
+            }),
+            aoBlur: pass(AO_BLUR, {
+                ...depth(),
+                tAo: null,
+                uTexel: new Vector2(),
+            }),
+        };
+    };
+    let extras: ReturnType<typeof buildExtras> | null = null;
+    /**
+     * Draws the frame's lit air and contact shading from the scene's depth,
+     * at half its size. Returns what the composite lays over the scene.
+     */
+    const applyExtras = (
+        sceneCamera: PerspectiveCamera,
+        fx: ExtraEffectsFrame,
+    ): { ao: Texture | null; beams: Texture | null } => {
+        const e = (extras ??= buildExtras());
+        const [hw, hh] = halfSize(sceneTarget.width, sceneTarget.height);
+        const p = sceneCamera.projectionMatrix.elements;
+        for (const material of [e.beams, e.ao, e.aoBlur]) {
+            const u = material.uniforms;
+            u.tDepth.value = sceneTarget.depthTexture;
+            u.uNear.value = sceneCamera.near;
+            u.uFar.value = sceneCamera.far;
+            u.uProj.value.set(1 / p[0], 1 / p[5]);
+            u.uDepthTexel.value.set(
+                1 / sceneTarget.width,
+                1 / sceneTarget.height,
+            );
+        }
+        const count = Math.min(fx.beams.length, MAX_BEAM_LIGHTS);
+        let beams: Texture | null = null;
+        if (count > 0 && fx.beamStrength > 0) {
+            if (e.beamsTarget.width !== hw || e.beamsTarget.height !== hh)
+                e.beamsTarget.setSize(hw, hh);
+            const u = e.beams.uniforms;
+            for (let i = 0; i < count; i++) {
+                const b = fx.beams[i];
+                (u.uPos.value[i] as Vector3)
+                    .set(...b.position)
+                    .applyMatrix4(sceneCamera.matrixWorldInverse);
+                (u.uAxis.value[i] as Vector3)
+                    .set(...b.axis)
+                    .transformDirection(sceneCamera.matrixWorldInverse);
+                (u.uCone.value[i] as Vector4).set(
+                    Math.cos(b.halfAngle),
+                    Math.cos(b.halfAngle * 0.3),
+                    b.range,
+                    beamCoreRadius(b.range),
+                );
+                (u.uColor.value[i] as Vector3).set(...b.color);
+            }
+            u.uCount.value = count;
+            u.uStrength.value = fx.beamStrength;
+            draw(e.beams, e.beamsTarget);
+            beams = e.beamsTarget.texture;
+        }
+        let ao: Texture | null = null;
+        if (fx.ao > 0) {
+            for (const t of [e.aoTarget, e.aoBlurTarget])
+                if (t.width !== hw || t.height !== hh) t.setSize(hw, hh);
+            const u = e.ao.uniforms;
+            u.uTexel.value.set(1 / hw, 1 / hh);
+            u.uProjScale.value = (p[5] * hh) / 2;
+            draw(e.ao, e.aoTarget);
+            e.aoBlur.uniforms.tAo.value = e.aoTarget.texture;
+            e.aoBlur.uniforms.uTexel.value.set(1 / hw, 1 / hh);
+            draw(e.aoBlur, e.aoBlurTarget);
+            ao = e.aoBlurTarget.texture;
+        }
+        return { ao, beams };
     };
 
     // 2 and 3: the bloom chain, on whatever the scene was drawn into.
@@ -789,6 +966,14 @@ export function createPostPipeline(
                 ? applyFocus(drawnBy, focus, lens ? lens.frameHeight : sh)
                 : sceneTarget.texture;
 
+            // Extra effects, from the same depth.
+            const fx = frame?.effects ?? null;
+            const extra =
+                fx && drawnBy instanceof PerspectiveCamera
+                    ? applyExtras(drawnBy, fx)
+                    : null;
+            const vignette = fx ? fx.vignette : 0;
+
             const exposure = gl.toneMappingExposure;
             const glowing = s.strength > 0 || s.ghost > 0;
             if (glowing) blur(s, source, exposure);
@@ -801,7 +986,7 @@ export function createPostPipeline(
                 !output &&
                 ColorManagement.getTransfer(gl.outputColorSpace) ===
                     SRGBTransfer;
-            const key = `${gl.toneMapping} ${encodes} ${glowing} ${withGhosts} ${!!lens}`;
+            const key = `${gl.toneMapping} ${encodes} ${glowing} ${withGhosts} ${!!lens} ${!!extra?.ao} ${!!extra?.beams} ${vignette > 0}`;
             if (key !== compositeKey) {
                 compositeKey = key;
                 const defines: Record<string, string> = {};
@@ -812,6 +997,9 @@ export function createPostPipeline(
                 if (glowing) defines.BLOOM = "";
                 if (withGhosts) defines.LENS_GHOSTS = "";
                 if (lens) defines.PANINI = "";
+                if (extra?.ao) defines.AO = "";
+                if (extra?.beams) defines.BEAMS = "";
+                if (vignette > 0) defines.VIGNETTE = "";
                 composite.defines = defines;
                 composite.needsUpdate = true;
             }
@@ -836,6 +1024,15 @@ export function createPostPipeline(
             c.uGhostTint.value.setHex(s.ghostTint);
             c.uInverseExposure.value = 1 / Math.max(exposure, 1e-4);
             c.toneMappingExposure.value = exposure;
+            c.tAo.value = extra?.ao ?? null;
+            c.uAo.value = fx ? fx.ao : 0;
+            c.tBeams.value = extra?.beams ?? null;
+            if (extras)
+                c.uBeamsTexel.value.set(
+                    1 / extras.beamsTarget.width,
+                    1 / extras.beamsTarget.height,
+                );
+            c.uVignette.value = vignette;
             draw(composite, output);
         },
         dispose() {
@@ -844,6 +1041,14 @@ export function createPostPipeline(
             focusTarget?.dispose();
             focusBlurTarget?.dispose();
             [...down, ...up].forEach((t) => t.dispose());
+            if (extras) {
+                extras.beamsTarget.dispose();
+                extras.aoTarget.dispose();
+                extras.aoBlurTarget.dispose();
+                [extras.beams, extras.ao, extras.aoBlur].forEach((m) =>
+                    m.dispose(),
+                );
+            }
             geometry.dispose();
             [
                 prefilter,
