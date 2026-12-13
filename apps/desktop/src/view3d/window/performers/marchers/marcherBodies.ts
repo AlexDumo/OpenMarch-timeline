@@ -703,8 +703,10 @@ export class MarcherBodies {
      * Places every slot: at (x, z) facing `heading` when placed, collapsed
      * (not drawn) otherwise. `count` is the show's count clock. `camera`
      * picks each instrument's detail; null draws them all at full detail.
-     * `silk` is each slot's motion for the silks' wave; without it they
-     * keep the last motion written, as when only the camera moved. `lift`
+     * `silk` is each slot's motion for the silks, which read their bones
+     * from the composer as the channels are set now, so set the slots'
+     * channels for `count` first; without it they keep the last motion
+     * written, as when only the camera moved. `lift`
      * raises each slot (m) onto the platform under it; null stands them all
      * on the ground.
      */
@@ -743,7 +745,14 @@ export class MarcherBodies {
             lift,
             this.heldOf,
         );
-        if (silk) this.silks?.writeMotion(silk);
+        if (silk)
+            this.silks?.writeMotion(
+                silk,
+                this.composer,
+                count,
+                heading,
+                this.scaleOf,
+            );
         this.silks?.writeFrame(
             xz,
             heading,

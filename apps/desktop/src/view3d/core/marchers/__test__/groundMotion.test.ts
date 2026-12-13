@@ -4,6 +4,7 @@ import {
     groundDistanceAt,
     groundSpeedAt,
     groundTrack,
+    groundVelocityAt,
     turnRateAt,
 } from "../groundMotion";
 
@@ -36,6 +37,28 @@ describe("ground motion", () => {
         );
         expect(groundSpeedAt(track, 4)).toBe(1);
         expect(groundSpeedAt(track, 7.5)).toBe(0);
+    });
+
+    it("gives the velocity its direction, eased as the speed is", () => {
+        expect([...track.velocity]).toEqual([
+            0, 0, 0, 0, 1, 0, 1, 0, 1, 0, 1, 0, 0, 0, 0, 0,
+        ]);
+        expect(groundVelocityAt(track, 2.5)).toEqual([1, 0]);
+        expect(groundVelocityAt(track, 2)[0]).toBeCloseTo(0.5, 12);
+        expect(groundVelocityAt(track, 0.5)).toEqual([0, 0]);
+        expect(groundVelocityAt(track, 100)).toEqual([0, 0]);
+        // a corner: +x then +z, half of each at the boundary between them
+        const corner = groundTrack(
+            Float64Array.from([0, 0, 1, 0, 1, 1]),
+            () => 1,
+        );
+        const v = groundVelocityAt(corner, 1);
+        expect(v[0]).toBeCloseTo(0.5, 12);
+        expect(v[1]).toBeCloseTo(0.5, 12);
+        // into the array it is handed
+        const out: [number, number] = [9, 9];
+        expect(groundVelocityAt(corner, 1.5, out)).toBe(out);
+        expect(out).toEqual([0, 1]);
     });
 
     it("gives the same answer however the clock got there", () => {

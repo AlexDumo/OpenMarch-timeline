@@ -26,6 +26,7 @@ import {
 } from "./composeMath";
 import {
     emptyState,
+    stateOffset,
     stateSize,
     STATE_PER_ROW,
     STATE_TEXELS,
@@ -221,6 +222,8 @@ export class Composer {
     private outTexture: THREE.DataTexture | null = null;
     private dirty = true;
     private lastCount = Number.NaN;
+    /** One slot's state, for {@link Composer.boneInto} with another Horn play. */
+    private oneSlot: Float32Array | null = null;
 
     constructor(
         readonly bake: ChannelBake,
@@ -428,6 +431,41 @@ export class Composer {
             count,
             out,
             0,
+        );
+    }
+
+    /**
+     * One bone of slot `slot` at count clock `count`, composed on the CPU
+     * into `out` (a column-major matrix from 0). `horn` is what its
+     * Horn/Equipment channel plays there instead of what it plays now (null
+     * for nothing of its own); left out, the channel is as it is now. For
+     * reading where a bone was at another count (the silks, `silkSet.ts`).
+     */
+    boneInto(
+        slot: number,
+        count: number,
+        bone: number,
+        out: Float32Array,
+        horn?: ChannelPlay | null,
+    ): void {
+        let state = this.state;
+        let at = slot;
+        if (horn !== undefined) {
+            const o = stateOffset(slot);
+            state = this.oneSlot ??= new Float32Array(STATE_TEXELS * 4);
+            state.set(this.state.subarray(o, o + STATE_TEXELS * 4));
+            writeChannelState(state, 0, "horn", horn);
+            at = 0;
+        }
+        composeSlot(
+            this.animSource(),
+            this.setup,
+            state,
+            at,
+            count,
+            out,
+            0,
+            bone,
         );
     }
 

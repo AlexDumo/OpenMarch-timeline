@@ -22,7 +22,12 @@ import {
 import { hold, HOLD_STATES, type Hold } from "../holds";
 import type { Piece, Vec3 } from "../mesh";
 import type { Detail, GuardModelId, InstrumentModel, SilkSpec } from "../model";
-import { SILK_GRID, silkCutProfile, silkPoint } from "../silkWave";
+import {
+    SILK_GRID,
+    silkCutProfile,
+    silkPoint,
+    silkRestDrive,
+} from "../silkWave";
 import { silkShape } from "../../sizes/silkShapes";
 
 /** Triangles drawn for a model: its pieces and its silks' grids. */
@@ -45,8 +50,20 @@ function silkToInstrument(silk: SilkSpec, p: number[]): Vec3 {
     ) as Vec3;
 }
 
-/** The silk's points over a grid, in the instrument frame, moving or at rest. */
-function silkPoints(silk: SilkSpec, speed = 0, turn = 0): Vec3[] {
+/** The ground on the fly's side of a level pole: the silk lies flat out from it. */
+const FLAT_OUT = [1, 0, 0];
+
+/**
+ * The silk's points over a grid, in the instrument frame, with the ground
+ * toward `down` (in the silk frame; toward the pole's butt unless given) and
+ * the air passing at `speed` across its face and `across` along its fly.
+ */
+function silkPoints(
+    silk: SilkSpec,
+    speed = 0,
+    across = 0,
+    down?: number[],
+): Vec3[] {
     const out: Vec3[] = [];
     const p = [0, 0, 0];
     for (let i = 0; i <= 6; i++)
@@ -63,8 +80,11 @@ function silkPoints(silk: SilkSpec, speed = 0, turn = 0): Vec3[] {
                         : undefined,
                     wavePhase: 1,
                     bellyPhase: 1,
-                    speed,
-                    turn,
+                    drive: {
+                        ...silkRestDrive(silk.header, down),
+                        // a mirror image's face is the other way round
+                        drift: [across, 0, speed * silk.mirror],
+                    },
                 },
                 p,
             );
@@ -107,8 +127,9 @@ function placer(h: Hold) {
 }
 
 /**
- * Every silk point a model draws, in the instrument frame: its silk pieces
- * (the sleeve) and its silks' grids at rest and waving.
+ * Every silk point a model draws with its silks out flat from the pole, in
+ * the instrument frame: its silk pieces (the sleeve) and its silks' grids,
+ * still and billowing. How a silk hangs is `silkWave.test.ts`'s.
  */
 function silkCloud(
     m: InstrumentModel,
@@ -122,13 +143,9 @@ function silkCloud(
     }
     for (const silk of m.silks ?? []) {
         if (rightOnly && silk.bone) continue;
-        for (const [speed, turn] of [
-            [0, 0],
-            [1.5, 0],
-            [1.4, 0.6],
-            [1.4, -0.6],
-        ])
-            out.push(...silkPoints(silk, speed, turn));
+        // still, and with the air along the fly filling its belly
+        for (const across of [0, -1.5])
+            out.push(...silkPoints(silk, 0, across, FLAT_OUT));
     }
     return out;
 }
@@ -172,11 +189,11 @@ describe("guard equipment", () => {
         const silk = m.silks![0];
         expect(silk).toMatchObject({ ...FLAG6_SILK, mirror: 1 });
         expect(det(silk.basis)).toBeCloseTo(1, 12);
-        // flat and lifted, it hangs from the pole's top out along +X
+        // flat out, it runs from the pole's top out along +X
         const s = bounds([
             {
                 part: PART_SILK,
-                positions: silkPoints(silk, 1.5).flat(),
+                positions: silkPoints(silk, 0, 0, FLAT_OUT).flat(),
                 normals: [],
                 indices: [],
             },
@@ -238,10 +255,11 @@ describe("guard equipment", () => {
     );
 
     // C4.11's known defect: as a rectangle at the real 52 in pole and 66 in
-    // fly, the double swing's silks dipped into the turf at down 45 (20 cm
-    // with the wave's droop). The swing Cut rounds its top fly corner away,
-    // and that corner was the low point.
-    it("keeps the double swing's silks off the turf at down 45", () => {
+    // fly, the double swing's silks dipped into the turf at down 45. The
+    // swing Cut rounds its top fly corner away, and that corner was the low
+    // point. This is the silk out flat from its pole: one that hangs to the
+    // turf stops there in the shader (`silkSet.ts`).
+    it("keeps the double swing's silks off the turf at down 45, out flat", () => {
         const m = guardModel("doubleSwingFlag");
         // the swing holds' "up" state is the down 45 wait (holds.ts)
         const place = placer(hold("doubleSwingFlag", "up"));

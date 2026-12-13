@@ -1,14 +1,14 @@
 /**
- * Each silk carrier's ground speed, turn rate and distance covered at a
- * count, for the silks' wave (`silkSet.ts`). Read from the drill the plans
+ * Each silk carrier's ground velocity, turn rate and distance covered at a
+ * count, and the tempo there, for the silks (`silkSet.ts`). Read from the drill the plans
  * were made from and from the plans' headings, at the plan clock the bodies
  * run on (`STEP_AHEAD`), so a silk lifts as its performer steps off. A
  * function of the count alone: no state carries between frames.
  */
 import {
     groundDistanceAt,
-    groundSpeedAt,
     groundTrack,
+    groundVelocityAt,
     turnRateAt,
     type GroundTrack,
 } from "@/view3d/core/marchers/groundMotion";
@@ -31,6 +31,8 @@ export class SilkMotion {
         private readonly clock: CountClock,
         /** The slots that carry a silk. */
         private readonly slots: readonly number[],
+        /** What a slot's Horn/Equipment channel played at a count (`SilkMotionFrame.hornAt`). */
+        hornAt?: SilkMotionFrame["hornAt"],
     ) {
         const n = plans.plans.length;
         this.secondsPerCount = (k) => secondsPerCount(clock, k);
@@ -45,7 +47,9 @@ export class SilkMotion {
         }
         this.frame = {
             seconds: 0,
-            speed: new Float32Array(n),
+            secondsPerCount: 0,
+            velocity: new Float32Array(n * 2),
+            hornAt,
             turn: new Float32Array(n),
             distance: new Float64Array(n),
         };
@@ -53,17 +57,24 @@ export class SilkMotion {
 
     /**
      * The silks' motion at show count clock `count`. `still` is for a
-     * performer standing in the closed position: no ground speed or turn, so
-     * the silk hangs as it does at a halt.
+     * performer standing in the closed position: no travel or turn, so the
+     * silk hangs as it does at a halt.
      */
     update(count: number, still = false): SilkMotionFrame {
         const f = this.frame;
         f.seconds = msAtCount(this.clock, count) / 1000;
+        f.secondsPerCount = this.secondsPerCount(
+            Math.max(0, Math.floor(count)),
+        );
         const c = count + STEP_AHEAD;
+        const v: [number, number] = [0, 0];
         for (const slot of this.slots) {
             const track = this.tracks[slot];
             const plan: MarcherPlan | null = this.plans.plans[slot];
-            f.speed[slot] = track && !still ? groundSpeedAt(track, c) : 0;
+            if (track && !still) groundVelocityAt(track, c, v);
+            else v[0] = v[1] = 0;
+            f.velocity[slot * 2] = v[0];
+            f.velocity[slot * 2 + 1] = v[1];
             f.distance[slot] = track ? groundDistanceAt(track, c) : 0;
             f.turn[slot] =
                 plan && !still

@@ -45,6 +45,7 @@ import {
 } from "@/view3d/core/marchers/hornChannel";
 import type { HeldHornEvent } from "@/view3d/core/marchers/equipmentSpans";
 import { hornPlay } from "./hornRows";
+import type { ChannelPlay } from "@/view3d/render/channelState";
 import { feetPlayOf, upperBodySway } from "./upperBodySway";
 
 /**
@@ -588,6 +589,23 @@ export class MarcherMotion {
         });
         this.cursor[i] = stance ? ON_PODIUM : ON_PODIUM_ATTENTION;
         return true;
+    }
+
+    /**
+     * What slot `slot`'s Horn/Equipment channel plays at count clock
+     * `count`, whatever the count now: null for nothing of its own,
+     * undefined for a slot with no events. For reading where its hands
+     * were a moment ago (the silks, `SilkMotionFrame.hornAt`).
+     */
+    hornPlayAt(slot: number, count: number): ChannelPlay | null | undefined {
+        const h = this.horns[slot];
+        if (!h || h.events.length === 0) return undefined;
+        // a moment ago is this event or, just after a change, the one before
+        const now = this.hornCursor[slot];
+        const hint = now > 0 && h.events[now].from > count ? now - 1 : now;
+        const e = h.events[hornEventAt(h.events, count, hint)];
+        const family = "held" in e ? e.family : h.family;
+        return family ? hornPlay(e, family, this.bodies.bake.rows) : null;
     }
 
     /**

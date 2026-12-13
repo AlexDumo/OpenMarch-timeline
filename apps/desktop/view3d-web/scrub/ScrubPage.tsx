@@ -179,6 +179,7 @@ function frameAt(plan: ScrubPlan, s: ScrubState, t: number): StageFrame {
         peak: plan.peak,
         seconds: (count * 60) / s.bpm,
         speed: forward ? (STEP_M * s.bpm) / 60 : 0,
+        secondsPerCount: 60 / s.bpm,
     };
 }
 
@@ -333,14 +334,27 @@ export function ScrubPage() {
         );
     }, []);
 
+    /** The stage's frame at count `at`, with what the channel played before it. */
+    const stageFrame = useCallback((at: number): StageFrame => {
+        const { plan, state, bodies } = latest.current;
+        return {
+            ...frameAt(plan, state, at),
+            hornAt: bodies
+                ? (count) =>
+                      hornPlay(
+                          eventAt(plan, count - BASE_COUNT),
+                          plan.piece,
+                          bodies.bake.rows,
+                      )
+                : undefined,
+        };
+    }, []);
+
     const draw = useCallback(() => {
-        const { plan, state, count } = latest.current;
+        const { state, count } = latest.current;
         playAt(count);
-        stageRef.current?.draw(
-            frameAt(plan, state, count),
-            viewsOf(state.view),
-        );
-    }, [playAt]);
+        stageRef.current?.draw(stageFrame(count), viewsOf(state.view));
+    }, [playAt, stageFrame]);
 
     // what the channels play, as `MarcherMotion` sets them from a show's events
     useEffect(() => {
@@ -407,17 +421,12 @@ export function ScrubPage() {
                 };
             },
             shot: (at, which, width, height) => {
-                const { plan, state } = latest.current;
+                const { plan } = latest.current;
                 const stage = stageRef.current;
                 if (!stage) throw new Error("the stage isn't up");
                 playAt(at);
                 return {
-                    url: stage.shot(
-                        frameAt(plan, state, at),
-                        which,
-                        width,
-                        height,
-                    ),
+                    url: stage.shot(stageFrame(at), which, width, height),
                     note: noteAt(plan, at),
                 };
             },
@@ -425,7 +434,7 @@ export function ScrubPage() {
         return () => {
             delete window.scrub;
         };
-    }, [ready, hornRows, playAt]);
+    }, [ready, hornRows, playAt, stageFrame]);
 
     const stepTo = (to: number) => {
         setPlaying(false);

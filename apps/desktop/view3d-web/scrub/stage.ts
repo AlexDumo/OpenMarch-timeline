@@ -31,6 +31,7 @@ import {
 import { FRONT_HEADING } from "@/view3d/core/marchers/facing";
 import type { MarcherBodies } from "@/view3d/window/performers/marchers/marcherBodies";
 import type { SilkMotionFrame } from "@/view3d/window/performers/marchers/silkSet";
+import type { ChannelPlay } from "@/view3d/render/channelState";
 import { FT, STEP_M } from "./scrubState";
 
 /** The backdrop's tile: 8 steps (5 yards) wide, 32 ft tall, with a band of ground under it. */
@@ -121,9 +122,12 @@ export interface StageFrame {
     top: number;
     /** A line on the ruler at this height, meters; null for none. */
     peak: number | null;
-    /** The silk's motion: seconds since the clock's zero, ground speed in m/s. */
+    /** The silk's motion: seconds since the clock's zero, ground speed in m/s, a count's length in seconds. */
     seconds: number;
     speed: number;
+    secondsPerCount: number;
+    /** What the Horn/Equipment channel played at an earlier count, for the silk's memory of the pole. */
+    hornAt?: (count: number) => ChannelPlay | null;
 }
 
 export class ScrubStage {
@@ -146,7 +150,8 @@ export class ScrubStage {
     private readonly placed = new Uint8Array([1]);
     private readonly silk: SilkMotionFrame = {
         seconds: 0,
-        speed: new Float32Array(1),
+        secondsPerCount: 0.5,
+        velocity: new Float32Array(2),
         turn: new Float32Array(1),
         distance: new Float64Array(1),
     };
@@ -222,7 +227,11 @@ export class ScrubStage {
         }
         if (!bodies) return;
         this.silk.seconds = frame.seconds;
-        this.silk.speed[0] = frame.speed;
+        this.silk.secondsPerCount = frame.secondsPerCount;
+        // forward is +Z
+        this.silk.velocity[1] = frame.speed;
+        const { hornAt } = frame;
+        this.silk.hornAt = hornAt && ((_, count) => hornAt(count));
         this.silk.distance[0] = frame.z;
         bodies.writeFrame(
             this.xz,

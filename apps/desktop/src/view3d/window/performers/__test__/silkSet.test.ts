@@ -9,12 +9,31 @@ import {
 } from "@/view3d/core/marchers/looks";
 import { buildCountClock } from "@/view3d/core/marchers/countClock";
 import type { MarcherPlan } from "@/view3d/core/marchers/planner";
-import { SILK_GRID, silkPoint } from "@/view3d/core/instruments/silkWave";
-import type { Composer } from "@/view3d/render/composer";
+import {
+    SILK_GRID,
+    SILK_PHYSICS,
+    silkPoint,
+    silkRestDrive,
+} from "@/view3d/core/instruments/silkWave";
+import {
+    SILK_DRIVE_FLOATS,
+    readSilkDrive,
+} from "@/view3d/core/instruments/silkDrive";
+import { Composer } from "@/view3d/render/composer";
+import { bakeChannels } from "@/view3d/render/channelBake";
+import type { ChannelPlay } from "@/view3d/render/channelState";
+import { familyHornEvents } from "@/view3d/core/marchers/equipmentSpans";
+import {
+    hornEventAt,
+    planHornChannel,
+} from "@/view3d/core/marchers/hornChannel";
+import { hornPlay, hornRowSpec, hornRowsOf } from "../marchers/hornRows";
+import { restoreStillPose } from "../marchers/stillPose";
 import {
     SILK_PATTERN_IDS,
     SILK_PATTERN_SIZE,
     SilkSet,
+    type SilkBones,
     flagArtworkPattern,
     silkGrid,
     silkMaterial,
@@ -135,7 +154,10 @@ function vertices(set: SilkSet) {
         const a = (k: string) => g.attributes[k].array as Float32Array;
         for (let i = 0; i < m.count; i++) {
             const silk = a("aSilk").subarray(i * 4, i * 4 + 4);
-            const mo = a("aMotion").subarray(i * 4, i * 4 + 4);
+            const d = readSilkDrive(
+                set.drives,
+                a("aDrive")[i] * SILK_DRIVE_FLOATS,
+            );
             const rows = [a("aFrame0"), a("aFrame1"), a("aFrame2")].map((r) =>
                 r.subarray(i * 4, i * 4 + 4),
             );
@@ -147,10 +169,9 @@ function vertices(set: SilkSet) {
                         fly: silk[0],
                         header: silk[1],
                         mirror: silk[2],
-                        wavePhase: mo[0],
-                        bellyPhase: mo[1],
-                        speed: mo[2],
-                        turn: mo[3],
+                        wavePhase: d.wavePhase,
+                        bellyPhase: d.bellyPhase,
+                        drive: d.drive,
                     },
                     p,
                 );
@@ -216,6 +237,18 @@ describe("silkMaterial", () => {
         );
         expect(vs).not.toContain("#include <skinning_vertex>");
         expect(shader.uniforms.uComposed).toBeDefined();
+        // the drive comes from a texture: the program is at WebGL2's 16
+        // guaranteed vertex attributes (position, normal, uv, the instance
+        // matrix's four, and these nine)
+        expect(shader.uniforms.uSilkDrive).toBeDefined();
+        expect(vs).toContain("silkDriveAt(uSilkDrive, int(aDrive + 0.5)");
+        const own = vs.match(/^attribute \w+ a\w+;$/gm) ?? [];
+        expect(own).toHaveLength(9);
+        // and a silk stops at the ground, after skinning
+        expect(vs).toMatch(
+            /transformed = \(bakeSkin[^;]+;\s+transformed\.y = max\(transformed\.y, 0\.020000\);/,
+        );
+        expect(SILK_PHYSICS.groundClearance).toBe(0.02);
         // a patterned silk samples its preset's band of the pattern texture
         expect(
             (shader.uniforms.uSilkPatterns as { value: unknown }).value,
@@ -469,10 +502,21 @@ describe("SilkSet", () => {
         const motion = new SilkMotion(showPlans, clock, set.slots);
         const f = frame(n);
         const camera: [number, number, number] = [5, 3, -10];
+        const bones = swinging();
         const at = (count: number) => {
-            set.writeMotion(motion.update(count));
+            set.writeMotion(
+                motion.update(count),
+                bones,
+                count,
+                f.heading,
+                f.scale,
+            );
             set.writeFrame(f.xz, f.heading, f.placed, f.scale, camera);
-            return { snap: snapshot(set), vertices: vertices(set) };
+            return {
+                snap: snapshot(set),
+                drives: Array.from(set.drives),
+                vertices: vertices(set),
+            };
         };
         const first = at(12.37);
         // play on, scrub back past it, jump ahead, then return
@@ -481,13 +525,14 @@ describe("SilkSet", () => {
         at(44.1);
         const again = at(12.37);
         expect(again.snap).toEqual(first.snap);
+        expect(again.drives).toEqual(first.drives);
         expect(again.vertices).toEqual(first.vertices);
         // and the silks did move in between: not a frozen frame
         expect(at(30.5).vertices).not.toEqual(first.vertices);
         set.dispose();
     });
 
-    it("hangs at rest and lifts on the move", async () => {
+    it("hangs still at rest, and feels the air on the move and in a wheel", async () => {
         const sk = await skeleton();
         const set = new SilkSet(
             sk,
@@ -498,16 +543,255 @@ describe("SilkSet", () => {
         const { clock, showPlans } = show(1);
         const motion = new SilkMotion(showPlans, clock, set.slots);
         const f = frame(1);
-        set.writeMotion(motion.update(1)); // standing
-        set.writeFrame(f.xz, f.heading, f.placed, f.scale, null);
-        const aMotion = set.meshes[0].geometry.attributes.aMotion.array;
-        expect(aMotion[2]).toBe(0);
-        set.writeMotion(motion.update(10)); // marching 0.3 m a count
-        set.writeFrame(f.xz, f.heading, f.placed, f.scale, null);
-        expect(aMotion[2]).toBeCloseTo(0.6, 5);
-        set.writeMotion(motion.update(23)); // wheeling
-        set.writeFrame(f.xz, f.heading, f.placed, f.scale, null);
-        expect(aMotion[3]).toBeCloseTo(Math.PI / 16 / 0.5, 4);
+        // the bone where the body's bind pose has it, at every count
+        const still: SilkBones = {
+            boneInto: (_slot, _count, _bone, out) => {
+                out.fill(0);
+                out[0] = out[5] = out[10] = out[15] = 1;
+            },
+        };
+        const driveAt = (count: number) => {
+            const m = motion.update(count);
+            expect(m.secondsPerCount).toBe(0.5);
+            set.writeMotion(m, still, count, f.heading, f.scale);
+            return readSilkDrive(set.drives, 0).drive;
+        };
+        const speed = (d: { drift: ArrayLike<number> }) =>
+            Math.hypot(d.drift[0], d.drift[1], d.drift[2]);
+        const standing = driveAt(1);
+        expect(speed(standing)).toBe(0);
+        // nothing moved: both past hoists are where it is now
+        const rest = silkRestDrive(0.9);
+        for (const k of ["top1", "bottom1", "top2", "bottom2"] as const)
+            for (let c = 0; c < 3; c++)
+                expect(standing[k][c]).toBeCloseTo(rest[k][c], 5);
+        // the ground is a unit vector away
+        expect(Math.hypot(...Array.from(standing.down))).toBeCloseTo(1, 5);
+        // marching 0.3 m a count at 120 bpm
+        expect(speed(driveAt(10))).toBeCloseTo(0.6, 4);
+        // wheeling as it marches: the pole sweeps around the performer too
+        expect(Math.abs(speed(driveAt(23)) - 0.6)).toBeGreaterThan(0.02);
+        // a smaller performer covers the same ground: more of their own lengths
+        set.writeMotion(motion.update(10), still, 10, f.heading, [0.5]);
+        expect(speed(readSilkDrive(set.drives, 0).drive)).toBeCloseTo(1.2, 4);
+        // without bones the poles are taken as still
+        set.writeMotion(motion.update(10));
+        expect(speed(readSilkDrive(set.drives, 0).drive)).toBe(0);
+        set.dispose();
+    });
+
+    it("reads what the hands played a moment ago, not what they play now", async () => {
+        const sk = await skeleton();
+        const set = new SilkSet(
+            sk,
+            [look(1, "Color Guard")],
+            "low",
+            new THREE.MeshStandardMaterial(),
+        );
+        const asked: [number, unknown][] = [];
+        const bones: SilkBones = {
+            boneInto: (_slot, count, _bone, out, horn) => {
+                asked.push([count, horn]);
+                out.fill(0);
+                out[0] = out[5] = out[10] = out[15] = 1;
+            },
+        };
+        const before = { row: 7 } as ChannelPlay;
+        set.writeMotion(
+            {
+                seconds: 0,
+                secondsPerCount: 0.5,
+                velocity: new Float32Array(2),
+                turn: new Float32Array(1),
+                distance: new Float64Array(1),
+                hornAt: (_slot, count) => (count < 19.5 ? before : undefined),
+            },
+            bones,
+            20,
+        );
+        // now as the channel is, 0.12 s ago the same, 0.3 s (0.6 counts) ago the play before
+        expect(asked).toEqual([
+            [20, undefined],
+            [20 - 0.24, undefined],
+            [20 - 0.6, before],
+        ]);
+        set.dispose();
+    });
+});
+
+/** Bones that swing with the count, each slot at its own pace: something for the silks to trail. */
+function swinging(): SilkBones {
+    return {
+        boneInto: (slot, count, bone, out) => {
+            const a = Math.sin(count * (0.9 + 0.07 * slot) + bone);
+            const c = Math.cos(a),
+                s = Math.sin(a);
+            out.fill(0);
+            out[0] = c;
+            out[1] = s;
+            out[4] = -s;
+            out[5] = c;
+            out[10] = out[15] = 1;
+            out[13] = 0.1 * Math.sin(count * 2);
+        },
+    };
+}
+
+const SIXTIETH = 1 / 30; // of a count: a frame at 120 bpm
+
+describe("silks over a real bake", () => {
+    async function staged(value: string, settings: Record<string, unknown>) {
+        const f = async (file: string) => {
+            const b = fs.readFileSync(path.join(root, file));
+            const ab = new ArrayBuffer(b.byteLength);
+            new Uint8Array(ab).set(b);
+            return new GLTFLoader().parseAsync(ab, "");
+        };
+        const body = await f("bodies/neutral-average.glb");
+        let mesh: THREE.SkinnedMesh | null = null;
+        body.scene.traverse((o) => {
+            if ((o as THREE.SkinnedMesh).isSkinnedMesh)
+                mesh = o as THREE.SkinnedMesh;
+        });
+        const sk = (mesh! as THREE.SkinnedMesh).skeleton;
+        const attention = restoreStillPose(
+            (await f("clips/clips-h100.glb")).animations,
+        ).find((c) => c.name === "attention")!;
+        const events = familyHornEvents(
+            planHornChannel(
+                [
+                    {
+                        from: 8,
+                        to: 12,
+                        kind: "momentary",
+                        value,
+                        label: "",
+                        settings,
+                        cueId: 1,
+                    },
+                ],
+                { defaultState: "up", secondsPerCount: () => 0.5 },
+            ),
+            "flag",
+        );
+        const bake = bakeChannels(body.scene, {
+            feet: { attention },
+            horn: hornRowsOf(events, "flag").map((n) => hornRowSpec(n, sk)!),
+        });
+        const composer = new Composer(bake, 1);
+        composer.writeFeet(0, { row: bake.rows.attention });
+        const set = new SilkSet(
+            sk,
+            [look(1, "Color Guard")],
+            "low",
+            new THREE.MeshStandardMaterial(),
+        );
+        const playAt = (c: number) =>
+            hornPlay(events[hornEventAt(events, c)], "flag", bake.rows);
+        const bone = new Float32Array(16);
+        const index = set.meshes[0].geometry.attributes.aSilk.array[3];
+        /** The drive at count clock `c`, and the fly's far corners in the performer's space. */
+        const at = (c: number) => {
+            composer.writeChannel(0, "horn", playAt(c));
+            set.writeMotion(
+                {
+                    seconds: c * 0.5,
+                    secondsPerCount: 0.5,
+                    velocity: new Float32Array(2),
+                    turn: new Float32Array(1),
+                    distance: new Float64Array(1),
+                    hornAt: (_slot, count) => playAt(count),
+                },
+                composer,
+                c,
+            );
+            const fr = frame(1);
+            set.writeFrame(fr.xz, fr.heading, fr.placed, fr.scale, null);
+            const d = readSilkDrive(set.drives, 0);
+            composer.boneInto(0, c, index, bone);
+            const g = set.meshes[0].geometry.attributes;
+            const rows = ["aFrame0", "aFrame1", "aFrame2"].map(
+                (k) => g[k].array as Float32Array,
+            );
+            const m = new THREE.Matrix4().fromArray(bone);
+            const corners = [0, 1].map((v) => {
+                const p = [0, 0, 0];
+                silkPoint(1, v, { fly: 1.37, header: 0.9, mirror: 1, ...d }, p);
+                return new THREE.Vector3(
+                    ...rows.map(
+                        (r) => r[0] * p[0] + r[1] * p[1] + r[2] * p[2] + r[3],
+                    ),
+                ).applyMatrix4(m);
+            });
+            return { drives: Array.from(set.drives), corners };
+        };
+        return { events, at, set };
+    }
+
+    /** The farthest a fly corner moves in one frame from `from` to `to`, and the count it does. */
+    function biggestStep(
+        at: (c: number) => { corners: THREE.Vector3[] },
+        from: number,
+        to: number,
+    ) {
+        let worst = 0;
+        let where = from;
+        let before = at(from).corners;
+        for (let c = from + SIXTIETH; c <= to; c += SIXTIETH) {
+            const now = at(c).corners;
+            for (let k = 0; k < now.length; k++) {
+                const d = now[k].distanceTo(before[k]);
+                if (d > worst) {
+                    worst = d;
+                    where = c;
+                }
+            }
+            before = now;
+        }
+        return { worst, where };
+    }
+
+    it.each([
+        ["a drop spin", "builtin:flag.dropSpin", {}],
+        ["a toss", "builtin:flag.toss", { turns: 2 }],
+    ])(
+        "moves without a jump through hold, %s and hold again",
+        async (_, value, settings) => {
+            const { events, at, set } = await staged(value, settings);
+            expect(events.some((e) => e.work)).toBe(true);
+            const start = Math.min(
+                ...events.filter((e) => e.work).map((e) => e.from),
+            );
+            const end = Math.max(...events.map((e) => e.to));
+            // well inside the move, a frame's travel of the fly's corners
+            const inside = biggestStep(at, start + 0.7, end - 0.7).worst;
+            // across its start and its end, no frame moves them farther than the move itself does
+            for (const edge of [start, end]) {
+                const across = biggestStep(at, edge - 0.5, edge + 1);
+                expect(across.worst, `at count ${across.where}`).toBeLessThan(
+                    Math.max(inside * 1.5, 0.1),
+                );
+            }
+            // and at rest long after, only the still silk's ripple
+            expect(biggestStep(at, end + 3, end + 4).worst).toBeLessThan(0.002);
+            set.dispose();
+        },
+    );
+
+    it("writes the same floats forward, backward and after a jump", async () => {
+        const { at, set } = await staged("builtin:flag.dropSpin", {});
+        const counts: number[] = [];
+        for (let c = 6; c <= 15; c += 0.173) counts.push(c);
+        const forward = counts.map((c) => at(c).drives);
+        const backward = [...counts].reverse().map((c) => at(c).drives);
+        expect(backward.reverse()).toEqual(forward);
+        at(40);
+        at(0);
+        counts.forEach((c, i) => {
+            if (i % 7 === 0) expect(at(c).drives).toEqual(forward[i]);
+        });
+        // the spin did move the silk
+        expect(forward[20]).not.toEqual(forward[0]);
         set.dispose();
     });
 });

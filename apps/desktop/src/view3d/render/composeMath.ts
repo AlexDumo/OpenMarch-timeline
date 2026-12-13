@@ -370,6 +370,7 @@ const S = {
 /**
  * Composes slot `slot`'s bones at count clock `count` into `out` from
  * `outOffset`: `setup.bones` column-major matrices, one after another.
+ * With `only`, a bone's index, just that bone's matrix, at `outOffset`.
  */
 // eslint-disable-next-line max-lines-per-function -- mirrors the GPU pass's one function
 export function composeSlot(
@@ -380,6 +381,7 @@ export function composeSlot(
     count: number,
     out: Float32Array,
     outOffset: number,
+    only = -1,
 ): void {
     const { data } = anim;
     const nb = setup.bones;
@@ -531,7 +533,9 @@ export function composeSlot(
         setYaw(S.tw, waistT);
     }
 
-    for (let bone = 0; bone < nb; bone++) {
+    const from = only >= 0 ? only : 0;
+    const to = only >= 0 ? only + 1 : nb;
+    for (let bone = from; bone < to; bone++) {
         let res: Float32Array = channelBone(bone, S.m);
         if (
             head &&
@@ -562,7 +566,7 @@ export function composeSlot(
                 res[14] += thz - hz;
             }
         }
-        out.set(res, outOffset + bone * 16);
+        out.set(res, outOffset + (bone - from) * 16);
     }
 }
 

@@ -627,9 +627,17 @@ export default function Performers({ fieldProperties }: PerformersProps) {
     const silkMotion = useMemo(
         () =>
             marcherBodies && showPlans && marcherBodies.silkSlots.length > 0
-                ? new SilkMotion(showPlans, clock, marcherBodies.silkSlots)
+                ? new SilkMotion(
+                      showPlans,
+                      clock,
+                      marcherBodies.silkSlots,
+                      // where the hands were a moment ago, across a change of move
+                      motion
+                          ? (slot, c) => motion.hornPlayAt(slot, c)
+                          : undefined,
+                  )
                 : null,
-        [marcherBodies, showPlans, clock],
+        [marcherBodies, showPlans, clock, motion],
     );
     const headings = useMemo(
         () => new Float32Array(count).fill(FRONT_HEADING),
