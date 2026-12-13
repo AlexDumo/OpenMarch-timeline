@@ -209,10 +209,29 @@ near the bolt, sabre toward the hilt, flag near the middle of the pole.
 
 ### Silk
 
-The silk shader gets the pole's turn rate and plane from the move that is playing, which
-is known from the move without any stored state. The free edge trails the pole's motion,
-opens fully at a steady spin, and collapses toward the pole at the top of a toss and at
-a change of direction.
+_Revised 2026-12-12, after the owner's "silk needs some movement and should have some
+physics" (2026-12-11)._
+
+The silk stays a stateless vertex shader, with no simulation and nothing stored between
+frames. Its droop and turn terms are replaced by a strip model driven by gravity and the
+pole's recent motion. Per silk per frame, the CPU reads the silk's bone from its bake row
+at the current count and at two earlier instants (0.12 s and 0.30 s back, converted to
+counts by the local tempo) and hands the shader where the pole's two ends were. A
+position difference over a window is an average velocity, so the silk has a short memory
+without state: scrubbing, playing backward, jumping and video export all draw the same
+silk for the same count.
+
+- It hangs toward the real ground at any pole angle, streams opposite the motion, curls
+  behind in a spin, carries on briefly when the pole stops and settles in about a third
+  of a second, and floats in a toss.
+- It does not wrap the pole, fold, collide with itself or avoid the performer's body.
+  The ground is a height clamp. No wind.
+- It needs nothing from the move sampler: spins, tosses, preps and position changes all
+  reach it through the baked rows.
+- ADR 0010 D-17 ("no cloth simulation") still holds. Its list of the wave's inputs and
+  its fixed defaults for turn coupling and droop stop being true, as does section 7 of
+  [props-spec.md](../props-spec.md); the ADR's owner decides that change before box E
+  merges.
 
 ### Cues and the timeline
 
@@ -232,14 +251,34 @@ a change of direction.
 
 ### First move set
 
-| Piece | Positions                                                                                                    | Spins and work                        | Tosses                                 |
-| ----- | ------------------------------------------------------------------------------------------------------------ | ------------------------------------- | -------------------------------------- |
-| Flag  | set, port, right shoulder, left shoulder, angle, flat right, flat left, front present, slam right, slam left | drop spin, speed spin, cone, flourish | pop, single, 45, parallel              |
-| Rifle | port arms, present, right flat, left flat                                                                    | drop spin, right spin, left spin      | single, double, triple, quad, parallel |
-| Sabre | set, present                                                                                                 | drop spin, right spin, flourish       | hilt single, hilt double, blade single |
+_Revised 2026-12-12. The owner ruled on 2026-12-11 that names and technique follow
+modern color guard, not military drill, and that older names may be rewritten; and on
+2026-12-12 that a toss is chosen by its number. The first version of this table used
+"port arms", "present" and one value per toss size._
 
-Existing ids keep their names. Each agent may drop a move it can't make read correctly
-and must say so; a wrong move is worse than a missing one.
+| Piece | Positions                                                                                                                         | Spins and work                               | Tosses                                                       |
+| ----- | --------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- | ------------------------------------------------------------ |
+| Flag  | carry (the default), right shoulder, left shoulder, front angle, back angle, right angle, left angle, flat right, flat left, slam | drop spin, double time, cone, flutter, carve | pop, toss by number (1 to 4), 45, parallel                   |
+| Rifle | right flat (the default), left flat, vertical, right shoulder                                                                     | drop spin, left spin, double time, flourish  | toss by number (1 to 10, built), parallel by number (1 to 2) |
+| Sabre | right flat (the default), left flat, vertical                                                                                     | drop spin, left spin, flourish               | hilt toss by number (1 to 10), blade toss by number (1 to 3) |
+
+- A renamed value keeps opening: the old id goes in `CUE_VALUE_ALIASES`, as the rifle's
+  did. `flag.set` becomes carry and `sabre.set` becomes right flat; the flag agent says
+  which new position `flag.port` is.
+- Every toss follows the rifle's rules in [the author guide](../guard/README.md): the
+  number sets the turns and the height from one table per piece, the catch is on a beat,
+  the prep lands on the count before the release, the waiting arms are the owner's (left
+  straight up, right straight down outside the leg, blade hands), and the piece is caught
+  straight into its catch position and stays there.
+- Heights for flag and sabre are first takes for the owner to tune. The sabre's hilt toss
+  uses the rifle's table. The flag's peaks, pole center above the floor: 8, 12, 16 and
+  20 ft for a 1 to a 4; a pop is a half turn that barely leaves the hands.
+- Catches in other positions (vertical, catch tape, behind the back) and turns or body
+  work under the piece are later work the owner has named; nothing in these boxes may
+  make them harder.
+
+Each agent may drop a move it can't make read correctly and must say so; a wrong move is
+worse than a missing one.
 
 ### The scrub page
 
@@ -262,7 +301,7 @@ don't use `coord.sh`.
 | B   | The rest of the flag positions and moves, and the flag default                                                                                                                                                   | A          | the flag move, hold and library files; `docs/3d/guard/flag.md`                                                                                                                                                                  |
 | C   | The rest of the rifle positions and moves                                                                                                                                                                        | A          | the rifle move, hold and library files; `docs/3d/guard/rifle.md`                                                                                                                                                                |
 | D   | Sabre positions and moves                                                                                                                                                                                        | A          | the sabre move, hold and library files; `docs/3d/guard/sabre.md`                                                                                                                                                                |
-| E   | Silk follows the pole                                                                                                                                                                                            | A          | `silkWave.ts`, `silkMotion.ts`, `silkSet.ts`, the silk's inputs in `Performers.tsx`                                                                                                                                             |
+| E   | Silk physics from the bake                                                                                                                                                                                       | A          | `silkWave.ts`, `silkMotion.ts`, `silkSet.ts`, the silk's inputs in `Performers.tsx`                                                                                                                                             |
 | F   | Position lane and commands (#1297)                                                                                                                                                                               | –          | `apps/desktop/src/cues/`, `components/timeline/cues/`, `timeline/timelineLanes.ts`, `shortcuts/definitions.ts`, `menuActions.ts`, `TimelineModePanel.tsx`, locale files, `docs:reference` output                                |
 | H   | Review pass against the videos, each match recorded in the reference pack and not in the repo; fixes; frame budget with a full guard                                                                             | B to F     | –                                                                                                                                                                                                                               |
 | I   | Fold `docs/3d/guard/*.md` into technique.md; performer-behavior.md, user guide, the decision record once agreed                                                                                                  | H          | docs                                                                                                                                                                                                                            |
