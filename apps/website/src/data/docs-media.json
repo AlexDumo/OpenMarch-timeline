@@ -756,8 +756,8 @@
     "shapes-diamonds": {
         "chapter": "shapes",
         "kind": "still",
-        "width": 1600,
-        "height": 216
+        "width": 1464,
+        "height": 680
     },
     "shapes-draw-arc": {
         "chapter": "shapes",

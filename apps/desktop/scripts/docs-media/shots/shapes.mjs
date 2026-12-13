@@ -1672,10 +1672,15 @@ const shots = [
     {
         id: "shapes-diamonds",
         kind: "still",
-        // Shape diamonds on the timeline (ADR 0006 §8.7). The show (shows/shape-diamonds.dots):
-        // four baritones on a Line and eight trumpets in a Box placed on Page 2, the Box nudged on
-        // Page 4. At Page 4's flag, the Box selected: its two diamonds lit and joined along the
-        // page row's top edge. The Line lists none of the selected marchers, so it has none
+        // Shape diamonds on the timeline (ADR 0006 §8.7). The show (shows/shape-diamonds.dots,
+        // built the way e2e/browser/tests/shape-diamonds.spec.mts's setUp builds its show, with
+        // the trumpets near the front sideline and the baritones above them): four baritones on
+        // a Line and eight trumpets in a Box placed on Page 2, the Box nudged on Page 4. At Page
+        // 4's flag,
+        // the Box selected: its two diamonds lit and joined along the page row's top edge. The
+        // Line lists none of the selected marchers, so it has none. The box stands near the front
+        // sideline, just above the timeline, so the shot takes the box and the timeline from
+        // Page 2's flag to Page 4's, and both read at guide size
         show: "scripts/docs-media/shows/shape-diamonds.dots",
         async setup({ page, wait }) {
             await page.waitForFunction(
@@ -1692,20 +1697,48 @@ const shots = [
             await go.fill("m9");
             await go.press("Enter");
             await wait(1200);
+            const trumpets = async () =>
+                unionOf(
+                    ...(await marchers(page)).filter((m) =>
+                        /^T\d+$/.test(m.label),
+                    ),
+                );
             const t1 = (await marchers(page)).find((m) => m.label === "T1");
             await page.mouse.click(t1.x, t1.y);
             await wait(1200);
-            await page.mouse.move(800, 600);
-            await page
-                .locator(
-                    '[data-testid^="timeline-shape-mark-"][data-state="lit"]',
-                )
-                .first()
-                .waitFor({ timeout: 10000 });
+            // The pointer off the field and the timeline: over the field it lights what it's on
+            await page.mouse.move(1430, 900);
+            const lit = page.locator(
+                '[data-testid^="timeline-shape-mark-"][data-state="lit"]',
+            );
+            await lit.first().waitFor({ timeout: 10000 });
             await wait(600);
             await tidy(page);
-            const pane = await page.getByTestId("timeline-pane").boundingBox();
-            return { box: pane };
+            // The selected box's floating editor, faded with the pointer away, would sit beside
+            // the box; it isn't what this picture is about. A rule, as the bar sets its own style
+            await page.addStyleTag({
+                content:
+                    '[data-testid="placed-box-readout"] { visibility: hidden !important; }',
+            });
+            await wait(400);
+            // The box, and the page row from before Page 2's flag to past Page 4's, with the
+            // playhead's head above and the ruler's counts below
+            const diamonds = await Promise.all(
+                (await lit.all()).map((d) => d.boundingBox()),
+            );
+            const row = unionOf(...diamonds);
+            // Wide enough for where its marchers start the move, drawn faintly beside it
+            const box = grow(await trumpets(), 70);
+            const x = Math.min(box.x, row.x - 70);
+            const right = Math.max(box.x + box.width, row.x + row.width + 70);
+            return {
+                box: {
+                    x,
+                    y: box.y,
+                    width: right - x,
+                    height: row.y + 62 - box.y,
+                },
+            };
         },
     },
     {
