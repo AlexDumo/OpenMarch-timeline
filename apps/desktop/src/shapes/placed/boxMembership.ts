@@ -1,6 +1,6 @@
 import {
     readShapeRecipe,
-    readShapeRecipesOf,
+    readShapeRecipesWithMarksOf,
     saveShapeRecipeInTransaction,
     type ShapeRecipeMember,
 } from "@/db-functions/shapeRecipes";
@@ -50,7 +50,8 @@ export interface BoxLeave {
  * - Some members moved off their spots: they leave, and their spots stay as holes, with no toast
  *   (ADR 0006 §4); the shape's bar fills them (Close up). `leaves` lists them after the
  *   edit. On a page the shape is only carried onto, a member moved onto another member's spot
- *   fills it and stays (§9.3): members swapped there by hand write nothing.
+ *   fills it and stays (§9.3): an edit that only moves members onto each other's spots there
+ *   writes nothing.
  *
  * A box placed at an earlier count and held to this moment is saved as a copy at this edit's
  * count, a mark of the same shape (its `shapeKey`); the earlier one stays as it was.
@@ -87,7 +88,8 @@ export function boxMembershipEdit({
             const here = new Set(written);
             const moved = new Map([...movedAll].filter(([id]) => here.has(id)));
             if (moved.size === 0) return false;
-            const recipes = await readShapeRecipesOf({
+            // With every mark of their shapes, so only the mark in force fills by anyone (§9.3)
+            const recipes = await readShapeRecipesWithMarksOf({
                 db: tx,
                 marcherIds: [...moved.keys()],
             });
@@ -103,7 +105,7 @@ export function boxMembershipEdit({
             for (const box of boxes) {
                 const own = sameCount(recipeCount(box.recipe), at);
                 // Members swapped by hand on a page the shape is carried onto stay in it (§9.3)
-                const carried = !own && at > box.endBeat;
+                const carried = !own && box.carried === true;
                 const change = membershipAfter(box, moved, carried);
                 if (change.type === "none") continue;
                 const save = (

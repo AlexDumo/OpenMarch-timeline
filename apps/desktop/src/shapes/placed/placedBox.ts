@@ -31,6 +31,12 @@ import { recipeCount } from "./recipeCount";
 
 export type PlacedRecipe = Omit<StoredShapeRecipe, "members"> & {
     readonly members: readonly ShapeRecipeMember[];
+    /**
+     * The mark's own listing, when `members` lists them where they stand at a count the mark is
+     * only carried onto (`boxesAt`, ADR 0006 §9.3). A save that lands on the mark itself keeps it
+     * (`ontoOwnListing`).
+     */
+    readonly ownMembers?: readonly ShapeRecipeMember[];
 };
 
 /** A recipe's params as stored: the shape, plus how many spots it has (members + holes) */
@@ -53,12 +59,22 @@ export interface PlacedBox<P = unknown> {
      * at a count the shape is only carried onto, each on the spot it stands on (`boxesAt`).
      */
     readonly open: readonly OpenSpot[];
+    /**
+     * Read at a count it's only carried onto, as its shape's mark in force there (the latest of its
+     * `shapeKey`): any member standing on a spot fills it (§9.3)
+     */
+    readonly carried?: boolean;
 }
 
 /** A spot of a placed shape with no member on it: an open ring on the field */
 export interface OpenSpot extends ShapeRecipeMember {
     /** Its marcher is in a later shape now (or ungrouped since): the spot is empty */
     readonly taken: boolean;
+    /**
+     * The marcher's own spot in the mark, when the ring stands on another (a carried shape whose
+     * members moved round, §9.3): its status is worked out there (`openSpotStatus`)
+     */
+    readonly own?: XY;
 }
 
 /** The members of `box` standing on their spots where it was read: all but its open spots */
@@ -177,6 +193,12 @@ export function boxesAt({
         if (box) candidates.push({ recipe, ...box, endBeat });
     }
     candidates.sort((a, b) => b.endBeat - a.endBeat);
+    // Each shape's mark in force at `beat`: its latest at or before it. An earlier mark of the same
+    // shape keeps the own-spot rule, so it never comes back as a shape of its own (§9.3)
+    const inForce = new Map<number, number>();
+    for (const c of candidates)
+        if (!inForce.has(c.recipe.shapeKey))
+            inForce.set(c.recipe.shapeKey, c.endBeat);
     const claimed = new Set<number>();
     const out: PlacedBox[] = [];
     for (const box of candidates) {
@@ -197,24 +219,120 @@ export function boxesAt({
             members.push(m);
         }
         for (const m of members) claimed.add(m.marcherId);
-        const spots = whoStands(members, positionOf, box.endBeat < beat - 1e-9);
+        const carried =
+            box.endBeat < beat - 1e-9 &&
+            box.endBeat >= inForce.get(box.recipe.shapeKey)! - 1e-9;
+        const spots = whoStands(members, positionOf, carried);
         if (spots.here === 0) continue;
+        // A ring's member's own spot, when re-listing put the ring elsewhere
+        const ownOf = spots.relisted
+            ? new Map(members.map((m) => [m.marcherId, m]))
+            : null;
         const open: OpenSpot[] = listing
             .map((entry) =>
                 typeof entry === "number"
                     ? spots.on[entry]!
                         ? null
-                        : { ...spots.listed[entry]!, taken: false }
+                        : openOn(spots.listed[entry]!, ownOf)
                     : entry,
             )
             .filter((o): o is OpenSpot => o !== null);
         out.push({
             ...box,
-            recipe:
-                !spots.relisted && members.length === box.recipe.members.length
-                    ? box.recipe
-                    : { ...box.recipe, members: spots.relisted ?? members },
+            recipe: spots.relisted
+                ? {
+                      ...box.recipe,
+                      members: spots.relisted,
+                      ownMembers: box.recipe.members,
+                  }
+                : members.length === box.recipe.members.length
+                  ? box.recipe
+                  : { ...box.recipe, members },
             open,
+            ...(carried && { carried }),
+        });
+    }
+    return out;
+}
+
+/** The open ring on `spot`, for whoever is listed on it; its status from that marcher's own spot */
+function openOn(
+    spot: ShapeRecipeMember,
+    ownOf: ReadonlyMap<number, ShapeRecipeMember> | null,
+): OpenSpot {
+    const mine = ownOf?.get(spot.marcherId);
+    return mine && mine.slot !== spot.slot
+        ? { ...spot, taken: false, own: { x: mine.x, y: mine.y } }
+        : { ...spot, taken: false };
+}
+
+/** A cell of `ON_SPOT`-wide buckets holding `p`, for finding spots near a point without a scan */
+const cellOf = (p: XY): [number, number] => [
+    Math.floor(p.x / (2 * ON_SPOT)),
+    Math.floor(p.y / (2 * ON_SPOT)),
+];
+
+/** Indices of `spots` (those in `among`) by bucket cell */
+function spotCells(
+    spots: readonly XY[],
+    among: readonly number[],
+): Map<string, number[]> {
+    const cells = new Map<string, number[]>();
+    for (const j of among) {
+        const [cx, cy] = cellOf(spots[j]!);
+        const key = `${cx},${cy}`;
+        const list = cells.get(key);
+        if (list) list.push(j);
+        else cells.set(key, [j]);
+    }
+    return cells;
+}
+
+/** The lowest index in `cells` near `p` (within `ON_SPOT`) for which `free` holds, if any */
+function nearestFree(
+    cells: ReadonlyMap<string, readonly number[]>,
+    spots: readonly XY[],
+    p: XY,
+    free: (j: number) => boolean,
+): number | undefined {
+    const [cx, cy] = cellOf(p);
+    let best: number | undefined;
+    for (let dx = -1; dx <= 1; dx++)
+        for (let dy = -1; dy <= 1; dy++)
+            for (const j of cells.get(`${cx + dx},${cy + dy}`) ?? [])
+                if (
+                    (best === undefined || j < best) &&
+                    free(j) &&
+                    same(p, spots[j]!)
+                )
+                    best = j;
+    return best;
+}
+
+/**
+ * `members` (an edit's targets for a carried shape's members) as the mark it saves onto lists them:
+ * each on its slot in the mark's own listing (`PlacedRecipe.ownMembers`), where `members` puts that
+ * slot. A save that falls back onto the earlier mark (a Held shape, #485) changes only its shape,
+ * never who stands where in it. `members` as given when there's no own listing or it can't be kept
+ * (another set of members, a new lattice).
+ */
+export function ontoOwnListing<M extends ShapeRecipeMember>(
+    members: readonly M[],
+    own: readonly ShapeRecipeMember[] | undefined,
+): readonly ShapeRecipeMember[] {
+    if (!own || own.length !== members.length) return members;
+    const bySlot = new Map(members.map((m) => [m.slot, m]));
+    const ownOf = new Map(own.map((m) => [m.marcherId, m]));
+    const out: ShapeRecipeMember[] = [];
+    for (const m of members) {
+        const mine = ownOf.get(m.marcherId);
+        const there = mine && bySlot.get(mine.slot);
+        if (!mine || !there) return members;
+        out.push({
+            marcherId: m.marcherId,
+            slot: mine.slot,
+            x: there.x,
+            y: there.y,
         });
     }
     return out;
@@ -254,10 +372,11 @@ function whoStands(
         // A member off its own spot can only stand on another such member's spot: one whose
         // member stands on it is filled already
         const off = by.flatMap((who, i) => (who === -1 ? [i] : []));
+        const cells = off.length > 0 ? spotCells(spots, off) : null;
         for (const i of off) {
             const p = at[i];
-            if (p === undefined) continue;
-            const spot = off.find((j) => by[j] === -1 && same(p, spots[j]!));
+            if (p === undefined || !cells) continue;
+            const spot = nearestFree(cells, spots, p, (j) => by[j] === -1);
             if (spot === undefined) continue;
             by[spot] = i;
             moved = true;
@@ -342,14 +461,10 @@ export function membershipAfter(
     }
     if (carried) {
         // Where everyone stands after it: the moved where they go, the rest where they were
-        const hereIds = new Set(here.map((m) => m.marcherId));
+        const hereAt = new Map(here.map((m) => [m.marcherId, m]));
         const after = whoStands(
             box.recipe.members,
-            (id) =>
-                moved.get(id) ??
-                (hereIds.has(id)
-                    ? box.recipe.members.find((m) => m.marcherId === id)
-                    : undefined),
+            (id) => moved.get(id) ?? hereAt.get(id),
             true,
         );
         const stands = new Set(
