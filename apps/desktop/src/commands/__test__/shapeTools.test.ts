@@ -1363,56 +1363,12 @@ describeDbTests("list_shapes, edit_shape and ungroup_shape", (it) => {
         const groupBefore = await getCurrentUndoGroup(db);
         const spotsBefore = spotsAt(everyone, 17);
 
-        // Pass every shape's listed params back unchanged: expect unchanged and 0 undo steps
+        // Pass every shape's whole listing back unchanged (start, end and points with center
+        // included): expect unchanged and 0 undo steps
         for (const s of shapes) {
-            const p = s.params;
-            let echo: Record<string, unknown>;
-            if (s.kind === "arc") {
-                echo = {
-                    center: p.center,
-                    sweep_degrees: p.sweep_degrees,
-                    ends: p.ends,
-                    radius_steps: p.radius_steps,
-                    width_steps: p.width_steps,
-                    depth_steps: p.depth_steps,
-                    stretch: p.stretch,
-                    spacing_steps: p.spacing_steps,
-                    spacing_mode: p.spacing_mode,
-                    rotation_degrees: p.rotation_degrees,
-                };
-            } else if (s.kind === "box") {
-                echo = {
-                    center: p.center,
-                    columns: p.columns,
-                    rows: p.rows,
-                    spacing_steps: p.spacing_steps,
-                    depth_steps: p.depth_steps,
-                    rotation_degrees: p.rotation_degrees,
-                    mode: p.mode,
-                };
-            } else if (s.kind === "circle") {
-                echo = {
-                    center: p.center,
-                    radius_steps: p.radius_steps,
-                    rotation_degrees: p.rotation_degrees,
-                    mode: p.mode,
-                };
-            } else if (s.kind === "line") {
-                echo = {
-                    start: p.start,
-                    end: p.end,
-                    spacing_steps: p.spacing_steps,
-                    spacing_mode: p.spacing_mode,
-                    closed: p.closed,
-                    rotation_degrees: p.rotation_degrees,
-                };
-            } else {
-                echo = {
-                    center: p.center,
-                    spacing_steps: p.spacing_steps,
-                    rotation_degrees: p.rotation_degrees,
-                };
-            }
+            const echo = Object.fromEntries(
+                Object.entries(s.params).filter(([, v]) => v !== null),
+            );
             const res = await callAgent("edit_shape", {
                 shape: s.id,
                 when: { page: `pg_${page2}` },
@@ -1792,6 +1748,220 @@ describeDbTests("list_shapes, edit_shape and ungroup_shape", (it) => {
             code: "invalid_params",
             param: "start",
         });
+    });
+
+    it("edit_shape reports where ends landed, closes a line dropped on its other end, and keeps a changed sweep over a passed-back listing", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        await startTimelineResolver(db);
+        const page2 = await page2Of(db);
+        const field = await registerField(db, 17);
+        const everyone = useTimelineResolverStore
+            .getState()
+            .resolver!.marcherIds();
+        const env = exactToolEnv(field);
+        const when = { page: `pg_${page2}` };
+        const liveShape = async (shapeId: string) => {
+            invalidatePlacedBoxes();
+            await placedBoxesRead();
+            return (
+                await readPlacedShapesAt(
+                    db,
+                    17,
+                    useTimelineResolverStore.getState().resolver!,
+                )
+            ).find((b) => `sh_${b.recipe.id}` === shapeId)!;
+        };
+        const listedParams = async (shapeId: string) =>
+            (
+                (await callAgent("list_shapes", { page: when.page }, false))
+                    .shapes as Array<{
+                    id: string;
+                    params: Record<string, unknown>;
+                }>
+            ).find((s) => s.id === shapeId)!.params;
+        /** The person's edit committed and undone: the spots and recipes it gave */
+        const personEdit = async (shapeId: string, next: unknown) => {
+            const live = await liveShape(shapeId);
+            useTimelineSelectionStore.getState().selectRange(9, 17);
+            await commitBox(live, next, new QueryClient());
+            await timelineResolverSettled();
+            const spots = spotsAt(everyone, 17);
+            const recipes = comparable(await readAllShapeRecipes(db));
+            await performUndo(db);
+            await timelineResolverSettled();
+            useTimelineSelectionStore.getState().reset();
+            return { spots, recipes };
+        };
+        const expectSame = async (person: {
+            spots: [number, number][];
+            recipes: unknown;
+        }) => {
+            await timelineResolverSettled();
+            spotsAt(everyone, 17).forEach(([x, y], i) => {
+                expect(x).toBeCloseTo(person.spots[i]![0], 6);
+                expect(y).toBeCloseTo(person.spots[i]![1], 6);
+            });
+            expect(comparable(await readAllShapeRecipes(db))).toEqual(
+                person.recipes,
+            );
+        };
+
+        // 1. A fit line's end lands where asked: no warning, shape_params shows it
+        const placedLine = await callAgent("place_shape", {
+            performers: ["m_1", "m_2", "m_3", "m_4", "m_5"],
+            when,
+            shape: {
+                kind: "line",
+                start: { x_steps: -10, y_steps: 20 },
+                end: { x_steps: 6, y_steps: 20 },
+            },
+        });
+        const lineId = (placedLine.changed as { shapes: string[] }).shapes[0]!;
+        const fitEnd = await callAgent("edit_shape", {
+            shape: lineId,
+            when,
+            end: { x_steps: 10, y_steps: 26 },
+        });
+        expect(fitEnd).toMatchObject({
+            ok: true,
+            shape_params: { end: { x_steps: 10, y_steps: 26 } },
+        });
+        expect(
+            ((fitEnd.warnings ?? []) as Array<{ code: string }>).map(
+                (w) => w.code,
+            ),
+        ).not.toContain("end_moved");
+        expect(fitEnd.shape_params).toEqual(await listedParams(lineId));
+
+        // 2. A keep arc past 180°: the end slides round its circle, away from where it was
+        // asked; the result says where it landed and warns
+        const placedWide = await callAgent("place_shape", {
+            performers: ["m_6", "m_7", "m_8", "m_9", "m_10"],
+            when,
+            shape: {
+                kind: "arc",
+                start: { x_steps: -8, y_steps: 45 },
+                end: { x_steps: 8, y_steps: 45 },
+                sweep_degrees: 250,
+            },
+        });
+        const wideId = (placedWide.changed as { shapes: string[] }).shapes[0]!;
+        await callAgent("edit_shape", {
+            shape: wideId,
+            when,
+            spacing_mode: "keep",
+        });
+        const wide = await callAgent("edit_shape", {
+            shape: wideId,
+            when,
+            end: { x_steps: 20, y_steps: 60 },
+        });
+        expect(wide).toMatchObject({ ok: true });
+        const wideParams = wide.shape_params as {
+            end: { x_steps: number; y_steps: number };
+        };
+        expect(wideParams).toEqual(await listedParams(wideId));
+        const off = Math.hypot(
+            wideParams.end.x_steps - 20,
+            wideParams.end.y_steps - 60,
+        );
+        expect(off).toBeGreaterThan(1);
+        const warnings = wide.warnings as Array<{
+            code: string;
+            message: string;
+        }>;
+        expect(warnings.map((w) => w.code)).toContain("end_moved");
+        const moved = warnings.find((w) => w.code === "end_moved")!;
+        expect(moved.message).toContain("`end` landed");
+        expect(moved.message).toContain(`x_steps ${wideParams.end.x_steps}`);
+
+        // 3. An open line of 4 points with its end dropped on its start closes, as the
+        // person's drag does
+        const fourPoints = [
+            { x_steps: -10, y_steps: 20 },
+            { x_steps: 0, y_steps: 30 },
+            { x_steps: 10, y_steps: 20 },
+            { x_steps: 0, y_steps: 12 },
+        ];
+        await callAgent("edit_shape", {
+            shape: lineId,
+            when,
+            points: fourPoints,
+        });
+        const openLine = await liveShape(lineId);
+        const person = await personEdit(
+            lineId,
+            dragShape(
+                openLine.kind,
+                openLine.spots,
+                { type: "handle", key: "p3", base: openLine.params },
+                toFieldPoint(field, fourPoints[0]!),
+                env,
+            ),
+        );
+        const listing = await listedParams(lineId);
+        expect(listing.closed).toBe(false);
+        // The whole listing passed back with only `end` changed
+        const closing = await callAgent("edit_shape", {
+            shape: lineId,
+            when,
+            ...listing,
+            end: fourPoints[0],
+        });
+        expect(closing).toMatchObject({
+            ok: true,
+            shape_params: { closed: true },
+        });
+        const closingCodes = (closing.warnings as Array<{ code: string }>).map(
+            (w) => w.code,
+        );
+        expect(closingCodes).toContain("line_closed");
+        expect(closingCodes).not.toContain("end_moved");
+        await expectSame(person);
+
+        // 4. A changed sweep passed with the rest of the listing (stale center and size) keeps
+        // the new sweep, as the person's sweep control does: the ends stay, the rest follows
+        const placedArc = await callAgent("place_shape", {
+            performers: ["m_11", "m_12", "m_13", "m_14", "m_15"],
+            when,
+            shape: {
+                kind: "arc",
+                start: { x_steps: -8, y_steps: 70 },
+                end: { x_steps: 8, y_steps: 70 },
+                sweep_degrees: 90,
+            },
+        });
+        const arcId = (placedArc.changed as { shapes: string[] }).shapes[0]!;
+        const arc = await liveShape(arcId);
+        const bendParam = arcTool.params.find((p) => p.key === "bend")!;
+        const personSweep = await personEdit(
+            arcId,
+            carryPivot(
+                arc.params,
+                bendParam.set!(arc.params as never, arc.spots, 120, env)!,
+            ),
+        );
+        const arcListing = await listedParams(arcId);
+        const swept = await callAgent("edit_shape", {
+            shape: arcId,
+            when,
+            ...arcListing,
+            sweep_degrees: 120,
+        });
+        expect(swept).toMatchObject({
+            ok: true,
+            shape_params: {
+                sweep_degrees: 120,
+                start: arcListing.start,
+                end: arcListing.end,
+            },
+        });
+        expect(
+            (swept.shape_params as { radius_steps: number }).radius_steps,
+        ).not.toBe(arcListing.radius_steps);
+        await expectSame(personSweep);
     });
 
     it("edit_shape matches the person's editor functions for center, rotation, flip, circle radius and group spacing", async ({

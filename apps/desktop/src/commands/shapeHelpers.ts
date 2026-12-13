@@ -332,7 +332,7 @@ function describeArcParams(
 }
 
 /** A placed shape's parameters in steps and degrees, matching the names `place_shape` / `edit_shape` take */
-function describeShapeParams(
+export function describeShapeParams(
     box: PlacedBox,
     field: FieldProperties,
 ): Record<string, unknown> {
