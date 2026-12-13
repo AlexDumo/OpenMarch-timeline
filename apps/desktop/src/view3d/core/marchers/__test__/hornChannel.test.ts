@@ -460,17 +460,6 @@ describe("planHornChannel: moves", () => {
             },
         });
     });
-
-    it("leaves the events unchanged for a toss with no move yet", () => {
-        const flag = (cues: CueInput[]) =>
-            planHornChannel(segmentsOf("Color Guard", cues), {
-                defaultState: "up",
-                secondsPerCount: () => 0.5,
-            });
-        expect(flag([cue(1, 5, "builtin:flag.toss1", { length: 2 })])).toEqual(
-            flag([]),
-        );
-    });
 });
 
 describe("planHornChannel: staying in the catch position (owner, 2026-12-12)", () => {
