@@ -88,6 +88,14 @@ export function turnSwept(before: unknown, after: unknown): number {
     return now - was;
 }
 
+/**
+ * Whether `a` and `b` are turned the same as drawn: within a millionth of a radian, so a drag out
+ * and back, whose turns differ only by rounding, is no turn
+ */
+export function sameDrawnTurn(a: unknown, b: unknown): boolean {
+    return Math.abs((drawnTurnOf(a) ?? 0) - (drawnTurnOf(b) ?? 0)) < SAME_TURN;
+}
+
 /** `a` as an angle in (−π, π] */
 function wrapHalfTurn(a: number): number {
     const t = (((a + Math.PI) % TAU) + TAU) % TAU;

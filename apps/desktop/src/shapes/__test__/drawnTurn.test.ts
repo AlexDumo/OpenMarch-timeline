@@ -249,6 +249,32 @@ describe("the rotate knob", () => {
     });
 });
 
+describe("a drag of the knob out and back", () => {
+    it("on a shape already turned is no change: its turns differ only by rounding", () => {
+        const at30 = turnShape(
+            boxTool,
+            drawnBox().params,
+            N,
+            30 * DEGREE,
+            DEFAULT_PIVOT,
+            { ...env, snap: false },
+        );
+        const box = {
+            kind: boxTool as AnyToolKind,
+            params: at30,
+            spots: N,
+        } as PlacedBox;
+        let live = openLive(box);
+        const knob = frameControls(boxTool, live.params, N, env).knob;
+        const center = boxTool.frameOf(live.params, N).center;
+        live = pressLive(live, knob, env)!;
+        for (const d of [15, 30, 45, 30, 15, 0])
+            live = moveLive(live, round(knob, center, d), env);
+        const { changed } = releaseLive(live, null);
+        expect(changed).toBe(false);
+    });
+});
+
 describe("the editor's turns", () => {
     const flat = { ...env, snap: false };
 
