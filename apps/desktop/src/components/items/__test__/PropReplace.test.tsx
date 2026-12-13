@@ -6,14 +6,7 @@ import {
     waitFor,
     within,
 } from "@testing-library/react";
-import {
-    afterEach,
-    beforeAll,
-    describe,
-    expect,
-    it as plainIt,
-    vi,
-} from "vitest";
+import { afterEach, beforeAll, expect, vi } from "vitest";
 import { describeDbTests, schema, type DbConnection } from "@/test/base";
 import {
     harnessQueryClient,
@@ -25,18 +18,19 @@ import { stopTimelineResolver } from "@/timeline/timelineStore";
 import { createItems, getItems, type NewItemArgs } from "@/db-functions/items";
 import { addShowAssetInTransaction } from "@/db-functions/showAssets";
 import { performUndo } from "@/db-functions/history";
+import { createCues, getCues } from "@/db-functions/cues";
 import { showAssetRefValue } from "@/showAssets/ref";
 import { tableNamesToQueryKeys } from "@/hooks/queries/utils";
 import SidebarModal from "@/components/sidebar/SidebarModal";
 import { useSidebarModalStore } from "@/stores/SidebarModalStore";
 import { openItemEditor } from "@/components/items/openItemEditor";
 import { PropListContents } from "@/components/items/PropsModal";
+import PropReplaceContents from "@/components/items/propReplace/PropReplaceContents";
 import { useUiSettingsStore } from "@/stores/UiSettingsStore";
-import { carryPropDisplaySettings } from "@/items/propDisplaySettings";
 
 /**
- * Replace with a 3D prop, from a prop's Edit panel: the Model row, the picker with the show's
- * imported models, and the new prop that takes the old one's place in one undo step.
+ * Change model, from a prop's Edit panel: the Model row, the picker with the show's imported
+ * models, and the prop's model changed in place in one undo step.
  */
 
 const app = vi.hoisted(() => ({ client: (): unknown => null }));
@@ -106,7 +100,6 @@ const box = (
         width: 3,
         depth: 0.3,
         height: 2,
-        rotation: 30,
     },
     ...extra,
 });
@@ -133,18 +126,18 @@ const displaySettings = () => {
     return { hiddenPropIds, propNameOverrides };
 };
 
-/** Opens the prop's Edit panel, picks the model and presses Replace */
-async function replaceFromEditPanel(db: DbConnection, modelName: string) {
+/** Opens the prop's Edit panel, picks the model and presses Change model */
+async function changeFromEditPanel(db: DbConnection, modelName: string) {
     await act(async () => openItemEditor((await getItems({ db }))[0]!));
     const row = await screen.findByTestId("prop-model-row");
-    fireEvent.click(
-        within(row).getByRole("button", { name: "Replace with a 3D prop…" }),
-    );
+    fireEvent.click(within(row).getByRole("button", { name: "Change model…" }));
     const picker = await screen.findByTestId("prop-replace");
     fireEvent.click(
         within(picker).getByRole("button", { name: new RegExp(modelName) }),
     );
-    fireEvent.click(within(picker).getByRole("button", { name: "Replace" }));
+    fireEvent.click(
+        within(picker).getByRole("button", { name: "Change model" }),
+    );
 }
 
 const refreshAfterUndo = () =>
@@ -155,31 +148,8 @@ const refreshAfterUndo = () =>
             await harnessQueryClient()!.invalidateQueries({ queryKey });
     });
 
-describe("carryPropDisplaySettings", () => {
-    plainIt(
-        "gives each new prop the old one's hidden and name settings",
-        () => {
-            expect(
-                carryPropDisplaySettings(
-                    {
-                        hiddenPropIds: { 3: true, 9: false },
-                        propNameOverrides: { 3: false },
-                    },
-                    [
-                        { from: 3, to: 7 },
-                        { from: 4, to: 8 },
-                    ],
-                ),
-            ).toEqual({
-                hiddenPropIds: { 3: true, 9: false, 7: true },
-                propNameOverrides: { 3: false, 7: false },
-            });
-        },
-    );
-});
-
-describeDbTests("Replace with a 3D prop", (it) => {
-    it("replaces a prop from its Edit panel with an imported model, and one undo brings it back", async ({
+describeDbTests("Change model", (it) => {
+    it("changes a prop's model in place from its Edit panel, and one undo brings the old one back", async ({
         db,
         marchersAndPages,
     }) => {
@@ -190,10 +160,22 @@ describeDbTests("Replace with a 3D prop", (it) => {
             { width: 0.5, depth: 0.4, height: 1 },
             1,
         );
-        const [old] = await createItems({
+        const beat = await firstBeat(db);
+        const [old] = await createItems({ db, newItems: [box(beat)] });
+        // The prop's turn lives in its Facing cue (ADR 0015)
+        await createCues({
             db,
-            newItems: [box(await firstBeat(db))],
+            newCues: [
+                {
+                    type: "facing",
+                    beatId: beat,
+                    value: "builtin:facing.angle",
+                    settings: { degrees: 30 },
+                    marcherIds: [old!.marcher_id],
+                },
+            ],
         });
+        const cuesBefore = await getCues({ db });
         await setUpFeature(<SidebarModal />, PAGE, []);
         await act(async () => openItemEditor((await getItems({ db }))[0]!));
 
@@ -201,35 +183,39 @@ describeDbTests("Replace with a 3D prop", (it) => {
         const row = await screen.findByTestId("prop-model-row");
         expect(row).toHaveTextContent("Plain block");
         fireEvent.click(
-            within(row).getByRole("button", {
-                name: "Replace with a 3D prop…",
-            }),
+            within(row).getByRole("button", { name: "Change model…" }),
         );
 
-        // The picker: Import… and the show's models; Replace waits for a pick
+        // The picker: Import… and the show's models; Change model waits for a pick, and says so
         const picker = await screen.findByTestId("prop-replace");
         expect(picker).toHaveTextContent("Box");
-        const replace = within(picker).getByRole("button", { name: "Replace" });
-        expect(replace).toBeDisabled();
+        const change = within(picker).getByRole("button", {
+            name: "Change model",
+        });
+        expect(change).toBeDisabled();
+        expect(change).toHaveAccessibleDescription("Pick a model first.");
         expect(
             within(picker).getByRole("button", { name: "Import…" }),
         ).toBeTruthy();
         const tile = within(picker).getByRole("button", { name: /Crate/ });
         fireEvent.click(tile);
         expect(tile).toHaveAttribute("aria-pressed", "true");
-        fireEvent.click(replace);
+        expect(change).toBeEnabled();
+        expect(screen.queryByTestId("prop-replace-hint")).toBeNull();
+        fireEvent.click(change);
 
-        // A new prop on the old one's drill, as tall as it, selected, in its Edit panel
+        // The same prop, as tall as before, its Facing cue kept, selected, back in its Edit panel
         await waitFor(async () =>
             expect((await getItems({ db }))[0]!.model).toBe(crate),
         );
-        const [replaced] = await getItems({ db });
-        expect(replaced!.id).not.toBe(old!.id);
-        expect(replaced!.marcher_id).toBe(old!.marcher_id);
+        const [changed] = await getItems({ db });
+        expect(changed!.id).toBe(old!.id);
+        expect(changed!.marcher_id).toBe(old!.marcher_id);
         const rows = await db.select().from(schema.item_geometry).all();
-        expect(
-            rows.map((r) => [r.width, r.depth, r.height, r.rotation]),
-        ).toEqual([[1, 0.8, 2, 30]]);
+        expect(rows.map((r) => [r.width, r.depth, r.height])).toEqual([
+            [1, 0.8, 2],
+        ]);
+        expect(await getCues({ db })).toEqual(cuesBefore);
         await waitFor(() =>
             expect(probed().selectedMarchers.map((m) => m.id)).toEqual([
                 old!.marcher_id,
@@ -254,7 +240,7 @@ describeDbTests("Replace with a 3D prop", (it) => {
         );
     });
 
-    it("gives the new prop the old one's hidden and name settings, even when the panel closes before the save ends", async ({
+    it("keeps the prop's hidden and name settings, which are keyed by its id", async ({
         db,
         marchersAndPages,
     }) => {
@@ -270,70 +256,23 @@ describeDbTests("Replace with a 3D prop", (it) => {
             newItems: [box(await firstBeat(db))],
         });
         hideAndName(old!.id);
+        const before = displaySettings();
         await setUpFeature(<SidebarModal />, PAGE, []);
 
-        await replaceFromEditPanel(db, "Crate");
-        // Closed at once: the picker is gone before the replace resolves
-        act(() => {
-            useSidebarModalStore
-                .getState()
-                .setContent(<PropListContents />, "props");
-        });
-
+        await changeFromEditPanel(db, "Crate");
         await waitFor(async () =>
             expect((await getItems({ db }))[0]!.model).toBe(crate),
         );
-        const [replaced] = await getItems({ db });
-        await waitFor(() =>
-            expect(displaySettings()).toEqual({
-                hiddenPropIds: { [old!.id]: true, [replaced!.id]: true },
-                propNameOverrides: { [old!.id]: true, [replaced!.id]: true },
-            }),
-        );
-    });
-
-    it("after an undo, a later prop that gets the new prop's id doesn't take its settings", async ({
-        db,
-        marchersAndPages,
-    }) => {
-        expect(marchersAndPages).toBeDefined();
-        const crate = await storeModel(
-            db,
-            "Crate",
-            { width: 0.5, depth: 0.4, height: 1 },
-            1,
-        );
-        const beat = await firstBeat(db);
-        const [old] = await createItems({ db, newItems: [box(beat)] });
-        hideAndName(old!.id);
-        await setUpFeature(<SidebarModal />, PAGE, []);
-
-        await replaceFromEditPanel(db, "Crate");
-        await waitFor(async () =>
-            expect((await getItems({ db }))[0]!.model).toBe(crate),
-        );
-        const [replaced] = await getItems({ db });
-        await waitFor(() =>
-            expect(displaySettings().hiddenPropIds[replaced!.id]).toBe(true),
-        );
+        expect((await getItems({ db }))[0]!.id).toBe(old!.id);
+        expect(displaySettings()).toEqual(before);
 
         await performUndo(db);
         await refreshAfterUndo();
-        // The old prop keeps its own; the undone prop's are gone
-        await waitFor(() =>
-            expect(displaySettings()).toEqual({
-                hiddenPropIds: { [old!.id]: true },
-                propNameOverrides: { [old!.id]: true },
-            }),
-        );
-        // SQLite hands the freed id to the next prop
-        const [later] = await createItems({
-            db,
-            newItems: [box(beat, { name: "Ramp", home: [200, 100] })],
+        expect((await getItems({ db }))[0]).toMatchObject({
+            id: old!.id,
+            model: null,
         });
-        expect(later!.id).toBe(replaced!.id);
-        expect(displaySettings().hiddenPropIds[later!.id]).toBeUndefined();
-        expect(displaySettings().propNameOverrides[later!.id]).toBeUndefined();
+        expect(displaySettings()).toEqual(before);
     });
 
     it("can't pick the model a prop already wears, and goes back without a change", async ({
@@ -358,9 +297,7 @@ describeDbTests("Replace with a 3D prop", (it) => {
         const row = await screen.findByTestId("prop-model-row");
         await waitFor(() => expect(row).toHaveTextContent("Crate"));
         fireEvent.click(
-            within(row).getByRole("button", {
-                name: "Replace with a 3D prop…",
-            }),
+            within(row).getByRole("button", { name: "Change model…" }),
         );
         const picker = await screen.findByTestId("prop-replace");
         expect(
@@ -373,6 +310,49 @@ describeDbTests("Replace with a 3D prop", (it) => {
         fireEvent.click(within(picker).getByRole("button", { name: "Cancel" }));
         expect(await screen.findByTestId("prop-model-row")).toBeTruthy();
         expect((await getItems({ db }))[0]!.model).toBe(crate);
+    });
+
+    it("says why Change model is greyed out when every prop already wears the picked model", async ({
+        db,
+        marchersAndPages,
+    }) => {
+        expect(marchersAndPages).toBeDefined();
+        const crate = await storeModel(
+            db,
+            "Crate",
+            { width: 0.5, depth: 0.4, height: 1 },
+            1,
+        );
+        const [prop] = await createItems({
+            db,
+            newItems: [box(await firstBeat(db), { model: crate })],
+        });
+        await setUpFeature(<SidebarModal />, PAGE, []);
+        // Picked on the way in, as after importing a model the prop already wears
+        act(() => {
+            useSidebarModalStore
+                .getState()
+                .setContent(
+                    <PropReplaceContents
+                        itemIds={[prop!.id]}
+                        onBack={() => {}}
+                        picked={crate}
+                    />,
+                    "props",
+                );
+            useSidebarModalStore.getState().setOpen(true);
+        });
+
+        const picker = await screen.findByTestId("prop-replace");
+        await waitFor(() => expect(picker).toHaveTextContent("Box"));
+        expect(picker).not.toHaveTextContent("0 selected props");
+        const change = within(picker).getByRole("button", {
+            name: "Change model",
+        });
+        expect(change).toBeDisabled();
+        expect(change).toHaveAccessibleDescription(
+            "The prop already wears this model. Pick another.",
+        );
     });
 
     it("counts only the selected props the picked model changes, and says which stay", async ({
@@ -411,9 +391,7 @@ describeDbTests("Replace with a 3D prop", (it) => {
             useSidebarModalStore.getState().setOpen(true);
         });
         fireEvent.click(
-            await screen.findByRole("button", {
-                name: "Replace with a 3D prop…",
-            }),
+            await screen.findByRole("button", { name: "Change model…" }),
         );
         const picker = await screen.findByTestId("prop-replace");
         expect(picker).toHaveTextContent("3 selected props");
@@ -429,7 +407,7 @@ describeDbTests("Replace with a 3D prop", (it) => {
             "1 selected prop already wears it and stays as it is.",
         );
         fireEvent.click(
-            within(picker).getByRole("button", { name: "Replace" }),
+            within(picker).getByRole("button", { name: "Change model" }),
         );
 
         await waitFor(async () =>
@@ -439,14 +417,13 @@ describeDbTests("Replace with a 3D prop", (it) => {
                 crate,
             ]),
         );
-        // Ramp is the same item; the other two are new
-        const ids = (await getItems({ db })).map((i) => i.id);
-        expect(ids).toContain(props[1]!.id);
-        expect(ids).not.toContain(props[0]!.id);
-        expect(ids).not.toContain(props[2]!.id);
+        // The same items, in the same order
+        expect((await getItems({ db })).map((i) => i.id)).toEqual(
+            props.map((p) => p.id),
+        );
     });
 
-    it("replaces every selected prop in one step from the props list", async ({
+    it("changes every selected prop's model in one step from the props list", async ({
         db,
         marchersAndPages,
     }) => {
@@ -481,15 +458,13 @@ describeDbTests("Replace with a 3D prop", (it) => {
         });
 
         fireEvent.click(
-            await screen.findByRole("button", {
-                name: "Replace with a 3D prop…",
-            }),
+            await screen.findByRole("button", { name: "Change model…" }),
         );
         const picker = await screen.findByTestId("prop-replace");
         expect(picker).toHaveTextContent("2 selected props");
         fireEvent.click(within(picker).getByRole("button", { name: /Crate/ }));
         fireEvent.click(
-            within(picker).getByRole("button", { name: "Replace" }),
+            within(picker).getByRole("button", { name: "Change model" }),
         );
 
         await waitFor(async () =>

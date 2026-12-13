@@ -6,10 +6,9 @@ import clsx from "clsx";
 import { Button } from "@openmarch/ui";
 import {
     allItemsQueryOptions,
-    replacePropsWithModelMutationOptions,
+    changePropsModelMutationOptions,
 } from "@/hooks/queries/useItems";
 import { showAssetsQueryOptions } from "@/hooks/queries/useShowAssets";
-import type { DatabaseItem } from "@/db-functions/items";
 import type { ShowAsset } from "@/db-functions/showAssets";
 import type { Size3 } from "@/db-functions/itemReplace";
 import { showAssetRefValue } from "@/showAssets/ref";
@@ -31,7 +30,7 @@ import {
 } from "../modelImport/ImportedModels";
 import ModelImportReview from "../modelImport/ModelImportReview";
 
-/** A model a prop can be replaced with */
+/** A model a prop can change to */
 export interface ModelChoice {
     /** The `items.model` value that names it */
     value: string;
@@ -68,20 +67,18 @@ export function modelChoiceGroups(
 }
 
 export interface PropReplaceProps {
-    /** The props to replace (`items.id`) */
+    /** The props whose model changes (`items.id`) */
     itemIds: readonly number[];
-    /** Leaves without a change */
+    /** Leaves: on Cancel, and after the change */
     onBack: () => void;
-    /** After the replace: the props now in each place */
-    onReplaced: (items: readonly DatabaseItem[]) => void;
     /** A model to start picked: one just imported from here */
     picked?: string | null;
 }
 
 /**
- * The Props panel's Replace with a 3D prop view: pick one of the show's models, or import one,
- * and Replace makes a new prop wearing it in each prop's place, in one undo step
- * (`replacePropsWithModel`). The new props end up selected.
+ * The Props panel's Change model view: pick one of the show's models, or import one, and Change
+ * model gives it to each prop in place, in one undo step (`changePropsModel`). The props end up
+ * selected.
  */
 export default function PropReplaceContents(props: PropReplaceProps) {
     const { itemIds, onBack, picked } = props;
@@ -96,7 +93,8 @@ export default function PropReplaceContents(props: PropReplaceProps) {
         [items, itemIds],
     );
     const [choice, setChoice] = useState<string | null>(picked ?? null);
-    const replace = useReplace(props, targets);
+    const change = useChangeModel(props, targets);
+    const hintId = useId();
     const chosen = groups
         .flatMap((g) => g.choices)
         .find((c) => c.value === choice);
@@ -106,7 +104,18 @@ export default function PropReplaceContents(props: PropReplaceProps) {
     const changing = chosen
         ? targets.filter((item) => item.model !== chosen.value)
         : targets;
-    const skipped = targets.length - changing.length;
+    // Nothing to change: the intro names every prop, and the footer says why
+    const introFor = changing.length > 0 ? changing : targets;
+    const skipped = changing.length > 0 ? targets.length - changing.length : 0;
+    // Why Change model is greyed out, if it is
+    const reason = !chosen ? (
+        <T keyName="props.changeModel.pickFirst" />
+    ) : changing.length === 0 ? (
+        <T
+            keyName="props.changeModel.allWear"
+            params={{ count: targets.length }}
+        />
+    ) : null;
 
     return (
         <div
@@ -114,27 +123,27 @@ export default function PropReplaceContents(props: PropReplaceProps) {
             data-testid="prop-replace"
         >
             <ItemPanelHeader
-                title={<T keyName="props.replace.title" />}
+                title={<T keyName="props.changeModel.title" />}
                 onBack={onBack}
             />
             <div className="flex w-[28rem] grow flex-col gap-16 overflow-y-auto">
                 <p className="text-body text-text-subtitle">
-                    {changing.length === 1 ? (
+                    {introFor.length === 1 ? (
                         <T
-                            keyName="props.replace.introOne"
-                            params={{ name: itemLabel(changing[0]!) }}
+                            keyName="props.changeModel.introOne"
+                            params={{ name: itemLabel(introFor[0]!) }}
                         />
                     ) : (
                         <T
-                            keyName="props.replace.introMany"
-                            params={{ count: changing.length }}
+                            keyName="props.changeModel.introMany"
+                            params={{ count: introFor.length }}
                         />
                     )}
                     {skipped > 0 && (
                         <>
                             {" "}
                             <T
-                                keyName="props.replace.skipped"
+                                keyName="props.changeModel.skipped"
                                 params={{ count: skipped }}
                             />
                         </>
@@ -153,35 +162,43 @@ export default function PropReplaceContents(props: PropReplaceProps) {
                     />
                 ))}
             </div>
-            <footer className="border-stroke flex justify-end gap-8 border-t pt-12">
+            <footer className="border-stroke flex items-center justify-end gap-8 border-t pt-12">
+                {reason && (
+                    <p
+                        id={hintId}
+                        className="text-sub text-text-subtitle mr-auto"
+                        data-testid="prop-replace-hint"
+                    >
+                        {reason}
+                    </p>
+                )}
                 <Button size="compact" variant="secondary" onClick={onBack}>
-                    <T keyName="props.replace.cancel" />
+                    <T keyName="props.changeModel.cancel" />
                 </Button>
                 <Button
                     size="compact"
                     variant="primary"
                     disabled={
-                        !chosen || changing.length === 0 || replace.isPending
+                        !chosen || changing.length === 0 || change.isPending
                     }
-                    onClick={() => chosen && replace.run(chosen, changing)}
+                    aria-describedby={reason ? hintId : undefined}
+                    onClick={() => chosen && change.run(chosen, changing)}
                     data-testid="prop-replace-confirm"
                 >
-                    <T keyName="props.replace.confirm" />
+                    <T keyName="props.changeModel.confirm" />
                 </Button>
             </footer>
         </div>
     );
 }
 
-/** Replace (which carries the new props' settings), then their selection, then `onReplaced` */
-function useReplace(
-    { onReplaced }: PropReplaceProps,
+/** Change model, then the props' selection, then back */
+function useChangeModel(
+    { onBack }: PropReplaceProps,
     targets: readonly ItemWithMarcher[],
 ) {
     const queryClient = useQueryClient();
-    const mutation = useMutation(
-        replacePropsWithModelMutationOptions(queryClient),
-    );
+    const mutation = useMutation(changePropsModelMutationOptions(queryClient));
     const { setSelectedMarchers } = useSelectedMarchers()!;
     const run = (chosen: ModelChoice, changing: readonly ItemWithMarcher[]) =>
         mutation.mutate(
@@ -191,18 +208,12 @@ function useReplace(
                 sizeM: chosen.sizeM,
             })),
             {
-                onSuccess: (replaced) => {
-                    // Their drills are the old props': select them as the field does
+                onSuccess: () => {
+                    // Select them as the field does
                     setSelectedMarchers(
                         targets.map((item) => dbMarcherToMarcher(item.marcher)),
                     );
-                    // The props now in each place, the ones left as they were too
-                    const newFor = new Map(
-                        changing.map((item, i) => [item.id, replaced[i]!]),
-                    );
-                    onReplaced(
-                        targets.map((item) => newFor.get(item.id) ?? item),
-                    );
+                    onBack();
                 },
             },
         );
@@ -248,10 +259,10 @@ function ChoiceGroup({
     return (
         <section
             className="flex flex-col gap-12"
-            aria-label={t(`props.replace.${group.id}`)}
+            aria-label={t(`props.changeModel.${group.id}`)}
         >
             <h5 className="text-text/70 text-body font-medium">
-                <T keyName={`props.replace.${group.id}`} />
+                <T keyName={`props.changeModel.${group.id}`} />
             </h5>
             <div className="grid grid-cols-4 gap-6">
                 <button
@@ -279,7 +290,7 @@ function ChoiceGroup({
             </div>
             {group.choices.length === 0 && (
                 <p className="text-sub text-text-subtitle">
-                    <T keyName="props.replace.empty" />
+                    <T keyName="props.changeModel.empty" />
                 </p>
             )}
         </section>
@@ -300,7 +311,7 @@ function ChoiceTile({
     const { t } = useTranslate();
     const lengths = useShowLengths();
     const detailId = useId();
-    const label = t("props.replace.pick", { name: choice.name });
+    const label = t("props.changeModel.pick", { name: choice.name });
     return (
         <button
             type="button"
@@ -339,7 +350,7 @@ function ChoiceTile({
                 className="text-sub text-text-subtitle min-w-0 truncate px-2 leading-tight tabular-nums"
             >
                 {current
-                    ? t("props.replace.current")
+                    ? t("props.changeModel.current")
                     : t("frontEnsemble.footprintSize", {
                           width: lengths.format(choice.sizeM.width),
                           depth: lengths.format(choice.sizeM.depth),

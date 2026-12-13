@@ -1,20 +1,22 @@
 /**
- * Replace with a 3D prop: a prop's look changes to an imported model by making a new item, since
- * a different model is a different item (ADR 0010 D-9, props-spec section 4).
+ * Change model: a prop takes another model in place, as equipment does (`updateItems` with a
+ * model and footprint), in one undo step (ADR 0010 D-9, amendment 2026-12-11).
  *
- * The new `items` row takes over the old prop's drill: its `marchers` row, and with it the name,
- * drill number, home, moves, holds, cues, tags and shape membership, none of which is copied or
- * rewritten. It copies the old row's surface, color and lock, and each Outline change keeps its
- * count, turn, transition and roll-out, sized so the model's height is the old Outline's (model
- * props scale uniformly only, ADR 0010 amendment 2026-11-15). Then the old row goes. All of it is
- * one edit, so one undo brings the old prop back as it was.
+ * Its `items.model` changes and each of its Outline changes is resized, so the model's height is
+ * the old Outline's (model props scale uniformly only, ADR 0010 amendment 2026-11-15). Its surface
+ * is set as placing the model sets it (`modelPropSurface`): a flat model is a Floor prop, one that
+ * stands up an obstacle, which drops a roll-out; a Platform prop stays one. Everything else stays: the item's id, so its
+ * hidden and name settings and its place in the list; its drill, with its name, moves, holds,
+ * cues, tags and shape membership; its color and lock; and each Outline change's count and
+ * transition. One undo brings the old model, surface and Outline back.
  */
-import { eq, inArray, sql } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { schema } from "@/global/database/db";
 import { hasModelHeight, proportionalSize } from "@/showAssets/libraryModels";
 import type { DbConnection, DbTransaction } from "./types";
 import { transactionWithHistory } from "./history";
-import type { DatabaseItem } from "./items";
+import { updateItemsInTransaction, type DatabaseItem } from "./items";
+import { modelPropSurface } from "@/items/newImportedProp";
 
 /** A model's real size, or an Outline's, in meters */
 export interface Size3 {
@@ -23,8 +25,8 @@ export interface Size3 {
     height: number;
 }
 
-/** One prop to replace with a model */
-export interface PropReplacement {
+/** One prop's new model */
+export interface PropModelChange {
     itemId: number;
     /** The `items.model` value of the model, such as `library:<id>@<version hash>` */
     model: string;
@@ -37,20 +39,18 @@ export interface PropReplacement {
  * some width and depth (`item_geometry_size_check`), and a flat model, such as an imported
  * standing plane, has none on one side.
  */
-export const MIN_REPLACEMENT_SIDE_M = 0.01;
+export const MIN_MODEL_SIDE_M = 0.01;
 
 const side = (n: number) =>
-    Number.isFinite(n) && n > MIN_REPLACEMENT_SIDE_M
-        ? n
-        : MIN_REPLACEMENT_SIDE_M;
+    Number.isFinite(n) && n > MIN_MODEL_SIDE_M ? n : MIN_MODEL_SIDE_M;
 const height = (n: number) => (Number.isFinite(n) && n > 0 ? n : 0);
 
 /**
  * The size a model draws at in place of an Outline: as tall as the Outline, its footprint in the
  * model's proportions. The model's own size for an Outline with no height (a Floor prop) or a
- * model with none (a flat one). No footprint side is below {@link MIN_REPLACEMENT_SIDE_M}.
+ * model with none (a flat one). No footprint side is below {@link MIN_MODEL_SIDE_M}.
  */
-export function replacementSize(outline: Size3, sizeM: Size3): Size3 {
+export function modelOutlineSize(outline: Size3, sizeM: Size3): Size3 {
     const sized =
         hasModelHeight(sizeM) && hasModelHeight(outline)
             ? proportionalSize(sizeM, "height", outline.height)
@@ -66,94 +66,73 @@ export function replacementSize(outline: Size3, sizeM: Size3): Size3 {
 }
 
 /**
- * Replaces each prop with a new prop wearing its model, on the old prop's drill (above). A prop
- * already wearing the model is left as it is. Throws for an item that isn't a prop or doesn't
- * exist, so nothing changes.
+ * Changes each prop's model in place (above). A prop already wearing the model is left as it is.
+ * Throws for an item that isn't a prop or doesn't exist, so nothing changes.
  *
- * @returns the props that now stand in each place, in the order asked
+ * @returns the props, in the order asked
  */
-export async function replacePropsWithModelInTransaction({
+export async function changePropsModelInTransaction({
     tx,
-    replacements,
+    changes,
 }: {
     tx: DbTransaction;
-    replacements: readonly PropReplacement[];
+    changes: readonly PropModelChange[];
 }): Promise<DatabaseItem[]> {
     const out: DatabaseItem[] = [];
-    for (const { itemId, model, sizeM } of replacements) {
-        const old = await tx
+    for (const { itemId, model, sizeM } of changes) {
+        const item = await tx
             .select()
             .from(schema.items)
             .where(eq(schema.items.id, itemId))
             .get();
-        if (!old) throw new Error(`No item with id ${itemId}`);
-        if (old.kind !== "prop")
-            throw new Error("Only a prop can be replaced with a 3D prop");
-        if (old.model === model) {
-            out.push(old);
+        if (!item) throw new Error(`No item with id ${itemId}`);
+        if (item.kind !== "prop")
+            throw new Error("Only a prop's model changes here");
+        if (item.model === model) {
+            out.push(item);
             continue;
         }
+        // Floor or obstacle as placing the model sets it; a Platform, chosen on purpose, stays.
+        // An obstacle drops its roll-out here (`updateItemsInTransaction`)
+        const surfaceType =
+            item.surface_type === "platform"
+                ? "platform"
+                : modelPropSurface(sizeM.height);
+        await updateItemsInTransaction({
+            tx,
+            modifiedItems: [{ itemId, model, surfaceType }],
+        });
         const outline = await tx
             .select()
             .from(schema.item_geometry)
             .where(eq(schema.item_geometry.item_id, itemId))
             .all();
-        // A new id past every item's, the old one's too: the new prop is a different item, and
-        // SQLite would hand the freed largest id out again
-        const top = await tx
-            .select({ max: sql<number>`coalesce(max(${schema.items.id}), 0)` })
-            .from(schema.items)
-            .get();
-        // The Outline rows first, then the item: the drill (its marchers row) stays
-        await tx
-            .delete(schema.item_geometry)
-            .where(eq(schema.item_geometry.item_id, itemId))
-            .run();
-        await tx.delete(schema.items).where(eq(schema.items.id, itemId)).run();
-        const item = await tx
-            .insert(schema.items)
-            .values({
-                id: (top?.max ?? 0) + 1,
-                marcher_id: old.marcher_id,
-                kind: old.kind,
-                surface_type: old.surface_type,
-                color: old.color,
-                model,
-                locked: old.locked,
-                from_preset: old.from_preset,
-            })
-            .returning()
-            .get();
+        // Each row in place, so undo restores the same rows
         for (const row of outline)
             await tx
-                .insert(schema.item_geometry)
-                .values({
-                    item_id: item.id,
-                    beat_id: row.beat_id,
+                .update(schema.item_geometry)
+                .set({
                     // A model draws in its own outline, as a placed one does
                     outline_type: "rectangle",
                     custom_outline: null,
-                    ...replacementSize(row, sizeM),
-                    rotation: row.rotation,
-                    transition_length: row.transition_length,
-                    rolls_out: row.rolls_out,
-                    leading_edge: row.leading_edge,
+                    ...modelOutlineSize(row, sizeM),
                 })
+                .where(eq(schema.item_geometry.id, row.id))
                 .run();
-        out.push(item);
+        out.push({ ...item, model, surface_type: surfaceType });
     }
     return out;
 }
 
-/** `replacePropsWithModelInTransaction` as one undo step; none when nothing would change. */
-export async function replacePropsWithModel({
+/** `changePropsModelInTransaction` as one undo step; none when nothing would change. */
+export async function changePropsModel({
     db,
-    replacements,
+    changes,
 }: {
     db: DbConnection;
-    replacements: readonly PropReplacement[];
+    changes: readonly PropModelChange[];
 }): Promise<DatabaseItem[]> {
-    if (replacements.length === 0) return [];
+    if (changes.length === 0) return [];
     // An edit that writes nothing isn't an undo step (`transactionWithHistory` refuses one)
     const current = await db
         .select()
@@ -161,20 +140,20 @@ export async function replacePropsWithModel({
         .where(
             inArray(
                 schema.items.id,
-                replacements.map((r) => r.itemId),
+                changes.map((c) => c.itemId),
             ),
         )
         .all();
     const byId = new Map(current.map((item) => [item.id, item]));
     if (
-        replacements.every(
-            (r) =>
-                byId.get(r.itemId)?.model === r.model &&
-                byId.get(r.itemId)?.kind === "prop",
+        changes.every(
+            (c) =>
+                byId.get(c.itemId)?.model === c.model &&
+                byId.get(c.itemId)?.kind === "prop",
         )
     )
-        return replacements.map((r) => byId.get(r.itemId)!);
-    return transactionWithHistory(db, "replacePropsWithModel", (tx) =>
-        replacePropsWithModelInTransaction({ tx, replacements }),
+        return changes.map((c) => byId.get(c.itemId)!);
+    return transactionWithHistory(db, "changePropsModel", (tx) =>
+        changePropsModelInTransaction({ tx, changes }),
     );
 }

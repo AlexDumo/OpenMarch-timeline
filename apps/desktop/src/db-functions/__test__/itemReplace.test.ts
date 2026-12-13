@@ -5,6 +5,7 @@ import { getTestWithHistory } from "@/test/history";
 import { readTimelineTables } from "@/timeline/timelineRows";
 import { performRedo, performUndo } from "../history";
 import { moveMarchersInTarget } from "../timelineMoves";
+import { createCues, getCues } from "../cues";
 import {
     createItems,
     getItemGeometry,
@@ -14,15 +15,14 @@ import {
     type NewItemArgs,
 } from "../items";
 import {
-    MIN_REPLACEMENT_SIDE_M,
-    replacePropsWithModel,
-    replacementSize,
+    MIN_MODEL_SIDE_M,
+    changePropsModel,
+    modelOutlineSize,
 } from "../itemReplace";
 
 /**
- * Replace with a 3D prop (ADR 0010 D-9: a different model is a different item): a new `items`
- * row with the model takes over the old prop's drill, its marchers row, and the old row goes, in
- * one undo step.
+ * Change model (ADR 0010 D-9, amendment 2026-12-11): a prop's `items.model` and its Outline
+ * change in place, in one undo step, as equipment's model does.
  */
 
 const CRATE = "library:crate@" + "a".repeat(64);
@@ -58,7 +58,6 @@ const box = (
         width: 3,
         depth: 0.3,
         height: 2,
-        rotation: 10,
     },
     ...extra,
 });
@@ -69,43 +68,43 @@ const positionAt = async (db: DbConnection, marcherId: number, beat: number) =>
         beat,
     );
 
-describe("replacementSize", () => {
+describe("modelOutlineSize", () => {
     it("matches the old height, the footprint in the model's proportions", () => {
         expect(
-            replacementSize({ width: 3, depth: 0.3, height: 2 }, CRATE_SIZE),
+            modelOutlineSize({ width: 3, depth: 0.3, height: 2 }, CRATE_SIZE),
         ).toEqual({ width: 1, depth: 0.8, height: 2 });
     });
 
     it("falls back to the model's own size for a prop with no height", () => {
         expect(
-            replacementSize({ width: 3, depth: 3, height: 0 }, CRATE_SIZE),
+            modelOutlineSize({ width: 3, depth: 3, height: 0 }, CRATE_SIZE),
         ).toEqual(CRATE_SIZE);
     });
 
     it("falls back to the model's own size for a flat model", () => {
         expect(
-            replacementSize({ width: 3, depth: 3, height: 2 }, PANEL_SIZE),
+            modelOutlineSize({ width: 3, depth: 3, height: 2 }, PANEL_SIZE),
         ).toEqual(PANEL_SIZE);
     });
 
     it("keeps each side of the footprint at least the smallest one an Outline can have", () => {
         expect(
-            replacementSize({ width: 3, depth: 0.3, height: 2 }, BANNER_SIZE),
-        ).toEqual({ width: 4, depth: MIN_REPLACEMENT_SIDE_M, height: 2 });
+            modelOutlineSize({ width: 3, depth: 0.3, height: 2 }, BANNER_SIZE),
+        ).toEqual({ width: 4, depth: MIN_MODEL_SIDE_M, height: 2 });
         expect(
-            replacementSize(
+            modelOutlineSize(
                 { width: 3, depth: 3, height: 0 },
                 { width: Number.NaN, depth: -1, height: Number.NaN },
             ),
         ).toEqual({
-            width: MIN_REPLACEMENT_SIDE_M,
-            depth: MIN_REPLACEMENT_SIDE_M,
+            width: MIN_MODEL_SIDE_M,
+            depth: MIN_MODEL_SIDE_M,
             height: 0,
         });
     });
 });
 
-describeDbTests("replacePropsWithModel", (it) => {
+describeDbTests("changePropsModel", (it) => {
     const testWithHistory = getTestWithHistory(it, [
         schema.marchers,
         schema.items,
@@ -114,7 +113,7 @@ describeDbTests("replacePropsWithModel", (it) => {
     ]);
 
     testWithHistory(
-        "makes a new prop with the model on the old prop's drill, sized to its height, and removes the old one",
+        "keeps the prop's drill, moves, Platform surface, color and lock, and each Outline change's count and transition",
         async ({ db, marchersAndPages }) => {
             expect(marchersAndPages).toBeDefined();
             const beats = await beatsInOrder(db);
@@ -122,7 +121,7 @@ describeDbTests("replacePropsWithModel", (it) => {
                 db,
                 newItems: [box(beats[0]!)],
             });
-            // Moves over pages 1 and 2, and turns and shrinks on beat 9
+            // Moves over pages 1 and 2, and shrinks on beat 9
             await moveMarchersInTarget({
                 db,
                 target: { kind: "range", start: 1, end: 17 },
@@ -148,32 +147,28 @@ describeDbTests("replacePropsWithModel", (it) => {
                     width: 3,
                     depth: 0.3,
                     height: 1,
-                    rotation: 90,
                     transitionLength: 4,
                 },
             });
             const marcherBefore = (await getItems({ db }))[0]!.marcher;
 
-            const [replaced] = await replacePropsWithModel({
+            await changePropsModel({
                 db,
-                replacements: [
-                    { itemId: old!.id, model: CRATE, sizeM: CRATE_SIZE },
-                ],
+                changes: [{ itemId: old!.id, model: CRATE, sizeM: CRATE_SIZE }],
             });
 
             const items = await getItems({ db });
             expect(items).toHaveLength(1);
-            expect(replaced!.id).toBeGreaterThan(old!.id);
             expect(items[0]).toMatchObject({
-                id: replaced!.id,
+                id: old!.id,
                 marcher_id: old!.marcher_id,
                 kind: "prop",
                 model: CRATE,
+                // A Platform is chosen on purpose: it stays one
                 surface_type: "platform",
                 color: "rgba(255, 0, 0, 1)",
                 locked: true,
             });
-            // Its drill, name and moves are the old prop's
             expect(items[0]!.marcher).toEqual(marcherBefore);
             expect(await positionAt(db, old!.marcher_id, 0)).toEqual([
                 100, 100,
@@ -181,38 +176,133 @@ describeDbTests("replacePropsWithModel", (it) => {
             expect(await positionAt(db, old!.marcher_id, 17)).toEqual([
                 300, 200,
             ]);
-            // Each Outline change keeps its count, turn and transition; its height is the old one's
+            // Each Outline change keeps its count and transition; its height is the old one's
             expect(
                 (await getItemGeometry({ db })).map((g) => ({
                     item: g.item_id,
                     beat: g.beat_id,
-                    outline: g.outline_type,
                     size: [g.width, g.depth, g.height],
-                    rotation: g.rotation,
                     transition: g.transition_length,
                 })),
             ).toEqual([
                 {
-                    item: replaced!.id,
+                    item: old!.id,
                     beat: beats[0],
-                    outline: "rectangle",
                     size: [1, 0.8, 2],
-                    rotation: 10,
                     transition: 1,
                 },
                 {
-                    item: replaced!.id,
+                    item: old!.id,
                     beat: beats[9],
-                    outline: "rectangle",
                     size: [0.5, 0.4, 1],
-                    rotation: 90,
                     transition: 4,
                 },
             ]);
         },
     );
 
-    it("is one undo step that brings the old prop back exactly, and redo replaces it again", async ({
+    testWithHistory(
+        "changes the prop's model in place: same id, place in the list, drill and cues, and one undo brings the old model and Outline back",
+        async ({ db, marchersAndPages }) => {
+            expect(marchersAndPages).toBeDefined();
+            const beats = await beatsInOrder(db);
+            const [riser, ramp] = await createItems({
+                db,
+                newItems: [
+                    box(beats[0]!),
+                    box(beats[0]!, { name: "Ramp", home: [200, 100] }),
+                ],
+            });
+            await setItemGeometry({
+                db,
+                itemId: riser!.id,
+                beatId: beats[9]!,
+                geometry: {
+                    outlineType: "polygon",
+                    width: 3,
+                    depth: 0.3,
+                    height: 1,
+                    customOutline: [
+                        [0, 0],
+                        [1, 0],
+                        [0, 1],
+                    ],
+                },
+            });
+            // The prop's turn lives in its Facing cue (ADR 0015)
+            await createCues({
+                db,
+                newCues: [
+                    {
+                        type: "facing",
+                        beatId: beats[4]!,
+                        value: "builtin:facing.angle",
+                        settings: { degrees: 90 },
+                        marcherIds: [riser!.marcher_id],
+                        transition: 4,
+                    },
+                ],
+            });
+            const snapshot = async () => ({
+                items: await getItems({ db }),
+                geometry: await getItemGeometry({ db }),
+                cues: await getCues({ db }),
+            });
+            const before = await snapshot();
+
+            const [changed] = await changePropsModel({
+                db,
+                changes: [
+                    { itemId: riser!.id, model: CRATE, sizeM: CRATE_SIZE },
+                ],
+            });
+
+            const after = await snapshot();
+            expect(changed).toMatchObject({ id: riser!.id, model: CRATE });
+            // The same items, in the same order, on the same drills
+            expect(after.items.map((i) => [i.id, i.marcher_id])).toEqual([
+                [riser!.id, riser!.marcher_id],
+                [ramp!.id, ramp!.marcher_id],
+            ]);
+            expect(after.items.map((i) => i.marcher)).toEqual(
+                before.items.map((i) => i.marcher),
+            );
+            // The same Outline rows, each wearing the model's outline at its height
+            expect(after.geometry.map((g) => [g.id, g.item_id])).toEqual(
+                before.geometry.map((g) => [g.id, g.item_id]),
+            );
+            expect(
+                after.geometry
+                    .filter((g) => g.item_id === riser!.id)
+                    .map((g) => [
+                        g.outline_type,
+                        g.custom_outline,
+                        g.width,
+                        g.depth,
+                        g.height,
+                    ]),
+            ).toEqual([
+                ["rectangle", null, 1, 0.8, 2],
+                ["rectangle", null, 0.5, 0.4, 1],
+            ]);
+            // Its Facing cue stays as it was
+            expect(after.cues).toEqual(before.cues);
+            expect(after.cues).toEqual([
+                expect.objectContaining({
+                    type: "facing",
+                    settings: { degrees: 90 },
+                    marcherIds: [riser!.marcher_id],
+                }),
+            ]);
+
+            await performUndo(db);
+            expect(await snapshot()).toEqual(before);
+            await performRedo(db);
+            expect(await snapshot()).toEqual(after);
+        },
+    );
+
+    it("changes several props in one undo step", async ({
         db,
         marchersAndPages,
     }) => {
@@ -231,16 +321,18 @@ describeDbTests("replacePropsWithModel", (it) => {
         });
         const before = await snapshot();
 
-        await replacePropsWithModel({
+        await changePropsModel({
             db,
-            replacements: created.map((item) => ({
+            changes: created.map((item) => ({
                 itemId: item.id,
                 model: CRATE,
                 sizeM: CRATE_SIZE,
             })),
         });
         const after = await snapshot();
-        expect(after.items.map((i) => i.model)).toEqual([CRATE, CRATE]);
+        expect(after.items.map((i) => [i.id, i.model])).toEqual(
+            created.map((item) => [item.id, CRATE]),
+        );
 
         await performUndo(db);
         expect(await snapshot()).toEqual(before);
@@ -260,18 +352,16 @@ describeDbTests("replacePropsWithModel", (it) => {
         });
         const before = await getItems({ db });
 
-        const result = await replacePropsWithModel({
+        const result = await changePropsModel({
             db,
-            replacements: [
-                { itemId: item!.id, model: CRATE, sizeM: CRATE_SIZE },
-            ],
+            changes: [{ itemId: item!.id, model: CRATE, sizeM: CRATE_SIZE }],
         });
 
         expect(result.map((i) => i.id)).toEqual([item!.id]);
         expect(await getItems({ db })).toEqual(before);
     });
 
-    it("replaces a model prop with another model, and a floor prop at the model's own size", async ({
+    it("changes a model prop to another model, and a floor prop at the model's own size, standing up as an obstacle", async ({
         db,
         marchersAndPages,
     }) => {
@@ -297,14 +387,17 @@ describeDbTests("replacePropsWithModel", (it) => {
             ],
         });
 
-        const [replaced] = await replacePropsWithModel({
+        const [changed] = await changePropsModel({
             db,
-            replacements: [
-                { itemId: floor!.id, model: CRATE, sizeM: CRATE_SIZE },
-            ],
+            changes: [{ itemId: floor!.id, model: CRATE, sizeM: CRATE_SIZE }],
         });
 
-        expect(replaced).toMatchObject({ model: CRATE, surface_type: "floor" });
+        // A model that stands up is an obstacle, as one placed from Props is
+        expect(changed).toMatchObject({
+            id: floor!.id,
+            model: CRATE,
+            surface_type: "obstacle",
+        });
         // A model draws in its own outline: the drawn polygon goes
         expect(await getItemGeometry({ db })).toEqual([
             expect.objectContaining({
@@ -317,7 +410,73 @@ describeDbTests("replacePropsWithModel", (it) => {
         ]);
     });
 
-    it("replaces a prop with a model that has no depth, such as a flat standing banner", async ({
+    testWithHistory(
+        "sets the surface as placing the model would: a rolled-out floor prop that stands up is an obstacle, and one undo brings the floor and roll-out back",
+        async ({ db, marchersAndPages }) => {
+            expect(marchersAndPages).toBeDefined();
+            const beats = await beatsInOrder(db);
+            const [tarp, mat] = await createItems({
+                db,
+                newItems: [
+                    box(beats[0]!, {
+                        surfaceType: "floor",
+                        geometry: {
+                            outlineType: "rectangle",
+                            width: 4,
+                            depth: 2,
+                            rollsOutFrom: "front",
+                        },
+                    }),
+                    box(beats[0]!, {
+                        name: "Mat",
+                        surfaceType: "obstacle",
+                        home: [200, 100],
+                    }),
+                ],
+            });
+            const snapshot = async () => ({
+                items: await getItems({ db }),
+                geometry: await getItemGeometry({ db }),
+            });
+            const before = await snapshot();
+
+            await changePropsModel({
+                db,
+                changes: [
+                    { itemId: tarp!.id, model: CRATE, sizeM: CRATE_SIZE },
+                    { itemId: mat!.id, model: PANEL, sizeM: PANEL_SIZE },
+                ],
+            });
+
+            const after = await snapshot();
+            expect(after.items.map((i) => [i.id, i.surface_type])).toEqual([
+                [tarp!.id, "obstacle"],
+                [mat!.id, "floor"],
+            ]);
+            // Only a Floor prop rolls out
+            expect(
+                after.geometry.map((g) => [
+                    g.item_id,
+                    g.rolls_out,
+                    g.leading_edge,
+                ]),
+            ).toEqual([
+                [tarp!.id, 0, null],
+                [mat!.id, 0, null],
+            ]);
+
+            await performUndo(db);
+            expect(await snapshot()).toEqual(before);
+            expect(before.geometry[0]).toMatchObject({
+                rolls_out: 1,
+                leading_edge: "front",
+            });
+            await performRedo(db);
+            expect(await snapshot()).toEqual(after);
+        },
+    );
+
+    it("changes a prop to a model that has no depth, such as a flat standing banner", async ({
         db,
         marchersAndPages,
     }) => {
@@ -325,19 +484,17 @@ describeDbTests("replacePropsWithModel", (it) => {
         const beats = await beatsInOrder(db);
         const [old] = await createItems({ db, newItems: [box(beats[0]!)] });
 
-        const [replaced] = await replacePropsWithModel({
+        const [changed] = await changePropsModel({
             db,
-            replacements: [
-                { itemId: old!.id, model: BANNER, sizeM: BANNER_SIZE },
-            ],
+            changes: [{ itemId: old!.id, model: BANNER, sizeM: BANNER_SIZE }],
         });
 
-        expect(replaced).toMatchObject({ model: BANNER });
+        expect(changed).toMatchObject({ id: old!.id, model: BANNER });
         expect(await getItemGeometry({ db })).toEqual([
             expect.objectContaining({
-                item_id: replaced!.id,
+                item_id: old!.id,
                 width: 4,
-                depth: MIN_REPLACEMENT_SIDE_M,
+                depth: MIN_MODEL_SIDE_M,
                 height: 2,
             }),
         ]);
@@ -369,20 +526,18 @@ describeDbTests("replacePropsWithModel", (it) => {
         const before = await getItems({ db });
 
         await expect(
-            replacePropsWithModel({
+            changePropsModel({
                 db,
-                replacements: [
+                changes: [
                     { itemId: prop!.id, model: CRATE, sizeM: CRATE_SIZE },
                     { itemId: rifle!.id, model: CRATE, sizeM: CRATE_SIZE },
                 ],
             }),
         ).rejects.toThrow(/only a prop/i);
         await expect(
-            replacePropsWithModel({
+            changePropsModel({
                 db,
-                replacements: [
-                    { itemId: 9999, model: CRATE, sizeM: CRATE_SIZE },
-                ],
+                changes: [{ itemId: 9999, model: CRATE, sizeM: CRATE_SIZE }],
             }),
         ).rejects.toThrow(/no item/i);
         expect(await getItems({ db })).toEqual(before);

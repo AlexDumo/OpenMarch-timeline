@@ -2132,7 +2132,7 @@
             "outline": "Couldn't change the prop's outline",
             "update": "Couldn't change the prop",
             "preset": "Couldn't apply the preset",
-            "replace": "Couldn't replace the prop"
+            "changeModel": "Couldn't change the prop's model"
         },
         "height": "Height",
         "lengthUnreadable": "Couldn't read “{text}” as a length. Type it like 4 ft 6 in, 4.5 ft or 1.4 m.",
@@ -2346,19 +2346,21 @@
             "label": "Model",
             "none": "Plain block",
             "missing": "Missing model",
-            "replace": "Replace with a 3D prop…"
+            "change": "Change model…"
         },
-        "replace": {
-            "title": "Replace with a 3D prop",
-            "introOne": "Pick a model for {name}. A new prop wearing it takes this prop's place on every count, as tall as it is now.",
-            "introMany": "Pick a model for the {count, plural, one {# selected prop} other {# selected props}}. A new prop wearing it takes each one's place on every count, as tall as it is now.",
+        "changeModel": {
+            "title": "Change model",
+            "introOne": "Pick a model for {name}. It wears it on every count, as tall as it is now.",
+            "introMany": "Pick a model for the {count, plural, one {# selected prop} other {# selected props}}. Each wears it on every count, as tall as it is now.",
             "skipped": "{count, plural, one {# selected prop already wears it and stays as it is.} other {# selected props already wear it and stay as they are.}}",
             "imported": "This show's models",
             "empty": "This show has no models yet. Import one to use it here.",
             "current": "Current",
             "pick": "Use {name}",
+            "pickFirst": "Pick a model first.",
+            "allWear": "{count, plural, one {The prop already wears this model.} other {Every selected prop already wears this model.}} Pick another.",
             "cancel": "Cancel",
-            "confirm": "Replace"
+            "confirm": "Change model"
         }
     },
     "frontEnsemble": {

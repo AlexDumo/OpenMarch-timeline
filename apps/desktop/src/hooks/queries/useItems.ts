@@ -10,21 +10,16 @@ import {
     deleteMarchers,
     getItemGeometry,
     getItems,
-    replacePropsWithModel,
+    changePropsModel,
     setItemGeometry,
     updateItems,
     type ApplyPitPresetArgs,
     type ItemGeometryArgs,
     type ModifiedItemArgs,
     type NewItemArgs,
-    type PropReplacement,
+    type PropModelChange,
 } from "@/db-functions";
 import { conToastError } from "@/utilities/utils";
-import {
-    carriedVersion,
-    carryReplacedPropSettings,
-    dropUndoneCarries,
-} from "@/items/propDisplaySettings";
 import tolgee from "@/global/singletons/Tolgee";
 import { DEFAULT_STALE_TIME } from "./constants";
 import { marcherKeys } from "./useMarchers";
@@ -43,9 +38,9 @@ export const itemGeometryKeys = {
 };
 
 /**
- * After items are added or removed: their marchers rows, canvas visuals, items and Outlines, and
- * the cues. A prop's turn is a Facing cue: one made turned gets a cue, and a deleted one leaves its
- * cues (a cue left with nobody goes too). A new marcher can take a deleted one's id, so cues kept
+ * After items are added, removed or change model: their marchers rows, canvas visuals, items and
+ * Outlines, and the cues. A prop's turn is a Facing cue: one made turned gets a cue, and a deleted
+ * one leaves its cues (a cue left with nobody goes too). A new marcher can take a deleted one's id, so cues kept
  * from before would turn the next prop made.
  */
 export const invalidateItemsAndMarchers = async (qc: QueryClient) => {
@@ -60,13 +55,7 @@ export const invalidateItemsAndMarchers = async (qc: QueryClient) => {
 export const allItemsQueryOptions = () =>
     queryOptions({
         queryKey: itemKeys.all(),
-        queryFn: async () => {
-            const readAfter = carriedVersion();
-            const items = await getItems({ db });
-            // An undone replace's settings go before a later prop can get its id
-            dropUndoneCarries(items, readAfter);
-            return items;
-        },
+        queryFn: () => getItems({ db }),
         staleTime: DEFAULT_STALE_TIME,
     });
 
@@ -130,33 +119,14 @@ export const deleteItemsMutationOptions = (qc: QueryClient) =>
         },
     });
 
-/**
- * Replaces props with new props wearing a model, on their drills, in one undo step
- * (`replacePropsWithModel`), and gives each new prop the old one's hidden and name settings, here
- * so they carry even when the panel that asked has closed. Resolves to the props now in each place.
- */
-export const replacePropsWithModelMutationOptions = (qc: QueryClient) =>
+/** Changes props' models in place, in one undo step (`changePropsModel`) */
+export const changePropsModelMutationOptions = (qc: QueryClient) =>
     mutationOptions({
-        mutationFn: (replacements: PropReplacement[]) =>
-            replacePropsWithModel({ db, replacements }),
-        onSuccess: (replaced, replacements) => {
-            carryReplacedPropSettings(
-                replacements.flatMap((r, i) =>
-                    replaced[i] && replaced[i].id !== r.itemId
-                        ? [
-                              {
-                                  from: r.itemId,
-                                  to: replaced[i].id,
-                                  marcherId: replaced[i].marcher_id,
-                              },
-                          ]
-                        : [],
-                ),
-            );
-            return invalidateItemsAndMarchers(qc);
-        },
+        mutationFn: (changes: PropModelChange[]) =>
+            changePropsModel({ db, changes }),
+        onSuccess: () => invalidateItemsAndMarchers(qc),
         onError: (e, variables) => {
-            conToastError(tolgee.t("props.errors.replace"), e, variables);
+            conToastError(tolgee.t("props.errors.changeModel"), e, variables);
         },
     });
 

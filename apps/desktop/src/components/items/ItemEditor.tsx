@@ -209,16 +209,16 @@ const withinATurn = (degrees: number) => ((degrees % 360) + 360) % 360 || 0;
 
 /**
  * An item's edit view, shared by the Props and Front ensemble panels: its name, its model (a
- * prop's with Replace with a 3D prop… when `onReplaceModel` is given; equipment's variant), its
- * lock, its color and surface (for a prop), and its Outline at the playhead.
+ * prop's with Change model… when `onChangeModel` is given; equipment's variant), its lock, its
+ * color and surface (for a prop), and its Outline at the playhead.
  */
 export function ItemEditor({
     itemId,
-    onReplaceModel,
+    onChangeModel,
 }: {
     itemId: number;
-    /** Opens Replace with a 3D prop for this prop */
-    onReplaceModel?: () => void;
+    /** Opens Change model for this prop */
+    onChangeModel?: () => void;
 }) {
     const { t } = useTranslate();
     const queryClient = useQueryClient();
@@ -335,8 +335,8 @@ export function ItemEditor({
                     }}
                 />
             </label>
-            {item.kind === "prop" && onReplaceModel && (
-                <PropModelRow item={item} onReplace={onReplaceModel} />
+            {item.kind === "prop" && onChangeModel && (
+                <PropModelRow item={item} onChangeModel={onChangeModel} />
             )}
             <EquipmentModelControl item={item} />
             <label className="text-body flex items-center justify-between gap-12">

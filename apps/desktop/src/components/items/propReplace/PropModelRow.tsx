@@ -34,14 +34,14 @@ export function propModelShown(
 
 /**
  * A prop's Model row in its Edit panel: the model it's drawn as (its picture and name, or a plain
- * block), and Replace with a 3D prop…, which `onReplace` opens.
+ * block), and Change model…, which `onChangeModel` opens.
  */
 export default function PropModelRow({
     item,
-    onReplace,
+    onChangeModel,
 }: {
     item: ItemWithMarcher;
-    onReplace: () => void;
+    onChangeModel: () => void;
 }) {
     const { t } = useTranslate();
     const { data: assets } = useQuery(showAssetsQueryOptions());
@@ -80,9 +80,9 @@ export default function PropModelRow({
                     size="compact"
                     variant="secondary"
                     className="shrink-0"
-                    onClick={onReplace}
+                    onClick={onChangeModel}
                 >
-                    <T keyName="props.model.replace" />
+                    <T keyName="props.model.change" />
                 </Button>
             </div>
         </div>

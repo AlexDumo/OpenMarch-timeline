@@ -80,15 +80,12 @@ export function PropListContents({
                     <PropList
                         onEdit={(item) =>
                             setContent(
-                                <PropEditContents
-                                    itemId={item.id}
-                                    marcherId={item.marcher_id}
-                                />,
+                                <PropEditContents itemId={item.id} />,
                                 "props",
                             )
                         }
-                        onReplace={(selected) =>
-                            showPropReplace(
+                        onChangeModel={(selected) =>
+                            showChangeModel(
                                 selected.map((item) => item.id),
                                 () => setContent(<PropListContents />, "props"),
                             )
@@ -132,41 +129,23 @@ function PropToolSelector() {
     );
 }
 
-/**
- * Opens Replace with a 3D prop for these props. After the replace, one prop's Edit view shows the
- * new prop; several go back to the list.
- */
-function showPropReplace(itemIds: readonly number[], onBack: () => void) {
-    const { setContent } = useSidebarModalStore.getState();
-    setContent(
-        <PropReplaceContents
-            itemIds={itemIds}
-            onBack={onBack}
-            onReplaced={(replaced) =>
-                setContent(
-                    replaced.length === 1 ? (
-                        <PropEditContents
-                            itemId={replaced[0]!.id}
-                            marcherId={replaced[0]!.marcher_id}
-                        />
-                    ) : (
-                        <PropListContents />
-                    ),
-                    "props",
-                )
-            }
-        />,
-        "props",
-    );
+/** Opens Change model for these props; it goes back with `onBack`, after a change too */
+function showChangeModel(itemIds: readonly number[], onBack: () => void) {
+    useSidebarModalStore
+        .getState()
+        .setContent(
+            <PropReplaceContents itemIds={itemIds} onBack={onBack} />,
+            "props",
+        );
 }
 
 function PropList({
     onEdit,
-    onReplace,
+    onChangeModel,
 }: {
     onEdit: (item: ItemWithMarcher) => void;
-    /** Replace with a 3D prop for the selected props */
-    onReplace: (selected: readonly ItemWithMarcher[]) => void;
+    /** Change model for the selected props */
+    onChangeModel: (selected: readonly ItemWithMarcher[]) => void;
 }) {
     const { t } = useTranslate();
     const { data: items } = useQuery(allItemsQueryOptions());
@@ -202,9 +181,9 @@ function PropList({
                         size="compact"
                         variant="secondary"
                         className="self-start"
-                        onClick={() => onReplace(selectedProps)}
+                        onClick={() => onChangeModel(selectedProps)}
                     >
-                        <T keyName="props.model.replace" />
+                        <T keyName="props.model.change" />
                     </Button>
                 </div>
             )}
@@ -226,28 +205,10 @@ function PropList({
     );
 }
 
-/**
- * A prop's Edit view. Given its drill (`marcherId`), it follows the prop on it: Replace with a 3D
- * prop, and its undo, put a different item on the same drill.
- */
-export function PropEditContents({
-    itemId,
-    marcherId,
-}: {
-    itemId: number;
-    marcherId?: number;
-}) {
+export function PropEditContents({ itemId }: { itemId: number }) {
     const { setContent } = useSidebarModalStore();
-    const { data: items } = useQuery(allItemsQueryOptions());
-    const shownId =
-        items?.find(
-            (item) => item.marcher_id === marcherId && item.kind === "prop",
-        )?.id ?? itemId;
     const back = () =>
-        setContent(
-            <PropEditContents itemId={shownId} marcherId={marcherId} />,
-            "props",
-        );
+        setContent(<PropEditContents itemId={itemId} />, "props");
     return (
         <div className="animate-scale-in text-text flex h-full w-fit flex-col gap-16">
             <ItemPanelHeader
@@ -256,8 +217,8 @@ export function PropEditContents({
             />
             <div className="flex w-[28rem] grow flex-col gap-16 overflow-y-auto">
                 <ItemEditor
-                    itemId={shownId}
-                    onReplaceModel={() => showPropReplace([shownId], back)}
+                    itemId={itemId}
+                    onChangeModel={() => showChangeModel([itemId], back)}
                 />
             </div>
         </div>
