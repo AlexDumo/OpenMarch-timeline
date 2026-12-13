@@ -281,11 +281,20 @@ can add values of its own, such as a section's equipment.
   trail ("Trail"). Snap by default.
 - **Position, battery:** playing ("Play"), sticks in ("In"), sticks down
   ("Down").
-- **Position, guard:** flag set ("Set"), port ("Port"); rifle right flat
-  ("R flat"), left flat ("L flat"), vertical ("Vert"); sabre set ("Set"). Tosses and spins, momentary only: flag drop spin and
-  single toss and rifle drop spin, 2 counts by default; the rifle's and the
-  sabre's toss ("Toss"), thrown by its number (the cue's `turns` setting, 1
-  to 10), 1 count by default.
+- **Position, guard:** flag carry ("Carry", the default; it was set), right
+  shoulder ("R shoulder"; it was port), left shoulder ("L shoulder"), front,
+  back, right and left angle ("Front", "Back", "R angle", "L angle"), flat
+  right and flat left ("Flat R", "Flat L"), slam ("Slam"); rifle right flat
+  ("R flat"), left flat ("L flat"), vertical ("Vert") and the rest of the
+  rifle's in [guard/rifle.md](guard/rifle.md); sabre right flat ("R flat",
+  the default; it was set), left flat ("L flat"), vertical ("Vert"). Spins,
+  momentary only, 2 counts by default: the flag's, the rifle's and the
+  sabre's drop spin ("Drop") and the rifle's and the sabre's left spin
+  ("L spin", "Left"). Tosses, momentary only, 1 count by default, thrown by their
+  number (the cue's `turns` setting): the flag's toss (1 to 4), the rifle's
+  toss and the sabre's hilt toss ("Hilt"; 1 to 10), the sabre's blade toss
+  ("Blade"; 1 to 3); and the flag's pop ("Pop"), which has no number. The
+  families' own pages are in [guard/](guard/README.md).
 - **Silk:** plain ("Plain"), in the section's 2D color by default.
 - **Look:** band ("Band"), guard ("Guard").
 - **Facing:** front, back, side 1 ("S1"), side 2 ("S2"), direction of travel,

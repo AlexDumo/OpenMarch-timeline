@@ -11,8 +11,12 @@ Built so far: the rifle's `rifle.rightFlat`, `rifle.leftFlat`,
 `rifle.vertical` and `rifle.rightShoulder`, the rifle toss, thrown by its
 number (`rifle.toss`), the rifle's drop spin and left spin
 (`rifle.dropSpin`, `rifle.leftSpin`; [rifle.md](rifle.md) has the rifle's
-own notes), and the flag drop spin (`flag.dropSpin`). The sabre has holds
-and no positions or moves yet. Counts and technique rules are in
+own notes); the flag's ten positions (carry, the default, to slam), its
+drop spin, its toss by number (`flag.toss`, 1 to 4) and its pop
+(`flag.pop`; [flag.md](flag.md)); and the sabre's right flat, left flat and
+vertical, its drop spin and left spin, its hilt toss by number
+(`sabre.toss`, 1 to 10) and its blade toss (`sabre.bladeToss`, 1 to 3;
+[sabre.md](sabre.md)). Counts and technique rules are in
 [technique.md](../technique.md); the channel and bake are in
 [performer-behavior.md](../performer-behavior.md) sections 2.2 and 8.3.
 
@@ -58,15 +62,14 @@ Box B (flag), C (rifle) and D (sabre) each work in their own family's files.
   that file's `positions`. Add `position("<family>.<id>", name, label, FLAG)`
   (the cue file's own constant: `FLAG`, `RIFLE` or `SABRE`) to
   `packages/core/src/cues/library/guard<Family>.ts` if the cue value does
-  not exist yet. The flag's `flag.set` and `flag.port` and the sabre's
-  `sabre.set` have values and no hold yet.
+  not exist yet.
 - **A move:** add the `GuardMove` to `core/guard/<family>.ts` and list it in
-  `moves` under its id. Its cue value must exist. Today these do:
-  `flag.dropSpin`, `flag.toss1`, `rifle.dropSpin`, `rifle.leftSpin`,
-  `rifle.toss`, `sabre.toss`. A new one is
+  `moves` under its id. Its cue value must exist. Today every toss and spin
+  value has its move. A new one is
   `toss("<family>.<id>", name, label, RIFLE, 2)` in the family's cue file;
   one thrown by its number adds `{ settings: [TOSS_TURNS] }`, as the rifle's
-  does.
+  does, or a field of its own with a lower `max` (the flag's toss stops at 4,
+  the sabre's blade toss at 3).
 - **A new cue value's id:** add it to the family's pinned list in
   `packages/core/src/cues/__test__/guard<Family>.test.ts`, at the same place
   as in the cue file. Shows store these ids, so never rename, reorder or
@@ -74,16 +77,18 @@ Box B (flag), C (rifle) and D (sabre) each work in their own family's files.
   it. The exceptions were the owner's (2026-12-12): modern color guard
   names made `rifle.portArms` `rifle.rightFlat` and `rifle.present`
   `rifle.vertical`, and one toss thrown by its number replaced
-  `rifle.toss1`, `rifle.toss2` (both now `rifle.toss`) and `sabre.toss1`
-  (`sabre.toss`). A renamed id stays in `CUE_VALUE_ALIASES`
+  `rifle.toss1`, `rifle.toss2` (both now `rifle.toss`), `sabre.toss1`
+  (`sabre.toss`) and `flag.toss1` (`flag.toss`); and `flag.set` became
+  `flag.carry`, `flag.port` `flag.rightShoulder` and `sabre.set`
+  `sabre.rightFlat`. A renamed id stays in `CUE_VALUE_ALIASES`
   (`packages/core/src/cues/library.ts`), which every value lookup goes
   through, so compile and the 3D View see the new id for a stored old one
   and no picker offers the old one. When the old id said something the new
   value says with a setting, `CUE_ALIAS_SETTINGS` gives that setting's
   default for cues stored under it: a stored `rifle.toss2` is a toss whose
   `turns` is 2.
-- **Its test:** add or extend `core/guard/__test__/<family>.test.ts` (`rifle`
-  and `flag` exist; the sabre's does not). It calls `checkMove`.
+- **Its test:** add or extend `core/guard/__test__/<family>.test.ts` (all
+  three exist). It calls `checkMove`.
 
 No shared file changes, code or test. The channel, the bake, the scrub
 page's pickers and the registry tests read `GUARD_FAMILIES`, so a new entry
@@ -103,7 +108,7 @@ const MY_TOSS: GuardMove = {
         { at: -0.25, piece: /* frame */, right: { on: 0 }, left: { on: 0.3 } },
         { at: 0, piece: /* frame */, right: { on: 0 }, left: { on: 0.3 } }, // the release
     ],
-    ends: "sabre.set", // the position it is caught in
+    ends: "sabre.rightFlat", // the position it is caught in
     air: { turns: "setting", turnSign: -1, plane: "toaster", balance: 0.125 },
 };
 export const SABRE: GuardFamily = {
@@ -136,20 +141,18 @@ Each piece's origin and landmarks are defined by its model in
 `apps/desktop/src/view3d/core/instruments/guard.ts`, and each family file
 names the ones its moves use in an `ON` table (`flag.ts`, `rifle.ts`):
 
-| Piece | Origin                                                          | Along +Z, meters from the origin                                                                                                    |
-| ----- | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| Flag  | The right hand's grip in the default hold, 0.6 m above the butt | bottom cap -0.6; the tape where the silk starts (`ON.tab`) 0.345; tip 1.23. The pole is 1.83 m (6 ft)                               |
-| Rifle | The wrist of the stock (the neck), where the right hand carries | butt plate -0.3; neck 0; bolt plate 0.045 to 0.205, its middle (`ON.bolt`) 0.125; muzzle 0.61. `RIFLE_STATIONS` has the wood's edge |
-| Sabre | The grip, at the guard                                          | grip to -0.12, pommel -0.14; blade to 0.8, point 0.82. No `ON` table yet: the first sabre move adds it                              |
+| Piece | Origin                                                          | Along +Z, meters from the origin                                                                                                                  |
+| ----- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Flag  | The right hand's grip in the default hold, 0.6 m above the butt | bottom cap -0.6; the tape where the silk starts (`ON.tab`) 0.345; tip 1.23. The pole is 1.83 m (6 ft)                                             |
+| Rifle | The wrist of the stock (the neck), where the right hand carries | butt plate -0.3; neck 0; bolt plate 0.045 to 0.205, its middle (`ON.bolt`) 0.125; muzzle 0.61. `RIFLE_STATIONS` has the wood's edge               |
+| Sabre | The grip, at the guard                                          | grip to -0.12, pommel -0.14; blade to 0.8, point 0.82; the left hand's grip (`ON.hilt`) -0.065, the balance point 0.18, mid-arc of the blade 0.41 |
 
 **Choosing `air.balance`.** A tossed piece turns about its balance point,
 and that point follows the arc. The rifle's is the middle of its bolt plate,
-0.125 (`ON.bolt`). The flag's is not set yet. Estimate it from the model: the
-pole's middle is 0.315 m up from the origin (halfway from -0.6 to 1.23), the
-silk adds weight above that, and a spinning flag is weighted at its ends to
-balance near the tape, so start at `ON.tab` (0.345). The first flag toss
-sets the number; mark it a first take in its comment until the owner has
-seen the toss turn.
+0.125 (`ON.bolt`). The flag's is its tab, 0.345 (`ON.tab`): the pole's
+middle is 0.03 m below it and the silk's weight is above. The sabre's is
+0.18 m from the guard, toward the hilt. The flag's and the sabre's are
+first takes off the models until the owner has seen the tosses turn.
 
 ## The move format
 
@@ -579,11 +582,11 @@ it so in a comment on the move and with a dated line in
 
 ## Known gaps
 
-- **The flag's default hold is far from a spin.** From `up` into
-  `flag.dropSpin`, the pole drops through the hands in the first quarter
-  count. The hands let go and take it again (the blend above), which is
-  honest but not pretty. A flag position nearer the spin (the pole at the
-  right shoulder) is the answer, in box B.
+- **A flag spin comes in over a quarter count.** `flag.dropSpin` leaves the
+  position underneath over its first quarter count, so the pole comes to
+  the choke in that time, the right hand carrying it and the left letting
+  go. The written technique drops on count 1 and slides to the choke on
+  count 2; that needs keys before a spin's loop ([flag.md](flag.md)).
 - **`ON.tab` (0.345 m, `flag.ts`) assumes the default silk header.** Another
   silk shape moves the tape the drop spin turns about.
 - **The silk is rigid** until the silk work lands. The silk reaches the
@@ -620,5 +623,7 @@ it so in a comment on the move and with a dated line in
   length for a transition the toss covered.
 - **A spin's arriving position is not played by its own transition.** The
   spin's last quarter count takes its place.
-- **Cue values with no move yet:** `flag.toss1` and `sabre.toss` are cues
-  that keep the hold underneath until their move is registered.
+- **Positions and moves not built:** the flag's double time, cone, flutter,
+  carve, 45 toss and parallel toss ([flag.md](flag.md)) and the sabre's
+  flourish ([sabre.md](sabre.md)). None has a cue value. A toss or spin
+  value with no move would keep the hold underneath.
