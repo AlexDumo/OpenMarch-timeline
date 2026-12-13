@@ -3767,4 +3767,24 @@ describe("selectionBounds (zoom to selection, #443)", () => {
             setup({ selected: [3], hidden: [3] }).editor.selectionBounds(),
         ).toBeNull();
     });
+
+    // Review item 2: a prop counts by its outline's corners, so a big one isn't cut off
+    it("takes in a selected prop's whole outline, turned with it", () => {
+        const { editor, ports } = setup({ selected: [1, 2] });
+        ports.isItem = (id) => id === 2;
+        ports.itemFrame = (id) =>
+            id === 2
+                ? {
+                      center: { x: 200, y: 100 },
+                      width: 80,
+                      depth: 20,
+                      rotation: 90,
+                  }
+                : null;
+        const box = editor.selectionBounds()!;
+        expect(box.left).toBeCloseTo(100);
+        expect(box.right).toBeCloseTo(210);
+        expect(box.top).toBeCloseTo(60);
+        expect(box.bottom).toBeCloseTo(140);
+    });
 });

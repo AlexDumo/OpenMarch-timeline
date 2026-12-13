@@ -157,7 +157,9 @@
             "previousBeat": "Previous beat",
             "previousPage": "Previous page",
             "zoomToSelection": "Zoom to selection",
-            "zoomToSelectionKeywords": "frame fit focus find selected marchers field view"
+            "zoomToSelectionEditFieldReason": "The view stays put while you edit the field. Click Done to zoom to the selection",
+            "zoomToSelectionKeywords": "frame fit focus find selected marchers field view",
+            "zoomToSelectionNoFieldReason": "Zoom to selection moves the 2D field, which isn't on screen"
         },
         "playback": {
             "pause": "Pause",

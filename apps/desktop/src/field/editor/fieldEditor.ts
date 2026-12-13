@@ -37,6 +37,7 @@ import {
     type ItemFrame,
     type ItemSize,
     insideItemFrame,
+    itemCorners,
 } from "./itemTransform";
 import { PropTool, type PropToolShape, type PropToolStamp } from "./propTool";
 import type { OutlineType } from "@/db-functions/items";
@@ -1390,7 +1391,8 @@ export class FieldEditor {
 
     /**
      * The box around where the selected marchers are drawn, in field units, or null when none is
-     * (Zoom to selection, #443). A locked item selected with them counts; a hidden marcher doesn't.
+     * (Zoom to selection, #443). A locked item selected with them counts, by its Outline's corners
+     * turned with it so a big prop isn't cut off; a hidden marcher doesn't.
      */
     selectionBounds(): FieldRect | null {
         const wanted = new Set(this.ports.selection.get());
@@ -1399,7 +1401,11 @@ export class FieldEditor {
         for (let i = 0; i < ids.length; i++) {
             if (!wanted.has(ids[i]) || hidden?.[i]) continue;
             if (this.ports.marcherHidden?.(ids[i])) continue;
-            points.push({ x: positions[i * 2], y: positions[i * 2 + 1] });
+            const frame = this.ports.isItem?.(ids[i])
+                ? (this.ports.itemFrame?.(ids[i]) ?? null)
+                : null;
+            if (frame) points.push(...itemCorners(frame));
+            else points.push({ x: positions[i * 2], y: positions[i * 2 + 1] });
         }
         return boundsOf(points);
     }

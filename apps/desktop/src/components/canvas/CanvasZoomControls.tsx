@@ -269,15 +269,18 @@ export default function CanvasZoomControls({
                     disabled={!canvas}
                     className="border-stroke touch:min-h-48 touch:min-w-48 flex items-center justify-center border-l px-6 transition-colors duration-150 hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-50"
                 />
-                {/* #443: frame the selected marchers, or fit the field with none. Its negative margin
-                    keeps the row (and the box) as tall as the slider alone: the shape editor and the
-                    pill place themselves around the box's height */}
+                {/* #443: frame the selected marchers and props, or fit the field with none. A cell
+                    after Rotate, built the same way, so the row keeps the slider's height */}
                 <ActionButton
                     action="fieldZoomToSelection"
                     data-testid="canvas-zoom-to-selection"
-                    className="text-text touch:size-36 touch:-my-12 rounded-6 -my-4 flex size-20 shrink-0 items-center justify-center transition-colors duration-150 hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-50"
+                    className="border-stroke text-text touch:min-h-48 touch:min-w-48 flex items-center justify-center border-l px-6 transition-colors duration-150 hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                    <FrameCornersIcon size={16} className="touch:size-20" />
+                    <FrameCornersIcon
+                        size={14}
+                        weight="bold"
+                        className="touch:size-24"
+                    />
                 </ActionButton>
             </div>
             <div className="flex items-stretch justify-between">

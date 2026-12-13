@@ -4,8 +4,16 @@ import { useShortcutsDialogStore } from "@/stores/ShortcutsDialogStore";
 import { isBasicMode, useEditorModeStore } from "@/stores/EditorModeStore";
 import tolgee from "@/global/singletons/Tolgee";
 import { useActionHandler } from "../useActionHandler";
-import { activeFieldEditor } from "@/field/editor/activeFieldEditor";
-import { zoomToSelection } from "@/field/zoomToSelection";
+import { useSyncExternalStore } from "react";
+import {
+    activeFieldEditor,
+    subscribeActiveFieldEditor,
+} from "@/field/editor/activeFieldEditor";
+import { useFieldEditModeStore } from "@/field/editMode/fieldEditModeStore";
+import {
+    zoomToSelection,
+    zoomToSelectionRefusal,
+} from "@/field/zoomToSelection";
 import { useFieldShowActionHandlers } from "@/field/useFieldShowActionHandlers";
 import { useTempoModeStore } from "@/tempo/tempoModeStore";
 import { dialogHasKeys } from "@/tempo/tempoShortcuts";
@@ -54,9 +62,22 @@ export function useUiActionHandlers() {
             },
         },
     );
-    // #443: only with the 2D field on screen, whose view it moves
+    // #443: only with the 2D field on screen, whose view it moves, and not in the Edit field
+    // mode, which holds the view still. The palette and the button say which
+    const editingField = useFieldEditModeStore((s) => s.active);
+    const fieldShown = useSyncExternalStore(
+        subscribeActiveFieldEditor,
+        () => activeFieldEditor() !== null,
+    );
+    const zoomRefusal = zoomToSelectionRefusal({ editingField, fieldShown });
     useActionHandler("fieldZoomToSelection", zoomToSelection, {
-        enabled: () => activeFieldEditor() !== null,
+        enabled: zoomRefusal === null,
+        disabledReason:
+            zoomRefusal === "editField"
+                ? tolgee.t("actions.navigation.zoomToSelectionEditFieldReason")
+                : zoomRefusal === "noField"
+                  ? tolgee.t("actions.navigation.zoomToSelectionNoFieldReason")
+                  : undefined,
     });
     useActionHandler("openView3d", () => {
         void window.electron.openView3d();
