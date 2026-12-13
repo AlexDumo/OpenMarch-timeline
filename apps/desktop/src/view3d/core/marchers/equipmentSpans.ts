@@ -36,7 +36,7 @@ import { carryForModel, type Carry } from "../instruments/catalog";
 import { modelOfValue } from "@/cues/equipmentItems";
 import { hold, HOLD_STATES, type HoldFamily } from "../instruments/holds";
 import { guardMoveById, holdOf, isHoldState, type HoldRef } from "../guard";
-import { moveSpan } from "../guard/sample";
+import { airCounts, moveSpan, nudgeOf } from "../guard/sample";
 import { DEFAULT_SILK_SHAPE, type SilkShapeId } from "../sizes/silkShapes";
 import { performerCarryOf, type HornEvent } from "./hornChannel";
 
@@ -272,11 +272,17 @@ export function familyHornEvents(
  * when it arrives on the count the move's piece is taken away, holds on
  * the new piece from that count: the planner starts its hold at the move's
  * end, which the swap cuts off.
+ *
+ * `secondsPerCount` is the count clock's tempo, as the planner has it
+ * (`HornPlanOptions`). A toss whose prep a swap cuts leaves from another
+ * height than the planner reckoned its height nudge for, so the nudge is
+ * reckoned again here; without the tempo the planner's is kept.
  */
 export function heldHornEvents(
     events: readonly HornEvent[],
     equipment: SlotEquipment,
     defaultState: HoldRef,
+    secondsPerCount?: (k: number) => number,
 ): HeldHornEvent[] {
     const { carries, spans } = equipment;
     const spanAt = (c: number) => {
@@ -298,6 +304,28 @@ export function heldHornEvents(
             // in quarter counts, rounded down, as the planner gives a prep
             const prep =
                 Math.floor(Math.max(0, e.work.release - from) * 4 + 1e-9) / 4;
+            // The height nudge is the planner's, for the prep and the
+            // position it planned: with this prep, out of the default
+            // hold, the toss leaves from another height, so its natural
+            // time and its step may be others (`workOf` in hornChannel.ts).
+            const move = moveOf(e);
+            const nudge =
+                move?.air && secondsPerCount
+                    ? nudgeOf(
+                          move,
+                          {
+                              from: holdOf(move.family, defaultState),
+                              to: holdOf(
+                                  move.family,
+                                  (move.ends ?? defaultState) as HoldRef,
+                              ),
+                              turns: e.work.turns,
+                              prep,
+                          },
+                          airCounts(move, e.work.length) *
+                              secondsPerCount(e.work.release),
+                      )
+                    : e.work.nudge;
             return inFamily(
                 {
                     ...e,
@@ -306,7 +334,7 @@ export function heldHornEvents(
                     family,
                     held,
                     fromState: defaultState,
-                    work: { ...e.work, prep },
+                    work: { ...e.work, prep, nudge },
                 },
                 family,
             );

@@ -9,7 +9,7 @@ import type { Hold, HoldState } from "../instruments/holds";
 import type { Vec3 } from "../instruments/mesh";
 import type { GuardFamily, HoldRef } from "./index";
 import type { GuardMove, MoveKey } from "./move";
-import { holdOfPose, poseOfKey } from "./pose";
+import { PALM, holdOfPose, poseOfKey } from "./pose";
 
 /**
  * Where a hand goes on the rifle, meters up its +Z from the wrist of the
@@ -221,6 +221,55 @@ const RIFLE_VERTICAL: Hold = {
 };
 
 /**
+ * Right shoulder, a first take (2026-12-12): the carried rest. The rifle
+ * stands upright on the right shoulder, muzzle up, leaning back a little
+ * so it lies against the front of the shoulder, its top toward the
+ * performer. The butt is in the right hand: the arm hangs nearly straight,
+ * the hand cupped under the butt plate, palm up along the rifle, fingers
+ * forward under the toe. The left arm hangs at the side.
+ */
+const SHOULDER_LEAN = (6 * Math.PI) / 180;
+const SHOULDER_UP: Vec3 = [
+    0,
+    Math.cos(SHOULDER_LEAN),
+    -Math.sin(SHOULDER_LEAN),
+];
+/** Where the butt plate's middle is: in front of the right hip, at the end of the hanging arm. */
+const SHOULDER_BUTT: Vec3 = [-0.23, 1.0, 0.165];
+const SHOULDER_PIECE: Hold["instrument"] = {
+    origin: add(SHOULDER_BUTT, mul(SHOULDER_UP, 0.3)),
+    bellAxis: SHOULDER_UP,
+    capsAxis: [0, 0, -1],
+};
+const RIGHT_SHOULDER: Hold = {
+    ...holdOfPose(
+        poseOfKey({
+            at: 0,
+            piece: SHOULDER_PIECE,
+            right: {
+                // just under the butt plate, in the middle of it
+                on: -0.31,
+                lift: -0.035,
+                fingers: [0, 0.25, 1],
+                palm: SHOULDER_UP,
+                out: [-0.3, 0, -1],
+            },
+            // The fingers a little forward of straight down, and the hand
+            // a little in front of the leg: an arm that goes from here to
+            // straight up for a toss then swings up in front of the body.
+            left: {
+                wrist: [0.25, 0.955, 0.07],
+                fingers: [0, -0.92, 0.4],
+                // bent a little out to the side, as the waiting arms of a toss are
+                out: [1, 0, 0],
+            },
+        }),
+        { family: "rifle", state: "rifle.rightShoulder" },
+    ),
+    instrument: SHOULDER_PIECE,
+};
+
+/**
  * Where the bolt is at the dip. Higher than the flats' line: the approved
  * grips are 0.57 m apart along the rifle, 0.4 m apart in height at 45
  * degrees, and the left hand, down under the dipped fore-end, is at the
@@ -250,17 +299,17 @@ const RELEASE_TILT = 30;
  */
 function dipAndThrow(dip: number): MoveKey[] {
     /**
-     * The right elbow `at` counts before the release: hanging under the
-     * hand at the dip, as in the flats, and out to the performer's right
-     * over the last three eighths of a count. Out to the side at the dip
-     * itself would be the more natural arm, but the right hand has a
-     * quarter count to get from under the neck up to the raised butt, and
-     * swinging the elbow out on that trip too turns its hand 43 degrees in
-     * a sample, over the arms' limit of 40.
+     * The right elbow `at` counts before the release: out to the
+     * performer's right at the dip, level with the shoulder, the forearm
+     * near level from it forward to the hand on the raised butt, and out
+     * beside the shoulder still at the release.
      */
     const elbowAt = (at: number): Vec3 => {
-        const out = Math.min(1, Math.max(0, (0.375 + at) / 0.375));
-        return add(mul(FLAT_ELBOW_RIGHT, 1 - out), mul(SWING_ELBOW_RIGHT, out));
+        const through = Math.min(1, Math.max(0, 1 + at));
+        return add(
+            mul(DIP_ELBOW_RIGHT, 1 - through),
+            mul(SWING_ELBOW_RIGHT, through),
+        );
     };
     /** The rifle `at` counts before the release, that far through the swing. */
     const swing = (at: number): MoveKey => {
@@ -280,8 +329,20 @@ function dipAndThrow(dip: number): MoveKey[] {
     return [-1, -0.75, -0.5, -0.375, -0.25, -0.125, 0].map(swing);
 }
 
-/** Where the right elbow is through the throw: out to the performer's right, a little under shoulder height. */
+/** Where the right elbow is at the release: out to the performer's right, a little under shoulder height. */
 const SWING_ELBOW_RIGHT: Vec3 = [-1, -0.3, 0];
+/**
+ * Where the right elbow is at the dip: out to the performer's right and
+ * as far back. The lean back is what gets it there inside the arms' limits
+ * (`guardArms.test.ts`). On its way up from under the neck to the raised
+ * butt the right wrist passes close in front of its shoulder, the arm
+ * folded, and the elbow has to stick out somewhere: with a side that
+ * points only out, it whips round behind the wrist's line in two samples
+ * (the hand turned 44 degrees in one, over the limit of 40). Leaning back,
+ * it goes out and back steadily as the arm folds and comes level as it
+ * opens: 28 degrees a sample at most, under the prep's own 32.
+ */
+const DIP_ELBOW_RIGHT: Vec3 = [-1, 0, -0.8];
 
 /** The rifle toss's dip, degrees (owner, 2026-12-12). */
 const TOSS_DIP = 45;
@@ -326,12 +387,228 @@ const TOSS: GuardMove = {
     },
 };
 
+/**
+ * Counts a spin takes to change into its own flat's grips out of another
+ * position, and out of them into another after: the half count a toss's
+ * prep takes the hands to trade over and under.
+ */
+const SPIN_ENTERS = 0.5;
+/** A spin's keys in each turn: a sixteenth of a turn apart, so the rifle's origin keeps to its circle. */
+const SPIN_KEYS = 16;
+/**
+ * The rifle in the plane across the body, `turns` round from level with
+ * its muzzle to the performer's left, counterclockwise as the performer
+ * sees it (the muzzle goes down first; clockwise: negative), about the
+ * point `pivotOn` meters up it, which stays at `pivot`.
+ */
+function rifleSpun(
+    pivot: Vec3,
+    pivotOn: number,
+    turns: number,
+): Hold["instrument"] {
+    const a = 2 * Math.PI * turns;
+    const toMuzzle: Vec3 = [Math.cos(a), -Math.sin(a), 0];
+    return {
+        origin: sub(pivot, mul(toMuzzle, pivotOn)),
+        bellAxis: toMuzzle,
+        capsAxis: [Math.sin(a), Math.cos(a), 0],
+    };
+}
+const eased = (u: number) => {
+    const c = Math.min(1, Math.max(0, u));
+    return c * c * (3 - 2 * c);
+};
+/**
+ * How far the spinning hand's palm has turned with the rifle `t` of the
+ * way through a turn, in quarter turns: flat at the start (horizontal),
+ * on its edge by a quarter of the way round (vertical), there until
+ * halfway, and flat again by the end, where it has the rifle as it began.
+ */
+const palmTurned = (t: number) =>
+    t <= 0.25 ? eased(t / 0.25) : t <= 0.5 ? 1 : 1 - eased((t - 0.5) / 0.4);
+/**
+ * Where the spinning hand's middle is, off the rifle's line toward its
+ * top, half a turn on, when the rifle is the other way up: just inside
+ * the wood's top face there (`RIFLE_STATIONS`: the top is 0.004 m off the
+ * line at the neck and 0.021 m a third back from the tip). On the count
+ * the hand lies under the rifle; as the rifle rolls over it the hand sinks
+ * through the wood to here. So in the body's space it stays under the grip
+ * while the rifle turns over it, and it never reaches the top face: it has
+ * no face to trade mid-turn.
+ */
+const SPIN_SUNK = { neck: 0, thirdFromTip: 0.015 } as const;
+
+/**
+ * One turn of a spin in one hand, `sign` 1 counterclockwise as the
+ * performer sees it and -1 clockwise, a count long.
+ *
+ * The rifle turns about the spinning hand's grip, which stays where the
+ * flat it starts from has it: in front of the body at the waist, elbows
+ * still. That hand stays under the grip and the rifle rolls over it: its
+ * palm turns with the rifle from flat to on its edge over the first
+ * quarter turn and comes back flat for the next turn. The other hand is on
+ * top of its end of the rifle on the count, pushes it down, lets it go and
+ * waits close to the body, out of the rifle's way, until the end comes
+ * round again.
+ */
+function spinKeys(
+    sign: 1 | -1,
+    grips: Pick<MoveKey, "right" | "left">,
+    spins: "right" | "left",
+    sunk: number,
+    palmTurns: boolean,
+): MoveKey[] {
+    const other = spins === "right" ? "left" : "right";
+    const [held, pushed] = [grips[spins], grips[other]];
+    if (!("on" in held && "on" in pushed)) return [];
+    // the grip point of the spinning hand in the flat: the rifle turns about it
+    const pivot = add(FLAT_LINE.origin, mul(FLAT_LINE.bellAxis, held.on));
+    // toward the performer's own side of the pushing hand
+    const outward = other === "left" ? 1 : -1;
+    const pushedAt = add(FLAT_LINE.origin, mul(FLAT_LINE.bellAxis, pushed.on));
+    const elbow = (side: "right" | "left") =>
+        side === "right" ? FLAT_ELBOW_RIGHT : FLAT_ELBOW_LEFT;
+    const pushing: MoveKey["right"] = { ...pushed, out: elbow(other) };
+    // the pushing hand's wrist where it pushes: a palm's length back from its middle on the rifle's face
+    const pushWrist = sub(
+        add(pushedAt, [0, pushed.lift ?? 0, 0]),
+        mul(unit(pushed.fingers ?? [0, 0, 1]), PALM),
+    );
+    /** The pushing hand off the rifle, its wrist `[out, up, forward]` from where it pushes. */
+    const free = (by: Vec3, fingers: Vec3): MoveKey["right"] => ({
+        wrist: add(pushWrist, [by[0] * outward, by[1], by[2]]),
+        fingers,
+        palm: PALM_DOWN,
+        out: elbow(other),
+    });
+    // the push carried through, a little below where it began
+    const through = free([0, -0.025, 0], FINGERS_OVER);
+    // Where it waits: just outside the circle the rifle's end goes round
+    // and a little above the flat's line, the elbow where it was.
+    const up: Vec3 = [0.07, 0.09, 0];
+    const waits = free(up, FINGERS_OVER);
+    // Lifted beside the end's circle as the end comes over, an eighth of
+    // a turn before the count: from here the hand comes in on top of the
+    // end and rides it down the last sixteenth.
+    const over = free([0.005, 0.26, 0], FINGERS_OVER);
+    /** The pushing hand `u` of its way up from the push to where it waits. */
+    const rising = (u: number) =>
+        free(
+            [up[0] * u, -0.025 + (up[1] + 0.025) * u, up[2] * u],
+            FINGERS_OVER,
+        );
+    /** The spinning hand `t` of the way through the turn. */
+    const spinningAt = (t: number): MoveKey["right"] => {
+        const turned = palmTurns ? (palmTurned(t) * Math.PI) / 2 : 0;
+        // on its face on the count, sunk into the wood's edge when the rifle is the other way up
+        const sink = (1 - Math.cos(2 * Math.PI * t)) / 2;
+        return {
+            ...held,
+            lift: (held.lift ?? 0) * (1 - sink) + sunk * sink,
+            // from where the flat has it toward the way the rifle's top goes
+            palm: [sign * Math.sin(turned), Math.cos(turned), 0],
+            out: elbow(spins),
+        };
+    };
+    // the pushing hand just off its grip, the push begun
+    const lets = free([0, -0.008, 0], FINGERS_OVER);
+    const first = rifleSpun(pivot, held.on, 0);
+    const keys: MoveKey[] = [];
+    for (let k = 0; k <= SPIN_KEYS; k++) {
+        const t = k / SPIN_KEYS;
+        const spinning = spinningAt(t);
+        // on its end on the count, through after it, out to wait, and up over the end as it comes round
+        const pusher =
+            k === 0 || k >= SPIN_KEYS - 1
+                ? pushing
+                : k === 1
+                  ? through
+                  : k < 4
+                    ? rising(eased((k - 1) / 3))
+                    : k === SPIN_KEYS - 2
+                      ? over
+                      : waits;
+        // Off the rifle from the first instant after the count: the end
+        // drops away faster than the arm can follow, and a hand still
+        // counted on it would be dragged after it.
+        if (k === 1)
+            keys.push({
+                at: 1 / (4 * SPIN_KEYS),
+                piece: rifleSpun(pivot, held.on, sign / (4 * SPIN_KEYS)),
+                ...(spins === "right"
+                    ? { right: spinningAt(1 / (4 * SPIN_KEYS)), left: lets }
+                    : { left: spinningAt(1 / (4 * SPIN_KEYS)), right: lets }),
+            });
+        keys.push({
+            at: t,
+            // the last key is the first, exactly
+            piece:
+                k === SPIN_KEYS ? first : rifleSpun(pivot, held.on, sign * t),
+            ...(spins === "right"
+                ? { right: spinning, left: pusher }
+                : { left: spinning, right: pusher }),
+        });
+    }
+    return keys;
+}
+
+/**
+ * The drop spin, a first take (2026-12-12): one turn a count right in
+ * front of the body, the tip counterclockwise as the performer sees it
+ * (owner, 2026-10-10). Out of right flat: the left hand pushes the nose
+ * down, the rifle rolls over the right wrist at the neck and the right
+ * hand has it again at the neck as the nose comes round; the right palm
+ * goes horizontal, vertical, horizontal; the elbows stay still, and the
+ * rifle turns at the waist, not the chest (`spinKeys`).
+ *
+ * What it does not show: the right hand stays at the neck all the way
+ * round (one hand has to hold the rifle at every sample), so the letting
+ * go and taking it again read only as the palm turning back.
+ */
+const DROP_SPIN: GuardMove = {
+    id: "rifle.dropSpin",
+    family: "rifle",
+    kind: "spin",
+    lead: 0,
+    loop: 1,
+    plane: "toaster",
+    enters: SPIN_ENTERS,
+    keys: spinKeys(1, RIGHT_FLAT, "right", SPIN_SUNK.neck, true),
+};
+
+/**
+ * The left spin, a first take (2026-12-12): the drop spin's mirror, out of
+ * left flat. The rifle turns in the left hand, a third of its length back
+ * from the tip, the other way round (clockwise as the performer sees it):
+ * the right hand pushes the butt down.
+ *
+ * The left palm stays flat under the rifle all the way round. In left
+ * flat the model's left hand is already turned as far as its arm lets it
+ * (172 degrees from its bend plane), so turning it on with the rifle, as
+ * the drop spin's right palm turns, would wring the forearm.
+ */
+const LEFT_SPIN: GuardMove = {
+    id: "rifle.leftSpin",
+    family: "rifle",
+    kind: "spin",
+    lead: 0,
+    loop: 1,
+    plane: "toaster",
+    enters: SPIN_ENTERS,
+    keys: spinKeys(-1, LEFT_FLAT, "left", SPIN_SUNK.thirdFromTip, false),
+};
+
 export const RIFLE: GuardFamily = {
     positions: {
         "rifle.rightFlat": RIGHT_FLAT_HOLD,
         "rifle.leftFlat": LEFT_FLAT_HOLD,
         "rifle.vertical": RIFLE_VERTICAL,
+        "rifle.rightShoulder": RIGHT_SHOULDER,
     },
-    moves: { "rifle.toss": TOSS },
+    moves: {
+        "rifle.toss": TOSS,
+        "rifle.dropSpin": DROP_SPIN,
+        "rifle.leftSpin": LEFT_SPIN,
+    },
     defaultPosition: "rifle.rightFlat",
 };

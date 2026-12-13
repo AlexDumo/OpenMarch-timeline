@@ -108,7 +108,7 @@ export function performerLook(
         secondsPerCount,
     });
     const poses: readonly (HornEvent | HeldHornEvent)[] = equipment
-        ? heldHornEvents(holds, equipment, DEFAULT_HOLD)
+        ? heldHornEvents(holds, equipment, DEFAULT_HOLD, secondsPerCount)
         : familyHornEvents(holds, base?.family ?? null);
     const dresses: Dress[] = (equipment?.carries ?? [base]).map((carry) => ({
         carry,

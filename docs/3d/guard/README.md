@@ -7,9 +7,11 @@ add positions and moves to one family. It describes the code as built. Where
 the design in [plans/2026-12-10-guard-moves.md](../plans/2026-12-10-guard-moves.md)
 says more, the code wins.
 
-Built so far: the rifle's `rifle.rightFlat`, `rifle.leftFlat` and
-`rifle.vertical`, the rifle toss, thrown by its number
-(`rifle.toss`), and the flag drop spin (`flag.dropSpin`). The sabre has holds
+Built so far: the rifle's `rifle.rightFlat`, `rifle.leftFlat`,
+`rifle.vertical` and `rifle.rightShoulder`, the rifle toss, thrown by its
+number (`rifle.toss`), the rifle's drop spin and left spin
+(`rifle.dropSpin`, `rifle.leftSpin`; [rifle.md](rifle.md) has the rifle's
+own notes), and the flag drop spin (`flag.dropSpin`). The sabre has holds
 and no positions or moves yet. Counts and technique rules are in
 [technique.md](../technique.md); the channel and bake are in
 [performer-behavior.md](../performer-behavior.md) sections 2.2 and 8.3.
@@ -60,8 +62,8 @@ Box B (flag), C (rifle) and D (sabre) each work in their own family's files.
   `sabre.set` have values and no hold yet.
 - **A move:** add the `GuardMove` to `core/guard/<family>.ts` and list it in
   `moves` under its id. Its cue value must exist. Today these do:
-  `flag.dropSpin`, `flag.toss1`, `rifle.dropSpin`, `rifle.toss`,
-  `sabre.toss`. A new one is
+  `flag.dropSpin`, `flag.toss1`, `rifle.dropSpin`, `rifle.leftSpin`,
+  `rifle.toss`, `sabre.toss`. A new one is
   `toss("<family>.<id>", name, label, RIFLE, 2)` in the family's cue file;
   one thrown by its number adds `{ settings: [TOSS_TURNS] }`, as the rifle's
   does.
@@ -244,6 +246,15 @@ and is still on the catch grips on time.
 - Key often enough that the origin does not cut a corner: between keys it
   goes in a straight line. The drop spin keys every quarter count for that
   reason.
+
+- `enters`: optional, for a spin whose first key is a position's own grips
+  (the rifle's spins: a flat's). Out of another position the performer
+  changes into those grips over `enters` counts from the first click, as a
+  change of position goes, and the spin turns from there; into another
+  position after, the same over the cue's last `enters` counts. Over its
+  own position the spin turns from its first click to its last, with no
+  blend. Use it when a quarter-count blend can't get the hands there: when
+  they trade faces of the piece ([rifle.md](rifle.md)).
 
 **At the ends.** A toss leaves the position before through its prep keys
 (from `-lead`) and ends at its catch, in its catch position: there is no
@@ -593,14 +604,6 @@ it so in a comment on the move and with a dated line in
   counts, so at 120 bpm a 3 and a 4 are both 2 counts and a 1 and a 2 both
   one. They still differ in height and spin, and a number's fall is then
   faster or slower than gravity (above).
-- **The right elbow hangs at the dip.** Out to the performer's right at the
-  dip would be the more natural arm. The right hand has a quarter count to
-  get from under the neck up to the raised butt, and swinging the elbow out
-  on that trip as well turns its hand 43 degrees in a sample, over the
-  arms' limit of 40. So the elbow hangs under the hand at the dip and goes
-  out over the last three eighths of a count before the release. A longer
-  way into the dip, or a toss thrown from right flat's own grips, would
-  free it.
 - **A toss with no time for its prep leaves from the position itself**, not
   from the release grips at shoulder height: right behind a catch it goes up
   from the waist, in right flat's grips. It still reaches its number's
@@ -617,7 +620,5 @@ it so in a comment on the move and with a dated line in
   length for a transition the toss covered.
 - **A spin's arriving position is not played by its own transition.** The
   spin's last quarter count takes its place.
-- **Cue values with no move yet:** `flag.toss1`, `rifle.dropSpin` and
-  `sabre.toss` are cues that keep the hold underneath until their move is
-  registered. [technique.md](../technique.md) has the owner's rifle drop
-  spin direction (2026-10-10).
+- **Cue values with no move yet:** `flag.toss1` and `sabre.toss` are cues
+  that keep the hold underneath until their move is registered.

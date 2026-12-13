@@ -85,6 +85,18 @@ export interface GuardMove {
     loop?: number;
     /** spin only: the plane it turns in, for the silk. Absent: toaster. */
     plane?: Plane;
+    /**
+     * spin only: for a spin whose first key is a position's own grips (the
+     * rifle's drop spin: right flat's). Counts the performer takes to
+     * change from another position into those grips before the spin starts
+     * turning, and from them into another position after it, as a change of
+     * position does (a hand that trades faces of the piece goes round it,
+     * which a spin's quarter-count blend has no time for). Out of and into
+     * the first key's own pose the spin starts and ends on its clicks with
+     * no blend. Absent: the spin blends from and into any position over a
+     * quarter count.
+     */
+    enters?: number;
     /** toss only */
     air?: {
         /**
