@@ -734,12 +734,17 @@
             }
         },
         "editShape": {
-            "description": "Edits a placed shape's parameters at `when`, as one undo step, matching the person's shape handles, floating editor and Rows menu. Pass the shape's `sh_` id from list_shapes or place_shape and any parameters to change: center (for an arc, its circle/ellipse center, matching list_shapes and place_shape), rotation_degrees, flip, spacing_steps, depth_steps, width_steps, radius_steps, columns, rows, row_counts, row_spacing_steps, row_slant_steps, row_direction, mode, start, end, points, closed, spacing_mode, sweep_degrees, ends or stretch. Moving `start` or `end` uses each kind's end-handle drag (locked spacing keeps the interval and other end; an arc past 180° slides round its circle/ellipse). Members keep their spots in the shape unless a new layout (like columns/rows or fill mode) lays them out again. Editing a shape carried onto a later page gives that page its own copy and leaves the earlier page untouched.",
+            "description": "Edits a placed shape's parameters at `when`, as one undo step, matching the person's shape handles, floating editor and Rows menu. Pass the shape's `sh_` id from list_shapes or place_shape and any parameters to change: center (for an arc, its circle/ellipse center, matching list_shapes and place_shape), rotation_degrees, flip, spacing_steps, depth_steps, width_steps, radius_steps, columns, rows, row_counts, row_spacing_steps, row_slant_steps, row_direction, mode, start, end, points, closed, spacing_mode, sweep_degrees, ends or stretch. Moving `start` or `end` uses each kind's end-handle drag (locked spacing keeps the interval and other end; an arc past 180° slides round its circle/ellipse). Members keep their spots in the shape unless a new layout (like columns/rows or fill mode) lays them out again. Editing a shape carried onto a later page gives that page its own copy and leaves the earlier page untouched. A parameter passed with exactly the value list_shapes shows counts as unchanged and is skipped, so you can pass a listing back (its rows object included) with only the values you want changed: each changed value moves the rest the way the person's control for it does, rather than being put back by the old values. For example, a new sweep_degrees up to 180° keeps the arc's ends, so its center, radius, width and depth follow it; past 180° it keeps the arc's circle or ellipse and moves its ends. Changed values apply in this order, a later one winning where they overlap: spacing_mode fit, start, end or points, closed, sweep_degrees, stretch, an arc's radius_steps, width_steps and depth_steps, ends, mode, columns and rows, the Rows parameters, spacing_mode keep, spacing_steps with a circle's radius_steps and a box's depth_steps, flip, rotation_degrees, center. The result's shape_params is the shape after the edit, in list_shapes' names. A start or end you moved that isn't where you asked after the edit gets an end_moved warning saying where it is. An end dropped on the other end of an open line merges into it, as the person's drag does: a line of 4 or more points closes (line_closed); a 3-point line loses that end and keeps 2 points (end_merged), so use closed: true to close a 3-point line.",
             "step": "Edit shape",
             "summary": "{count, plural, =0 {Updated the {kind} shape.} one {Edited the {kind} shape (# marcher moved).} other {Edited the {kind} shape (# marchers moved).}}",
             "summaryDryRun": "{count, plural, =0 {Would update the {kind} shape.} one {Would edit the {kind} shape (# marcher would move).} other {Would edit the {kind} shape (# marchers would move).}}",
             "title": "Edit shape",
-            "unchanged": "That shape already has those settings here, so nothing changed."
+            "unchanged": "That shape already has those settings here, so nothing changed.",
+            "warnings": {
+                "endMerged": "The end you dropped on the line's other end merged into it, as the person's drag does. A 3-point line can't close that way, so it now has 2 points. To close a 3-point line, pass closed: true.",
+                "endMoved": "`{end}` is at x_steps {x}, y_steps {y} after this edit, {distance} steps from where you asked. The end handle's drag limits where an end can go (locked spacing, a measured line, an arc past 180°), and other changes in the same call, like rotation_degrees, flip or center, move it too.",
+                "lineClosed": "The end you dropped on the line's other end closed the line, as the person's drag does."
+            }
         },
         "ungroupShape": {
             "description": "Ungroups a placed shape at `when`, as one undo step, matching the app's Shape: Ungroup action: every marcher stays on its spot and stops being part of the shape. On the shape's own page, the shape is removed (`removed_shapes`); on a later page it was carried onto, earlier pages keep the shape and this page and later ones drop it (`ended_shapes`). In Basic mode, ungrouping a carried shape is refused if any member has an Expert move on that page. Pass the shape's `sh_` id from list_shapes or place_shape.",
@@ -5245,7 +5250,11 @@
                 "message": "There is currently no active document to save or export."
             },
             "saveNow": "Save Now",
-            "importDrill": "Add a Drill from Another App…"
+            "importDrill": "Add a Drill from Another App…",
+            "openRecent": "Open Recent",
+            "close": "Close",
+            "exit": "Exit",
+            "quit": "Quit"
         },
         "view": {
             "title": "View",
@@ -5273,8 +5282,8 @@
             "title": "Window",
             "minimize": "Minimize",
             "zoom": "Zoom",
-            "close": "Close",
-            "front": "Bring All to Front"
+            "front": "Bring All to Front",
+            "maximize": "Maximize"
         },
         "help": {
             "title": "Help",
@@ -5286,7 +5295,8 @@
             "viewMyReports": "View My Reports"
         },
         "checkForUpdates": "Check for Updates…",
-        "withShortcut": "{label}  ({shortcut})"
+        "withShortcut": "{label}  ({shortcut})",
+        "settings": "Settings…"
     },
     "fileDialog": {
         "filters": {
@@ -6825,6 +6835,17 @@
                 "summary": "{count, plural, one {# placed shape.} other {# placed shapes.}}",
                 "title": "List placed shapes"
             },
+            "motion": {
+                "description": "Reads where marchers and props stand at any count, and what the timeline says about each there. `state` is `defined` (a move of its own lands on this count), `moving` (on its way to a later spot), `held` (a hold keeps it still) or `not_defined` (nothing set there, so it shows its last spot). `move` is the move it walks or that lands here, from start_beat to end_beat, and how it walks: `straight`, `arc`, a `drawn` path of its own, a `group` path, an `exact` recorded path, or `follow` the leader. `hold` is the hold it is in, with its `style`. `shape` is the placed shape it stands in (an sh_ id, as list_shapes gives). `step_size` is its step size for the page's move, as drill's N to 5 (8 is 8 to 5; a bigger number is a smaller step), left out when it doesn't move. Say when with `at`: a page and the count in it, as get_context's playhead reports it (a page's last count is where get_page_positions reads), or a beat. Give `performers` to read only some, all of them in one call; left out, everyone in id order, at most 300 a call (`more` says how many were left out: name them in `performers` to read them). Positions are in steps from the field's center front (x toward side 2, y toward the back) and as a written coordinate.",
+                "summary": "{count, plural, one {# marcher or prop.} other {# marchers and props.}}",
+                "summaryCapped": "{count, plural, one {# marcher or prop} other {# marchers and props}}, and {more} more: name them in `performers` to read them.",
+                "title": "Read motion at a count"
+            },
+            "music": {
+                "description": "Reads the show's music as Edit music shows it. `measures`: every measure by the number Edit music shows (the numbers set_tempo and set_time_signature take), with its counts and the page and count it starts on (`page_id`, `page_count`); the `time_signature` where one is written, and its `grouping` where it is counted unusually, as set_time_signature takes them; `short` for a measure shorter than its time signature; and its `rehearsal_mark`. `tempos`: the tempo in quarter notes per minute, as the tempo lane's stretches from one tempo change to the next: `steady`, a gradual `ramp` to `to_bpm`, or `uneven` where it was tapped or fitted to a recording (from `bpm` to `to_bpm`). `fermatas`: held counts and their length in seconds. A count in the music is a measure and the count in it, both from 1. Give `when` to read only some pages or counts; left out, the whole show.",
+                "summary": "{measures, plural, one {# measure.} other {# measures.}}",
+                "title": "Read the music"
+            },
             "runChecks": {
                 "description": "Runs the show's checks on pages (all pages if `pages` is left out): collisions (performers closer than the collision distance at any moment of the page) and big steps (performers whose step size goes past the show's step size warning). Reports each problem with the performers' ids, as the person sees the warnings. Read only.",
                 "summary": "{pages, plural, one {Checked # page:} other {Checked # pages:}} {collisions, plural, one {# collision} other {# collisions}}, {steps, plural, one {# big step} other {# big steps}}.",
@@ -6846,7 +6867,7 @@
                 "title": "List app settings"
             },
             "pagePositions": {
-                "description": "Reads where every marcher and prop stands at the end of a page: in steps from the field's center front (x toward side 2, y toward the back), and as a written coordinate.",
+                "description": "Reads where every marcher and prop stands at the end of a page: in steps from the field's center front (x toward side 2, y toward the back), and as a written coordinate. For positions at another count, or what the timeline says about each marcher there, use get_motion.",
                 "summary": "Positions of {count, plural, one {# marcher or prop} other {# marchers and props}}.",
                 "title": "Read positions on a page"
             },
