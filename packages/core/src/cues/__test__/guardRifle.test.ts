@@ -65,6 +65,7 @@ describe("the rifle's renamed values", () => {
             "builtin:rifle.toss1": "builtin:rifle.toss",
             "builtin:rifle.toss2": "builtin:rifle.toss",
             "builtin:sabre.toss1": "builtin:sabre.toss",
+            "builtin:sabre.set": "builtin:sabre.rightFlat",
         });
         expect(cueLibraryValue("builtin:rifle.portArms")?.id).toBe(
             "builtin:rifle.rightFlat",

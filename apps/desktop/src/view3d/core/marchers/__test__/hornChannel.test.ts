@@ -90,6 +90,7 @@ describe("hornHoldOf", () => {
         expect(hornHoldOf("builtin:rifle.toss1")).toBeNull();
         expect(hornHoldOf("builtin:flag.dropSpin")).toBeNull();
         expect(hornHoldOf("builtin:sabre.toss")).toBeNull();
+        expect(hornHoldOf("builtin:sabre.dropSpin")).toBeNull();
         expect(hornHoldOf(null)).toBeNull();
     });
 
@@ -187,7 +188,7 @@ describe("planHornChannel: a show that stored an old id", () => {
         expect(works(plan(segments))[0].work!.turns).toBe(5);
     });
 
-    it("compiles a stored sabre single as the sabre's toss, which has no move yet", () => {
+    it("compiles a stored sabre single as the sabre's hilt toss, a 1", () => {
         const segments = segmentsOf("Color Guard", [
             {
                 id: 9,
@@ -201,7 +202,13 @@ describe("planHornChannel: a show that stored an old id", () => {
         const momentary = segments.find((s) => s.kind === "momentary")!;
         expect(momentary.value).toBe("builtin:sabre.toss");
         expect(momentary.settings).toEqual({ turns: 1 });
-        expect(works(plan(segments))).toEqual([]);
+        const [work] = works(plan(segments));
+        expect(work.work).toMatchObject({
+            move: "sabre.toss",
+            release: 5,
+            length: 2,
+            turns: 1,
+        });
     });
 });
 
@@ -455,22 +462,13 @@ describe("planHornChannel: moves", () => {
     });
 
     it("leaves the events unchanged for a toss with no move yet", () => {
-        const sabre = (cues: CueInput[]) =>
-            planHornChannel(
-                segmentsOf("Color Guard", [
-                    {
-                        id: 9,
-                        type: "equipment",
-                        beatId: 100,
-                        value: "builtin:equipment.sabre",
-                        marcherIds: [1],
-                    },
-                    ...cues,
-                ]),
-                { defaultState: "up", secondsPerCount: () => 0.5 },
-            );
-        expect(sabre([cue(1, 5, "builtin:sabre.toss", { length: 2 })])).toEqual(
-            sabre([]),
+        const flag = (cues: CueInput[]) =>
+            planHornChannel(segmentsOf("Color Guard", cues), {
+                defaultState: "up",
+                secondsPerCount: () => 0.5,
+            });
+        expect(flag([cue(1, 5, "builtin:flag.toss1", { length: 2 })])).toEqual(
+            flag([]),
         );
     });
 });

@@ -1,0 +1,165 @@
+# Sabre: positions and moves
+
+Every rule on this page is a **first take, 2026-12-12**. No count-by-count
+written source exists for most sabre work, so each one waits for the owner or
+a guard instructor to check it. The owner's rules for every toss (thrown by
+its number, caught on a beat, the prep on the count before the release, the
+waiting arms, caught straight into its catch position) are in
+[technique.md](../technique.md) and are not first takes.
+
+How a position or a move is written and checked is in the
+[author guide](README.md). The code is
+`apps/desktop/src/view3d/core/guard/sabre.ts`; the cue values are in
+`packages/core/src/cues/library/guardSabre.ts`.
+
+## The piece
+
+The sabre's origin is at its guard. The grip is 0.12 m behind it, the point
+0.82 m ahead. The blade is flat, its edge on one side and its back on the
+other, and it curves toward the back, 0.085 m off straight at the point.
+
+- **Where the hands go** (first take, 2026-12-12): the left on the middle of
+  the grip, inside the knuckle bow; the right at mid-arc of the blade,
+  0.41 m from the guard.
+- **Balance point** (first take, 2026-12-12): 0.18 m from the guard, toward
+  the hilt. Both tosses turn about it. It is a guess off the model, not a
+  measured sabre.
+- **The hands sit on the sabre's straight line, not on the curved blade**
+  (first take, 2026-12-12). At mid-arc the blade is 0.02 m off that line, so
+  a hand under the blade has the blade lying in it, and a hand over the blade
+  has the blade a little into its upper face. A hand key can't yet be moved
+  off the line toward the edge or the back.
+
+## Positions
+
+| Cue value         | Name       | Label  |
+| ----------------- | ---------- | ------ |
+| `sabre.rightFlat` | Right flat | R flat |
+| `sabre.leftFlat`  | Left flat  | L flat |
+| `sabre.vertical`  | Vertical   | Vert   |
+
+- **Right flat is the default** (first take, 2026-12-12). It replaces
+  `sabre.set`: a show that stored "set" opens as right flat, and a sabre
+  performer with no Position cue stands in it. Carry and trail are right flat
+  too. Before this the sabre's default was the blade upright in front of the
+  right shoulder, held in the right hand alone.
+- **Right flat** (first take, 2026-12-12): the sabre level across the front
+  of the body at the waist, the hilt to the performer's left and the point to
+  their right, the flat of the blade to the front. The edge is down and the
+  back is up, so the curve of the blade carries the tip up. The right hand is
+  under the blade at mid-arc, palm up; the left is over the hilt, palm down;
+  both thumbs point toward the tip; the wrists are below the elbows.
+- **Left flat** (first take, 2026-12-12): the same line, both hands turned
+  over where they are. The right is over the blade, palm down; the left is
+  under the hilt, palm up. It follows the rifle's left flat. No source names
+  a sabre left flat, and it could as well be the mirror image (hilt to the
+  right); that one was not built because the change between the two flats
+  would swing the blade through the body.
+- **Vertical** (first take, 2026-12-12): the blade up on the body's center
+  line, a hand's width in front of the chest, its flat to the front. The left
+  hand keeps the hilt, at the waist; the right holds the blade at chest
+  height; thumbs up. The tip curves to the performer's left.
+
+## Spins
+
+| Cue value        | Name            | Label |
+| ---------------- | --------------- | ----- |
+| `sabre.dropSpin` | Sabre drop spin | Drop  |
+| `sabre.leftSpin` | Sabre left spin | Left  |
+
+- **Drop spin** (first take, 2026-12-12): one turn a count in the plane
+  across the body, counterclockwise as the performer sees it, the rifle's
+  direction: the hilt, on the performer's left, goes down first. The sabre
+  turns about the blade's mid-arc, which stays at the belly button.
+- **The hands in a spin** (first take, 2026-12-12): both work side by side at
+  the blade's mid-arc and pass it between them. The right has it on the count
+  and rolls with it through the first half turn, palm up to palm down through
+  thumb-up. The left takes it just before the half count and rolls with it
+  through most of the second half turn. The right is back under the blade,
+  palm up, before it comes level, and the blade rolls into it. A hand off the
+  blade waits just behind it. The left hand does not push the hilt each turn,
+  as a real drop spin's does: it leaves the hilt once, as the spin starts.
+- **A spin pulses** (first take, 2026-12-12): it is a fifth slower as it
+  passes each count and a fifth faster half a count on. Whole turns still
+  land on the counts. The reason is a limit, not a source: a steady spin that
+  settles into vertical turns faster in its last quarter count than the move
+  checks allow.
+- **Left spin** (first take, 2026-12-12): the drop spin the other way round,
+  clockwise as the performer sees it. Its keys are the drop spin's played
+  backward: the left hand takes the blade and turns it over to palm down, and
+  the right brings it up to palm up. It was written before the rifle's left
+  spin existed, so it does not copy it.
+- **Flourish: not built.** No written source says what the sabre does in one,
+  and a guess would be a wrong move.
+
+## Hilt toss
+
+`sabre.toss`, name "Hilt toss", label "Hilt". Its number is 1 to 10. A show
+that stored `sabre.toss1` opens as a 1.
+
+- **Heights** (owner's table, 2026-12-12): the rifle's, for a 1 to a 10.
+- **Direction** (first take, 2026-12-12): clockwise as the performer sees it.
+  The left arm lifts the hilt on the performer's left and the hilt goes over
+  the top.
+- **The prep** (first take, 2026-12-12) is a count and a half. Over the first
+  half count the right hand turns over where it is, onto the top of the
+  blade, and its elbow lifts out to the side. On the count before the release
+  the sabre is on the shoulder-to-hip angle, 45 degrees: the hilt and the
+  left hand down at the left hip, the blade and the right hand up at the
+  right shoulder. Over the last count the right hand pushes the blade down
+  and the left arm lifts the hilt; the sabre swings through level, gathering
+  speed, and leaves the hands on the click with the hilt 30 degrees above
+  level and the balance point at shoulder height.
+- **Which end is up at the angle is a reading** (first take, 2026-12-12). The
+  written sequence says "prep to a shoulder-hip angle" and no more. The hilt
+  low was chosen because the rifle's dip has its release hand low. The other
+  reading, the hilt at the left shoulder and the tip at the right hip, would
+  turn the same way with a shorter swing.
+- **The written sequence has three counts of prep** (invert the right hand,
+  right hand over the blade, prep to the angle); here they are a count and a
+  half, as the rifle's prep is (first take, 2026-12-12).
+- **The left hand keeps its grip on the hilt** through the prep and the
+  release, palm on the hilt's back; only the right hand turns over (first
+  take, 2026-12-12).
+- **After the release** (owner, 2026-12-11): the left arm waits straight up
+  and the right straight down outside the right leg, as every toss's do. The
+  written sequence brings the left arm to the side; the owner's rule wins.
+- **The catch** (owner's rule; grips a first take, 2026-12-12): straight into
+  right flat, the right hand under the blade at mid-arc and the left on the
+  hilt, the hands there a quarter count early. The thumb wrapping the blade
+  can't be shown: the hand has no fingers.
+
+## Blade toss
+
+`sabre.bladeToss`, name "Blade toss", label "Blade". Its number is 1 to 3;
+the cue's setting holds the range.
+
+- **Heights** (first take, 2026-12-12): the rifle's table, as the hilt
+  toss's.
+- **Direction** (first take, 2026-12-12): counterclockwise as the performer
+  sees it, the opposite of the hilt toss. A lift from the blade sends a sabre
+  whose weight is at the hilt that way.
+- **The prep** (first take, 2026-12-12) is a count and a half. The left hand
+  lets go of the hilt and the right alone has the sabre, under the blade at
+  mid-arc, the flat of the blade to the front. On the count before the
+  release the right hand is low on the right side of the body and the tip is
+  20 degrees below level. Over the last count the forearm lifts straight up
+  on the right side, outside the shoulder, like a track; at the release the
+  hand is above the shoulder with the elbow under it and the tip is 30
+  degrees above level.
+- **The sabre turns on the right side** of the body and comes across into
+  right flat as it falls (first take, 2026-12-12).
+- **The free arm** (first take, 2026-12-12): the left arm rises through the
+  prep, is most of the way up at the release, and is straight up a moment
+  later and for the rest of the air. It rises out in front of the body, close
+  to the hilt.
+- **The thumb on the back edge** can't be shown: the hand has no fingers.
+- **The catch** is right flat, in both hands, as the hilt toss's. A catch on
+  the blade is later work.
+
+## Not built
+
+- Flourish (above).
+- The vertical blade catch and the catch-tape catch. Both are later work;
+  a toss is caught in whatever position its `ends` names, so neither needs a
+  change to these moves.
