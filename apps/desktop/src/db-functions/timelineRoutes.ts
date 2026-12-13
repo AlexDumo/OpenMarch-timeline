@@ -61,6 +61,7 @@ import {
     type RehomeReport,
 } from "./timelineRouteGeometry";
 import {
+    deleteRecipeLinksInTransaction,
     deleteRouteSourcesInTransaction,
     firstLanedRow,
     laneOn,
@@ -1048,5 +1049,7 @@ export async function writeRouteCutAfterInTransaction(
             .where(eq(schema.timeline_routes.id, cut.routeId));
         return;
     }
+    // A walk round a shape is one walk from its start: cut, its halves are the marcher's own
+    await deleteRecipeLinksInTransaction(tx, [cut.routeId]);
     await writeExactPathInTransaction(tx, cut.routeId, cut.exact.after);
 }

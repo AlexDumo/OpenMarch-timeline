@@ -26,7 +26,11 @@ import { schema } from "@/global/database/db";
 import { text } from "@/timeline/timelineText";
 import type { DbTransaction } from "./types";
 import { assertValid, refuse } from "./timelineErrors";
-import { lanesOfRoute, markArcModelInTransaction } from "./timelineLanes";
+import {
+    deleteRecipeLinksInTransaction,
+    lanesOfRoute,
+    markArcModelInTransaction,
+} from "./timelineLanes";
 
 /** R-14″'s refusals, with the reasons the app shows */
 export const arcRefusal = {
@@ -179,7 +183,8 @@ export const exactRouteGeometry = (path: ExactPath): RouteGeometry => {
  * Writes route `routeId`'s exact path (ADR 0018 step 3): `exact` a path stores it, with the path's
  * ends as its geometry; `exact` null clears it, the route then walking `geometry` (its stored one
  * when omitted). Only an own lane walks an exact path and an Adjust lives only on a group path's
- * lane, so there is nothing to re-home.
+ * lane, so there is nothing to re-home. Clearing it (a path drawn in its place) ends the walk round
+ * a shape the route held (`timelineShapeWalk.ts`), as the drawn path is the marcher's own.
  */
 export async function writeExactPathInTransaction(
     tx: DbTransaction,
@@ -206,4 +211,5 @@ export async function writeExactPathInTransaction(
                 : and(eq(R.id, routeId), isNotNull(R.exact_path)),
         );
     if (plain) await markArcsInTransaction(tx, plain);
+    if (!exact) await deleteRecipeLinksInTransaction(tx, [routeId]);
 }
