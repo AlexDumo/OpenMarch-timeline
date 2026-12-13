@@ -486,6 +486,13 @@ function regripReach(
                 : { handTurn: turn.handTurn + lean },
     };
 }
+/** How far from the piece's line a wrist is when its hand is away from the piece, not just open beside it, meters. */
+const AWAY = 0.3;
+/** Whether a reach's wrist is far from the piece at `frame`: an arm at the side, not a hand waiting by the piece. */
+function awayFrom(r: Reach, frame: Frame): boolean {
+    const [x, y] = toFrame(frame, r.wrist);
+    return Math.hypot(x, y) > AWAY;
+}
 /**
  * The pose `u` of the way from `a` to `b` with the hands carried by the
  * piece: the frame goes the short way and each wrist keeps its place on
@@ -515,6 +522,15 @@ export function changePose(a: Pose, b: Pose, u: number, regrip?: Regrip): Pose {
             [a[side], a.frame],
             [b[side], b.frame],
         ] as [[Reach, Frame], [Reach, Frame]];
+        // A hand that is away from the piece at one end (an arm hanging at
+        // the side) is not the piece's to carry: it goes straight through
+        // the body's space. Carried in the piece's frame, it would swing
+        // with the piece, and through the chest when the piece turns over.
+        if (
+            (!a.on[side] && b.on[side] && awayFrom(a[side], a.frame)) ||
+            (a.on[side] && !b.on[side] && awayFrom(b[side], b.frame))
+        )
+            return mixReach(a[side], b[side], side, u);
         const window = windows[side];
         if (!window || !regrip) return carriedReach(...ends, frame, side, u);
         const v = (regrip.at - window[0]) / (window[1] - window[0]);

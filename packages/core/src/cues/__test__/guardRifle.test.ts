@@ -27,6 +27,8 @@ const IDS = [
     "builtin:rifle.vertical",
     "builtin:rifle.dropSpin",
     "builtin:rifle.toss",
+    "builtin:rifle.rightShoulder",
+    "builtin:rifle.leftSpin",
 ];
 
 describe("the rifle's cue values", () => {
@@ -43,6 +45,7 @@ describe("the rifle's cue values", () => {
             ["builtin:rifle.rightFlat", "Right flat", "R flat"],
             ["builtin:rifle.leftFlat", "Left flat", "L flat"],
             ["builtin:rifle.vertical", "Vertical", "Vert"],
+            ["builtin:rifle.rightShoulder", "Right shoulder", "Shoulder"],
         ]);
     });
 });
@@ -127,7 +130,11 @@ describe("the rifle's toss (owner, 2026-12-12: a toss is thrown by its number)",
         });
         expect(
             values.filter((v) => v.natural === "momentary").map((v) => v.id),
-        ).toEqual(["builtin:rifle.dropSpin", "builtin:rifle.toss"]);
+        ).toEqual([
+            "builtin:rifle.dropSpin",
+            "builtin:rifle.toss",
+            "builtin:rifle.leftSpin",
+        ]);
     });
 
     it("says the number's range in the setting: a whole number from 1 to 10", () => {

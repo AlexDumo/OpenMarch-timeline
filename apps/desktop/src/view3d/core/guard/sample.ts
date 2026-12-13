@@ -525,7 +525,77 @@ function loopRate(
     return turnsIn(plane, step) / (2 * RATE_STEP);
 }
 
+/** Whether two holds pose the arms and the piece the same, to a hundredth of a millimeter. */
+function sameHold(a: Hold, b: Hold): boolean {
+    const near = (x: Vec3, y: Vec3) => Math.hypot(...sub(x, y)) < 1e-5;
+    return (
+        near(a.instrument.origin, b.instrument.origin) &&
+        near(a.instrument.bellAxis, b.instrument.bellAxis) &&
+        near(a.instrument.capsAxis, b.instrument.capsAxis) &&
+        (["right", "left"] as const).every(
+            (side) =>
+                near(a[side].wrist, b[side].wrist) &&
+                near(a[side].elbow, b[side].elbow) &&
+                near(a[side].fingers, b[side].fingers),
+        )
+    );
+}
+
+/**
+ * A spin that enters (`GuardMove.enters`): its first key is a position's
+ * own grips. Out of another position the performer changes into them over
+ * `enters` counts from the first click, as a change of position goes, and
+ * the spin turns from there; into another position after, the same over
+ * the cue's last `enters` counts. Between, whole loops from the first key
+ * and the first key's pose for what is left.
+ */
+function sampleEnteredSpin(
+    move: GuardMove,
+    enters: number,
+    ctx: MoveContext,
+    t: number,
+): MoveSample {
+    const { length } = ctx;
+    const loop = move.loop ?? 0;
+    const plane = move.plane ?? "toaster";
+    const first = poseOfKey(move.keys[0]);
+    const home = holdOfPose(first, ctx.to);
+    const sample = (hold: Hold, on: Pose["on"], turnRate = 0): MoveSample => ({
+        hold,
+        inAir: false,
+        on,
+        turnRate,
+        plane,
+    });
+    if (t <= 0) return sample(ctx.from, poseOfHold(ctx.from).on);
+    if (t >= length) return sample(ctx.to, poseOfHold(ctx.to).on);
+    // a change at each end that needs one, each half the cue at most
+    const change = Math.min(enters, length / 2);
+    const starts = sameHold(ctx.from, home) ? 0 : change;
+    const ends = sameHold(ctx.to, home) ? length : length - change;
+    if (t < starts) {
+        const { hold, on } = changeSample(ctx.from, home, t / change);
+        return sample(hold, on);
+    }
+    if (t > ends) {
+        const { hold, on } = changeSample(home, ctx.to, (t - ends) / change);
+        return sample(hold, on);
+    }
+    const spun =
+        loop > 0 ? Math.floor((ends - starts) / loop + 1e-9) * loop : 0;
+    const x = t - starts;
+    const spinning = x > 0 && x < spun;
+    const pose = spinning ? trackPose(move.keys, x % loop) : first;
+    return sample(
+        holdOfPose(pose, ctx.to),
+        pose.on,
+        spinning ? loopRate(move, loop, plane, x) : 0,
+    );
+}
+
 function sampleSpin(move: GuardMove, ctx: MoveContext, t: number): MoveSample {
+    if (move.enters !== undefined)
+        return sampleEnteredSpin(move, move.enters, ctx, t);
     const { length } = ctx;
     const loop = move.loop ?? 0;
     const plane = move.plane ?? "toaster";

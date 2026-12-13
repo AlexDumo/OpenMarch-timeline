@@ -1,5 +1,6 @@
 /**
- * The rifle's Position values: its positions, then its tosses and spins.
+ * The rifle's Position values, in the order they were added (shows store
+ * the ids, so a new one goes last): positions, tosses and spins.
  * Modern color guard names (owner, 2026-12-12): port arms and present were
  * military terms, and the ids a show stored for them resolve through
  * `CUE_VALUE_ALIASES` in `library.ts`.
@@ -20,4 +21,6 @@ export const values: readonly CueValue[] = [
     position("rifle.vertical", "Vertical", "Vert", RIFLE),
     toss("rifle.dropSpin", "Rifle drop spin", "Drop", RIFLE, 2),
     toss("rifle.toss", "Toss", "Toss", RIFLE, 1, { settings: [TOSS_TURNS] }),
+    position("rifle.rightShoulder", "Right shoulder", "Shoulder", RIFLE),
+    toss("rifle.leftSpin", "Left spin", "L spin", RIFLE, 2),
 ];
