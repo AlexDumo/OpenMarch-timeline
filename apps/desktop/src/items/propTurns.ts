@@ -13,6 +13,7 @@ import {
     compileCues,
     facingAt,
     itemGeometryAt,
+    visibleAt,
     type CompiledCues,
     type CueInput,
     type GeometryChange,
@@ -27,11 +28,22 @@ import {
 } from "@/cues/equipment";
 import type { DatabaseCue } from "@/db-functions/cues";
 
-/** A prop's Outline rotation (degrees, clockwise on screen) at a beat position. */
-export type PropTurnAt = (position: number) => number;
+/**
+ * A prop's Outline rotation (degrees, clockwise on screen) at a beat position. `firstTurn` is
+ * where its first Facing cue starts turning and where it lands (beat positions), when it has one.
+ */
+export type PropTurnAt = ((position: number) => number) & {
+    readonly firstTurn?: { readonly start: number; readonly lands: number };
+};
 
 /** Each prop's turn, by its marcher id. */
 export type PropTurns = ReadonlyMap<number, PropTurnAt>;
+
+/** Whether a prop is on the field (its Visible cues, fork #1245) at a beat position. */
+export type PropShownAt = (position: number) => boolean;
+
+/** Each prop with a Visible cue, by its marcher id; one left out is always on the field. */
+export type PropShown = ReadonlyMap<number, PropShownAt>;
 
 /** The Outline rotation a Facing angle draws, and the reverse: the same number, negated. */
 export const rotationOfFacing = (degrees: number): number =>
@@ -63,6 +75,16 @@ export function compilePropFacing(
     cues: readonly CueInput[],
     propIds: readonly number[],
 ): CompiledCues {
+    return compilePropCues(beats, cues, propIds, "facing");
+}
+
+/** The props' cues of `type`, compiled on their own (`compilePropFacing`). */
+function compilePropCues(
+    beats: readonly PropTurnBeat[],
+    cues: readonly CueInput[],
+    propIds: readonly number[],
+    type: "facing" | "visible",
+): CompiledCues {
     const props = new Set(propIds);
     return compileCues({
         beats: beats
@@ -75,8 +97,7 @@ export function compilePropFacing(
             type: "prop",
         })),
         cues: cues.filter(
-            (c) =>
-                c.type === "facing" && c.marcherIds.some((id) => props.has(id)),
+            (c) => c.type === type && c.marcherIds.some((id) => props.has(id)),
         ),
     });
 }
@@ -95,19 +116,103 @@ export function propTurns(
     if (propIds.length === 0) return new Map();
     const compiled = compilePropFacing(beats, cues, propIds);
     const counts = countsOfBeats(beats);
+    const indexOf = new Map(beats.map((beat, i) => [beat.id, i]));
     return new Map(
-        propIds.map((id) => [
+        propIds.map((id) => {
+            const turnAt: PropTurnAt = Object.assign(
+                (position: number) =>
+                    rotationOfFacing(
+                        facingAt(
+                            compiled,
+                            id,
+                            cueClockAtBeat(beats, counts, position),
+                        ),
+                    ),
+                { firstTurn: firstTurnOf(cues, id, indexOf) },
+            );
+            return [id, turnAt];
+        }),
+    );
+}
+
+/**
+ * Where prop `id`'s earliest Facing cue starts turning and where it lands, in beat positions: it
+ * lands on its beat, and a turn over `transition` counts starts that many counts earlier, counted
+ * inclusively as cues are. Undefined with none.
+ */
+function firstTurnOf(
+    cues: readonly CueInput[],
+    id: number,
+    indexOf: ReadonlyMap<number, number>,
+): { start: number; lands: number } | undefined {
+    let first: { start: number; lands: number } | undefined;
+    for (const cue of cues) {
+        if (cue.type !== "facing" || !cue.marcherIds.includes(id)) continue;
+        const lands = indexOf.get(cue.beatId);
+        if (lands === undefined) continue;
+        const length = cue.transition ?? 0;
+        const start = length > 1 ? lands - (length - 1) : lands;
+        if (!first || start < first.start) first = { start, lands };
+    }
+    return first;
+}
+
+/**
+ * Whether each prop with a Visible cue is on the field (fork #1245) at a beat position (a spec
+ * beat, fractional between clicks). Props with none are left out: always on the field.
+ *
+ * @param beats the show's spec beats in order, beat 0 included
+ */
+export function propShown(
+    beats: readonly PropTurnBeat[],
+    cues: readonly CueInput[],
+    propIds: readonly number[],
+): PropShown {
+    const props = new Set(propIds);
+    const withCue = [
+        ...new Set(
+            cues
+                .filter((c) => c.type === "visible")
+                .flatMap((c) => c.marcherIds.filter((id) => props.has(id))),
+        ),
+    ];
+    if (withCue.length === 0) return new Map();
+    const compiled = compilePropCues(beats, cues, withCue, "visible");
+    const counts = countsOfBeats(beats);
+    return new Map(
+        withCue.map((id) => [
             id,
             (position: number) =>
-                rotationOfFacing(
-                    facingAt(
-                        compiled,
-                        id,
-                        cueClockAtBeat(beats, counts, position),
-                    ),
+                visibleAt(
+                    compiled,
+                    id,
+                    cueClockAtBeat(beats, counts, position),
                 ),
         ]),
     );
+}
+
+/**
+ * The position whose turn a prop shows at `position` (owner, 2026-12-08, option A twice). A prop
+ * is on the field for the whole show (#1242) and, before the count it was made on (its first
+ * Outline change), faces the earliest turn it was given:
+ *
+ * - its first Facing cue's angle, until that cue lands, when the cue starts before the made count
+ *   (a turn set before it), so a turn there takes effect and nothing swings back;
+ * - otherwise the turn it has on the made count (made turned: never facing front before it).
+ *
+ * From then on, its Facing as the cues say.
+ */
+function heldTurnPosition(
+    changes: readonly GeometryChange[],
+    position: number,
+    turnAt: PropTurnAt,
+): number {
+    const made = Math.min(...changes.map((change) => change.beat));
+    const first = turnAt.firstTurn;
+    if (first && first.start < made)
+        return position < first.lands ? first.lands : position;
+    return Math.max(position, made);
 }
 
 /**
@@ -121,7 +226,10 @@ export function itemGeometryWithTurn(
 ): ItemGeometry | null {
     const geometry = itemGeometryAt(changes, position);
     if (!geometry || !turnAt) return geometry;
-    return { ...geometry, rotation: turnAt(position) };
+    return {
+        ...geometry,
+        rotation: turnAt(heldTurnPosition(changes, position, turnAt)),
+    };
 }
 
 /**

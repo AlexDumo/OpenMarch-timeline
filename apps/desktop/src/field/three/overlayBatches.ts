@@ -165,6 +165,8 @@ attribute vec4 aStroke;
 attribute float aShape;
 uniform float uUnit;
 uniform float uPixel;
+uniform vec2 uUpright; // cos and sin of the turn that keeps it upright under a turned camera (uprightAngle)
+vec2 upright(vec2 v) { return vec2(v.x * uUpright.x - v.y * uUpright.y, v.x * uUpright.y + v.y * uUpright.x); }
 varying vec2 vLocal;
 varying float vRadius;
 varying float vHalfStroke;
@@ -184,7 +186,7 @@ void main() {
     float extent = radius * (aShape > 2.5 ? 1.35 : aShape > 0.5 ? 1.2 : 1.0) + vHalfStroke + uPixel;
     vLocal.x = (position.x * 2.0 - 1.0) * extent;
     vLocal.y = position.y * extent;
-    gl_Position = projectionMatrix * viewMatrix * vec4(aDot.xy + vLocal, 0.0, 1.0);
+    gl_Position = projectionMatrix * viewMatrix * vec4(aDot.xy + upright(vLocal), 0.0, 1.0);
 }`;
 
 const DOT_FRAGMENT = /* glsl */ `
@@ -240,6 +242,7 @@ function material(vertexShader: string, fragmentShader: string) {
             uUnit: { value: 1 },
             uPixel: { value: 1 },
             uOpacity: { value: 1 },
+            uUpright: { value: [1, 0] },
         },
         transparent: true,
         depthTest: false,
@@ -372,6 +375,14 @@ export class DotBatch {
     /** The whole batch's opacity: 1 unless its layer steps back (`fieldSpotlight.ts`) */
     setOpacity(opacity: number) {
         setOpacity(this.mesh, opacity);
+    }
+
+    /** Drawn under a turned camera (`aimFieldCamera`): marker shapes turn `angle` to stay upright */
+    set upright(angle: number) {
+        this.mesh.material.uniforms.uUpright.value = [
+            Math.round(Math.cos(angle) * 1e9) / 1e9,
+            Math.round(Math.sin(angle) * 1e9) / 1e9,
+        ];
     }
 
     dispose() {

@@ -1,6 +1,7 @@
 import {
     EQUIPMENT_USUAL,
     GUARD_CARRIES,
+    VISIBLE_OFF,
     cueSettings,
     cueValueLookup,
     defaultCueValue,
@@ -31,11 +32,14 @@ import {
 const segmentKey = (marcherId: number, type: CueType) => `${marcherId}:${type}`;
 
 /** The cue types a prop takes (ADR 0015, 2026-12-05 amendment): its turn is its Facing. */
-const PROP_CUE_TYPES: readonly CueType[] = ["facing"];
+const PROP_CUE_TYPES: readonly CueType[] = ["facing", "visible"];
 
 const isProp = (marcher: CueMarcher) => marcher.type === "prop";
 
-/** Whether a cue of `type` reaches `marcher`: every type reaches a performer, Facing a prop too. */
+/**
+ * Whether a cue of `type` reaches `marcher`: every type reaches a performer, Facing and Visible a
+ * prop too.
+ */
 const takesCue = (marcher: CueMarcher, type: CueType) =>
     !isItem(marcher) || (isProp(marcher) && PROP_CUE_TYPES.includes(type));
 
@@ -420,7 +424,7 @@ interface CompileState {
     lookup: CueValueLookup;
     /** The performers, in the input's order. */
     performers: readonly CueMarcher[];
-    /** The props, in the input's order: they take Facing only. */
+    /** The props, in the input's order: they take Facing and Visible only. */
     props: readonly CueMarcher[];
     results: Map<string, TypeResult>;
     /** Flags raised while resolving each type (clashes, overlaps, cuts). */
@@ -536,6 +540,18 @@ export function cueValueAt(
         if (seg.kind !== "transition" || seg.to <= count) landed = seg.value;
     }
     return landed;
+}
+
+/**
+ * Whether a marcher or prop is on the field at count clock `count` (fork #1245): their Visible
+ * value, on before any cue. A Visible change is instant: it holds from its count's click.
+ */
+export function visibleAt(
+    compiled: CompiledCues,
+    marcherId: number,
+    count: number,
+): boolean {
+    return cueValueAt(compiled, marcherId, "visible", count) !== VISIBLE_OFF;
 }
 
 /**

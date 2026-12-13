@@ -32,6 +32,7 @@ import {
 } from "../field/fieldModeBase";
 import { currentShapeField, shapeContextFor } from "../field/shapeFieldContext";
 import { toolEnvFor } from "./toolEnv";
+import { strokeSamples } from "../pencil/pencilStroke";
 import { rolesOf, type Roles } from "@/input/modifierRoles";
 import { pressShapeKeys, type HeldFieldGesture } from "../field/heldGesture";
 import {
@@ -605,7 +606,12 @@ export const shapeToolMode: FieldMode = {
         if (!field) return;
         const roles = held?.move(pointer);
         updateTool((t) =>
-            pointerMove(t, pointer.field, envOf(field, t, roles, pointer.kind)),
+            pointerMove(
+                t,
+                pointer.field,
+                envOf(field, t, roles, pointer.kind),
+                strokeSamples(pointer),
+            ),
         );
     },
     release(_pointer, click) {
