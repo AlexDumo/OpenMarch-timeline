@@ -559,7 +559,7 @@ describe("where a value applies (ADR 0015 D-3)", () => {
             [4, 4, "transition", "builtin:rifle.vertical"],
             [4, 8, "lasting", "builtin:rifle.vertical"],
             // the flag's default, then the rifle's again: until the next cue
-            [8, 16, "default", "builtin:flag.set"],
+            [8, 16, "default", "builtin:flag.carry"],
             [16, 20, "default", "builtin:rifle.rightFlat"],
             [20, 20, "transition", "builtin:rifle.vertical"],
             [20, 32, "lasting", "builtin:rifle.vertical"],
@@ -589,7 +589,7 @@ describe("where a value applies (ADR 0015 D-3)", () => {
         expect(shape(compiled.segments(4, "position"))).toEqual([
             [0, 6, "default", "builtin:rifle.rightFlat"],
             [6, 8, "momentary", "builtin:rifle.toss"],
-            [8, 32, "default", "builtin:flag.set"],
+            [8, 32, "default", "builtin:flag.carry"],
         ]);
     });
 
@@ -740,7 +740,7 @@ describe("recompile", () => {
         // the flag arrives after the port cue now, so it no longer fits
         expect(shape(next.segments(4, "position"))).toEqual([
             [0, 20, "default", "builtin:rifle.rightFlat"],
-            [20, 32, "default", "builtin:flag.set"],
+            [20, 32, "default", "builtin:flag.carry"],
         ]);
         expect(next.segments(1, "facing")).toBe(first.segments(1, "facing"));
         expect(next).toEqual(

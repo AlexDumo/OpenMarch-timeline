@@ -270,7 +270,6 @@ describe("guard moves", () => {
     it("a value with no move yet gives null", () => {
         expect(guardMoveOf("builtin:sabre.toss")).toBeNull();
         expect(guardMoveOf("builtin:sabre.toss1")).toBeNull();
-        expect(guardMoveOf("builtin:flag.toss1")).toBeNull();
     });
 
     it("a position, another kind of value and nothing give null", () => {

@@ -90,8 +90,12 @@ describe("hornHoldOf", () => {
         expect(hornHoldOf("builtin:rifle.toss1")).toBeNull();
         expect(hornHoldOf("builtin:flag.dropSpin")).toBeNull();
         expect(hornHoldOf("builtin:sabre.toss")).toBeNull();
-        expect(hornHoldOf("builtin:flag.set")).toBeNull();
         expect(hornHoldOf(null)).toBeNull();
+    });
+
+    it("names the flag's renamed positions from the ids a show stored: set is carry, port is right shoulder", () => {
+        expect(hornHoldOf("builtin:flag.set")).toBe("flag.carry");
+        expect(hornHoldOf("builtin:flag.port")).toBe("flag.rightShoulder");
     });
 });
 

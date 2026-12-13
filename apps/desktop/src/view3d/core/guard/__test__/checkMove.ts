@@ -543,12 +543,12 @@ function checkCatchStep({
 /** In the air the balance point follows the arc and the piece turns `turns` times. */
 function checkAir({ move, at, ctx, air, turns, samples, fail }: Run): void {
     if (!move.air) return;
-    const { balance, plane } = move.air;
+    const { balance, plane, peaks } = move.air;
     const flight = samples.filter(({ t }) => t >= 0 && t <= air);
     const [release, caught] = [0, air].map((t) =>
         balancePoint(frameOf(at(t).hold.instrument), balance),
     );
-    const rise = riseFor(turns, ctx.nudge ?? 0, [release[1], caught[1]]);
+    const rise = riseFor(turns, ctx.nudge ?? 0, [release[1], caught[1]], peaks);
     const axis = PLANE_AXIS[plane];
     /** The piece's length as it lies in the plane. */
     const lying = (hold: Hold): Vec3 => {
