@@ -15,6 +15,7 @@ import {
     silkCutIndex,
     silkCutProfile,
     silkCutProfiles,
+    silkGround,
     silkPlanar,
     silkSeed,
     type SilkWaveInput,
@@ -129,6 +130,8 @@ describe("silk wave", () => {
             maxAcceleration: 30,
             coupling: 0.5,
             sideBias: 0.3,
+            faceBias: 0.08,
+            groundClearance: 0.02,
             root: 0.25,
             steps: 4,
         });
@@ -319,18 +322,23 @@ describe("silk wave", () => {
         }
     });
 
-    it("stays finite with no force on it, and closes onto the pole's line there", () => {
+    it("stays finite with no force on it at all", () => {
+        const P = SILK_PHYSICS;
         const none: SilkDriveInput[] = [
-            // gravity cancels the pull to the silk's side
+            // gravity cancels both pulls to the silk's side
             silkRestDrive(0.9, [
-                -SILK_PHYSICS.sideBias,
-                -Math.sqrt(1 - SILK_PHYSICS.sideBias ** 2),
-                0,
+                -P.sideBias,
+                -Math.sqrt(1 - P.sideBias ** 2 - P.faceBias ** 2),
+                -P.faceBias,
             ]),
-            // nothing at all
+            // no gravity, and the air cancels them
             {
                 ...silkRestDrive(0.9, [0, 0, 0]),
-                drift: [SILK_PHYSICS.sideBias * 0, 0, 0],
+                drift: [P.sideBias, 0, P.faceBias].map(
+                    (f) =>
+                        (f * P.terminalSpeed) /
+                        Math.sqrt(Math.hypot(P.sideBias, P.faceBias)),
+                ),
             },
         ];
         for (const drive of none)
@@ -341,12 +349,36 @@ describe("silk wave", () => {
                         expect(Number.isFinite(x)).toBe(true);
                     expect(Math.hypot(n[0], n[1], n[2])).toBeCloseTo(1, 6);
                 }
-        // closed: the fly edge lies along the pole
-        const r = reach({ ...SIX_FT, drive: none[0] });
-        expect(Math.hypot(r[0], r[2])).toBeLessThan(0.02);
     });
 
-    it("changes sides without a jump: a little more force moves the silk a little", () => {
+    it("never closes to a sliver: whichever way the ground is, the fly stands off the pole", () => {
+        // every direction on the sphere, 2 degrees apart or less
+        let least = Infinity;
+        for (let i = 0; i <= 90; i++) {
+            const polar = (i / 90) * Math.PI;
+            const around = Math.max(1, Math.round(180 * Math.sin(polar)));
+            for (let j = 0; j < around; j++) {
+                const a = (j / around) * 2 * Math.PI;
+                const down = [
+                    Math.sin(polar) * Math.cos(a),
+                    Math.cos(polar),
+                    Math.sin(polar) * Math.sin(a),
+                ];
+                for (const mirror of [1, -1]) {
+                    const r = reach({
+                        ...SIX_FT,
+                        mirror,
+                        drive: silkRestDrive(0.9, down),
+                    });
+                    least = Math.min(least, Math.hypot(r[0], r[2]));
+                }
+            }
+        }
+        // no nearer the pole than its closest hang (50 degrees off square)
+        expect(least).toBeGreaterThan(0.6 * SIX_FT.fly);
+    });
+
+    it("changes sides without a jump: it swings around the pole, a little at a time", () => {
         // gravity swinging through the pole's line, the fly side going from down to up
         let before: number[] | null = null;
         for (let a = -0.6; a <= 0.6001; a += 0.005) {
@@ -369,41 +401,51 @@ describe("silk wave", () => {
         }
     });
 
-    it("billows a belly in moving air, and hardly at rest", () => {
-        const maxOff = (drive: SilkDriveInput) => {
+    it("billows a belly in moving air, and none at rest", () => {
+        // the belly breathes with its phase: how far that moves the cloth
+        const breath = (drive: SilkDriveInput) => {
             let m = 0;
             for (let i = 0; i <= 12; i++)
                 for (let j = 0; j <= 8; j++) {
-                    const s = {
-                        ...SIX_FT,
-                        drive,
-                        wavePhase: 2,
+                    const s = { ...SIX_FT, drive, wavePhase: 2 };
+                    const a = at(i / 12, j / 8, {
+                        ...s,
                         bellyPhase: Math.PI / 2,
-                    };
-                    // against the same silk with the wave's sign turned over
-                    const a = at(i / 12, j / 8, s).p;
-                    const b = at(i / 12, j / 8, { ...s, mirror: -1 }).p;
+                    }).p;
+                    const b = at(i / 12, j / 8, {
+                        ...s,
+                        bellyPhase: -Math.PI / 2,
+                    }).p;
                     m = Math.max(
                         m,
-                        Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) / 2,
+                        Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]),
                     );
                 }
             return m;
         };
-        expect(maxOff(moving([1.5, 0, 0]))).toBeGreaterThan(0.1);
-        expect(maxOff(silkRestDrive(0.9))).toBeLessThan(0.01);
+        expect(breath(moving([1.5, 0, 0]))).toBeGreaterThan(0.03);
+        expect(breath(silkRestDrive(0.9))).toBeLessThan(1e-9);
     });
 
-    it("mirrors the face offset alone", () => {
-        const s = { ...SIX_FT, drive: moving([1, 0, 0]), wavePhase: 0.4 };
-        const flat = at(0.7, 0.4, { ...s, drive: moving([1, 0, 0]) });
+    it("stops at the ground under its performer's feet", () => {
+        expect(silkGround(-0.4)).toBe(SILK_PHYSICS.groundClearance);
+        expect(silkGround(0)).toBe(0.02);
+        expect(silkGround(0.02)).toBe(0.02);
+        expect(silkGround(1.3)).toBe(1.3);
+    });
+
+    it("mirrors the wave and which way it leaves the pole's line, in mirrored air", () => {
+        // the mirror image's face is the other way round: the same air comes at its other face
+        const s = { ...SIX_FT, drive: moving([1, 0, 0.4]), wavePhase: 0.4 };
         const a = at(0.7, 0.4, s);
-        const b = at(0.7, 0.4, { ...s, mirror: -1 });
-        // streaming along +X... the face is the silk's Z
+        const b = at(0.7, 0.4, {
+            ...s,
+            mirror: -1,
+            drive: moving([1, 0, -0.4]),
+        });
         expect(b.p[0]).toBeCloseTo(a.p[0], 9);
         expect(b.p[1]).toBeCloseTo(a.p[1], 9);
         expect(b.p[2]).toBeCloseTo(-a.p[2], 9);
-        expect(flat).toEqual(a);
     });
 
     it("wraps its phases into one turn, the same for the same clock", () => {
@@ -430,7 +472,9 @@ describe("silk wave", () => {
         ).toBeCloseTo(k * SILK_WAVE.waveSpeed * 1.5, 9);
     });
 
-    it("gives the shader the same constants", () => {
+    // what the shader computes with them is `silkShader.test.ts`'s: this only
+    // says no constant is spelled apart from its TypeScript one
+    it("spells the shader's constants from the TypeScript ones", () => {
         expect(SILK_WAVE_SHADER).toContain("const float A = 0.055000;");
         expect(SILK_WAVE_SHADER).toContain(
             `const float K = ${((2 * Math.PI) / 0.9).toFixed(8)};`,
@@ -448,7 +492,7 @@ describe("silk wave", () => {
             ["SIDE_BIAS", P.sideBias],
             ["MAX_HANG", P.maxHang],
             ["ROOT", P.root],
-            ["SIDE_FADE", P.sideFade],
+            ["FACE_BIAS", P.faceBias],
             ["GRAVITY", P.gravity],
         ];
         for (const [name, value] of floats)

@@ -12,8 +12,8 @@
  *
  * Nothing carries over from one frame to the next, so a seek or a scrub
  * lands on the same surface every time. The shader (`SILK_WAVE_SHADER`)
- * mirrors {@link silkPoint} line for line; the tests hold the two together
- * through the constants, and the normals against finite differences.
+ * mirrors {@link silkPoint} line for line; `silkShader.test.ts` runs the two
+ * on the same numbers, and the normals are held against finite differences.
  *
  * Silk frame: +X out from the pole to the fly, +Y up the pole, +Z the face
  * (X × Y). The origin is the top of the hoist edge, so the silk spans
@@ -80,11 +80,12 @@ export const SILK_PHYSICS = {
     /** m/s². */
     gravity: 9.81,
     /**
-     * A sideways force (in gravities) below which a strip closes onto the
-     * pole's line, so a silk changing sides passes through the pole instead
-     * of jumping across.
+     * A second, smaller pull out of the silk's face, in gravities: a force
+     * swinging through the pole's line takes the silk around the pole
+     * instead of through it, so the silk never closes to a sliver. A mirror
+     * image's goes the other way.
      */
-    sideFade: 0.1,
+    faceBias: 0.08,
     /** How far above the ground a silk stops, m. */
     groundClearance: 0.02,
 } as const;
@@ -299,6 +300,7 @@ export function silkStripForces(
 function silkStripDir(
     x: number,
     f: { v1: number[]; v2: number[]; base: number[] },
+    faceBias: number,
     dir: number[],
     side: number[],
 ): void {
@@ -310,16 +312,16 @@ function silkStripDir(
     const drag = Math.hypot(vx, vy, vz) / (P.terminalSpeed * P.terminalSpeed);
     const fx = f.base[0] - vx * drag + P.sideBias;
     const fy = f.base[1] - vy * drag;
-    const fz = f.base[2] - vz * drag;
+    const fz = f.base[2] - vz * drag + faceBias;
     const lp = Math.hypot(fx, fz);
     side[0] = lp > 1e-6 ? fx / lp : 1;
     side[1] = lp > 1e-6 ? fz / lp : 0;
-    // with no force across the pole the strip closes onto the pole's line
-    const open = smoothstep(0, P.sideFade, lp);
-    const cap = 1 + open * (P.maxHang - 1);
+    // square to the pole where it leaves it, turning to its hang
     const s =
-        Math.min(Math.max(fy / Math.max(Math.hypot(lp, fy), 1e-6), -cap), cap) *
-        (1 + open * (smoothstep(0, P.root, x) - 1));
+        Math.min(
+            Math.max(fy / Math.max(Math.hypot(lp, fy), 1e-6), -P.maxHang),
+            P.maxHang,
+        ) * smoothstep(0, P.root, x);
     const c = Math.sqrt(Math.max(1 - s * s, 0));
     dir[0] = c * side[0];
     dir[1] = s;
@@ -336,6 +338,7 @@ function silkStrip(
     depth: number,
     header: number,
     d: SilkDriveInput,
+    faceBias: number,
     run: number[],
     dir: number[],
     side: number[],
@@ -344,10 +347,10 @@ function silkStrip(
     const f = silkStripForces(depth, header, d);
     run[0] = run[1] = run[2] = 0;
     for (let j = 0; j < N; j++) {
-        silkStripDir(((j + 0.5) * u) / N, f, dir, side);
+        silkStripDir(((j + 0.5) * u) / N, f, faceBias, dir, side);
         for (let k = 0; k < 3; k++) run[k] += (u / N) * dir[k];
     }
-    silkStripDir(u, f, dir, side);
+    silkStripDir(u, f, faceBias, dir, side);
     return Math.hypot(f.v2[0], f.v2[1], f.v2[2]);
 }
 
@@ -371,14 +374,18 @@ export function silkPhases(
     distance: number,
     /** The silk's phase seed, radians. */
     seed: number,
+    /** Where to put them; a new object unless given. */
+    out: { wavePhase: number; bellyPhase: number } = {
+        wavePhase: 0,
+        bellyPhase: 0,
+    },
 ): { wavePhase: number; bellyPhase: number } {
     const k = TAU / SILK_WAVE.wavelength;
     const travel =
         SILK_WAVE.waveSpeed * (seconds + SILK_WAVE.speedCoupling * distance);
-    return {
-        wavePhase: wrap(k * travel - seed),
-        bellyPhase: wrap(1.3 * seconds + seed),
-    };
+    out.wavePhase = wrap(k * travel - seed);
+    out.bellyPhase = wrap(1.3 * seconds + seed);
+    return out;
 }
 
 /** A phase seed per silk, spread by the golden angle so neighbors differ. */
@@ -425,17 +432,21 @@ export function silkPoint(
     const run3 = [0, 0, 0];
     const side2 = [0, 0];
     const side3 = [0, 0];
-    const sp = silkStrip(u, depth, H, drive, run, dir, side);
+    // a mirror image pushes out of its other face
+    const m = s.mirror < 0 ? -1 : 1;
+    const fb = m * SILK_PHYSICS.faceBias;
+    const sp = silkStrip(u, depth, H, drive, fb, run, dir, side);
     const sp2 = silkStrip(
         u,
         depth + NORMAL_DEPTH_STEP,
         H,
         drive,
+        fb,
         run2,
         dir,
         side2,
     );
-    silkStrip(u + NORMAL_FLY_STEP, depth, H, drive, run3, dir, side3);
+    silkStrip(u + NORMAL_FLY_STEP, depth, H, drive, fb, run3, dir, side3);
     // across the strip: the face the belly and the wave push out of, and
     // how it turns down the hoist and out along the fly
     const face = [-side[1], 0, side[0]];
@@ -469,8 +480,6 @@ export function silkPoint(
     const th = k * u * W + 1.5 * v - s.wavePhase;
     const st = Math.sin(th);
     const ct = Math.cos(th);
-    // a mirror image pushes out of its other face
-    const m = s.mirror < 0 ? -1 : 1;
     const z = m * A * (bellyK * su * sv + waveK * env * st);
     // the next strip down feels its own air: how the offset grows down the hoist
     const lift2 = Math.min(Math.max(sp2 / SILK_LIFT_SPEED, 0), 1);
@@ -528,6 +537,14 @@ function cutTable(): string {
 const float SILK_CUT_DEPTH[${cuts.length}] = float[${cuts.length}](${depths.join(", ")});`;
 }
 
+/**
+ * The height a silk point at height `y` above its performer's feet is drawn
+ * at: it stops just above the ground there ({@link SILK_PHYSICS}).
+ */
+export function silkGround(y: number): number {
+    return Math.max(y, SILK_PHYSICS.groundClearance);
+}
+
 /** A constant as the shader spells it. */
 const glslFloat = (x: number) => x.toFixed(6);
 
@@ -536,7 +553,8 @@ const glslFloat = (x: number) => x.toFixed(6);
  * drive, cut, pos, normal)` with `size` (fly, header, mirror), `phases`
  * (wave, belly), `drive` a `SilkDrive` ({@link SilkDriveInput}) and `cut`
  * the shape's index ({@link silkCutIndex}); and `silkPlanar(u, v, cut)`, the
- * copy of {@link silkPlanar}.
+ * copy of {@link silkPlanar}; and `silkGround(y)`, the copy of
+ * {@link silkGround}.
  */
 export const SILK_WAVE_SHADER = /* glsl */ `
 ${cutTable()}
@@ -550,6 +568,7 @@ vec2 silkPlanar(float u, float v, float cut) {
   vec2 tb = mix(SILK_CUTS[base + i], SILK_CUTS[base + i + 1], f - float(i));
   return vec2(u, (tb.x + (1.0 - v) * (tb.y - tb.x)) / SILK_CUT_DEPTH[c]);
 }
+float silkGround(float y) { return max(y, ${glslFloat(SILK_PHYSICS.groundClearance)}); }
 void silkStripForces(float depth, float H, SilkDrive d, out vec3 v1, out vec3 v2, out vec3 base) {
   const float HOIST_WINDOW = ${glslFloat(SILK_PHYSICS.hoistWindow)};
   const float FLY_WINDOW = ${glslFloat(SILK_PHYSICS.flyWindow)};
@@ -566,33 +585,31 @@ void silkStripForces(float depth, float H, SilkDrive d, out vec3 v1, out vec3 v2
   float cap = (al > MAX_ACCELERATION ? MAX_ACCELERATION / al : 1.0) * (INERTIA / GRAVITY);
   base = d.down - cap * acc;
 }
-void silkStripDir(float x, vec3 v1, vec3 v2, vec3 base, out vec3 dir, out vec2 side) {
+void silkStripDir(float x, vec3 v1, vec3 v2, vec3 base, float faceBias, out vec3 dir, out vec2 side) {
   const float TERMINAL_SPEED = ${glslFloat(SILK_PHYSICS.terminalSpeed)};
   const float SIDE_BIAS = ${glslFloat(SILK_PHYSICS.sideBias)};
   const float MAX_HANG = ${glslFloat(SILK_PHYSICS.maxHang)};
   const float ROOT = ${glslFloat(SILK_PHYSICS.root)};
-  const float SIDE_FADE = ${glslFloat(SILK_PHYSICS.sideFade)};
   vec3 vel = mix(v1, v2, smoothstep(0.0, 1.0, x));
   vec3 F = base - vel * (length(vel) / (TERMINAL_SPEED * TERMINAL_SPEED));
   F.x += SIDE_BIAS;
+  F.z += faceBias;
   float lp = length(F.xz);
   side = lp > 1e-6 ? F.xz / lp : vec2(1.0, 0.0);
-  float open = smoothstep(0.0, SIDE_FADE, lp);
-  float cap = 1.0 + open * (MAX_HANG - 1.0);
-  float s = clamp(F.y / max(length(vec2(lp, F.y)), 1e-6), -cap, cap) * (1.0 + open * (smoothstep(0.0, ROOT, x) - 1.0));
+  float s = clamp(F.y / max(length(vec2(lp, F.y)), 1e-6), -MAX_HANG, MAX_HANG) * smoothstep(0.0, ROOT, x);
   float c = sqrt(max(1.0 - s * s, 0.0));
   dir = vec3(c * side.x, s, c * side.y);
 }
-float silkStrip(float u, float depth, float H, SilkDrive d, out vec3 run, out vec3 dir, out vec2 side) {
+float silkStrip(float u, float depth, float H, SilkDrive d, float faceBias, out vec3 run, out vec3 dir, out vec2 side) {
   const int STEPS = ${SILK_PHYSICS.steps};
   vec3 v1, v2, base;
   silkStripForces(depth, H, d, v1, v2, base);
   run = vec3(0.0);
   for (int j = 0; j < STEPS; j++) {
-    silkStripDir((float(j) + 0.5) * u / float(STEPS), v1, v2, base, dir, side);
+    silkStripDir((float(j) + 0.5) * u / float(STEPS), v1, v2, base, faceBias, dir, side);
     run += (u / float(STEPS)) * dir;
   }
-  silkStripDir(u, v1, v2, base, dir, side);
+  silkStripDir(u, v1, v2, base, faceBias, dir, side);
   return length(v2);
 }
 void silkPoint(float u, float v, vec3 size, vec2 phases, SilkDrive drive, float cut, out vec3 pos, out vec3 nrm) {
@@ -602,6 +619,7 @@ void silkPoint(float u, float v, vec3 size, vec2 phases, SilkDrive drive, float 
   const float LIFT = ${glslFloat(SILK_LIFT_SPEED)};
   const float DEPTH_STEP = ${glslFloat(NORMAL_DEPTH_STEP)};
   const float FLY_STEP = ${glslFloat(NORMAL_FLY_STEP)};
+  const float FACE_BIAS = ${glslFloat(SILK_PHYSICS.faceBias)};
   const float PI_ = 3.14159265;
   const int SAMPLES = ${SILK_CUT_SAMPLES};
   const float MIN_DEPTH = ${glslFloat(MIN_NORMAL_DEPTH)};
@@ -616,9 +634,11 @@ void silkPoint(float u, float v, vec3 size, vec2 phases, SilkDrive drive, float 
   float dDepth = dtb.x + (1.0 - v) * (dtb.y - dtb.x);
   vec3 run, dir, run2, run3;
   vec2 side, side2, side3;
-  float sp = silkStrip(u, depth, H, drive, run, dir, side);
-  float sp2 = silkStrip(u, depth + DEPTH_STEP, H, drive, run2, dir, side2);
-  silkStrip(u + FLY_STEP, depth, H, drive, run3, dir, side3);
+  float m = size.z < 0.0 ? -1.0 : 1.0;
+  float fb = m * FACE_BIAS;
+  float sp = silkStrip(u, depth, H, drive, fb, run, dir, side);
+  float sp2 = silkStrip(u, depth + DEPTH_STEP, H, drive, fb, run2, dir, side2);
+  silkStrip(u + FLY_STEP, depth, H, drive, fb, run3, dir, side3);
   vec3 face = vec3(-side.y, 0.0, side.x);
   vec3 faceD = vec3(side.y - side2.y, 0.0, side2.x - side.x) / DEPTH_STEP;
   vec3 faceU = vec3(side.y - side3.y, 0.0, side3.x - side.x) / FLY_STEP;
@@ -633,7 +653,6 @@ void silkPoint(float u, float v, vec3 size, vec2 phases, SilkDrive drive, float 
   float waveK = 0.5 * (0.3 + 0.7 * lift);
   float th = K * u * W + 1.5 * v - phases.x;
   float st = sin(th), ct = cos(th);
-  float m = size.z < 0.0 ? -1.0 : 1.0;
   float z = m * A * (bellyK * su * sv + waveK * env * st);
   float lift2 = clamp(sp2 / LIFT, 0.0, 1.0);
   float bellyK2 = 1.8 * lift2 * min(1.0 + SPEED_K * sp2, 3.0) * bb;
