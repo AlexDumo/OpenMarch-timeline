@@ -210,13 +210,15 @@ function followTarget(
 /**
  * Opens the Follow tool on the selected marchers `ids`: their ends pulse, ready to drag a trail
  * out of one. `beat` is the playhead, whose move Keep end spots follows into. Resolves to why not
- * (translated), or null when it opened.
+ * (translated), or null when it opened. `notFitted`, when given, is said in place of "they stand
+ * in no line" (K29: a loop shape placed at the end of this move says to go to the next page).
  */
 export async function openFollowTool(
     resolver: Pick<Resolver, "positionAt">,
     ids: readonly number[],
     drills: ReadonlyMap<number, string>,
     beat: number,
+    notFitted: string | null = null,
 ): Promise<string | null> {
     const window = followWindowNow();
     if (!window) return translateTimelineText(trailDragRefusal.noWindow());
@@ -235,7 +237,8 @@ export async function openFollowTool(
         starts,
         window.end,
     );
-    if (!along) return translateTimelineText(trailDragRefusal.notFitted());
+    if (!along)
+        return notFitted ?? translateTimelineText(trailDragRefusal.notFitted());
     // Tail first, so the leader offered before an end is grabbed is the real one (the last)
     const order = tailFirstOf(along).map((i) => sorted[i]!);
     // Said before drawing starts, so no drawing is lost (AP-T8's refusals)

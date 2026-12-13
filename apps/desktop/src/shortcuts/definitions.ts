@@ -1905,17 +1905,6 @@ const STATIC_ACTIONS = {
         ignoreRepeat: true,
     },
 
-    // A walk round the selected shape, once round, over the page or window at the playhead (bean
-    // council P5, #1208). The palette's test hook until the slide gesture (P7). No keys
-    shapeWalkRound: {
-        labelKey: "actions.shape.walkRound",
-        keywordsKey: "actions.shape.walkRoundKeywords",
-        category: "shape",
-        scope: "canvas",
-        defaultBindings: [],
-        ignoreRepeat: true,
-    },
-
     // The open shape's pivot back to the center: what a double-click on the pivot does, as an
     // entry in the floating editor's pivot menu for a tablet (tablet 1.5)
     shapeCenterPivot: {
