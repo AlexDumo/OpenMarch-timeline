@@ -25,6 +25,7 @@ import type { Detail, GuardModelId, InstrumentModel, SilkSpec } from "../model";
 import {
     SILK_GRID,
     silkCutProfile,
+    silkGround,
     silkPoint,
     silkRestDrive,
 } from "../silkWave";
@@ -55,14 +56,12 @@ const FLAT_OUT = [1, 0, 0];
 
 /**
  * The silk's points over a grid, in the instrument frame, with the ground
- * toward `down` (in the silk frame; toward the pole's butt unless given) and
- * the air passing at `speed` across its face and `across` along its fly.
+ * toward `down` and the air passing at `air` m/s, both in the silk frame.
  */
 function silkPoints(
     silk: SilkSpec,
-    speed = 0,
-    across = 0,
-    down?: number[],
+    down: number[] = [0, -1, 0],
+    air: number[] = [0, 0, 0],
 ): Vec3[] {
     const out: Vec3[] = [];
     const p = [0, 0, 0];
@@ -80,11 +79,7 @@ function silkPoints(
                         : undefined,
                     wavePhase: 1,
                     bellyPhase: 1,
-                    drive: {
-                        ...silkRestDrive(silk.header, down),
-                        // a mirror image's face is the other way round
-                        drift: [across, 0, speed * silk.mirror],
-                    },
+                    drive: { ...silkRestDrive(silk.header, down), drift: air },
                 },
                 p,
             );
@@ -126,14 +121,49 @@ function placer(h: Hold) {
     ];
 }
 
+/** The body-frame direction `v` in `silk`'s own frame, the instrument placed by `place`. */
+function inSilkFrame(
+    silk: SilkSpec,
+    place: (p: Vec3) => Vec3,
+    v: Vec3,
+): number[] {
+    const o = place(silkToInstrument(silk, [0, 0, 0]));
+    return [
+        [1, 0, 0],
+        [0, 1, 0],
+        [0, 0, 1],
+    ].map((axis) => dot(sub(place(silkToInstrument(silk, axis)), o), v));
+}
+
 /**
- * Every silk point a model draws with its silks out flat from the pole, in
- * the instrument frame: its silk pieces (the sleeve) and its silks' grids,
- * still and billowing. How a silk hangs is `silkWave.test.ts`'s.
+ * The silk's points as it hangs with its instrument placed by `place`, in
+ * the instrument frame: the ground under the performer's feet, and the air
+ * passing at `air` m/s in the body frame.
+ */
+function hangingSilk(
+    silk: SilkSpec,
+    place: (p: Vec3) => Vec3,
+    air: Vec3 = [0, 0, 0],
+): Vec3[] {
+    return silkPoints(
+        silk,
+        inSilkFrame(silk, place, [0, -1, 0]),
+        inSilkFrame(silk, place, air),
+    );
+}
+
+/**
+ * Every silk point a model draws, in the instrument frame: its silk pieces
+ * (the sleeve) and its silks' grids. With `place`, the silks hang as they do
+ * with the instrument held there, still and with the performer marching
+ * forward; without, they lie out flat from the pole, still and billowing.
  */
 function silkCloud(
     m: InstrumentModel,
-    { rightOnly = false }: { rightOnly?: boolean } = {},
+    {
+        rightOnly = false,
+        place,
+    }: { rightOnly?: boolean; place?: (p: Vec3) => Vec3 } = {},
 ): Vec3[] {
     const out: Vec3[] = [];
     for (const p of m.pieces) {
@@ -143,9 +173,15 @@ function silkCloud(
     }
     for (const silk of m.silks ?? []) {
         if (rightOnly && silk.bone) continue;
+        if (place) {
+            // 8 to 5 at 120 bpm: 1.14 m/s toward the front
+            out.push(...hangingSilk(silk, place));
+            out.push(...hangingSilk(silk, place, [0, 0, 1.14]));
+            continue;
+        }
         // still, and with the air along the fly filling its belly
-        for (const across of [0, -1.5])
-            out.push(...silkPoints(silk, 0, across, FLAT_OUT));
+        out.push(...silkPoints(silk, FLAT_OUT));
+        out.push(...silkPoints(silk, FLAT_OUT, [-1.5, 0, 0]));
     }
     return out;
 }
@@ -193,7 +229,7 @@ describe("guard equipment", () => {
         const s = bounds([
             {
                 part: PART_SILK,
-                positions: silkPoints(silk, 0, 0, FLAT_OUT).flat(),
+                positions: silkPoints(silk, FLAT_OUT).flat(),
                 normals: [],
                 indices: [],
             },
@@ -236,10 +272,11 @@ describe("guard equipment", () => {
         (id) => {
             // a forearm's radius in its sleeve, generously
             const FOREARM = 0.04;
-            const silk = silkCloud(guardModel(id));
             for (const state of HOLD_STATES) {
                 const h = hold(id, state);
                 const place = placer(h);
+                // the silks as they hang in this state, still and marching
+                const silk = silkCloud(guardModel(id), { place });
                 let nearest = Infinity;
                 for (const p of silk) {
                     const v = place(p);
@@ -257,8 +294,7 @@ describe("guard equipment", () => {
     // C4.11's known defect: as a rectangle at the real 52 in pole and 66 in
     // fly, the double swing's silks dipped into the turf at down 45. The
     // swing Cut rounds its top fly corner away, and that corner was the low
-    // point. This is the silk out flat from its pole: one that hangs to the
-    // turf stops there in the shader (`silkSet.ts`).
+    // point.
     it("keeps the double swing's silks off the turf at down 45, out flat", () => {
         const m = guardModel("doubleSwingFlag");
         // the swing holds' "up" state is the down 45 wait (holds.ts)
@@ -267,6 +303,21 @@ describe("guard equipment", () => {
         for (const p of silkCloud(m, { rightOnly: true }))
             lowest = Math.min(lowest, place(p)[1]);
         expect(lowest).toBeGreaterThan(0);
+    });
+
+    // Hanging, a 66 in fly from a pole at down 45 reaches the turf: what
+    // keeps it out of the ground is the stop at the ground (`silkGround`).
+    it("stops the double swing's hanging silks at the turf at down 45", () => {
+        const m = guardModel("doubleSwingFlag");
+        const place = placer(hold("doubleSwingFlag", "up"));
+        const heights = silkCloud(m, { place }).map((p) => place(p)[1]);
+        // they do hang that far
+        expect(Math.min(...heights)).toBeLessThan(0);
+        expect(Math.min(...heights.map(silkGround))).toBe(0.02);
+        // and most of the silk is above it, untouched
+        const above = heights.filter((y) => y > 0.02);
+        expect(above.length).toBeGreaterThan(heights.length / 2);
+        for (const y of above) expect(silkGround(y)).toBe(y);
     });
 
     it("gives the double swing flag a second flag in the left hand", () => {
@@ -410,21 +461,25 @@ describe("guard equipment", () => {
                 expect(l[k + 2]).toBeCloseTo(r[k + 2], 6);
             }
         }
-        // the left silk, waving, is the right one's mirror image
+        // the left silk is the right one's mirror image as they hang in the
+        // hold, still and in air that is itself mirrored (marching forward,
+        // and a wind from the performer's right against one from their left)
         const [rs, ls] = m.silks!;
-        for (const [speed, turn] of [
+        const place = placer(hold("doubleSwingFlag", "up"));
+        for (const [wx, wz] of [
             [0, 0],
-            [1.4, 0.6],
+            [0, 1.14],
+            [0.6, 1.4],
         ]) {
             const r = toBody({
                 part: PART_SILK,
-                positions: silkPoints(rs, speed, turn).flat(),
+                positions: hangingSilk(rs, place, [wx, 0, wz]).flat(),
                 normals: [],
                 indices: [],
             });
             const l = toBody({
                 part: PART_SILK,
-                positions: silkPoints(ls, speed, turn).flat(),
+                positions: hangingSilk(ls, place, [-wx, 0, wz]).flat(),
                 normals: [],
                 indices: [],
             });

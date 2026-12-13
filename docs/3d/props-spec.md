@@ -707,8 +707,10 @@ coupling and droop) it is **pending the ADR owner's agreement**._
   pole's recent motion, and the performer's ground velocity and turn rate. The pole's
   motion is not remembered from the frames before: each frame the CPU reads the silk's
   bone from the bake at the current count and at two earlier instants (0.12 s and 0.30 s
-  back, in counts by the local tempo) and gives the shader where the hoist's two ends
-  were. Deterministic, so scrubbing, playing backward, seeking and video export draw the
+  back in time, found through the tempo map, so a tempo change between them moves
+  neither) and gives the shader where the hoist's two ends were. Across a change of
+  move the earlier instants play the move that was playing then; across a change of
+  piece (an Equipment cue) they take the piece now in hand as held all along. Deterministic, so scrubbing, playing backward, seeking and video export draw the
   same silk for the same count.
 - No cloth simulation (WebGL2 has no GPU cloth path; CPU simulation is stateful and
   breaks seeking). Baked caches (VAT) only later, for named flag work [02].
@@ -721,9 +723,23 @@ coupling and droop) it is **pending the ADR owner's agreement**._
   - Hang and trail: windows 0.12 s (the cloth by the pole) and 0.30 s (the fly); the
     silk streams at 45 degrees at 0.9 m/s; 0.8 of the pole's acceleration cancels
     gravity, up to 30 m/s²; each strip follows the middle strip's motion by half; a pull
-    of 0.3 g toward the silk's own side of the pole; the silk hangs no closer to its
-    pole than 40 degrees (50 off square), reached over the first quarter of the fly;
-    it stops 2 cm above the ground.
+    of 0.3 g toward the silk's own side of the pole and 0.08 g out of its face (the
+    other face for a mirror image), so a force swinging through the pole's line takes
+    the silk around the pole and it never closes to a sliver; the silk hangs no closer
+    to its pole than 40 degrees (50 off square), reached over the first quarter of the
+    fly; it stops 2 cm above the ground.
+- **Known gaps:**
+  - Only the hands (the Horn/Equipment channel) are played back for the earlier
+    instants. The Feet, the head turn and a drummer's upper shift are read as they are
+    now, so a change of Feet clip can nudge a silk once.
+  - The ground is the height of the performer's feet. A silk held over the edge of a
+    platform stops at the deck's height past the edge.
+  - A silk lying on the ground keeps the normals it had before it was stopped there.
+  - With no force across the pole at all (one lean of the pole, about 18 degrees away
+    from the fly and to one face) the silk still stands open, but which side it takes
+    there is arbitrary, and near that lean it turns quickly around the pole.
+  - A double swing's two silks each read their own bone: the slot is composed twice.
+  - The 2D field's figures draw this same silk at rest, hanging (`FIGURE_VERSION` 3).
   - Look: sheen 0, back-side print 1 (a single-sided silk shows the mirrored
     print at full strength), grid 24 × 16, swing silk at real size
     44 × 66 in.

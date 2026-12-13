@@ -32,6 +32,7 @@ import { FRONT_HEADING } from "@/view3d/core/marchers/facing";
 import type { MarcherBodies } from "@/view3d/window/performers/marchers/marcherBodies";
 import type { SilkMotionFrame } from "@/view3d/window/performers/marchers/silkSet";
 import type { ChannelPlay } from "@/view3d/render/channelState";
+import { silkLagCounts } from "@/view3d/core/instruments/silkDrive";
 import { FT, STEP_M } from "./scrubState";
 
 /** The backdrop's tile: 8 steps (5 yards) wide, 32 ft tall, with a band of ground under it. */
@@ -150,7 +151,7 @@ export class ScrubStage {
     private readonly placed = new Uint8Array([1]);
     private readonly silk: SilkMotionFrame = {
         seconds: 0,
-        secondsPerCount: 0.5,
+        past: [0, 0],
         velocity: new Float32Array(2),
         turn: new Float32Array(1),
         distance: new Float64Array(1),
@@ -227,7 +228,9 @@ export class ScrubStage {
         }
         if (!bodies) return;
         this.silk.seconds = frame.seconds;
-        this.silk.secondsPerCount = frame.secondsPerCount;
+        // one tempo all through: the same counts back at any count
+        const [lag1, lag2] = silkLagCounts(frame.secondsPerCount);
+        this.silk.past = [frame.count - lag1, frame.count - lag2];
         // forward is +Z
         this.silk.velocity[1] = frame.speed;
         const { hornAt } = frame;

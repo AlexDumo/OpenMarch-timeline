@@ -13,16 +13,19 @@ import {
     type GroundTrack,
 } from "@/view3d/core/marchers/groundMotion";
 import {
+    countBefore,
     msAtCount,
     type CountClock,
     secondsPerCount,
 } from "@/view3d/core/marchers/countClock";
+import { SILK_PHYSICS } from "@/view3d/core/instruments/silkWave";
 import { headingAt, type MarcherPlan } from "@/view3d/core/marchers/planner";
 import type { SilkMotionFrame } from "./silkSet";
 import { STEP_AHEAD, type ShowPlans } from "./marcherMotion";
 
 export class SilkMotion {
     readonly frame: SilkMotionFrame;
+    private readonly past: [number, number] = [0, 0];
     private readonly tracks: (GroundTrack | null)[];
     private readonly secondsPerCount: (k: number) => number;
 
@@ -47,7 +50,7 @@ export class SilkMotion {
         }
         this.frame = {
             seconds: 0,
-            secondsPerCount: 0,
+            past: this.past,
             velocity: new Float32Array(n * 2),
             hornAt,
             turn: new Float32Array(n),
@@ -63,9 +66,9 @@ export class SilkMotion {
     update(count: number, still = false): SilkMotionFrame {
         const f = this.frame;
         f.seconds = msAtCount(this.clock, count) / 1000;
-        f.secondsPerCount = this.secondsPerCount(
-            Math.max(0, Math.floor(count)),
-        );
+        // through the tempo map: the same time back on either side of a tempo change
+        this.past[0] = countBefore(this.clock, count, SILK_PHYSICS.hoistWindow);
+        this.past[1] = countBefore(this.clock, count, SILK_PHYSICS.flyWindow);
         const c = count + STEP_AHEAD;
         const v: [number, number] = [0, 0];
         for (const slot of this.slots) {
