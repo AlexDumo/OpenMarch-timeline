@@ -1167,12 +1167,19 @@ showed rings for them, or vanished when nobody was on their own spot (`boxesAt`,
   fills it and stays in the shape. An edit that only moves members onto each other's spots there
   writes nothing; only a member left on no spot leaves, and the copy that saves lists the others
   where they landed. (One drag moves every selected marcher the same way, so swapping two members
-  by hand takes two drags: the first leaves a member on a filled spot, and it leaves.)
+  by hand takes two drags: the first leaves a member on a filled spot, and it leaves.) A drag is
+  judged on everyone it writes at a count, though it writes Held members to the moves arriving at
+  their holds in separate steps: a whole shape dragged with some members Held moves whole. A drag
+  that writes at the shape's own count (starting spots moved for a shape at count 0) changes its
+  own listing, never the one read at the later count.
 - **The first edit** at a carried count (the floating editor, Remove from shape, a drag that
   moves the shape) saves the page's own mark with each member on the spot it stands on, so nobody
   is sent back to the earlier mark's spot. When the save falls back onto the earlier mark itself
   (a Held shape, #485, or Basic locking members), that mark keeps its own listing and only its
-  shape changes.
+  shape changes; a member a later shape took isn't in that listing, as before. A Split that falls
+  back so cuts the earlier mark where it was cut and puts each member in the piece and on the spot
+  its own spot went to. Two members swapped across the cut then stand in each other's piece on the
+  later pages, and each piece shows a ring for its own: a piece is filled only by its own members.
 - **Unchanged:** when every member stands on its own spot or on none, the shape reads back exactly
   as before. Statuses (§9.1) are worked out as before for each open spot's member. Make shape match
   previous page deletes the page's mark and puts its members back where the previous mark carries
@@ -1190,7 +1197,9 @@ showed rings for them, or vanished when nobody was on their own spot (`boxesAt`,
 - Edit tests for each row of the table in §4, with undo and redo.
 - `carriedPermuted.test.ts` and `carriedPermutedEdits.test.ts` (§9.3): swapped members keep a
   carried shape whole and its first edit keeps them where they stand; statuses, Make shape match
-  previous page, Remove from shape and the isolation lock with swapped members; and a parity test
+  previous page, Remove from shape and the isolation lock with swapped members; a Held shape's
+  pivot change and Split falling back onto the earlier mark, with and without a taken member; a
+  whole drag with Held members in two steps; a drag of starting spots under a count-0 shape; and a parity test
   that `boxesAt` reads back exactly what it did before when everyone stands on their own spot or on
   none.
 - Browser scenarios: Basic mid-page position then a shape at the flag lists everyone; in Expert,

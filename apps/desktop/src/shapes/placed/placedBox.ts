@@ -243,7 +243,8 @@ export function boxesAt({
                 ? {
                       ...box.recipe,
                       members: spots.relisted,
-                      ownMembers: box.recipe.members,
+                      // Those a later shape took aren't in it here, nor in its listing as edited
+                      ownMembers: members,
                   }
                 : members.length === box.recipe.members.length
                   ? box.recipe
@@ -334,6 +335,40 @@ export function ontoOwnListing<M extends ShapeRecipeMember>(
             x: there.x,
             y: there.y,
         });
+    }
+    return out;
+}
+
+/**
+ * A split's pieces (`pieces`, each its members) of a shape listed as `listed` at a count it's
+ * carried onto, as the mark it saves onto lists them: each member on the piece and spot its own
+ * spot (`own`, `PlacedRecipe.ownMembers`) went to, which is where the member `listed` on that spot
+ * went. A split that falls back onto the earlier mark (a Held shape, #485) cuts it where it was
+ * cut, but never changes who stands where in it. `pieces` as given when there's no own listing or
+ * it can't be kept (another set of members).
+ */
+export function piecesOntoOwnListing(
+    pieces: readonly (readonly ShapeRecipeMember[])[],
+    listed: readonly ShapeRecipeMember[] | undefined,
+    own: readonly ShapeRecipeMember[] | undefined,
+): readonly (readonly ShapeRecipeMember[])[] {
+    if (!own || !listed) return pieces;
+    const listedSlot = new Map(listed.map((m) => [m.marcherId, m.slot]));
+    // Where each of the shape's spots went: a piece, and its spot there
+    const went = new Map<number, { piece: number; spot: ShapeRecipeMember }>();
+    for (const [piece, members] of pieces.entries())
+        for (const spot of members) {
+            const slot = listedSlot.get(spot.marcherId);
+            if (slot === undefined || went.has(slot)) return pieces;
+            went.set(slot, { piece, spot });
+        }
+    if (went.size !== own.length) return pieces;
+    const out = pieces.map((): ShapeRecipeMember[] => []);
+    for (const m of own) {
+        const there = went.get(m.slot);
+        if (!there) return pieces;
+        const { slot, x, y } = there.spot;
+        out[there.piece]!.push({ marcherId: m.marcherId, slot, x, y });
     }
     return out;
 }

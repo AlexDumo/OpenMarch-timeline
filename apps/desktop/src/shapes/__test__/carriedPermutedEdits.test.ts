@@ -14,6 +14,7 @@ import type { PageBox } from "@/stores/TimelineSelectionStore";
 import { performRedo, performUndo } from "@/db-functions/history";
 import { createLastPage, deletePages } from "@/db-functions/page";
 import { moveMarchersInTarget } from "@/db-functions/timelineMoves";
+import { moveMarchersAndOfferFollowUp } from "@/timeline/timelineMoveThemToo";
 import { holdFromPreviousPage } from "@/db-functions/timelineHoldFromPrevious";
 import {
     readAllShapeRecipes,
@@ -24,7 +25,8 @@ import { boxMembershipEdit } from "../placed/boxMembership";
 import { recipeOrderFields } from "../placed/commitBox";
 import { liveTargets } from "../placed/liveBox";
 import { writeMatchPreviousPage } from "../placed/matchPreviousPage";
-import { boxesAt, type PlacedBox } from "../placed/placedBox";
+import { boxesAt, UNGROUPED_KIND, type PlacedBox } from "../placed/placedBox";
+import { splitPlacement } from "../placed/splitShape";
 import { placedOrderChoice } from "../placed/placedOrder";
 import { writeRemoveFromShape } from "../placed/removeFromShape";
 import { previousShapeMark } from "../placed/shapeMarks";
@@ -501,6 +503,334 @@ for (const [mode, plan] of [
                     expect(shown[0]!.open).toEqual([]);
                 }
             });
+            /** `setup`, then everyone Held through page 4 */
+            const heldSetup = async (db: DbConnection) => {
+                const circle = await setup(db);
+                await holdFromPreviousPage({
+                    db,
+                    pageBox: { start: 25, end: 33 },
+                    marcherIds: circle.ids,
+                });
+                await timelineResolverSettled();
+                return circle;
+            };
+
+            /** Every shape shown at `beat` has no open spot, and lists its members where they stand */
+            const allWhole = async (db: DbConnection, beat: number) => {
+                const shown = await shownAt(db, beat);
+                for (const box of shown) {
+                    expect(box.open).toEqual([]);
+                    for (const m of box.recipe.members)
+                        expect(close(m, at(m.marcherId, beat))).toBe(true);
+                }
+                return shown;
+            };
+
+            for (const across of [false, true])
+                it(`Split on page 4 of a Held circle keeps page 2's own listing in each piece (the swapped two ${across ? "either side of" : "on one side of"} the cut)`, async ({
+                    db,
+                    marchersAndPages: _,
+                }) => {
+                    const { ids, placed, a, b } = await heldSetup(db);
+                    const [box] = await shownAt(db, 33);
+                    expect(box!.carried).toBe(true);
+                    const split = [0, 1, 2, 3]
+                        .map((from) =>
+                            splitPlacement(box!, {
+                                kind: "ring",
+                                from,
+                                to: from + 4,
+                            }),
+                        )
+                        .find((s) => {
+                            const first = new Set(
+                                s?.first.members.map((m) => m.marcherId),
+                            );
+                            return (
+                                s !== null &&
+                                (first.has(a) !== first.has(b)) === across
+                            );
+                        })!;
+                    expect(split).toBeDefined();
+                    const before = ids.map((id) => at(id, 33));
+                    expect(
+                        await writePlacement(
+                            {
+                                ...split.first,
+                                alongside: split.alongside,
+                                replaces: box!.recipe,
+                                setAll: true,
+                            },
+                            new QueryClient(),
+                            "err",
+                            PAGE4,
+                        ),
+                    ).toBe(true);
+                    await timelineResolverSettled();
+                    expect(ids.map((id) => at(id, 33))).toEqual(before);
+                    // Nobody moved, so the pieces went onto page 2's mark, listed as members stand there
+                    const recipes = await readAllShapeRecipes(db);
+                    expect(recipes.map((r) => r.beat)).toEqual([17, 17]);
+                    expect(
+                        recipes.flatMap((r) =>
+                            r.members.map((m) => m.marcherId),
+                        ),
+                    ).toHaveLength(N);
+                    for (const r of recipes)
+                        for (const m of r.members) {
+                            const own = placed.members.find(
+                                (o) => o.marcherId === m.marcherId,
+                            )!;
+                            expect(close(m, own)).toBe(true);
+                        }
+                    expect(await allWhole(db, 17)).toHaveLength(2);
+                    for (const beat of [25, 33]) {
+                        const shown = await shownAt(db, beat);
+                        expect(shown).toHaveLength(2);
+                        // Swapped across the cut, each stands in the other piece: a piece fills
+                        // only by its own members, so each is a ring in its own
+                        expect(
+                            shown
+                                .flatMap((x) => x.open.map((o) => o.marcherId))
+                                .sort(),
+                        ).toEqual(across ? [a, b].sort() : []);
+                    }
+                });
+
+            it("a Held circle's pivot changed on page 4, with a member a later shape took, keeps page 2's own listing", async ({
+                db,
+                marchersAndPages: _,
+            }) => {
+                const { ids, placed, a, b } = await setup(db);
+                // Member 8 is taken out of the circle on page 3 (marked as in no shape there)
+                const taken = ids[N - 1]!;
+                await writePlacement(
+                    {
+                        recipe: {
+                            kind: UNGROUPED_KIND,
+                            kindVersion: 1,
+                            params: {},
+                            orderMode: "nearest",
+                            reverse: false,
+                        },
+                        members: [
+                            { marcherId: taken, slot: 0, ...at(taken, 25) },
+                        ],
+                        setAll: true,
+                    },
+                    new QueryClient(),
+                    "err",
+                    PAGE3,
+                );
+                await timelineResolverSettled();
+                await holdFromPreviousPage({
+                    db,
+                    pageBox: { start: 25, end: 33 },
+                    marcherIds: ids,
+                });
+                await timelineResolverSettled();
+                const [box] = (await shownAt(db, 33)).filter(
+                    (x) => x.kind === circleTool,
+                );
+                expect(box!.carried).toBe(true);
+                expect(box!.open.map((o) => o.marcherId)).toEqual([taken]);
+                const params = { ...(box!.params as object), pivot: "n" };
+                const { members, spots } = liveTargets(box!, params, ctx);
+                const before = ids.map((id) => at(id, 33));
+                await writePlacement(
+                    {
+                        recipe: {
+                            ...box!.recipe,
+                            params: { ...params, spots },
+                        },
+                        members,
+                        replaces: box!.recipe,
+                        setAll: true,
+                    },
+                    new QueryClient(),
+                    "err",
+                    PAGE4,
+                );
+                await timelineResolverSettled();
+                expect(ids.map((id) => at(id, 33))).toEqual(before);
+                const page2 = (await readAllShapeRecipes(db)).find(
+                    (r) => r.beat === 17 && r.kind === placed.kind,
+                )!;
+                expect((page2.params as { pivot?: string }).pivot).toBe("n");
+                // Everyone it lists on their own spot from page 2: the swapped two not swapped
+                for (const m of page2.members) {
+                    const own = placed.members.find(
+                        (o) => o.marcherId === m.marcherId,
+                    )!;
+                    expect(m).toEqual(own);
+                }
+                expect(page2.members.map((m) => m.marcherId)).toContain(a);
+                expect(page2.members.map((m) => m.marcherId)).toContain(b);
+                const [shown2] = await shownAt(db, 17);
+                expect(
+                    shown2!.open.filter((o) => o.marcherId !== taken),
+                ).toEqual([]);
+            });
+
+            if (mode === "Expert")
+                it("a whole Held, swapped circle dragged with page 3 in the window moves whole", async ({
+                    db,
+                    marchersAndPages: _,
+                }) => {
+                    const { ids } = await heldSetup(db);
+                    const delta = { x: 30, y: 10 };
+                    const moves = ids.map((id) => {
+                        const p = at(id, 33);
+                        return {
+                            marcherId: id,
+                            x: p.x + delta.x,
+                            y: p.y + delta.y,
+                        };
+                    });
+                    const membership = boxMembershipEdit({
+                        moves,
+                        beat: 33,
+                        positionOf: (id) => at(id, 33),
+                    });
+                    await moveMarchersInTarget({
+                        db,
+                        target: { kind: "range", start: 17, end: 33 },
+                        moves,
+                        afterWrite: membership.afterWrite,
+                    });
+                    await timelineResolverSettled();
+                    expect(membership.leaves).toEqual([]);
+                    for (const m of moves)
+                        expect(close(at(m.marcherId, 33), m)).toBe(true);
+                    const [shown, ...rest] = await allWhole(db, 33);
+                    expect(rest).toEqual([]);
+                    expect(shown!.recipe.members).toHaveLength(N);
+                });
+
+            if (mode === "Expert")
+                it("the same drag through the app's drag write (Move them too's) moves it whole too", async ({
+                    db,
+                    marchersAndPages: _,
+                }) => {
+                    const { ids } = await heldSetup(db);
+                    const moves = ids.map((id) => {
+                        const p = at(id, 33);
+                        return { marcherId: id, x: p.x + 30, y: p.y + 10 };
+                    });
+                    await moveMarchersAndOfferFollowUp({
+                        database: db,
+                        target: { kind: "range", start: 17, end: 33 },
+                        moves,
+                        quiet: true,
+                    });
+                    await timelineResolverSettled();
+                    for (const m of moves)
+                        expect(close(at(m.marcherId, 33), m)).toBe(true);
+                    const [shown, ...rest] = await allWhole(db, 33);
+                    expect(rest).toEqual([]);
+                    expect(shown!.recipe.members).toHaveLength(N);
+                });
+
+            if (mode === "Expert")
+                it("a drag at the starting spots of a member Held from them keeps a count-0 shape's own listing", async ({
+                    db,
+                    marchersAndPages: _,
+                }) => {
+                    const pages = [...(await readShowTiming(db)).pages].sort(
+                        (x, y) => x.order - y.order,
+                    );
+                    await deletePages({
+                        db,
+                        pageIds: new Set(
+                            pages.filter((p) => p.order >= 2).map((p) => p.id),
+                        ),
+                    });
+                    for (let i = 0; i < 3; i++)
+                        await createLastPage({ db, newPageCounts: 8 });
+                    await startTimelineResolver(db);
+                    const ids = resolver().marcherIds().slice(0, N);
+                    // A circle at the starting spots (count 0)
+                    let tool = openTool(
+                        circleTool,
+                        ids.map((id, i) => ({
+                            id,
+                            at: at(id, 0),
+                            drillRank: i,
+                        })),
+                    );
+                    tool = press(tool, { x: 100, y: 100 }, env);
+                    tool = pointerMove(tool, { x: 140, y: 100 }, env);
+                    tool = release(tool, ctx);
+                    expect(
+                        await writePlacement(
+                            placementOf(tool, ctx)!,
+                            new QueryClient(),
+                            "err",
+                            { ok: true, target: { kind: "home" }, beat: 0 },
+                        ),
+                    ).toBe(true);
+                    await timelineResolverSettled();
+                    const [placed] = await readAllShapeRecipes(db);
+                    expect(placed!.beat).toBe(0);
+                    const spot = (id: number) => {
+                        const m = placed!.members.find(
+                            (x) => x.marcherId === id,
+                        )!;
+                        return { x: m.x, y: m.y };
+                    };
+                    const [a, b, c] = ids as [number, number, number];
+                    const dragIn = async (
+                        start: number,
+                        moves: { marcherId: number; x: number; y: number }[],
+                    ) => {
+                        const membership = boxMembershipEdit({
+                            moves,
+                            beat: 9,
+                            positionOf: (id) => at(id, 9),
+                        });
+                        await moveMarchersInTarget({
+                            db,
+                            target: { kind: "range", start, end: 9 },
+                            moves,
+                            afterWrite: membership.afterWrite,
+                        });
+                        await timelineResolverSettled();
+                        return membership.leaves.map((l) => l.left);
+                    };
+                    // Page 1: two swap; the rest Held there from their starting spots
+                    expect(
+                        await dragIn(1, [
+                            { marcherId: a, ...spot(b) },
+                            { marcherId: b, ...spot(a) },
+                        ]),
+                    ).toEqual([]);
+                    await holdFromPreviousPage({
+                        db,
+                        pageBox: { start: 1, end: 9 },
+                        marcherIds: ids.slice(2),
+                    });
+                    await timelineResolverSettled();
+                    const [carried] = await shownAt(db, 9);
+                    expect(carried!.carried).toBe(true);
+                    expect(carried!.recipe.ownMembers).toBeDefined();
+                    // With the start flag at 0, a drag of one of them moves its starting spot
+                    expect(await dragIn(0, [{ marcherId: c, ...FAR }])).toEqual(
+                        [[c]],
+                    );
+                    expect(at(c, 0)).toEqual(FAR);
+                    const [mark] = await readAllShapeRecipes(db);
+                    expect(mark!.beat).toBe(0);
+                    expect(mark!.members).toEqual(
+                        placed!.members.filter((m) => m.marcherId !== c),
+                    );
+                    // It left: its spot is a hole, the swapped two fill theirs at 0 and at 9
+                    for (const beat of [0, 9]) {
+                        const [shown] = await shownAt(db, beat);
+                        expect(shown!.open).toEqual([]);
+                        expect(shown!.recipe.members).toHaveLength(N - 1);
+                    }
+                });
+
             if (mode === "Basic")
                 it("a pivot change on page 4 with a member locked there falls back to page 2's mark, keeping its own listing", async ({
                     db,
