@@ -25,7 +25,9 @@ import {
 import { keepShapeRecipesTrueInTransaction } from "./shapeRecipeUpkeep";
 import {
     keepLinkedWalksTrueInTransaction,
+    notifyShapeWalkReport,
     readWalkUpkeepBefore,
+    type WalkUpkeep,
 } from "./shapeWalkUpkeep";
 import {
     bumpTimelineDisplayVersion,
@@ -284,6 +286,8 @@ export const transactionWithHistory = async <T>(
         // This edit's undo group and the history left once it is in, read before the commit
         let stepGroup = 0;
         let bounds: HistoryBounds | undefined;
+        // What the walk upkeep did, handed to its listeners once the edit commits
+        let walks: WalkUpkeep | null = null;
         // eslint-disable-next-line max-lines-per-function
         const output = await db.transaction(async (tx) => {
             const startMessage = `=========== start ${funcName} ============`;
@@ -352,7 +356,7 @@ export const transactionWithHistory = async <T>(
                 // link whose shape or member the edit changed is worked out again with its end
                 // spot, or ends; members added where a walk starts join it (bean council D3, D6,
                 // #1208)
-                await keepLinkedWalksTrueInTransaction(
+                walks = await keepLinkedWalksTrueInTransaction(
                     tx,
                     groupBefore,
                     walksBefore,
@@ -457,6 +461,7 @@ export const transactionWithHistory = async <T>(
                 }
         }
         notifyTimelineBatch(drained);
+        notifyShapeWalkReport(walks);
         if (touchedDisplayTables) bumpTimelineDisplayVersion();
         notifyHistoryChange();
         // Last, so a throwing caller can't stop the drained batch reaching its listeners. Same

@@ -37,8 +37,9 @@
  * shape where the walk starts **joins** it: it gets the move, end spot, path and link the others
  * have (`joinWalkInTransaction`). There's no line-up in a walk, so nobody keeps an old order.
  *
- * A link whose walk can't be worked out any more ends (D4): nothing is shown, and the upkeep
- * returns `linksEnded`. How it ends depends on why:
+ * A link whose walk can't be worked out any more ends (D4): nothing is shown, and the upkeep's
+ * report (`ended`, handed to `onShapeWalkReport` listeners once the edit commits, as the turning
+ * shapes' is) says whose and why. How it ends depends on why:
  *
  * - **The member leaves** (D6) when it's taken out of the shape, another shape takes it, or it's
  *   dragged off its spot where the walk starts or off its end spot: its link and its path go, so
@@ -220,10 +221,13 @@ export const LEAVES: ReadonlySet<WalkEndReason> = new Set<WalkEndReason>([
     "offSpot",
 ]);
 
-/** A link that ended, for tests (nothing is shown, D4) */
-export interface WalkLinkEnded {
-    readonly routeId: number;
+/**
+ * A walk link that ended (nothing is shown, D4): the turning shapes' `EndedTurnLink` shape, so P8
+ * and the UI read one stream
+ */
+export interface EndedWalkLink {
     readonly shapeKey: number;
+    /** Who walked it (starts its move), or null when nobody does */
     readonly marcherId: number | null;
     readonly reason: WalkEndReason;
 }
@@ -814,16 +818,43 @@ export interface WalkUpkeep {
     readonly endsMoved: readonly number[];
     /** The members that joined a walk (added to the shape where it starts), with their routes */
     readonly joined: readonly { marcherId: number; routeId: number }[];
-    /** The links that ended (D4, D6); nothing is shown */
-    readonly linksEnded: readonly WalkLinkEnded[];
+    /** Every link it ended, with whose it was and why (D4, D6); nothing is shown */
+    readonly ended: readonly EndedWalkLink[];
 }
 
 const NOTHING_KEPT: WalkUpkeep = {
     rewritten: [],
     endsMoved: [],
     joined: [],
-    linksEnded: [],
+    ended: [],
 };
+
+const reportListeners = new Set<(report: WalkUpkeep) => void>();
+
+/**
+ * Calls `listener` with the walk upkeep's report after each edit that commits with one (an edit
+ * that rewrote, moved, joined or ended a walk), as `onShapeTurnReport` does for turning shapes.
+ * Returns the unsubscribe.
+ */
+export function onShapeWalkReport(
+    listener: (report: WalkUpkeep) => void,
+): () => void {
+    reportListeners.add(listener);
+    return () => reportListeners.delete(listener);
+}
+
+/** Hands `report` to the listeners: `transactionWithHistory` calls it after the commit */
+export function notifyShapeWalkReport(report: WalkUpkeep | null): void {
+    if (
+        !report ||
+        (report.rewritten.length === 0 &&
+            report.endsMoved.length === 0 &&
+            report.joined.length === 0 &&
+            report.ended.length === 0)
+    )
+        return;
+    for (const listener of reportListeners) listener(report);
+}
 
 /**
  * The marks of the shapes that had walks, as they stood before an edit (`readWalkUpkeepBefore`),
@@ -979,7 +1010,9 @@ interface Kept {
     rewritten: number[];
     endsMoved: number[];
     joined: { marcherId: number; routeId: number }[];
-    linksEnded: WalkLinkEnded[];
+    ended: EndedWalkLink[];
+    /** The routes whose links ended so far */
+    endedRoutes: Set<number>;
     /** End spots moved so far: a walk starting from one is worked out again after it */
     moved: { marcherId: number; beat: number }[];
 }
@@ -1050,8 +1083,8 @@ async function settleWalksInTransaction(
         if ("ended" in d) {
             gone.add(site);
             await endWalkInTransaction(tx, site, d.ended);
-            kept.linksEnded.push({
-                routeId: site.routeId,
+            kept.endedRoutes.add(site.routeId);
+            kept.ended.push({
                 shapeKey: site.link.shapeKey,
                 marcherId: site.marcherId,
                 reason: d.ended,
@@ -1073,16 +1106,15 @@ async function settleWalksInTransaction(
 export async function unlinkShapeWalksInTransaction(
     tx: DbTransaction,
     routeIds: readonly number[],
-): Promise<WalkLinkEnded[]> {
+): Promise<EndedWalkLink[]> {
     if (routeIds.length === 0) return [];
     const ids = new Set(routeIds);
     const sites = (await readWalkSites(tx)).filter((s) => ids.has(s.routeId));
     const S = schema.timeline_route_sources;
-    const out: WalkLinkEnded[] = [];
+    const out: EndedWalkLink[] = [];
     for (const site of sites) {
         await tx.delete(S).where(eq(S.id, site.linkId));
         out.push({
-            routeId: site.routeId,
             shapeKey: site.link.shapeKey,
             marcherId: site.marcherId,
             reason: "unlinked",
@@ -1109,7 +1141,7 @@ async function joinWalksInTransaction(
     before: WalkUpkeepBefore,
     kept: Kept,
 ): Promise<void> {
-    const ended = new Set(kept.linksEnded.map((e) => e.routeId));
+    const ended = kept.endedRoutes;
     const walks = new Map<string, WalkSite[]>();
     for (const site of sites) {
         const lane = site.lane;
@@ -1245,7 +1277,8 @@ export async function keepLinkedWalksTrueInTransaction(
         rewritten: [],
         endsMoved: [],
         joined: [],
-        linksEnded: [],
+        ended: [],
+        endedRoutes: new Set(),
         moved: [],
     };
     const starts = new Map(sites.map((s) => [s, walkStartOfSite(s, sites)]));
@@ -1279,6 +1312,6 @@ export async function keepLinkedWalksTrueInTransaction(
         if (before && marksEdited)
             await joinWalksInTransaction(tx, beat, sites, before, kept);
     }
-    const { moved: _, ...did } = kept;
+    const { moved: _, endedRoutes: __, ...did } = kept;
     return did;
 }

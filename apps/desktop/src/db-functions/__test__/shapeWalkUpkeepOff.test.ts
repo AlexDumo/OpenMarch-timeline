@@ -14,7 +14,7 @@ vi.mock("../shapeWalkUpkeep", async (original) => ({
         rewritten: [],
         endsMoved: [],
         joined: [],
-        linksEnded: [],
+        ended: [],
     }),
 }));
 

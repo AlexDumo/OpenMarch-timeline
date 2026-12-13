@@ -1,4 +1,4 @@
-import { expect, vi } from "vitest";
+import { expect } from "vitest";
 import type { XY } from "@openmarch/core";
 import { DbConnection, describeDbTests } from "@/test/base";
 import {
@@ -10,8 +10,12 @@ import {
 import { insertCounts } from "@/tempo/tempoWrites";
 import { performRedo, performUndo, transactionWithHistory } from "../history";
 import { deleteShapeRecipeInTransaction } from "../shapeRecipes";
-import * as upkeep from "../shapeWalkUpkeep";
-import { LEAVES, walksAreTrue, type WalkUpkeep } from "../shapeWalkUpkeep";
+import {
+    LEAVES,
+    onShapeWalkReport,
+    walksAreTrue,
+    type WalkUpkeep,
+} from "../shapeWalkUpkeep";
 import { holdFromPreviousPage } from "../timelineHoldFromPrevious";
 import { moveMarchersInTarget } from "../timelineMoves";
 import { resizeTimeline } from "../timelineResize";
@@ -36,33 +40,31 @@ import {
  * starts. Editing that shape works every member's walk out again and moves its end spot, in the
  * edit's undo step; a member added joins, one taken out or dragged off leaves and walks straight;
  * the shape deleted, or Unlink, ends the links and keeps playback as it was. The upkeep's report
- * (`linksEnded`, `joined`) is read here; nothing is shown.
+ * (`ended`, `joined`, through `onShapeWalkReport`) is read here; nothing is shown.
  */
 
 const near = (a: XY, b: { x: number; y: number }, tol = 1e-6) =>
     Math.hypot(a[0] - b.x, a[1] - b.y) <= tol;
 
-/** What the walk upkeep reported over `edit` */
+/** What the walk upkeep reported over `edit`, as its listeners hear it once the edit commits */
 async function reported(edit: () => Promise<unknown>): Promise<WalkUpkeep> {
-    const spy = vi.spyOn(upkeep, "keepLinkedWalksTrueInTransaction");
+    const out = {
+        rewritten: [] as number[],
+        endsMoved: [] as number[],
+        joined: [] as WalkUpkeep["joined"][number][],
+        ended: [] as WalkUpkeep["ended"][number][],
+    };
+    const stop = onShapeWalkReport((did) => {
+        out.rewritten.push(...did.rewritten);
+        out.endsMoved.push(...did.endsMoved);
+        out.joined.push(...did.joined);
+        out.ended.push(...did.ended);
+    });
     try {
         await edit();
-        const out: WalkUpkeep = {
-            rewritten: [],
-            endsMoved: [],
-            joined: [],
-            linksEnded: [],
-        };
-        for (const r of spy.mock.results) {
-            const did = (await r.value) as WalkUpkeep;
-            out.rewritten.push(...did.rewritten);
-            out.endsMoved.push(...did.endsMoved);
-            out.joined.push(...did.joined);
-            out.linksEnded.push(...did.linksEnded);
-        }
         return out;
     } finally {
-        spy.mockRestore();
+        stop();
     }
 }
 
@@ -136,7 +138,7 @@ describeDbTests("Walk round a shape: the link", (it) => {
         const did = await reported(() =>
             editCircle(db, shapeKey, members, EDITED),
         );
-        expect(did.linksEnded).toEqual([]);
+        expect(did.ended).toEqual([]);
         expect(did.joined).toEqual([]);
         expect(did.endsMoved).toHaveLength(N);
         await expectWalkRound(db, members, EDITED, 3);
@@ -165,14 +167,14 @@ describeDbTests("Walk round a shape: the link", (it) => {
                 deleteShapeRecipeInTransaction(tx, shapeKey),
             ),
         );
-        expect(did.linksEnded).toHaveLength(N);
-        for (const e of did.linksEnded) {
+        expect(did.ended).toHaveLength(N);
+        for (const e of did.ended) {
             expect(e.shapeKey).toBe(shapeKey);
             expect(e.reason).toBe("noShape");
             expect(LEAVES.has(e.reason)).toBe(false);
         }
         expect(
-            did.linksEnded.map((e) => e.marcherId).sort((a, b) => a! - b!),
+            did.ended.map((e) => e.marcherId).sort((a, b) => a! - b!),
         ).toEqual([...members].sort((a, b) => a - b));
         expect(await links(db)).toEqual([]);
         expect(await playback(db, members)).toEqual(played);
@@ -195,7 +197,7 @@ describeDbTests("Walk round a shape: the link", (it) => {
         const did = await reported(() =>
             editCircle(db, shapeKey, everyone, circle),
         );
-        expect(did.linksEnded).toEqual([]);
+        expect(did.ended).toEqual([]);
         expect(did.joined.map((j) => j.marcherId)).toEqual([extra]);
         await expectWalkRound(db, everyone, circle, 3);
         expect(await links(db)).toHaveLength(N + 1);
@@ -217,7 +219,7 @@ describeDbTests("Walk round a shape: the link", (it) => {
         const did = await reported(() =>
             editCircle(db, shapeKey, rest, circle),
         );
-        expect(did.linksEnded.map((e) => [e.marcherId, e.reason])).toEqual([
+        expect(did.ended.map((e) => [e.marcherId, e.reason])).toEqual([
             [out, "notMember"],
         ]);
         await expectStraight(db, out!);
@@ -246,8 +248,8 @@ describeDbTests("Walk round a shape: the link", (it) => {
                 keepUnchanged: true,
             }),
         );
-        expect(did.linksEnded.map((e) => e.marcherId)).toEqual([members[0]]);
-        expect(LEAVES.has(did.linksEnded[0]!.reason)).toBe(true);
+        expect(did.ended.map((e) => e.marcherId)).toEqual([members[0]]);
+        expect(LEAVES.has(did.ended[0]!.reason)).toBe(true);
         await expectStraight(db, members[0]!);
         expect(await links(db)).toHaveLength(N - 1);
         expect(await walksAreTrue(db)).toEqual([]);
@@ -274,7 +276,7 @@ describeDbTests("Walk round a shape: the link", (it) => {
                 keepUnchanged: true,
             }),
         );
-        expect(did.linksEnded.map((e) => [e.marcherId, e.reason])).toEqual([
+        expect(did.ended.map((e) => [e.marcherId, e.reason])).toEqual([
             [members[0], "offSpot"],
         ]);
         const r = await resolverOf(db);
@@ -306,7 +308,7 @@ describeDbTests("Walk round a shape: the link", (it) => {
                 end: b.end_beat - 2,
             }),
         );
-        expect(did.linksEnded).toEqual([]);
+        expect(did.ended).toEqual([]);
         expect((await moves(db)).b.end_beat).toBe(b.end_beat - 2);
         await expectWalkRound(db, members, circle, 3);
         expect(await links(db)).toHaveLength(N);
@@ -330,7 +332,7 @@ describeDbTests("Walk round a shape: the link", (it) => {
                 drill: "adjust",
             }),
         );
-        expect(did.linksEnded).toEqual([]);
+        expect(did.ended).toEqual([]);
         const longer = (await moves(db)).b;
         expect(longer.end_beat - longer.start_beat).toBe(
             b.end_beat - b.start_beat + 2,
@@ -403,7 +405,6 @@ describeDbTests("Walk round a shape: the link", (it) => {
         const ended = await unlinkShapeWalks({ db, routeIds: [one.routeId] });
         expect(ended).toEqual([
             {
-                routeId: one.routeId,
                 shapeKey,
                 marcherId: one.marcherId,
                 reason: "unlinked",
@@ -422,7 +423,7 @@ describeDbTests("Walk round a shape: the link", (it) => {
             editCircle(db, shapeKey, members, EDITED),
         );
         expect(did.joined).toEqual([]);
-        expect(did.linksEnded).toEqual([]);
+        expect(did.ended).toEqual([]);
         expect(
             (await tables(db)).routes.find((x) => x.id === one.routeId),
         ).toEqual(path);
@@ -452,7 +453,7 @@ describeDbTests("Walk round a shape: the link", (it) => {
         const did = await reported(() =>
             editCircle(db, shapeKey, members, wider),
         );
-        expect(did.linksEnded).toEqual([]);
+        expect(did.ended).toEqual([]);
         expect(did.endsMoved).toHaveLength(2 * N);
         await expectWalkRound(db, members, wider, 3);
         const at = circleSpots(wider, N);

@@ -30,7 +30,7 @@ import {
     type PositionAt,
     type ShapeWalkLink,
     type WalkEndReason,
-    type WalkLinkEnded,
+    type EndedWalkLink,
     type WalkSite,
     unlinkShapeWalksInTransaction,
 } from "./shapeWalkUpkeep";
@@ -336,7 +336,7 @@ export async function unlinkShapeWalks({
 }: {
     db: DbConnection;
     routeIds: readonly number[];
-}): Promise<WalkLinkEnded[]> {
+}): Promise<EndedWalkLink[]> {
     if (routeIds.length === 0) return [];
     return await transactionWithHistory(db, "unlinkShapeWalks", (tx) =>
         unlinkShapeWalksInTransaction(tx, routeIds),
