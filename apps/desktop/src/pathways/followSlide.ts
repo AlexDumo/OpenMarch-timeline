@@ -144,8 +144,8 @@ export type SlideOpened =
     /** Refused, with the reason (translated); the line's Follow isn't tried */
     | { readonly kind: "refused"; readonly reason: string }
     /**
-     * The shape is placed or changes in the window (K29): the line's Follow is tried, and if the
-     * marchers stand in no line there, this is why (translated)
+     * The shape is placed or changes in the window (K29), or there is no move (page 1): the line's
+     * Follow is tried, and if the marchers stand in no line there, this is why (translated)
      */
     | { readonly kind: "early"; readonly reason: string }
     /** No window to slide in: the line's Follow says why */
@@ -178,7 +178,9 @@ export async function openFollowSlide(
     const plan = planCanvasEdit();
     if (!plan.ok) return { kind: "line" };
     const start = walkStartOf(plan.target);
-    if (start === null) return { kind: "line" };
+    // Page 1, the starting spots: no move to slide in
+    if (start === null)
+        return { kind: "early", reason: walkRoundReason("pageOne") };
     const shapeKey = box.recipe.shapeKey;
     const marks = usePlacedBoxStore
         .getState()

@@ -1,4 +1,5 @@
 import {
+    arcCircle,
     checkExactPath,
     type ExactPath,
     type ExactShape,
@@ -11,7 +12,10 @@ import type { KindLoop, LoopLeg } from "./loop";
  * loop (`loop.ts`) from the spot it starts on, in slot order for a positive count and against it
  * for a negative one, a whole loop's worth of spots for every lap. It is written as an exact path
  * (ADR 0018): the loop's own corners and arcs, never sampled, walked at an even pace over the
- * move. Everything here is pure, in field units.
+ * move. Spots it passes on the way are no corners of it: legs running on round one circle are one
+ * arc (up to a half turn, the most an arc holds), and legs running on along one straight line are
+ * one line, so a lap of a circle is two arcs however many spots it has. Everything here is pure,
+ * in field units.
  */
 
 /** The most laps a walk goes round (D7): a walk is at most this many loops' worth of spots */
@@ -85,10 +89,70 @@ function walkedLegs(
     return out;
 }
 
+/** How far apart two arcs' centres and radii may be, as a share of the radius, to be one circle */
+const SAME_CIRCLE = 1e-9;
+
+/** How far off its line a spot passed on a straight run may be, as a share of the run: none */
+const SAME_LINE = 1e-12;
+
+/**
+ * Legs walked on without a turn, joined: arcs on round one circle the same way (up to a half
+ * turn, `ExactArc`'s most), straight legs on along one line. Corners, and arcs of other circles
+ * (an ellipse's or a curve's fitted arcs), stay apart. The walk is the same, in fewer pieces.
+ */
+function joinLegs(legs: readonly WalkedLeg[]): WalkedLeg[] {
+    const out: WalkedLeg[] = [];
+    for (const leg of legs) {
+        const last = out.at(-1);
+        if (last && leg.bulge !== 0 && last.bulge !== 0) {
+            const was = arcCircle(tuple(last.from), tuple(last.to), last.bulge);
+            const now = arcCircle(tuple(leg.from), tuple(leg.to), leg.bulge);
+            const sweep = was && now ? was.sweep + now.sweep : 0;
+            if (
+                was &&
+                now &&
+                Math.sign(was.sweep) === Math.sign(now.sweep) &&
+                Math.abs(was.radius - now.radius) <= SAME_CIRCLE * was.radius &&
+                Math.hypot(
+                    was.center[0] - now.center[0],
+                    was.center[1] - now.center[1],
+                ) <=
+                    SAME_CIRCLE * was.radius &&
+                Math.abs(sweep) <= Math.PI * (1 + SAME_CIRCLE)
+            ) {
+                const bend = Math.min(Math.tan(Math.abs(sweep) / 4) / 2, 1 / 2);
+                out[out.length - 1] = {
+                    from: last.from,
+                    to: leg.to,
+                    bulge: Math.sign(last.bulge) * bend,
+                };
+                continue;
+            }
+        }
+        if (last && leg.bulge === 0 && last.bulge === 0) {
+            const ax = last.to.x - last.from.x;
+            const ay = last.to.y - last.from.y;
+            const bx = leg.to.x - leg.from.x;
+            const by = leg.to.y - leg.from.y;
+            const lengths = Math.hypot(ax, ay) * Math.hypot(bx, by);
+            if (
+                ax * bx + ay * by > 0 &&
+                Math.abs(ax * by - ay * bx) <= SAME_LINE * lengths
+            ) {
+                out[out.length - 1] = { from: last.from, to: leg.to, bulge: 0 };
+                continue;
+            }
+        }
+        out.push(leg);
+    }
+    return out;
+}
+
 /**
  * The exact path of a walk `spots` spots round `loop` from slot `slot`, over a move `ticks` ticks
  * long (whole, at least 1): from the spot, along the loop's straight legs (one points shape for a
- * run of them) and arcs, to the spot it ends on, at an even pace (two keys). Null when there is no
+ * run of them) and arcs, joined where the walk doesn't turn (`joinLegs`), to the spot it ends on,
+ * at an even pace (two keys). Null when there is no
  * such walk: `spots` 0 or more than `MAX_WALK_LAPS` laps, no spot `slot`, or a loop whose spots
  * all stand on one place, so the walk goes nowhere.
  */
@@ -106,9 +170,14 @@ export function loopWalkPath(
     if (!start || !legs) return null;
     const shapes: ExactShape[] = [];
     let pieces = 0;
-    for (const leg of legs) {
-        const chord = Math.hypot(leg.to.x - leg.from.x, leg.to.y - leg.from.y);
-        if (chord < NO_LENGTH) continue;
+    const walked = joinLegs(
+        legs.filter(
+            (leg) =>
+                Math.hypot(leg.to.x - leg.from.x, leg.to.y - leg.from.y) >=
+                NO_LENGTH,
+        ),
+    );
+    for (const leg of walked) {
         const to = tuple(leg.to);
         if (leg.bulge !== 0) shapes.push({ kind: "arc", to, bend: leg.bulge });
         else {

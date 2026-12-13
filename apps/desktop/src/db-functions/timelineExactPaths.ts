@@ -78,6 +78,11 @@ export interface ExactPathWrite {
     timelineId: number;
     marcherId: number;
     path: ExactPath;
+    /**
+     * The marcher's row in the move to write it on (its `timeline_assignments` id), when the
+     * caller has picked it; by default its first row in the move
+     */
+    assignmentId?: number;
 }
 
 /** What `setExactPathsInTransaction` did with each path, in the order given. */
@@ -155,7 +160,7 @@ export async function setExactPathsInTransaction({
     let resolver: Resolver | undefined;
     let marked = false;
     const out: ExactPathWritten[] = [];
-    for (const { timelineId, marcherId, path } of paths) {
+    for (const { timelineId, marcherId, path, assignmentId } of paths) {
         let found: {
             row: typeof A.$inferSelect;
             transition: typeof T.$inferSelect;
@@ -169,6 +174,9 @@ export async function setExactPathsInTransaction({
                     and(
                         eq(T.timeline_id, timelineId),
                         eq(A.marcher_id, marcherId),
+                        ...(assignmentId === undefined
+                            ? []
+                            : [eq(A.id, assignmentId)]),
                     ),
                 )
                 .orderBy(asc(A.start_beat), asc(A.id))

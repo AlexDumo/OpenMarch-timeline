@@ -9,7 +9,7 @@ import type { PlacedBox } from "./placedBox";
  */
 
 /** Why a shape can't be slid round */
-export type WalkRoundBlock = "isolated" | "noLoop" | "changesHere";
+export type WalkRoundBlock = "isolated" | "noLoop" | "pageOne" | "changesHere";
 
 /** Spots once round the box's outline, or null when it has none */
 export function lapOf(box: Pick<PlacedBox, "kind" | "params" | "spots">) {
@@ -29,6 +29,11 @@ export function walkRoundReason(block: WalkRoundBlock): string {
             return tolgee.t(
                 "shapes.placed.walkRound.noLoop",
                 "Only a shape whose outline closes, like a circle or a box outline, can be walked round",
+            );
+        case "pageOne":
+            return tolgee.t(
+                "shapes.placed.walkRound.pageOne",
+                "Page 1 has no move to walk round in. Go to a later page",
             );
         case "changesHere":
             return tolgee.t(

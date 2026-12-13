@@ -44,6 +44,7 @@ import { transactionWithHistory } from "./history";
 import { removeRouteInTransaction } from "./timelineRoutes";
 import type { KindLoop } from "@/shapes/geometry/loop";
 import type { XY } from "@/shapes/types";
+import { text } from "@/timeline/timelineText";
 
 /** What writing a walk did */
 export interface ShapeWalkWritten {
@@ -63,7 +64,8 @@ export interface ShapeWalkWritten {
  * route. The members' end spots are the caller's to write first (`walkShapeRound`). A member whose
  * walk can't be made walks straight to its spot, as before: no move of its own ending there that
  * it starts, its move not starting at or after the shape's mark, not in the shape there, or one
- * the path writer would refuse (a shared spot, follow-the-leader).
+ * the path writer would refuse on the row picked here (a shared spot, follow-the-leader, taken
+ * over at its start), which the path is written on, never another of its rows in the move.
  */
 export async function writeShapeWalksInTransaction({
     tx,
@@ -105,6 +107,7 @@ export async function writeShapeWalksInTransaction({
         .all();
     const sites: (Pick<WalkSite, "link" | "lane" | "marcherId"> & {
         timelineId: number;
+        assignmentId: number;
     })[] = [];
     for (const marcherId of ids) {
         // The row that plays at the count: the top layer's, then the latest to start
@@ -124,6 +127,7 @@ export async function writeShapeWalksInTransaction({
             link,
             marcherId,
             timelineId: mine.transition.timeline_id,
+            assignmentId: mine.row.id,
             lane: {
                 transitionId: mine.transition.id,
                 slot: mine.row.slot_index,
@@ -143,9 +147,11 @@ export async function writeShapeWalksInTransaction({
     });
     const written = await setExactPathsInTransaction({
         tx,
+        // On the row picked here, so the path and its link are on the same lane
         paths: toWrite.map(({ site, path }) => ({
             timelineId: site.timelineId,
             marcherId: site.marcherId!,
+            assignmentId: site.assignmentId,
             path,
         })),
         skipRefused: true,
@@ -219,7 +225,11 @@ export async function walkShapeRound({
         shapeKey,
     });
     if (!isWalkCount(n, spots))
-        refuse(`a walk goes 1 to ${n * MAX_WALK_LAPS} spots round either way`);
+        refuse(
+            text.t("timeline.refusals.walk.spots", {
+                most: n * MAX_WALK_LAPS,
+            }),
+        );
     const moves = members.map(({ marcherId, slot }) => {
         const at = loopSpot(loop, walkEndSlot(n, slot, spots))!;
         return { marcherId, x: at.x, y: at.y };
@@ -288,7 +298,7 @@ export async function shapeWalkStart({
     positionAt?: PositionAt;
 }): Promise<ShapeWalkStart> {
     const start = walkStartOf(target);
-    if (start === null) refuse("a walk round a shape needs a window or a page");
+    if (start === null) refuse(text.t("timeline.refusals.walk.noMove"));
     const end =
         target.kind === "range"
             ? target.end
@@ -298,11 +308,11 @@ export async function shapeWalkStart({
     const marks = (await marksOf(db, [shapeKey])).get(shapeKey) ?? [];
     const mark = markInForce(marks, start);
     if (!mark || isUngrouped(mark))
-        refuse("the shape isn't placed where the walk starts");
+        refuse(text.t("timeline.refusals.walk.notPlaced"));
     if (marks.some((m) => m.beat > start + 1e-9 && m.beat <= end + 1e-9))
-        refuse("the shape changes inside the walk");
+        refuse(text.t("timeline.refusals.walk.changesInside"));
     const loop = loopOf(mark);
-    if (!loop) refuse("the shape has no loop to walk round");
+    if (!loop) refuse(text.t("timeline.refusals.walk.noLoop"));
     const n = loopSpots(loop);
     // Each member's start spot, as the upkeep works it out (one resolver, only when carried)
     const carried = !sameBeat(mark.beat, start);
