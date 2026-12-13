@@ -247,13 +247,17 @@ test("diamonds follow the selection: the selected box's light up and join, the m
     ).toHaveCount(0);
     await shot(page, "4-stacked");
 
-    // Its menu lists each shape, named by kind, each greyed out with why (page
-    // 2 is both shapes' first page)
+    // Its menu lists each shape, named by kind and who it lists, each greyed
+    // out with why (page 2 is both shapes' first page)
     await stacked.click({ button: "right" });
     const entries = page.getByTestId("timeline-shape-mark-match-previous");
     await expect(entries).toHaveCount(2);
-    await expect(entries.nth(0)).toContainText("Make line match previous page");
-    await expect(entries.nth(1)).toContainText("Make box match previous page");
+    await expect(entries.nth(0)).toContainText(
+        "Make line (Baritone) match previous page",
+    );
+    await expect(entries.nth(1)).toContainText(
+        "Make box (Trumpet) match previous page",
+    );
     for (const i of [0, 1])
         await expect(entries.nth(i)).toHaveAttribute("aria-disabled", "true");
     await shot(page, "5-stacked-menu");

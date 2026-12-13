@@ -47,6 +47,8 @@ export interface TimelineShapeMarkMenu {
     /** Read when the menu opens: why it can't run there, or null when it can */
     readonly reasonFor: (shapeKey: number, beat: number) => string | null;
     readonly run: (shapeKey: number, beat: number) => void;
+    /** Who a shape lists, by name ("T1–T8"): tells apart the shapes sharing a numbered diamond */
+    readonly whoOf: (marcherIds: readonly number[]) => string;
 }
 
 /** A diamond's width and height corner to corner (px), its square's side, and its press target */
@@ -273,7 +275,7 @@ const ShapeMarkDiamond = memo(function ShapeMarkDiamond({
                             beat={stack.beat}
                             label={
                                 stacked
-                                    ? matchPreviousKindLabel(mark.kind)
+                                    ? matchPreviousEntryLabel(mark, menu.whoOf)
                                     : matchPreviousLabel()
                             }
                             menu={menu}
@@ -292,14 +294,18 @@ const matchPreviousLabel = () =>
     );
 
 /**
- * One shape's entry in a numbered diamond's menu, named by its kind: "Make box match previous
- * page"
+ * One shape's entry in a numbered diamond's menu, named by its kind and who it lists, so two
+ * shapes of one kind read apart: "Make box (T1–T8) match previous page". The action's own name
+ * ("Make shape match previous page") with the shape in place of "shape".
  */
-const matchPreviousKindLabel = (kind: string) =>
+export const matchPreviousEntryLabel = (
+    mark: Pick<ShapeMark, "kind" | "marcherIds">,
+    whoOf: (marcherIds: readonly number[]) => string,
+): string =>
     tolgee.t(
-        "timeline.shapeMarks.matchPrevious",
-        "Make {shape, select, block {box} circle {circle} arc {arc} line {line} group {group} other {shape}} match previous page",
-        { shape: kind },
+        "timeline.shapeMarks.matchPreviousOf",
+        "Make {shape, select, block {box} circle {circle} arc {arc} line {line} group {group} other {shape}} ({who}) match previous page",
+        { shape: mark.kind, who: whoOf(mark.marcherIds) },
     );
 
 /**

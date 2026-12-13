@@ -1015,6 +1015,7 @@ export function Timeline(props: TimelineProps) {
                     shapeMarkMenu.reasonFor(shapeKey, axis.toSpec(beat)),
                 run: (shapeKey, beat) =>
                     shapeMarkMenu.run(shapeKey, axis.toSpec(beat)),
+                whoOf: shapeMarkMenu.whoOf,
             },
         [axis, shapeMarkMenu],
     );
