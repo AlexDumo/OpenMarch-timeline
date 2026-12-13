@@ -149,10 +149,10 @@ the cue's setting holds the range.
   degrees above level.
 - **The sabre turns on the right side** of the body and comes across into
   right flat as it falls (first take, 2026-12-12).
-- **The free arm** (first take, 2026-12-12): the left arm rises through the
-  prep, is most of the way up at the release, and is straight up a moment
-  later and for the rest of the air. It rises out in front of the body, close
-  to the hilt.
+- **The free arm** (first take, 2026-12-12): the left arm leaves the hilt
+  for the side and rises out to the performer's left, a little above level
+  at the release and straight up a moment later, for the rest of the air. It
+  stays clear of the sabre all the way.
 - **The thumb on the back edge** can't be shown: the hand has no fingers.
 - **The catch** is right flat, in both hands, as the hilt toss's. A catch on
   the blade is later work.

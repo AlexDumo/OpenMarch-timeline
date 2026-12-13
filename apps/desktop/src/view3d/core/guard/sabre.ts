@@ -15,6 +15,7 @@ import {
     SHOULDER_L,
     UPPER_ARM,
     add,
+    dot,
     mul,
     sub,
     unit,
@@ -306,27 +307,31 @@ const ARM_SHORT = 0.0002;
  */
 const LEFT_ARM_AT_RELEASE = 0.6;
 /**
- * The left arm `u` (0 to 1) of its way from beside the hilt to straight up
- * from the shoulder, where every toss's left arm waits (`READY_ARMS`): the
- * wrist swings forward and up about the shoulder, the hand flat and in
- * line with the arm, its palm turning in toward the body as it rises.
+ * The left arm `u` (0 to 1) of its way from hanging at the side to
+ * straight up from the shoulder, where every toss's left arm waits
+ * (`READY_ARMS`): it rises out to the performer's left, a little behind
+ * the shoulders' line, the hand flat and in line with the arm, its palm
+ * turning in toward the body by the top. It stays well clear of the sabre
+ * all the way (over 0.3 m from its line), so a change of pose takes the
+ * hand straight from the hilt to the arm and never carries it with the
+ * sabre (`changePose`).
  */
 function leftArmUp(u: number): HandKey {
     if (u >= 1) return READY_ARMS.left;
-    // from 50 degrees below level out front to straight up
-    const lift = (-50 + 140 * u) * DEG;
+    const lift = (-90 + 180 * u) * DEG;
     const direction = unit([
-        0.25 * Math.cos(lift),
-        Math.sin(lift),
         Math.cos(lift),
+        Math.sin(lift),
+        -0.15 * Math.cos(lift),
     ]);
-    const reach = 0.4 + (UPPER_ARM + FOREARM - ARM_SHORT - 0.4) * u;
-    // The elbow's little bend is out to the side, so the bend plane leaves
-    // the thumb side along (0, -z, y) of the arm's direction. The hand is
-    // turned from there, all the way round at the top (palm in), by one
-    // steady turn that never changes side.
-    const rest = unit([0, -direction[2], direction[1]]);
-    const turn = (40 + 140 * u) * DEG;
+    const reach = 0.42 + (UPPER_ARM + FOREARM - ARM_SHORT - 0.42) * u;
+    // the elbow's bend is back and out at the bottom, as a flat's, and out to the side at the top, as the waiting arm's
+    const out: Vec3 = [0.5 + 0.5 * u, -0.3 * (1 - u), -0.8 * (1 - u)];
+    // The hand is turned from where the bend plane leaves it, half a turn
+    // by the top (palm in), by one steady turn that never changes side.
+    const forward = cross(out, direction);
+    const rest = unit(sub(forward, mul(direction, dot(forward, direction))));
+    const turn = 180 * u * DEG;
     const thumb = add(
         mul(rest, Math.cos(turn)),
         mul(cross(direction, rest), Math.sin(turn)),
@@ -334,7 +339,7 @@ function leftArmUp(u: number): HandKey {
     return {
         wrist: add(SHOULDER_L, mul(direction, reach)),
         fingers: direction,
-        out: [1, 0, 0],
+        out,
         palm: cross(direction, thumb),
     };
 }
@@ -346,7 +351,7 @@ function leftArmUp(u: number): HandKey {
  * under the hand. At the dip the tip is `dip` degrees below level; the
  * lift turns it up through level, counterclockwise as the performer sees
  * it, the way a lift from the blade sends a sabre whose weight is at the
- * hilt. The left hand has let go of the hilt and goes straight up.
+ * hilt. The left hand has let go of the hilt and rises out to the side.
  */
 function trackAndThrow(dip: number): MoveKey[] {
     const lift = (at: number): MoveKey => {
