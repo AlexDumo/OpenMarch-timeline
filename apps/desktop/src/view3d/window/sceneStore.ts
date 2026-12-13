@@ -30,6 +30,11 @@
  *   (P5.1), and `autoLowered` says so.
  * - `resolution`: the most device pixels drawn per screen pixel
  *   (`renderPrefs.ts`), saved per computer. Set it with `setResolution`.
+ * - `extraEffects`: the viewer's opt-in for light in the air, motes, contact
+ *   shading and a vignette (`extraEffectsPreference.ts`), saved per computer.
+ *   Set it with `setExtraEffects`. They draw only at `high` quality on a real
+ *   graphics card (`extraEffectsActive`); nothing turns the choice on or off
+ *   but the viewer.
  * - `softwareGl`: WebGL draws in software here (SwiftShader, llvmpipe,
  *   Microsoft Basic Render), which `View3dRoot` probes before the scene
  *   mounts. Then `quality` stays `low` whatever the mode, like the 2D field's
@@ -41,7 +46,7 @@
  *   position or the actual step (`pausedPose.ts`), saved per computer. The
  *   transport bar toggles it with `setPausedPose`.
  *
- * The quality, resolution and controls choices are saved in local storage;
+ * The quality, extra effects, resolution and controls choices are saved in local storage;
  * `startPrefsSync()` picks up a change saved elsewhere while the window is open.
  *
  * Read it in React with `useView3dSceneStore(selector)`, and in `useFrame` or
@@ -74,6 +79,11 @@ import {
     saveQualityMode,
     type QualityMode,
 } from "./qualityPreference";
+import {
+    EXTRA_EFFECTS_STORAGE_KEY,
+    loadExtraEffects,
+    saveExtraEffects,
+} from "./extraEffectsPreference";
 import {
     RESOLUTION_STORAGE_KEY,
     loadResolution,
@@ -188,6 +198,10 @@ export interface View3dSceneState {
     hasHeavyModels: boolean;
     /** Props only: whether any drawn imported model has a Light copy */
     _setHasHeavyModels: (has: boolean) => void;
+    /** The viewer turned extra effects on (they draw only where `extraEffectsActive`). */
+    extraEffects: boolean;
+    /** Saves the choice and applies it. */
+    setExtraEffects: (on: boolean) => void;
     resolution: Resolution;
     /** Saves the choice and applies it. */
     setResolution: (resolution: Resolution) => void;
@@ -275,6 +289,11 @@ export const useView3dSceneStore = create<View3dSceneState>()((set, get) => ({
     _setHasHeavyModels: (hasHeavyModels) => {
         if (get().hasHeavyModels !== hasHeavyModels) set({ hasHeavyModels });
     },
+    extraEffects: loadExtraEffects(),
+    setExtraEffects: (extraEffects) => {
+        saveExtraEffects(extraEffects);
+        set({ extraEffects });
+    },
     resolution: loadResolution(),
     setResolution: (resolution) => {
         saveResolution(resolution);
@@ -308,6 +327,8 @@ export const useView3dSceneStore = create<View3dSceneState>()((set, get) => ({
                     heavyModelsLightened: false,
                 });
         }
+        if (key === null || key === EXTRA_EFFECTS_STORAGE_KEY)
+            set({ extraEffects: loadExtraEffects() });
         if (key === null || key === RESOLUTION_STORAGE_KEY)
             set({ resolution: loadResolution() });
         if (key === null || key === CONTROL_SCHEME_STORAGE_KEY)

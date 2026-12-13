@@ -115,6 +115,14 @@ describe("onlyUnlitChanged", () => {
         ).toBe(true);
         expect(onlyUnlitChanged(base, base)).toBe(true);
     });
+    it("is true when only Extra effects changed: they cast and light nothing", () => {
+        expect(
+            onlyUnlitChanged(
+                { ...base, extraEffects: true },
+                { ...base, extraEffects: false },
+            ),
+        ).toBe(true);
+    });
     it("is false when anything that casts or lights changed", () => {
         expect(onlyUnlitChanged({ ...base, lighting: "night" }, base)).toBe(
             false,

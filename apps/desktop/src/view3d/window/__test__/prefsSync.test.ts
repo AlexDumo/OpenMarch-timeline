@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { EXTRA_EFFECTS_STORAGE_KEY } from "../extraEffectsPreference";
 import { QUALITY_STORAGE_KEY } from "../qualityPreference";
 import { RESOLUTION_STORAGE_KEY } from "../renderPrefs";
 import { startPrefsSync, useView3dSceneStore } from "../sceneStore";
@@ -25,6 +26,22 @@ describe("startPrefsSync", () => {
         expect(s.qualityMode).toBe("low");
         expect(s.quality).toBe("low");
         expect(s.resolution).toBe("fast");
+    });
+
+    it("picks up Extra effects turned on and off in Settings", () => {
+        stop = startPrefsSync();
+        expect(useView3dSceneStore.getState().extraEffects).toBe(false);
+        savedElsewhere(EXTRA_EFFECTS_STORAGE_KEY, "on");
+        expect(useView3dSceneStore.getState().extraEffects).toBe(true);
+        savedElsewhere(EXTRA_EFFECTS_STORAGE_KEY, "off");
+        expect(useView3dSceneStore.getState().extraEffects).toBe(false);
+    });
+
+    it("saves Extra effects for the next window", () => {
+        useView3dSceneStore.getState().setExtraEffects(true);
+        expect(localStorage.getItem(EXTRA_EFFECTS_STORAGE_KEY)).toBe("on");
+        useView3dSceneStore.getState().setExtraEffects(false);
+        expect(localStorage.getItem(EXTRA_EFFECTS_STORAGE_KEY)).toBe("off");
     });
 
     it("keeps an automatic drop to low when the quality is unchanged", () => {

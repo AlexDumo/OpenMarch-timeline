@@ -146,6 +146,7 @@ const UNLIT_SCENE_FIELDS: ReadonlySet<string> = new Set([
     "controlScheme",
     "qualityMode",
     "autoLowered",
+    "extraEffects",
     "loading",
 ]);
 

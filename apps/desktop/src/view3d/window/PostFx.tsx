@@ -3,15 +3,16 @@
  * Mounts the post pass (`core/post/pipeline.ts`) on the canvas: bloom and
  * lens ghosts for a venue whose lighting asks for them, at high quality,
  * depth of field while the view focuses (`cameraStore.focus`), and the Human
- * eye lens (`SeatView.tsx`) at any venue. They are one pipeline: each takes
- * the canvas's drawing over, so only one thing may draw.
+ * eye lens (`SeatView.tsx`) at any venue, and the viewer's extra effects
+ * (`useExtraEffects.ts`). They are one pipeline: each takes the canvas's
+ * drawing over, so only one thing may draw.
  *
  * While this is mounted it draws every frame itself (a `useFrame` with a
  * priority takes rendering over from the canvas), so the scene is drawn
  * once, into the pipeline. It only draws when the canvas would have: the
  * draw-when-needed policy (`DrawWhenNeeded.tsx`) is unchanged. With no
- * bloom, no focus and the Human eye lens out, it isn't mounted and the
- * canvas draws as before.
+ * bloom, no focus, no extra effects and the Human eye lens out, it isn't
+ * mounted and the canvas draws as before.
  */
 import { useEffect, useMemo, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
@@ -30,6 +31,7 @@ import {
 import { requestDraw } from "./drawWake";
 import { useView3dSceneStore } from "./sceneStore";
 import { useSeatView, useSeatViewLens, type SeatViewState } from "./SeatView";
+import { useExtraEffects } from "./useExtraEffects";
 
 /** The widest focus blur in low quality, px: a narrower blur gathers fewer samples. */
 const LOW_QUALITY_MAX_BLUR_PX = 16;
@@ -64,16 +66,20 @@ export function activePostPipeline(): PostPipeline | null {
 export default function PostFx({
     bloom,
     focusing,
+    effects,
 }: {
     /** The venue's bloom, or none. */
     bloom?: BloomSettings;
     /** The view focuses (and the renderer can draw the pass). */
     focusing: boolean;
+    /** The viewer's extra effects draw (`extraEffectsActive`, and the renderer can). */
+    effects: boolean;
 }) {
     const seat = useSeatView();
     const eyeCutAhead = useEyeCutAhead();
-    if (!bloom && !focusing && !seat.mounted && !eyeCutAhead) return null;
-    return <PostDraw bloom={bloom} seat={seat} />;
+    if (!bloom && !focusing && !seat.mounted && !eyeCutAhead && !effects)
+        return null;
+    return <PostDraw bloom={bloom} seat={seat} effects={effects} />;
 }
 
 /**
@@ -122,9 +128,11 @@ function focusFrame(camera: unknown, lens: PostLens | null): FocusFrame | null {
 function PostDraw({
     bloom,
     seat,
+    effects,
 }: {
     bloom: BloomSettings | undefined;
     seat: SeatViewState;
+    effects: boolean;
 }) {
     const gl = useThree((s) => s.gl);
     const settings = bloom ?? NO_BLOOM;
@@ -158,12 +166,16 @@ function PostDraw({
     );
 
     const lens = useSeatViewLens(seat);
+    const extra = useExtraEffects(effects);
+    // Turning the effects on or off draws once to show it.
+    useEffect(() => requestDraw(500), [effects]);
     const blooming = useRef(!!bloom);
     blooming.current = !!bloom;
-    useFrame(({ scene, camera }) => {
+    useFrame(({ scene, camera, clock }) => {
         const l = lens.step(camera);
         const focus = focusFrame(camera, l);
-        if (!l && !focus && !blooming.current) {
+        const fx = extra.step(clock.elapsedTime);
+        if (!l && !focus && !blooming.current && !fx) {
             // The Human eye lens blending out of a venue without bloom: the
             // last frames are the camera's own view, drawn straight.
             gl.setRenderTarget(null);
@@ -173,6 +185,7 @@ function PostDraw({
         pipeline.render(scene, camera, {
             focus,
             lens: l,
+            effects: fx,
             // Low quality draws the lens's big source without multisampling.
             samples:
                 l && useView3dSceneStore.getState().quality === "low" ? 0 : 4,

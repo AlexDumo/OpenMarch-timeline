@@ -69,7 +69,8 @@ import {
     type Environment,
     type LightingValues,
 } from "@/view3d/core/environment";
-import { supportsPostPipeline } from "@/view3d/core/post";
+import { EXTRA_GLINT_BLOOM, supportsPostPipeline } from "@/view3d/core/post";
+import { extraEffectsActive } from "./extraEffectsPreference";
 import { useCameraStore } from "./camera/cameraStore";
 import {
     buildFieldSurface,
@@ -656,6 +657,9 @@ export function SceneContents({
                                     post &&
                                     (focusingNow ||
                                         eyeLensNow ||
+                                        extraEffectsActive(
+                                            useView3dSceneStore.getState(),
+                                        ) ||
                                         (quality === "high" &&
                                             !!lightingValues(
                                                 targetPreset,
@@ -1085,6 +1089,9 @@ export function SceneContents({
                         post &&
                         (focusingNow ||
                             eyeLensNow ||
+                            extraEffectsActive(
+                                useView3dSceneStore.getState(),
+                            ) ||
                             (quality === "high" &&
                                 !!currentLighting &&
                                 !!lightingValues(
@@ -1274,6 +1281,9 @@ export function SceneContents({
                         post &&
                         (focusing ||
                             eyeLens ||
+                            extraEffectsActive(
+                                useView3dSceneStore.getState(),
+                            ) ||
                             (quality === "high" &&
                                 !!lightingValues(preset, kit.lightingVenue)
                                     .bloom));
@@ -1318,14 +1328,19 @@ export function SceneContents({
     // Bloom and lens ghosts, for a venue whose lighting asks for them and
     // only at high quality (`PostFx.tsx`), and depth of field while the view
     // focuses, at any quality: the viewer asked for it. The same pipeline
-    // draws the Human eye lens (`SeatView.tsx`) at any venue. Everything else
-    // draws straight to the canvas as before.
+    // draws the Human eye lens (`SeatView.tsx`) at any venue, and the
+    // viewer's extra effects (`extraEffectsPreference.ts`), which also give a
+    // venue without bloom a glint's worth. Everything else draws straight to
+    // the canvas as before.
+    const effects =
+        useView3dSceneStore(extraEffectsActive) && supportsPostPipeline(gl);
     const bloom = useMemo(
         () =>
             quality === "high" && appliedLighting && supportsPostPipeline(gl)
-                ? lightingValues(appliedLighting, lightingVenue).bloom
+                ? (lightingValues(appliedLighting, lightingVenue).bloom ??
+                  (effects ? EXTRA_GLINT_BLOOM : undefined))
                 : undefined,
-        [gl, quality, appliedLighting, lightingVenue],
+        [gl, quality, appliedLighting, lightingVenue, effects],
     );
     const focusing =
         useCameraStore((s) => s.focus !== null) && supportsPostPipeline(gl);
@@ -1404,7 +1419,7 @@ export function SceneContents({
 
     return (
         <>
-            <PostFx bloom={bloom} focusing={focusing} />
+            <PostFx bloom={bloom} focusing={focusing} effects={effects} />
             <Performers fieldProperties={fieldProperties} />
             <PropBlocks fieldProperties={fieldProperties} />
             <PitModels fieldProperties={fieldProperties} />
