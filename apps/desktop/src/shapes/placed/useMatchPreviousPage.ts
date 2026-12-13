@@ -1,6 +1,12 @@
 import { useMemo } from "react";
-import { useQueryClient, type QueryClient } from "@tanstack/react-query";
+import {
+    useQuery,
+    useQueryClient,
+    type QueryClient,
+} from "@tanstack/react-query";
 import tolgee from "@/global/singletons/Tolgee";
+import { describePerformers } from "@/cues/cueLabel";
+import { allMarchersQueryOptions } from "@/hooks/queries/useMarchers";
 import { useIsPlaying } from "@/context/IsPlayingContext";
 import { queueHistoryStep } from "@/shortcuts/handlers/historyQueue";
 import { useActionHandler } from "@/shortcuts/useActionHandler";
@@ -157,16 +163,29 @@ export function matchPreviousPageAt(
 
 /**
  * A timeline diamond's **Make shape match previous page**: why it can't run for shape `shapeKey`
- * at `beat` (read when its menu opens), and running it there
+ * at `beat` (read when its menu opens), running it there, and who a shape lists by name, the way
+ * a cue names its performers ("T1–T8", "Trumpet", `describePerformers`), so a numbered diamond's
+ * entries tell its shapes apart
  */
 export function useMatchPreviousPageMenu(): {
     readonly reasonFor: (shapeKey: number, beat: number) => string | null;
     readonly run: (shapeKey: number, beat: number) => void;
+    readonly whoOf: (marcherIds: readonly number[]) => string;
 } {
     const queryClient = useQueryClient();
     const isPlaying = useIsPlaying()?.isPlaying ?? false;
+    const { data: marchers } = useQuery(allMarchersQueryOptions());
     return useMemo(
         () => ({
+            whoOf: (marcherIds) =>
+                describePerformers({
+                    ids: marcherIds,
+                    marchers: marchers ?? [],
+                    words: {
+                        performers: (count) =>
+                            tolgee.t("cues.label.performers", { count }),
+                    },
+                }),
             reasonFor: (shapeKey, beat) => {
                 const block = matchPreviousBlock(
                     stateNow(isPlaying),
@@ -178,7 +197,7 @@ export function useMatchPreviousPageMenu(): {
             run: (shapeKey, beat) =>
                 matchPreviousPageAt(shapeKey, beat, isPlaying, queryClient),
         }),
-        [isPlaying, queryClient],
+        [isPlaying, queryClient, marchers],
     );
 }
 

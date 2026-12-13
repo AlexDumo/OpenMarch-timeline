@@ -30,6 +30,8 @@ export interface ShapeMark {
     /** The recipe's kind (`ShapeRecipeRecord.kind`) */
     readonly kind: string;
     readonly glyph: ShapeMarkGlyph;
+    /** Who the recipe lists, in slot order: names the shape where several share a diamond */
+    readonly marcherIds: readonly number[];
 }
 
 /** How a diamond is drawn: as usual, or lit (the selected shape has a mark there) */
@@ -63,7 +65,10 @@ const isShapeMarkRecipe = (recipe: Pick<PlacedRecipe, "kind">): boolean =>
  * field doesn't draw either) have none.
  */
 export function shapeMarksOf(
-    recipes: readonly Pick<PlacedRecipe, "id" | "beat" | "shapeKey" | "kind">[],
+    recipes: readonly Pick<
+        PlacedRecipe,
+        "id" | "beat" | "shapeKey" | "kind" | "members"
+    >[],
 ): ShapeMark[] {
     return recipes
         .filter(isShapeMarkRecipe)
@@ -73,6 +78,7 @@ export function shapeMarksOf(
             shapeKey: recipeShapeKey(recipe),
             kind: recipe.kind,
             glyph: shapeMarkGlyph(recipe.kind),
+            marcherIds: recipe.members.map((m) => m.marcherId),
         }))
         .sort((a, b) => a.beat - b.beat || a.shapeKey - b.shapeKey);
 }
