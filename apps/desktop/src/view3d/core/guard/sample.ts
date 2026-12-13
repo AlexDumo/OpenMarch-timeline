@@ -140,9 +140,13 @@ export const prepCounts = (move: GuardMove, prep?: number) =>
  */
 export function tossTurns(move: GuardMove, turns?: number): number {
     if (!move.air) return 0;
-    return move.air.turns === "setting"
-        ? (move.air.turnSign ?? 1) * tossNumber(turns)
-        : move.air.turns;
+    if (move.air.turns !== "setting") return move.air.turns;
+    // no higher than the piece's own table goes (`air.peaks`)
+    const number = Math.min(
+        tossNumber(turns),
+        move.air.peaks?.length ?? Infinity,
+    );
+    return (move.air.turnSign ?? 1) * number;
 }
 
 /**
@@ -322,7 +326,11 @@ function tossEnds(move: GuardMove, toss: TossOf): Ends {
  * catch (`tossSeconds`).
  */
 export const naturalSeconds = (move: GuardMove, toss: TossOf): number =>
-    tossSeconds(tossTurns(move, toss.turns), tossEnds(move, toss));
+    tossSeconds(
+        tossTurns(move, toss.turns),
+        tossEnds(move, toss),
+        move.air?.peaks,
+    );
 
 /**
  * The counts `move`, a toss, takes at `secondsPerCount` thrown as `toss`
@@ -338,6 +346,7 @@ export const naturalCounts = (
         tossTurns(move, toss.turns),
         secondsPerCount,
         tossEnds(move, toss),
+        move.air?.peaks,
     );
 
 /**
@@ -376,7 +385,7 @@ function airPose(
         turns,
         release.frame,
         caught.frame,
-        riseFor(turns, ctx.nudge ?? 0, ends),
+        riseFor(turns, ctx.nudge ?? 0, ends, air.peaks),
         t / counts,
     );
     const ready = air.ready ?? {};

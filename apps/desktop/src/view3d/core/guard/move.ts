@@ -105,6 +105,14 @@ export interface GuardMove {
         /** Meters along +Z from the origin to the balance point. */
         balance: number;
         /**
+         * How high each number's toss of this piece peaks, its balance
+         * point above the floor in meters, a 1 first. The table's length
+         * is the highest number the toss takes: a higher one is thrown as
+         * that. A toss that always turns the same peaks at the first.
+         * Absent: the rifle's table (`TOSS_PEAK` in `arc.ts`), 1 to 10.
+         */
+        peaks?: readonly number[];
+        /**
          * The arms while the piece is up, and the head. An arm left out
          * waits as every toss's does (`READY_ARMS` in `pose.ts`): the left
          * straight up, the right straight down by the leg. Give a hand

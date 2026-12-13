@@ -333,7 +333,7 @@ function tossFacts(
         natural: naturalCounts(move, ctx, secondsPerCount),
         catchAt: length,
         peak,
-        tablePeak: peakOf(turns),
+        tablePeak: peakOf(turns, move.air?.peaks),
         seconds,
         naturalSeconds: natural,
         warning:

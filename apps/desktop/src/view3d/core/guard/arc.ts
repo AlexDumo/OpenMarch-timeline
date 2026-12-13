@@ -48,9 +48,15 @@ const LEAST_RISE = 0.05;
 export const tossNumber = (setting: unknown): number =>
     cueSettingNumber(TOSS_TURNS, setting);
 
-/** How high a toss of `turns` (its number, either way round) peaks above the floor, meters. */
-export const peakOf = (turns: number): number =>
-    TOSS_PEAK[tossNumber(Math.abs(turns)) - 1];
+/**
+ * How high a toss of `turns` (its number, either way round) peaks above
+ * the floor, meters, by `peaks`: a piece's own table (`air.peaks`), a 1
+ * first, or the rifle's. A number past the table's end peaks as its last.
+ */
+export const peakOf = (
+    turns: number,
+    peaks: readonly number[] = TOSS_PEAK,
+): number => peaks[Math.min(peaks.length, tossNumber(Math.abs(turns))) - 1];
 
 /**
  * The heights a toss's balance point leaves from and lands at, meters
@@ -77,8 +83,11 @@ function riseTo(peak: number, [release, caught]: Ends): number {
  * The natural seconds in the air of a toss of `turns` between `ends`: free
  * fall for the rise its number's peak asks for.
  */
-export const tossSeconds = (turns: number, ends: Ends): number =>
-    Math.sqrt((8 * riseTo(peakOf(turns), ends)) / G);
+export const tossSeconds = (
+    turns: number,
+    ends: Ends,
+    peaks?: readonly number[],
+): number => Math.sqrt((8 * riseTo(peakOf(turns, peaks), ends)) / G);
 
 /**
  * The counts a toss of `turns` between `ends` takes at `secondsPerCount`:
@@ -91,8 +100,9 @@ export function tossCounts(
     turns: number,
     secondsPerCount: number,
     ends: Ends,
+    peaks?: readonly number[],
 ): number {
-    const counts = tossSeconds(turns, ends) / secondsPerCount;
+    const counts = tossSeconds(turns, ends, peaks) / secondsPerCount;
     return Math.max(1, Math.ceil(counts - 0.5 - 1e-9));
 }
 
@@ -112,12 +122,17 @@ export function nudgeStep(seconds: number, natural: number): number {
 /**
  * Rise above the straight line from release to catch for a toss of `turns`
  * between `ends`. The number sets it: the rise that peaks at the number's
- * height (`TOSS_PEAK`). `step` (`nudgeStep`) moves it by a share of
+ * height (`peaks`, or `TOSS_PEAK`). `step` (`nudgeStep`) moves it by a share of
  * `RISE_NUDGE` of it: nothing at 0, all of it at `NUDGE_STEPS` either way.
  */
-export function riseFor(turns: number, step: number, ends: Ends): number {
+export function riseFor(
+    turns: number,
+    step: number,
+    ends: Ends,
+    peaks?: readonly number[],
+): number {
     const share = Math.min(1, Math.max(-1, step / NUDGE_STEPS));
-    return riseTo(peakOf(turns), ends) * (1 + RISE_NUDGE * share);
+    return riseTo(peakOf(turns, peaks), ends) * (1 + RISE_NUDGE * share);
 }
 
 /**
