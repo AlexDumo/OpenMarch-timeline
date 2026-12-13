@@ -26,7 +26,8 @@ const IDS = [
     "builtin:flag.flatLeft",
     "builtin:flag.slam",
     "builtin:flag.dropSpin",
-    "builtin:flag.toss1",
+    "builtin:flag.pop",
+    "builtin:flag.toss",
 ];
 
 describe("the flag's cue values", () => {
@@ -58,5 +59,21 @@ describe("the flag's renamed values", () => {
         expect(cueLibraryValue("builtin:flag.port")?.id).toBe(
             "builtin:flag.rightShoulder",
         );
+    });
+
+    it("the toss is thrown by its number, 1 to 4, and the single toss a show stored is it", () => {
+        const toss = cueLibraryValue("builtin:flag.toss1");
+        expect(toss?.id).toBe("builtin:flag.toss");
+        expect(toss?.settings).toEqual([
+            {
+                key: "turns",
+                kind: "number",
+                default: 1,
+                min: 1,
+                max: 4,
+                whole: true,
+            },
+        ]);
+        expect(cueLibraryValue("builtin:flag.pop")?.settings).toBeUndefined();
     });
 });

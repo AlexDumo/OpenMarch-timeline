@@ -208,6 +208,7 @@ export const CUE_VALUE_ALIASES: Readonly<Record<string, string>> = {
     // the flag's modern names: carry is the default "set" was, and "port" is right shoulder (2026-12-12)
     "builtin:flag.set": "builtin:flag.carry",
     "builtin:flag.port": "builtin:flag.rightShoulder",
+    "builtin:flag.toss1": "builtin:flag.toss",
 };
 
 /**

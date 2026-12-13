@@ -2,7 +2,8 @@
  * The flag family: the 6 ft flag's holds, positions and moves, and the swing
  * flags' holds. Swing flags and a pair of swing flags are not a guard
  * family of their own: they keep their one hold whatever the flag does.
- * Frame and landmarks as in `holds.ts`. Pure: no three.js.
+ * Frame and landmarks as in `holds.ts`. Pure: no three.js. The technique
+ * these follow, and what is a first take, is in docs/3d/guard/flag.md.
  */
 import { mul, round3, sub, unit } from "../instruments/arm";
 import type { ArmTargets, Hold, HoldState } from "../instruments/holds";
@@ -30,9 +31,9 @@ const ON = {
     /** The hands in right and left angle. */
     sideLower: -0.35,
     sideUpper: -0.05,
-    /** The hands in back angle: the left in front of the chest, the right in front of the shoulder the pole lies over. */
-    backLower: -0.25,
-    backUpper: 0.05,
+    /** The hands in back angle: the left in front of the chest, the right just under the tab in front of the shoulder the pole lies over. */
+    backLower: 0.05,
+    backUpper: 0.3,
     /** The lower hand in a flat, a shoulder's width toward the cap from the tab. */
     flat: -0.14,
     /** The upper hand in a slam, in front of the left of the chest. */
@@ -64,11 +65,7 @@ function acrossBody(deg: number): Vec3 {
 }
 
 /** The pole pointing along `toTip` with the point `on` meters up it at `point`. */
-export function poleThrough(
-    point: Vec3,
-    on: number,
-    toTip: Vec3,
-): Hold["instrument"] {
+function poleThrough(point: Vec3, on: number, toTip: Vec3): Hold["instrument"] {
     const z = unit(toTip);
     return {
         origin: round3(sub(point, mul(z, on))),
@@ -102,7 +99,7 @@ const LEFT_DOWN: MoveKey["left"] = {
  * side of the pole in every position, so no hand turns over in a change
  * from one to another.
  */
-export const flagHold = (
+const flagHold = (
     state: HoldRef,
     piece: Hold["instrument"],
     right: MoveKey["right"],
@@ -176,12 +173,15 @@ const FRONT_ANGLE = flagHold(
 /**
  * Back angle goes over the right shoulder: straight back from the belly
  * button the pole would pass through the chest and head. It leans 45
- * degrees back and out past the shoulder, the hands in front of the chest
- * a third of a meter up from the cap, which sits out in front.
+ * degrees, back and further out to the right past the shoulder. The hands
+ * are in front of the chest, the right just under the tab, so the silk is
+ * all behind the hands and the bare pole runs down in front. Further back,
+ * or held lower on the pole, a toss thrown straight out of it (no time for
+ * a prep) takes the tip through the head.
  */
 const BACK_ANGLE = flagHold(
     "flag.backAngle",
-    poleThrough([-0.05, 1.32, 0.34], ON.backLower, [-0.5, 0.7, -0.5]),
+    poleThrough([-0.08, 1.35, 0.38], ON.backLower, [-0.58, 0.705, -0.4]),
     { on: ON.backUpper },
     { on: ON.backLower },
 );
@@ -420,6 +420,171 @@ const DROP_SPIN: GuardMove = {
     ],
 };
 
+const FOOT = 0.3048;
+/** How far in front of the body a toss turns: the flats' plane, clear of the face. */
+const TOSS_PLANE = FLAT_PLANE;
+/**
+ * The point a tossed flag turns about and that follows the arc, meters up
+ * the pole: the tab. A first take. The pole's middle is 0.03 m below it
+ * and the silk's weight is above, so the real balance point is near here.
+ */
+const BALANCE = ON.tab;
+
+/** The pole in the plane a toss turns in, `deg` counterclockwise from upright as the performer sees it, the right hand's grip at `grip` (left of center, height). */
+const tossPole = (deg: number, [side, height]: [number, number]) =>
+    poleThrough([side, height, TOSS_PLANE], ON.belowTab, acrossBody(deg));
+
+/**
+ * The grips a toss leaves from: flat right's. The right hand, the release
+ * hand, is just under the tab; the left, the push hand, is a shoulder's
+ * width toward the bottom cap. On the flag the right hand is under and
+ * the left over (written technique). Each wraps the pole from behind, as
+ * in every position.
+ */
+const TOSS_GRIPS = {
+    right: { on: ON.belowTab, fingers: SILK_FACE, out: ELBOW.right },
+    left: { on: ON.flat, fingers: SILK_FACE, out: ELBOW.left },
+} as const satisfies Pick<MoveKey, "right" | "left">;
+
+/** Where the right hand's grip is in flat right, and when a toss leaves the hands: in front of the right of the chest. */
+const FLAT_GRIP: [number, number] = [-0.22, FLAT_HEIGHT];
+const RELEASE_GRIP: [number, number] = [-0.12, 1.38];
+/** How far above level the tip is when a toss leaves the hands, degrees. */
+const RELEASE_TILT = 35;
+
+/**
+ * The prep of the toss: its keys from the count before the release to the
+ * release. On that count the pole is in flat right: level across the
+ * front of the body at the waist, the tip to the performer's right. Over
+ * the count from there the left hand pushes the cap end down and the
+ * right lifts the tab: the tip swings up on the performer's right, and
+ * the pole leaves the hands on the click with the tip `RELEASE_TILT`
+ * above level. The swing is the throw, so it gathers speed: the keys
+ * follow the square of the time since it started.
+ *
+ * It does not dip below level first, as the rifle does. A swing from
+ * below level to above passes the direction straight opposite flat left,
+ * and a toss out of flat left with less than its whole prep would then
+ * have its pole flip to the other way round on the way.
+ */
+function lockAndThrow(): MoveKey[] {
+    const swing = (at: number): MoveKey => {
+        const through = (1 + at) ** 2;
+        const mix = (a: number, b: number) => a + (b - a) * through;
+        return {
+            at,
+            piece: tossPole(mix(FLAT_TILT - 90, RELEASE_TILT - 90), [
+                mix(FLAT_GRIP[0], RELEASE_GRIP[0]),
+                mix(FLAT_GRIP[1], RELEASE_GRIP[1]),
+            ]),
+            ...TOSS_GRIPS,
+        };
+    };
+    return [-1, -0.75, -0.5, -0.375, -0.25, -0.125, 0].map(swing);
+}
+
+/**
+ * The toss, thrown by its number, a first take (2026-12-12): the cue's
+ * `turns` setting is how many times the pole turns in the air, 1 to 4, and
+ * sets how high it goes. It turns in the plane across the body, the way
+ * the drop spin does (the tip up on the performer's right and over the
+ * top: counterclockwise as the performer sees it), and is caught directly
+ * in flat right, where the performer stays.
+ *
+ * The prep is a count and a half. Over the first half count the performer
+ * leaves the position for flat right, which is hit on the count before
+ * the release, and throws from there (`lockAndThrow`).
+ *
+ * The heights are first takes for the owner to tune: the tab 8, 12, 16 and
+ * 20 ft above the floor for a 1 to a 4.
+ */
+const TOSS: GuardMove = {
+    id: "flag.toss",
+    family: "flag",
+    kind: "toss",
+    lead: 1.5,
+    keys: lockAndThrow(),
+    ends: "flag.flatRight",
+    air: {
+        turns: "setting",
+        turnSign: 1,
+        plane: "toaster",
+        balance: BALANCE,
+        peaks: [8, 12, 16, 20].map((feet) => feet * FOOT),
+        // the arms wait as every toss's do (`READY_ARMS`), the eyes on the flag
+        ready: { head: { pitch: 25, roll: 0 } },
+    },
+};
+
+/** Flat left's grips, which a pop leaves from: flat right's with the hands traded. */
+const POP_GRIPS = {
+    right: { on: ON.flat, fingers: SILK_FACE, out: ELBOW.right },
+    left: { on: ON.belowTab, fingers: SILK_FACE, out: ELBOW.left },
+} as const satisfies Pick<MoveKey, "right" | "left">;
+/** How far above level the tip is when a pop leaves the hands, degrees. */
+const POP_TILT = 20;
+/** Where the left hand's grip is when a pop leaves the hands: lifted in front of the left of the chest. */
+const POP_GRIP: [number, number] = [0.18, 1.3];
+
+/** The pop's prep: from flat left on the count before the release, the left hand lifts the tab and the tip with it. */
+function lockAndPop(): MoveKey[] {
+    const swing = (at: number): MoveKey => {
+        const through = (1 + at) ** 2;
+        const mix = (a: number, b: number) => a + (b - a) * through;
+        return {
+            at,
+            piece: poleThrough(
+                [
+                    mix(0.22, POP_GRIP[0]),
+                    mix(FLAT_HEIGHT, POP_GRIP[1]),
+                    TOSS_PLANE,
+                ],
+                ON.belowTab,
+                acrossBody(mix(90 - FLAT_TILT, 90 - POP_TILT)),
+            ),
+            ...POP_GRIPS,
+        };
+    };
+    return [-1, -0.5, -0.25, 0].map(swing);
+}
+
+/**
+ * The pop, a first take (2026-12-12): a half turn that barely leaves the
+ * hands. It leaves from flat left, the left hand lifting the tab; the tip
+ * goes over the top, and the pole lands in flat right, where the
+ * performer stays. The hands are the same shoulder's width apart in both
+ * flats, so they stay where they are and the pole turns over between
+ * them: they do not go up and down as a numbered toss's do. The tab peaks
+ * 1.6 m above the floor, half a meter over the hands.
+ */
+const POP: GuardMove = {
+    id: "flag.pop",
+    family: "flag",
+    kind: "toss",
+    lead: 1.5,
+    keys: lockAndPop(),
+    ends: "flag.flatRight",
+    air: {
+        // under half a turn from the release round to the catch, and no whole turns on top
+        turns: 0,
+        plane: "toaster",
+        balance: BALANCE,
+        peaks: [1.6],
+        ready: {
+            right: {
+                wrist: FLAT_RIGHT.right.wrist,
+                fingers: FLAT_RIGHT.right.fingers,
+                out: ELBOW.right,
+            },
+            left: {
+                wrist: FLAT_RIGHT.left.wrist,
+                fingers: FLAT_RIGHT.left.fingers,
+                out: ELBOW.left,
+            },
+        },
+    },
+};
+
 /** The flag's positions and moves. */
 export const FLAG: GuardFamily = {
     positions: {
@@ -434,6 +599,10 @@ export const FLAG: GuardFamily = {
         "flag.flatLeft": FLAT_LEFT,
         "flag.slam": SLAM,
     },
-    moves: { "flag.dropSpin": DROP_SPIN },
+    moves: {
+        "flag.dropSpin": DROP_SPIN,
+        "flag.pop": POP,
+        "flag.toss": TOSS,
+    },
     defaultPosition: "flag.carry",
 };

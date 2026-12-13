@@ -11,7 +11,7 @@ import {
     type HoldRef,
 } from "../index";
 import { poseOfHold } from "../pose";
-import { sampleMove, type MoveContext } from "../sample";
+import { naturalCounts, sampleMove, type MoveContext } from "../sample";
 import { checkMove } from "./checkMove";
 
 const POSITIONS = GUARD_FAMILIES.flag.positions;
@@ -131,7 +131,7 @@ describe("the flag's positions", () => {
         }
         expect(tip("frontAngle")[2]).toBeGreaterThan(0.7);
         expect(Math.abs(tip("frontAngle")[0])).toBeLessThan(0.01);
-        expect(tip("backAngle")[2]).toBeLessThan(-0.45);
+        expect(tip("backAngle")[2]).toBeLessThan(-0.35);
         expect(tip("backAngle")[0]).toBeLessThan(-0.45);
         expect(tip("rightAngle")[0]).toBeLessThan(-0.7);
         expect(tip("leftAngle")[0]).toBeGreaterThan(0.7);
@@ -385,5 +385,157 @@ describe("the flag drop spin", () => {
                     0.03,
                 );
             }
+    });
+});
+
+const FOOT = 0.3048;
+const FLAT_RIGHT = position("flatRight");
+/** The highest the tab gets through `move`'s air. */
+function peakOf(
+    move: NonNullable<ReturnType<typeof guardMoveOf>>,
+    c: MoveContext,
+): number {
+    let peak = -Infinity;
+    for (let i = 0; i <= 400; i++)
+        peak = Math.max(
+            peak,
+            along(sampleMove(move, c, (c.length * i) / 400).hold, TAB)[1],
+        );
+    return peak;
+}
+
+describe("the flag toss, thrown by its number", () => {
+    const TOSS = guardMoveOf("builtin:flag.toss")!;
+    const toss = (turns: number, length: number, from = UP): MoveContext => ({
+        length,
+        turns,
+        from,
+        to: FLAT_RIGHT,
+    });
+
+    it("is the toss a show stored as the single", () => {
+        expect(guardMoveOf("builtin:flag.toss1")).toBe(TOSS);
+        expect(TOSS).toMatchObject({
+            id: "flag.toss",
+            kind: "toss",
+            ends: "flag.flatRight",
+        });
+        expect(TOSS.air).toMatchObject({ turns: "setting", plane: "toaster" });
+    });
+
+    it("passes the move checks out of every position, for every number at its natural length at 90, 120 and 180 bpm and a count either side", () => {
+        for (const ref of REFS) {
+            const from = holdOf("flag", ref);
+            for (const turns of [1, 2, 3, 4])
+                for (const bpm of [90, 120, 180]) {
+                    const natural = naturalCounts(
+                        TOSS,
+                        { from, to: FLAT_RIGHT, turns },
+                        60 / bpm,
+                    );
+                    checkMove(TOSS, {
+                        from,
+                        to: FLAT_RIGHT,
+                        turns: [turns],
+                        lengths: [
+                            Math.max(1, natural - 1),
+                            natural,
+                            natural + 1,
+                        ],
+                        preps: [undefined, 0.75, 0],
+                    });
+                }
+        }
+    });
+
+    it("peaks with its tab 8, 12, 16 and 20 ft above the floor for a 1 to a 4 (first takes), whatever the tempo", () => {
+        [8, 12, 16, 20].forEach((feet, i) => {
+            for (const bpm of [90, 120, 180]) {
+                const c = toss(i + 1, 1);
+                c.length = naturalCounts(TOSS, c, 60 / bpm);
+                expect(peakOf(TOSS, c) / FOOT).toBeCloseTo(feet, 1);
+            }
+        });
+    });
+
+    it("throws a number above 4 as a 4", () => {
+        const [four, nine] = [toss(4, 3), toss(9, 3)];
+        for (const t of [0.4, 1.5, 2.6])
+            expect(sampleMove(TOSS, nine, t)).toEqual(
+                sampleMove(TOSS, four, t),
+            );
+        expect(sampleMove(TOSS, nine, 1).turnRate).toBeCloseTo(4 / 3, 9);
+    });
+
+    it("is in flat right on the count before the release, and throws from its grips with the tip rising on the performer's right", () => {
+        const lock = sampleMove(TOSS, toss(1, 2), -1).hold.instrument;
+        expect(lock.origin).toEqual(FLAT_RIGHT.instrument.origin);
+        expect(dot(lock.bellAxis, FLAT_RIGHT.instrument.bellAxis)).toBeCloseTo(
+            1,
+            6,
+        );
+        const release = sampleMove(TOSS, toss(1, 2), 0);
+        expect(release.on).toEqual({ right: true, left: true });
+        expect(release.hold.instrument.bellAxis[0]).toBeLessThan(-0.7);
+        expect(release.hold.instrument.bellAxis[1]).toBeGreaterThan(0.5);
+        // counterclockwise as the performer sees it, as the drop spin turns
+        expect(sampleMove(TOSS, toss(1, 2), 1).turnRate).toBeCloseTo(0.5, 9);
+    });
+
+    it("is caught on the cue's last click, exactly in flat right, the arms having waited up and down", () => {
+        const c = toss(3, 4);
+        expect(sampleMove(TOSS, c, 4).hold).toEqual(FLAT_RIGHT);
+        expect(sampleMove(TOSS, c, 4).inAir).toBe(false);
+        const mid = sampleMove(TOSS, c, 2);
+        expect(mid.inAir).toBe(true);
+        expect(mid.hold.left.wrist[1]).toBeGreaterThan(1.8); // straight up
+        expect(mid.hold.right.wrist[1]).toBeLessThan(1.0); // straight down
+        // on the catch grips a quarter count before it lands
+        const early = sampleMove(TOSS, c, 3.75).hold;
+        expect(dist(early.right.wrist, FLAT_RIGHT.right.wrist)).toBeLessThan(
+            1e-6,
+        );
+        expect(dist(early.left.wrist, FLAT_RIGHT.left.wrist)).toBeLessThan(
+            1e-6,
+        );
+    });
+});
+
+describe("the flag pop", () => {
+    const POP = guardMoveOf("builtin:flag.pop")!;
+    const pop = (length = 1, from = position("flatLeft")): MoveContext => ({
+        length,
+        from,
+        to: FLAT_RIGHT,
+    });
+
+    it("passes the move checks out of every position", () => {
+        for (const ref of REFS)
+            checkMove(POP, { from: holdOf("flag", ref), to: FLAT_RIGHT });
+    });
+
+    it("leaves from flat left and lands in flat right: under half a turn, the tip going over the top", () => {
+        expect(POP.air?.turns).toBe(0);
+        expect(POP.ends).toBe("flag.flatRight");
+        const lock = sampleMove(POP, pop(), -1).hold.instrument;
+        expect(lock.origin).toEqual(position("flatLeft").instrument.origin);
+        const tip = (t: number) =>
+            sampleMove(POP, pop(), t).hold.instrument.bellAxis;
+        expect(tip(0)[0]).toBeGreaterThan(0.9); // to the performer's left
+        expect(tip(0.5)[1]).toBeGreaterThan(0.95); // up, half way
+        expect(tip(1)[0]).toBeLessThan(-0.99); // to their right
+        expect(sampleMove(POP, pop(), 1).hold).toEqual(FLAT_RIGHT);
+    });
+
+    it("barely leaves the hands: the tab peaks 1.6 m up, and both hands stay within 0.2 m of where they catch it", () => {
+        expect(peakOf(POP, pop())).toBeCloseTo(1.6, 1);
+        for (let t = 0; t <= 1; t += 1 / 30) {
+            const { hold: h, inAir } = sampleMove(POP, pop(), t);
+            if (t > 0.01 && t < 0.99) expect(inAir).toBe(true);
+            expect(dist(h.right.wrist, FLAT_RIGHT.right.wrist)).toBeLessThan(
+                0.2,
+            );
+            expect(dist(h.left.wrist, FLAT_RIGHT.left.wrist)).toBeLessThan(0.2);
+        }
     });
 });
