@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useState } from "react";
 import { Button, LongPressBubble } from "@openmarch/ui";
 import { T, useTranslate } from "@tolgee/react";
+import clsx from "clsx";
 import { Tip } from "@/components/ui/Tip";
 import { REFUSED_PRESS_MS } from "@/shortcuts/ActionButton";
 import { useIsTouchMode } from "@/stores/InputModeStore";
@@ -45,6 +46,10 @@ export default function NewShowNavigationButtons({
     const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
     const [reasonOpen, setReasonOpen] = useState(false);
     const [flash, setFlash] = useState(false);
+    // What a screen reader hears on a refused Enter: the bubble beside Next isn't read out, and
+    // focus stays in the field. A trailing no-break space alternates so the same reason twice
+    // is a change, and is read out again
+    const [announcement, setAnnouncement] = useState("");
     // A reason only while Next is greyed out for one: busy (making the file) has none to give
     const reason = !canGoNext && !isCompleting ? blockedReason : undefined;
     const closeReason = useCallback(() => {
@@ -57,6 +62,9 @@ export default function NewShowNavigationButtons({
         if (refusedEnterCount === 0 || !reason) return;
         setFlash(true);
         setReasonOpen(true);
+        setAnnouncement((previous) =>
+            previous === reason ? `${reason}\u00a0` : reason,
+        );
         const timer = setTimeout(closeReason, REFUSED_PRESS_MS);
         return () => clearTimeout(timer);
         // Only a new refusal starts it, not the reason changing under it
@@ -64,7 +72,9 @@ export default function NewShowNavigationButtons({
     }, [refusedEnterCount]);
     // It goes as soon as Next can go on
     useEffect(() => {
-        if (!reason) closeReason();
+        if (reason) return;
+        closeReason();
+        setAnnouncement("");
     }, [reason, closeReason]);
 
     const primaryLabel = t(
@@ -88,7 +98,10 @@ export default function NewShowNavigationButtons({
             aria-describedby={reason ? reasonId : undefined}
             className={
                 reason
-                    ? `cursor-not-allowed opacity-50 enabled:hover:translate-y-0 enabled:focus-visible:translate-y-0 enabled:active:translate-y-0${flash ? "ring-accent/50 ring-2" : ""}`
+                    ? clsx(
+                          "cursor-not-allowed opacity-50 enabled:hover:translate-y-0 enabled:focus-visible:translate-y-0 enabled:active:translate-y-0",
+                          flash && "ring-accent/50 ring-2",
+                      )
                     : undefined
             }
             data-testid="new-show-primary"
@@ -135,6 +148,9 @@ export default function NewShowNavigationButtons({
                         {reason}
                     </span>
                 )}
+                <span role="status" className="sr-only">
+                    {announcement}
+                </span>
                 <LongPressBubble
                     anchor={anchor}
                     open={reasonOpen && !!reason}

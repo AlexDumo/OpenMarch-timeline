@@ -48,14 +48,16 @@ export default function NewShowModalLayout({
     refusedEnterCount,
 }: NewShowModalLayoutProps) {
     const scrollRef = useRef<HTMLDivElement>(null);
+    const headingRef = useRef<HTMLHeadingElement>(null);
     // Each step starts at its top
     useLayoutEffect(() => {
         if (scrollRef.current) scrollRef.current.scrollTop = 0;
     }, [currentStepIndex]);
     // Focus moves into each new step, so the keys go on working there: the field the step
-    // focuses itself (the show's name), else its marked control, else the step, where Tab
-    // starts at its first control and Enter goes on. Left alone, focus fell out of the dialog
-    // with the last step's field when Enter took it to this one.
+    // focuses itself (the show's name), else its marked control, else the step's title, which
+    // a screen reader then reads out; from there Tab reaches the step's first control and Enter
+    // goes on. Left alone, focus fell out of the dialog with the last step's field when Enter
+    // took it to this one.
     const isFirstRender = useRef(true);
     useEffect(() => {
         if (isFirstRender.current) {
@@ -65,7 +67,7 @@ export default function NewShowModalLayout({
         const step = scrollRef.current;
         if (!step || step.contains(document.activeElement)) return;
         const marked = step.querySelector<HTMLElement>(`[${WIZARD_AUTOFOCUS}]`);
-        (marked ?? step).focus({ preventScroll: true });
+        (marked ?? headingRef.current)?.focus({ preventScroll: true });
     }, [currentStepIndex]);
     return (
         // flex-1: on a tablet the dialog has a fixed height, so the buttons stay put between steps
@@ -76,15 +78,20 @@ export default function NewShowModalLayout({
                 completedSteps={completedSteps}
             />
             <div className="text-center">
-                <h2 className="text-h4 mb-4 font-medium">{stepTitle}</h2>
+                <h2
+                    ref={headingRef}
+                    tabIndex={-1}
+                    className="text-h4 mb-4 font-medium outline-none"
+                >
+                    {stepTitle}
+                </h2>
                 {stepDescription && (
                     <p className="text-body text-text/70">{stepDescription}</p>
                 )}
             </div>
             <div
                 ref={scrollRef}
-                tabIndex={-1}
-                className="min-h-0 flex-1 overflow-y-auto px-4 outline-none"
+                className="min-h-0 flex-1 overflow-y-auto px-4"
             >
                 {children}
             </div>

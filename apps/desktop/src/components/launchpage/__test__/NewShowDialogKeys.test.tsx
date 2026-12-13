@@ -7,7 +7,7 @@ import {
     it,
     vi,
 } from "vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { TolgeeProvider } from "@tolgee/react";
 import tolgee from "@/global/singletons/Tolgee";
@@ -69,7 +69,7 @@ describe("New show dialog keys", () => {
         );
 
         // The dialog opens on the first card; Enter chooses a blank show and goes on
-        const blank = await screen.findByRole("button", {
+        const blank = await screen.findByRole("radio", {
             name: /Start blank show/,
         });
         await waitFor(() => expect(blank).toHaveFocus());
@@ -86,6 +86,12 @@ describe("New show dialog keys", () => {
         expect(stepTitle()).toBe("Project details");
         // ...and the field keeps focus, to type the name
         expect(name).toHaveFocus();
+        // Next lights up, and a screen reader hears the reason too
+        const next = screen.getByRole("button", { name: "Next", exact: true });
+        expect(next.classList.contains("ring-accent/50")).toBe(true);
+        expect(screen.getByRole("status")).toHaveTextContent(
+            "Name the show first",
+        );
 
         await user.keyboard("Fall Show");
         await waitFor(() =>
@@ -97,8 +103,44 @@ describe("New show dialog keys", () => {
         await heading("Activity and field");
         expect(electron.createNewShowDraft).toHaveBeenCalledTimes(1);
         expect(screen.getByTestId("field-step")).toBeTruthy();
-        // Focus came along to the new step, so Enter goes on from here too
-        expect(document.activeElement).not.toBe(document.body);
+        // Focus came along to the new step's title, so Enter goes on from here too
+        expect(
+            screen.getByRole("heading", { name: "Activity and field" }),
+        ).toHaveFocus();
+    });
+
+    it("keeps focus in the name field when the show's file can't be made", async () => {
+        electron.createNewShowDraft.mockRejectedValueOnce(
+            new Error("disk full"),
+        );
+        const user = userEvent.setup();
+        render(
+            <NewShowDialog open onOpenChange={vi.fn()} onCreated={vi.fn()} />,
+            { wrapper: Providers },
+        );
+        const blank = await screen.findByRole("radio", {
+            name: /Start blank show/,
+        });
+        await waitFor(() => expect(blank).toHaveFocus());
+        await user.keyboard("{Enter}");
+        await heading("Project details");
+        const name = screen.getByPlaceholderText("Show name");
+        await waitFor(() => expect(name).toHaveFocus());
+        await user.keyboard("Fall Show");
+        await waitFor(() =>
+            expect(
+                screen.getByRole("button", { name: "Next", exact: true }),
+            ).not.toHaveAttribute("aria-disabled"),
+        );
+        await user.keyboard("{Enter}");
+        await waitFor(() =>
+            expect(electron.createNewShowDraft).toHaveBeenCalledTimes(1),
+        );
+        await waitFor(() => expect(name).toHaveFocus());
+        expect(stepTitle()).toBe("Project details");
+        // ...so Enter tries again
+        await user.keyboard("{Enter}");
+        await heading("Activity and field");
     });
 
     it("a held Enter goes on one step, not through the whole dialog", async () => {
@@ -107,14 +149,15 @@ describe("New show dialog keys", () => {
             <NewShowDialog open onOpenChange={vi.fn()} onCreated={vi.fn()} />,
             { wrapper: Providers },
         );
-        const blank = await screen.findByRole("button", {
+        const blank = await screen.findByRole("radio", {
             name: /Start blank show/,
         });
         await waitFor(() => expect(blank).toHaveFocus());
         // One press, then the key repeating while held
         await user.keyboard("{Enter>3/}");
         await heading("Project details");
-        await new Promise((resolve) => setTimeout(resolve, 50));
+        // Let anything the repeats queued settle before looking
+        await act(async () => {});
         expect(stepTitle()).toBe("Project details");
     });
 

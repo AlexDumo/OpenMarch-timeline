@@ -482,24 +482,39 @@ export default function NewShowDialog({
     // on blur, or a file just picked, counts
     const [advanceRequest, setAdvanceRequest] = useState(0);
     const [refusedEnterCount, setRefusedEnterCount] = useState(0);
-    const refocusAfterRefusal = useRef<HTMLElement | null>(null);
+    const blurredField = useRef<HTMLElement | null>(null);
     const requestAdvance = useCallback(
         () => setAdvanceRequest((n) => n + 1),
         [],
     );
     useEffect(() => {
         if (advanceRequest === 0) return;
-        const refocus = refocusAfterRefusal.current;
-        refocusAfterRefusal.current = null;
-        if (isCompleting || isCreatingDraft) return;
+        const field = blurredField.current;
+        blurredField.current = null;
+        // Focus goes back to the field Enter was pressed in whenever the dialog stays on its
+        // step (refused, busy, or the show's file couldn't be made), so the keys go on working;
+        // a new step moves focus itself, and the field is gone by then
+        const refocusField = () => {
+            const active = document.activeElement;
+            if (
+                field?.isConnected &&
+                (active === null || active === document.body)
+            )
+                field.focus({ preventScroll: true });
+        };
+        if (isCompleting || isCreatingDraft) {
+            refocusField();
+            return;
+        }
         if (!canGoNext) {
             // Next lights up and says why; the field stays where it was, to fix
             setRefusedEnterCount((n) => n + 1);
-            if (refocus?.isConnected) refocus.focus({ preventScroll: true });
+            refocusField();
             return;
         }
-        if (isLastStep) void handleComplete();
-        else void handleNext();
+        void (isLastStep ? handleComplete() : handleNext()).finally(
+            refocusField,
+        );
         // Only a new request runs it
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [advanceRequest]);
@@ -513,7 +528,7 @@ export default function NewShowDialog({
             // was typed on blur (the step size warning, the tempo) has kept it
             const active = document.activeElement;
             if (active instanceof HTMLInputElement) {
-                refocusAfterRefusal.current = active;
+                blurredField.current = active;
                 active.blur();
             }
             requestAdvance();
