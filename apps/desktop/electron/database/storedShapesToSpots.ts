@@ -206,12 +206,14 @@ export function convertStoredShapesToSpots(
         spots.forEach(([x, y], slot) =>
             insertDestination.run(row.id, slot, x, y),
         );
-        clearLink.run(row.id);
-        done.transitions.push(row.id);
+        // Direct first: until 0033 a follow-the-leader move needs a shape or a trail (CHECK
+        // `timeline_transitions_ftl_shape_check`), so clearing the link first would fail
         if (row.path_style === "follow_the_leader" && row.route_id === null) {
             toDirect.run(row.id);
             done.followToDirect.push(row.id);
         }
+        clearLink.run(row.id);
+        done.transitions.push(row.id);
     }
     // A link to a shape that is missing (only possible with foreign keys off) names nothing to
     // sample; the join above skipped it, and it can't be played either way

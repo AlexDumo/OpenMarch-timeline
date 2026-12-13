@@ -1,5 +1,5 @@
 import { expect } from "vitest";
-import { getTableName, sql } from "drizzle-orm";
+import { eq, getTableName, sql } from "drizzle-orm";
 import { createResolver, type Resolver } from "@openmarch/core";
 import { DbConnection, describeDbTests, schema } from "@/test/base";
 import { keepFixturesInPageMode } from "@/test/timelineMode";
@@ -9,7 +9,7 @@ import { lockedMarchersByPage } from "@/timeline/basicSimple";
 import { _splitPage } from "@/components/inspector/PageEditorUtils";
 import type Page from "@/global/classes/Page";
 import { performRedo, performUndo } from "../history";
-import { addPageFlag } from "../pageFlags";
+import { addPageFlag, deletePageFlags } from "../pageFlags";
 import { moveMarchersInTarget } from "../timelineMoves";
 import { readBasicRows } from "../basicRows";
 import { readPageGrid } from "../timelineRipple";
@@ -129,6 +129,25 @@ const rowsOf = async (db: DbConnection, marcherId: number) =>
         r.layer,
     ]);
 
+/** Every labelled page move as `[start, end, page id]`, by start (ADR 0012 §8.2). */
+const labels = async (db: DbConnection) =>
+    (
+        await db
+            .select({
+                start: schema.timelines.start_beat,
+                end: schema.timelines.end_beat,
+                page: schema.timeline_page_moves.page_id,
+            })
+            .from(schema.timeline_page_moves)
+            .innerJoin(
+                schema.timelines,
+                eq(schema.timelines.id, schema.timeline_page_moves.timeline_id),
+            )
+            .all()
+    )
+        .map((r) => [r.start, r.end, r.page])
+        .sort((x, y) => x[0]! - y[0]! || x[1]! - y[1]!);
+
 /** `[start, end]` of every page after home, in show order. */
 const boxes = async (db: DbConnection) =>
     (await db.transaction((tx) => readPageGrid(tx))).pages
@@ -237,6 +256,33 @@ describeDbTests("Basic + splits moves at the new flag", (it) => {
         expect(await violations(db)).toEqual([]);
         // One undo step restores the pages and the moves
         await oneUndoStep(db, before, await snapshot(db));
+    });
+
+    it("gives the new page the split page's own moves before the flag, and a flag delete gives them back (ADR 0012 §8.2)", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { a, b } = await madeInTimelineMode(db);
+        const page2 = (await db.transaction((tx) => readPageGrid(tx))).pages[2]!
+            .id;
+        await range(db, a, 9, 17, A);
+        // Drawn by hand: no page's
+        await range(db, b, 10, 14, B);
+        expect(await labels(db)).toEqual([[9, 17, page2]]);
+
+        const added = await addPageFlag({ db, beat: 13, splitMoves: true });
+
+        expect(await labels(db)).toEqual([
+            [9, 13, added.page.id],
+            [13, 17, page2],
+        ]);
+        await deletePageFlags({ db, pageIds: new Set([added.page.id]) });
+        // The page after takes the deleted page's box and its moves
+        expect(await labels(db)).toEqual([
+            [9, 13, page2],
+            [13, 17, page2],
+        ]);
+        expect(await violations(db)).toEqual([]);
     });
 
     it("splits a converted show's shared transition, every marcher in it", async ({

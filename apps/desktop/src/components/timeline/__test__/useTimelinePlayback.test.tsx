@@ -158,6 +158,7 @@ describe("play", () => {
                 start: 3,
                 end: 9,
                 marcherIds: new Set([1]),
+                page: false,
             },
         ]);
         store().isolate(1);
@@ -518,6 +519,7 @@ describeDbTests("useTimelinePlayback", (it) => {
                     start: 9,
                     end: 17,
                     marcherIds: new Set([1]),
+                    page: false,
                 },
             ]);
             store().isolate(1);
@@ -630,6 +632,7 @@ describeDbTests("useTimelinePlayback", (it) => {
                     start: 9,
                     end: 17,
                     marcherIds: new Set([1]),
+                    page: false,
                 },
             ]);
             store().isolate(1);

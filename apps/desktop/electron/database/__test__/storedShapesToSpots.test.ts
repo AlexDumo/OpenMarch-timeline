@@ -123,7 +123,8 @@ const fileWithShapes = () => {
             path_style text NOT NULL DEFAULT 'direct',
             path_params text,
             route_id integer,
-            slot_count integer NOT NULL
+            slot_count integer NOT NULL,
+            CONSTRAINT "timeline_transitions_ftl_shape_check" CHECK(dest_shape_id IS NOT NULL OR route_id IS NOT NULL OR path_style <> 'follow_the_leader')
         );
         CREATE TABLE timeline_slot_destinations (
             id integer PRIMARY KEY,

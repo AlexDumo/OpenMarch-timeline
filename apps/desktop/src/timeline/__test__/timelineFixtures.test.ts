@@ -187,7 +187,8 @@ describe("fixed fixtures", () => {
         expectAt("G4", 1, 10, [8, 0]);
         // Slot order (R-13′): M1 leads from (0, -4) towards (6, 2), as the core's G7 expects
         expectAt("G7", 1, 8, [3 + 1.5 * Math.SQRT2, 1.5 * Math.SQRT2 - 1]);
-        expectAt("G12", 4, 10, [8, 9]);
+        // M4 resumes straight to its own slot's spot (R-11), as the core's G12 expects
+        expectAt("G12", 4, 10, [8, 6]);
         expectAt("G13", 2, 14, [10.5, 14]);
         expectAt("G13", 3, 20, [4, 14]);
     });
