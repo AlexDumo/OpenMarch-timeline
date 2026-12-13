@@ -22,7 +22,7 @@ import {
 import { toastTimelineError } from "@/timeline/timelineErrorMessages";
 import { sameCount } from "../placed/recipeCount";
 import { invalidatePlacedBoxes, placedBoxesAt } from "../placed/placedBoxStore";
-import type { PlacedBox } from "../placed/placedBox";
+import { ontoOwnListing, type PlacedBox } from "../placed/placedBox";
 import type { ShapeContext, XY } from "../types";
 import { orderOf, targetsOf, type ToolState } from "./toolMachine";
 
@@ -43,6 +43,11 @@ export interface ShapePlacement {
         readonly id: number;
         readonly beat: number;
         readonly shapeKey: number;
+        /**
+         * Its own listing, when the edit read it with members listed where they stand at a later
+         * count it's carried onto (§9.3): a save that lands on it keeps who stands where in it
+         */
+        readonly ownMembers?: readonly ShapeRecipeMember[];
     };
     /**
      * Set every member even when nobody moves. The caller decides when: a shape changed on a later
@@ -322,7 +327,10 @@ export async function writePlacementIn(
                 tx,
                 beat: there,
                 recipe: placement.recipe,
-                members,
+                // Onto the mark itself (a Held shape, #485): its own listing, only its shape changed
+                members: own
+                    ? ontoOwnListing(members, replaces.ownMembers)
+                    : members,
                 ...(own
                     ? { replaces: replaces.id }
                     : replaces
@@ -345,7 +353,7 @@ export async function writePlacementIn(
                     tx,
                     beat: replaces.beat,
                     recipe: placement.recipe,
-                    members,
+                    members: ontoOwnListing(members, replaces.ownMembers),
                     replaces: replaces.id,
                 });
                 await saveAlongside(tx, replaces.beat);
