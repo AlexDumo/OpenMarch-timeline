@@ -415,14 +415,38 @@ export function attachFieldGestures(
             };
         },
     });
+    // Fingers the adapter follows, and fingers resting on the floating shape editor (its own:
+    // a tap on its label mustn't restart the shape, #878) with the press that put them there
+    const followed = new Set<number>();
+    const onEditor = new Map<number, PointerEvent>();
     const onPointer = (event: PointerEvent) => {
-        // A finger pressing one of the field's controls is the control's
-        if (
-            event.type === "pointerdown" &&
-            fieldGesturesOwn(event) &&
-            onControl(event)
-        )
+        const touch = fieldGesturesOwn(event);
+        const { pointerId: id, type } = event;
+        if (touch && type === "pointerdown") {
+            const editor =
+                event.target instanceof Element &&
+                event.target.closest("[data-shape-editor]") !== null;
+            if (editor && !onEditor.has(id)) {
+                // A second finger turns the editor's finger into a field one too, so two fingers
+                // pan from wherever they land; a finger alone on the editor stays the editor's
+                if (followed.size === 0 && onEditor.size === 0) {
+                    onEditor.set(id, event);
+                    return;
+                }
+                for (const [first, press] of onEditor) {
+                    followed.add(first);
+                    gestures.handle(press);
+                }
+                onEditor.clear();
+            } else if (onControl(event)) return;
+            followed.add(id);
+        } else if (touch && onEditor.has(id)) {
+            if (type === "pointerup" || type === "pointercancel")
+                onEditor.delete(id);
             return;
+        } else if (type === "pointerup" || type === "pointercancel") {
+            followed.delete(id);
+        }
         gestures.handle(event);
     };
     // The browser's own handling of a finger on the field: no mouse events

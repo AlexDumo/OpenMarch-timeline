@@ -722,6 +722,27 @@ describe("attachFieldGestures", () => {
         m.surface.remove();
     });
 
+    it("still pans with two fingers that land on the shape editor", async () => {
+        const m = await mount();
+        const down = (id: number, x: number, t: number) =>
+            m.label.dispatchEvent(
+                pointerEvent("pointerdown", { x, y: 100, id, t }),
+            );
+        const move = (id: number, x: number, t: number) =>
+            m.label.dispatchEvent(
+                pointerEvent("pointermove", { x, y: 100, id, t }),
+            );
+        down(1, 100, 0);
+        down(2, 140, 8);
+        move(1, 150, 16);
+        move(2, 190, 16);
+        move(1, 200, 32);
+        move(2, 240, 32);
+        expect(m.panX()).not.toBe(0);
+        m.detach();
+        m.surface.remove();
+    });
+
     it("hears nothing more once detached", async () => {
         const m = await mount();
         m.detach();
