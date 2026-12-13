@@ -226,20 +226,6 @@ const deleteMarchersInTransaction = async ({
 };
 
 /**
- * Deletes the marchers with the given ids and all of their marcherPages.
- * CAUTION - This will also delete all of the marcherPages associated with the marchers.
- *
- * In timeline mode (the file's flag, read inside the edit), the marchers' assignments are deleted
- * first, with their own one-slot transitions (timelines stay, UI-9), and the slots they leave in
- * shared transitions are compacted where that moves no one, in the same edit
- * (`removeDeletedMarchersFromTimelinesInTransaction`, P7.3 and P8.14). In page mode the
- * assignments go with the marcher through the foreign-key cascade, as before.
- *
- * @param marcherIds Set of marcher IDs to delete
- * @param db The database connection
- * @returns Promise<DatabaseMarcher[]> Array of deleted marchers
- */
-/**
  * Deletes the given marchers along with their timeline assignments, emptied cues, and emptied
  * shape recipes inside an existing transaction. Shared by {@link deleteMarchers} and the
  * `removeMarchers` command so both perform the exact same delete in one undo step.
@@ -272,6 +258,20 @@ export async function removeMarchersInTransaction({
     return deleted;
 }
 
+/**
+ * Deletes the marchers with the given ids and all of their marcherPages.
+ * CAUTION - This will also delete all of the marcherPages associated with the marchers.
+ *
+ * In timeline mode (the file's flag, read inside the edit), the marchers' assignments are deleted
+ * first, with their own one-slot transitions (timelines stay, UI-9), and the slots they leave in
+ * shared transitions are compacted where that moves no one, in the same edit
+ * (`removeDeletedMarchersFromTimelinesInTransaction`, P7.3 and P8.14). In page mode the
+ * assignments go with the marcher through the foreign-key cascade, as before.
+ *
+ * @param marcherIds Set of marcher IDs to delete
+ * @param db The database connection
+ * @returns Promise<DatabaseMarcher[]> Array of deleted marchers
+ */
 export async function deleteMarchers({
     marcherIds,
     db,

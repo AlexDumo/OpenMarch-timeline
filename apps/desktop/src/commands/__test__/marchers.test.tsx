@@ -9,6 +9,7 @@ import tolgee from "@/global/singletons/Tolgee";
 import { describeDbTests, schema, type DbConnection } from "@/test/base";
 import {
     getCurrentUndoGroup,
+    performRedo,
     performUndo,
     transactionWithHistory,
 } from "@/db-functions/history";
@@ -55,8 +56,9 @@ import { runAgentCall } from "@/agents/runAgentCall";
 import { placePerformersCommand } from "../arrange";
 import { setEquipmentCommand } from "../cues";
 import { setHoldCommand } from "../holds";
-import { addMarchersCommand } from "../marchers";
+import { addMarchersCommand, removeMarchersCommand } from "../marchers";
 import { setPathCommand } from "../paths";
+import { placeShapeCommand } from "../placeShape";
 import { agentCommandResultSchema, isValidResult } from "../result";
 import { runCommand } from "../runCommand";
 
@@ -961,6 +963,24 @@ describeDbTests("remove_marchers person-confirm request tool", (it) => {
                 )
             ).result.ok,
         ).toBe(true);
+        // Shape membership: target and three others in a circle on page 1
+        expect(
+            (
+                await runCommand(
+                    placeShapeCommand,
+                    {
+                        performers: performers.slice(0, 4).map((m) => m.id),
+                        when: { page: page1 },
+                        shape: {
+                            kind: "circle",
+                            center: { x_steps: 0, y_steps: 40 },
+                            radius_steps: 6,
+                        },
+                    },
+                    { surface: "agent", db },
+                )
+            ).result.ok,
+        ).toBe(true);
         const [tag] = await transactionWithHistory(db, "addTag", (tx) =>
             _createTagsInTransaction({
                 tx,
@@ -1007,6 +1027,21 @@ describeDbTests("remove_marchers person-confirm request tool", (it) => {
                 .from(schema.marcher_tags)
                 .where(eq(schema.marcher_tags.marcher_id, target.id))
                 .all();
+            const heldMarks = await db
+                .select()
+                .from(schema.timeline_held_marks)
+                .orderBy(asc(schema.timeline_held_marks.id))
+                .all();
+            const shapeRecipes = await db
+                .select()
+                .from(schema.timeline_shape_recipes)
+                .orderBy(asc(schema.timeline_shape_recipes.id))
+                .all();
+            const shapeRecipeMarchers = await db
+                .select()
+                .from(schema.timeline_shape_recipe_marchers)
+                .orderBy(asc(schema.timeline_shape_recipe_marchers.id))
+                .all();
             const positions = [0, 9, 13, 17, 25].map((beat) =>
                 resolver.positionAt(target.id, beat),
             );
@@ -1017,6 +1052,9 @@ describeDbTests("remove_marchers person-confirm request tool", (it) => {
                 cues,
                 cueMarchers,
                 marcherTags,
+                heldMarks,
+                shapeRecipes,
+                shapeRecipeMarchers,
                 positions,
             };
         };
@@ -1026,6 +1064,10 @@ describeDbTests("remove_marchers person-confirm request tool", (it) => {
         expect(before.assignments.length).toBeGreaterThan(0);
         expect(before.cues.length).toBeGreaterThan(0);
         expect(before.marcherTags).toHaveLength(1);
+        expect(before.heldMarks.length).toBeGreaterThan(0);
+        expect(
+            before.shapeRecipeMarchers.some((r) => r.marcher_id === target.id),
+        ).toBe(true);
 
         // Request removal via `remove_marchers`, then approve after 400 ms
         const groupBefore = await getCurrentUndoGroup(db);
@@ -1098,10 +1140,41 @@ describeDbTests("remove_marchers person-confirm request tool", (it) => {
         const afterUndo = await snapshotDb();
         expect(afterUndo).toEqual(before);
 
+        // Redo removes them again, and a second Undo restores them again
+        await performRedo(db);
+        expect(
+            (await getMarchers({ db })).some((m) => m.id === target.id),
+        ).toBe(false);
+        await performUndo(db);
+        expect(await snapshotDb()).toEqual(before);
+
         // Parity with person's own `deleteMarchers`: same step report!
         await deleteMarchers({ db, marcherIds: new Set([target.id]) });
         const personGroup = await getCurrentUndoGroup(db);
         const personReport = await readStepReport(db, "undo", personGroup);
         expect(agentReport).toEqual(personReport);
+    });
+
+    it("refuses to remove anyone the card didn't list", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const [listed, extra] = await getMarchers({ db });
+        const snapshot = {
+            id: listed!.id,
+            drill_prefix: listed!.drill_prefix,
+            drill_order: listed!.drill_order,
+            name: listed!.name ?? null,
+            section: listed!.section,
+        };
+        const { result } = await runCommand(
+            removeMarchersCommand,
+            { marchers: [listed!.id, extra!.id], expected: [snapshot] },
+            { surface: "person", db },
+        );
+        expect(result).toMatchObject({ ok: false, code: "invalid_params" });
+        expect((await getMarchers({ db })).map((m) => m.id)).toEqual(
+            expect.arrayContaining([listed!.id, extra!.id]),
+        );
     });
 });

@@ -451,7 +451,18 @@ const removeParams = z
             }),
         expected: z.array(snapshotSchema).optional(),
     })
-    .strict();
+    .strict()
+    // The card lists `expected`; removing anyone it didn't list would skip the person's check.
+    .refine(
+        ({ marchers, expected }) =>
+            expected === undefined ||
+            (expected.length === marchers.length &&
+                expected.every((s) => marchers.includes(s.id))),
+        {
+            message: "marchers must be exactly the listed ids",
+            path: ["marchers"],
+        },
+    );
 
 export type RemoveMarchersParams = z.infer<typeof removeParams>;
 
@@ -530,7 +541,6 @@ async function verifyRemoveTargetsInTransaction(
                 ),
             );
         }
-        return;
     }
     const rows = await tx
         .select({ id: schema.marchers.id, type: schema.marchers.type })
