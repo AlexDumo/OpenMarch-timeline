@@ -792,6 +792,32 @@ export async function readShapeRecipesOf({
     );
 }
 
+/**
+ * Every recipe that any of `marcherIds` is in, and every other mark of those recipes' shapes (their
+ * `shapeKey`), so a shape's later marks are there to say which of its marks is in force
+ */
+export async function readShapeRecipesWithMarksOf({
+    db,
+    marcherIds,
+}: {
+    db: DbConnection | DbTransaction;
+    marcherIds: readonly number[];
+}): Promise<StoredShapeRecipe[]> {
+    const found = await readShapeRecipesOf({ db, marcherIds });
+    if (found.length === 0) return found;
+    const keys = [...new Set(found.map((r) => r.shapeKey))];
+    const have = new Set(found.map((r) => r.id));
+    const more = await db
+        .select({ id: recipes.id })
+        .from(recipes)
+        .where(inArray(recipes.shape_key, keys))
+        .all();
+    const extra = more.map((r) => r.id).filter((id) => !have.has(id));
+    return extra.length === 0
+        ? found
+        : [...found, ...(await recipesById(db, extra))];
+}
+
 /** Every recipe in the show */
 export async function readAllShapeRecipes(
     db: DbConnection | DbTransaction,
