@@ -16,6 +16,8 @@ import {
     removeMarchersTool,
     removePropsTool,
 } from "./tools/marcherRequestTools";
+import { getMotionTool } from "./tools/motionTools";
+import { getMusicTool } from "./tools/musicTools";
 import { listShapesTool } from "./tools/shapeTools";
 import { pagePreviewTool } from "./tools/pagePreview";
 import { readTools } from "./tools/readTools";
@@ -105,6 +107,8 @@ function commandTool(command: AnyCommand): AgentToolSpec | undefined {
 export function allAgentTools(): AgentToolSpec[] {
     return [
         ...readTools(),
+        getMusicTool(),
+        getMotionTool(),
         listCuesTool(),
         listShapesTool(),
         runChecksTool(),

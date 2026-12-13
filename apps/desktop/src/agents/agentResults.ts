@@ -39,6 +39,8 @@ const CHANGED_KINDS: Record<string, IdKind> = {
     shapes: "sh",
     removed_shapes: "sh",
     ended_shapes: "sh",
+    tags: "tg",
+    removed_tags: "tg",
 };
 
 /** A kind that can't be told: loud in tests, logged in the app (and encoded as a marcher's) */
@@ -95,10 +97,13 @@ export function agentResult(
         new_pages,
         new_marchers,
         new_props,
+        edited_marchers,
         warnings,
         target,
         ...rest
     } = result;
+    const marchers = (list: { id: number }[]) =>
+        list.map((marcher) => ({ ...marcher, id: encodeId("m", marcher.id) }));
     return {
         ...rest,
         ...(changed === undefined
@@ -125,20 +130,11 @@ export function agentResult(
               }),
         ...(new_marchers === undefined
             ? {}
-            : {
-                  new_marchers: new_marchers.map((marcher) => ({
-                      ...marcher,
-                      id: encodeId("m", marcher.id),
-                  })),
-              }),
-        ...(new_props === undefined
+            : { new_marchers: marchers(new_marchers) }),
+        ...(new_props === undefined ? {} : { new_props: marchers(new_props) }),
+        ...(edited_marchers === undefined
             ? {}
-            : {
-                  new_props: new_props.map((prop) => ({
-                      ...prop,
-                      id: encodeId("m", prop.id),
-                  })),
-              }),
+            : { edited_marchers: marchers(edited_marchers) }),
         ...(warnings === undefined
             ? {}
             : {

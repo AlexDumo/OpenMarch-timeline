@@ -15,7 +15,10 @@ import type { TimelineMoveResult } from "@/db-functions/timelineMoves";
 import type { DbConnection, DbTransaction } from "@/db-functions/types";
 import type { CanvasEditPlan } from "@/timeline/timelineCoordinateWrites";
 import { TimelineEditRefusedError } from "@/timeline/timelineEditRefusals";
-import { editingPositionAt } from "@/timeline/timelineIsolationPlan";
+import {
+    editingPositionAt,
+    type IsolationPlan,
+} from "@/timeline/timelineIsolationPlan";
 import { arcTool } from "@/shapes/arc/arcTool";
 import {
     arcEnds,
@@ -244,6 +247,8 @@ export function placedShapesFromSnapshot(
     ends: ReadonlyMap<number, number>,
     beat: number,
     resolver: Pick<Resolver, "positionAt">,
+    /** An isolated move's plan to read its members from; left out, the one being edited */
+    isolation?: IsolationPlan | null,
 ): PlacedBox[] {
     if (recipes.length === 0) return [];
     return boxesAt({
@@ -252,7 +257,7 @@ export function placedShapesFromSnapshot(
         beat,
         positionOf: (id) => {
             try {
-                const [x, y] = editingPositionAt(resolver, id, beat);
+                const [x, y] = editingPositionAt(resolver, id, beat, isolation);
                 return { x, y };
             } catch {
                 return undefined;
@@ -344,7 +349,7 @@ function describeArcParams(
 }
 
 /** A placed shape's parameters in steps and degrees, matching the names `place_shape` / `edit_shape` take */
-function describeShapeParams(
+export function describeShapeParams(
     box: PlacedBox,
     field: FieldProperties,
 ): Record<string, unknown> {
@@ -400,7 +405,10 @@ function describeShapeParams(
         center: toStepPoint(field, p.center),
         width_steps: roundSteps((2 * frame.halfWidth) / step),
         depth_steps: roundSteps((2 * frame.halfDepth) / step),
-        spacing_steps: interval === null ? null : roundSteps(interval / step),
+        // A group with no gap between members has no spacing to show or pass back
+        ...(interval === null
+            ? {}
+            : { spacing_steps: roundSteps(interval / step) }),
         rotation_degrees: roundSteps(rotationDegrees(p.rotation)),
     };
 }

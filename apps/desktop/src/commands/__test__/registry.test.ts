@@ -563,6 +563,45 @@ const EXAMPLES: Record<string, { valid: unknown[]; invalid: unknown[] }> = {
             },
         ],
     },
+    edit_marchers: {
+        // Needs marchers or tags, which this show hasn't: marcherEdits.test.tsx
+        valid: [],
+        invalid: [
+            {},
+            { marchers: [] },
+            { marchers: [{ name: "Ada" }] },
+            { marchers: [{ id: 1, section: "Kazoo" }] },
+            { marchers: [{ id: 1, drill_prefix: "" }] },
+            { marchers: [{ id: 1, drill_number: 0 }] },
+            { marchers: [{ id: 1 }, { id: 1, name: "Ada" }] },
+            { marchers: [{ id: 1, color: "red" }] },
+        ],
+    },
+    tag_marchers: {
+        // Needs marchers or tags, which this show hasn't: marcherEdits.test.tsx
+        valid: [],
+        invalid: [
+            {},
+            { new_tag: "Rifles" },
+            { new_tag: "", add: [1] },
+            { tag: 1 },
+            { tag: 1, new_tag: "Rifles", add: [1] },
+            { new_tag: "Rifles", add: [1], remove: [2] },
+            { tag: 1, add: [1], remove: [1] },
+            { tag: 1, add: [] },
+        ],
+    },
+    edit_tags: {
+        // Needs marchers or tags, which this show hasn't: marcherEdits.test.tsx
+        valid: [],
+        invalid: [
+            {},
+            { rename: [{ tag: 1, name: " " }] },
+            { delete: [] },
+            { rename: [{ tag: 1, name: "a" }], delete: [1] },
+            { delete: [1, 1] },
+        ],
+    },
     add_marchers: {
         valid: [
             { marchers: [{ section: "Trumpet", count: 4 }] },
@@ -713,6 +752,9 @@ describe("the command registry", () => {
             "add_props",
             "add_pit_equipment",
             "add_marchers",
+            "edit_marchers",
+            "tag_marchers",
+            "edit_tags",
             "place_shape",
             "edit_shape",
             "ungroup_shape",

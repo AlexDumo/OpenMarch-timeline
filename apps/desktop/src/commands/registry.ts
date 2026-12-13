@@ -15,6 +15,8 @@ import {
     removePropsCommand,
 } from "./props";
 import { addMarchersCommand, removeMarchersCommand } from "./marchers";
+import { editMarchersCommand } from "./editMarchers";
+import { editTagsCommand, tagMarchersCommand } from "./tags";
 import {
     arrangePerformersCommand,
     movePerformersCommand,
@@ -72,6 +74,9 @@ export const COMMANDS: readonly AnyCommand[] = [
     removePropsCommand,
     addMarchersCommand,
     removeMarchersCommand,
+    editMarchersCommand,
+    tagMarchersCommand,
+    editTagsCommand,
     placeShapeCommand,
     editShapeCommand,
     ungroupShapeCommand,
