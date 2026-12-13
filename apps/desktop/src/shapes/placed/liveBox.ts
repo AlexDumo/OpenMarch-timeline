@@ -9,6 +9,7 @@ import {
 import { changeFiles, type BoxParams } from "../box/boxGeometry";
 import { samePivot, type ShapeFrame } from "../frame/frame";
 import { pivotOf } from "../frame/pivot";
+import { drawnTurnOf } from "../frame/drawnTurn";
 import {
     centerPivot,
     dragShape,
@@ -74,7 +75,14 @@ export function pressLive(live: LiveBox, at: XY, env: ToolEnv): LiveBox | null {
 export function moveLive(live: LiveBox, at: XY, env: ToolEnv): LiveBox {
     const g = live.gesture;
     if (!g) return live;
-    const params = dragShape(live.box.kind, live.box.spots, g, at, env);
+    const params = dragShape(
+        live.box.kind,
+        live.box.spots,
+        g,
+        at,
+        env,
+        live.params,
+    );
     return { ...live, params, pointer: at };
 }
 
@@ -105,6 +113,8 @@ function sameShape(kind: AnyToolKind, spots: number, a: unknown, b: unknown) {
     return (
         sameFrame(kind.frameOf(a, spots), kind.frameOf(b, spots)) &&
         samePivot(pivotOf(a), pivotOf(b)) &&
+        // Turned a whole turn round is the same frame, but a move to it wheels (#355)
+        drawnTurnOf(a) === drawnTurnOf(b) &&
         layoutOf(kind, a, spots) === layoutOf(kind, b, spots) &&
         // A line's corner moves inside the same frame (#524)
         JSON.stringify(kind.outline?.(a, spots)) ===

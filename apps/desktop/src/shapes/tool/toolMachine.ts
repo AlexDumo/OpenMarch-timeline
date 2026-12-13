@@ -695,7 +695,10 @@ export function pointerMove(
             ? { ...state, params: g.before.params }
             : { ...state, params };
     }
-    return { ...state, params: dragShape(state.kind, n, g, at, env) };
+    return {
+        ...state,
+        params: dragShape(state.kind, n, g, at, env, state.params),
+    };
 }
 
 /**

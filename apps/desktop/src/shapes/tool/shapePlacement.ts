@@ -21,6 +21,7 @@ import {
 } from "@/timeline/timelineCoordinateWrites";
 import { toastTimelineError } from "@/timeline/timelineErrorMessages";
 import { sameCount } from "../placed/recipeCount";
+import { drawnTurnOf, withDrawnTurn } from "../frame/drawnTurn";
 import { invalidatePlacedBoxes, placedBoxesAt } from "../placed/placedBoxStore";
 import type { PlacedBox } from "../placed/placedBox";
 import type { ShapeContext, XY } from "../types";
@@ -43,6 +44,11 @@ export interface ShapePlacement {
         readonly id: number;
         readonly beat: number;
         readonly shapeKey: number;
+        /**
+         * Its params, for its turn as drawn: a new mark of the shape keeps only what the edit
+         * turned it from there ({@link markedRecipe})
+         */
+        readonly params?: unknown;
     };
     /**
      * Set every member even when nobody moves. The caller decides when: a shape changed on a later
@@ -200,6 +206,25 @@ export function placesNothing(
     );
 }
 
+/**
+ * `recipe` as saved: its turn as drawn (`drawnTurn.ts`) counts from the shape's mark before. Saved
+ * over its own mark (`own`) it is as edited; a new mark of the same shape keeps the turn the edit
+ * added to the mark it was carried from (`replaces`); a new shape has no mark before, so none.
+ */
+export function markedRecipe(
+    recipe: ShapeRecipeRecord,
+    replaces: ShapePlacement["replaces"],
+    own: boolean,
+): ShapeRecipeRecord {
+    if (own) return recipe;
+    const turn = replaces
+        ? (drawnTurnOf(recipe.params) ?? 0) -
+          (drawnTurnOf(replaces.params) ?? 0)
+        : undefined;
+    const params = withDrawnTurn(recipe.params, turn);
+    return params === recipe.params ? recipe : { ...recipe, params };
+}
+
 /** The members whose positions a placement writes: all but those it only lists */
 const writtenIds = ({ members, listedOnly }: ShapePlacement): number[] =>
     members.map((m) => m.marcherId).filter((id) => !listedOnly?.has(id));
@@ -251,7 +276,7 @@ export async function writePlacementIn(
             await saveShapeRecipeInTransaction({
                 tx,
                 beat,
-                recipe: piece.recipe,
+                recipe: markedRecipe(piece.recipe, undefined, false),
                 members: piece.members,
             });
     };
@@ -321,7 +346,7 @@ export async function writePlacementIn(
             recipeId = await saveShapeRecipeInTransaction({
                 tx,
                 beat: there,
-                recipe: placement.recipe,
+                recipe: markedRecipe(placement.recipe, replaces, own),
                 members,
                 ...(own
                     ? { replaces: replaces.id }
