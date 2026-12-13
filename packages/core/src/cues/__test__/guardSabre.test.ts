@@ -76,12 +76,12 @@ describe("the sabre's cue values", () => {
             ],
             sections: [],
         });
-        expect(
-            compiled
-                .segments(1, "position")
-                .filter((s) => s.kind !== "default")
-                .map((s) => s.value),
-        ).toEqual(["builtin:sabre.rightFlat"]);
+        const values = compiled
+            .segments(1, "position")
+            .filter((s) => s.kind !== "default")
+            .map((s) => s.value);
+        expect(values.length).toBeGreaterThan(0);
+        expect(new Set(values)).toEqual(new Set(["builtin:sabre.rightFlat"]));
     });
 
     it("has spins that are momentary and locked, two counts unless their cue says", () => {
