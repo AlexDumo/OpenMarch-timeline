@@ -250,17 +250,17 @@ const RELEASE_TILT = 30;
  */
 function dipAndThrow(dip: number): MoveKey[] {
     /**
-     * The right elbow `at` counts before the release: hanging under the
-     * hand at the dip, as in the flats, and out to the performer's right
-     * over the last three eighths of a count. Out to the side at the dip
-     * itself would be the more natural arm, but the right hand has a
-     * quarter count to get from under the neck up to the raised butt, and
-     * swinging the elbow out on that trip too turns its hand 43 degrees in
-     * a sample, over the arms' limit of 40.
+     * The right elbow `at` counts before the release: out to the
+     * performer's right at the dip, level with the shoulder, the forearm
+     * near level from it forward to the hand on the raised butt, and out
+     * beside the shoulder still at the release.
      */
     const elbowAt = (at: number): Vec3 => {
-        const out = Math.min(1, Math.max(0, (0.375 + at) / 0.375));
-        return add(mul(FLAT_ELBOW_RIGHT, 1 - out), mul(SWING_ELBOW_RIGHT, out));
+        const through = Math.min(1, Math.max(0, 1 + at));
+        return add(
+            mul(DIP_ELBOW_RIGHT, 1 - through),
+            mul(SWING_ELBOW_RIGHT, through),
+        );
     };
     /** The rifle `at` counts before the release, that far through the swing. */
     const swing = (at: number): MoveKey => {
@@ -280,8 +280,20 @@ function dipAndThrow(dip: number): MoveKey[] {
     return [-1, -0.75, -0.5, -0.375, -0.25, -0.125, 0].map(swing);
 }
 
-/** Where the right elbow is through the throw: out to the performer's right, a little under shoulder height. */
+/** Where the right elbow is at the release: out to the performer's right, a little under shoulder height. */
 const SWING_ELBOW_RIGHT: Vec3 = [-1, -0.3, 0];
+/**
+ * Where the right elbow is at the dip: out to the performer's right and
+ * as far back. The lean back is what gets it there inside the arms' limits
+ * (`guardArms.test.ts`). On its way up from under the neck to the raised
+ * butt the right wrist passes close in front of its shoulder, the arm
+ * folded, and the elbow has to stick out somewhere: with a side that
+ * points only out, it whips round behind the wrist's line in two samples
+ * (the hand turned 44 degrees in one, over the limit of 40). Leaning back,
+ * it goes out and back steadily as the arm folds and comes level as it
+ * opens: 28 degrees a sample at most, under the prep's own 32.
+ */
+const DIP_ELBOW_RIGHT: Vec3 = [-1, 0, -0.8];
 
 /** The rifle toss's dip, degrees (owner, 2026-12-12). */
 const TOSS_DIP = 45;

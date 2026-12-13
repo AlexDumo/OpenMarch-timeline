@@ -391,10 +391,22 @@ describe("the rifle toss", () => {
             expect(tiltAt(sample(-1).hold)).toBeLessThan(-42);
         });
 
-        it("has the right elbow hanging at the dip and out to the performer's right by the release", () => {
+        it("has the right elbow out to the performer's right at the dip, the forearm near level, and out still at the release", () => {
+            for (const from of [RIGHT_FLAT, LEFT_FLAT, VERTICAL]) {
+                const dip = sample(-1, from).hold.right;
+                // out beside the shoulder, at about its height
+                expect(dip.elbow[0]).toBeLessThan(SHOULDER_R[0] - 0.15);
+                expect(Math.abs(dip.elbow[1] - SHOULDER_R[1])).toBeLessThan(
+                    0.06,
+                );
+                // the forearm within 20 degrees of level, from the elbow forward to the hand
+                const forearm = unit(sub(dip.wrist, dip.elbow));
+                expect(Math.abs(forearm[1])).toBeLessThan(
+                    Math.sin(Math.PI / 9),
+                );
+                expect(forearm[2]).toBeGreaterThan(0.9);
+            }
             const [dip, release] = [sample(-1).hold, sample(0).hold];
-            // at the dip the elbow is under the hand, the forearm leading up to it
-            expect(dip.right.elbow[1]).toBeLessThan(dip.right.wrist[1] - 0.1);
             // by the release it is out beside the shoulder, at about its height or below
             expect(release.right.elbow[0]).toBeLessThan(SHOULDER_R[0] - 0.12);
             expect(release.right.elbow[1]).toBeLessThan(SHOULDER_R[1] + 0.05);
