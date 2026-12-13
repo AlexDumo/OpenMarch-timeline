@@ -53,7 +53,7 @@ import {
     type HeldEditSkip,
     type HeldHomeEdit,
 } from "./timelineHeldMarks";
-import { arrivalRowSql } from "./timelineHeldArrival";
+import { arrivalRowSql, type HeldMark } from "./timelineHeldArrival";
 import {
     arrivalHoldsLostInTransaction,
     readHeldArrivalsBefore,
@@ -1266,18 +1266,21 @@ async function editAtCountInTransaction({
     await restoreHoldsNotWalkedInTransaction(tx, walks);
     let wroteAppData = false;
     if (afterWrite) {
-        const writes: { beat: number; ids: number[] }[] = [];
+        const writes: EditWrite[] = [];
         if (rest.length > 0)
             writes.push({ beat, ids: rest.map((m) => m.marcherId) });
-        const byArrival = new Map<number, number[]>();
-        for (const h of held)
-            byArrival.set(h.timelineId, [
-                ...(byArrival.get(h.timelineId) ?? []),
-                h.move.marcherId,
-            ]);
-        for (const ids of byArrival.values()) writes.push({ beat, ids });
+        for (const group of byArrival(held))
+            writes.push({
+                beat,
+                ids: group.map((h) => h.move.marcherId),
+                holds: editHolds(group, false),
+            });
         if (homes.length > 0)
-            writes.push({ beat: 0, ids: homes.map((h) => h.move.marcherId) });
+            writes.push({
+                beat: 0,
+                ids: homes.map((h) => h.move.marcherId),
+                holds: editHolds(homes, true),
+            });
         for (const write of writes)
             if ((await afterWrite(tx, write.beat, write.ids, writes)) !== false)
                 wroteAppData = true;
@@ -1456,7 +1459,41 @@ export type AfterWrite = (
 export interface EditWrite {
     readonly beat: number;
     readonly ids: readonly number[];
+    /**
+     * Where each Held marcher of this call stands still on its new spot: its hold, from its start
+     * (count 0 for a hold out of the starting spot) to its end. A marcher not listed changes only
+     * at `beat`
+     */
+    readonly holds?: readonly EditHold[];
 }
+
+/** A Held marcher's hold an edit moved whole, as `EditWrite.holds` lists it */
+export interface EditHold {
+    readonly marcherId: number;
+    readonly start: number;
+    readonly end: number;
+}
+
+/** The holds of Held edits (`EditWrite.holds`); those out of the starting spot from count 0 */
+const editHolds = (
+    edits: readonly { move: { marcherId: number }; mark: HeldMark }[],
+    fromHome: boolean,
+): EditHold[] =>
+    edits.map(({ move, mark }) => ({
+        marcherId: move.marcherId,
+        start: fromHome ? 0 : mark.start,
+        end: mark.end,
+    }));
+
+/** Held edits grouped by the move arriving at their holds, in the order first met */
+const byArrival = <H extends { timelineId: number }>(
+    held: readonly H[],
+): H[][] => {
+    const groups = new Map<number, H[]>();
+    for (const h of held)
+        groups.set(h.timelineId, [...(groups.get(h.timelineId) ?? []), h]);
+    return [...groups.values()];
+};
 
 /**
  * A canvas move as one undoable edit (UI-9 Editing, Home; UI-10): the homes for `{kind: "home"}`,
@@ -1703,25 +1740,24 @@ export const moveMarchersInTarget = async ({
             // shape whose members went to several saves its recipe once, at the first (#1460).
             // A recipe stands at a count (ADR 0006): every call but the homes' gets the count
             // the edit writes at, and the shape's writer works out where it stands from there
-            const writes: { beat: number; ids: number[] }[] = [];
+            const writes: EditWrite[] = [];
             if (afterWrite) {
                 if (rest.length > 0)
                     writes.push({
                         beat: editedBeat,
                         ids: rest.map((m) => m.marcherId),
                     });
-                const byArrival = new Map<number, number[]>();
-                for (const h of held)
-                    byArrival.set(h.timelineId, [
-                        ...(byArrival.get(h.timelineId) ?? []),
-                        h.move.marcherId,
-                    ]);
-                for (const ids of byArrival.values())
-                    writes.push({ beat: editedBeat, ids });
+                for (const group of byArrival(held))
+                    writes.push({
+                        beat: editedBeat,
+                        ids: group.map((h) => h.move.marcherId),
+                        holds: editHolds(group, false),
+                    });
                 if (homes.length > 0)
                     writes.push({
                         beat: 0,
                         ids: homes.map((h) => h.move.marcherId),
+                        holds: editHolds(homes, true),
                     });
             }
             let wroteAppData = false;

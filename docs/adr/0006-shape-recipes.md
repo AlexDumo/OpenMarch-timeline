@@ -1176,9 +1176,17 @@ showed rings for them, or vanished when nobody was on their own spot (`boxesAt`,
   at 0) are judged against the shapes at count 0 as they stand there, on their own listing: count
   0 keeps one recipe per shape, and members whose starting spots moved leave it there. The drag's
   count is judged too, even when everyone dragged is Held from their starting spots and nothing
-  is written there, so the result never depends on who else is selected; a shape only carried
-  there from count 0, with none of its dragged members written there, changes at count 0 alone.
-  Both counts are judged once per edit, from the recipes as they were before it.
+  is written there, so the result never depends on who else is selected. A Held member stands on
+  its new spot over its whole hold (from count 0 for one Held from its starting spot), so every
+  mark of its shapes inside the hold is judged as well, at its own count, on the members that
+  stand there: a page's mark between count 0 and the drag's count, or the shape's own mark at a
+  hold's start when the start flag is before it, is never left on the old spots. A shape only
+  carried to the drag's count from such a mark, with every dragged member standing there, changes
+  at that mark alone, unless it moves whole at the drag's count while some of them leave the mark
+  (someone not in the drag still stands on a spot there): then it is saved at the drag's count
+  too, so it still shows there. Every count is judged once per edit, from the recipes as they
+  were before it. Only holds widen what is judged: a member that walks to its new spot changes
+  only at the drag's count.
 - **The first edit** at a carried count (the floating editor, Remove from shape, a drag that
   moves the shape) saves the page's own mark with each member on the spot it stands on, so nobody
   is sent back to the earlier mark's spot. When the save falls back onto the earlier mark itself
@@ -1206,7 +1214,9 @@ showed rings for them, or vanished when nobody was on their own spot (`boxesAt`,
   carried shape whole and its first edit keeps them where they stand; statuses, Make shape match
   previous page, Remove from shape and the isolation lock with swapped members; a Held shape's
   pivot change and Split falling back onto the earlier mark, with and without a taken member; a
-  whole drag with Held members in two steps; a drag of starting spots under a count-0 shape; and a parity test
+  whole drag with Held members in two steps; a drag of starting spots under a count-0 shape;
+  `membershipWholeEdit.test.ts`: a drag of Held members past a page's mark and of a hold whose
+  start flag is before it, and a count-0 shape whose eighth member isn't in the drag; and a parity test
   that `boxesAt` reads back exactly what it did before when everyone stands on their own spot or on
   none.
 - Browser scenarios: Basic mid-page position then a shape at the flag lists everyone; in Expert,

@@ -346,6 +346,154 @@ describeDbTests("A drag's shape upkeep, judged on the whole edit", (it) => {
             expect(close(m, at(m.marcherId, 9))).toBe(true);
     });
 
+    for (const eighth of ["walked off on page 1", "taken by a later circle"])
+        it(`a drag together at the playhead of seven Held from their starting spots, the eighth ${eighth}, saves the shape there`, async ({
+            db,
+            marchersAndPages: _,
+        }) => {
+            const { ids: members, placed } = await homeCircle(db);
+            const seven = members.slice(0, 7);
+            const last = members[7]!;
+            if (eighth === "walked off on page 1") {
+                // With no shape upkeep: an open spot at 9
+                await moveMarchersInTarget({
+                    db,
+                    target: { kind: "range", start: 1, end: 9 },
+                    moves: [{ marcherId: last, ...FAR }],
+                });
+                await timelineResolverSettled();
+            } else {
+                const everyone = resolver().marcherIds();
+                await circle(
+                    db,
+                    [last, ...everyone.slice(8, 12)],
+                    { x: 300, y: 300 },
+                    range(1, 9),
+                    9,
+                );
+            }
+            await holdFromPreviousPage({
+                db,
+                pageBox: { start: 1, end: 9 },
+                marcherIds: seven,
+            });
+            await timelineResolverSettled();
+            const moves = by(seven, 9);
+            await drag(db, 0, 9, moves);
+            for (const m of moves)
+                expect(close(at(m.marcherId, 9), m)).toBe(true);
+            const marks = await oneAtEachCount(db, placed.shapeKey);
+            // At count 0 their starting spots moved: they leave it there, the eighth stays
+            const zero = marks.find((r) => r.beat === 0)!;
+            expect(ids(zero.members)).toEqual([last]);
+            // At the playhead it moved whole: still shown, everyone where they were dragged
+            const shown = (await shownAt(db, 9)).find(
+                (b) => b.recipe.shapeKey === placed.shapeKey,
+            );
+            expect(shown).toBeDefined();
+            expect(shown!.recipe.beat).toBe(9);
+            const standing = shown!.recipe.members.filter(
+                (m) => m.marcherId !== last,
+            );
+            expect(ids(standing)).toEqual(sorted(seven));
+            for (const m of standing)
+                expect(close(m, at(m.marcherId, 9))).toBe(true);
+            // The eighth's spot stays open, moved with the rest
+            expect(shown!.open.map((o) => o.marcherId)).toEqual(
+                eighth === "walked off on page 1" ? [last] : [],
+            );
+        });
+
+    /** The home circle, all Held on pages 1–2; member 1 dragged off on page 1: a mark of 7 at 9 */
+    const twoPageHold = async (db: DbConnection) => {
+        const circle0 = await homeCircle(db);
+        const members = circle0.ids;
+        for (const start of [1, 9])
+            await holdFromPreviousPage({
+                db,
+                pageBox: { start, end: start + 8 },
+                marcherIds: members,
+            });
+        await timelineResolverSettled();
+        expect(
+            await drag(db, 1, 9, [{ marcherId: members[0]!, ...FAR }]),
+        ).toEqual([[members[0]]]);
+        const nine = (await readAllShapeRecipes(db)).find((r) => r.beat === 9)!;
+        expect(ids(nine.members)).toEqual(sorted(members.slice(1)));
+        return circle0;
+    };
+
+    it("a drag at 17 of one Held from its starting spot over pages 1–2 takes it out of page 1's mark too", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { ids: members, placed } = await twoPageHold(db);
+        const gone = members[1]!;
+        await drag(db, 0, 17, [{ marcherId: gone, x: 400, y: 50 }]);
+        expect(at(gone, 9)).toEqual({ x: 400, y: 50 });
+        const marks = await oneAtEachCount(db, placed.shapeKey);
+        const nine = marks.find((r) => r.beat === 9)!;
+        expect(ids(nine.members)).toEqual(sorted(members.slice(2)));
+        // Everyone it still lists stands on their spot there
+        for (const m of nine.members)
+            expect(close(m, at(m.marcherId, 9))).toBe(true);
+    });
+
+    it("a drag together at 17 of page 1's mark, Held from their starting spots over pages 1–2, moves that mark", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { ids: members, placed } = await twoPageHold(db);
+        const seven = members.slice(1);
+        const moves = by(seven, 17);
+        await drag(db, 0, 17, moves);
+        for (const m of moves) {
+            expect(close(at(m.marcherId, 9), m)).toBe(true);
+            expect(close(at(m.marcherId, 17), m)).toBe(true);
+        }
+        const marks = await oneAtEachCount(db, placed.shapeKey);
+        expect(marks.map((r) => r.beat).sort((p, q) => p - q)).toEqual([0, 9]);
+        for (const beat of [9, 17]) {
+            const [shown, ...rest] = await shownAt(db, beat);
+            expect(rest).toEqual([]);
+            expect(shown!.open).toEqual([]);
+            expect(ids(shown!.recipe.members)).toEqual(sorted(seven));
+            for (const m of shown!.recipe.members)
+                expect(close(m, at(m.marcherId, beat))).toBe(true);
+        }
+    });
+
+    it("a drag of a Held shape's hold, the start flag before it, moves the shape at its own count", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const everyone = await pages(db);
+        const members = everyone.slice(0, 8);
+        const placed = await circle(
+            db,
+            members,
+            { x: 100, y: 100 },
+            range(9, 17),
+            17,
+        );
+        expect(placed.beat).toBe(17);
+        for (const start of [17, 25])
+            await holdFromPreviousPage({
+                db,
+                pageBox: { start, end: start + 8 },
+                marcherIds: members,
+            });
+        await timelineResolverSettled();
+        const moves = by(members, 25);
+        await drag(db, 9, 25, moves);
+        for (const m of moves) expect(close(at(m.marcherId, 17), m)).toBe(true);
+        // Its own mark at 17 moved; no copy at the playhead
+        const marks = await oneAtEachCount(db, placed.shapeKey);
+        expect(marks.map((r) => r.beat)).toEqual([17]);
+        for (const m of marks[0]!.members)
+            expect(close(m, at(m.marcherId, 17))).toBe(true);
+    });
+
     it("a drag of more marchers than one statement can bind still keeps its shapes", async ({
         db,
         marchersAndPages: _,
