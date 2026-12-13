@@ -1,0 +1,273 @@
+import {
+    splitFrame,
+    type RouteFrame,
+    type SpanInfo,
+    type XY as FieldXY,
+} from "@openmarch/core";
+import { pivotPoint } from "../frame/frame";
+import { pivotOf } from "../frame/pivot";
+import { shapeTurn } from "../frame/gestures";
+import { drawnTurnOf, shortestTurn, turnBetween } from "../frame/drawnTurn";
+import type { XY } from "../types";
+import { layoutOf } from "./layoutOf";
+import { placedOf } from "./placedBox";
+
+/**
+ * **Turning shapes** (#355, bean council D1 and D5), the pure half: when the move between two marks
+ * of one shape turns, the frame it turns in, and who rides it. The database half lays the riders'
+ * routes (`db-functions/shapeTurnUpkeep.ts`).
+ *
+ * - **A pair blends** when it is two consecutive marks of one shape with the same kind, the same
+ *   layout (`layoutOf`), the same flips (a flip is another form: a frame never mirrors) and a turn
+ *   that isn't zero. Scale and translate alone write nothing: a straight walk already keeps every
+ *   marcher's place in the form.
+ * - **The turn** is the later mark's turn as drawn when it agrees with the two marks' rotations,
+ *   else the shortest way (`turnBetween`).
+ * - **The pivot** is the later mark's, placed in each mark's frame: `at` in the earlier one, `to`
+ *   in the later one. A pivot that stays put (a gate turn about a line's end) gives `at` and `to`
+ *   as the same numbers, so the riders export as true arcs.
+ * - **A member rides** when both marks list it at the same slot, and from the earlier mark to the
+ *   later one it walks one unbroken run of founding moves (holds before or after are fine), each
+ *   over its whole transition, none follow-the-leader, none on a slot with another lane. Each move
+ *   of the run takes its share of the turn by counts (`framePart`). Everyone else walks straight.
+ */
+
+/** Below this a turn is no turn (radians), so float noise never writes a frame */
+export const NO_TURN = 1e-9;
+
+/** Pivots closer than this (field units) are one pivot: the frame's `at` and `to` are the same numbers */
+const SAME_PIVOT = 1e-6;
+
+/** How close two counts must be to be one */
+const SAME_COUNT = 1e-9;
+
+/** A mark as the planner reads it */
+export interface TurnMark {
+    readonly id: number;
+    readonly beat: number;
+    readonly shapeKey: number;
+    readonly kind: string;
+    readonly kindVersion: number;
+    readonly params: unknown;
+    readonly members: readonly {
+        readonly marcherId: number;
+        readonly slot: number;
+    }[];
+}
+
+const fieldXY = (p: XY): FieldXY => [p.x, p.y];
+
+/** How far a mark's shape is turned, as its editor reads it; null when no kind draws it */
+export function markTurn(mark: TurnMark): number | null {
+    const placed = placedOf(mark);
+    return placed ? shapeTurn(placed.kind, placed.params, placed.spots) : null;
+}
+
+/**
+ * The frame the move from mark `a` to the next mark `b` of the same shape turns in (see the module
+ * comment), or null when the pair doesn't blend
+ */
+export function turnFrameBetween(a: TurnMark, b: TurnMark): RouteFrame | null {
+    const pa = placedOf(a);
+    const pb = placedOf(b);
+    if (!pa || !pb || pa.kind !== pb.kind) return null;
+    const kind = pa.kind;
+    const fa = kind.frameOf(pa.params, pa.spots);
+    const fb = kind.frameOf(pb.params, pb.spots);
+    if (fa.flipX !== fb.flipX || fa.flipY !== fb.flipY) return null;
+    if (
+        layoutOf(kind, pa.params, pa.spots) !==
+        layoutOf(kind, pb.params, pb.spots)
+    )
+        return null;
+    const turn = turnBetween(
+        shapeTurn(kind, pa.params, pa.spots),
+        shapeTurn(kind, pb.params, pb.spots),
+        drawnTurnOf(b.params),
+    );
+    if (!(Math.abs(turn) >= NO_TURN)) return null;
+    const pivot = pivotOf(pb.params);
+    const at = fieldXY(pivotPoint(fa, pivot));
+    const moved = fieldXY(pivotPoint(fb, pivot));
+    const to: FieldXY =
+        Math.hypot(moved[0] - at[0], moved[1] - at[1]) < SAME_PIVOT
+            ? [at[0], at[1]]
+            : moved;
+    return { at, to, turn };
+}
+
+/**
+ * The part of `frame` from share `u0` to share `u1` of its move (0 <= u0 < u1 <= 1), cut exactly
+ * by core's `splitFrame`, so the parts of a run of moves replay the whole
+ */
+export function framePart(
+    frame: RouteFrame,
+    u0: number,
+    u1: number,
+): RouteFrame {
+    const start = u0 <= SAME_COUNT ? 0 : u0;
+    const end = u1 >= 1 - SAME_COUNT ? 1 : u1;
+    let part = frame;
+    if (start > 0) part = splitFrame(part, start)[1];
+    if (end < 1) part = splitFrame(part, (end - start) / (1 - start))[0];
+    return part === frame
+        ? {
+              at: [frame.at[0], frame.at[1]],
+              to: [frame.to[0], frame.to[1]],
+              turn: frame.turn,
+          }
+        : part;
+}
+
+/** A move of a rider's run, with its part of the turn */
+export interface RiderPart {
+    readonly marcherId: number;
+    readonly assignmentId: number;
+    readonly transitionId: number;
+    readonly slot: number;
+    /** The move's counts */
+    readonly start: number;
+    readonly end: number;
+    readonly frame: RouteFrame;
+}
+
+/** What the planner reads of a transition */
+export interface TurnTransition {
+    readonly start: number;
+    readonly end: number;
+    readonly followsLeader: boolean;
+}
+
+/**
+ * The moves member `marcherId` rides from count `from` to count `to` (see the module comment), each
+ * with its part of `frame`, or null when it walks straight. `spans` are its spans as the resolver
+ * plays them (R-2, R-3); `blocked` says whether a move's slot has a lane that isn't this pair's.
+ */
+// One walk over the spans, rule by rule
+// eslint-disable-next-line max-lines-per-function
+export function riderRun({
+    marcherId,
+    from,
+    to,
+    frame,
+    spans,
+    transition,
+    blocked,
+}: {
+    marcherId: number;
+    from: number;
+    to: number;
+    frame: RouteFrame;
+    spans: readonly SpanInfo[];
+    transition: (id: number) => TurnTransition | undefined;
+    blocked: (transitionId: number, slot: number) => boolean;
+}): RiderPart[] | null {
+    const moving = spans
+        .filter(
+            (s) =>
+                s.kind !== "hold" &&
+                s.start < to - SAME_COUNT &&
+                s.end > from + SAME_COUNT,
+        )
+        .sort((a, b) => a.start - b.start);
+    if (moving.length === 0) return null;
+    const run: {
+        span: SpanInfo;
+        transitionId: number;
+        slot: number;
+        assignmentId: number;
+    }[] = [];
+    for (const span of moving) {
+        if (
+            span.kind !== "founding" ||
+            span.transitionId === null ||
+            span.slot === null ||
+            span.assignmentId === null ||
+            span.assignmentEnd === null ||
+            span.start < from - SAME_COUNT ||
+            span.end > to + SAME_COUNT ||
+            // Cut short by a higher layer: it doesn't arrive where its row ends
+            Math.abs(span.assignmentEnd - span.end) > SAME_COUNT
+        )
+            return null;
+        const t = transition(span.transitionId);
+        if (
+            !t ||
+            t.followsLeader ||
+            Math.abs(t.start - span.start) > SAME_COUNT ||
+            Math.abs(t.end - span.end) > SAME_COUNT ||
+            blocked(span.transitionId, span.slot)
+        )
+            return null;
+        const last = run.at(-1);
+        // One unbroken run: no hold between two of its moves
+        if (last && Math.abs(last.span.end - span.start) > SAME_COUNT)
+            return null;
+        run.push({
+            span,
+            transitionId: span.transitionId,
+            slot: span.slot,
+            assignmentId: span.assignmentId,
+        });
+    }
+    const s = run[0]!.span.start;
+    const e = run.at(-1)!.span.end;
+    const length = e - s;
+    if (!(length > 0)) return null;
+    return run.map(({ span, transitionId, slot, assignmentId }) => ({
+        marcherId,
+        assignmentId,
+        transitionId,
+        slot,
+        start: span.start,
+        end: span.end,
+        frame: framePart(
+            frame,
+            (span.start - s) / length,
+            (span.end - s) / length,
+        ),
+    }));
+}
+
+/** The members both marks list at the same slot: the candidates to ride (D5) */
+export function sameSlotMembers(a: TurnMark, b: TurnMark): number[] {
+    const slotIn = new Map(a.members.map((m) => [m.marcherId, m.slot]));
+    return b.members
+        .filter((m) => slotIn.get(m.marcherId) === m.slot)
+        .map((m) => m.marcherId);
+}
+
+/**
+ * D5, a mark inserted between two: mark `mid`, new between `before` and `after` of one shape, takes
+ * its share of the turn between them by counts, and `after` keeps the rest. Returns the turns as
+ * drawn to save on `mid` and `after`, or null when the move between `before` and `after` didn't
+ * turn. `mid`'s own turn as drawn (what the edit that made it turned it) stays as drawn, give or
+ * take the whole turns its share holds; with none, it takes the whole turns of its share.
+ */
+export function shareOfTurn(
+    before: TurnMark,
+    mid: TurnMark,
+    after: TurnMark,
+): { mid: number; after: number } | null {
+    const r0 = markTurn(before);
+    const r1 = markTurn(mid);
+    const r2 = markTurn(after);
+    if (r0 === null || r1 === null || r2 === null) return null;
+    const whole = turnBetween(r0, r2, drawnTurnOf(after.params));
+    if (!(Math.abs(whole) >= NO_TURN)) return null;
+    const length = after.beat - before.beat;
+    if (!(length > 0)) return null;
+    const share = (whole * (mid.beat - before.beat)) / length;
+    const drawn = drawnTurnOf(mid.params);
+    const base =
+        drawn !== undefined && Math.abs(drawn) >= NO_TURN
+            ? drawn
+            : shortestTurn(r0, r1);
+    const TAU = 2 * Math.PI;
+    const turn = base + TAU * Math.round((share - base) / TAU);
+    return { mid: turn, after: whole - turn };
+}
+
+/** Whether two counts are one */
+export const sameCount = (a: number, b: number): boolean =>
+    Math.abs(a - b) <= SAME_COUNT;

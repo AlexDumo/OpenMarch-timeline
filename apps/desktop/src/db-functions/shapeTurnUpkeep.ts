@@ -1,0 +1,585 @@
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import {
+    createResolver,
+    type RouteFrame,
+    type RouteGeometry,
+    type XY,
+} from "@openmarch/core";
+import * as schema from "@om-electron/database/migrations/schema";
+import { readTimelineTables } from "@/timeline/timelineRows";
+import { withDrawnTurn } from "@/shapes/frame/drawnTurn";
+import {
+    riderRun,
+    sameCount,
+    sameSlotMembers,
+    shareOfTurn,
+    turnFrameBetween,
+    type RiderPart,
+    type TurnMark,
+} from "@/shapes/placed/turnPairs";
+import type { DbConnection, DbTransaction } from "./types";
+import {
+    hasShapeRecipes,
+    ORDER_MARK_KINDS,
+    UNGROUPED_RECIPE_KIND,
+} from "./shapeRecipes";
+import { shapeMarksEditedIn, shapeMarksInsertedIn } from "./shapeMarksEdited";
+import {
+    deleteRouteSourcesInTransaction,
+    markLaneModelInTransaction,
+    slotKey,
+} from "./timelineLanes";
+import { writeRouteGeometryInTransaction } from "./timelineRouteGeometry";
+
+/**
+ * **Keeping turning shapes true after an edit** (#355, bean council D1 and D5). When the move
+ * between two marks of one shape turns, each member that rides it walks its own lane, on its own
+ * route `{from: A, to: B, points: [], frame}` (R-21), with a `recipe` link to the shape
+ * (`timeline_route_sources`, `data = {v: 1, shapeKey, role: "blend"}`). Who rides and the frame
+ * come from the marks (`shapes/placed/turnPairs.ts`); the spots stay where they are stored, so
+ * playback reads only spots and routes, never a recipe (ADR 0012 §8).
+ *
+ * `transactionWithHistory` runs this after the recipe upkeep (`keepShapeRecipesTrueInTransaction`)
+ * and before the last layers pass, so what it writes is in the edit's undo step. It never runs in
+ * undo or redo replay, which restores what the edit wrote.
+ *
+ * **Which turns.** Every turning pair of a shape whose marks the edit changed (every recipe writer
+ * notes them: `shapeMarksEdited.ts`). And of a shape listing a marcher whose moves the edit changed
+ * (read from `timeline_change_log`), the pairs that already have a rider's link: an edit to moves
+ * keeps a turn true, as its marks and its riders' moves now say, but never starts one (D5: "only an
+ * edit to a mark"). Nothing starts turning on open, and nothing is written for a show with no
+ * turned pair of marks of one shape: parity is structural.
+ *
+ * **What it writes**, per shape: a route, lane and link for each move a rider rides; the route
+ * rewritten where its frame changed; and for a lane that no longer rides (a mark deleted, a kind or
+ * layout changed, the turn back to zero, the member gone off its slot) the lane, route and link
+ * removed, so it walks straight. Ungrouping keeps the turn (owner taste call 4): a lane next to an
+ * ungrouped mark of the shape loses only its link, and plays on as it did. A link whose route a
+ * path tool has since redrawn (no frame) is only dropped.
+ *
+ * **A mark inserted between two** of a shape's marks takes its share of the turn between them by
+ * counts, and the later mark keeps the rest (`shareOfTurn`), before the pairs are read.
+ */
+
+/** What the upkeep did, for tests */
+export interface ShapeTurnReport {
+    /** The shape keys it laid out again */
+    readonly shapes: readonly number[];
+    /** Routes it wrote or rewrote */
+    readonly written: number;
+    /** Lanes it took away, so their members walk straight */
+    readonly removed: number;
+    /** Links it ended while keeping the lane (ungrouped) or because a path replaced the frame */
+    readonly unlinked: number;
+}
+
+/** The link's `data` (spec J.1 `recipe`) */
+interface BlendLinkData {
+    v: 1;
+    shapeKey: number;
+    role: "blend";
+}
+
+/** A blend link as stored, with its lane and route */
+interface BlendLink {
+    readonly linkId: number;
+    readonly routeId: number;
+    readonly shapeKey: number;
+    readonly laneId: number | null;
+    readonly transitionId: number | null;
+    readonly slot: number | null;
+    /** The counts of the move the lane is on */
+    readonly start: number | null;
+    readonly end: number | null;
+    readonly geometry: string;
+    readonly exact: string | null;
+}
+
+const recipes = schema.timeline_shape_recipes;
+const members = schema.timeline_shape_recipe_marchers;
+const S = schema.timeline_route_sources;
+
+/** The route a rider walks: its ends as they play, no points, and its part of the turn */
+const riderGeometry = (from: XY, to: XY, frame: RouteFrame): RouteGeometry => ({
+    v: 1,
+    from: [from[0], from[1]],
+    to: [to[0], to[1]],
+    points: [],
+    frame,
+});
+
+/** Whether a stored route is still a rider's: a frame and nothing drawn */
+function isRiderRoute(geometry: string, exact: string | null): boolean {
+    if (exact !== null) return false;
+    const g = JSON.parse(geometry) as RouteGeometry;
+    return (
+        g.frame !== undefined &&
+        g.points.length === 0 &&
+        g.toBulge === undefined
+    );
+}
+
+/**
+ * The marchers whose moves the edit changed, from the change log: a row of theirs written,
+ * re-timed or deleted, their home moved, or a transition, spot, lane or route under one of their
+ * rows changed
+ */
+async function marchersWithChangedMoves(tx: DbTransaction): Promise<number[]> {
+    const rows = (await tx.all(sql`
+        WITH changed AS (
+            SELECT tbl, row_id, "before" AS b, "after" AS a FROM timeline_change_log
+        ),
+        transitions AS (
+            SELECT row_id AS id FROM changed WHERE tbl IN ('transitions', 'slot_destinations')
+            UNION SELECT json_extract(b, '$.transition') FROM changed
+                   WHERE tbl IN ('lanes', 'assignments') AND b IS NOT NULL
+            UNION SELECT json_extract(a, '$.transition') FROM changed
+                   WHERE tbl IN ('lanes', 'assignments') AND a IS NOT NULL
+            UNION SELECT l.transition_id FROM timeline_lanes l
+                   JOIN changed c ON c.tbl = 'routes' AND c.row_id = l.route_id
+        )
+        SELECT json_extract(b, '$.marcher') AS marcher FROM changed
+         WHERE tbl = 'assignments' AND b IS NOT NULL
+        UNION SELECT json_extract(a, '$.marcher') FROM changed
+         WHERE tbl = 'assignments' AND a IS NOT NULL
+        UNION SELECT row_id FROM changed WHERE tbl = 'marchers'
+        UNION SELECT a.marcher_id FROM timeline_assignments a
+         WHERE a.transition_id IN (SELECT id FROM transitions)
+    `)) as unknown[];
+    return rows
+        .map((row) =>
+            Number(
+                Array.isArray(row)
+                    ? row[0]
+                    : (row as { marcher: number }).marcher,
+            ),
+        )
+        .filter((id) => Number.isInteger(id));
+}
+
+/** The shape keys whose marks list any of `marcherIds` */
+async function shapesListing(
+    tx: DbTransaction,
+    marcherIds: readonly number[],
+): Promise<number[]> {
+    if (marcherIds.length === 0) return [];
+    const rows = await tx
+        .selectDistinct({ key: recipes.shape_key })
+        .from(recipes)
+        .innerJoin(members, eq(members.recipe_id, recipes.id))
+        .where(inArray(members.marcher_id, [...new Set(marcherIds)]))
+        .all();
+    return rows.map((r) => r.key);
+}
+
+/** Every mark of the shapes `keys` (not order marks), by shape, in count order */
+async function marksOf(
+    tx: DbConnection | DbTransaction,
+    keys: readonly number[],
+): Promise<Map<number, TurnMark[]>> {
+    const out = new Map<number, TurnMark[]>();
+    if (keys.length === 0) return out;
+    const rows = await tx
+        .select()
+        .from(recipes)
+        .where(inArray(recipes.shape_key, [...keys]))
+        .orderBy(asc(recipes.beat), asc(recipes.id))
+        .all();
+    const listed = rows.length
+        ? await tx
+              .select({
+                  recipe: members.recipe_id,
+                  marcherId: members.marcher_id,
+                  slot: members.slot,
+              })
+              .from(members)
+              .where(
+                  inArray(
+                      members.recipe_id,
+                      rows.map((r) => r.id),
+                  ),
+              )
+              .all()
+        : [];
+    for (const row of rows) {
+        if (ORDER_MARK_KINDS.has(row.kind)) continue;
+        const mark: TurnMark = {
+            id: row.id,
+            beat: row.beat,
+            shapeKey: row.shape_key,
+            kind: row.kind,
+            kindVersion: row.kind_version,
+            params: JSON.parse(row.params) as unknown,
+            members: listed
+                .filter((m) => m.recipe === row.id)
+                .map((m) => ({ marcherId: m.marcherId, slot: m.slot })),
+        };
+        const list = out.get(row.shape_key);
+        if (list) list.push(mark);
+        else out.set(row.shape_key, [mark]);
+    }
+    return out;
+}
+
+/** The blend links of the shapes `keys`, each with its lane (if any) and route */
+async function blendLinksOf(
+    tx: DbConnection | DbTransaction,
+    keys: readonly number[],
+): Promise<BlendLink[]> {
+    if (keys.length === 0) return [];
+    const L = schema.timeline_lanes;
+    const R = schema.timeline_routes;
+    const T = schema.timeline_transitions;
+    const key = sql<number>`json_extract(${S.data}, '$.shapeKey')`;
+    const rows = await tx
+        .select({
+            linkId: S.id,
+            routeId: S.route_id,
+            shapeKey: key,
+            laneId: L.id,
+            transitionId: L.transition_id,
+            slot: L.slot_index,
+            start: T.start_beat,
+            end: T.end_beat,
+            geometry: R.geometry,
+            exact: R.exact_path,
+        })
+        .from(S)
+        .innerJoin(R, eq(R.id, S.route_id))
+        .leftJoin(L, eq(L.route_id, S.route_id))
+        .leftJoin(T, eq(T.id, L.transition_id))
+        .where(
+            and(
+                eq(S.kind, "recipe"),
+                sql`json_extract(${S.data}, '$.role') = 'blend'`,
+                inArray(key, [...keys]),
+            ),
+        )
+        .orderBy(asc(S.id))
+        .all();
+    return rows.map((r) => ({ ...r, shapeKey: Number(r.shapeKey) }));
+}
+
+/** A turning pair of marks of one shape */
+interface TurnPair {
+    readonly key: number;
+    readonly a: TurnMark;
+    readonly b: TurnMark;
+    readonly frame: RouteFrame;
+}
+
+/** The pairs of consecutive marks of each shape whose move turns */
+function turningPairs(marks: ReadonlyMap<number, TurnMark[]>): TurnPair[] {
+    const pairs: TurnPair[] = [];
+    for (const [key, list] of marks)
+        for (let i = 1; i < list.length; i++) {
+            const a = list[i - 1]!;
+            const b = list[i]!;
+            if (sameCount(a.beat, b.beat)) continue;
+            const frame = turnFrameBetween(a, b);
+            if (frame) pairs.push({ key, a, b, frame });
+        }
+    return pairs;
+}
+
+/**
+ * D5: each mark the edit inserted between two marks of its shape takes its share of the turn
+ * between them, and the mark after keeps the rest. Updates `marks` to match what it writes.
+ */
+async function shareTurnsWithInsertedMarks(
+    tx: DbTransaction,
+    marks: Map<number, TurnMark[]>,
+): Promise<void> {
+    for (const inserted of shapeMarksInsertedIn(tx).values()) {
+        const list = marks.get(inserted.shapeKey);
+        if (!list) continue;
+        const i = list.findIndex((m) => m.id === inserted.id);
+        if (i <= 0 || i >= list.length - 1) continue;
+        const before = list[i - 1]!;
+        const mid = list[i]!;
+        const after = list[i + 1]!;
+        if (before.kind !== mid.kind || mid.kind !== after.kind) continue;
+        const shares = shareOfTurn(before, mid, after);
+        if (!shares) continue;
+        for (const [k, mark, turn] of [
+            [i, mid, shares.mid],
+            [i + 1, after, shares.after],
+        ] as const) {
+            const params = withDrawnTurn(mark.params, turn);
+            if (params === mark.params) continue;
+            await tx
+                .update(recipes)
+                .set({ params: JSON.stringify(params) })
+                .where(eq(recipes.id, mark.id))
+                .run();
+            list[k] = { ...mark, params };
+        }
+    }
+}
+
+/** Whether link `link`'s lane is on a move between the marks of `pair` */
+const linkIn = (link: BlendLink, pair: TurnPair): boolean =>
+    link.shapeKey === pair.key &&
+    link.start !== null &&
+    link.end !== null &&
+    link.start >= pair.a.beat - 1e-9 &&
+    link.end <= pair.b.beat + 1e-9;
+
+/** What a pass writes: the riders to lay or lay again, and the links that no longer ride */
+interface TurnPlan {
+    readonly keys: readonly number[];
+    readonly lay: readonly {
+        readonly key: number;
+        readonly part: RiderPart;
+        readonly geometry: RouteGeometry;
+        /** The rider's link, when it has one to rewrite */
+        readonly link: BlendLink | undefined;
+    }[];
+    readonly end: readonly {
+        readonly link: BlendLink;
+        /** Unlink only: ungrouped (taste call 4), or a path tool drew over it */
+        readonly laneStays: boolean;
+    }[];
+}
+
+/**
+ * Plans a pass over the shapes `keys` (see the module comment): every turning pair of a shape in
+ * `edited`, and of the others only the pairs that already have a rider's link, so an edit to moves
+ * keeps a turn true but never starts one. `links` are the shapes' blend links.
+ */
+// One plan, read in order
+// eslint-disable-next-line max-lines-per-function
+async function planTurns(
+    tx: DbConnection | DbTransaction,
+    keys: readonly number[],
+    edited: ReadonlySet<number>,
+    marks: ReadonlyMap<number, TurnMark[]>,
+    links: readonly BlendLink[],
+): Promise<TurnPlan> {
+    const pairs = turningPairs(marks).filter(
+        (pair) =>
+            edited.has(pair.key) || links.some((link) => linkIn(link, pair)),
+    );
+    if (pairs.length === 0 && links.length === 0)
+        return { keys, lay: [], end: [] };
+
+    // Who rides what: the moves as they stand after the edit
+    const { snapshot } = await readTimelineTables(tx);
+    const resolver = createResolver(snapshot);
+    const ours = new Map<string, BlendLink>();
+    for (const link of links)
+        if (link.transitionId !== null && link.slot !== null)
+            ours.set(slotKey(link.transitionId, link.slot), link);
+    const laned = new Set(
+        Object.values(snapshot.lanes ?? {}).map((lane) =>
+            slotKey(lane.transition, lane.slot),
+        ),
+    );
+    const marchers = new Set(resolver.marcherIds());
+    const want = new Map<string, { key: number; part: RiderPart }>();
+    for (const pair of pairs)
+        for (const marcherId of sameSlotMembers(pair.a, pair.b)) {
+            if (!marchers.has(marcherId)) continue;
+            const run = riderRun({
+                marcherId,
+                from: pair.a.beat,
+                to: pair.b.beat,
+                frame: pair.frame,
+                spans: resolver.spanInfos(marcherId),
+                transition: (id) => {
+                    const t = snapshot.transitions[id];
+                    return t
+                        ? {
+                              start: t.start,
+                              end: t.end,
+                              followsLeader: t.style === "follow_the_leader",
+                          }
+                        : undefined;
+                },
+                // A slot with a lane that isn't this shape's rider (a drawn path, a group path, an
+                // exact path, another shape's turn)
+                blocked: (transitionId, slot) => {
+                    const k = slotKey(transitionId, slot);
+                    if (!laned.has(k)) return false;
+                    const link = ours.get(k);
+                    return (
+                        !link ||
+                        link.shapeKey !== pair.key ||
+                        !isRiderRoute(link.geometry, link.exact)
+                    );
+                },
+            });
+            for (const part of run ?? []) {
+                const k = slotKey(part.transitionId, part.slot);
+                if (!want.has(k)) want.set(k, { key: pair.key, part });
+            }
+        }
+
+    const lay: TurnPlan["lay"][number][] = [];
+    for (const [k, { key, part }] of want) {
+        const geometry = riderGeometry(
+            resolver.positionAt(part.marcherId, part.start),
+            resolver.positionAt(part.marcherId, part.end),
+            part.frame,
+        );
+        const link = ours.get(k);
+        const mine = link && link.shapeKey === key ? link : undefined;
+        if (mine && mine.geometry === JSON.stringify(geometry)) continue;
+        lay.push({ key, part, geometry, link: mine });
+    }
+    const end: TurnPlan["end"][number][] = [];
+    for (const link of links) {
+        const k =
+            link.transitionId !== null && link.slot !== null
+                ? slotKey(link.transitionId, link.slot)
+                : null;
+        const still = k !== null ? want.get(k) : undefined;
+        if (still && still.key === link.shapeKey) continue;
+        end.push({
+            link,
+            laneStays:
+                link.laneId !== null &&
+                (!isRiderRoute(link.geometry, link.exact) ||
+                    ungroupedAround(link, marks)),
+        });
+    }
+    return { keys, lay, end };
+}
+
+/** Writes plan `plan` */
+async function applyTurns(
+    tx: DbTransaction,
+    plan: TurnPlan,
+): Promise<ShapeTurnReport> {
+    const L = schema.timeline_lanes;
+    const R = schema.timeline_routes;
+    let added = false;
+    for (const { key, part, geometry, link } of plan.lay) {
+        if (link) {
+            await writeRouteGeometryInTransaction(tx, link.routeId, geometry);
+            continue;
+        }
+        const route = (await tx
+            .insert(R)
+            .values({ geometry: JSON.stringify(geometry) })
+            .returning({ id: R.id })
+            .get())!;
+        await tx.insert(L).values({
+            transition_id: part.transitionId,
+            slot_index: part.slot,
+            route_id: route.id,
+            offset_x: null,
+            offset_y: null,
+        });
+        const data: BlendLinkData = { v: 1, shapeKey: key, role: "blend" };
+        await tx.insert(S).values({
+            route_id: route.id,
+            kind: "recipe",
+            data: JSON.stringify(data),
+        });
+        added = true;
+    }
+    if (added) await markLaneModelInTransaction(tx);
+    let removed = 0;
+    let unlinked = 0;
+    for (const { link, laneStays } of plan.end) {
+        if (laneStays) {
+            await tx.delete(S).where(eq(S.id, link.linkId));
+            unlinked++;
+            continue;
+        }
+        await tx.delete(L).where(eq(L.route_id, link.routeId));
+        await deleteRouteSourcesInTransaction(tx, [link.routeId]);
+        await tx.delete(R).where(eq(R.id, link.routeId));
+        removed++;
+    }
+    return {
+        shapes: plan.keys,
+        written: plan.lay.length,
+        removed,
+        unlinked,
+    };
+}
+
+/** Whether the show has any shape mark */
+async function anyShapeMark(tx: DbConnection | DbTransaction) {
+    if (!(await hasShapeRecipes(tx))) return false;
+    const row = await tx
+        .select({ id: recipes.id })
+        .from(recipes)
+        .limit(1)
+        .get();
+    return row !== undefined;
+}
+
+/**
+ * Keeps every turning move true after an edit (see the module comment). Returns what it did, or
+ * null when no shape needed it.
+ */
+export async function keepShapeTurnsTrueInTransaction(
+    tx: DbTransaction,
+): Promise<ShapeTurnReport | null> {
+    // A show with no shape marks reads nothing more
+    if (!(await anyShapeMark(tx))) return null;
+    const edited = shapeMarksEditedIn(tx);
+    const changed = await marchersWithChangedMoves(tx);
+    const keys = [
+        ...new Set([...edited, ...(await shapesListing(tx, changed))]),
+    ];
+    if (keys.length === 0) return null;
+    const links = await blendLinksOf(tx, keys);
+    const linked = new Set(links.map((link) => link.shapeKey));
+    const scope = keys.filter((key) => edited.has(key) || linked.has(key));
+    if (scope.length === 0) return null;
+    const marks = await marksOf(tx, scope);
+    await shareTurnsWithInsertedMarks(tx, marks);
+    return applyTurns(tx, await planTurns(tx, scope, edited, marks, links));
+}
+
+/**
+ * "Turns are true" (the history fuzzer's invariant): what a pass over every shape with a rider's
+ * link would change, which is nothing when each such turn's riders, routes and links are as its
+ * marks and its riders' moves say. Writes nothing.
+ */
+export async function shapeTurnsOutOfTrue(
+    db: DbConnection | DbTransaction,
+): Promise<{ lay: number; end: number }> {
+    if (!(await anyShapeMark(db))) return { lay: 0, end: 0 };
+    const keyed = await db
+        .selectDistinct({
+            key: sql<number>`json_extract(${S.data}, '$.shapeKey')`,
+        })
+        .from(S)
+        .where(eq(S.kind, "recipe"))
+        .all();
+    const keys = keyed.map((k) => Number(k.key));
+    const links = await blendLinksOf(db, keys);
+    const plan = await planTurns(
+        db,
+        keys,
+        new Set(),
+        await marksOf(db, keys),
+        links,
+    );
+    return { lay: plan.lay.length, end: plan.end.length };
+}
+
+/**
+ * Ungrouping keeps the turn (owner taste call 4, D4): whether the shape has an ungrouped mark at
+ * either end of the move the link's lane is on, as an Ungroup on the shape's page leaves
+ */
+function ungroupedAround(
+    link: BlendLink,
+    marks: ReadonlyMap<number, TurnMark[]>,
+): boolean {
+    if (link.start === null || link.end === null) return false;
+    const list = marks.get(link.shapeKey) ?? [];
+    const before = [...list]
+        .reverse()
+        .find((m) => m.beat <= link.start! + 1e-9);
+    const after = list.find((m) => m.beat >= link.end! - 1e-9);
+    return (
+        before?.kind === UNGROUPED_RECIPE_KIND ||
+        after?.kind === UNGROUPED_RECIPE_KIND
+    );
+}

@@ -23,6 +23,7 @@ import {
     readHeldUpkeepBefore,
 } from "./timelineHeldUpkeep";
 import { keepShapeRecipesTrueInTransaction } from "./shapeRecipeUpkeep";
+import { keepShapeTurnsTrueInTransaction } from "./shapeTurnUpkeep";
 import {
     bumpTimelineDisplayVersion,
     historyStatementTable,
@@ -341,6 +342,10 @@ export const transactionWithHistory = async <T>(
                 // the edit's undo step, in place of the old cascade from moves (ADR 0006 revision
                 // of 2026-11-22, §4); read from the change log, before it's drained below
                 await keepShapeRecipesTrueInTransaction(tx);
+                // Turning shapes (#355): each member that rides a turned move between two marks
+                // of its shape walks its own lane in the turn, laid from the marks as they now
+                // stand, in the edit's undo step. Never in undo or redo replay
+                await keepShapeTurnsTrueInTransaction(tx);
                 // And again for any row the upkeep wrote (nothing to do when it wrote none)
                 await keepLayersTrueInTransaction(tx, groupBefore);
 
