@@ -786,7 +786,7 @@ for (const [mode, plan] of [
                         const membership = boxMembershipEdit({
                             moves,
                             beat: 9,
-                            positionOf: (id) => at(id, 9),
+                            positionOf: (id, b = 9) => at(id, b),
                         });
                         await moveMarchersInTarget({
                             db,

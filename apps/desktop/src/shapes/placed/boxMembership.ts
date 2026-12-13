@@ -5,6 +5,7 @@ import {
     type ShapeRecipeMember,
 } from "@/db-functions/shapeRecipes";
 import type { DbTransaction } from "@/db-functions/types";
+import type { EditWrite } from "@/db-functions/timelineMoves";
 import type { XY } from "../types";
 import {
     boxesAt,
@@ -121,9 +122,12 @@ async function saveChange(
  * A box placed at an earlier count and held to this moment is saved as a copy at this edit's
  * count, a mark of the same shape (its `shapeKey`); the earlier one stays as it was.
  *
+ * An edit that writes at another count too (the starting spots, count 0, of members Held from
+ * them, whose whole hold moves) judges the shapes there as they stand there, at their own count.
+ *
  * @param beat the moment the edit writes at
- * @param positionOf where a marcher stands at `beat` before the edit (the resolver, which doesn't
- *   have the edit yet while it is inside its transaction)
+ * @param positionOf where a marcher stands before the edit, at `beat` unless another count is
+ *   given (the resolver, which doesn't have the edit yet while it is inside its transaction)
  */
 export function boxMembershipEdit({
     moves,
@@ -132,13 +136,13 @@ export function boxMembershipEdit({
 }: {
     moves: readonly { marcherId: number; x: number; y: number }[];
     beat: number;
-    positionOf: (marcherId: number) => XY | undefined;
+    positionOf: (marcherId: number, at?: number) => XY | undefined;
 }): {
     afterWrite: (
         tx: DbTransaction,
         beat: number,
         written: readonly number[],
-        atCount?: readonly number[],
+        edit?: readonly EditWrite[],
     ) => Promise<boolean>;
     readonly leaves: readonly BoxLeave[];
 } {
@@ -150,28 +154,29 @@ export function boxMembershipEdit({
     const judged = new Set<string>();
     return {
         leaves,
-        async afterWrite(tx, at, written, atCount = written) {
-            // Only the marchers whose positions went to this count: a drag inside a hold writes
-            // the Held ones to the move arriving at it, and is called again for the rest. A shape
-            // is judged on the whole write there (`atCount`), not on each call: one whose members
-            // went to two calls moves whole, rather than the first call's leaving it
+        async afterWrite(tx, at, written, edit = [{ beat: at, ids: written }]) {
             const here = new Set(written);
-            const ids = [...movedAll.keys()].filter((id) => here.has(id));
-            if (ids.length === 0) return false;
-            const whole = new Set(atCount);
+            if (![...movedAll.keys()].some((id) => here.has(id))) return false;
+            // Who moved at this count, judged on the whole edit, not on each call (a drag inside
+            // a hold writes the Held ones to the move arriving at it, apart from the rest, and
+            // those Held from their starting spots to count 0). At the edit's count everyone it
+            // wrote stands where they were dragged; at another count, only those written there
+            const atEdit = sameCount(at, beat);
+            const whole = new Set(
+                edit.flatMap((w) =>
+                    atEdit || sameCount(w.beat, at) ? w.ids : [],
+                ),
+            );
             const moved = new Map(
                 [...movedAll].filter(([id]) => whole.has(id)),
             );
-            // With every mark of their shapes, so only the mark in force fills by anyone (§9.3)
-            const recipes = await readShapeRecipesWithMarksOf({
-                db: tx,
-                marcherIds: ids,
-            });
+            const recipes = await recipesAround(tx, [...moved.keys()]);
             if (recipes.length === 0) return false;
+            // The shapes as they stand at the count written (`positionOf` before the edit)
             const boxes = boxesAt({
                 recipes,
-                beat,
-                positionOf,
+                beat: atEdit ? beat : at,
+                positionOf: atEdit ? positionOf : (id) => positionOf(id, at),
             });
             let wrote = false;
             for (const read of boxes) {
@@ -179,8 +184,7 @@ export function boxMembershipEdit({
                 if (judged.has(key)) continue;
                 judged.add(key);
                 const own = sameCount(recipeCount(read.recipe), at);
-                // At its own count (a drag of starting spots, count 0, for a shape there), it
-                // changes its own listing, not who stands where at the count it was read at
+                // At its own count, it changes its own listing, not who stands where later
                 const box = own ? atOwnCount(read) : read;
                 // Members swapped by hand on a page the shape is carried onto stay in it (§9.3)
                 const carried = !own && box.carried === true;
@@ -193,4 +197,28 @@ export function boxMembershipEdit({
             return wrote;
         },
     };
+}
+
+/**
+ * The recipes that say which shapes `marcherIds` stand in and who else does: every mark of their
+ * shapes (so only the mark in force fills by anyone, §9.3), and every recipe listing a member of
+ * those, so a member a later shape took counts as taken
+ */
+async function recipesAround(
+    tx: DbTransaction,
+    marcherIds: readonly number[],
+): Promise<Awaited<ReturnType<typeof readShapeRecipesWithMarksOf>>> {
+    if (marcherIds.length === 0) return [];
+    const theirs = await readShapeRecipesWithMarksOf({ db: tx, marcherIds });
+    const ids = new Set(marcherIds);
+    const others = [
+        ...new Set(theirs.flatMap((r) => r.members.map((m) => m.marcherId))),
+    ].filter((id) => !ids.has(id));
+    if (others.length === 0) return theirs;
+    const more = await readShapeRecipesWithMarksOf({
+        db: tx,
+        marcherIds: others,
+    });
+    const seen = new Set(theirs.map((r) => r.id));
+    return [...theirs, ...more.filter((r) => !seen.has(r.id))];
 }
