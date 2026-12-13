@@ -8,6 +8,12 @@ import { readAllShapeRecipes } from "@/db-functions/shapeRecipes";
 import { readBasicRows } from "@/db-functions/basicRows";
 import { splitTimelineAtBeat } from "@/db-functions/timelineSplitAtBeat";
 import { shapeTurnsOutOfTrue } from "@/db-functions/shapeTurnUpkeep";
+import {
+    drawnLanesOfTransitions,
+    dropRiderLanesInTransaction,
+    riderRoutesOf,
+} from "@/db-functions/timelineLanes";
+import { TICKS_PER_BEAT } from "@openmarch/core";
 import { getMarcherRowsIncludingItems } from "@/db-functions/marcher";
 import { dbMarcherToMarcher } from "@/global/classes/Marcher";
 import { queryClient } from "@/global/queryClient";
@@ -491,6 +497,79 @@ describeDbTests("turning shapes", (it) => {
         expect(rows).toHaveLength(IDS.length);
         for (const row of rows) expect(row.laned).toBe(false);
         expectRigid(IDS, 17, 21, Math.PI / 4);
+    });
+
+    it("a walk round a shape's link isn't a rider: it locks Basic and stays when the riders go", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        await turnedBox(db);
+        const { links, lanes } = await blends(db);
+        // One rider becomes a walk round the shape: an exact path, linked with role "walk"
+        const walk = links[0]!;
+        const lane = lanes.find((l) => l.route_id === walk.route_id)!;
+        const R = schema.timeline_routes;
+        const route = (await db
+            .select()
+            .from(R)
+            .where(eq(R.id, walk.route_id))
+            .get())!;
+        const { from, to } = JSON.parse(route.geometry) as {
+            from: [number, number];
+            to: [number, number];
+        };
+        await db
+            .update(R)
+            .set({
+                exact_path: JSON.stringify({
+                    v: 1,
+                    from,
+                    shapes: [{ kind: "points", points: [to] }],
+                    keys: [
+                        { tick: 0, u: 0 },
+                        { tick: 8 * TICKS_PER_BEAT, u: 1 },
+                    ],
+                }),
+            })
+            .where(eq(R.id, route.id));
+        const S = schema.timeline_route_sources;
+        await db
+            .update(S)
+            .set({
+                data: JSON.stringify({
+                    ...(JSON.parse(walk.data!) as object),
+                    role: "walk",
+                }),
+            })
+            .where(eq(S.id, walk.id));
+
+        expect(await riderRoutesOf(db, [walk.route_id])).toEqual(new Map());
+        expect(
+            (await drawnLanesOfTransitions(db, [lane.transition_id])).map(
+                (l) => l.id,
+            ),
+        ).toContain(lane.id);
+        // It locks Basic like a drawn path; the riders still don't
+        const rows = (await readBasicRows(db, { marcherIds: IDS })).filter(
+            (r) => r.start === 17 && r.end === 25,
+        );
+        expect(
+            rows
+                .filter((r) => r.laned)
+                .map((r) => [r.transitionId, r.slotIndex]),
+        ).toEqual([[lane.transition_id, lane.slot_index]]);
+
+        // Taking the riders off leaves the walk's lane, route and link
+        const dropped = await db.transaction((tx) =>
+            dropRiderLanesInTransaction(tx, {
+                transitionIds: lanes.map((l) => l.transition_id),
+            }),
+        );
+        expect(dropped).toBe(IDS.length - 1);
+        const after = await blends(db);
+        expect(after.links.map((l) => l.id)).toEqual([walk.id]);
+        expect(after.lanes.map((l) => l.id)).toContain(lane.id);
+        expect(after.routes.map((r) => r.id)).toContain(walk.route_id);
     });
 
     it("splitting the turned move at a count plays the same, and the halves stay the shape's", async ({

@@ -134,14 +134,28 @@ export async function riderRoutesOf(
             shapeKey: sql<number>`json_extract(${S.data}, '$.shapeKey')`,
         })
         .from(S)
-        .where(and(eq(S.kind, "recipe"), inArray(S.route_id, ids)))
+        .where(
+            and(
+                eq(S.kind, "recipe"),
+                isRiderLinkSql(S.data),
+                inArray(S.route_id, ids),
+            ),
+        )
         .all();
     return new Map(rows.map((r) => [r.routeId, Number(r.shapeKey)]));
 }
 
+/**
+ * SQL: whether a `recipe` link's `data` makes its route a turning shape's rider's: role `blend`.
+ * Other recipe links (a walk round a shape, role `walk`) hang on paths that are the marcher's to
+ * keep, so they lock Basic and stay through an edit like any drawn path.
+ */
+export const isRiderLinkSql = (data: SQLWrapper) =>
+    sql`json_extract(${data}, '$.role') = 'blend'`;
+
 /** SQL: whether the route `routeId` names is a turning shape's rider's (see `riderRoutesOf`) */
 export const isRiderRouteSql = (routeId: SQLWrapper) =>
-    sql`EXISTS (SELECT 1 FROM timeline_route_sources s WHERE s.route_id = ${routeId} AND s.kind = 'recipe')`;
+    sql`EXISTS (SELECT 1 FROM timeline_route_sources s WHERE s.route_id = ${routeId} AND s.kind = 'recipe' AND ${isRiderLinkSql(sql`s.data`)})`;
 
 /**
  * Takes the rider lanes (see `riderRoutesOf`) off `transitionIds`, or only off `rows`' slots, with

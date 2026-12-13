@@ -26,6 +26,7 @@ import {
 import { shapeMarksEditedIn, shapeMarksInsertedIn } from "./shapeMarksEdited";
 import {
     deleteRouteSourcesInTransaction,
+    isRiderLinkSql,
     markLaneModelInTransaction,
     slotKey,
 } from "./timelineLanes";
@@ -251,7 +252,7 @@ async function blendLinksOf(
         .where(
             and(
                 eq(S.kind, "recipe"),
-                sql`json_extract(${S.data}, '$.role') = 'blend'`,
+                isRiderLinkSql(S.data),
                 inArray(key, [...keys]),
             ),
         )
@@ -550,7 +551,7 @@ export async function shapeTurnsOutOfTrue(
             key: sql<number>`json_extract(${S.data}, '$.shapeKey')`,
         })
         .from(S)
-        .where(eq(S.kind, "recipe"))
+        .where(and(eq(S.kind, "recipe"), isRiderLinkSql(S.data)))
         .all();
     const keys = keyed.map((k) => Number(k.key));
     const links = await blendLinksOf(db, keys);

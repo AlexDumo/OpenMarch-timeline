@@ -66,6 +66,7 @@ import {
     deleteRouteSourcesInTransaction,
     dropRiderLanesInTransaction,
     firstLanedRow,
+    isRiderLinkSql,
     isRiderRouteSql,
     laneOn,
     lanesOfRoute,
@@ -1123,7 +1124,13 @@ export async function writeRouteCutBeforeInTransaction(
     for (const link of await tx
         .select()
         .from(S)
-        .where(and(eq(S.route_id, cut.routeId), eq(S.kind, "recipe")))
+        .where(
+            and(
+                eq(S.route_id, cut.routeId),
+                eq(S.kind, "recipe"),
+                isRiderLinkSql(S.data),
+            ),
+        )
         .orderBy(asc(S.id))
         .all())
         await tx.insert(S).values({
