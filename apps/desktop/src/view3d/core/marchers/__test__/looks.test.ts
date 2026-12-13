@@ -8,7 +8,6 @@ import {
     BODY_TYPES,
     DEFAULT_BODY_TYPES,
     bassOptions,
-    fillToNumber,
     HEIGHT_CLASSES,
     SKIN_TONES,
     classSuffix,
@@ -20,6 +19,7 @@ import {
     partVisible,
     sectionUniform,
     uniformKey,
+    DRUM_SHELL_COLOR,
 } from "../looks";
 import {
     DEFAULT_GUARD_UNIFORM_PRESET,
@@ -146,7 +146,6 @@ describe("section uniforms", () => {
             "Trumpet",
             "up",
             undefined,
-            0x112233,
             undefined,
             undefined,
             undefined,
@@ -156,12 +155,11 @@ describe("section uniforms", () => {
         );
         expect(flag.options.carry).toEqual(guardCarry("flag6"));
         // colored like the section's own piece would be
-        expect(flag.options.carryColor).toBe(0x112233);
+        expect(flag.options.carryColor).toBe(UNIFORM_PRESETS.westPoint.carry);
         const none = sectionUniform(
             "Trumpet",
             "up",
             undefined,
-            0x112233,
             undefined,
             undefined,
             undefined,
@@ -207,7 +205,6 @@ describe("section uniforms", () => {
                 undefined,
                 undefined,
                 undefined,
-                undefined,
                 winds,
             ).options;
         expect(pick("Trumpet", { finish: "silver" }).finish).toBe("silver");
@@ -237,7 +234,6 @@ describe("section uniforms", () => {
                     undefined,
                     undefined,
                     undefined,
-                    undefined,
                     winds,
                 ),
             );
@@ -247,8 +243,7 @@ describe("section uniforms", () => {
 
     it("gives every guard section the chosen equipment, and no one else", () => {
         const pick = (section: string, guard?: GuardModelId) =>
-            sectionUniform(section, "up", undefined, undefined, guard).options
-                .carry;
+            sectionUniform(section, "up", undefined, guard).options.carry;
         expect(pick("Color Guard")).toEqual({ model: "flag6", family: "flag" });
         expect(pick("Rifle")).toEqual({ model: "rifle", family: "rifle" });
         expect(pick("Color Guard", "sabre")).toEqual({
@@ -289,9 +284,9 @@ describe("section uniforms", () => {
         expect(bodyKey(sectionUniform("Trumpet", "up"))).toBe(
             bodyKey(sectionUniform("Trumpet", "carry")),
         );
-        // the carry and its fill color don't reach the body
+        // the carry and its color don't reach the body
         expect(bodyKey(sectionUniform("Trumpet"))).toBe(
-            bodyKey(sectionUniform("Snare Drum", "up", undefined, 0xc8102e)),
+            bodyKey(sectionUniform("Snare Drum")),
         );
         expect(bodyKey(sectionUniform("Dancer"))).not.toBe(
             bodyKey(sectionUniform("Drum Major")),
@@ -318,14 +313,7 @@ describe("section uniforms", () => {
                 UNIFORM_PRESETS.westPoint.band.options,
             );
             for (const id of UNIFORM_PRESET_IDS) {
-                const p = sectionUniform(
-                    b,
-                    "up",
-                    undefined,
-                    undefined,
-                    undefined,
-                    id,
-                );
+                const p = sectionUniform(b, "up", undefined, undefined, id);
                 expect(p.style).toBe(UNIFORM_PRESETS[id].band.style);
                 expect(p.colors).toEqual(UNIFORM_PRESETS[id].band.colors);
             }
@@ -342,7 +330,6 @@ describe("section uniforms", () => {
                 const u = sectionUniform(
                     g,
                     "up",
-                    undefined,
                     undefined,
                     undefined,
                     "westPoint",
@@ -365,16 +352,7 @@ describe("section uniforms", () => {
             section: string,
             band: "fade" | "military",
             guard: "fade" | "military",
-        ) =>
-            sectionUniform(
-                section,
-                "up",
-                undefined,
-                undefined,
-                undefined,
-                band,
-                guard,
-            );
+        ) => sectionUniform(section, "up", undefined, undefined, band, guard);
         // the band preset never dresses the guard, nor the guard preset the band
         expect(at("Trumpet", "fade", "military").colors).toEqual(
             at("Trumpet", "fade", "fade").colors,
@@ -382,9 +360,9 @@ describe("section uniforms", () => {
         expect(at("Color Guard", "fade", "military").colors).toEqual(
             at("Color Guard", "military", "military").colors,
         );
-        // drum shells take the band's carry, silks the guard's
+        // silks take the guard's carry; drum shells stay purple whatever the band's
         expect(at("Snare", "fade", "military").options.carryColor).toBe(
-            UNIFORM_PRESETS.fade.carry,
+            DRUM_SHELL_COLOR,
         );
         expect(at("Flag", "fade", "military").options.carryColor).toBe(
             UNIFORM_PRESETS.military.carry,
@@ -406,19 +384,11 @@ describe("section uniforms", () => {
         expect(guardUniformPresetOf("prism")).toBe("prism");
     });
 
-    it("groups looks by band vs guard, never by section name or fill", () => {
+    it("groups looks by band vs guard, never by section name", () => {
         // no carry: every band section shares one look, every guard section another
         expect(uniformKey(sectionUniform("Drum Major"))).toBe(
             uniformKey(sectionUniform("Soloist")),
         );
-        expect(
-            uniformKey(sectionUniform("Drum Major", "up", undefined, 0xc8102e)),
-        ).toBe(
-            uniformKey(sectionUniform("Soloist", "up", undefined, 0x10ff10)),
-        );
-        expect(
-            uniformKey(sectionUniform("Dancer", "up", undefined, 0xc8102e)),
-        ).toBe(uniformKey(sectionUniform("Dancer")));
         expect(sectionUniform("Color Guard").colors).toEqual(
             sectionUniform("Dancer").colors,
         );
@@ -430,25 +400,30 @@ describe("section uniforms", () => {
         );
     });
 
-    it("keeps the 2D fill off the uniform; it only colors what the section carries", () => {
-        const red = sectionUniform("Snare", "up", undefined, 0xc8102e);
-        expect(red.colors).toEqual(sectionUniform("Snare").colors);
-        expect(red.options.carryColor).toBe(0xc8102e);
-        expect(sectionUniform("Snare").options.carryColor).toBe(
-            UNIFORM_PRESETS.westPoint.carry,
-        );
-        expect(
-            sectionUniform("Drum Major", "up", undefined, 0xc8102e).options
-                .carryColor,
-        ).toBeNull();
+    it("colors drum shells OpenMarch purple whatever the preset (ADR 0015, 2026-12-08)", () => {
+        for (const id of UNIFORM_PRESET_IDS)
+            for (const section of ["Snare", "Tenors", "Bass Drum"])
+                expect(
+                    sectionUniform(section, "up", undefined, undefined, id)
+                        .options.carryColor,
+                ).toBe(DRUM_SHELL_COLOR);
+        expect(DRUM_SHELL_COLOR).toBe(0x6442ff);
+        expect(sectionUniform("Drum Major").options.carryColor).toBeNull();
     });
 
-    it("paints the preset's silk pattern only on carries without a fill", () => {
+    it("gives plain silks the uniform's color, under the preset's pattern", () => {
+        for (const id of GUARD_UNIFORM_PRESET_IDS)
+            expect(
+                sectionUniform(
+                    "Flag",
+                    "up",
+                    undefined,
+                    undefined,
+                    "westPoint",
+                    id,
+                ).options.carryColor,
+            ).toBe(UNIFORM_PRESETS[id].carry);
         expect(sectionUniform("Color Guard").options.silk).toBe("sash");
-        expect(
-            sectionUniform("Color Guard", "up", undefined, 0xc8102e).options
-                .silk,
-        ).toBeNull();
         expect(sectionUniform("Drum Major").options.silk).toBeNull();
         for (const id of GUARD_UNIFORM_PRESET_IDS) {
             const silk = UNIFORM_PRESETS[id].silk;
@@ -456,7 +431,6 @@ describe("section uniforms", () => {
                 sectionUniform(
                     "Flag",
                     "up",
-                    undefined,
                     undefined,
                     undefined,
                     "westPoint",
@@ -478,10 +452,6 @@ describe("section uniforms", () => {
                     expect(c).toBeLessThanOrEqual(0xffffff);
                 }
         }
-    });
-
-    it("turns a 2D fill into an sRGB number", () => {
-        expect(fillToNumber({ r: 200, g: 16, b: 46, a: 1 })).toBe(0xc8102e);
     });
 
     it("hides exactly the parts the shader would discard", () => {
