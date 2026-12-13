@@ -514,6 +514,7 @@ const placedCanRecalculate = (box: PlacedBox) => {
     // A group's marchers stand where they were grouped, each on their own spot (#603)
     return (
         !!field &&
+        !box.kind.asIs &&
         recalculatePlaced(box, shapeContextFor(field), {
             origins: originsOf(box),
             sources: placedSources(field, box),

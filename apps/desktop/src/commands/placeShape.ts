@@ -7,6 +7,7 @@ import { idSchema } from "@/agents/agentIds";
 import { showRevision } from "@/agents/showRevision";
 import { getMarcherRowsIncludingItems } from "@/db-functions/marcher";
 import { readShapeRecipesOf } from "@/db-functions/shapeRecipes";
+import { rememberedOrderAt } from "@/db-functions/rememberedOrder";
 import { readTimelineEndBeats } from "@/db-functions/timelines";
 import { lockedItemMarcherIdsInTransaction } from "@/db-functions/lockedItems";
 import type { DbTransaction } from "@/db-functions/types";
@@ -35,13 +36,18 @@ import { boxTool } from "@/shapes/box/boxTool";
 import { filesBox, ranksOf } from "@/shapes/box/boxGeometry";
 import { circleTool } from "@/shapes/circle/circleTool";
 import { intervalFor, outlineCircle } from "@/shapes/circle/circleGeometry";
-import type { LineParams } from "@/shapes/line/lineGeometry";
+import { isClosed, type LineParams } from "@/shapes/line/lineGeometry";
 import { lineTool, pivoted } from "@/shapes/line/lineTool";
 import {
     assignMarchersOf,
     shapeContextAt,
 } from "@/shapes/field/shapeFieldContext";
-import { choicesOn, orderRefusal, type MenuChoice } from "@/shapes/assign";
+import {
+    choicesOn,
+    orderRefusal,
+    type AssignMarcher,
+    type MenuChoice,
+} from "@/shapes/assign";
 import { groupTool } from "@/shapes/group/groupTool";
 import { SMOOTH } from "@/shapes/line/lineGeometry";
 import { GROUP_MIN, groupPlacement } from "@/shapes/placed/groupMarchers";
@@ -465,6 +471,14 @@ function clickedLineOf(
                 "a line at least 0.5 steps long",
             ),
         };
+    // Repeated points count once, so a closed line needs 3 different ones
+    if (spec.closed && !isClosed(built as LineParams))
+        return {
+            refusal: invalid(
+                shapeParam("closed"),
+                "at least 3 different points to close a line",
+            ),
+        };
     return { kind: lineTool, params: built };
 }
 
@@ -814,20 +828,34 @@ async function runPlaceShape(
     const lines = made.kind.ordered
         ? await readPlacedShapesAt(ctx.db, plan.beat, resolver)
         : [];
-    const marchers = assignMarchersOf({
+    const assigned = assignMarchersOf({
         ids,
         marchers: rows.map(dbMarcherToMarcher),
         at,
         from,
         lines,
     });
+    // Marchers in no placed Line take the order set by hand where they start, as the person's
+    // Shape tool does (`useHandOrder`), so Keep order follows Set order
+    const marchers =
+        assigned.length > 1 && assigned.every((m) => m.along === undefined)
+            ? withHandOrder(
+                  assigned,
+                  await rememberedOrderAt(
+                      ctx.db,
+                      assigned.map((m) => m.id),
+                      start ?? plan.beat,
+                  ),
+              )
+            : assigned;
     const counts =
         selection.kind === "range" ? selection.end - selection.start : null;
     const choice = order === undefined ? undefined : orderChoiceOfAgent(order);
     if (choice !== undefined) {
+        if (!choicesOn(made.kind).includes(choice as MenuChoice))
+            return orderRefusalFor("order", made.kind, null);
         const why = orderRefusal(marchers, choice);
-        if (!choicesOn(made.kind).includes(choice as MenuChoice) || why)
-            return orderRefusalFor("order", made.kind, why);
+        if (why) return orderRefusalFor("order", made.kind, why);
     }
     // Grouped where they stand (#603), or the shape as the tool places it
     const planned: Pick<PlannedShape, "placement" | "issues"> | null =
@@ -991,3 +1019,15 @@ export const placeShapeCommand: CommandDefinition<PlaceShapeParams> = {
     stepPage: ({ when }) => ("page" in when ? when.page : null),
     run: runPlaceShape,
 };
+
+/** `marchers` placed along `order` (ids, first to last) when it is exactly them, as `takeHandOrder` */
+function withHandOrder(
+    marchers: AssignMarcher[],
+    order: readonly number[] | null,
+): AssignMarcher[] {
+    const place = new Map(order?.map((id, i) => [id, i]));
+    return place.size === marchers.length &&
+        marchers.every((m) => place.has(m.id))
+        ? marchers.map((m) => ({ ...m, along: place.get(m.id)! }))
+        : marchers;
+}

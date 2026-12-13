@@ -1561,6 +1561,17 @@ describeDbTests("place_shape", (it) => {
                 closed: true,
             }),
         ).toMatchObject({ ok: false, param: "shape.closed" });
+        // A repeated point counts once: 3 points, 2 different, can't close
+        expect(
+            await refused({
+                points: [
+                    { x_steps: 0, y_steps: 20 },
+                    { x_steps: 4, y_steps: 20 },
+                    { x_steps: 4, y_steps: 20 },
+                ],
+                closed: true,
+            }),
+        ).toMatchObject({ ok: false, param: "shape.closed" });
         expect(await readAllShapeRecipes(db)).toHaveLength(0);
     });
 
@@ -1664,7 +1675,11 @@ describeDbTests("place_shape", (it) => {
                 },
                 order: "keep_order",
             }),
-        ).toMatchObject({ ok: false, param: "order" });
+        ).toMatchObject({
+            ok: false,
+            param: "order",
+            expected: expect.stringContaining("on this kind of shape"),
+        });
         expect(await readAllShapeRecipes(db)).toHaveLength(0);
 
         // Reverse is saved as the line's order
@@ -1678,6 +1693,55 @@ describeDbTests("place_shape", (it) => {
         ).toMatchObject({ ok: true });
         const [recipe] = await readAllShapeRecipes(db);
         expect(recipe).toMatchObject({ orderMode: "keep", reverse: true });
+    });
+
+    it("keeps an order set by hand, as the person's Shape tool does", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        await startTimelineResolver(db);
+        const page2 = await page2Of(db);
+        const page1 = pageFlags((await readShowTiming(db)).pages).find(
+            (f) => f.range?.end === 9,
+        )!.page.id;
+        const line = {
+            kind: "line",
+            start: { x_steps: -10, y_steps: 20 },
+            end: { x_steps: 10, y_steps: 20 },
+        };
+        const keep = () =>
+            agentPlaces({
+                performers: IDS.map((id) => `m_${id}`),
+                when: { page: `pg_${page2}` },
+                shape: line,
+                order: "keep_order",
+            });
+        // No order yet: refused, as the menu greys it out
+        expect(await keep()).toMatchObject({ ok: false, param: "order" });
+        const order = [...IDS].reverse();
+        const show = openShow() ?? showOpened("Show");
+        const tools = new Map(allAgentTools().map((t) => [t.listing.name, t]));
+        const set = await runAgentCall(
+            call("set_marcher_order", {
+                show: show.id,
+                action: "set",
+                performers: order.map((id) => `m_${id}`),
+                when: { page: `pg_${page1}` },
+            }),
+            tools,
+            new AbortController().signal,
+        );
+        expect(set.result).toMatchObject({ ok: true });
+        await timelineResolverSettled();
+        expect(await keep()).toMatchObject({ ok: true });
+        // The leader takes the line's first spot, the last its last
+        const [recipe] = await readAllShapeRecipes(db);
+        expect(recipe).toMatchObject({ orderMode: "keep" });
+        const slotOf = new Map(
+            recipe!.members.map((m) => [m.marcherId, m.slot]),
+        );
+        const slots = order.map((id) => slotOf.get(id)!);
+        expect([...slots].sort((a, b) => a - b)).toEqual(slots);
     });
 
     it("groups performers where they stand as the person's Group does, one step undone and redone", async ({

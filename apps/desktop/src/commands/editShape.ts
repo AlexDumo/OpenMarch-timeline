@@ -1677,11 +1677,18 @@ async function laidOut(
                     "a shape that isn't a group: a group's performers stay where they were grouped",
                 ),
             };
+        if (placedOrderChoice(box) === "hand")
+            return {
+                refusal: invalid(
+                    "recalculate",
+                    "a shape whose order isn't by_hand: by_hand keeps its picks, so set another order",
+                ),
+            };
         if (box.recipe.members.length < box.spots)
             return {
                 refusal: invalid(
                     "recalculate",
-                    "a shape with no empty spots: set columns, rows or spacing to lay it out again",
+                    "a shape with no empty spots: set columns or rows to lay it out again",
                 ),
             };
     }
@@ -1915,7 +1922,7 @@ async function runEditShape(
                 changed: {
                     marchers: nobodyMoves ? [] : editing,
                     // A carried edit writes a new copy whose shape id isn't assigned yet
-                    ...(carried && paramsChanged
+                    ...(carried && (paramsChanged || !nobodyMoves)
                         ? {}
                         : { shapes: [box.recipe.id] }),
                 },
