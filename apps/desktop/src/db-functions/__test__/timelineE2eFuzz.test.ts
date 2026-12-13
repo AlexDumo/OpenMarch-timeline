@@ -64,6 +64,8 @@ import {
 } from "../timelinePointMoves";
 import { TimelineEditRefusedError } from "@/timeline/timelineEditRefusals";
 import { readPageGrid } from "../timelinePageGrid";
+import { readBasicRows } from "../basicRows";
+import { marcherSimpleOnBox } from "@/timeline/basicSimple";
 import { boxTool } from "@/shapes/box/boxTool";
 import { DEFAULT_PIVOT } from "@/shapes/frame/frame";
 import { shapeTurn, turnShape } from "@/shapes/frame/gestures";
@@ -904,14 +906,35 @@ function makeGenerators(rand: Rand, v06: boolean, tags: EditTags) {
         }),
         op("Basic remove point in a turn", async (tx) => {
             const box = await pickPageInTurn(tx, pick);
-            if (!box) return false;
-            const ends = (await assignmentsOf(tx)).filter(
-                (r) =>
-                    box.members.includes(r.marcher_id) &&
-                    r.end_beat > box.start &&
-                    r.end_beat < box.end,
-            );
-            if (!ends.length) return false;
+            if (!box || box.end - box.start < 2) return false;
+            const endsInside = async () =>
+                (await assignmentsOf(tx)).filter(
+                    (r) =>
+                        box.members.includes(r.marcher_id) &&
+                        r.end_beat > box.start &&
+                        r.end_beat < box.end,
+                );
+            let ends = await endsInside();
+            if (!ends.length) {
+                // None yet: a member is first set where it stands at a count inside, as a
+                // Basic edit before would have done
+                const marcherId = pick(box.members);
+                const at = ri(box.start + 1, box.end - 1);
+                const [x, y] = createResolver(
+                    (await readTimelineTables(tx)).snapshot,
+                ).positionAt(marcherId, at);
+                await basic(() =>
+                    setPositionsAtBeatInTransaction({
+                        tx,
+                        beat: at,
+                        box,
+                        moves: [{ marcherId, x, y }],
+                        keepUnchanged: true,
+                    }),
+                );
+                ends = await endsInside();
+                if (!ends.length) return false;
+            }
             const beat = pick(ends).end_beat;
             await basic(() =>
                 removePositionAtBeatInTransaction({
@@ -1146,8 +1169,8 @@ const pickMarkPair = (
 };
 
 /**
- * A page's box inside two consecutive marks of one shape, with the earlier mark's members, picked
- * by `pick`, or undefined
+ * A page's box inside two consecutive marks of one shape, with the earlier mark's members that
+ * Basic can edit there, picked by `pick`, or undefined
  */
 const pickPageInTurn = async (tx: DbTransaction, pick: Rand["pick"]) => {
     const marks = await shapeMarksOf(tx);
@@ -1168,10 +1191,19 @@ const pickPageInTurn = async (tx: DbTransaction, pick: Rand["pick"]) => {
     }
     if (!boxes.length) return undefined;
     const { start, end, recipeId } = pick(boxes);
-    const members = (await shapeMembersOf(tx, recipeId)).map(
-        (m) => m.marcherId,
+    const listed = (await shapeMembersOf(tx, recipeId)).map((m) => m.marcherId);
+    // Only the members Basic can edit there; the rest would refuse the edit
+    const rows = await readBasicRows(tx, { marcherIds: listed });
+    const members = listed.filter(
+        (id) =>
+            marcherSimpleOnBox(
+                rows.filter(
+                    (r) => r.marcherId === id && r.start < end && r.end > start,
+                ),
+                { start, end },
+            ).simple,
     );
-    return { start, end, members };
+    return members.length ? { start, end, members } : undefined;
 };
 
 /** Basic's refusal of a marcher it can't edit (not simple) as a timeline rejection */
