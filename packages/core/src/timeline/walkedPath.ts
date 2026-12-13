@@ -24,14 +24,17 @@ import {
     resolveAdjust,
     routePath,
     routePiecePoint,
+    walkedPoint,
     type GroupLeg,
     type GroupMemberWalk,
     type GroupSchedule,
+    type LaneWalk,
     type ResolvedAdjust,
     type RoutePath,
     type RouteWalk,
 } from "./geom";
 import { exactWalker, type ExactPath, type ExactWalker } from "./exactPath";
+import { frameCircle, frameMotion, type FrameMotion } from "./frame";
 import type {
     Beat,
     FtlEntryInfo,
@@ -39,6 +42,7 @@ import type {
     Resolver,
     SpanInfo,
     TimelineSnapshot,
+    RouteFrame,
     TransitionRow,
     XY,
 } from "./types";
@@ -540,6 +544,63 @@ function exactLanePieces(walker: ExactWalker, A: XY, B: XY): Piece[] {
     return out;
 }
 
+/**
+ * R-21: a walk inside a frame as pieces. `inner` is the walk worked out in the start pose (to the
+ * end spot pulled into it) over the same progress, and `at(u)` the resolver's own point at
+ * progress `u`. A marcher that stands still in the form rides it: round true arcs (at most a
+ * quarter turn each) when the form only turns about a pivot that stays put, in a straight line
+ * when it doesn't turn or the marcher is the pivot. Anything else is points within the tolerance
+ * (R-20 item 5), with a knot where the inner walk changes piece and every sixteenth of a turn.
+ */
+function framedPieces(
+    motion: FrameMotion,
+    inner: readonly Piece[],
+    A: XY,
+    B: XY,
+    at: (u: number) => XY,
+): Piece[] {
+    const { frame } = motion;
+    const point = (u: number): XY => (u <= 0 ? A : u >= 1 ? B : at(u));
+    const still = inner.every((piece) => {
+        const shape = piece.cut(0, 1);
+        return shape.kind === "line" && dist(shape.from, shape.to) < EPS_GEOM;
+    });
+    if (still) {
+        // No turn, the marcher is the pivot, or a turn too small to move it (its arc is shorter
+        // than the geometric scale, so R-20 item 6 would drop it and EP-3 refuse it): a line
+        const radius = dist(A, frame.at);
+        if (
+            frame.turn === 0 ||
+            radius < EPS_GEOM ||
+            radius * Math.abs(frame.turn) < EPS_GEOM
+        )
+            return [linePiece(0, 1, A, B)];
+        const circle = frameCircle(frame, A, EPS_GEOM);
+        if (circle)
+            return arcPieces(
+                0,
+                1,
+                circle.center,
+                circle.radius,
+                circle.startAngle,
+                frame.turn,
+                point,
+            );
+    }
+    const knots = new Set<number>();
+    for (const piece of inner) knots.add(piece.pa).add(piece.pb);
+    const n = Math.max(4, Math.ceil(Math.abs(frame.turn) / (Math.PI / 8)));
+    for (let i = 1; i < n; i++) knots.add(i / n);
+    return [
+        sampledPiece(
+            0,
+            1,
+            point,
+            [...knots].filter((k) => k > 0 && k < 1).sort((a, b) => a - b),
+        ),
+    ];
+}
+
 /** A group lane's walk (R-14 group schedule, R-14′ Adjust) as pieces (R-20 items 4 and 5). */
 function groupPieces(walk: GroupMemberWalk): Piece[] {
     const { schedule, A, B, offset, first, last, adjust } = walk;
@@ -738,6 +799,11 @@ interface FtlTrail {
     drawn: { start: number; path: RoutePath } | null;
     /** The destination as walked, the line through the spots (R-13′), or none (R-13″) */
     dest: { corners: XY[]; cum: number[] } | null;
+    /**
+     * R-21: the trail route's frame; the trail above is then in the start pose, worked out to the
+     * spots pulled into it. null for none
+     */
+    motion: FrameMotion | null;
 }
 
 /**
@@ -771,6 +837,15 @@ export function createWalkedPaths(
         let w = exactWalkers.get(path);
         if (!w) exactWalkers.set(path, (w = exactWalker(path)));
         return w;
+    };
+    const motions = new WeakMap<object, FrameMotion>();
+    /** R-21: the frame of a route's geometry, ready to walk in; null for none */
+    const motionOf = (geometry: { frame?: RouteFrame }): FrameMotion | null => {
+        const frame = geometry.frame;
+        if (!frame) return null;
+        let m = motions.get(frame);
+        if (!m) motions.set(frame, (m = frameMotion(frame)));
+        return m;
     };
     let lanes: Map<string, LaneRow> | null = null;
 
@@ -832,11 +907,18 @@ export function createWalkedPaths(
         if (trail) return trail;
         const reverse = t.params?.reverse === true;
         const along = t.params?.ends === "along";
+        const route =
+            t.route == null ? null : (host.routes?.[t.route]?.geometry ?? null);
+        // R-21: with a frame on the trail route, the trail is worked out to the spots pulled into
+        // the start pose
+        const motion = route ? motionOf(route) : null;
         // the destination as walked (R-13′), entered from its far end when reversed (R-12′)
         let dest: FtlTrail["dest"] = null;
         let L = 0;
         if (!along) {
-            const spots = spotsOf(t);
+            const spots = motion
+                ? spotsOf(t).map((xy) => motion.pull(xy))
+                : spotsOf(t);
             const line = spots.length ? [...spots] : [[0, 0] as XY];
             if (reverse) line.reverse();
             const cum = cumOf(line);
@@ -848,8 +930,6 @@ export function createWalkedPaths(
         const origins = entry.members.map((id) =>
             resolver.positionAt(id, t.start),
         );
-        const route =
-            t.route == null ? null : (host.routes?.[t.route]?.geometry ?? null);
         // the resolver's own trail (R-9, R-9′, R-13″), for the drawn part and where it starts
         const made = along
             ? makeAlongTrail(origins, route)
@@ -878,6 +958,7 @@ export function createWalkedPaths(
             destOffset: made.destOffset,
             drawn: made.drawn ?? null,
             dest,
+            motion,
         };
         trails.set(t.id, trail);
         return trail;
@@ -949,7 +1030,7 @@ export function createWalkedPaths(
         const total = d1 - d0 + straight;
         if (!(total >= EPS_GEOM)) return [];
         const trail = trailOf(t, entry);
-        const { pre, cum, destOffset, drawn, dest } = trail;
+        const { pre, cum, destOffset, drawn, dest, motion } = trail;
         const progressOf = (d: number) => (d - d0) / total;
         const preEnd = drawn ? drawn.start : destOffset;
         const out = polylinePieces(
@@ -965,7 +1046,9 @@ export function createWalkedPaths(
             );
         if (entry.along) {
             if (straight > 0) {
-                const target = order.targets.get(entry.members[q]!)!;
+                const spot = order.targets.get(entry.members[q]!)!;
+                // R-21: in the start pose, to the spot pulled into it
+                const target = motion ? motion.pull(spot) : spot;
                 out.push(
                     linePiece(progressOf(d1), 1, entry.along.turn[q]!, target),
                 );
@@ -991,7 +1074,17 @@ export function createWalkedPaths(
         if (t.style === "follow_the_leader") {
             const order = orderOf(t);
             const q = founding ? order.qOf.get(span.marcherId) : undefined;
-            if (q !== undefined) return ftlPieces(t, order, q);
+            if (q !== undefined) {
+                const inner = ftlPieces(t, order, q);
+                const { motion } = trailOf(t, order.entry);
+                if (!motion) return inner;
+                // R-21: the trail is carried along by its route's frame
+                const target = order.targets.get(span.marcherId)!;
+                const length = t.end - t.start;
+                return framedPieces(motion, inner, A, target, (u) =>
+                    resolver.positionAt(span.marcherId, t.start + u * length),
+                );
+            }
             // R-11: a join or resume walks straight to its target
             const target = order.targets.get(span.marcherId);
             return target ? [linePiece(0, 1, A, target)] : [];
@@ -1005,27 +1098,64 @@ export function createWalkedPaths(
                 throw new Error(
                     `lane on ${t.id}:${lane.slot} has no route ${lane.route} (I-D3)`,
                 );
-            const route: RouteWalk = geometry;
-            const exact = host.routes?.[lane.route]?.exact;
-            if (exact) return exactLanePieces(exactWalkerOf(exact), A, B);
-            if (lane.offset) {
-                const schedule = scheduleOf(lane.route, route);
-                return groupPieces(
-                    groupMemberWalk(
-                        schedule,
-                        A,
-                        B,
-                        lane.offset,
-                        adjustOf(lane, schedule, route),
-                    ),
-                );
-            }
-            if (route.points.length === 0 && !route.toBulge)
-                return [linePiece(0, 1, A, B)];
-            return routePieces(routePath(A, route.points, B, route));
+            const motion = motionOf(geometry);
+            if (!motion) return lanePieces(lane, geometry, A, B);
+            // R-21: the lane's walk in the start pose, to the spot pulled into it, carried along
+            // by the route's frame; its points are the resolver's own (`walkedPoint`)
+            const walk: LaneWalk = {
+                ...laneWalkOf(lane, geometry),
+                frame: motion,
+            };
+            return framedPieces(
+                motion,
+                lanePieces(lane, geometry, A, motion.pull(B)),
+                A,
+                B,
+                (u) => walkedPoint(t, A, B, u, walk, true),
+            );
         }
         if (t.style === "arc") return bulgePieces(A, B, t.params?.bulge ?? 0);
         return [linePiece(0, 1, A, B)];
+    }
+
+    /** A founding walk of `lane` from `A` to `B`, leaving out its route's frame (R-14′, R-21). */
+    function lanePieces(
+        lane: LaneRow,
+        route: RouteWalk,
+        A: XY,
+        B: XY,
+    ): Piece[] {
+        const exact = host.routes?.[lane.route]?.exact;
+        if (exact) return exactLanePieces(exactWalkerOf(exact), A, B);
+        if (lane.offset) {
+            const schedule = scheduleOf(lane.route, route);
+            return groupPieces(
+                groupMemberWalk(
+                    schedule,
+                    A,
+                    B,
+                    lane.offset,
+                    adjustOf(lane, schedule, route),
+                ),
+            );
+        }
+        if (route.points.length === 0 && !route.toBulge)
+            return [linePiece(0, 1, A, B)];
+        return routePieces(routePath(A, route.points, B, route));
+    }
+
+    /** What the resolver walks for `lane` (R-14′), as `walkedPoint` reads it, without a frame. */
+    function laneWalkOf(lane: LaneRow, route: RouteWalk): LaneWalk {
+        const exact = host.routes?.[lane.route]?.exact;
+        if (exact) return { route, offset: null, exact: exactWalkerOf(exact) };
+        if (!lane.offset) return { route, offset: null };
+        const schedule = scheduleOf(lane.route, route);
+        return {
+            route,
+            offset: lane.offset,
+            schedule,
+            adjust: adjustOf(lane, schedule, route),
+        };
     }
 
     function collect(

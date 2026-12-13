@@ -3,6 +3,7 @@ import {
     createResolver,
     createTimelineOracleForTesting,
     validatePathParams,
+    validateRouteGeometry,
     type TimelineSnapshot,
 } from "@openmarch/core";
 import type { TimelineFixture } from "../fixtures/fixtureTypes";
@@ -122,7 +123,7 @@ const expectResolverMatchesOracle = (show: TimelineSnapshot) => {
 };
 
 describe("fixture registry", () => {
-    it("offers G1 to G13 (with G8b) and the QA-SC scenarios", () => {
+    it("offers G1 to G13 (with G8b), the QA-SC scenarios and the frame sample", () => {
         expect(TIMELINE_FIXTURES.map((f) => f.name)).toEqual([
             "G1",
             "G2",
@@ -141,6 +142,7 @@ describe("fixture registry", () => {
             "QA-SC-03",
             "QA-SC-05",
             "QA-SC-11",
+            "Turning box",
         ]);
     });
 
@@ -191,6 +193,51 @@ describe("fixed fixtures", () => {
         expectAt("G12", 4, 10, [8, 6]);
         expectAt("G13", 2, 14, [10.5, 14]);
         expectAt("G13", 3, 20, [4, 14]);
+    });
+});
+
+describe("Turning box (R-21 frames)", () => {
+    const { show } = buildTimelineFixture("Turning box");
+    const resolver = createResolver(show);
+    const d2 = (a: readonly number[], b: readonly number[]) =>
+        Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!);
+
+    it("gives every marcher of every move its own lane on a route with a valid frame", () => {
+        const routes = Object.values(show.routes ?? {});
+        expect(routes).toHaveLength(48);
+        for (const r of routes) {
+            expect(r.geometry.frame).toBeDefined();
+            expect(validateRouteGeometry(r.geometry)).toEqual({ ok: true });
+        }
+        const lanes = Object.values(show.lanes ?? {});
+        expect(lanes).toHaveLength(48);
+        expect(new Set(lanes.map((l) => l.route)).size).toBe(48);
+        expect(lanes.every((l) => l.offset === null)).toBe(true);
+    });
+
+    it("wheels about its planted front-left corner, each marcher on a circle about it", () => {
+        const corner = show.marchers[0]!.home;
+        for (let b = 0; b <= 8; b += 0.25) {
+            expect(resolver.positionAt(1, b)).toEqual(corner);
+            for (const { id, home } of show.marchers)
+                expect(
+                    Math.abs(
+                        d2(resolver.positionAt(id, b), corner) -
+                            d2(home, corner),
+                    ),
+                ).toBeLessThan(1e-9);
+        }
+    });
+
+    it("lands every marcher on its spot at the end of each move", () => {
+        for (const t of Object.values(show.transitions))
+            show.assignments
+                .filter((a) => a.transition === t.id)
+                .forEach((a) =>
+                    expect(resolver.positionAt(a.marcher, t.end)).toEqual(
+                        t.points![a.slot],
+                    ),
+                );
     });
 });
 
