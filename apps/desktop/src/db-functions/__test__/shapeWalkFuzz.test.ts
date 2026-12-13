@@ -45,13 +45,14 @@ import {
  * placed on page 1 (the starting spots) and walked over the first move.
  *
  * The edits are the ones a walk reads: a member dragged at the shape's mark, on page 1, or on a
- * page that only carries the shape (where the walk lands, or the page after); two members
+ * page that only carries the shape (where the walk lands, or the page after; in Expert or Basic,
+ * which ends a walker's walk); two members
  * trading starting spots; the mark's circle made wider or narrower (with and without its members
  * moving onto it); the walk's move or the next made longer or shorter; counts added or taken out
  * around the walk; a path drawn over a member's walk; cuts in the walk (and in its parts); the
  * shape ungrouped on its page or on the page after; another shape taking some of its members; the
  * mark deleted; a page deleted; a member deleted; and the walk done again from the mark or from
- * the next page's carried shape.
+ * the next page's carried shape, in Expert or Basic.
  *
  * Runs `SHAPE_WALK_FUZZ_RUNS` sequences (default 8, a few seconds) from the seed
  * `SHAPE_WALK_FUZZ_SEED` (default a fixed one; `random` for a new one each run). A failure prints
@@ -73,6 +74,7 @@ type Step =
           next: boolean;
           dx: number;
           dy: number;
+          basic: boolean;
       }
     | { kind: "counts"; insert: boolean; at: number; keep: boolean }
     | { kind: "ungroup"; later: boolean }
@@ -84,7 +86,7 @@ type Step =
     | { kind: "draw"; member: number; next: boolean }
     | { kind: "cut"; at: number; next: boolean }
     | { kind: "deleteMark" }
-    | { kind: "walk"; spots: number; next: boolean }
+    | { kind: "walk"; spots: number; next: boolean; basic: boolean }
     | { kind: "undo" }
     | { kind: "redo" };
 
@@ -149,6 +151,7 @@ const step: fc.Arbitrary<Step> = fc.oneof(
             next: fc.boolean(),
             dx: fc.constantFrom(0, 0.5, 4),
             dy: fc.constantFrom(0, -3),
+            basic: fc.boolean(),
         }),
     },
     {
@@ -195,6 +198,7 @@ const step: fc.Arbitrary<Step> = fc.oneof(
             kind: fc.constant("walk" as const),
             spots: fc.constantFrom(-5, -1, 2, 7, N, 2 * N + 1),
             next: fc.boolean(),
+            basic: fc.boolean(),
         }),
     },
     { weight: 2, arbitrary: fc.constant({ kind: "undo" as const }) },
@@ -259,6 +263,16 @@ const range = (move: {
     kind: "range",
     start: move.start_beat,
     end: move.end_beat,
+});
+
+/** Basic's edit at a move's end, on its page (refused when the move isn't one page's) */
+const pointAtEnd = (move: {
+    start_beat: number;
+    end_beat: number;
+}): TimelineEditTarget => ({
+    kind: "point",
+    beat: move.end_beat,
+    box: { start: move.start_beat, end: move.end_beat },
 });
 
 /** A line shape, for another shape taking some of the circle's members */
@@ -327,7 +341,7 @@ async function run(
                 );
                 await moveMarchersInTarget({
                     db,
-                    target: range(move),
+                    target: s.basic ? pointAtEnd(move) : range(move),
                     moves: [{ marcherId: m, x: x + s.dx, y: y + s.dy }],
                     keepUnchanged: true,
                 });
@@ -510,7 +524,7 @@ async function run(
                 const move = s.next ? next : walkMove;
                 const done = await walkShapeRound({
                     db,
-                    target: range(move),
+                    target: s.basic ? pointAtEnd(move) : range(move),
                     shapeKey,
                     spots: s.spots,
                 });

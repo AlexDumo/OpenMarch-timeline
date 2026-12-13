@@ -35,7 +35,16 @@
  * unlinked. Nothing is shown; the upkeep returns `linksEnded`. Moving end spots with the start shape, members joining
  * and leaving, and the label are the link's next step (P6).
  */
-import { and, eq, inArray, lte, notInArray, sql } from "drizzle-orm";
+import {
+    and,
+    eq,
+    inArray,
+    isNull,
+    lte,
+    notInArray,
+    sql,
+    type SQL,
+} from "drizzle-orm";
 import {
     createResolver,
     retimeExactPath,
@@ -63,6 +72,7 @@ import {
     type StoredShapeRecipe,
 } from "./shapeRecipes";
 import { writeExactPathInTransaction } from "./timelineRouteGeometry";
+import { sweepOrphanRoutesInTransaction } from "./timelineLanes";
 
 /** The `role` of a walk's link */
 export const SHAPE_WALK_ROLE = "walk";
@@ -376,6 +386,67 @@ const isWalkLink = () =>
         eq(schema.timeline_route_sources.kind, "recipe"),
         sql`json_extract(${schema.timeline_route_sources.data}, '$.role') = ${SHAPE_WALK_ROLE}`,
     );
+
+/**
+ * SQL: whether route `routeId` (a column) is a walk's, linked to its shape. Basic doesn't count its
+ * lane as a drawn path (`basicRows.ts`): a Basic edit of its row ends the walk
+ * (`dropWalkLanesInTransaction`), as a turning shape's rider lane is the shape's (#355).
+ */
+export const isWalkRouteSql = (routeId: SQL): SQL =>
+    sql`EXISTS (SELECT 1 FROM timeline_route_sources ws WHERE ws.route_id = ${routeId} AND ws.kind = 'recipe' AND json_extract(ws.data, '$.role') = ${SHAPE_WALK_ROLE})`;
+
+/**
+ * **A Basic edit of a walker's row ends its walk** (#1208): the own lanes of `slots` that walk
+ * round a shape go, with their routes and links, so the rows walk straight to wherever the edit
+ * puts them. Walking round the shape again lays a new walk after it. Other lanes are left alone.
+ */
+export async function dropWalkLanesInTransaction(
+    tx: DbTransaction,
+    slots: readonly { transitionId: number; slotIndex: number }[],
+): Promise<void> {
+    if (slots.length === 0) return;
+    const L = schema.timeline_lanes;
+    const transitionIds = [...new Set(slots.map((s) => s.transitionId))];
+    const wanted = new Set(
+        slots.map((s) => `${s.transitionId}:${s.slotIndex}`),
+    );
+    const lanes = (
+        await tx
+            .select({
+                id: L.id,
+                routeId: L.route_id,
+                transitionId: L.transition_id,
+                slot: L.slot_index,
+            })
+            .from(L)
+            .where(
+                and(
+                    inArray(L.transition_id, transitionIds),
+                    isNull(L.offset_x),
+                    isWalkRouteSql(sql`${L.route_id}`),
+                ),
+            )
+            .all()
+    ).filter((l) => wanted.has(`${l.transitionId}:${l.slot}`));
+    if (lanes.length === 0) return;
+    const S = schema.timeline_route_sources;
+    await tx.delete(S).where(
+        and(
+            inArray(
+                S.route_id,
+                lanes.map((l) => l.routeId),
+            ),
+            isWalkLink(),
+        ),
+    );
+    await tx.delete(L).where(
+        inArray(
+            L.id,
+            lanes.map((l) => l.id),
+        ),
+    );
+    await sweepOrphanRoutesInTransaction(tx);
+}
 
 /** Whether the show has any walk round a shape: one cheap read, so an edit of a show without is free */
 export async function hasShapeWalks(

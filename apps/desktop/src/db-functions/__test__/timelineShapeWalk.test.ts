@@ -297,6 +297,68 @@ describeDbTests("Walk round a shape: the data", (it) => {
         expect(await walksAreTrue(db)).toEqual([]);
     });
 
+    it("Basic doesn't lock walkers: walking again replaces the walk, and a walker dragged at its end leaves it, walking straight", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { shapeKey, members } = await placeCircle(db);
+        await walk(db, shapeKey, 3);
+        const { b } = await moves(db);
+        const page = { start: b.start_beat, end: b.end_beat };
+        const atEnd = {
+            kind: "point",
+            beat: page.end,
+            box: page,
+        } as const;
+
+        // Walking again on the page in Basic: the new walk replaces the old
+        const again = await walkShapeRound({
+            db,
+            target: atEnd,
+            shapeKey,
+            spots: 5,
+        });
+        expect(again.straight).toEqual([]);
+        expect(again.walking).toHaveLength(N);
+        const rows = await links(db);
+        expect(rows).toHaveLength(N);
+        for (const row of rows) expect(JSON.parse(row.data!).spots).toBe(5);
+        let r = await resolverOf(db);
+        members.forEach((m, i) =>
+            expect(
+                near(r.positionAt(m, page.end), spots[(i + 5) % N]!, 1e-6),
+            ).toBe(true),
+        );
+        expect(await walksAreTrue(db)).toEqual([]);
+
+        // A walker dragged at the walk's end in Basic: it walks straight there, the others go on
+        const dragged = members[2]!;
+        const from = r.positionAt(dragged, page.start);
+        const to = { x: CENTER.x + 3, y: CENTER.y + 1 };
+        await moveMarchersInTarget({
+            db,
+            target: atEnd,
+            moves: [{ marcherId: dragged, ...to }],
+        });
+        expect(await links(db)).toHaveLength(N - 1);
+        r = await resolverOf(db);
+        const mid = r.positionAt(dragged, (page.start + page.end) / 2);
+        expect(
+            near(mid, {
+                x: (from[0] + to.x) / 2,
+                y: (from[1] + to.y) / 2,
+            }),
+        ).toBe(true);
+        expect(near(r.positionAt(dragged, page.end), to)).toBe(true);
+        expect(near(r.positionAt(members[3]!, page.end), spots[8]!, 1e-6)).toBe(
+            true,
+        );
+        expect(await walksAreTrue(db)).toEqual([]);
+        await performUndo(db);
+        expect(await links(db)).toHaveLength(N);
+        expect(await walksAreTrue(db)).toEqual([]);
+    });
+
     it("walksAreTrue finds a deliberately stale path", async ({
         db,
         marchersAndPages: _,
