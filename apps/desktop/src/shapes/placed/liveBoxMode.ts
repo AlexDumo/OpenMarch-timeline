@@ -1341,9 +1341,11 @@ export class LiveBoxMode implements FieldMode {
             ? placedPickDrawing(
                   drawing,
                   this.live.box,
-                  // At rest, selected whole: where its marchers start and their walks, faintly
+                  // At rest, selected whole: where its marchers start and their walks, faintly.
+                  // Locked, nothing can be picked on it, so no hints that it could
                   this.live.gesture === null &&
                       preview === null &&
+                      !this.locked() &&
                       useBoxSelectionStore.getState().inside === null,
               )
             : drawing;
