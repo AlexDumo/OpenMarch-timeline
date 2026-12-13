@@ -101,6 +101,52 @@ export function ScrubNumber({
         return () => el.removeEventListener(TYPE_INTO, open);
     }, [idle, editText]);
 
+    // A press on the editor's other controls doesn't take focus (`keepFocus`, so Enter still
+    // places the shape), so the box never blurs: it applies what was typed first, as Enter does
+    // (#878). A value that doesn't apply stays in the box and the press does nothing.
+    const typed = useRef<string | null>(null);
+    typed.current = typing;
+    const typedApplies = useRef(onType);
+    typedApplies.current = onType;
+    useEffect(() => {
+        if (!typingNow) return;
+        let stopClick: (() => void) | null = null;
+        const onPress = (e: Event) => {
+            stopClick?.();
+            const own = wrapper.current;
+            const target = e.target;
+            if (
+                !own ||
+                !(target instanceof Element) ||
+                own.contains(target) ||
+                !own.closest("[data-shape-editor]")?.contains(target)
+            )
+                return;
+            const text = typed.current;
+            if (text === null || !changed.current) return;
+            if (typedApplies.current(text)) {
+                setTyping(null);
+                return;
+            }
+            // The press's click would run its button on the old value
+            const block = (click: Event) => {
+                click.stopPropagation();
+                click.preventDefault();
+                stopClick?.();
+            };
+            document.addEventListener("click", block, true);
+            stopClick = () => {
+                document.removeEventListener("click", block, true);
+                stopClick = null;
+            };
+        };
+        document.addEventListener("pointerdown", onPress, true);
+        return () => {
+            document.removeEventListener("pointerdown", onPress, true);
+            stopClick?.();
+        };
+    }, [typingNow]);
+
     if (typing !== null) {
         const apply = () => {
             if (!changed.current || onType(typing)) setTyping(null);

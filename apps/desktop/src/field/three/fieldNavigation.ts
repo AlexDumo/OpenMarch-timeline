@@ -536,7 +536,7 @@ export const isPanPress = (event: PointerEvent) =>
 export const onControl = (event: Event) =>
     event.target instanceof Element &&
     event.target.closest(
-        "button, a, input, select, textarea, [role='button'], [role='menu'], [role='dialog'], [data-field-control]",
+        "button, a, input, select, textarea, [role='button'], [role='menu'], [role='dialog'], [data-field-control], [data-shape-editor]",
     ) !== null;
 
 type Local = (clientX: number, clientY: number) => ElementPoint;

@@ -663,7 +663,12 @@ describe("attachFieldGestures", () => {
         const surface = document.createElement("div");
         const canvas = document.createElement("canvas");
         const button = document.createElement("button");
-        surface.append(canvas, button);
+        // The floating shape editor: a label in it is no control, but the press is the editor's
+        const editor = document.createElement("div");
+        editor.setAttribute("data-shape-editor", "");
+        const label = document.createElement("span");
+        editor.append(label);
+        surface.append(canvas, button, editor);
         document.body.append(surface);
         const detach = attachFieldGestures(surface, () => canvas, {
             editor: () => null,
@@ -690,7 +695,7 @@ describe("attachFieldGestures", () => {
             );
         };
         const panX = () => useFieldViewStore.getState().panX;
-        return { surface, canvas, button, detach, press, panX };
+        return { surface, canvas, button, label, detach, press, panX };
     }
 
     it("pans the view store with a finger on the field", async () => {
@@ -704,6 +709,14 @@ describe("attachFieldGestures", () => {
     it("leaves a finger on one of the field's controls to the control", async () => {
         const m = await mount();
         m.press(m.button, 50);
+        expect(m.panX()).toBe(0);
+        m.detach();
+        m.surface.remove();
+    });
+
+    it("leaves a finger on the shape editor's label to the editor, not the field (#878)", async () => {
+        const m = await mount();
+        m.press(m.label, 50);
         expect(m.panX()).toBe(0);
         m.detach();
         m.surface.remove();
