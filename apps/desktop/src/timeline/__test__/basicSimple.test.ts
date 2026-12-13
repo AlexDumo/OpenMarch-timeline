@@ -164,6 +164,25 @@ describe("lockedMarchersByPage", () => {
         expect(locked.get(1)!.size).toBe(0);
     });
 
+    it("a hold growing out of an Expert move locks its later pages under A, not under B (#1460)", () => {
+        const boxes = [
+            { start: 1, end: 9 },
+            { start: 9, end: 17 },
+            { start: 17, end: 25 },
+            { start: 25, end: 33 },
+        ];
+        // Crosses page 2's flag, so Basic can't edit it; Held from its end through page 4
+        const rows = [row(1, 5, 17)];
+        const holds = [{ marcherId: 1, start: 17, end: 33 }];
+        const a = lockedMarchersByPage(rows, boxes, holds, "holdMoves");
+        expect(a.get(2)!.get(1)).toBe("crossesFlag");
+        expect(a.get(3)!.get(1)).toBe("crossesFlag");
+        // B walks out of the hold from each later page's start, so the move isn't edited
+        const b = lockedMarchersByPage(rows, boxes, holds, "walks");
+        expect(b.get(2)!.has(1)).toBe(false);
+        expect(b.get(3)!.has(1)).toBe(false);
+    });
+
     it("is quick for a big show (300 marchers × 100 pages)", () => {
         const pages = Array.from({ length: 100 }, (_, i) => ({
             start: 1 + 8 * i,

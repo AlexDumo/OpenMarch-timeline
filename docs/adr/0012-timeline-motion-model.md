@@ -1007,13 +1007,23 @@ For one marcher on one page:
   - In a shape with some held members, a held member stands on its new spot on the earlier page
     too. It stays listed in the earlier page's shape and is shown off its spot there (ADR 0006
     §9.1: membership changes only when the shape is edited at that count).
-  - The edit is not refused once shapes are stored at a count; `shapePartlyHeld` is interim.
+  - The edit is never refused. `shapePartlyHeld` is gone (#1460).
   - Expert's rule is unchanged: a move added inside a hold ends the hold there.
   - **Decided, to be confirmed by trying it in a build** (owner, 2026-12-06). When quizzed, the
     owner's first answer was twice that a held member walks to its new spot. The rule changes an
     earlier page while the designer looks at a later one, so #1460 puts a build in front of the
     owner before it ships. The alternative on the table is that a shape edit ends the hold at
     that page and the rest of the hold continues from the new spot.
+  - **Both are in a build for the owner to choose** (#1460, 2026-12-13; nothing is picked yet).
+    The lab's Version switch (`lab/shape-holds/experiment.md`) runs **A, the hold moves** (this
+    rule; also the default with no version picked) or **B, walks**: an edit never changes
+    anything at or before its start (in Basic, the page's start), so held members walk to their
+    new spots and the rest of the hold continues from there, its hold style kept; editing the
+    hold's first page moves the whole hold. Both apply the same rule to a lone drag as to a
+    shape edit, in Expert the start flag decides (under B a window starting at the hold's start
+    walks too), and each edit is one undo step. The switch is read in one place
+    (`heldEditRule` in `apps/desktop/src/timeline/heldRules.ts`); the losing rule is deleted
+    there once the owner picks.
 - Hold from last keyframe holds exactly the selected marchers. A box is never held as a whole.
 - The resolver's `hold` span means any standing still and is an internal word.
 

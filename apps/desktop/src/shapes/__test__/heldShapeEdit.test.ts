@@ -15,20 +15,19 @@ import { performUndo } from "@/db-functions/history";
 import { createLastPage, deletePages } from "@/db-functions/page";
 import { moveMarchersInTarget } from "@/db-functions/timelineMoves";
 import { holdFromPreviousPage } from "@/db-functions/timelineHoldFromPrevious";
-import { readHeldMarks } from "@/db-functions/timelineHeldMarks";
 import {
     readAllShapeRecipes,
     saveShapeRecipeInTransaction,
     type ShapeRecipeMember,
     type ShapeRecipeRecord,
 } from "@/db-functions/shapeRecipes";
-import { partlyHeldAt, writePlacement } from "../tool/shapePlacement";
+import { writePlacement } from "../tool/shapePlacement";
 
 /**
  * A box placed on page 2 and Held through page 3 (owner, 2026-11-15: a hold links counts, a shape
  * only arranges marchers), then changed on page 3 through the shape tool's write: the change goes
  * to page 2, members and recipe (at page 2's count), and page 3 gets no copy of its own. A box only partly Held there
- * is refused, writing nothing.
+ * is edited too (#1460, rule A; both rules: heldShapeRules.test.ts).
  */
 
 afterEach(() => stopTimelineResolver());
@@ -204,7 +203,7 @@ describeDbTests("a box Held from an earlier page, changed there", (it) => {
         });
     });
 
-    it("partly Held, it's refused with nothing written, and the shape tool can tell before it shows the edit", async ({
+    it("partly Held, it's edited in one undo step: the Held member's hold moves, the others walk (ADR 0012 §8.4, #1460)", async ({
         db,
         marchersAndPages: _,
     }) => {
@@ -213,20 +212,31 @@ describeDbTests("a box Held from an earlier page, changed there", (it) => {
         await db
             .delete(schema.timeline_held_marks)
             .where(eq(schema.timeline_held_marks.marcher_id, placed.ids[2]!));
-        const marks = await readHeldMarks(db);
-        expect(partlyHeldAt(placed.ids, PAGE3_PLAN, marks)).toBe(true);
-        expect(partlyHeldAt(placed.ids.slice(0, 2), PAGE3_PLAN, marks)).toBe(
-            false,
-        );
-        const before = await recipes(db);
-        const rows = await db.select().from(schema.timeline_assignments).all();
         const steps = await undoSteps(db);
         const moved = placed.members.map((m) => ({ ...m, x: m.x + 40 }));
-        expect(await change(placed, { center: "moved" }, moved)).toBe(false);
-        expect(await recipes(db)).toEqual(before);
-        expect(
-            await db.select().from(schema.timeline_assignments).all(),
-        ).toEqual(rows);
-        expect(await undoSteps(db)).toBe(steps);
+        expect(await change(placed, { center: "moved" }, moved)).toBe(true);
+        await timelineResolverSettled();
+        expect(await undoSteps(db)).toBe(steps + 1);
+        const [held0, held1, free] = moved;
+        // Held: page 2 changed too; the one not Held walks on page 3
+        expect(await atPages2And3(db, held0!.marcherId)).toEqual([
+            [held0!.x, held0!.y],
+            [held0!.x, held0!.y],
+        ]);
+        expect(await atPages2And3(db, held1!.marcherId)).toEqual([
+            [held1!.x, held1!.y],
+            [held1!.x, held1!.y],
+        ]);
+        expect(await atPages2And3(db, free!.marcherId)).toEqual([
+            [placed.members[2]!.x, placed.members[2]!.y],
+            [free!.x, free!.y],
+        ]);
+        expect((await page3Rows(db)).map((r) => r.marcher_id)).toEqual([
+            free!.marcherId,
+        ]);
+        // Page 2's shape keeps its spots; page 3 gets its own, listing all three
+        const after = await recipes(db);
+        expect(after.map((r) => r.beat)).toEqual([placed.beat, PAGE3.end]);
+        expect(after[1]!.members).toHaveLength(3);
     });
 });

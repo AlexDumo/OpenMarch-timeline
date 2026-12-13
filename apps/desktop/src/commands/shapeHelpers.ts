@@ -51,7 +51,6 @@ import {
 import { drawnSpots, layRows, rowFrame } from "@/shapes/line/lineRows";
 import { rowsOf } from "@/shapes/line/rowsParams";
 import { boxesAt, type PlacedBox } from "@/shapes/placed/placedBox";
-import { partlyHeldAt } from "@/shapes/tool/shapePlacement";
 import type { ToolEnv } from "@/shapes/tool/toolKind";
 import type { XY } from "@/shapes/types";
 import type { CommandRefusal } from "./result";
@@ -201,28 +200,6 @@ export function shapeMemberRefusal(refusal: CommandRefusal): CommandRefusal {
         param: "shape",
         ...(refusal.ids === undefined ? {} : { idsKind: "m" as const }),
     };
-}
-
-/**
- * Refusal when `memberIds` are only partly Held at `plan`, matching `commitBox`'s up-front
- * `partlyHeldAt` check so edits and dry runs agree with the person's tool.
- */
-export async function partlyHeldRefusal(
-    db: DbConnection | DbTransaction,
-    memberIds: readonly number[],
-    plan: CanvasEditPlan,
-): Promise<CommandRefusal | undefined> {
-    if (memberIds.length < 2 || !(await hasHeldMarksTable(db)))
-        return undefined;
-    const marks = await readHeldMarks(db, memberIds);
-    if (!partlyHeldAt(memberIds, plan, marks)) return undefined;
-    return shapeMemberRefusal(
-        timelineRefusal(
-            new TimelineEditRefusedError("shapePartlyHeld", {
-                marcherIds: [...memberIds].sort((a, b) => a - b),
-            }),
-        ),
-    );
 }
 
 /** Pure reconstruction of placed shapes standing at `beat` from already-read DB snapshots */

@@ -238,6 +238,32 @@ describe("dragLitRanges", () => {
     });
 });
 
+describe("dragLitRanges under rule B, walks (#1460)", () => {
+    const long = [{ start: 8, end: 32, departs: true }];
+    const mark = [{ start: 8, end: 32 }];
+
+    it("a Basic edit on a later page of the hold lights only from that page's start", () => {
+        expect(dragLitRanges(long, mark, 24, 16, "walks")).toEqual([
+            { start: 16, end: 32 },
+            { start: 24, end: 32 },
+        ]);
+        // A: the whole hold, from its arrival
+        expect(dragLitRanges(long, mark, 24, null, "holdMoves")).toEqual([
+            { start: 8, end: 32 },
+        ]);
+    });
+
+    it("a window starting at the hold's start walks too", () => {
+        expect(dragLitRanges(long, mark, 24, 8, "walks")).toEqual([
+            { start: 8, end: 32 },
+            { start: 24, end: 32 },
+        ]);
+        expect(dragLitRanges(long, mark, 24, 8, "holdMoves")).toEqual([
+            { start: 8, end: 32 },
+        ]);
+    });
+});
+
 describe("a hovered command's would-be hold", () => {
     const spansOf = () => [move(0, 8), hold(8, Infinity)];
     const byMarcher = new Map([[1, [{ start: 8, end: 24 }]]]);

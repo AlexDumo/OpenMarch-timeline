@@ -21,10 +21,7 @@ import {
     displayedBeat,
     useTimelineSelectionStore,
 } from "@/stores/TimelineSelectionStore";
-import { partlyHeldAt, writePlacement } from "../tool/shapePlacement";
-import { useHeldMarksStore } from "@/timeline/useHeldMarks";
-import { toastTimelineError } from "@/timeline/timelineErrorMessages";
-import { TimelineEditRefusedError } from "@/timeline/timelineEditRefusals";
+import { writePlacement } from "../tool/shapePlacement";
 import { liveTargets } from "./liveBox";
 import type { PlacedBox } from "./placedBox";
 import { placedOrderChoice } from "./placedOrder";
@@ -86,8 +83,8 @@ export const recipeOrderFields = (
  * their spots in it and its recipe is saved, as one edit at the edit window (a canvas edit). A
  * shape shown from an earlier move gets its own copy on this one, and the earlier one stays; a
  * shape Held there is edited where its hold grows out of, recipe and all, as dragging any Held
- * marcher does (owner, 2026-11-15). A shape only partly Held there is refused at once
- * (`partlyHeldAt`): its members' edits would go to two moves.
+ * marcher does (owner, 2026-11-15). A shape only partly Held there is edited too (fork #1460):
+ * what its Held members do follows the hold rule (`heldEditRule`), and the recipe is saved once.
  *
  * The shape is shown as saved at once (`useSavingBoxStore`), and saves run one at a time: each
  * starts from the shape as the last one read it back, so quick edits add up. Each goes to the edit
@@ -134,15 +131,6 @@ export function commitBox(
         beat: displayedBeat(useTimelineSelectionStore.getState()),
         waits: unsaved > 0 || historyStepsPending(),
     };
-    const memberIds = box.recipe.members.map((m) => m.marcherId);
-    if (partlyHeldAt(memberIds, at.plan, useHeldMarksStore.getState().marks)) {
-        toastTimelineError(
-            new TimelineEditRefusedError("shapePartlyHeld", {
-                marcherIds: [...memberIds].sort((a, b) => a - b),
-            }),
-        );
-        return Promise.resolve();
-    }
     useSavingBoxStore.setState({
         // As it's stored now: a kept drag's box may be from before this page got its own copy
         box: savedAs(withSlots(storedBox(box, at.beat), slots), params, shown),

@@ -9,9 +9,11 @@ import {
 } from "@/stores/TimelineSelectionStore";
 import { useBasicRows } from "@/hooks/queries/useBasicRows";
 import { useHeldMarksStore } from "./useHeldMarks";
+import { useHeldEditRule } from "./heldRules";
 import type { TimelineEditTarget } from "@/db-functions/timelineMoves";
 import type { TimelineMarcherMove } from "@/db-functions/timelineMoves";
 import {
+    basicEditMovesHold,
     heldArrivalLock,
     lockedMarchersByPage,
     type BasicHold,
@@ -108,11 +110,13 @@ export function useBasicLocksHost(enabled: boolean): void {
     const boxes = useTimelineSelectionStore((s) => s.pageBoxes);
     // Read after every edit, undo or redo that may change them (`useHeldMarksHost`)
     const holds = useHeldMarksStore((s) => s.marks);
+    // The locks follow the hold rule (`basicEditMovesHold`), so they're worked out again with it
+    const rule = useHeldEditRule();
     useEffect(() => {
         useBasicLocksStore
             .getState()
             .set(on ? (rows ?? null) : null, boxes, holds);
-    }, [on, rows, boxes, holds]);
+    }, [on, rows, boxes, holds, rule]);
 }
 
 /** The index of `box` in the store's boxes, or -1 */
@@ -149,9 +153,14 @@ export function withoutLockedMarchers<
 ): { moves: M[]; locked: number[] } {
     if (target.kind !== "point") return { moves: [...moves], locked: [] };
     const locked = new Set(lockedOnBox(target.box, state).keys());
-    // A count inside a hold edits the move arriving at its start (`isInsideHeldMark`)
+    // A count inside a hold edits the move arriving at its start (`isInsideHeldMark`), unless
+    // the edit walks out of the hold (rule B, `basicEditMovesHold`)
     for (const hold of state.heldLocks ?? [])
-        if (hold.start < target.beat && target.beat <= hold.end)
+        if (
+            hold.start < target.beat &&
+            target.beat <= hold.end &&
+            basicEditMovesHold(hold, target.box.start)
+        )
             locked.add(hold.marcherId);
     if (locked.size === 0) return { moves: [...moves], locked: [] };
     return {

@@ -1,4 +1,4 @@
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import * as schema from "@om-electron/database/migrations/schema";
 import type { DbTransaction } from "./types";
 import type { MoveMemberSkip, MoveMemberSkipReason } from "./timelineMoveCuts";
@@ -12,7 +12,7 @@ import {
     type HeldMark,
 } from "./timelineHeldArrival";
 
-import { windowWinsOverHold } from "@/timeline/heldRules";
+import { heldEditRule, windowWinsOverHold } from "@/timeline/heldRules";
 import type { HeldConflictSpot } from "./timelineHeldConflict";
 
 export {
@@ -251,4 +251,113 @@ export async function trimHeldMarksUnderRowsInTransaction(
         changed.add(mark.marcherId);
     }
     return [...changed].sort((x, y) => x - y);
+}
+
+/** A hold an edit under B walks a marcher out of (`walkOutOfHoldsInTransaction`) */
+export interface HoldWalk {
+    /** The mark as it was before the edit */
+    readonly mark: HeldMark;
+    /** The count the edit writes at, where the walk ends and the rest of the hold starts */
+    readonly beat: number;
+    /** The mark kept for the rest of the hold after `beat`, if there is one */
+    readonly restId: number | null;
+}
+
+/**
+ * **Walks** (rule B, fork #1460, `heldEditRule`): before an edit at `beat` whose window starts at
+ * `windowStart` writes `marcherIds` as moves, each hold the window wins over
+ * (`windowWinsOverHold`) is cut around the walk: the part before the start flag stays (none when
+ * the window starts at the hold's start), and the part after `beat` goes on, with its hold style,
+ * from where the walk ends. The window's move then fills the gap between. Under A this does
+ * nothing: a window inside a hold ends it at the start flag (`trimHeldMarksUnderRowsInTransaction`).
+ *
+ * Cut before the write, so a Basic point inside the hold doesn't walk back to the old spot
+ * (`holdAround` in `timelinePointMoves` stops at the rest's start). An edit that then writes no
+ * walk for a marcher (it didn't move) gets its hold back (`restoreHoldsNotWalkedInTransaction`).
+ */
+export async function walkOutOfHoldsInTransaction(
+    tx: DbTransaction,
+    beat: number,
+    windowStart: number | undefined,
+    marcherIds: readonly number[],
+): Promise<HoldWalk[]> {
+    if (
+        windowStart === undefined ||
+        marcherIds.length === 0 ||
+        heldEditRule() !== "walks" ||
+        !(await hasHeldMarksTable(tx))
+    )
+        return [];
+    const marks = (await readHeldMarks(tx, marcherIds)).filter(
+        (mark) =>
+            isInsideHeldMark(mark, beat) &&
+            windowWinsOverHold(windowStart, mark, "walks"),
+    );
+    const h = schema.timeline_held_marks;
+    const walks: HoldWalk[] = [];
+    for (const mark of marks) {
+        if (windowStart <= mark.start)
+            await tx.delete(h).where(eq(h.id, mark.id));
+        else
+            await tx
+                .update(h)
+                .set({ end_beat: windowStart })
+                .where(eq(h.id, mark.id));
+        let restId: number | null = null;
+        if (mark.end > beat) {
+            const [rest] = await tx
+                .insert(h)
+                .values({
+                    marcher_id: mark.marcherId,
+                    start_beat: beat,
+                    end_beat: mark.end,
+                    style: mark.style ?? null,
+                })
+                .returning({ id: h.id });
+            restId = rest?.id ?? null;
+        }
+        walks.push({ mark, beat, restId });
+    }
+    return walks;
+}
+
+/**
+ * Puts back each hold of `walks` whose marcher the edit wrote no walk for (no row of its ends at
+ * the walk's count): it didn't move, so its hold stays whole.
+ */
+export async function restoreHoldsNotWalkedInTransaction(
+    tx: DbTransaction,
+    walks: readonly HoldWalk[],
+): Promise<void> {
+    if (walks.length === 0) return;
+    const a = schema.timeline_assignments;
+    const h = schema.timeline_held_marks;
+    for (const { mark, beat, restId } of walks) {
+        const walked = await tx
+            .select({ id: a.id })
+            .from(a)
+            .where(and(eq(a.marcher_id, mark.marcherId), eq(a.end_beat, beat)))
+            .limit(1)
+            .all();
+        if (walked.length > 0) continue;
+        if (restId !== null) await tx.delete(h).where(eq(h.id, restId));
+        const [kept] = await tx
+            .select({ id: h.id })
+            .from(h)
+            .where(eq(h.id, mark.id))
+            .all();
+        if (kept)
+            await tx
+                .update(h)
+                .set({ end_beat: mark.end })
+                .where(eq(h.id, mark.id));
+        else
+            await tx.insert(h).values({
+                id: mark.id,
+                marcher_id: mark.marcherId,
+                start_beat: mark.start,
+                end_beat: mark.end,
+                style: mark.style ?? null,
+            });
+    }
 }

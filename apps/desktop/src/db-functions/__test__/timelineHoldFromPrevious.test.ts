@@ -971,11 +971,11 @@ describeDbTests(
                     seen.push({ beat, ids: [...ids].sort() });
                 },
             });
-            // The Held ones (written to the move arriving at their hold), then c (page 3's new
-            // move): two calls, each at the count the edit writes at
+            // c (page 3's new move) first, then the Held ones (written to the move arriving at
+            // their hold): two calls, each at the count the edit writes at (#1460)
             expect(seen).toEqual([
-                { beat: PAGE3.end, ids: [a, b].sort() },
                 { beat: PAGE3.end, ids: [c] },
+                { beat: PAGE3.end, ids: [a, b].sort() },
             ]);
         });
     },

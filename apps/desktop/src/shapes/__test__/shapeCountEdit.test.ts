@@ -22,7 +22,7 @@ import {
     type ShapeRecipeMember,
     type ShapeRecipeRecord,
 } from "@/db-functions/shapeRecipes";
-import { partlyHeldAt, writePlacement } from "../tool/shapePlacement";
+import { writePlacement } from "../tool/shapePlacement";
 import { shapeEditPlan } from "../placed/shapeEditPlan";
 import { useTimelineSelectionStore } from "@/stores/TimelineSelectionStore";
 import { forgetEditRun } from "@/utilities/moveThemToo";
@@ -326,7 +326,7 @@ describeDbTests("a shape edited in Expert, at its count", (it) => {
         expect(at(b, 17)).toEqual([150, 50]);
     });
 
-    it("a Held member: a partly Held shape is still refused, with nothing written", async ({
+    it("a Held member: a partly Held shape is edited in one undo step, the Held one's hold moving (#1460, A)", async ({
         db,
         marchersAndPages: _,
     }) => {
@@ -346,17 +346,17 @@ describeDbTests("a shape edited in Expert, at its count", (it) => {
             false,
         );
         expect(plan.ok && plan.target.kind).toBe("count");
-        expect(partlyHeldAt([a, b], plan, await readHeldMarks(db))).toBe(true);
 
-        const before = await recipes(db);
-        const rows = await db.select().from(schema.timeline_assignments).all();
         const steps = await undoSteps(db);
-        expect((await editShape(db, shape, plan)).ok).toBe(false);
-        expect(await recipes(db)).toEqual(before);
-        expect(
-            await db.select().from(schema.timeline_assignments).all(),
-        ).toEqual(rows);
-        expect(await undoSteps(db)).toBe(steps);
+        expect((await editShape(db, shape, plan)).ok).toBe(true);
+        expect(await undoSteps(db)).toBe(steps + 1);
+        // a stays Held, its arrival on page 2 moved with the shape
+        expect(await readHeldMarks(db, [a])).toMatchObject([
+            { start: 17, end: 25 },
+        ]);
+        expect(at(a, 17)).toEqual(at(a, 25));
+        const moved = shape.members.find((m) => m.marcherId === a)!;
+        expect(at(a, 17)).toEqual([moved.x + 30, moved.y]);
     });
 
     it("every member Held: the edit moves their arrival and the whole hold, as before", async ({

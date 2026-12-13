@@ -1,6 +1,6 @@
 import type { HeldMark } from "@/db-functions/timelineHeldArrival";
 import type { CarrySpan } from "./timelineCarryForward";
-import { windowWinsOverHold } from "./heldRules";
+import { windowWinsOverHold, type HeldEditRule } from "./heldRules";
 import {
     marksByMarcher,
     readMarcherState,
@@ -215,18 +215,23 @@ function splitLit(
  * the start flag on (the part of a hold before it stays, unlit), and the rest of the stretch after
  * `beat`.
  *
+ * Under rule B (`walks`, #1460) a Basic edit has the page's start as its window
+ * (`basicEditWindowStart`), so it lights only from the edited page on.
+ *
  * @param marks this marcher's Held marks
- * @param windowStart the window's start flag; undefined for a Basic edit, which has no window
+ * @param windowStart the window's start flag; undefined for a Basic edit under A, which has none
+ * @param rule the hold rule (`heldEditRule`)
  */
 export function dragLitRanges(
     holds: readonly MarcherHold[],
     marks: readonly BeatRange[],
     beat: number,
     windowStart?: number | null,
+    rule?: HeldEditRule,
 ): BeatRange[] {
     const mark = marks.find((m) => m.start < beat && beat <= m.end);
     const hasWindow = windowStart !== undefined && windowStart !== null;
-    if (mark && !(hasWindow && windowWinsOverHold(windowStart, mark))) {
+    if (mark && !(hasWindow && windowWinsOverHold(windowStart, mark, rule))) {
         const hold = holds.find(
             (h) => h.start <= mark.start && mark.start < h.end,
         );
@@ -291,6 +296,8 @@ export interface HoldLight {
  * @param showEnd the last page flag
  * @param dragBeat the count a field drag edits, while one runs; lights what it changes
  * @param dragWindowStart the start flag of the window that drag edits; null for a Basic edit
+ *   under A (`basicEditWindowStart`)
+ * @param rule the hold rule (`heldEditRule`)
  * @param light other lit ranges (a hovered follow-back)
  */
 export function selectionHolds({
@@ -300,6 +307,7 @@ export function selectionHolds({
     showEnd,
     dragBeat = null,
     dragWindowStart = null,
+    rule,
     light = null,
 }: {
     marcherIds: readonly number[];
@@ -308,6 +316,7 @@ export function selectionHolds({
     showEnd: number;
     dragBeat?: number | null;
     dragWindowStart?: number | null;
+    rule?: HeldEditRule;
     light?: HoldLight | null;
 }): SelectionHolds {
     if (marcherIds.length === 0) return NO_HOLDS;
@@ -326,7 +335,7 @@ export function selectionHolds({
         const lit = [
             ...(dragBeat === null
                 ? []
-                : dragLitRanges(holds, own, dragBeat, dragWindowStart)),
+                : dragLitRanges(holds, own, dragBeat, dragWindowStart, rule)),
             ...(light?.wouldHold ? [] : lightRanges),
         ];
         const pieces = marcherHoldPieces({

@@ -14,6 +14,7 @@ import { useDraggedHoldMarks } from "./holdEdgeDragStore";
 import { readMarcherStates, type MarcherStateRead } from "./marcherState";
 import { useHoldLightStore } from "./holdLight";
 import { useFieldEditing } from "./useFieldEditing";
+import { basicEditWindowStart, useHeldEditRule } from "./heldRules";
 import { resolverSpans, useTimelineResolverStore } from "./timelineStore";
 
 /**
@@ -132,10 +133,14 @@ export function useSelectionHolds(
                 : null,
     );
     const basic = useIsBasicMode();
-    // The write's rule (`planCanvasEdit`): Basic edits a point, Expert the window
+    const rule = useHeldEditRule();
+    // The write's rule (`planCanvasEdit`): Basic edits a point, whose window over holds is the
+    // hold rule's (`basicEditWindowStart`), Expert the window
     const dragWindowStart = useTimelineSelectionStore((s) =>
-        editing && !basic && !s.isolation && s.selection.kind === "range"
-            ? s.selection.start
+        editing && !s.isolation && s.selection.kind === "range"
+            ? basic
+                ? (basicEditWindowStart(s.selection.start, rule) ?? null)
+                : s.selection.start
             : null,
     );
     const hoverLight = useHoldLightStore((s) => s.light);
@@ -151,6 +156,7 @@ export function useSelectionHolds(
             showEnd,
             dragBeat,
             dragWindowStart,
+            rule,
             light,
         });
     }, [
@@ -161,6 +167,7 @@ export function useSelectionHolds(
         showEnd,
         dragBeat,
         dragWindowStart,
+        rule,
         light,
     ]);
 }
