@@ -37,6 +37,7 @@ import {
     PROP_FACING_USER_VERSION,
     VISIBLE_USER_VERSION,
     CAMERA_SHOT_USER_VERSION,
+    FOLLOWING_CUES_USER_VERSION,
 } from "@om-electron/database/fileVersion";
 import * as schema from "@om-electron/database/migrations/schema";
 import type { DbConnection, DbTransaction } from "./types";
@@ -285,6 +286,13 @@ export const markVisibleModelInTransaction = (tx: DbTransaction) =>
 /** Writes the camera-shot file version (25) with a file's first camera lane cut (ADR 0021 D-10) */
 export const markCameraShotModelInTransaction = (tx: DbTransaction) =>
     raiseFileVersion(tx, CAMERA_SHOT_USER_VERSION);
+
+/**
+ * Writes the following-cue file version (26) with a file's first cue that follows a tag or
+ * section (ADR 0015, amendment 2026-12-08; #1621)
+ */
+export const markFollowingCuesInTransaction = (tx: DbTransaction) =>
+    raiseFileVersion(tx, FOLLOWING_CUES_USER_VERSION);
 
 /**
  * EP-T retime (ADR 0018 §5, spec M.4a) after a range edit: every exact path walked through a lane

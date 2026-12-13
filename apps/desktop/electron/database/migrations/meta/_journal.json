@@ -225,6 +225,13 @@
             "when": 1796675733433,
             "tag": "0031_camera_lane",
             "breakpoints": true
+        },
+        {
+            "idx": 32,
+            "version": "6",
+            "when": 1797000314810,
+            "tag": "0032_cues_follow_groups",
+            "breakpoints": true
         }
     ]
 }

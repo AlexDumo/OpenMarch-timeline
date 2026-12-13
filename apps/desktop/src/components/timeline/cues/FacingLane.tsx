@@ -105,6 +105,7 @@ import { describePerformers } from "@/cues/cueLabel";
 import { cueChangeEdit, relabelIn } from "@/cues/useCueCommands";
 import { useTurnPopoverStore } from "@/cues/turnPopoverStore";
 import { editCuesMutationOptions, type CueEdit } from "@/hooks/queries/useCues";
+import { previewOfNewCue } from "@/db-functions/cues";
 import { useTimingObjects } from "@/hooks/useTimingObjects";
 import { useIsPlaying } from "@/context/IsPlayingContext";
 import { useSelectedMarchers } from "@/context/SelectedMarchersContext";
@@ -400,20 +401,7 @@ export function FacingLaneView({
         if (!drag?.edit || !show) return null;
         // A split's new cue is drawn too, under a stand-in id
         const cues = withEquipmentSet(show.cues, drag.edit).concat(
-            drag.edit.newCues.map((n, i) => ({
-                id: -1 - i,
-                type: n.type,
-                beatId: n.beatId,
-                value: n.value,
-                settings: n.settings ?? {},
-                length: n.length ?? null,
-                transition: n.transition ?? null,
-                marcherIds: [...n.marcherIds],
-                label: n.label ?? null,
-                notes: n.notes ?? null,
-                createdAt: "",
-                updatedAt: "",
-            })),
+            drag.edit.newCues.map((n, i) => previewOfNewCue(n, -1 - i)),
         );
         return facingLane({
             compiled: compileShowCues(

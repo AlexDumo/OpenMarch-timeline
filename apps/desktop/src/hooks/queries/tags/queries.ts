@@ -48,6 +48,8 @@ export const invalidateTagQueries = (qc: QueryClient) => {
         qc.invalidateQueries({
             queryKey: [TAG_APPEARANCES_KEY],
         }),
+        // A cue that follows a tag is read with the tag's members (`allCuesQueryOptions`)
+        qc.invalidateQueries({ queryKey: ["cues"] }),
     ]).then(() => {
         void qc.invalidateQueries({
             queryKey: marcherAppearancesKeys.all(),

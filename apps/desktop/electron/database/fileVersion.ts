@@ -84,6 +84,10 @@
  *   written as 25 with its first shot (`addCameraCut`). Sequences without shots don't raise it. A
  *   file without a shot stays at the version it had, and the number is not lowered when the last
  *   one goes.
+ * - 26: a cue that follows a tag or a section (ADR 0015, amendment 2026-12-08; fork #1621): it
+ *   applies to whoever is in the tag or section at the moment, and stores no performers. A build
+ *   that doesn't know it would apply it to nobody, so a file is written as 26 with its first
+ *   following cue (`createCuesInTransaction`). A file without one stays at the version it had.
  */
 import type { DatabaseSync } from "node:sqlite";
 import { recoverParkedFloorInTransaction } from "./parkedFloor";
@@ -125,6 +129,9 @@ export const VISIBLE_USER_VERSION = 24;
 /** Version of a file with a camera lane cut: a shot on a camera sequence (ADR 0021 D-10, #1519). */
 export const CAMERA_SHOT_USER_VERSION = 25;
 
+/** Version of a file with a cue that follows a tag or section (ADR 0015, 2026-12-08; #1621). */
+export const FOLLOWING_CUES_USER_VERSION = 26;
+
 /** Oldest version this build opens. Older files must go through 0.0.10 first. */
 export const MIN_SUPPORTED_USER_VERSION = PAGE_MODEL_USER_VERSION;
 /**
@@ -138,7 +145,7 @@ export const UNKNOWN_USER_VERSIONS: readonly number[] = [
     15, 16, 17, 18, 20, 23,
 ];
 /** Newest version this build opens. Anything higher was written by a newer release. */
-export const MAX_SUPPORTED_USER_VERSION = CAMERA_SHOT_USER_VERSION;
+export const MAX_SUPPORTED_USER_VERSION = FOLLOWING_CUES_USER_VERSION;
 
 /** Whether a newer build wrote `userVersion`: above the newest, or a number this build skips */
 export const isTooNewUserVersion = (userVersion: number): boolean =>

@@ -220,6 +220,11 @@ export const tags = sqliteTable("tags", {
     description: text(),
     icon: text(),
     color_hex: text(),
+    /**
+     * The tag's place in the show's one Tags list (ADR 0015, amendment 2026-12-08): of two tag
+     * cues on one count, the tag earlier in the list wins. `NULL` sorts after every number, by id.
+     */
+    sort_order: integer(),
     ...timestamps,
 });
 
@@ -1110,6 +1115,14 @@ export const cues = sqliteTable(
         /** Display only: how the performers were picked, such as "Trumpets" */
         label: text(),
         notes: text(),
+        /**
+         * A cue that follows a tag applies to whoever is in the tag at the moment, and has no
+         * `cue_marchers` rows (ADR 0015, amendment 2026-12-08). At most one of `tag_id` and
+         * `section` is set; with neither, the cue is hand-picked.
+         */
+        tag_id: integer().references(() => tags.id, { onDelete: "cascade" }),
+        /** A cue that follows a section (`marchers.section`), as `tag_id` follows a tag */
+        section: text(),
         ...timestamps,
     },
     (table) => [
@@ -1128,8 +1141,9 @@ export const cues = sqliteTable(
 );
 
 /**
- * The performers a cue applies to (ADR 0015 D-4): the ones selected when it was made. Every cue
- * has its performers here; the marcher deletion write path deletes a cue left with none.
+ * The performers a cue applies to (ADR 0015 D-4): the ones selected when it was made. Every
+ * hand-picked cue has its performers here; the marcher deletion write path deletes one left with
+ * none. A cue that follows a tag or section (`cues.tag_id`, `cues.section`) has no rows here.
  *
  * A surrogate `id`, unique on (cue, marcher): history replays by rowid, so undo has to restore
  * the same rowid (as `marcher_tags` does).
