@@ -478,18 +478,24 @@ describeDbTests("Basic's locks and Held holds (#472, #474)", (it) => {
         return ids;
     };
 
-    it("the writer refuses a Basic edit inside a hold that grows out of an Expert move", async ({
+    it("the writer refuses a Basic edit inside a hold that grows out of an Expert move, on the page the hold starts in", async ({
         db,
         marchersAndPages: _,
     }) => {
         const { a } = await heldFromExpertMove(db);
-        const refused = point(db, 29, PAGE4, a, UP2);
+        // Page 3 starts before the hold, so its edit moves the hold's arrival (#1460)
+        const refused = point(db, 25, PAGE3, a, UP2);
         await expect(refused).rejects.toThrow(/Held from an Expert move/);
         // Worded by count, as the lock toast is (`basicLockedRefusal`)
         await expect(refused).rejects.toMatchObject({
             key: "timeline.basic.locked",
             params: { count: 1 },
         });
+        // A later page walks out of the hold instead: nothing refuses (#1460)
+        await point(db, 29, PAGE4, a, UP2);
+        await timelineResolverSettled();
+        expect(resolver().positionAt(a, 29)).toEqual(UP2);
+        expect(resolver().positionAt(a, 25)).toEqual(UP);
     });
 
     // BUG 3 (fixed): the locks read only rows over the page (`lockedMarchersByPage`), and a Held
@@ -512,10 +518,11 @@ describeDbTests("Basic's locks and Held holds (#472, #474)", (it) => {
                 );
             return made;
         })();
+        // On page 3, which the hold starts in: its edit would move the hold's arrival (#1460)
         const target: TimelineEditTarget = {
             kind: "point",
-            beat: 29,
-            box: PAGE4,
+            beat: 25,
+            box: PAGE3,
         };
         const { moves, locked } = withoutLockedMarchers(target, [
             { marcherId: ids.a, x: UP2[0], y: UP2[1] },
@@ -524,12 +531,13 @@ describeDbTests("Basic's locks and Held holds (#472, #474)", (it) => {
         expect(locked).toEqual([ids.a]);
         await moveMarchersInTarget({ db, target, moves });
         await timelineResolverSettled();
-        expect(resolver().positionAt(ids.b, 29)).toEqual(UP2);
+        expect(resolver().positionAt(ids.b, 25)).toEqual(UP2);
     });
 
     // Review finding (2026-11-19): a Held hold that ends partway through a page locked the whole
     // page, though the page is edited at its flag, after the hold. Only counts inside the hold
-    // are locked there now, as the writer refuses (`isInsideHeldMark`)
+    // are locked there now, as the writer refuses (`isInsideHeldMark`). A page starting at or
+    // after the hold's start walks out of it, so only the page the hold starts in locks (#1460)
     it("a hold ending partway through a page locks only the counts inside it there", () => {
         const row = (start: number, end: number, assignmentId: number) => ({
             assignmentId,
@@ -544,9 +552,10 @@ describeDbTests("Basic's locks and Held holds (#472, #474)", (it) => {
             shapeId: null,
             pathStyle: "direct",
         });
-        // An Expert move across page 2's flag [13, 21), Held to 29, then a simple move [29, 33)
-        const rows = [row(13, 21, 1), row(29, 33, 2)];
-        const holds = [{ marcherId: 1, start: 21, end: 29 }];
+        // An Expert move across page 2's flag [13, 21), Held to 27 (page 3's flag inside it),
+        // then a simple move [27, 33)
+        const rows = [row(13, 21, 1), row(27, 33, 2)];
+        const holds = [{ marcherId: 1, start: 21, end: 27 }];
         const boxes = [
             { id: 2, ...PAGE2 },
             { id: 3, ...PAGE3 },
@@ -557,15 +566,16 @@ describeDbTests("Basic's locks and Held holds (#472, #474)", (it) => {
         expect(locked.get(1)!.has(1)).toBe(true);
         expect(locked.get(2)!.has(1)).toBe(false);
         useBasicLocksStore.getState().set(rows, boxes, holds);
-        const drop = (beat: number) =>
-            withoutLockedMarchers({ kind: "point", beat, box: PAGE4 }, [
+        const drop = (beat: number, box = PAGE3) =>
+            withoutLockedMarchers({ kind: "point", beat, box }, [
                 { marcherId: 1 },
                 { marcherId: 2 },
             ]).locked;
-        expect(drop(27)).toEqual([1]);
-        expect(drop(29)).toEqual([1]);
-        expect(drop(31)).toEqual([]);
-        expect(drop(33)).toEqual([]);
+        expect(drop(23)).toEqual([1]);
+        expect(drop(25)).toEqual([1]);
+        // Page 4 walks out of the hold, and its end is after it
+        expect(drop(26, PAGE4)).toEqual([]);
+        expect(drop(33, PAGE4)).toEqual([]);
     });
 
     it("a marcher Held from a simple move isn't locked on the held page, and moves with the others", async ({

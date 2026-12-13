@@ -12,6 +12,7 @@ import { useHeldMarksStore } from "./useHeldMarks";
 import type { TimelineEditTarget } from "@/db-functions/timelineMoves";
 import type { TimelineMarcherMove } from "@/db-functions/timelineMoves";
 import {
+    basicEditMovesHold,
     heldArrivalLock,
     lockedMarchersByPage,
     type BasicHold,
@@ -149,9 +150,14 @@ export function withoutLockedMarchers<
 ): { moves: M[]; locked: number[] } {
     if (target.kind !== "point") return { moves: [...moves], locked: [] };
     const locked = new Set(lockedOnBox(target.box, state).keys());
-    // A count inside a hold edits the move arriving at its start (`isInsideHeldMark`)
+    // A count inside a hold edits the move arriving at its start (`isInsideHeldMark`), unless
+    // the edit walks out of the hold (#1460, `basicEditMovesHold`)
     for (const hold of state.heldLocks ?? [])
-        if (hold.start < target.beat && target.beat <= hold.end)
+        if (
+            hold.start < target.beat &&
+            target.beat <= hold.end &&
+            basicEditMovesHold(hold, target.box.start)
+        )
             locked.add(hold.marcherId);
     if (locked.size === 0) return { moves: [...moves], locked: [] };
     return {

@@ -21,6 +21,7 @@ import {
     currentContextSnapshot,
     issueContextToken,
 } from "@/agents/contextToken";
+import { readHeldMarks } from "@/db-functions/timelineHeldMarks";
 import { holdFromPreviousPage } from "@/db-functions/timelineHoldFromPrevious";
 import { moveMarchersInTarget } from "@/db-functions/timelineMoves";
 import { useBasicLocksStore } from "@/timeline/basicLocks";
@@ -920,7 +921,7 @@ describeDbTests("place_shape", (it) => {
         expect(close.sort()).toEqual(IDS.map((id) => `m_${id}`).sort());
     });
 
-    it("refuses a shape only some of whose marchers are Held here, naming them, writing nothing", async ({
+    it("places a shape only some of whose marchers are Held here, in one undo step: everyone walks (#1460)", async ({
         db,
         marchersAndPages: _,
     }) => {
@@ -950,14 +951,12 @@ describeDbTests("place_shape", (it) => {
                     spacing_steps: 3,
                 },
             }),
-        ).toMatchObject({
-            ok: false,
-            code: "edit_refused",
-            param: "performers",
-            ids: ["m_1", "m_2", "m_3", "m_4"],
-        });
-        expect(await getCurrentUndoGroup(db)).toBe(group);
-        expect(await readAllShapeRecipes(db)).toEqual(recipes);
+        ).toMatchObject({ ok: true });
+        expect(await getCurrentUndoGroup(db)).toBe(group + 1);
+        expect(await readAllShapeRecipes(db)).toHaveLength(recipes.length + 1);
+        // The Held ones walk out of their holds on page 3; page 2's spots stay
+        await timelineResolverSettled();
+        expect(await readHeldMarks(db, [1, 2])).toEqual([]);
     });
 
     // ADR 0006 revision of 2026-11-22, §1.3 and §5.4: the shape stands at a count and lists every

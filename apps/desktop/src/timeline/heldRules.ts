@@ -4,16 +4,20 @@
  */
 
 /**
- * **An Expert window over a Held hold** (holds decision 6, review R2, demo M6; owner confirmed,
- * 2026-11-09): whether a window starting at `windowStart`, ending inside `hold`, **wins** over it.
- * It wins when it starts after the hold's start (inside it): the marcher's edit becomes the
- * window's move, and the hold ends at the start flag. A window starting at or before the hold's
- * start loses: the edit sets the move the hold grows out of, so the whole hold moves. This goes
- * for every window, a page's ordinary window on a later page of a multi-page hold too. Read by the
- * write (`splitHeldEditsInTransaction`) and the bars' drag lighting (`dragLitRanges`). Basic has
- * no window, so a Basic edit always moves the whole hold.
+ * **An edit's window over a Held hold** (holds decision 6, review R2, demo M6; walks, fork #1460,
+ * ADR 0012 §8.4, owner decided 2026-12-13): whether a window starting at `windowStart`, ending
+ * inside `hold`, **wins** over it. An edit never changes anything at or before its start, so the
+ * window wins when it starts at or after the hold's start: the marcher walks to its new spot during
+ * the window, the hold ends at the start flag, and the rest of the hold goes on from the new spot
+ * (`walkOutOfHoldsInTransaction`). Only a window starting before the hold loses: the edit sets the
+ * move the hold grows out of, so the whole hold moves (editing the hold's first page). This goes
+ * for every window, a page's ordinary window on a later page of a multi-page hold too.
+ *
+ * Expert's window starts at the start flag; a Basic edit's at its page box's start. Read by the
+ * write (`splitHeldEditsInTransaction`), Basic's locks (`basicEditMovesHold`) and the bars' drag
+ * lighting (`dragLitRanges`).
  */
 export const windowWinsOverHold = (
     windowStart: number,
     hold: { readonly start: number },
-): boolean => windowStart > hold.start;
+): boolean => windowStart >= hold.start;

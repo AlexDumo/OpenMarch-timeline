@@ -22,7 +22,7 @@ import {
     type ShapeRecipeMember,
     type ShapeRecipeRecord,
 } from "@/db-functions/shapeRecipes";
-import { partlyHeldAt, writePlacement } from "../tool/shapePlacement";
+import { writePlacement } from "../tool/shapePlacement";
 import { shapeEditPlan } from "../placed/shapeEditPlan";
 import { useTimelineSelectionStore } from "@/stores/TimelineSelectionStore";
 import { forgetEditRun } from "@/utilities/moveThemToo";
@@ -326,7 +326,7 @@ describeDbTests("a shape edited in Expert, at its count", (it) => {
         expect(at(b, 17)).toEqual([150, 50]);
     });
 
-    it("a Held member: a partly Held shape is still refused, with nothing written", async ({
+    it("a Held member: a partly Held shape is edited in one undo step, the Held one walking (#1460)", async ({
         db,
         marchersAndPages: _,
     }) => {
@@ -346,20 +346,18 @@ describeDbTests("a shape edited in Expert, at its count", (it) => {
             false,
         );
         expect(plan.ok && plan.target.kind).toBe("count");
-        expect(partlyHeldAt([a, b], plan, await readHeldMarks(db))).toBe(true);
 
-        const before = await recipes(db);
-        const rows = await db.select().from(schema.timeline_assignments).all();
         const steps = await undoSteps(db);
-        expect((await editShape(db, shape, plan)).ok).toBe(false);
-        expect(await recipes(db)).toEqual(before);
-        expect(
-            await db.select().from(schema.timeline_assignments).all(),
-        ).toEqual(rows);
-        expect(await undoSteps(db)).toBe(steps);
+        expect((await editShape(db, shape, plan)).ok).toBe(true);
+        expect(await undoSteps(db)).toBe(steps + 1);
+        // a walks out of its hold on page 3; page 2's spot stays
+        expect(await readHeldMarks(db, [a])).toEqual([]);
+        expect(at(a, 17)).toEqual([100, 50]);
+        const moved = shape.members.find((m) => m.marcherId === a)!;
+        expect(at(a, 25)).toEqual([moved.x + 30, moved.y]);
     });
 
-    it("every member Held: the edit moves their arrival and the whole hold, as before", async ({
+    it("every member Held: they walk on page 3, page 2's spots untouched (#1460)", async ({
         db,
         marchersAndPages: _,
     }) => {
@@ -376,12 +374,13 @@ describeDbTests("a shape edited in Expert, at its count", (it) => {
             rangeState(17, 25),
             false,
         );
-        const rowsA = await rowsOf(db, a);
         expect((await editShape(db, shape, plan)).ok).toBe(true);
-        // Page 2's arrival moved, and page 3 still has no move of a's
-        expect(await rowsOf(db, a)).toEqual(rowsA);
-        expect(at(a, 17)).toEqual([130, 50]);
+        expect((await rowsOf(db, a)).map((r) => r.span)).toContainEqual([
+            17, 25,
+        ]);
+        expect(at(a, 17)).toEqual([100, 50]);
         expect(at(a, 25)).toEqual([130, 50]);
+        expect(await readHeldMarks(db, [a, b])).toEqual([]);
     });
 
     it("at a later count the shape is only carried onto, the edit isn't the count target and saves a new mark there", async ({

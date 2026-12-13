@@ -1955,7 +1955,7 @@ describeDbTests("list_shapes, edit_shape and ungroup_shape", (it) => {
         );
     });
 
-    it("refuses partly Held shapes (including recipe-only edits and dry runs) and preserves m_ ids on member refusals", async ({
+    it("edits partly Held shapes (#1460) and preserves m_ ids on member refusals", async ({
         db,
         marchersAndPages: _,
     }) => {
@@ -1992,92 +1992,32 @@ describeDbTests("list_shapes, edit_shape and ungroup_shape", (it) => {
         invalidatePlacedBoxes();
         await placedBoxesRead();
 
-        // Person's commitBox refuses up front and opens no undo step
+        // A partly Held shape is edited, not refused (#1460): dry runs and real calls agree
         const groupBefore = await getCurrentUndoGroup(db);
-        const [liveOn3] = await readPlacedShapesAt(
-            db,
-            25,
-            useTimelineResolverStore.getState().resolver!,
-        );
-        useTimelineSelectionStore.getState().selectRange(17, 25);
-        await commitBox(
-            liveOn3!,
-            {
-                ...(liveOn3!.params as LineParams),
-                spacing: { mode: "keep", groups: [{ interval: 40 }] },
-            },
-            new QueryClient(),
-        );
-        expect(await getCurrentUndoGroup(db)).toBe(groupBefore);
-        useTimelineSelectionStore.getState().reset();
-
-        const expectedHeldRefusal = {
-            ok: false,
-            code: "edit_refused",
-            param: "shape",
-            ids: ["m_1", "m_2", "m_3", "m_4"],
-        };
-
-        // Recipe-only edit (nobody moves): refused, matching person's commitBox
-        expect(
-            await callAgent("edit_shape", {
-                shape: lineId,
-                when: { page: `pg_${page3}` },
-                spacing_mode: "keep",
-            }),
-        ).toMatchObject(expectedHeldRefusal);
-        expect(await getCurrentUndoGroup(db)).toBe(groupBefore);
-
-        // Dry runs of both recipe-only and moving edits agree and refuse with the same m_ ids
-        for (const edit of [
-            { spacing_mode: "keep" as const },
-            { spacing_steps: 5 },
-        ]) {
-            const dry = await runCommand(
-                editShapeCommand,
-                { shape: lineNum, when: { page: page3 }, ...edit },
-                { surface: "agent", db, dryRun: true },
-            );
-            expect(dry.committed).toBe(false);
-            expect(dry.result).toMatchObject({
-                ok: false,
-                code: "edit_refused",
-                param: "shape",
-                ids: [1, 2, 3, 4],
-                idsKind: "m",
-            });
-        }
-
-        // Moving edit also refuses with m_ ids
-        expect(
-            await callAgent("edit_shape", {
-                shape: lineId,
-                when: { page: `pg_${page3}` },
-                spacing_steps: 5,
-            }),
-        ).toMatchObject(expectedHeldRefusal);
-
-        // Ungroup on carried page when partly Held: both dry run and real call refuse with m_ ids
         const dryUngroup = await runCommand(
             ungroupShapeCommand,
             { shape: lineNum, when: { page: page3 } },
             { surface: "agent", db, dryRun: true },
         );
         expect(dryUngroup.committed).toBe(false);
-        expect(dryUngroup.result).toMatchObject({
-            ok: false,
-            code: "edit_refused",
-            param: "shape",
-            ids: [1, 2, 3, 4],
-            idsKind: "m",
-        });
+        expect(dryUngroup.result).toMatchObject({ ok: true });
+        const dry = await runCommand(
+            editShapeCommand,
+            { shape: lineNum, when: { page: page3 }, spacing_steps: 5 },
+            { surface: "agent", db, dryRun: true },
+        );
+        expect(dry.committed).toBe(false);
+        expect(dry.result).toMatchObject({ ok: true });
+        expect(await getCurrentUndoGroup(db)).toBe(groupBefore);
         expect(
-            await callAgent("ungroup_shape", {
+            await callAgent("edit_shape", {
                 shape: lineId,
                 when: { page: `pg_${page3}` },
+                spacing_steps: 5,
             }),
-        ).toMatchObject(expectedHeldRefusal);
-        expect(await getCurrentUndoGroup(db)).toBe(groupBefore);
+        ).toMatchObject({ ok: true });
+        expect(await getCurrentUndoGroup(db)).not.toBe(groupBefore);
+        await timelineResolverSettled();
 
         // Locked item in a shape: edit refuses with m_ id, while an unchanged edit returns unchanged
         const firstBeat = await db
