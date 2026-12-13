@@ -1,7 +1,8 @@
 /* eslint-disable max-lines-per-function */
 import { afterEach, beforeAll, beforeEach, expect, vi } from "vitest";
 import tolgee from "@/global/singletons/Tolgee";
-import { describeDbTests, type DbConnection } from "@/test/base";
+import { and, eq } from "drizzle-orm";
+import { describeDbTests, schema, type DbConnection } from "@/test/base";
 import { isJsonSafe } from "@/commands/result";
 import { createCues } from "@/db-functions/cues";
 import { getCurrentUndoGroup } from "@/db-functions/history";
@@ -469,6 +470,161 @@ describeDbTests("session and visibility agent tools", (it) => {
             param: "page",
             ids: ["pg_999999"],
         });
+    });
+
+    it("go_to sets a time selection, isolates a move and leaves it with fresh context tokens; isolated edits name the way out", async ({
+        db,
+        marchersAndPages,
+    }) => {
+        void marchersAndPages;
+        const show = showOpened("Fall 2027");
+        const page2 = pageFlags((await readShowTiming(db)).pages)[2]!;
+        expect(page2.range).toEqual({ start: 9, end: 17 });
+        const run = async (tool: string, args: object) =>
+            (
+                await runAgentCall(
+                    call(tool, { show: show.id, ...args }),
+                    tools(),
+                    signal(),
+                )
+            ).result as Record<string, unknown>;
+        const groupBefore = await getCurrentUndoGroup(db);
+
+        // A range of counts: the start flag and the playhead go there
+        const ranged = await run("go_to", {
+            range: { start_beat: 9, end_beat: 13 },
+        });
+        expect(ranged).toMatchObject({
+            ok: true,
+            current: { beat: 13, start_beat: 9, isolated: false },
+        });
+        expect(useTimelineSelectionStore.getState().selection).toEqual({
+            kind: "range",
+            start: 9,
+            end: 13,
+        });
+        expect(resolveContextToken(ranged.context as string).ok).toBe(true);
+        expect(
+            await run("go_to", { range: { start_beat: 9, end_beat: 9 } }),
+        ).toMatchObject({ ok: false, param: "range.end_beat" });
+
+        // The page's own move, by a performer in it and a count, as the clip menu's Edit move
+        const move = (await db
+            .select({ id: schema.timelines.id })
+            .from(schema.timelines)
+            .where(
+                and(
+                    eq(schema.timelines.start_beat, 9),
+                    eq(schema.timelines.end_beat, 17),
+                ),
+            )
+            .get())!;
+        useTimelineSelectionStore
+            .getState()
+            .setStoredTimelines([
+                { id: move.id, start: 9, end: 17, marcherIds: new Set([1, 2]) },
+            ]);
+        const isolate = {
+            isolate: {
+                performer: "m_1",
+                at: { page: encodeId("pg", page2.page.id), count: 4 },
+            },
+        };
+        const isolated = await run("go_to", isolate);
+        expect(isolated).toMatchObject({
+            ok: true,
+            previous: { isolated: false },
+            current: { isolated: true, beat: 17, start_beat: 9 },
+        });
+        expect(useTimelineSelectionStore.getState().isolation?.timelineId).toBe(
+            move.id,
+        );
+        expect(resolveContextToken(isolated.context as string).ok).toBe(true);
+
+        // Edits are refused while isolated, saying how to leave
+        const refused = await run("move_performers", {
+            performers: ["m_1"],
+            toward: "front",
+            steps: 2,
+            when: { page: encodeId("pg", page2.page.id) },
+        });
+        expect(refused).toMatchObject({ ok: false, code: "edit_refused" });
+        expect(refused.reason).toContain("isolate set to null");
+        expect(
+            await run("control_playback", {
+                loop: { start_beat: 1, end_beat: 9 },
+            }),
+        ).toMatchObject({ ok: false, code: "edit_refused", param: "loop" });
+
+        const left = await run("go_to", { isolate: null });
+        expect(left).toMatchObject({
+            ok: true,
+            previous: { isolated: true },
+            current: { isolated: false },
+        });
+        expect(useTimelineSelectionStore.getState().isolation).toBeNull();
+
+        // Revert walks back through leaving, isolating and the range, to Home
+        await useAgentRevertStore.getState().revertAll();
+        expect(useTimelineSelectionStore.getState().isolation).toBeNull();
+        expect(useTimelineSelectionStore.getState().playheadBeat).toBe(0);
+        expect(await getCurrentUndoGroup(db)).toBe(groupBefore);
+
+        // Unknown performer, a page with no moves, two targets, and Basic
+        expect(
+            await run("go_to", {
+                isolate: { ...isolate.isolate, performer: "m_9999" },
+            }),
+        ).toMatchObject({
+            ok: false,
+            code: "not_found",
+            param: "isolate.performer",
+            ids: ["m_9999"],
+        });
+        expect(await run("go_to", { ...isolate, beat: 3 })).toMatchObject({
+            ok: false,
+            code: "invalid_params",
+        });
+        useEditorModeStore.setState({ mode: "basic" });
+        expect(await run("go_to", isolate)).toMatchObject({
+            ok: false,
+            code: "expert_only",
+        });
+        expect(
+            await run("go_to", { range: { start_beat: 1, end_beat: 4 } }),
+        ).toMatchObject({ ok: false, code: "expert_only" });
+    });
+
+    it("control_playback sets the loop's ends, moving the time selection, with a fresh context token", async ({
+        db,
+        marchersAndPages,
+    }) => {
+        void db;
+        void marchersAndPages;
+        const show = showOpened("Fall 2027");
+        const result = (
+            await runAgentCall(
+                call("control_playback", {
+                    show: show.id,
+                    loop: { start_beat: 9, end_beat: 17 },
+                }),
+                tools(),
+                signal(),
+            )
+        ).result as Record<string, unknown>;
+        expect(result).toMatchObject({
+            ok: true,
+            previous: { loop: null },
+            current: { loop: { start_beat: 9, end_beat: 17 } },
+        });
+        expect(useTimelineSelectionStore.getState().selection).toEqual({
+            kind: "range",
+            start: 9,
+            end: 17,
+        });
+        expect(resolveContextToken(result.context as string).ok).toBe(true);
+        await useAgentRevertStore.getState().revertAll();
+        expect(useTimelineSelectionStore.getState().loop).toBeNull();
     });
 
     it("show_on_field defaults to highlight without touching selection, and clears on empty list", async ({
