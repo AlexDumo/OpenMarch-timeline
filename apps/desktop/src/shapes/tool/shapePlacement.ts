@@ -20,10 +20,6 @@ import {
     type CanvasEditPlan,
 } from "@/timeline/timelineCoordinateWrites";
 import { toastTimelineError } from "@/timeline/timelineErrorMessages";
-import { TimelineEditRefusedError } from "@/timeline/timelineEditRefusals";
-import { isInsideHeldMark } from "@/db-functions/timelineHeldArrival";
-import type { HeldMark } from "@/db-functions/timelineHeldArrival";
-import { windowWinsOverHold } from "@/timeline/heldRules";
 import { sameCount } from "../placed/recipeCount";
 import { invalidatePlacedBoxes, placedBoxesAt } from "../placed/placedBoxStore";
 import type { PlacedBox } from "../placed/placedBox";
@@ -72,69 +68,28 @@ export interface ShapePlacement {
 }
 
 /**
- * A shape's positions go to one move, so its recipe is saved once (ADR 0006). An edit writes Held
- * marchers to the moves arriving at their holds and the rest to the window's move, calling its
- * after-write step once per move (`AfterWrite`). Returns, for each call, the members whose
- * positions went there (none: nothing to save there), and throws `shapePartlyHeld` once a second
- * move gets some, so the edit rolls back and says why. Interim: ADR 0012 §8.4 drops the refusal
- * once an edit of a shape with Held members moves their holds (fork #1460).
+ * A shape's recipe is saved once per edit (ADR 0006), whichever moves its members' positions went
+ * to: an edit writes Held marchers to the moves arriving at their holds and the rest to the
+ * window's move, calling its after-write step once per move (`AfterWrite`), the window's first.
+ * Returns, for each call, the members whose positions went there, and none once the recipe has
+ * been saved (`saved`): it is saved at the first move that got any. A shape only partly Held is
+ * edited, not refused (ADR 0012 §8.4, fork #1460).
  */
-export function oneMoveForShape(
-    memberIds: readonly number[],
-): (written: readonly number[]) => number[] {
-    let moves = 0;
-    return (written) => {
+export function recipeOnceForShape(memberIds: readonly number[]): {
+    (written: readonly number[]): number[];
+    saved(): void;
+} {
+    let done = false;
+    const inThisMove = (written: readonly number[]) => {
+        if (done) return [];
         const here = new Set(written);
-        const mine = memberIds.filter((id) => here.has(id));
-        if (mine.length === 0) return mine;
-        if (++moves > 1)
-            throw new TimelineEditRefusedError("shapePartlyHeld", {
-                marcherIds: [...memberIds].sort((a, b) => a - b),
-            });
-        return mine;
+        return memberIds.filter((id) => here.has(id));
     };
-}
-
-/**
- * Whether an edit at `plan` would write some of `memberIds` to the moves their holds grow out of
- * and the rest elsewhere: some are inside a Held mark at the edit's count and some aren't (an Expert
- * window starting inside a hold wins over it, `windowWinsOverHold`, as the write decides). The
- * shape tool asks before it shows an edit as saved, so it can refuse at once rather than snap back;
- * `oneMoveForShape` is the write's own check.
- */
-export function partlyHeldAt(
-    memberIds: readonly number[],
-    plan: CanvasEditPlan,
-    marks: readonly HeldMark[],
-): boolean {
-    if (!plan.ok || memberIds.length < 2) return false;
-    const { target } = plan;
-    if (
-        target.kind !== "range" &&
-        target.kind !== "point" &&
-        target.kind !== "count"
-    )
-        return false;
-    const beat = target.kind === "range" ? target.end : target.beat;
-    // An Expert window (a shape's count target's too) starting inside a hold wins over it
-    const windowStart =
-        target.kind === "range"
-            ? target.start
-            : target.kind === "count"
-              ? target.window.start
-              : null;
-    const heldIds = new Set(
-        marks
-            .filter(
-                (m) =>
-                    isInsideHeldMark(m, beat) &&
-                    (windowStart === null ||
-                        !windowWinsOverHold(windowStart, m)),
-            )
-            .map((m) => m.marcherId),
-    );
-    const held = memberIds.filter((id) => heldIds.has(id)).length;
-    return held > 0 && held < memberIds.length;
+    return Object.assign(inThisMove, {
+        saved: () => {
+            done = true;
+        },
+    });
 }
 
 /** What placing the open shape would write; null while there is nothing to place */
@@ -304,7 +259,7 @@ export async function writePlacementIn(
     let skippedSome = false;
     let result: TimelineMoveResult | undefined;
     let recipeId: number | undefined;
-    const inThisMove = oneMoveForShape(marcherIds);
+    const inThisMove = recipeOnceForShape(marcherIds);
     const spotsOf = (current: readonly { readonly marcher_id: number }[]) =>
         current.flatMap((c) => {
             const spot = to.get(c.marcher_id);
@@ -349,6 +304,7 @@ export async function writePlacementIn(
         },
         afterWrite: async (tx, beat, written) => {
             if (inThisMove(written).length === 0) return false;
+            inThisMove.saved();
             saved = true;
             // A shape changed at a later count its members only stand still through, with
             // nobody set there (#485; Held members, whose edit moved their arrival and the

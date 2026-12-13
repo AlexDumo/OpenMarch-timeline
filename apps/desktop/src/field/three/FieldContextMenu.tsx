@@ -124,7 +124,8 @@ import {
  *   a count refused while a line follows a trail), before anyone tries it.
  * - Arranging the selection: align and distribute, Swap (two marchers), and **Move to next
  *   page's spots**. That one is a positioning edit, not a page state (owner decision, holds wave
- *   2): on a Held page it moves the whole hold, as a drag does, so it sits with the other edits.
+ *   2): on a Held page it does what a drag does (the marcher walks there on this page, #1460), so
+ *   it sits with the other edits.
  * - The selection's own entries, after the copy and paste ones: **Select ›** and **Select all**
  *   (which right-clicking empty field reaches for). Select › picks a group at once: **Select same
  *   section** (everyone in the selected performers' sections; greyed out with its reason with

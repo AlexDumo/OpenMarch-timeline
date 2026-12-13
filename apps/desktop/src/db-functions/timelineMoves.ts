@@ -43,9 +43,11 @@ import type { DatabaseTimelineAssignment } from "./timelineAssignments";
 import { setPositionsAtBeatInTransaction } from "./timelinePointMoves";
 import {
     clearHeldMarksOverInTransaction,
+    restoreHoldsNotWalkedInTransaction,
     nameHeldConflict,
     splitHeldEditsInTransaction,
     trimHeldMarksUnderRowsInTransaction,
+    walkOutOfHoldsInTransaction,
     type HeldConflict,
     type HeldArrivalEdit,
     type HeldEditSkip,
@@ -193,6 +195,22 @@ export const SAME_POSITION_TOLERANCE = 1e-6;
 export const samePosition = (a: XY, b: XY): boolean =>
     Math.abs(a[0] - b[0]) <= SAME_POSITION_TOLERANCE &&
     Math.abs(a[1] - b[1]) <= SAME_POSITION_TOLERANCE;
+
+/**
+ * Whether a move leaves its marcher where it stands at a count, read from `tx`'s tables before the
+ * edit writes anything; for `splitHeldEditsInTransaction`, which keeps such a Held marcher's hold
+ * whole (#1460). The tables are read once, at the first question.
+ */
+const staysIn = (tx: DbTransaction) => {
+    let resolver: ReturnType<typeof createResolver> | undefined;
+    return async (move: TimelineMarcherMove, beat: number) => {
+        resolver ??= createResolver((await readTimelineTables(tx)).snapshot);
+        return samePosition(
+            [move.x, move.y],
+            resolver.positionAt(move.marcherId, beat),
+        );
+    };
+};
 
 const pageLabel = (page: TimelineMovePage) =>
     page.name !== undefined
@@ -1119,18 +1137,18 @@ class NothingWritten extends Error {
  * count `beat` where its own arrival there is, so a shape over members arriving in several moves
  * stays one edit and one undo step, and none is pulled into another move.
  *
- * - **Held** through the count (`splitHeldEditsInTransaction`, an Expert window starting inside the
- *   hold winning as a drag's does): its hold's arrival moves, as a drag inside the hold does. A
- *   shape only partly Held is refused by its writer (`oneMoveForShape`, fork #1460 to replace).
+ * - **Held** through the count (`splitHeldEditsInTransaction`, a window winning over the hold as
+ *   a drag's does, `windowWinsOverHold`): its hold's arrival moves, as a drag inside the hold
+ *   does. A shape only partly Held is one edit too (fork #1460): its recipe is saved once.
  * - **Arriving** at the count (`arrivalRowSql`: its top row ending there, not buried): that row's
  *   slot is set in place, in whatever move it is.
  * - **Not defined** (standing since its last keyframe): it gets its move over
  *   `[window.start, beat)` from the range writer, joining `window.timelineId` when given, as a
  *   drag in that window does.
  *
- * `afterWrite` is called once for the Held members of each hold's arrival, once at count 0 for
- * those Held from their starting spots, and once at `beat` for every other member, whichever move
- * it went to: the recipe stands at the count (ADR 0006 §1.3).
+ * `afterWrite` is called once at `beat` for every member not Held, whichever move it went to,
+ * then once for the Held members of each hold's arrival, then once at count 0 for those Held from
+ * their starting spots: the recipe stands at the count (ADR 0006 §1.3).
  */
 // eslint-disable-next-line max-lines-per-function
 async function editAtCountInTransaction({
@@ -1161,7 +1179,14 @@ async function editAtCountInTransaction({
         tx,
         beat,
         moves,
-        { windowStart: window.start },
+        { windowStart: window.start, stays: staysIn(tx) },
+    );
+    // The rest walk out of holds the window wins over, keeping what's after the count (#1460)
+    const walks = await walkOutOfHoldsInTransaction(
+        tx,
+        beat,
+        window.start,
+        rest.map((m) => m.marcherId),
     );
     const arrivals = await arrivalRowsAt(
         tx,
@@ -1209,9 +1234,12 @@ async function editAtCountInTransaction({
         keepUnchanged,
     });
     await moveHeldHomesInTransaction(tx, homes, result);
+    await restoreHoldsNotWalkedInTransaction(tx, walks);
     let wroteAppData = false;
     if (afterWrite) {
         const writes: { beat: number; ids: number[] }[] = [];
+        if (rest.length > 0)
+            writes.push({ beat, ids: rest.map((m) => m.marcherId) });
         const byArrival = new Map<number, number[]>();
         for (const h of held)
             byArrival.set(h.timelineId, [
@@ -1221,8 +1249,6 @@ async function editAtCountInTransaction({
         for (const ids of byArrival.values()) writes.push({ beat, ids });
         if (homes.length > 0)
             writes.push({ beat: 0, ids: homes.map((h) => h.move.marcherId) });
-        if (rest.length > 0)
-            writes.push({ beat, ids: rest.map((m) => m.marcherId) });
         for (const write of writes)
             if ((await afterWrite(tx, write.beat, write.ids)) !== false)
                 wroteAppData = true;
@@ -1519,19 +1545,30 @@ export const moveMarchersInTarget = async ({
                           moves.map((m) => m.marcherId),
                       )
                     : null;
-            // A marcher Held at the edited count edits the move arriving at its hold
-            // instead, so the whole hold moves (holds decision 4); one whose arrival is a
-            // shape's or follow-the-leader move is skipped and named. An Expert window that
-            // starts inside the hold wins instead (R2, #476): the window becomes a move
+            const editedBeat =
+                target.kind === "range" ? target.end : target.beat;
+            // The window over holds: Expert's start flag; Basic's page start (#1460)
+            const windowStart =
+                target.kind === "range" ? target.start : target.box.start;
+            // A marcher Held at the edited count whose hold starts after the window's start
+            // edits the move arriving at its hold instead, so the whole hold moves (holds
+            // decision 4); one whose arrival is a shape's or follow-the-leader move is skipped
+            // and named. A window that wins over the hold (R2, #476, #1460;
+            // `windowWinsOverHold`) makes the edit a move instead
             const { held, homes, skipped, rest } = clearPage
                 ? { held: [], homes: [], skipped: [], rest: [...moves] }
-                : await splitHeldEditsInTransaction(
+                : await splitHeldEditsInTransaction(tx, editedBeat, moves, {
+                      windowStart,
+                      stays: staysIn(tx),
+                  });
+            // The rest walk out of holds the window wins over, keeping what's after (#1460)
+            const walks = clearPage
+                ? []
+                : await walkOutOfHoldsInTransaction(
                       tx,
-                      target.kind === "range" ? target.end : target.beat,
-                      moves,
-                      target.kind === "range"
-                          ? { windowStart: target.start }
-                          : {},
+                      editedBeat,
+                      windowStart,
+                      rest.map((m) => m.marcherId),
                   );
             const result =
                 rest.length === 0
@@ -1563,6 +1600,7 @@ export const moveMarchersInTarget = async ({
                     tx,
                     rest.map((m) => m.marcherId),
                 );
+            await restoreHoldsNotWalkedInTransaction(tx, walks);
             // The range writer names them with its own skips; otherwise they're named here
             if (
                 skipped.length > 0 &&
@@ -1626,16 +1664,19 @@ export const moveMarchersInTarget = async ({
                 keepUnchanged,
             });
             await moveHeldHomesInTransaction(tx, homes, result);
-            // App data goes with each move the positions went to: Held marchers' edits to the
-            // moves arriving at their holds, those Held from their starting spots to the homes
-            // (count 0), and the rest to the window's move. One call per move, so a shape whose
-            // members went to two (some Held, some not) is told so (`oneMoveForShape`). A recipe
-            // stands at a count (ADR 0006): every call but the homes' gets the count the edit
-            // writes at, and the shape's writer works out where it stands from there
-            const editedBeat =
-                target.kind === "range" ? target.end : target.beat;
+            // App data goes with each move the positions went to: the rest to the window's
+            // move first, then Held marchers' edits to the moves arriving at their holds, and
+            // those Held from their starting spots to the homes (count 0). One call per move; a
+            // shape whose members went to several saves its recipe once, at the first (#1460).
+            // A recipe stands at a count (ADR 0006): every call but the homes' gets the count
+            // the edit writes at, and the shape's writer works out where it stands from there
             const writes: { beat: number; ids: number[] }[] = [];
             if (afterWrite) {
+                if (rest.length > 0)
+                    writes.push({
+                        beat: editedBeat,
+                        ids: rest.map((m) => m.marcherId),
+                    });
                 const byArrival = new Map<number, number[]>();
                 for (const h of held)
                     byArrival.set(h.timelineId, [
@@ -1648,11 +1689,6 @@ export const moveMarchersInTarget = async ({
                     writes.push({
                         beat: 0,
                         ids: homes.map((h) => h.move.marcherId),
-                    });
-                if (rest.length > 0)
-                    writes.push({
-                        beat: editedBeat,
-                        ids: rest.map((m) => m.marcherId),
                     });
             }
             let wroteAppData = false;

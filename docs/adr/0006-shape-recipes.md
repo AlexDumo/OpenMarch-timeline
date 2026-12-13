@@ -671,11 +671,14 @@ where the shape isn't Held. A shape's members can now be Held over later pages, 
 0012, amendment of 2026-11-15, revised 2026-12-01: holds are per marcher). There, an edit of the shape goes to the move its hold grows out of, as a
 drag of any Held marcher does: the members' positions are written to that move, and its recipe is
 replaced in place, since the after-write step is called with the move the positions went to.
+_Superseded by ADR 0012 §8.4 (2026-12-13, #1460): only an edit starting before the hold goes to
+that move; a later one walks the Held members like the rest._
 
 1. **One move per shape.** A shape's recipe belongs to one move, so a placement or refill whose
    members' positions would go to two moves (some Held, some not) is refused as one edit
    (`shapePartlyHeld`, `oneMoveForShape`). **Interim:** this follows from a recipe belonging to one
-   move, and goes with the revision of 2026-11-22 (a shape at a count, step 6).
+   move, and goes with the revision of 2026-11-22 (a shape at a count, step 6). _Gone with #1460
+   (2026-12-13): a shape edit with Held members is never refused (ADR 0012 §8.4)._
 2. **Leavers leave holes.** Marchers cleared off a move leave its recipes, a shape's as well as an
    ungrouped mark (`dropRecipeLeavers`); a shape that keeps members keeps its spot count. Order
    marks (Set order) aren't shapes and keep their members. A Basic point edit leaves its shapes to
@@ -843,11 +846,15 @@ a holder is listed like any member (1.3). How an edit treats it follows the hold
 rules (ADR 0012, amendments of 2026-10-30), so a shape edit at the count is a drag at that count of
 every member:
 
-- **Held through the count** (a `timeline_held_marks` row covering it): editing the shape moves
-  the member's arrival and the whole hold with it. It still gets there early, at its new spot.
-  This is the one rule for every edit to a held marcher (ADR 0012 §8.4, owner 2026-12-06). Holds
-  are per marcher: Hold from last keyframe holds exactly the selected marchers, and never the
-  rest of the shape.
+- **Held through the count** (a `timeline_held_marks` row covering it): editing the shape never
+  changes anything before the edit's start (Expert's start flag, Basic's page start). The member
+  walks to its new spot during the edit, and the rest of its hold continues from there, its hold
+  style kept. Only an edit that starts before the hold (the page it grows out of) moves the
+  member's arrival and the whole hold with it. A member the edit leaves on its spot (the pivot)
+  keeps its hold whole. This is the one rule for every edit to a held marcher, a lone drag or a
+  shape edit (ADR 0012 §8.4; owner decided "walks" after trying both in a build, 2026-12-13,
+  #1460). Holds are per marcher: Hold from last keyframe holds exactly the selected marchers, and
+  never the rest of the shape.
 - **Not defined at the count** (standing since its last keyframe, nothing stored): placing the shape
   sets it there, as placing does today (`setAll`): the move of the edit's window ends on its spot
   at the count, though it doesn't move. That pins it, so an edit at an earlier count stops at the
@@ -856,12 +863,14 @@ every member:
 
 Concerns:
 
-- **A hold that covers two shapes' counts.** Editing the later shape moves the whole hold, so the
-  marcher moves at the earlier shape's count too. It **stays listed** in the earlier shape and is
-  shown off its spot there, with no toast (owner, 2026-12-06, ADR 0012 §8.4; 9.1 below:
+- **A hold that covers two shapes' counts.** Editing the later shape walks the member there, so
+  the earlier shape keeps it on its spot (owner, 2026-12-13, ADR 0012 §8.4). Only an edit starting
+  before the hold moves the whole hold; then the member moves at the earlier shape's count too. It
+  **stays listed** in the earlier shape and is shown off its spot there, with no toast (9.1 below:
   membership changes only when the shape is edited at that count). The earlier text here proposed
   that it leave with a toast.
-- **Arrival timing.** "Got there early" survives a shape edit only for Held members. A Not
+- **Arrival timing.** "Got there early" survives a shape edit only for Held members whose whole
+  hold moves (an edit starting before the hold); a Held member that walks travels like the rest. A Not
   defined member's pinning move starts at the edit window's start, so an edit makes it travel until the
   shape's count. This matches what a drag at that count does today.
 - **Starting spots.** A recipe at beat 0 is the starting spots, as `NULL` was. Placing a shape there
@@ -879,7 +888,7 @@ A shape belongs to a count on the timeline, not to a clip.
   mark selects its members and puts the playhead on the count.
 - **Edits:** the floating editor writes a drag at the shape's count for every member, whichever
   move holds its arrival (a new edit target, `{ kind: "count", beat }`, the Expert form of Basic's
-  point target): a row ending at the count is edited in place; a Held member moves its hold; a
+  point target): a row ending at the count is edited in place; a Held member walks (ADR 0012 §8.4); a
   Not-set member gets its move in the selected window, or the page's window when none is selected.
   An edit at a later count the shape is carried onto still saves a copy there (rule 4 of
   2026-10-29), anchored at that count.
@@ -901,6 +910,7 @@ A shape belongs to a count on the timeline, not to a clip.
   Not defined member's move runs over that window. At a later count the shape is only carried
   onto, the edit keeps the window target and saves a new mark, as before.
 - A Held member still refuses the edit (`shapePartlyHeld`). "Moves its hold" waits on #1460.
+  _Superseded by #1460 (2026-12-13): the refusal is gone and Held members walk (ADR 0012 §8.4)._
 - Split, Remove from shape and Make shape match previous page use the same target as the floating
   editor and drags (`shapeEditPlan`).
 - Locked (`shapeLock`): the floating editor's controls are greyed out and take no input, with the
@@ -937,7 +947,7 @@ deleting the marcher takes it off the list; anything else changes its status.
 | Delete a move                                                   | If the deleted moves carried the arrival that **played** at the count (the top row ending there, not buried under a higher row running across it, as it stood before the delete) for **every** member, the recipe is deleted in the same undo step, even when a page's own move under it still ends at that count: the shape goes with its move (owner, 2026-12-11, #1572). If only some members' playing arrival went, every member stays listed (§9.1). Order marks stay. No toast. |
 | Insert or delete counts, tempo edits, page flag edits           | The recipe's count ripples as an order mark's does (`orderMarkPlace`): with the page flag it's on, else with its count; a shape inside a deleted page goes.                                                 |
 | Member dragged away at the count                                | Leaves, leaving a hole, found by count instead of move. No toast; the hole is filled from the shape's bar (owner, 2026-11-22). It stays out over the pages that carry the shape (ADR 0012 §8.5).            |
-| A member's earlier keyframe edited                              | No effect while the member is pinned at the count (§2). A Held member's hold follows its arrival; if that takes it off its spot, it stays listed and shows off its spot (ADR 0012 §8.4).                    |
+| A member's earlier keyframe edited                              | No effect while the member is pinned at the count (§2). A Held member's hold follows its arrival only when the edit starts before the hold; if that takes it off its spot, it stays listed and shows off its spot (ADR 0012 §8.4). |
 | Remove keyframe, Clear this page at the count                   | Acts on exactly the marchers cleared. Each leaves; its spot stays, empty (spot count pinned), no toast. Clearing every member deletes the shape (owner, 2026-11-22, 2026-12-06). See 5.3.                   |
 | Marcher deleted                                                 | Its member rows cascade, as now.                                                                                                                                                                            |
 

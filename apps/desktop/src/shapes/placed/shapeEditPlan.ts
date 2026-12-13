@@ -14,8 +14,8 @@ import { sameCount } from "./recipeCount";
  * Where an edit of a placed shape standing at count `count` writes (ADR 0006 §3, "Edits"). In
  * Expert, an edit made at the shape's own count is a drag at that count of every member, whichever
  * move holds its arrival: the **count target** (`{ kind: "count" }`, the Expert form of Basic's
- * point target). A member whose row ends at the count is edited in that row, a Held one through its
- * hold (refused while only some are, `oneMoveForShape`), and a Not defined one gets its move in
+ * point target). A member whose row ends at the count is edited in that row, a Held one walks out of
+ * its hold (#1460: the rest of the hold continues from the new spot), and a Not defined one gets its move in
  * the selected window, or the page's window when none is selected.
  *
  * Everything else keeps `plan`, the canvas edit (`planCanvasEdit`): Basic's point target, an

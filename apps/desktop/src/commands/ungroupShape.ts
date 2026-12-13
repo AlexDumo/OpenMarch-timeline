@@ -22,7 +22,6 @@ import { refuse, succeed } from "./runCommand";
 import {
     agentKindOf,
     ChangedSinceRead,
-    partlyHeldRefusal,
     readPlacedShapesAt,
     shapeMemberRefusal,
 } from "./shapeHelpers";
@@ -93,8 +92,6 @@ async function runUngroupShape(
             return shapeMemberRefusal(
                 timelineRefusal(basicLockedRefusal(basicLocked)),
             );
-        const heldRefusal = await partlyHeldRefusal(ctx.db, memberIds, plan);
-        if (heldRefusal) return heldRefusal;
     }
 
     const kind = agentKindOf(box);

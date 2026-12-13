@@ -92,7 +92,6 @@ import {
     ChangedSinceRead,
     changedMarchers,
     exactToolEnv,
-    partlyHeldRefusal,
     readPlacedShapesAt,
     sameAngleDegrees,
     sameRounded,
@@ -1336,7 +1335,7 @@ async function runEditShape(
         }
     };
 
-    // Unchanged edit writes nothing, even if a member is locked or partly Held
+    // Unchanged edit writes nothing, even if a member is locked
     if (!paramsChanged && nobodyMovesIn(placement, atNow, memberIds))
         return succeed(tolgee.t("commands.editShape.unchanged"), {
             target,
@@ -1370,9 +1369,6 @@ async function runEditShape(
         return shapeMemberRefusal(
             timelineRefusal(basicLockedRefusal(basicLocked)),
         );
-
-    const heldRefusal = await partlyHeldRefusal(ctx.db, memberIds, plan);
-    if (heldRefusal) return heldRefusal;
 
     // Validate resulting spots & step sizes, matching `place_shape`
     const start = selection.kind === "range" ? selection.start : null;

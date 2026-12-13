@@ -680,12 +680,20 @@ describeDbTests(
 );
 
 describeDbTests("A drag inside a hold from the starting spots (#619)", (it) => {
-    for (const [mode, target] of [
-        ["Expert, the page's window", { kind: "range", ...PAGE1 }],
-        ["Basic, mid-page", { kind: "point", beat: 5, box: PAGE1 }],
-        ["Basic, on the page's flag", { kind: "point", beat: 9, box: PAGE1 }],
+    for (const [mode, target, rest] of [
+        ["Expert, the page's window", { kind: "range", ...PAGE1 }, []],
+        [
+            "Basic, mid-page",
+            { kind: "point", beat: 5, box: PAGE1 },
+            [{ start: 5, end: PAGE1.end }],
+        ],
+        [
+            "Basic, on the page's flag",
+            { kind: "point", beat: 9, box: PAGE1 },
+            [],
+        ],
     ] as const) {
-        it(`moves the starting spot and the hold with it (${mode})`, async ({
+        it(`walks from the starting spot, which stays, and the rest of the hold goes on (${mode}; #1460)`, async ({
             db,
             marchersAndPages: _,
         }) => {
@@ -695,43 +703,72 @@ describeDbTests("A drag inside a hold from the starting spots (#619)", (it) => {
                 pageBox: PAGE1,
                 marcherIds: [a, c],
             });
+            const homeA = await homeOf(db, a);
+            const homeC = await homeOf(db, c);
             const result = await edit(db, target, [
                 { marcherId: a, xy: ELSEWHERE },
                 { marcherId: c, xy: FAR },
             ]);
-            expect([...result.homes].sort()).toEqual([a, c].sort());
-            expect(await homeOf(db, a)).toEqual(ELSEWHERE);
-            expect(await homeOf(db, c)).toEqual(FAR);
-            // a still moves on page 2; c never moves, so it stands there all show
+            expect(result.homes).toEqual([]);
+            expect(await homeOf(db, a)).toEqual(homeA);
+            expect(await homeOf(db, c)).toEqual(homeC);
+            // a still moves on page 2; c stands at its new spot from page 1 on
             expect(await atFlags(db, a)).toEqual([
-                ELSEWHERE,
+                homeA,
                 ELSEWHERE,
                 UP,
                 UP,
                 UP,
             ]);
-            expect(await atFlags(db, c)).toEqual([FAR, FAR, FAR, FAR, FAR]);
-            expect(await marksOf(db, a)).toEqual([PAGE1]);
-            expect(await marksOf(db, c)).toEqual([PAGE1]);
-            expect(await rowsOf(db, c)).toEqual([]);
+            expect(await atFlags(db, c)).toEqual([homeC, FAR, FAR, FAR, FAR]);
+            expect(await marksOf(db, a)).toEqual(rest);
+            expect(await marksOf(db, c)).toEqual(rest);
+            expect(await rowsOf(db, c)).not.toEqual([]);
         });
     }
 
-    it("on a later page reached only through the starting spots, moves the starting spot", async ({
+    it("a window starting at the starting spots moves the starting spot and the hold with it", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { a, c } = await show(db);
+        await holdFromPreviousPage({ db, pageBox: PAGE1, marcherIds: [a, c] });
+        const result = await edit(db, { kind: "range", start: 0, end: 9 }, [
+            { marcherId: a, xy: ELSEWHERE },
+            { marcherId: c, xy: FAR },
+        ]);
+        expect([...result.homes].sort()).toEqual([a, c].sort());
+        expect(await homeOf(db, a)).toEqual(ELSEWHERE);
+        expect(await homeOf(db, c)).toEqual(FAR);
+        expect(await atFlags(db, a)).toEqual([
+            ELSEWHERE,
+            ELSEWHERE,
+            UP,
+            UP,
+            UP,
+        ]);
+        expect(await atFlags(db, c)).toEqual([FAR, FAR, FAR, FAR, FAR]);
+        expect(await marksOf(db, a)).toEqual([PAGE1]);
+        expect(await marksOf(db, c)).toEqual([PAGE1]);
+        expect(await rowsOf(db, c)).toEqual([]);
+    });
+
+    it("on a later page reached only through the starting spots, walks there and holds the rest (#1460)", async ({
         db,
         marchersAndPages: _,
     }) => {
         const { c } = await show(db);
         await holdFromPreviousPage({ db, pageBox: PAGE3, marcherIds: [c] });
+        const home = await homeOf(db, c);
         await edit(db, { kind: "point", beat: 21, box: PAGE3 }, [
             { marcherId: c, xy: FAR },
         ]);
-        expect(await homeOf(db, c)).toEqual(FAR);
-        expect(await atFlags(db, c)).toEqual([FAR, FAR, FAR, FAR, FAR]);
+        expect(await homeOf(db, c)).toEqual(home);
+        expect(await atFlags(db, c)).toEqual([home, home, home, FAR, FAR]);
         expect(await marksOf(db, c)).toEqual([
-            { start: PAGE1.start, end: PAGE3.end },
+            { start: PAGE1.start, end: PAGE3.start },
+            { start: 21, end: PAGE3.end },
         ]);
-        expect(await rowsOf(db, c)).toEqual([]);
     });
 
     it("moves the starting spot of a marcher whose starting spot a shape set since it was held", async ({
@@ -741,7 +778,8 @@ describeDbTests("A drag inside a hold from the starting spots (#619)", (it) => {
         const { c } = await show(db);
         await holdFromPreviousPage({ db, pageBox: PAGE1, marcherIds: [c] });
         await homeRecipe(db, c, "box");
-        const result = await edit(db, { kind: "range", ...PAGE1 }, [
+        // A window from the starting spots (one starting on page 1 walks: #1460)
+        const result = await edit(db, { kind: "range", start: 0, end: 9 }, [
             { marcherId: c, xy: FAR },
         ]);
         expect(result.skipped).toBeUndefined();
@@ -751,17 +789,25 @@ describeDbTests("A drag inside a hold from the starting spots (#619)", (it) => {
 });
 
 describeDbTests("A drag inside a Held hold", (it) => {
-    for (const [mode, target] of [
-        ["Expert, the page's window", { kind: "range", ...PAGE3 }],
-        ["Basic, mid-page", { kind: "point", beat: 21, box: PAGE3 }],
-        ["Basic, on the page's flag", { kind: "point", beat: 25, box: PAGE3 }],
+    for (const [mode, target, rest] of [
+        ["Expert, the page's window", { kind: "range", ...PAGE3 }, []],
+        [
+            "Basic, mid-page",
+            { kind: "point", beat: 21, box: PAGE3 },
+            [{ start: 21, end: PAGE3.end }],
+        ],
+        [
+            "Basic, on the page's flag",
+            { kind: "point", beat: 25, box: PAGE3 },
+            [],
+        ],
     ] as const) {
-        it(`moves the arrival and the whole hold (${mode}); earlier and later pages as before`, async ({
+        it(`walks on the Held page, earlier pages untouched, the rest of the hold going on (${mode}; #1460)`, async ({
             db,
             marchersAndPages: _,
         }) => {
             const { a, b } = await show(db);
-            // b: page 4 is Set, so it keeps its own spot whatever page 2 does
+            // b: page 4 is Set, so it keeps its own spot
             await move(db, PAGE4, [{ marcherId: b, xy: LEFT }]);
             await holdFromPreviousPage({
                 db,
@@ -775,32 +821,64 @@ describeDbTests("A drag inside a Held hold", (it) => {
                 { marcherId: a, xy: ELSEWHERE },
                 { marcherId: b, xy: FAR },
             ]);
-            // Page 2's arrival moved, and the hold with it; nothing new on page 3
             expect(await atFlags(db, a)).toEqual([
-                ...aBefore.slice(0, 2),
+                ...aBefore.slice(0, 3),
                 ELSEWHERE,
-                ELSEWHERE,
-                // Page 4 is Not set: it shows the last set spot, as before
+                // Page 4 is Not set: it shows the last set spot
                 ELSEWHERE,
             ]);
             expect(await atFlags(db, b)).toEqual([
-                ...bBefore.slice(0, 2),
-                FAR,
+                ...bBefore.slice(0, 3),
                 FAR,
                 LEFT,
             ]);
-            for (const id of [a, b]) {
-                expect(await marksOf(db, id)).toEqual([PAGE3]);
-                expect(
-                    (await rowsOf(db, id)).filter(
-                        (r) =>
-                            r.start_beat < PAGE3.end &&
-                            r.end_beat > PAGE3.start,
-                    ),
-                ).toEqual([]);
-            }
+            for (const id of [a, b])
+                expect(await marksOf(db, id)).toEqual(rest);
         });
     }
+
+    it("a window starting before the hold moves the arrival and the whole hold; earlier and later pages as before", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { a, b } = await show(db);
+        // b: page 4 is Set, so it keeps its own spot whatever page 2 does
+        await move(db, PAGE4, [{ marcherId: b, xy: LEFT }]);
+        await holdFromPreviousPage({
+            db,
+            pageBox: PAGE3,
+            marcherIds: [a, b],
+        });
+        const aBefore = await atFlags(db, a);
+        const bBefore = await atFlags(db, b);
+
+        await edit(db, { kind: "range", start: PAGE2.start, end: PAGE3.end }, [
+            { marcherId: a, xy: ELSEWHERE },
+            { marcherId: b, xy: FAR },
+        ]);
+        // Page 2's arrival moved, and the hold with it; nothing new on page 3
+        expect(await atFlags(db, a)).toEqual([
+            ...aBefore.slice(0, 2),
+            ELSEWHERE,
+            ELSEWHERE,
+            // Page 4 is Not set: it shows the last set spot, as before
+            ELSEWHERE,
+        ]);
+        expect(await atFlags(db, b)).toEqual([
+            ...bBefore.slice(0, 2),
+            FAR,
+            FAR,
+            LEFT,
+        ]);
+        for (const id of [a, b]) {
+            expect(await marksOf(db, id)).toEqual([PAGE3]);
+            expect(
+                (await rowsOf(db, id)).filter(
+                    (r) => r.start_beat < PAGE3.end && r.end_beat > PAGE3.start,
+                ),
+            ).toEqual([]);
+        }
+    });
 
     it("edits the arrival of a marcher whose arrival became a placed shape's move since it was held", async ({
         db,
@@ -839,7 +917,8 @@ describeDbTests("A drag inside a Held hold", (it) => {
         });
         const aBefore = await atFlags(db, a);
 
-        const result = await move(db, PAGE3, [
+        // A window starting before the hold (pages 2–3)
+        const result = await move(db, { start: PAGE2.start, end: PAGE3.end }, [
             { marcherId: a, xy: ELSEWHERE },
             { marcherId: c, xy: FAR },
         ]);
@@ -865,11 +944,8 @@ describeDbTests("A drag inside a Held hold", (it) => {
             { marcherId: a, xy: ELSEWHERE },
             { marcherId: b, xy: FAR },
         ]);
-        // a (Held) moves page 2's spot; b (Not set) gets a move of its own on page 3
-        expect((await atFlags(db, a)).slice(2, 4)).toEqual([
-            ELSEWHERE,
-            ELSEWHERE,
-        ]);
+        // Both walk on page 3: a out of its hold (#1460), b (Not set) in a move of its own
+        expect((await atFlags(db, a)).slice(2, 4)).toEqual([UP, ELSEWHERE]);
         expect((await atFlags(db, b)).slice(2, 4)).toEqual([UP2, FAR]);
     });
 });
@@ -877,7 +953,7 @@ describeDbTests("A drag inside a Held hold", (it) => {
 describeDbTests(
     "A drag inside a Held hold: locks and shape bookkeeping",
     (it) => {
-        it("Basic refuses, naming the marcher, when the arrival is an Expert move", async ({
+        it("Basic walks out of a hold that grows out of an Expert move, so nothing refuses (#1460)", async ({
             db,
             marchersAndPages: _,
         }) => {
@@ -890,23 +966,17 @@ describeDbTests(
                 marcherIds: [a],
             });
             expect(held.held).toEqual([a]);
-            const rows = await snapshot(db);
-            const error = await edit(
+            const result = await edit(
                 db,
                 { kind: "point", beat: 21, box: PAGE3 },
                 [{ marcherId: a, xy: FAR }],
-            ).catch((e: unknown) => e);
-            expect((error as Error).name).toBe("TimelineEditRefusedError");
-            expect((error as Error).message).toMatch(
-                /is Held from an Expert move/,
             );
-            expect(await snapshot(db)).toEqual(rows);
-            // Expert edits it
-            await move(db, PAGE3, [{ marcherId: a, xy: FAR }]);
+            expect(result.skipped).toBeUndefined();
+            expect((await atFlags(db, a))[2]).toEqual(LEFT);
             expect((await atFlags(db, a))[3]).toEqual(FAR);
         });
 
-        it("with only Held marchers dragged, the after-write step gets the count the edit writes at, and keepUnchanged writes a stay", async ({
+        it("with only Held marchers dragged, the after-write step gets the count the edit writes at, and one left where it is keeps its hold", async ({
             db,
             marchersAndPages: _,
         }) => {
@@ -916,16 +986,6 @@ describeDbTests(
                 pageBox: PAGE3,
                 marcherIds: [a, b],
             });
-            const arrival = (await rowsOf(db, a)).find(
-                (r) => r.end_beat === PAGE3.start,
-            )!;
-            const [transition] = await db
-                .select()
-                .from(schema.timeline_transitions)
-                .where(
-                    eqId(schema.timeline_transitions.id, arrival.transition_id),
-                )
-                .all();
             const seen: (number | null)[] = [];
             const result = await moveMarchersInTarget({
                 db,
@@ -940,12 +1000,11 @@ describeDbTests(
                     seen.push(beat);
                 },
             });
-            // The count the edit writes at: the end of the window (page 3), not the end of the
-            // arrival's move (page 2's flag), which is where the Held marchers' rows end
+            // The count the edit writes at: the end of the window (page 3)
             expect(seen).toEqual([PAGE3.end]);
-            expect(result.slots.map((s) => s.marcherId).sort()).toEqual(
-                [a, b].sort(),
-            );
+            // a walks out of its hold (#1460); b, left where it is, doesn't walk and stays Held
+            expect(result.slots.map((s) => s.marcherId)).toEqual([a]);
+            expect(await marksOf(db, b)).toEqual([PAGE3]);
         });
 
         it("with Held and other marchers dragged together, the after-write step runs once per move written, with whose positions went there", async ({
@@ -971,12 +1030,8 @@ describeDbTests(
                     seen.push({ beat, ids: [...ids].sort() });
                 },
             });
-            // The Held ones (written to the move arriving at their hold), then c (page 3's new
-            // move): two calls, each at the count the edit writes at
-            expect(seen).toEqual([
-                { beat: PAGE3.end, ids: [a, b].sort() },
-                { beat: PAGE3.end, ids: [c] },
-            ]);
+            // The Held ones walk out of their holds into page 3's move with c (#1460): one call
+            expect(seen).toEqual([{ beat: PAGE3.end, ids: [a, b, c].sort() }]);
         });
     },
 );
@@ -1325,7 +1380,7 @@ describeDbTests("The E-H1 refusal names who and where", (it) => {
             (r) => r.id === a,
         )!;
         expect(timelineErrorMessage(error)).toBe(
-            `${m.drill_prefix}${m.drill_order} is Held on Page 3. Clear this page to remove the hold, or drag inside it to move it.`,
+            `${m.drill_prefix}${m.drill_order} is Held on Page 3. Clear this page to remove the hold, or edit the page it starts from to move it.`,
         );
     });
 });
@@ -1805,6 +1860,7 @@ const recipes = (db: DbConnection) =>
 
 describeDbTests(
     "A shape placed over marchers Held from their starting spots (#619 review)",
+    // Edited on the starting spots' box: a drag on page 1 walks out of the hold (#1460)
     (it) => {
         it("is saved at the starting spots, and their Held holds stay, in one undo step (owner, 2026-11-15)", async ({
             db,
@@ -1821,7 +1877,7 @@ describeDbTests(
             const seen: (number | null)[] = [];
             await moveMarchersInTarget({
                 db,
-                target: { kind: "range", ...PAGE1 },
+                target: { kind: "home" },
                 moves: [
                     { marcherId: a, x: FAR[0], y: FAR[1] },
                     { marcherId: c, x: LEFT[0], y: LEFT[1] },
@@ -1870,7 +1926,7 @@ describeDbTests(
             await holdFromPreviousPage({ db, pageBox: PAGE1, marcherIds: [c] });
             await moveMarchersInTarget({
                 db,
-                target: { kind: "range", ...PAGE1 },
+                target: { kind: "home" },
                 moves: [{ marcherId: c, x: LEFT[0], y: LEFT[1] }],
                 afterWrite: (tx, beat) =>
                     saveShapeRecipeInTransaction({
@@ -1909,7 +1965,7 @@ describeDbTests(
             const seen: (number | null)[] = [];
             await moveMarchersInTarget({
                 db,
-                target: { kind: "range", ...PAGE1 },
+                target: { kind: "home" },
                 moves: [{ marcherId: c, x: LEFT[0], y: LEFT[1] }],
                 afterWrite: async (_tx, beat) => {
                     seen.push(beat);
@@ -1958,19 +2014,26 @@ describeDbTests(
             ]);
         });
 
-        it("a drag inside a hold from the start moves the starting spot, on any page it covers", async ({
+        it("a drag inside a hold from the start walks there, the rest held from the new spot (#1460)", async ({
             db,
             marchersAndPages: _,
         }) => {
             const { c } = await show(db);
             await holdFromPreviousPage({ db, pageBox: PAGE3, marcherIds: [c] });
+            const home = await homeOf(db, c);
             await edit(db, { kind: "point", beat: 9, box: PAGE1 }, [
                 { marcherId: c, xy: LEFT },
             ]);
-            expect(await homeOf(db, c)).toEqual(LEFT);
-            expect(await rowsOf(db, c)).toEqual([]);
+            expect(await homeOf(db, c)).toEqual(home);
+            expect(await atFlags(db, c)).toEqual([
+                home,
+                LEFT,
+                LEFT,
+                LEFT,
+                LEFT,
+            ]);
             expect(await marksOf(db, c)).toEqual([
-                { start: PAGE1.start, end: PAGE3.end },
+                { start: PAGE1.end, end: PAGE3.end },
             ]);
         });
 
@@ -2149,8 +2212,9 @@ describeDbTests(
             // a move on Page 3 and its hold ends at the flag; its starting spot stays
             expect(result.homes).toEqual([]);
             expect(await homeOf(db, c)).toEqual(home);
-            // a's Page 2 move ends at FAR, so it stands there over its hold; b moves on Page 3
-            expect((await atFlags(db, a)).slice(2)).toEqual([FAR, FAR, FAR]);
+            // a's hold starts at the window's start: it walks to FAR on Page 3 too (#1460); b
+            // moves on Page 3
+            expect((await atFlags(db, a)).slice(2)).toEqual([UP, FAR, FAR]);
             expect((await atFlags(db, b)).slice(2)).toEqual([
                 UP2,
                 ELSEWHERE,
@@ -2163,7 +2227,7 @@ describeDbTests(
                 LEFT,
                 LEFT,
             ]);
-            expect(await marksOf(db, a)).toEqual([PAGE3]);
+            expect(await marksOf(db, a)).toEqual([]);
             expect(await marksOf(db, c)).toEqual([{ start: 1, end: 17 }]);
             expect(await undoGroups(db)).toBe(groups + 1);
             const after = await snapshotWithHomes(db);
@@ -2241,7 +2305,7 @@ describeDbTests(
             ]).catch((e: unknown) => e);
             expect(timelineErrorCode(error)).toBe("E-H1");
             expect(timelineErrorMessage(error)).toBe(
-                `${await nameOf(db, c)} is Held on Page 1. Clear this page to remove the hold, or drag inside it to move it.`,
+                `${await nameOf(db, c)} is Held on Page 1. Clear this page to remove the hold, or edit the page it starts from to move it.`,
             );
             expect(await snapshotWithHomes(db)).toEqual(rows);
         });
@@ -2404,7 +2468,7 @@ describeDbTests(
             expect(await marksOf(db, b)).toEqual([]);
         });
 
-        it("then editing the held box on page 3 edits page 2: members and recipe, in one move", async ({
+        it("then editing the held box on page 3 walks them there, page 2 untouched, in one move (#1460)", async ({
             db,
             marchersAndPages: _,
         }) => {
@@ -2434,24 +2498,14 @@ describeDbTests(
                 },
             });
             await timelineResolverSettled();
-            // One call: both went to page 2's move, the one arriving at their holds
+            // One call: both walk out of their holds into page 3's move
             expect(seen).toEqual([
                 { beat: PAGE3.end, ids: [a, b].sort((x, y) => x - y) },
             ]);
-            // Page 2 moved, and page 3 shows it; nothing of its own on page 3
-            expect((await atFlags(db, a)).slice(2, 4)).toEqual([moved, moved]);
-            expect((await atFlags(db, b)).slice(2, 4)).toEqual([
-                moved2,
-                moved2,
-            ]);
-            for (const id of [a, b])
-                expect(
-                    (await rowsOf(db, id)).filter(
-                        (r) =>
-                            r.start_beat < PAGE3.end &&
-                            r.end_beat > PAGE3.start,
-                    ),
-                ).toEqual([]);
+            // Page 2 stays; they walk on page 3
+            expect((await atFlags(db, a)).slice(2, 4)).toEqual([UP, moved]);
+            expect((await atFlags(db, b)).slice(2, 4)).toEqual([UP2, moved2]);
+            for (const id of [a, b]) expect(await marksOf(db, id)).toEqual([]);
         });
 
         it("a page that has its own copy of the box is held from page 2, its copy going", async ({
