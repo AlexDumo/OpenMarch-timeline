@@ -15,6 +15,7 @@
  *
  * The walk itself is P5's writer (`db-functions/timelineShapeWalk.ts`); this is the gesture over it.
  */
+import { useMemo } from "react";
 import tolgee from "@/global/singletons/Tolgee";
 import { db } from "@/global/database/db";
 import {
@@ -109,6 +110,32 @@ export function slideShapeFor(
     const selected = useBoxSelectionStore.getState().selected;
     if (selected && fits(selected)) return selected;
     return placedBoxesAt(beat).find(fits) ?? null;
+}
+
+/**
+ * Whether Follow opens the slide for the selection `ids` at the playhead (`slideShapeFor`), so the
+ * toolbar's Follow takes one member of a loop shape alone, as Shift+L does. Not worked out while
+ * `playing`: Follow refuses then, and the playhead moves every frame.
+ */
+export function useSlidesFor(
+    ids: readonly number[],
+    playing: boolean,
+): boolean {
+    const beat = useTimelineSelectionStore((s) =>
+        playing ? null : s.playheadBeat,
+    );
+    const recipes = usePlacedBoxStore((s) => s.recipes);
+    const resolver = useTimelineResolverStore((s) => s.resolver);
+    const box = useBoxSelectionStore((s) => s.selected);
+    const key = ids.join(",");
+    return useMemo(
+        () =>
+            beat !== null &&
+            slideShapeFor(key ? key.split(",").map(Number) : [], beat) !== null,
+        // The stores read inside `slideShapeFor`
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        [key, beat, recipes, resolver, box],
+    );
 }
 
 /** Why the slide doesn't open, or that it did */

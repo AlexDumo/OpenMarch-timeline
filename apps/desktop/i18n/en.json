@@ -6320,6 +6320,7 @@
             "path": "Path",
             "record": "Record",
             "followTip": "Follow: drag a trail out of an end of the selected line, and where the line stops becomes its next spots",
+            "followSlideTip": "Follow: drag any marcher round the selected shape, and everyone slides round it with them",
             "order": "Order",
             "setOrderTip": "Set order: drag through the selected marchers from the leader to the tail, or click the leader and move over the rest",
             "reverseOrderTip": "Reverse order: the tail leads",
