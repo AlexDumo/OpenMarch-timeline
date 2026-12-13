@@ -10,6 +10,7 @@ import { sentryVitePlugin } from "@sentry/vite-plugin";
 import tailwindcss from "@tailwindcss/vite";
 import { thirdPartyNotices } from "./vite.notices.mjs";
 import { modelImportWorker, ndarrayAliases } from "./vite.modelImport.mjs";
+import { relayBuild } from "./vite.relay.mjs";
 
 // https://vitejs.dev/config/
 // eslint-disable-next-line max-lines-per-function
@@ -129,41 +130,13 @@ export default defineConfig(({ command }) => {
                         },
                     },
                 },
-                {
-                    // The agents relay as a plain Node script, for Claude Desktop's `.mcpb`
-                    // bundle (ADR 0022). `writeMcpbBundle` packs only `relayNode.js`, so it is
-                    // built alone and must be one self-contained file: built with the workers,
-                    // it imported a shared `rolldown-runtime-*.js` chunk the bundle left out.
-                    entry: "electron/main/agents/relayNode.ts",
-                    onstart() {
-                        // Claude Desktop starts the relay itself, so a rebuild needs no restart.
-                    },
-                    vite: {
-                        resolve: {
-                            alias: electronAlias,
-                        },
-                        build: {
-                            sourcemap,
-                            minify: isBuild,
-                            outDir: "dist-electron/relay",
-                            rollupOptions: {
-                                external: [
-                                    "electron",
-                                    "node",
-                                    "node:sqlite",
-                                ].concat(
-                                    Object.keys(
-                                        "dependencies" in pkg
-                                            ? pkg.dependencies
-                                            : {},
-                                    ),
-                                ),
-                                // One file, never a chunk beside it
-                                output: { codeSplitting: false },
-                            },
-                        },
-                    },
-                },
+                // The agents relay for Claude Desktop's `.mcpb`, built alone as one file
+                relayBuild({
+                    outDir: "dist-electron/relay",
+                    sourcemap,
+                    minify: isBuild,
+                    alias: electronAlias,
+                }),
                 {
                     // The editor's preload, and the 3D View window's. The 3D
                     // View preload runs sandboxed, so it must import only
