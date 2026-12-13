@@ -23,7 +23,11 @@ import { toastTimelineError } from "@/timeline/timelineErrorMessages";
 import { sameCount } from "../placed/recipeCount";
 import { drawnTurnOf, withDrawnTurn } from "../frame/drawnTurn";
 import { invalidatePlacedBoxes, placedBoxesAt } from "../placed/placedBoxStore";
-import type { PlacedBox } from "../placed/placedBox";
+import {
+    ontoOwnListing,
+    piecesOntoOwnListing,
+    type PlacedBox,
+} from "../placed/placedBox";
 import type { ShapeContext, XY } from "../types";
 import { orderOf, targetsOf, type ToolState } from "./toolMachine";
 
@@ -44,6 +48,13 @@ export interface ShapePlacement {
         readonly id: number;
         readonly beat: number;
         readonly shapeKey: number;
+        /**
+         * Its own listing, when the edit read it with members listed where they stand at a later
+         * count it's carried onto (§9.3): a save that lands on it keeps who stands where in it
+         */
+        readonly ownMembers?: readonly ShapeRecipeMember[];
+        /** Who it lists where the edit read it: with `ownMembers`, each where they stand there */
+        readonly members?: readonly ShapeRecipeMember[];
         /**
          * Its params, for its turn as drawn: a new mark of the shape keeps only what the edit
          * turned it from there ({@link markedRecipe})
@@ -267,12 +278,36 @@ export async function writePlacementIn(
         ...writtenIds(placement),
         ...alongside.flatMap((a) => a.members.map((m) => m.marcherId)),
     ];
+    /**
+     * The members, and the pieces beside the shape, as a save onto the mark it edits lists them:
+     * its own listing (§9.3), so a Held shape's change (#485) never moves who stands where in it
+     */
+    const ontoOwn = (): Pick<ShapePlacement, "members" | "alongside"> => {
+        if (alongside.length === 0)
+            return {
+                members: ontoOwnListing(members, replaces?.ownMembers),
+                alongside,
+            };
+        const [first, ...rest] = piecesOntoOwnListing(
+            [members, ...alongside.map((piece) => piece.members)],
+            replaces?.members,
+            replaces?.ownMembers,
+        );
+        return {
+            members: first!,
+            alongside: alongside.map((piece, i) => ({
+                ...piece,
+                members: rest[i]!,
+            })),
+        };
+    };
     /** The pieces beside the shape, saved after it at the same count in the same edit */
     const saveAlongside = async (
         tx: Parameters<typeof saveShapeRecipeInTransaction>[0]["tx"],
         beat: number,
+        pieces: NonNullable<ShapePlacement["alongside"]> = alongside,
     ) => {
-        for (const piece of alongside)
+        for (const piece of pieces)
             await saveShapeRecipeInTransaction({
                 tx,
                 beat,
@@ -343,18 +378,20 @@ export async function writePlacementIn(
                     : beat;
             const own =
                 replaces !== undefined && sameCount(replaces.beat, there);
+            // Onto the mark itself (a Held shape, #485): its own listing, only its shape changed
+            const saving = own ? ontoOwn() : { members, alongside };
             recipeId = await saveShapeRecipeInTransaction({
                 tx,
                 beat: there,
                 recipe: markedRecipe(placement.recipe, replaces, own),
-                members,
+                members: saving.members,
                 ...(own
                     ? { replaces: replaces.id }
                     : replaces
                       ? { shapeKey: replaces.shapeKey }
                       : {}),
             });
-            await saveAlongside(tx, there);
+            await saveAlongside(tx, there, saving.alongside);
         },
     });
     // The edit wrote nothing, not even the recipe (Basic locked every member): the change goes
@@ -366,14 +403,15 @@ export async function writePlacementIn(
             "editShapeRecipe",
             async (tx) => {
                 beforeWrite?.();
+                const saving = ontoOwn();
                 recipeId = await saveShapeRecipeInTransaction({
                     tx,
                     beat: replaces.beat,
                     recipe: placement.recipe,
-                    members,
+                    members: saving.members,
                     replaces: replaces.id,
                 });
-                await saveAlongside(tx, replaces.beat);
+                await saveAlongside(tx, replaces.beat, saving.alongside);
             },
         );
         invalidatePlacedBoxes();

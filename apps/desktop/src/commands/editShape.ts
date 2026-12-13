@@ -73,7 +73,7 @@ import { MAX_ROWS, rowsOf } from "@/shapes/line/rowsParams";
 import { shapeContextAt } from "@/shapes/field/shapeFieldContext";
 import { carriedOnto, recipeOrderFields } from "@/shapes/placed/commitBox";
 import { liveTargets } from "@/shapes/placed/liveBox";
-import type { PlacedBox } from "@/shapes/placed/placedBox";
+import { ontoOwnListing, type PlacedBox } from "@/shapes/placed/placedBox";
 import { invalidatePlacedBoxes } from "@/shapes/placed/placedBoxStore";
 import { placedOrderChoice } from "@/shapes/placed/placedOrder";
 import { recipeCount } from "@/shapes/placed/recipeCount";
@@ -1468,7 +1468,11 @@ async function runEditShape(
                 tx,
                 beat: recipeCount(box.recipe),
                 recipe: placement.recipe,
-                members: placement.members,
+                // The shape's own mark keeps its own listing (§9.3)
+                members: ontoOwnListing(
+                    placement.members,
+                    box.recipe.ownMembers,
+                ),
                 replaces: box.recipe.id,
             }),
         );
