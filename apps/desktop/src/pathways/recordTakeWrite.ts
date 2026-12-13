@@ -3,6 +3,7 @@ import type { DbConnection } from "@/db-functions/types";
 import { TimelineWriteError } from "@/db-functions/timelineErrors";
 import { moveMarchersInTarget } from "@/db-functions/timelineMoves";
 import { setExactPathAtCountInTransaction } from "@/db-functions/timelineExactPaths";
+import { marcherName, routeRefusal } from "@/db-functions/timelineRoutes";
 import { timelineErrorMessage } from "@/timeline/timelineErrorMessages";
 
 /** What saving a take wrote: the marchers whose paths were saved, and why the others weren't */
@@ -16,7 +17,8 @@ export interface TakeWritten {
  * (`moves`) in the window's move, made or joined as a drag over it would (passing any flags
  * inside), and its recorded walk (`paths`) stored as that move's exact path. A marcher who can't
  * walk a recorded path there (a hold that ends it early, a follow move, an end spot kept so no
- * move over the window was written for it) keeps its old way there; the others' takes still save.
+ * move over the window was written for it, Held ones too) keeps its old way there and is named in
+ * `skipped`; the others' takes still save.
  */
 export async function writeTake({
     database,
@@ -62,6 +64,20 @@ export async function writeTake({
             return wrote;
         },
     });
+    // One the edit wrote nothing for (an end spot kept inside a hold) has no move to walk there
+    for (const { marcherId } of paths)
+        if (!saved.includes(marcherId) && !skipped.has(marcherId))
+            skipped.set(
+                marcherId,
+                timelineErrorMessage(
+                    new TimelineWriteError(
+                        "E-ARGS",
+                        routeRefusal.notInMove(
+                            await marcherName(database, marcherId),
+                        ),
+                    ),
+                ),
+            );
     return { saved, skipped };
 }
 
