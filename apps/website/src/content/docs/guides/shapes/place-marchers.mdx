@@ -17,7 +17,6 @@ covers:
   - action:shapeSplit
   - action:shapeRemoveFromShape
   - action:shapeMatchPreviousPage
-  - action:shapeWalkRound
   - i18n:timeline.shapeMarks
   - i18n:shapes.placed
   - i18n:shapes.edit
@@ -209,9 +208,7 @@ To keep the shape the same over several pages, hold it there with <Ui k="timelin
 
 ### Walk round a shape
 
-To have a shape's marchers travel round it, go to a later page, select the shape there and choose <Ui k="actions.shape.walkRound" /> in the command palette. Over that page, every marcher in the shape goes once round the shape's outline, following its curve or corners spot by spot, and ends on their own spot again. It's one step you can undo. It works for shapes whose outline closes: a circle, a box outline, and a line, arc or curve drawn closed. On the shape's own page it's greyed out and says why.
-
-When you change the shape on the page the walk starts from, the walk follows the new shape. Splitting the move keeps the walk: each part goes on following the shape. Drawing a path for one of its marchers or deleting the shape keeps how they walk now, and from then on their path no longer follows the shape.
+To have a shape's marchers travel round it, go to a later page, select the shape there and select <Ui k="actions.path.follow" /> (<Kbd action="followTrail" />), then drag any marcher round its outline. See [Slide a shape round](/guides/paths/follow-the-leader/#slide-a-shape-round).
 
 ## When a move changes
 
