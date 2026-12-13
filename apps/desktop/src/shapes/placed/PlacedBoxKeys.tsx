@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { NUDGE_ACTION_IDS, type NudgeArgs } from "@/shortcuts/definitions";
+import { nudgeOnScreen } from "@/shortcuts/nudge";
 import {
     useActionHandler,
     useActionHandlerGroup,
@@ -54,8 +55,7 @@ export function stepPlacedBoxFiles(
  * selected or you're inside one, on top of the editor's handlers.
  *
  * - The nudge keys move the whole shape through its kind, every member the same distance, so it
- *   keeps its form (the plain nudge rounds each marcher on its own, which bends a box on half
- *   steps).
+ *   keeps its form and its own rules (the shape's anchor lands on the grid, as a shape drag does).
  * - Escape with a handle selected (a Line's point, #557) clears that; inside a box it selects the
  *   whole box again, and on a box selected whole deselects it.
  * - Ungroup (shapeUngroup) ungroups the shape selected whole; its marchers stay selected.
@@ -76,7 +76,7 @@ export function PlacedBoxKeys(): null {
             const field = currentShapeField();
             const box = useBoxSelectionStore.getState().selected;
             if (!field || !box) return;
-            const nudge = args as unknown as NudgeArgs;
+            const nudge = nudgeOnScreen(args as unknown as NudgeArgs);
             // Splitting from the keyboard, the arrows step through the marks: Shift (the fine
             // nudge) moves a circle's far end
             if (useKeyboardSplitStore.getState().active) {

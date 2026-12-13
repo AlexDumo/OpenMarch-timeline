@@ -2,44 +2,61 @@ import { describe, expect, it } from "vitest";
 import { endlessIdOf } from "@/timeline/endlessTimeline";
 import { playheadCueBeat, playheadCueCount } from "../useCueCommands";
 
-/** Beat 0 (home, no duration) and stored counts 1 to 8 */
-const beats = Array.from({ length: 9 }, (_, i) => ({ id: 100 + i }));
-/** The compile's counts: the timed beats, 1 to 8 */
+// Beat 0 (home, no duration) and four counts: the compile counts beats 1–4 as counts 0–3
+const beats = [{ id: 10 }, { id: 11 }, { id: 12 }, { id: 13 }, { id: 14 }];
 const show = {
-    beatIds: beats.slice(1).map((b) => b.id),
-    countOfBeat: new Map(beats.slice(1).map((b, c) => [b.id, c])),
+    beatIds: [11, 12, 13, 14],
+    countOfBeat: new Map([
+        [11, 0],
+        [12, 1],
+        [13, 2],
+        [14, 3],
+    ]),
 };
 
 describe("playheadCueBeat", () => {
     it("is the stored beat whose click is the playhead, home counting as the first", () => {
-        expect(playheadCueBeat(beats, 0)).toEqual({ id: 101 });
-        expect(playheadCueBeat(beats, 4.2)).toEqual({ id: 104 });
-        expect(playheadCueBeat(beats, 8)).toEqual({ id: 108 });
+        expect(playheadCueBeat(beats, 0)).toEqual({ id: 11, index: 1 });
+        expect(playheadCueBeat(beats, 3.2)).toEqual({ id: 13, index: 3 });
     });
 
-    it("past the stored counts is the endless beat there, which the write stores (#338)", () => {
-        expect(playheadCueBeat(beats, 9)).toEqual({ id: endlessIdOf(9) });
-        expect(playheadCueBeat(beats, 16.4)).toEqual({ id: endlessIdOf(16) });
+    it("at the end of the last stored count is an endless beat, not none (fork #1545)", () => {
+        expect(playheadCueBeat(beats, 5)).toEqual({
+            id: endlessIdOf(5),
+            index: 5,
+        });
+        expect(playheadCueBeat(beats, 8)).toEqual({
+            id: endlessIdOf(8),
+            index: 8,
+        });
     });
 
-    it("is none with no beats", () => {
+    it("is none without beats", () => {
         expect(playheadCueBeat([], 3)).toBeNull();
     });
 });
 
 describe("playheadCueCount", () => {
-    it("is the compile's count of a stored beat", () => {
-        expect(playheadCueCount(show, beats, { id: 101 })).toBe(0);
-        expect(playheadCueCount(show, beats, { id: 108 })).toBe(7);
+    it("is a stored beat's count", () => {
+        expect(playheadCueCount({ id: 13, index: 3 }, beats.length, show)).toBe(
+            2,
+        );
     });
 
-    it("goes on past the compile's last count for an endless beat (#338)", () => {
-        expect(playheadCueCount(show, beats, { id: endlessIdOf(9) })).toBe(8);
-        expect(playheadCueCount(show, beats, { id: endlessIdOf(16) })).toBe(15);
+    it("goes on past the stored counts", () => {
+        const at = (index: number) =>
+            playheadCueCount(
+                { id: endlessIdOf(index), index },
+                beats.length,
+                show,
+            );
+        expect(at(5)).toBe(4);
+        expect(at(8)).toBe(7);
     });
 
-    it("is null for a beat the compile doesn't time", () => {
-        expect(playheadCueCount(show, beats, { id: 100 })).toBeNull();
-        expect(playheadCueCount(show, beats, null)).toBeNull();
+    it("is none for a stored beat the compile leaves out", () => {
+        expect(
+            playheadCueCount({ id: 10, index: 0 }, beats.length, show),
+        ).toBeNull();
     });
 });

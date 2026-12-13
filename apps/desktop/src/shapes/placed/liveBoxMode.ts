@@ -94,6 +94,8 @@ import {
 } from "../tool/pickByHand";
 import { stopMovePreview, useMovePreviewStore } from "../tool/movePreview";
 import { useShapeToolStore } from "../tool/shapeToolStore";
+import { useUiSettingsStore } from "@/stores/UiSettingsStore";
+import { moveStart, originsAtStart } from "../field/previewContext";
 import { placedPickDrawing, placedPickSubject } from "./placedPick";
 import {
     setShapeDragging,
@@ -142,6 +144,32 @@ interface Shown {
     readonly stepShown: boolean;
     /** A Rows apart or Slant number is engaged: the rows' gap drawn (#1190) */
     readonly rowsGapShown: boolean;
+    /** The editor's Pathways toggle (#403) is on: the walks from the start flag drawn */
+    readonly walks: boolean;
+    /** Where the move being edited starts, which the walks leave from */
+    readonly start: number | null;
+}
+
+/**
+ * The members' walks into the shape, each from where it stands at the start flag to its spot,
+ * with those starts as rings, as the open shape draws them; none for a member that doesn't move
+ * or with no move here
+ */
+function walksInto(
+    box: PlacedBox,
+    spots: readonly { marcherId: number; x: number; y: number }[],
+) {
+    const ids = box.recipe.members.map((m) => m.marcherId);
+    const origins = originsAtStart(ids);
+    if (origins.size === 0) return {};
+    const walks = spots.flatMap((s) => {
+        const from = origins.get(s.marcherId);
+        return from && Math.hypot(from.x - s.x, from.y - s.y) > 1e-6
+            ? [{ from, to: { x: s.x, y: s.y } }]
+            : [];
+    });
+    const ringIds = ids.filter((id) => origins.has(id));
+    return { walks, rings: ringIds.map((id) => origins.get(id)!), ringIds };
 }
 
 const drawingOf = memoDrawing(
@@ -153,6 +181,7 @@ const drawingOf = memoDrawing(
         groupMenu,
         stepShown,
         rowsGapShown,
+        walks,
     }: Shown) => {
         const live =
             preview && !saved.gesture ? { ...saved, params: preview } : saved;
@@ -181,6 +210,11 @@ const drawingOf = memoDrawing(
             // While a gesture goes, where the marchers will stand, and who
             spots: targets,
             walks: [],
+            ...(walks &&
+                walksInto(
+                    live.box,
+                    changing ? targets : live.box.recipe.members,
+                )),
             labels:
                 targets.length <= SPOT_LABEL_LIMIT
                     ? targets.map((t) => ({
@@ -1197,8 +1231,13 @@ export class LiveBoxMode implements FieldMode {
         const calm = shapeCalm(this.live.gesture !== null);
         const { pivotPreview, scrubbing, groupMenu, stepShown, rowsGapShown } =
             useShapePointerStore.getState();
+        const walks =
+            useUiSettingsStore.getState().uiSettings.shapeWalks ?? false;
+        const start = moveStart();
         if (
-            this.shown?.live !== this.live ||
+            this.shown?.walks !== walks ||
+            this.shown.start !== start ||
+            this.shown.live !== this.live ||
             this.shown.preview !== preview ||
             this.shown.calm !== calm ||
             this.shown.pivotPreview !== pivotPreview ||
@@ -1216,6 +1255,8 @@ export class LiveBoxMode implements FieldMode {
                 groupMenu,
                 stepShown,
                 rowsGapShown,
+                walks,
+                start,
             };
         const drawing = drawingOf(this.shown);
         // Picking by hand on it, or its move previewed (09-who-goes-where.md)
@@ -1230,12 +1271,24 @@ export class LiveBoxMode implements FieldMode {
         const offPointer = useShapePointerStore.subscribe(listener);
         const offPick = usePickStore.subscribe(listener);
         const offPreview = useMovePreviewStore.subscribe(listener);
+        // The Pathways toggle, and the move it draws the walks of
+        const offSettings = useUiSettingsStore.subscribe(listener);
+        let start = moveStart();
+        const offSelection = useTimelineSelectionStore.subscribe(() => {
+            // Not every playhead tick: only a new move
+            const now = moveStart();
+            if (now === start) return;
+            start = now;
+            listener();
+        });
         return () => {
             this.listeners.delete(listener);
             unsubscribe();
             offPointer();
             offPick();
             offPreview();
+            offSettings();
+            offSelection();
         };
     }
 

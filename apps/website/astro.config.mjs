@@ -59,6 +59,11 @@ const guideChapters = [
         about: "drawing lines, arcs, boxes and circles and placing marchers in them",
     },
     {
+        label: "Paths",
+        dir: "guides/paths",
+        about: "follow the leader, rippling a line into a form, and a line's order",
+    },
+    {
         label: "Music",
         dir: "guides/music",
         about: "audio, counts, tempo, the metronome and MusicXML scores",

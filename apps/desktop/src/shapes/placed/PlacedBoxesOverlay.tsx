@@ -7,6 +7,8 @@ import { useUiSettingsStore } from "@/stores/UiSettingsStore";
 import { useTimelineResolverStore } from "@/timeline/timelineStore";
 import { frameCorners } from "../frame/frame";
 import { shapeOutline } from "../frame/gestures";
+import { lineSegments, type LineParams } from "../line/lineGeometry";
+import { lineTool } from "../line/lineTool";
 import { useShapeToolStore } from "../tool/shapeToolStore";
 import type { XY } from "../types";
 import { useBoxSelectionStore } from "./boxSelectionStore";
@@ -53,12 +55,20 @@ const LABEL_GAP_PX = 30;
  */
 export function boxLabel(box: PlacedBox, stepPx: number): string {
     const { counts, intervals, intervalCount } = placedNumbers(box, stepPx);
+    // The Curve tool saves a Line recipe, so read the name from the saved geometry.
+    const shape =
+        box.kind === lineTool &&
+        lineSegments(box.params as LineParams).some(
+            ({ type }) => type !== "line",
+        )
+            ? tolgee.t("shapes.kinds.curve.label", "Curve")
+            : box.kind.shape.label;
     const name = counts
         ? tolgee.t("shapes.placed.name", "{shape} {size}", {
-              shape: box.kind.shape.label,
+              shape,
               size: counts,
           })
-        : box.kind.shape.label;
+        : shape;
     return intervals === null
         ? name
         : tolgee.t(
