@@ -3,6 +3,7 @@ import type { XY } from "@openmarch/core";
 import { describeDbTests } from "@/test/base";
 import { performRedo, performUndo } from "../history";
 import { drawRoute } from "../timelineRoutes";
+import { moveMarchersInTarget } from "../timelineMoves";
 import { walksAreTrue } from "../shapeWalkUpkeep";
 import {
     readShapeSlide,
@@ -173,6 +174,66 @@ describeDbTests("The slide: the data", (it) => {
 
         await performUndo(db);
         expect(await tables(db)).toEqual(walked);
+    });
+
+    it("in Basic: slid, slid again, slid back to 0, then a member dragged on the page, each one undo step", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { shapeKey, members } = await placeCircle(db);
+        const { b } = await window(db);
+        const page = { start: b.start_beat, end: b.end_beat };
+        // Basic's edit: the page's box, written at its end
+        const target = { kind: "point", beat: page.end, box: page } as const;
+        const endsAt = async (k: number) => {
+            const r = await resolverOf(db);
+            members.forEach((m, i) =>
+                expect(
+                    near(
+                        r.positionAt(m, page.end),
+                        spots[(((i + k) % N) + N) % N]!,
+                    ),
+                ).toBe(true),
+            );
+        };
+
+        await slideShapeRound({ db, target, shapeKey, spots: 3 });
+        await endsAt(3);
+        expect((await readShapeSlide({ db, target, shapeKey })).stored).toBe(3);
+        // Slid again: Basic doesn't lock the walkers, the new walk replaces the old
+        await slideShapeRound({ db, target, shapeKey, spots: -4 });
+        await endsAt(-4);
+        const slid = await links(db);
+        expect(slid).toHaveLength(N);
+        expect(slid.every((l) => JSON.parse(l.data!).spots === -4)).toBe(true);
+        expect(await walksAreTrue(db)).toEqual([]);
+        // Back to 0: everyone on their own spots, the walk gone
+        await slideShapeRound({ db, target, shapeKey, spots: 0 });
+        await endsAt(0);
+        expect(await links(db)).toEqual([]);
+        expect((await readShapeSlide({ db, target, shapeKey })).stored).toBe(0);
+
+        // Slid once more, then one member dragged at the page's end: it leaves the walk
+        await slideShapeRound({ db, target, shapeKey, spots: 2 });
+        const to = { x: CENTER.x + 3, y: CENTER.y + 1 };
+        await moveMarchersInTarget({
+            db,
+            target,
+            moves: [{ marcherId: members[0]!, ...to }],
+        });
+        expect(await links(db)).toHaveLength(N - 1);
+        const r = await resolverOf(db);
+        expect(near(r.positionAt(members[0]!, page.end), to)).toBe(true);
+        expect(near(r.positionAt(members[1]!, page.end), spots[3]!)).toBe(true);
+        expect(await walksAreTrue(db)).toEqual([]);
+        await performUndo(db);
+        expect(await links(db)).toHaveLength(N);
+        await performUndo(db);
+        expect(await links(db)).toEqual([]);
+        await performUndo(db);
+        expect(
+            (await links(db)).every((l) => JSON.parse(l.data!).spots === -4),
+        ).toBe(true);
     });
 
     it("the selected marchers' own paths are a walk when every one is linked to the same shape's", async ({
