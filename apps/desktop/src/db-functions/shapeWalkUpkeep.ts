@@ -1098,10 +1098,9 @@ async function settleWalksInTransaction(
 }
 
 /**
- * **Unlink from shape** (D6), the rows: the walk links `routeIds` hold go, and nothing else, so
- * playback doesn't change; their paths are the marchers' own from now on. A later part of a walk
- * cut in two ends with the part before it (the upkeep after the edit). Returns the links that
- * ended, each with its member (who starts its move).
+ * **Unlink from shape** (D6), the rows: the walk links `routeIds` hold go, every part of a walk cut
+ * in two with them, and nothing else, so playback doesn't change; their paths are the marchers' own
+ * from now on. Returns the links that ended, each with its member (who starts its move).
  */
 export async function unlinkShapeWalksInTransaction(
     tx: DbTransaction,
@@ -1109,7 +1108,18 @@ export async function unlinkShapeWalksInTransaction(
 ): Promise<EndedWalkLink[]> {
     if (routeIds.length === 0) return [];
     const ids = new Set(routeIds);
-    const sites = (await readWalkSites(tx)).filter((s) => ids.has(s.routeId));
+    const all = await readWalkSites(tx);
+    const chosen = all.filter((s) => ids.has(s.routeId));
+    // A walk cut in two is one walk: every part of it goes
+    const sites = all.filter(
+        (s) =>
+            ids.has(s.routeId) ||
+            chosen.some(
+                (c) =>
+                    sameCutWalk(c, s) &&
+                    walkStartOfSite(c, all) === walkStartOfSite(s, all),
+            ),
+    );
     const S = schema.timeline_route_sources;
     const out: EndedWalkLink[] = [];
     for (const site of sites) {

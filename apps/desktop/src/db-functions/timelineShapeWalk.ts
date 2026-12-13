@@ -326,9 +326,8 @@ export async function joinWalkInTransaction({
 
 /**
  * **Unlink from shape** (D6): the walks round a shape that `routeIds` hold stop following it, as
- * one undo step. Only the link rows go, so everyone plays as before; the paths are the marchers'
- * own from now on. A later part of a walk cut in two ends with the part before it
- * (the walk upkeep). Returns the links that ended.
+ * one undo step, every part of a walk cut in two with them. Only the link rows go, so everyone
+ * plays as before; the paths are the marchers' own from now on. Returns the links that ended.
  */
 export async function unlinkShapeWalks({
     db,
