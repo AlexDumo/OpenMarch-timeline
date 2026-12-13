@@ -388,7 +388,10 @@ export function describeShapeParams(
         center: toStepPoint(field, p.center),
         width_steps: roundSteps((2 * frame.halfWidth) / step),
         depth_steps: roundSteps((2 * frame.halfDepth) / step),
-        spacing_steps: interval === null ? null : roundSteps(interval / step),
+        // A group with no gap between members has no spacing to show or pass back
+        ...(interval === null
+            ? {}
+            : { spacing_steps: roundSteps(interval / step) }),
         rotation_degrees: roundSteps(rotationDegrees(p.rotation)),
     };
 }
