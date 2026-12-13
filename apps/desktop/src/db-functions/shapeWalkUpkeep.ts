@@ -859,9 +859,9 @@ export async function readWalkUpkeepBefore(
 
 /**
  * What an edit changed that a walk reads, from `timeline_change_log` (drained just after the
- * upkeeps): the routes and lanes it touched, the marchers whose rows it touched (only theirs: a row
- * shares its move with every other member's), and every marcher in a move whose spots or timing it
- * changed
+ * upkeeps): the routes and lanes it touched, the marchers whose rows or starting spots (page 1) it
+ * touched (only theirs: a row shares its move with every other member's), and every marcher in a
+ * move whose spots or timing it changed
  */
 async function readWalkChanges(tx: DbTransaction): Promise<{
     routes: Set<number>;
@@ -895,6 +895,7 @@ async function readWalkChanges(tx: DbTransaction): Promise<{
         .from(log)
         .where(
             inArray(log.tbl, [
+                "marchers",
                 "assignments",
                 "lanes",
                 "routes",
@@ -916,7 +917,10 @@ async function readWalkChanges(tx: DbTransaction): Promise<{
         else if (r.tbl === "lanes") {
             add(routes, r.beforeRoute, r.afterRoute);
             add(transitions, r.beforeTransition, r.afterTransition);
-        } else add(marchers, r.beforeMarcher, r.afterMarcher);
+        } else if (r.tbl === "marchers")
+            // A starting spot (page 1): where the member's first move starts
+            add(marchers, r.rowId);
+        else add(marchers, r.beforeMarcher, r.afterMarcher);
     }
     if (transitions.size > 0) {
         const A = schema.timeline_assignments;
