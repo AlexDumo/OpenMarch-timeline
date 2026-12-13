@@ -87,12 +87,8 @@ describeDbTests("Walk round a shape: the data", (it) => {
         });
         for (const { routeId } of done.walking) {
             const path = (await pathOf(db, routeId))!;
-            // Three arcs, two keys: the circle's own, at an even pace
-            expect(path.shapes.map((s) => s.kind)).toEqual([
-                "arc",
-                "arc",
-                "arc",
-            ]);
+            // One arc, the circle's own through the spots it passes, at an even pace (two keys)
+            expect(path.shapes.map((s) => s.kind)).toEqual(["arc"]);
             expect(path.keys).toHaveLength(2);
         }
         const rows = await links(db);
@@ -132,8 +128,9 @@ describeDbTests("Walk round a shape: the data", (it) => {
                 ),
             ).toBe(true),
         );
+        // A lap is two half turns, however many spots it passes
         const path = (await pathOf(db, lap.walking[0]!.routeId))!;
-        expect(exactPieces(path)).toHaveLength(N);
+        expect(exactPieces(path)).toHaveLength(2);
 
         await performUndo(db);
         await walk(db, shapeKey, -2);
@@ -204,9 +201,9 @@ describeDbTests("Walk round a shape: the data", (it) => {
         );
         expect(await walksAreTrue(db)).toEqual([]);
         const path = (await pathOf(db, done.walking[0]!.routeId))!;
-        // Its middle arcs run round the bigger circle now
-        const middle = exactPieces(path)![1]!;
-        expect(middle.circle!.radius).toBeCloseTo(radiusOf(bigger, N), 9);
+        // Its arc runs round the bigger circle now
+        const arc = exactPieces(path)![0]!;
+        expect(arc.circle!.radius).toBeCloseTo(radiusOf(bigger, N), 9);
         // One undo step takes the mark and the walks back together
         await performUndo(db);
         expect(await tables(db)).toEqual(walked);

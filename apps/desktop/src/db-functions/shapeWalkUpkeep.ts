@@ -181,9 +181,7 @@ export interface WalkSite {
     readonly linkId: number;
     readonly routeId: number;
     readonly link: ShapeWalkLink;
-    /** Its stored exact path; null when the route has none */
-    readonly stored: ExactPath | null;
-    /** The own lane walking the route, null when there's none */
+    /** The own lane walking the route with an exact path, null when there's none */
     readonly lane: {
         readonly transitionId: number;
         readonly slot: number;
@@ -430,7 +428,8 @@ async function readWalkSites(
             linkId: S.id,
             routeId: S.route_id,
             data: S.data,
-            exact: R.exact_path,
+            // Only whether it has one: the paths are read for the walks an edit affects
+            hasExact: sql<number>`${R.exact_path} IS NOT NULL`,
             laneOffset: L.offset_x,
             transitionId: L.transition_id,
             slot: L.slot_index,
@@ -483,11 +482,7 @@ async function readWalkSites(
             linkId: row.linkId,
             routeId: row.routeId,
             link,
-            stored:
-                row.exact === null
-                    ? null
-                    : (JSON.parse(row.exact) as ExactPath),
-            lane: row.exact === null ? null : lane,
+            lane: row.hasExact ? lane : null,
             marcherId: founder?.marcherId ?? null,
         });
     }
@@ -674,8 +669,29 @@ export async function cutWalkLinkInTransaction(
     }
 }
 
-const samePath = (a: ExactPath | null, b: ExactPath): boolean =>
-    a !== null && JSON.stringify(a) === JSON.stringify(b);
+/** The stored exact paths of `routeIds`, as stored */
+async function storedPaths(
+    db: DbConnection | DbTransaction,
+    routeIds: readonly number[],
+): Promise<Map<number, string | null>> {
+    const R = schema.timeline_routes;
+    const out = new Map<number, string | null>();
+    if (routeIds.length === 0) return out;
+    const rows = await db
+        .select({ id: R.id, exact: R.exact_path })
+        .from(R)
+        .where(inArray(R.id, [...new Set(routeIds)]))
+        .all();
+    for (const row of rows) out.set(row.id, row.exact);
+    return out;
+}
+
+/** Whether the path stored as `raw` is `path` */
+const samePath = (raw: string | null | undefined, path: ExactPath): boolean => {
+    if (raw == null) return false;
+    const written = JSON.stringify(path);
+    return raw === written || JSON.stringify(JSON.parse(raw)) === written;
+};
 
 // ---------------------------------------------------------------------------
 // The invariant: walks are true
@@ -699,6 +715,10 @@ export async function walksAreTrue(
 ): Promise<UntrueWalk[]> {
     const sites = await readWalkSites(db);
     const derived = await deriveSites(db, sites);
+    const stored = await storedPaths(
+        db,
+        sites.map((s) => s.routeId),
+    );
     const out: UntrueWalk[] = [];
     sites.forEach((site, i) => {
         const d = derived[i]!;
@@ -708,7 +728,7 @@ export async function walksAreTrue(
                 marcherId: site.marcherId,
                 problem: d.ended,
             });
-        else if (!samePath(site.stored, d.path))
+        else if (!samePath(stored.get(site.routeId), d.path))
             out.push({
                 routeId: site.routeId,
                 marcherId: site.marcherId,
@@ -897,6 +917,10 @@ export async function keepLinkedWalksTrueInTransaction(
     );
     if (whole.length === 0) return NOTHING_KEPT;
     const derived = await deriveSites(tx, whole, sites);
+    const stored = await storedPaths(
+        tx,
+        whole.map((s) => s.routeId),
+    );
     const rewritten: number[] = [];
     const linksEnded: WalkLinkEnded[] = [];
     const S = schema.timeline_route_sources;
@@ -913,7 +937,7 @@ export async function keepLinkedWalksTrueInTransaction(
             });
             continue;
         }
-        if (samePath(site.stored, d.path)) continue;
+        if (samePath(stored.get(site.routeId), d.path)) continue;
         await writeExactPathInTransaction(tx, site.routeId, d.path);
         rewritten.push(site.routeId);
     }
