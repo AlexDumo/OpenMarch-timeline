@@ -12,7 +12,7 @@ covers:
   - i18n:field.gestureChip
   - i18n:touch.modifiers
 sidebar:
-  order: 8
+  order: 9
 ---
 
 import Media from "@/components/docs/Media.astro";
@@ -58,7 +58,7 @@ While snapping is off:
 
 The button looks pressed while snapping is off, and a drag shows <Ui k="field.gestureChip.snapOff" /> by the pointer, so you can't forget it's off. Snapping comes back on when you restart OpenMarch or open a show. The timeline has its own snapping, which this doesn't change.
 
-<Ui k="toolbar.alignment.snapCaption" />, beside it, is a different thing: it moves the selected marchers onto the nearest grid points, once (<Kbd action="snapToNearestCustomFraction" />).
+<Ui k="toolbar.alignment.snapCaption" />, beside it, is a different thing: it moves the selected marchers onto the nearest grid points, or lines with <Ui k="coordinateRoundingSettings.lines" />, once (<Kbd action="snapToNearestCustomFraction" />).
 
 ## Hold a key to change a drag
 
@@ -67,8 +67,8 @@ Hold these keys during a drag on a shape. They take effect as soon as you press 
 | Hold                                    | Role         | What it does                                                                                                                                                                 |
 | --------------------------------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | <Kbd keys="Shift" gesture="drag" />     | Fine         | Off the half steps, in hundredths of a step, still catching yard lines and hashes. Turning goes by whole degrees. A dragged number in the floating editor changes in hundredths. |
-| <Kbd keys="Mod" gesture="drag" />       | Constrain    | Drawing a box or dragging its corner makes the two spacings equal. Lines, curves and arcs draw at 45° steps. Moving keeps the shape on one axis. On a box's side handle or an arc's handles, it switches the proportion lock for that drag; on a line's end, it keeps the line's direction. |
-| <Kbd keys="Alt" gesture="drag" />       | From center  | A box draws from its center: the press is its middle and the pointer a corner. Handles resize the shape about its center instead of holding the opposite side; a line's end moves both ends about the middle. |
+| <Kbd keys="Mod" gesture="drag" />       | Constrain    | Drawing a box or dragging its corner makes the two spacings equal. Lines, curves and arcs draw at 45° steps. Moving keeps the shape on one axis. On a box's side handle or an arc's middle handle, it switches the proportion lock for that drag; on a line's end, or an arc's that turns up to 180°, it keeps the direction between the ends. |
+| <Kbd keys="Alt" gesture="drag" />       | From center  | A box draws from its center: the press is its middle and the pointer a corner. Handles resize the shape about its center instead of holding the opposite side; a line's or an arc's end moves both ends about the middle. |
 
 <Kbd keys="Mod" /> is Command on a Mac and Ctrl elsewhere; <Kbd keys="Alt" /> is Option on a Mac. Ctrl on a Mac doesn't constrain: Control-click is a right-click there.
 

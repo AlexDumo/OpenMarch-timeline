@@ -11,7 +11,9 @@ import {
     nextFrameDelay,
     noteFrame,
     wake,
+    onlyOverlayChanged,
     onlyUnlitChanged,
+    syncMovesCasters,
 } from "../drawPolicy";
 
 describe("nextFrameDelay", () => {
@@ -120,5 +122,76 @@ describe("onlyUnlitChanged", () => {
         expect(onlyUnlitChanged({ ...base, kit: 2, cameras: [2] }, base)).toBe(
             false,
         );
+    });
+});
+
+describe("onlyOverlayChanged", () => {
+    const base = {
+        kit: 1,
+        lighting: "day",
+        loading: { fieldReady: false },
+        controlScheme: "trackpad",
+    };
+    it("is true when only loading or controlScheme changed", () => {
+        expect(
+            onlyOverlayChanged(
+                { ...base, loading: { fieldReady: true } },
+                base,
+            ),
+        ).toBe(true);
+        expect(
+            onlyOverlayChanged({ ...base, controlScheme: "mouse" }, base),
+        ).toBe(true);
+    });
+    it("is false when any rendered scene field changed", () => {
+        expect(onlyOverlayChanged({ ...base, kit: 2 }, base)).toBe(false);
+        expect(onlyOverlayChanged({ ...base, lighting: "night" }, base)).toBe(
+            false,
+        );
+    });
+});
+
+describe("syncMovesCasters", () => {
+    const base = {
+        clock: { seq: 1 },
+        hiddenItemIds: new Set<number>(),
+        selection: { selectedPageId: 3, selectedMarcherIds: [1] },
+        cameraMove: null,
+    };
+
+    it("redraws shadows for a clock, hidden-prop or page change", () => {
+        expect(syncMovesCasters({ ...base, clock: { seq: 2 } }, base)).toBe(
+            true,
+        );
+        expect(
+            syncMovesCasters({ ...base, hiddenItemIds: new Set([4]) }, base),
+        ).toBe(true);
+        expect(
+            syncMovesCasters(
+                {
+                    ...base,
+                    selection: { ...base.selection, selectedPageId: 4 },
+                },
+                base,
+            ),
+        ).toBe(true);
+    });
+
+    it("keeps the shadow map for a marcher selection or a 2D camera move", () => {
+        expect(
+            syncMovesCasters(
+                {
+                    ...base,
+                    selection: {
+                        selectedPageId: 3,
+                        selectedMarcherIds: [1, 2],
+                    },
+                },
+                base,
+            ),
+        ).toBe(false);
+        expect(
+            syncMovesCasters({ ...base, cameraMove: {} as never }, base),
+        ).toBe(false);
     });
 });

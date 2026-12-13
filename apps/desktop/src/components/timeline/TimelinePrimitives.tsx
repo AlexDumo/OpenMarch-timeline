@@ -1,4 +1,5 @@
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
+import { RecordRangeTint } from "@/pathways/RecordPath";
 import { isModifierHeld } from "@/input/modifierGrace";
 import * as Popover from "@radix-ui/react-popover";
 import {
@@ -22,6 +23,7 @@ import { START_INK } from "./startFlagInk";
 import { isMac } from "./platform";
 import { prefersReducedMotion } from "./reducedMotion";
 import {
+    TRANSPORT_SHORTCUTS,
     TransportButton,
     TransportNavigationButton,
     TransportPlayButton,
@@ -30,11 +32,7 @@ import { TransportTooltipProvider } from "./ShortcutTooltip";
 import Shortcut from "@/components/ui/Shortcut";
 import { T, useTranslate } from "@tolgee/react";
 import { formatBinding } from "@/shortcuts/bindings";
-import {
-    isPlainNudgeKey,
-    overlayOpen,
-    spaceStaysPlay,
-} from "./timelineHotkeys";
+import { isNudgeKey, overlayOpen, spaceStaysPlay } from "./timelineHotkeys";
 import {
     type CSSProperties,
     type KeyboardEvent as ReactKeyboardEvent,
@@ -342,7 +340,8 @@ export const TimelineTransport = memo(function TimelineTransport({
     const fit = onFit && (
         <TransportButton
             label={t("timeline.fit.label")}
-            shortcut="Shift + Z"
+            shortcut={TRANSPORT_SHORTCUTS.fit}
+            action="timelineFit"
             hint={
                 <span className="text-text-subtitle text-sub flex items-center gap-4">
                     <T
@@ -1977,7 +1976,7 @@ export const TimelineTrackClip = memo(function TimelineTrackClip({
                 data-selected={selected}
                 // A finger on the clip moves it, even inside another target's hit area (3.3)
                 data-touch-keep={`clip:${track.id}`}
-                // UI-14 review: its keys are its own; the app's Enter, arrows and WASD don't run
+                // UI-14 review: its keys are its own; the app's Enter and arrows don't run
                 data-timeline-own-keys={moveMenu ? "true" : undefined}
                 ref={clipRef}
                 {...timelineRangeTargetProps(range, track.id)}
@@ -2024,7 +2023,7 @@ export const TimelineTrackClip = memo(function TimelineTrackClip({
                         event.stopPropagation();
                         if (moveMenu.disabledReason == null)
                             moveMenu.onDelete();
-                    } else if (isPlainNudgeKey(event)) {
+                    } else if (isNudgeKey(event)) {
                         // UI-14 review: arrows on a focused clip do nothing; they would nudge
                         // the selected marchers unseen
                         event.preventDefault();
@@ -2897,6 +2896,13 @@ export const TimelineSelectionRange = memo(function TimelineSelectionRange({
                     top: TIMELINE_PAGE_ROW_TOP + 1,
                     height: Math.max(0, height - TIMELINE_PAGE_ROW_TOP - 1),
                 }}
+            />
+            {/* Record mode's window, wiped red across from the start flag */}
+            <RecordRangeTint
+                left={startX}
+                width={endX - startX}
+                top={TIMELINE_PAGE_ROW_TOP + 1}
+                height={Math.max(0, height - TIMELINE_PAGE_ROW_TOP - 1)}
             />
             <div className="pointer-events-none absolute inset-0">
                 {flag(

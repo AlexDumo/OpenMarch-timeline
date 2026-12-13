@@ -6,6 +6,8 @@ import {
     type CanvasTexture,
 } from "three";
 import {
+    DETAIL_SIZE,
+    detailMaps,
     GROUND_LAYER,
     paintCanvasTexture,
     setGroundLayer,
@@ -30,7 +32,8 @@ import { planTarp } from "./tarpPlan";
 import { planTheme } from "./themePlan";
 import { withFootballEndZones } from "./regulation";
 import { planTurf } from "./turfPlan";
-import { applyTurfSheen } from "./turfSheen";
+import { applyTurfShader } from "./turfSheen";
+import { applyLightPools, type LightPool } from "./lightPools";
 
 /**
  * Field surface (P2.1, design.md section 4). Framework-free: three.js only
@@ -57,6 +60,7 @@ export type {
 export { END_ZONE_STYLES } from "./plan";
 export { paintPlan, textureLayout, textureLongSide } from "./paint";
 export { venueFootprint, withFootballEndZones } from "./regulation";
+export { lightPoolsOf, lampsToWorld, type LightPool } from "./lightPools";
 export type { TextureLayout } from "./paint";
 
 /** Height of the surface above the kits' ground and floors. */
@@ -81,6 +85,14 @@ export interface FieldSurfaceInput {
     image?: FieldImage | null;
     /** `renderer.capabilities.maxTextureSize`; 8192 px textures need >= 8192. */
     maxTextureSize?: number;
+    /** Explicit texture long side (px), e.g. 2048 for a fast launch preview. */
+    longSide?: number;
+    /** Skip building/binding the procedural turf detail normal map (fast preview). */
+    skipDetail?: boolean;
+    /** Skip painting the soft-light noise grain (fast preview). */
+    skipGrain?: boolean;
+    /** Whether to repaint after DM Sans loads. Defaults to true. */
+    waitForFonts?: boolean;
     /** `renderer.capabilities.getMaxAnisotropy()`; defaults to 16. */
     anisotropy?: number;
 }
@@ -90,6 +102,11 @@ export interface FieldSurface {
     plan: FieldPlan;
     /** Resolves after the surface is repainted with the loaded web font. */
     ready: Promise<void>;
+    /**
+     * Paints the lamps' pools of light (`lightPools.ts`, world space) at
+     * `level` (0 by day). Only turf has them; elsewhere it does nothing.
+     */
+    setLightPools(pools: readonly LightPool[], level: number): void;
     dispose(): void;
 }
 
@@ -137,12 +154,19 @@ export function planField(input: FieldSurfaceInput): FieldPlan {
 export function buildFieldSurface(input: FieldSurfaceInput): FieldSurface {
     const plan = planField(input);
     const f = plan.footprint;
-    const layout = textureLayout(f, textureLongSide(input.maxTextureSize));
+    const targetLongSide =
+        input.longSide !== undefined
+            ? Math.min(input.longSide, textureLongSide(input.maxTextureSize))
+            : textureLongSide(input.maxTextureSize);
+    const layout = textureLayout(f, targetLongSide);
+    const paintedPlan = input.skipGrain
+        ? { ...plan, items: plan.items.filter((i) => i.type !== "grain") }
+        : plan;
     let painted = false;
     const paint = (g: CanvasRenderingContext2D) => {
         painted = true;
         g.clearRect(0, 0, layout.width, layout.height);
-        paintPlan(g, plan, layout, input.image);
+        paintPlan(g, paintedPlan, layout, input.image);
     };
     const texture = paintCanvasTexture(layout.width, layout.height, paint, {
         anisotropy: input.anisotropy ?? 16,
@@ -153,9 +177,21 @@ export function buildFieldSurface(input: FieldSurfaceInput): FieldSurface {
         roughness: ROUGHNESS[input.style],
     });
     setGroundLayer(material, GROUND_LAYER.field);
-    // Synthetic turf shades its 5-yard rolls by the view (`turfSheen.ts`).
-    if (input.style === "turf" && input.turf?.surface === "synthetic")
-        applyTurfSheen(material);
+    // Turf gets blade detail, and synthetic turf shades its 5-yard rolls by
+    // the view (`turfSheen.ts`). The theme and tarp styles stay as painted
+    // (docs/3d/fidelity.md section 1a).
+    if (input.style === "turf")
+        applyTurfShader(material, {
+            synthetic: input.turf?.surface === "synthetic",
+            detail: input.skipDetail
+                ? null
+                : (detailMaps("turf")?.normal ?? null),
+            detailSize: DETAIL_SIZE.turf.normal,
+        });
+    // Night: the floodlights' pools of light, painted (`lightPools.ts`),
+    // chained after the turf patch.
+    const setLightPools =
+        input.style === "turf" ? applyLightPools(material) : () => {};
     const geometry = new PlaneGeometry(f.maxX - f.minX, f.maxZ - f.minZ);
     const mesh = new Mesh(geometry, material);
     mesh.name = "fieldSurface";
@@ -173,16 +209,18 @@ export function buildFieldSurface(input: FieldSurfaceInput): FieldSurface {
     const hasText = plan.items.some(
         (i) => i.type === "text" || i.type === "art",
     );
-    const ready = hasText
-        ? fontsLoaded().then(() => {
-              if (!disposed && painted) repaint(texture, layout, paint);
-          })
-        : Promise.resolve();
+    const ready =
+        hasText && input.waitForFonts !== false
+            ? waitForFieldFonts().then(() => {
+                  if (!disposed && painted) repaint(texture, layout, paint);
+              })
+            : Promise.resolve();
 
     return {
         mesh,
         plan,
         ready,
+        setLightPools,
         dispose() {
             disposed = true;
             texture.dispose();
@@ -205,7 +243,7 @@ function repaint(
 }
 
 /** Waits for DM Sans (design.md section 4); never rejects. */
-function fontsLoaded(): Promise<void> {
+export function waitForFieldFonts(): Promise<void> {
     const fonts = typeof document !== "undefined" ? document.fonts : undefined;
     if (!fonts || typeof fonts.load !== "function") return Promise.resolve();
     return Promise.all([

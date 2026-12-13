@@ -1,3 +1,5 @@
+import { readDrillFile } from "@/drillImport/importDrill";
+import { fieldWithDrill } from "@/drillImport/drillShowAssets";
 import { isIndoorFloorActivity } from "@/global/classes/Activities";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -42,6 +44,7 @@ import {
 import { invalidateDatabaseReadyQueries } from "@/hooks/useDatabaseReady";
 import { completeNewShow, NewShowError } from "./newShowCompletion";
 import { conToastError } from "@/utilities/utils";
+import { drillImportFailed } from "@/drillImport/DrillImportNotices";
 import FieldPropertiesTemplates from "@/global/classes/FieldProperties.templates";
 import { DEFAULT_ACTIVITY } from "@/global/classes/Activities";
 import { FieldProperties } from "@openmarch/core";
@@ -90,7 +93,7 @@ const STEP_COPY: Record<
         descriptionKey: "launchpage.newShow.steps.ensemble.description",
     },
     field: {
-        // The Field step only comes up for a blank show, which picks its activity there too
+        // The Field step comes up for a blank show or a drill, which pick their activity there too
         titleKey: "launchpage.newShow.steps.field.activityTitle",
         descriptionKey: "launchpage.newShow.steps.field.activityDescription",
     },
@@ -268,6 +271,7 @@ export default function NewShowDialog({
             ...prev,
             start: { mode: "blank" },
             previousDotsImport: undefined,
+            drillImport: undefined,
             project: prev.project
                 ? {
                       projectName: prev.project.projectName,
@@ -322,6 +326,7 @@ export default function NewShowDialog({
                     isCustom: fieldTemplate.isCustom ?? false,
                 },
                 performers,
+                drillImport: undefined,
                 previousDotsImport: {
                     sourcePath: result.sourcePath,
                     field: {
@@ -350,6 +355,57 @@ export default function NewShowDialog({
             setIsCreatingDraft(false);
         }
     }, [t]);
+
+    const handleImportDrill = useCallback(async () => {
+        setIsCreatingDraft(true);
+        let fileName: string | null = null;
+        try {
+            const file = await window.electron.chooseDrillFile();
+            if (!file) return;
+            fileName = file.path.split(/[\\/]/).pop() ?? file.path;
+            const show = await readDrillFile(file.path, file.bytes);
+            setWizardState((prev) => ({
+                ...prev,
+                start: { mode: "importDrill" },
+                project: {
+                    projectName:
+                        prev.project?.projectName || (show.title ?? ""),
+                    fileLocation: prev.project?.fileLocation ?? "",
+                    designer: prev.project?.designer,
+                    client: prev.project?.client,
+                },
+                // Known before the Field step opens, so its activity picker doesn't reset the
+                // drill's field to the default activity's
+                ensemble: prev.ensemble ?? { activity: DEFAULT_ACTIVITY },
+                // Preset from the drill's grid; the field step can still change it
+                field: fieldWithDrill(prev.field, show.grid),
+                // The drill brings the cast and the counts
+                performers: { method: "skip", marchers: [] },
+                tempo: { method: "skip" },
+                previousDotsImport: undefined,
+                drillImport: { sourcePath: file.path, show },
+            }));
+            setCompletedSteps((prev) => {
+                const next = new Set(prev);
+                next.delete(0);
+                return next;
+            });
+        } catch (error) {
+            console.error("Drill import failed", error);
+            drillImportFailed({
+                message: [
+                    t("launchpage.newShow.errors.drillImportFailed"),
+                    error instanceof Error ? error.message : String(error),
+                ].join(" "),
+                fileName,
+                source: "new show",
+                // The report drawer can't be used under the wizard; nothing's been made yet
+                beforeReport: () => void closeAndReset(),
+            });
+        } finally {
+            setIsCreatingDraft(false);
+        }
+    }, [t, closeAndReset]);
 
     const handleComplete = useCallback(async () => {
         if (isCompleting) return;
@@ -462,6 +518,14 @@ export default function NewShowDialog({
                             handleStartBlank();
                         }}
                         onImportPrevious={() => void handleImportPrevious()}
+                        onImportDrill={() => void handleImportDrill()}
+                        drillSourcePath={wizardState.drillImport?.sourcePath}
+                        drillPerformerCount={
+                            wizardState.drillImport?.show.performers.length
+                        }
+                        drillSetCount={
+                            wizardState.drillImport?.show.sets.length
+                        }
                         isImporting={isCreatingDraft}
                     />
                 );
@@ -530,9 +594,11 @@ export default function NewShowDialog({
         wizardState.audio,
         wizardState.tempo,
         wizardState.previousDotsImport,
+        wizardState.drillImport,
         isCreatingDraft,
         handleStartBlank,
         handleImportPrevious,
+        handleImportDrill,
         handleProjectChange,
         handleEnsembleChange,
         handleFieldChange,

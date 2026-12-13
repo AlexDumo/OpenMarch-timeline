@@ -1,10 +1,9 @@
 import { useRef } from "react";
 import { useTranslate } from "@tolgee/react";
 import { isSnapOn, useUiSettingsStore } from "@/stores/UiSettingsStore";
-import * as CoordinateActions from "@/utilities/CoordinateActions";
 import { useUpdateSelectedMarchersOnSelectedPage } from "@/hooks/queries";
 import { NUDGE_ACTION_IDS, type NudgeArgs } from "../definitions";
-import { resolveNudgeDistance } from "../nudge";
+import { nudgeOnScreen, nudgedPositions } from "../nudge";
 import { useActionHandlerGroup } from "../useActionHandler";
 import { useEditorReadiness } from "./useEditorReadiness";
 
@@ -28,20 +27,29 @@ export function useNudgeActionHandlers() {
         NUDGE_ACTION_IDS,
         (_id, args) => {
             if (isUpdating.current || !fieldProperties) return;
-            const nudge = args as unknown as NudgeArgs;
-            const distance = resolveNudgeDistance(nudge, coordinateRounding);
-            isUpdating.current = true;
-            const updatedPagesArray = CoordinateActions.moveMarchersXY({
-                marcherPages: getSelectedMarcherPages(),
-                direction: nudge.direction,
-                distance,
-                // The Snap toggle off: no nudge snaps (modifier roles, version A)
-                snap: nudge.snap && isSnapOn(),
-                fieldProperties,
-                snapDenominatorX: 1.0 / distance,
-                snapDenominatorY: 1.0 / distance,
+            const nudge = nudgeOnScreen(args as unknown as NudgeArgs);
+            const marcherPages = getSelectedMarcherPages();
+            // The drag's rules over the nudge's distance, so a group keeps its shape
+            const moved = nudgedPositions({
+                nudge,
+                positions: marcherPages.map((page) => ({
+                    id: page.marcher_id,
+                    x: page.x,
+                    y: page.y,
+                })),
+                rounding: coordinateRounding,
+                field: fieldProperties,
+                snapOn: isSnapOn(),
             });
-            updateSelectedMarchersAsync(() => updatedPagesArray)
+            isUpdating.current = true;
+            const saved = marcherPages.map((page, i) => ({
+                marcher_id: page.marcher_id,
+                page_id: page.page_id,
+                x: moved[i].x,
+                y: moved[i].y,
+                notes: page.notes || undefined,
+            }));
+            updateSelectedMarchersAsync(() => saved)
                 // The mutation toasts a failure or refusal itself
                 .catch(() => undefined)
                 .finally(() => {

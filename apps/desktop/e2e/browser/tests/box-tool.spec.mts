@@ -1752,8 +1752,9 @@ test("change: a selected placed box is calm with the pointer away, shows its con
     const barOpacity = () =>
         bar.evaluate((el) => Number(getComputedStyle(el).opacity));
 
-    // Away from the box, on empty field: faint controls, no fill, a faded editor
-    const away = await toScreen(page, { x: cf.x + 20 * S, y: cf.y - 5 * S });
+    // Away from the box, on empty field: faint controls, no fill, a faded editor (clear of the
+    // editor's two rows under the box)
+    const away = await toScreen(page, { x: cf.x + 20 * S, y: cf.y - 20 * S });
     await page.mouse.move(away.x, away.y);
     await expect.poll(calm).toBe(true);
     await expect.poll(handleOpacity).toBe("0.25");
@@ -2350,13 +2351,13 @@ test("change: Expand twice and Shrink once keep the across:deep ratio and the pi
     );
 });
 
-test("change: in a narrow window the editor goes onto two rows, inside the field; one row when it fits (owner)", async ({
+test("change: in a narrow window the editor keeps its two rows inside the field, folding the turn into one button; unfolded when it fits (owner, 2026-12-01)", async ({
     show,
 }) => {
     const { page } = show;
     await drawBox(show);
     const bar = page.getByTestId("shape-tool-readout-bar");
-    await expect(bar).toHaveAttribute("data-rows", "1");
+    await expect(bar).toHaveAttribute("data-fold", "0");
     /** The bar and the field it floats over, on screen */
     const boxes = () =>
         bar.evaluate((el) => {
@@ -2372,24 +2373,27 @@ test("change: in a narrow window the editor goes onto two rows, inside the field
     const wide = await boxes();
 
     await page.setViewportSize({ width: 820, height: 800 });
-    await expect(bar).toHaveAttribute("data-rows", "2");
+    await expect(bar).not.toHaveAttribute("data-fold", "0");
     await expect
         .poll(async () => {
             const { left, right } = await boxes();
             return Math.min(left, right);
         })
         .toBeGreaterThanOrEqual(0);
-    expect((await boxes()).height).toBeGreaterThan(wide.height * 1.5);
-    // Every control is still there to press
+    // Still two rows, not more
+    expect((await boxes()).height).toBeLessThan(wide.height * 1.3);
+    // Every control is still there to press, Expand in the turn's panel
+    await page.getByTestId("shape-editor-turn-fold").click();
     await expect(page.getByTestId("shape-editor-expand")).toBeInViewport({
         ratio: 1,
     });
+    await page.keyboard.press("Escape");
 
     await page.setViewportSize({ width: 1400, height: 900 });
-    await expect(bar).toHaveAttribute("data-rows", "1");
+    await expect(bar).toHaveAttribute("data-fold", "0");
 });
 
-test("change: a press that makes the editor too wide for one row keeps its rows until let go, so the pressed control stays put (review of #493)", async ({
+test("change: a press that makes the editor too wide keeps its folds until let go, so the pressed control stays put (review of #493)", async ({
     show,
 }) => {
     const { page } = show;
@@ -2400,7 +2404,7 @@ test("change: a press that makes the editor too wide for one row keeps its rows 
     await page.setViewportSize({ width: 1034, height: 1000 });
     await drawBox(show);
     const bar = page.getByTestId("shape-tool-readout-bar");
-    await expect(bar).toHaveAttribute("data-rows", "1");
+    const before = await bar.getAttribute("data-fold");
     const more = page.getByRole("button", { name: "One more across" });
     const at = (await more.boundingBox())!;
     await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
@@ -2410,10 +2414,9 @@ test("change: a press that makes the editor too wide for one row keeps its rows 
         "data-held",
         "true",
     );
-    await expect(bar).toHaveAttribute("data-rows", "1");
+    await expect(bar).toHaveAttribute("data-fold", before!);
     expect(Math.abs((await more.boundingBox())!.x - at.x)).toBeLessThan(1);
-    // Let go, it goes onto two rows, inside the field
-    await expect(bar).toHaveAttribute("data-rows", "2");
+    // Let go, it folds as it needs to, inside the field
     await expect
         .poll(() =>
             bar.evaluate((el) => {
@@ -3037,23 +3040,28 @@ test("change: a placed box keeps its distribution, Files with the short rank at 
     );
 });
 
-test("change: the editor's second row holds the mode menu, a divider and then the layout menu, the gap menu only in Outline and Reshuffle only in Spread (#435)", async ({
+test("change: the shape's row holds, after its numbers, the mode menu, a divider and then the layout menu, the gap menu only in Outline and Reshuffle only in Spread (#435)", async ({
     show,
 }) => {
     const { page } = show;
     await drawBox(show);
     const editor = page.getByTestId("shape-tool-readout");
-    const bar = editor.getByTestId("shape-tool-readout-bar");
-    const row = editor.getByTestId("shape-tool-readout-fill");
+    const shapeRow = editor.getByTestId("shape-tool-readout-shape");
+    const row = shapeRow.getByTestId("shape-tool-readout-fill");
     const modes = row.getByTestId("shape-mode-menu");
     const layout = row.getByTestId("shape-layout-menu");
     await expect(modes).toBeVisible();
     await expect(layout).toBeVisible();
-    await expect(bar.getByTestId("shape-mode-menu")).toHaveCount(0);
     const box = async (l: Locator) => (await l.boundingBox())!;
-    // Under the bar, the mode menu first, then a divider before the layout menu
-    expect((await box(row)).y).toBeGreaterThan((await box(bar)).y);
+    // After the numbers, the mode menu first, then a divider before the layout menu; the move's
+    // row, with Place, under them (two rows, owner 2026-12-01)
+    expect((await box(modes)).x).toBeGreaterThan(
+        (await box(editor.getByTestId("shape-tool-readout-text"))).x,
+    );
     expect((await box(modes)).x).toBeLessThan((await box(layout)).x);
+    expect(
+        (await box(editor.getByTestId("shape-tool-readout-move"))).y,
+    ).toBeGreaterThan((await box(shapeRow)).y);
     const extras = row.getByTestId("shape-tool-readout-mode-extras");
     await expect(extras.getByTestId("shape-layout-menu")).toBeVisible();
     expect(
@@ -3069,10 +3077,9 @@ test("change: the editor's second row holds the mode menu, a divider and then th
     // Nothing after the menu: no divider either
     await expect(extras).toBeHidden();
 
-    // Spread: Reshuffle on the second row, not the bar
+    // Spread: Reshuffle after the mode menu
     await pickMode(page, "spread");
     await expect(row.getByTestId("shape-editor-reshuffle")).toBeVisible();
-    await expect(bar.getByTestId("shape-editor-reshuffle")).toHaveCount(0);
     expect((await box(modes)).x).toBeLessThan(
         (await box(row.getByTestId("shape-editor-reshuffle"))).x,
     );
@@ -3111,8 +3118,16 @@ test("change: from the keyboard, Tab reaches the mode menu, Enter opens it on Gr
     await drawBox(show);
     const editor = page.getByTestId("shape-tool-readout");
     const modes = editor.getByTestId("shape-mode-menu");
-    await editor.getByTestId("shape-editor-place").focus();
-    await page.keyboard.press("Tab");
+    // The mode menu follows the shape's numbers on its row: Tab from the last of them
+    const numbers = editor.getByTestId("shape-tool-readout-shape");
+    await numbers.locator("button").first().focus();
+    for (
+        let i = 0;
+        i < 12 &&
+        !(await modes.evaluate((el) => el === document.activeElement));
+        i++
+    )
+        await page.keyboard.press("Tab");
     await expect(modes).toBeFocused();
     await page.keyboard.press("Enter");
     const menu = page.getByTestId("shape-mode-menu-content");
@@ -4306,6 +4321,10 @@ test("change: Keep in view: an edit that leaves the box and editor in view doesn
     show,
 }) => {
     const { page } = show;
+    // Room under the editor's rows, so the edits keep it in view
+    const viewport = page.viewportSize()!;
+    await page.setViewportSize({ ...viewport, height: viewport.height + 80 });
+    await expectCanvasMatchesShow(show);
     await drawBox(show);
     const size = page.getByTestId("shape-editor-size");
     const before = await settledPan(page);
@@ -5606,7 +5625,7 @@ test("change: every shortcut is in the command palette: the ring opens latched f
     // A nudge, with its key
     await page.keyboard.press("ControlOrMeta+k");
     await palette.fill("nudge up");
-    await expect(page.getByRole("option").first()).toHaveText(/^Nudge up.*W$/);
+    await expect(page.getByRole("option").first()).toHaveText(/^Nudge up.*↑$/);
 
     // Box and Circle are Shape › Box and Shape › Circle, with their keys
     await palette.fill("box");
@@ -5678,6 +5697,9 @@ const circleInterval = (page: Page) =>
         .getByTestId("shape-editor-interval")
         .innerText();
 
+/** Steps between neighbors when 8 marchers stand round a circle `r` steps out */
+const chord8 = (r: number) => 2 * r * Math.sin(Math.PI / 8);
+
 /** Each spot's distance to the next one round `center` */
 function chords(spots: readonly Point[], center: Point): number[] {
     const round = [...spots].sort(
@@ -5691,7 +5713,7 @@ function chords(spots: readonly Point[], center: Point): number[] {
     });
 }
 
-test("change: O opens the circle tool; a drag from the center draws it, its handle sets the interval, and Enter places everyone one interval apart", async ({
+test("change: O opens the circle tool; a drag from the center draws it, its handle sets the radius, and Enter places everyone one interval apart", async ({
     show,
 }) => {
     const { page } = show;
@@ -5705,21 +5727,21 @@ test("change: O opens the circle tool; a drag from the center draws it, its hand
         "draw a circle",
     );
 
-    // From the center out to a rim 8 steps away: 8 marchers, a chord of 6.1,
-    // so 6 steps apart
+    // From the center out to a rim 8 steps away: the radius is 8 steps, on the
+    // grid, so the 8 marchers are 6.12 steps apart
     const center = { x: cf.x - 10 * S, y: cf.y - 22 * S };
     await drag(
         page,
         await toScreen(page, center),
         await toScreen(page, { x: center.x + 8 * S, y: center.y }),
     );
-    await expect.poll(() => circleInterval(page)).toBe("6");
+    await expect.poll(() => circleInterval(page)).toBe("6.12");
     const drawn = (await shapeOverlay(page))!;
     expect(drawn.spots).toHaveLength(ALL.length);
     for (const chord of chords(drawn.spots, center))
-        expect(Math.abs(chord - 6 * S)).toBeLessThan(CLOSE);
-    // The first marcher stands front-center
-    const r = (6 * S) / (2 * Math.sin(Math.PI / 8));
+        expect(Math.abs(chord - chord8(8) * S)).toBeLessThan(CLOSE);
+    // The first marcher stands front-center, 8 steps out
+    const r = 8 * S;
     expect(
         drawn.spots.some(
             (p) =>
@@ -5737,18 +5759,18 @@ test("change: O opens the circle tool; a drag from the center draws it, its hand
     );
     expect(await modeNames(page)).toEqual(["Outline", "Spread"]);
 
-    // One handle, on the rim: dragged out to 12 steps it makes the marchers 9
-    // steps apart, the center kept
+    // One handle, on the rim: dragged out to 12 steps it makes the marchers
+    // 9.18 steps apart, the center kept
     expect(drawn.handles).toHaveLength(1);
     await drag(
         page,
         drawn.handles[0],
         await toScreen(page, { x: center.x + 12 * S, y: center.y }),
     );
-    await expect.poll(() => circleInterval(page)).toBe("9");
+    await expect.poll(() => circleInterval(page)).toBe("9.18");
     const resized = (await shapeOverlay(page))!;
     for (const chord of chords(resized.spots, center))
-        expect(Math.abs(chord - 9 * S)).toBeLessThan(CLOSE);
+        expect(Math.abs(chord - chord8(12) * S)).toBeLessThan(CLOSE);
 
     // Enter places everyone on the spots as one undo step, and the recipe is
     // the circle's, in Outline
@@ -5768,7 +5790,7 @@ test("change: O opens the circle tool; a drag from the center draws it, its hand
         mode: "outline",
         oddGap: { side: "back", at: null, style: "spread" },
     });
-    expect(stored.interval).toBeCloseTo(9 * S);
+    expect(stored.interval).toBeCloseTo(chord8(12) * S);
 });
 
 test("change: the circle comes after Box in the Shapes tab, the ring and the command bar, which asks its interval", async ({
@@ -5852,7 +5874,7 @@ test("change: a click on a placed circle's member selects it whole, its handle c
         await toScreen(page, center),
         await toScreen(page, { x: center.x + 8 * S, y: center.y }),
     );
-    await expect.poll(() => circleInterval(page)).toBe("6");
+    await expect.poll(() => circleInterval(page)).toBe("6.12");
     const spots = (await shapeOverlay(page))!.spots;
     await page.keyboard.press("Enter");
     await expect(page.getByTestId("shape-tool-readout")).toBeHidden();
@@ -5884,10 +5906,10 @@ test("change: a click on a placed circle's member selects it whole, its handle c
         page
             .getByTestId("placed-box-readout")
             .getByTestId("shape-editor-interval"),
-    ).toHaveText("6");
+    ).toHaveText("6.12");
 
     // Its handle, dragged out to 12 steps, saves at once as one undo step:
-    // everyone 9 steps from the next, round the same center
+    // everyone 9.18 steps from the next, round the same center
     const steps = await undoSteps(show);
     const [handle] = (await shapeOverlay(page))!.handles;
     await drag(
@@ -5902,18 +5924,18 @@ test("change: a click on a placed circle's member selects it whole, its handle c
             );
             return JSON.parse(row.params).interval / S;
         })
-        .toBeCloseTo(9);
+        .toBeCloseTo(chord8(12));
     await waitForIdle(page);
     expect(await undoSteps(show)).toBe(steps + 1);
     const after = await savedPositions(show, 0);
     for (const chord of chords(after, center))
-        expect(Math.abs(chord - 9 * S)).toBeLessThan(CLOSE);
+        expect(Math.abs(chord - chord8(12) * S)).toBeLessThan(CLOSE);
     expect((await readField(page)).selection).toEqual(ALL);
     await expect(
         page
             .getByTestId("placed-box-readout")
             .getByTestId("shape-editor-interval"),
-    ).toHaveText("9");
+    ).toHaveText("9.18");
     await expectCanvasMatchesShow(show);
 
     // Inside it, the outline of the rest is drawn and labelled
@@ -5923,7 +5945,7 @@ test("change: a click on a placed circle's member selects it whole, its handle c
         .toHaveLength(1);
     await expect
         .poll(async () => (await placedBoxes(page)).map((b) => b.label))
-        .toEqual(["Circle · 9 steps"]);
+        .toEqual(["Circle · 9.18 steps"]);
 });
 
 // Tablets (#1060 tablet layout, merged from main): an Apple Pencil edits the field as a mouse

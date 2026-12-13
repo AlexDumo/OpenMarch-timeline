@@ -1,4 +1,11 @@
-import { assignSlots, orderFields, orderOn, type OrderChoice } from "../assign";
+import {
+    assignSlots,
+    orderFields,
+    orderOn,
+    orderRefusal,
+    type AssignMarcher,
+    type OrderChoice,
+} from "../assign";
 import { changeFiles, type BoxParams } from "../box/boxGeometry";
 import { samePivot, type ShapeFrame } from "../frame/frame";
 import { pivotOf } from "../frame/pivot";
@@ -11,7 +18,7 @@ import {
     type ShapeGesture,
 } from "../frame/gestures";
 import type { AnyToolKind, ToolEnv } from "../tool/toolKind";
-import type { ShapeContext, XY } from "../types";
+import type { ShapeContext, Slot, XY } from "../types";
 import type { PlacedBox } from "./placedBox";
 import { sameParams } from "./commitBox";
 import { distributionOf } from "../distribute/modes";
@@ -274,6 +281,11 @@ export function liveTargets(
     origins?: ReadonlyMap<number, XY>,
     /** Who goes where when laying out again: the recipe's otherwise */
     order: OrderChoice = placedOrderChoice(box),
+    /**
+     * The members as they come into the shape (`placedSources`): an order picked again, or
+     * Recalculate, works it out from them, as the open shape does, when that order fits them
+     */
+    sources?: readonly AssignMarcher[],
 ): {
     members: { marcherId: number; slot: number; x: number; y: number }[];
     spots: number;
@@ -293,7 +305,25 @@ export function liveTargets(
     // An outline's count across isn't in its distribution, so the spots are compared too (#390)
     const sameSpots = !newLayout(box, params) && sameLattice(box, slots, ctx);
     if (!layOutAgain && sameSpots) return onSlots((m) => m.slot);
-    const choice = orderOn(box.kind, order);
+    // Inside out, Zipper and Within sections are worked out from where the marchers came from when
+    // the shape was open; once placed, its members keep that order along it, as Keep order does
+    const picked = orderOn(box.kind, order);
+    // By hand (09-who-goes-where.md): Recalculate (the same params) keeps everyone where they
+    // were put; new spots (another count across, Close up's, even on the same lattice) go by
+    // least travel from where they stand, so whoever's spot is still there keeps it
+    if (picked === "hand" && sameSpots && params === box.params)
+        return onSlots((m) => m.slot);
+    // Laid out again as it is (an order picked, Recalculate): from where the members come from,
+    // as when it was drawn, onto the spots they stand on now, so any holes stay where they are
+    const fromThere =
+        box.kind.ordered && sameSpots && params === box.params && sources
+            ? reordered(box, slots, sources, picked, ctx)
+            : null;
+    if (fromThere) return onSlots((_, i) => fromThere[i]!);
+    const choice: OrderChoice =
+        picked === "inside" || picked === "zipper" || picked === "sections"
+            ? "keep"
+            : picked;
     // A Line laid out again as it was saved (Recalculate, an order picked) keeps its spots, holes
     // and all: Keep order and Reverse go from the order it was saved in, and Least travel fills
     // the spots nearest (#528). New params (Close up's) are laid out for the members below
@@ -340,6 +370,56 @@ export function liveTargets(
 const xyOf = (p: XY): XY => ({ x: p.x, y: p.y });
 
 /**
+ * Each member's spot (in members order) with `choice` worked out from where they come from
+ * (`sources`), on the spots they stand on now, or null when it doesn't fit them (`fromSources`)
+ */
+function reordered(
+    box: PlacedBox,
+    slots: readonly Slot[],
+    sources: readonly AssignMarcher[],
+    choice: OrderChoice,
+    ctx: ShapeContext,
+): number[] | null {
+    const { members } = box.recipe;
+    const from = fromSources(members, sources, choice);
+    if (!from) return null;
+    const taken = members.map((m) => m.slot).sort((a, b) => a - b);
+    const { orderMode, reverse } = orderFields(choice);
+    return assignSlots({
+        kind: box.kind.shape,
+        params: box.params,
+        slots: taken.map((slot) => slots[slot]!),
+        marchers: from,
+        mode: orderMode,
+        reverse,
+        ctx,
+    }).map((k) => taken[k]!);
+}
+
+/**
+ * The members as they come in (`sources`, in members order) when `choice` is worked out from
+ * where they come from and fits them, or null: Least travel and By hand go from where they start
+ * already; Keep order and Reverse fall back to the order the shape keeps when nothing they come
+ * from has one, as before
+ */
+function fromSources(
+    members: readonly { marcherId: number }[],
+    sources: readonly AssignMarcher[],
+    choice: OrderChoice,
+): AssignMarcher[] | null {
+    if (choice === "nearest" || choice === "hand") return null;
+    const byId = new Map(sources.map((m) => [m.id, m]));
+    const from = members.map((m) => byId.get(m.marcherId));
+    if (from.some((m) => m === undefined)) return null;
+    const all = from as AssignMarcher[];
+    const fits =
+        choice === "reverse"
+            ? orderRefusal(all, "keep") === null
+            : orderRefusal(all, choice) === null;
+    return fits ? all : null;
+}
+
+/**
  * Recalculate who goes where (#429): the members on the shape's own spots by least travel from
  * `origins` (where each comes from: the start flag), or in a Line's order (#528), or null when
  * that changes nothing. A shape
@@ -349,10 +429,20 @@ export function recalculatedTargets(
     box: PlacedBox,
     ctx: ShapeContext,
     origins: ReadonlyMap<number, XY>,
+    /** The members as they come in (`placedSources`) */
+    sources?: readonly AssignMarcher[],
 ): { marcherId: number; slot: number; x: number; y: number }[] | null {
     const members = box.recipe.members;
     if (members.length !== box.spots) return null;
-    const next = liveTargets(box, box.params, ctx, true, origins).members;
+    const next = liveTargets(
+        box,
+        box.params,
+        ctx,
+        true,
+        origins,
+        placedOrderChoice(box),
+        sources,
+    ).members;
     const slotOf = new Map(members.map((m) => [m.marcherId, m.slot]));
     return next.some((m) => m.slot !== slotOf.get(m.marcherId)) ? next : null;
 }

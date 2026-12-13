@@ -10,8 +10,15 @@
  *   follow a performer, position and aim, lens.
  * - "Add current view" saves where the view is now (following whoever the
  *   view follows); "Reset to defaults" puts the venue's own cameras back.
- * - "Export…" saves the venue's cameras as a JSON file; "Import…" replaces
- *   them with a file's (asking first, with Undo after).
+ * - "Export…" saves the venue's cameras as a JSON file, lens types and eye
+ *   widths included; "Import…" replaces them with a file's (asking first,
+ *   with Undo after), and the venue's own cameras in it come back as
+ *   themselves.
+ *
+ * - A camera the timeline's camera lane cuts to shows a badge with how many
+ *   cuts (fork #1519). Remove, Reset to defaults and Import ask first when
+ *   they would take such a camera away, naming how many cuts; those cuts then
+ *   show "Missing camera". Setting a camera to the current view doesn't ask.
  *
  * Camera edits are saved with the show but aren't undoable from the editor,
  * so anything that would throw away a list not saved anywhere else asks
@@ -20,6 +27,7 @@
 import {
     useCallback,
     useEffect,
+    useMemo,
     useRef,
     useState,
     type ReactNode,
@@ -36,6 +44,7 @@ import {
     DownloadSimpleIcon,
     PersonSimpleWalkIcon,
     EyeIcon,
+    FilmSlateIcon,
     PlusIcon,
     SlidersHorizontalIcon,
     UploadSimpleIcon,
@@ -71,6 +80,7 @@ import {
     camerasFile,
     camerasFileName,
     parseCamerasFile,
+    restoreVenueCameras,
 } from "@/view3d/core/cameraSettings";
 import { SEAT_FOV_DEG, seatAim } from "../camera/rigMath";
 import { CameraSettings } from "./CameraSettings";
@@ -86,6 +96,8 @@ import {
     TimelineMenuClose,
 } from "@/components/timeline/TimelineRangeMenu";
 import { useCameraList, type CameraList } from "./useCameraList";
+import { useDirectorStore } from "../cinema/directorStore";
+import { cutsLosingCamera, cutsPerCamera } from "@/cameraLane/cameraLaneModel";
 
 /** A dragged camera moves only up and down the list. */
 const verticalOnly: Modifier = ({ transform }) => ({ ...transform, x: 0 });
@@ -110,6 +122,13 @@ export function CamerasPanel({
     const { t } = useTranslate();
     const list = useCameraList();
     const activeCameraId = useCameraStore((s) => s.activeCameraId);
+    // The camera lane's cuts (fork #1519): a badge on each camera they use, and a question before
+    // a change takes cameras away from them
+    const cuts = useDirectorStore((s) => s.cuts);
+    const cutCounts = useMemo(() => cutsPerCamera(cuts), [cuts]);
+    /** How many cuts going from this list to `after` leaves on a missing camera */
+    const cutsLost = (after: readonly { id: string }[]) =>
+        cutsLosingCamera(cuts, list.cameras, after);
     const [pending, setPending] = useState<Pending | null>(null);
     // A camera just added, whose name field takes focus to name it
     const [focusId, setFocusId] = useState<string | null>(null);
@@ -158,10 +177,20 @@ export function CamerasPanel({
         setImportError(null);
     }, [list.kitId]);
 
-    /** Back to the venue's defaults, asking first when the show has its own list. */
+    /**
+     * Back to the venue's defaults, asking first when the show has its own list, or when it takes
+     * away cameras the camera lane cuts to.
+     */
     const resetToDefaults = () => {
         setRemoved(null);
-        if (list.customized)
+        const lost = cutsLost(list.kitCameras);
+        if (lost > 0)
+            setPending({
+                message: t("view3d.cameras.resetUsedConfirm", { count: lost }),
+                confirm: t("view3d.cameras.replace"),
+                run: list.chooseDefaults,
+            });
+        else if (list.customized)
             setPending({
                 message: t("view3d.cameras.resetConfirm", {
                     count: list.defaultCount,
@@ -172,11 +201,28 @@ export function CamerasPanel({
         else list.chooseDefaults();
     };
     const remove = (camera: ViewCamera) => {
-        setRemoved({
-            message: t("view3d.cameras.removed", { name: list.label(camera) }),
-            previous: list.venueCameras,
-        });
-        list.edit({ kind: "remove", id: camera.id });
+        const run = () => {
+            setRemoved({
+                message: t("view3d.cameras.removed", {
+                    name: list.label(camera),
+                }),
+                previous: list.venueCameras,
+            });
+            list.edit({ kind: "remove", id: camera.id });
+        };
+        // A camera the lane cuts to: ask first, naming how many cuts
+        const used = cutCounts.get(camera.id) ?? 0;
+        if (used > 0) {
+            setRemoved(null);
+            setPending({
+                message: t("view3d.cameras.removeUsedConfirm", {
+                    name: list.label(camera),
+                    count: used,
+                }),
+                confirm: t("view3d.cameras.remove"),
+                run,
+            });
+        } else run();
     };
 
     const exportCameras = () => {
@@ -186,7 +232,7 @@ export function CamerasPanel({
             list.cameras.map((camera) => ({ ...camera, ...seatAim(camera) })),
             list.kitId,
             list.label,
-            SEAT_FOV_DEG,
+            { fovDeg: SEAT_FOV_DEG, eyeWidthDeg: list.eyeWidthDefault },
         );
         downloadJson(JSON.stringify(file, null, 2), camerasFileName(undefined));
     };
@@ -209,6 +255,14 @@ export function CamerasPanel({
             );
             return;
         }
+        // The venue's own cameras come back as themselves, each with the
+        // lens type and eye width it had.
+        const imported = restoreVenueCameras(
+            result.cameras,
+            list.kitCameras.map((seat) => ({ ...seat, ...seatAim(seat) })),
+            list.label,
+            { fovDeg: SEAT_FOV_DEG, eyeWidthDeg: list.eyeWidthDefault },
+        );
         const replace = (cameras: SavedCamera[]) => {
             setRemoved({
                 message: t("view3d.cameras.imported", {
@@ -220,15 +274,24 @@ export function CamerasPanel({
             list.replaceAll(cameras);
         };
         setRemoved(null);
-        if (list.customized)
+        const lost = cutsLost(imported);
+        if (lost > 0)
             setPending({
-                message: t("view3d.cameras.importConfirm", {
-                    count: result.cameras.length,
+                message: t("view3d.cameras.importUsedConfirm", {
+                    count: lost,
                 }),
                 confirm: t("view3d.cameras.replace"),
-                run: () => replace(result.cameras),
+                run: () => replace(imported),
             });
-        else replace(result.cameras);
+        else if (list.customized)
+            setPending({
+                message: t("view3d.cameras.importConfirm", {
+                    count: imported.length,
+                }),
+                confirm: t("view3d.cameras.replace"),
+                run: () => replace(imported),
+            });
+        else replace(imported);
     };
 
     return (
@@ -282,6 +345,7 @@ export function CamerasPanel({
                                         index={index}
                                         count={list.cameras.length}
                                         active={camera.id === activeCameraId}
+                                        cutCount={cutCounts.get(camera.id) ?? 0}
                                         list={list}
                                         onRemove={() => remove(camera)}
                                         onDuplicate={() => {
@@ -439,6 +503,7 @@ function CameraRow({
     index,
     count,
     active,
+    cutCount,
     list,
     onRemove,
     onDuplicate,
@@ -451,6 +516,8 @@ function CameraRow({
     index: number;
     count: number;
     active: boolean;
+    /** How many cuts on the camera lane show this camera */
+    cutCount: number;
     list: CameraList;
     onRemove: () => void;
     onDuplicate: () => void;
@@ -539,6 +606,21 @@ function CameraRow({
                         ) : (
                             <PersonSimpleWalkIcon size={14} />
                         )}
+                    </span>
+                )}
+                {cutCount > 0 && (
+                    <span
+                        data-testid="view3d-camera-lane-badge"
+                        className="text-text/60 text-sub flex shrink-0 items-center gap-2"
+                        title={t("view3d.cameras.usedByLane", {
+                            count: cutCount,
+                        })}
+                        aria-label={t("view3d.cameras.usedByLane", {
+                            count: cutCount,
+                        })}
+                    >
+                        <FilmSlateIcon size={14} />
+                        <span className="tabular-nums">{cutCount}</span>
                     </span>
                 )}
                 <NameField

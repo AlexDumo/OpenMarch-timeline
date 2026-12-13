@@ -1,3 +1,4 @@
+// cspell:ignore Panini hfov
 /**
  * Shared contracts for 3D View (ADR 0010). Everything under `view3d/core/` is
  * framework-free: no React, React Three Fiber, drei, Electron or database
@@ -107,6 +108,27 @@ export interface CameraSeat {
             | { kind: "distance"; meters: number }
             | { kind: "performer"; marcherId: number };
     };
+    /**
+     * How far a person here can usefully turn their head with the Human eye
+     * lens (Seat view in code), in
+     * degrees: `yawDeg` either way from the facing, `downDeg` and `upDeg`
+     * from level. Each defaults to the window's (100, 60, 45). An enclosed
+     * seat, such as a press box, declares less, so a turn stops before the
+     * view is the booth's own walls and ceiling.
+     */
+    look?: { yawDeg?: number; downDeg?: number; upDeg?: number };
+    /**
+     * Listed cameras only: the lens type the show picked for it, "eye"
+     * (Human eye) or "camera". Automatic when omitted (`cameraLens` in
+     * `cameraList.ts`).
+     */
+    lens?: "eye" | "camera";
+    /**
+     * Listed cameras only: how wide the Human eye lens sees, side to side,
+     * in degrees, when the show set it. The venue's (`KitResult.seatView`)
+     * when omitted.
+     */
+    eyeWidthDeg?: number;
 }
 
 /**
@@ -153,6 +175,12 @@ export interface KitCrowdOptions {
      * spill); multiplies the person's colors. "people" only.
      */
     shade?(x: number, y: number, z: number): number;
+    /**
+     * Baked occlusion at a seat, 0 to 1 (`occlusion.ts`): how much a deck
+     * or roof over the row darkens the people in it. Multiplies a block's
+     * color, or a person's light. Every style.
+     */
+    occlusion?(x: number, y: number, z: number): number;
     /** Fraction of people standing, 0 to 1. "people" only. Default 0. */
     standing?: number;
     /** Clothing colors (hex) for every row, instead of the team palette. */
@@ -217,6 +245,19 @@ export interface LandRoad {
 }
 
 /** What every venue kit builder returns. The caller owns disposal. */
+/**
+ * A lamp head that lights the field, kit-root space: the field paints its
+ * pool of light (`field/lightPools.ts`) instead of a real light per lamp.
+ */
+export interface FieldLamp {
+    /** The head's center. */
+    position: Vector3Tuple;
+    /** Where on the ground its beam lands. */
+    target: Vector3Tuple;
+    /** Output against a nominal pole head, about 1. */
+    power: number;
+}
+
 export interface KitResult {
     root: Object3D;
     /** Default look-at point, normally the field center. */
@@ -234,6 +275,13 @@ export interface KitResult {
     /** Kit-level crowd options (style, fill, shade); see `KitCrowdOptions`. */
     crowd?: KitCrowdOptions;
     /**
+     * Seat view's lens in this venue, in place of the window's defaults
+     * (`SEAT_VIEW_DEFAULTS`): the widest horizontal field of view in
+     * degrees, and the Panini `d` and `s`. For a room much bigger or smaller
+     * than the usual stadium.
+     */
+    seatView?: { hfovDeg?: number; d?: number; s?: number };
+    /**
      * Whether the shared land and horizon (fields, woods, a town) surround
      * the venue at high quality. Defaults to true; the blank venue stays bare.
      */
@@ -249,6 +297,11 @@ export interface KitResult {
      * kits that use the shared values.
      */
     lightingVenue?: string;
+    /**
+     * The lamps that light the field, for its painted pools of light at
+     * night (`field/lightPools.ts`). Absent: the field is lit evenly.
+     */
+    lamps?: readonly FieldLamp[];
     /** Applies a preset; ignores ones not in `lightingPresets`. */
     setLighting(preset: LightingPreset): void;
     /**

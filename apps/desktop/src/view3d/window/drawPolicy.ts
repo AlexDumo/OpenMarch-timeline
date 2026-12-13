@@ -107,6 +107,30 @@ export function shadowsNeedUpdate(state: ShadowState, now: number): boolean {
     return now < state.refreshUntil;
 }
 
+/** The editor sync fields that matter for shadows (`view3dSyncStore`). */
+export interface SyncCasterFields {
+    clock: unknown;
+    hiddenItemIds: unknown;
+    selection: { selectedPageId: number | null };
+}
+
+/**
+ * True when an editor sync change can move or change what casts: the clock
+ * (performers move), hidden props, or the selected page (its appearances).
+ * Selecting marchers only redraws their rings, and the 2D field's camera
+ * fields only move the view, so neither redraws the shadow map.
+ */
+export function syncMovesCasters(
+    next: SyncCasterFields,
+    prev: SyncCasterFields,
+): boolean {
+    return (
+        next.clock !== prev.clock ||
+        next.hiddenItemIds !== prev.hiddenItemIds ||
+        next.selection.selectedPageId !== prev.selection.selectedPageId
+    );
+}
+
 /**
  * Scene store fields that only move or list cameras: a change to them draws,
  * but nothing that casts or lights changed, so the shadow map stays. Editing
@@ -122,7 +146,27 @@ const UNLIT_SCENE_FIELDS: ReadonlySet<string> = new Set([
     "controlScheme",
     "qualityMode",
     "autoLowered",
+    "loading",
 ]);
+
+/**
+ * Scene store fields that only affect DOM overlays (e.g. loading pill, input
+ * scheme): changing them alters nothing on the WebGL canvas, so the renderer
+ * doesn't need to wake up at all.
+ */
+const OVERLAY_ONLY_FIELDS: ReadonlySet<string> = new Set([
+    "loading",
+    "controlScheme",
+]);
+
+/** True when only DOM-overlay fields changed and no WebGL redraw is needed. */
+export function onlyOverlayChanged(next: object, prev: object): boolean {
+    const a = next as Record<string, unknown>;
+    const b = prev as Record<string, unknown>;
+    return Object.keys(a).every(
+        (key) => a[key] === b[key] || OVERLAY_ONLY_FIELDS.has(key),
+    );
+}
 
 /** True when only fields that don't touch shadows changed. */
 export function onlyUnlitChanged(next: object, prev: object): boolean {

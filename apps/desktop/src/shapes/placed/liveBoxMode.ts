@@ -1,3 +1,4 @@
+import { create } from "zustand";
 import type { PivotKey } from "../frame/frame";
 import type { QueryClient } from "@tanstack/react-query";
 import type {
@@ -48,7 +49,11 @@ import {
 } from "./boxSelectionStore";
 import { outlineGapAt } from "../distribute/outlineGap";
 import { closeHandleMenu, openHandleMenu } from "../field/handleMenu";
+import { isRingBox } from "./ringSplit";
+import { firstStop, movedFarEnd, nextStop, splitStops } from "./keyboardSplit";
 import {
+    type SplitAt,
+    draggedScissors,
     isBoxKind,
     markNear,
     scissorsAt,
@@ -75,6 +80,23 @@ import type { AnyToolKind } from "../tool/toolKind";
 import type { XY } from "../types";
 import type { Roles } from "@/input/modifierRoles";
 import type { PointerKind } from "@/field/editor/pointerThresholds";
+import {
+    hoverPick,
+    movePick,
+    pickSubject,
+    pickLongPress,
+    pressPick,
+    releasePick,
+    setPlacedPickSubject,
+    stopPicking,
+    takeBackPairAt,
+    usePickStore,
+} from "../tool/pickByHand";
+import { stopMovePreview, useMovePreviewStore } from "../tool/movePreview";
+import { useShapeToolStore } from "../tool/shapeToolStore";
+import { useUiSettingsStore } from "@/stores/UiSettingsStore";
+import { moveStart, originsAtStart } from "../field/previewContext";
+import { placedPickDrawing, placedPickSubject } from "./placedPick";
 import {
     setShapeDragging,
     setShapePointerOver,
@@ -122,6 +144,32 @@ interface Shown {
     readonly stepShown: boolean;
     /** A Rows apart or Slant number is engaged: the rows' gap drawn (#1190) */
     readonly rowsGapShown: boolean;
+    /** The editor's Pathways toggle (#403) is on: the walks from the start flag drawn */
+    readonly walks: boolean;
+    /** Where the move being edited starts, which the walks leave from */
+    readonly start: number | null;
+}
+
+/**
+ * The members' walks into the shape, each from where it stands at the start flag to its spot,
+ * with those starts as rings, as the open shape draws them; none for a member that doesn't move
+ * or with no move here
+ */
+function walksInto(
+    box: PlacedBox,
+    spots: readonly { marcherId: number; x: number; y: number }[],
+) {
+    const ids = box.recipe.members.map((m) => m.marcherId);
+    const origins = originsAtStart(ids);
+    if (origins.size === 0) return {};
+    const walks = spots.flatMap((s) => {
+        const from = origins.get(s.marcherId);
+        return from && Math.hypot(from.x - s.x, from.y - s.y) > 1e-6
+            ? [{ from, to: { x: s.x, y: s.y } }]
+            : [];
+    });
+    const ringIds = ids.filter((id) => origins.has(id));
+    return { walks, rings: ringIds.map((id) => origins.get(id)!), ringIds };
 }
 
 const drawingOf = memoDrawing(
@@ -133,6 +181,7 @@ const drawingOf = memoDrawing(
         groupMenu,
         stepShown,
         rowsGapShown,
+        walks,
     }: Shown) => {
         const live =
             preview && !saved.gesture ? { ...saved, params: preview } : saved;
@@ -161,6 +210,11 @@ const drawingOf = memoDrawing(
             // While a gesture goes, where the marchers will stand, and who
             spots: targets,
             walks: [],
+            ...(walks &&
+                walksInto(
+                    live.box,
+                    changing ? targets : live.box.recipe.members,
+                )),
             labels:
                 targets.length <= SPOT_LABEL_LIMIT
                     ? targets.map((t) => ({
@@ -215,10 +269,60 @@ const drawingOf = memoDrawing(
 /** The live mode of the selected placed shape, for its keys; null with none selected */
 let activeLive: LiveBoxMode | null = null;
 
+/**
+ * Whether **Shape: Split…** is stepping through the selected shape's marks from the keyboard
+ * (#1358): the arrows, Enter and Escape are its while it is
+ */
+export const useKeyboardSplitStore = create<{ readonly active: boolean }>(
+    () => ({ active: false }),
+);
+
 /** Sets the selected placed shape's live mode, or null when none is selected */
 export const setActiveLiveBox = (mode: LiveBoxMode | null): void => {
+    if (activeLive !== mode) activeLive?.endKeyboardSplit();
     activeLive = mode;
+    // Picking who goes where by hand on it (09-who-goes-where.md) goes through the mode selected
+    // at the time: a save read back as a new mode for the same marchers keeps the session
+    setPlacedPickSubject(
+        mode
+            ? () =>
+                  placedPickSubject({
+                      box: () => (activeLive ?? mode).pickBox(),
+                      saveSlots: (slots) =>
+                          (activeLive ?? mode).saveSlots(slots),
+                  })
+            : null,
+    );
+    // Checked once the selection settles (a mode replaced is set to null first): a session or a
+    // preview on a shape no longer selected ends
+    queueMicrotask(() => {
+        const on = pickSubject();
+        if (on?.about === "placed") {
+            const ids = activeLive
+                ?.pickBox()
+                .recipe.members.map((m) => m.marcherId);
+            const same =
+                ids !== undefined &&
+                ids.length === on.ids().length &&
+                on.ids().every((id) => ids.includes(id));
+            if (!same) stopPicking();
+        }
+        if (!activeLive && !useShapeToolStore.getState().tool)
+            stopMovePreview();
+    });
 };
+
+/** **Shape: Split…** (#1358): the scissors on the selected shape's middle mark. Whether it could. */
+export const startKeyboardSplit = (): boolean =>
+    activeLive?.startKeyboardSplit() ?? false;
+
+/** The arrows while splitting from the keyboard: the next or last mark, or a circle's far end */
+export const stepKeyboardSplit = (by: -1 | 1, far: boolean): boolean =>
+    activeLive?.stepKeyboardSplit(by, far) ?? false;
+
+/** Enter while splitting from the keyboard: the cut shown */
+export const finishKeyboardSplit = (): boolean =>
+    activeLive?.finishKeyboardSplit() ?? false;
 
 /**
  * The live mode to keep for `box`, though it's a new recipe: the one with a gesture under way on
@@ -234,6 +338,27 @@ export const liveBoxHolding = (box: PlacedBox): LiveBoxMode | null =>
  */
 export const clearLiveBoxSelection = (): boolean =>
     activeLive?.clearSelection() ?? false;
+
+/**
+ * **Split from here…** on a selected circle (#1337, owner 2026-12-01): the scissors at the gap
+ * where the menu was opened, armed, the cut's far end following the pointer until a click picks it
+ * (a tap, on a tablet). Whether the selected shape took it.
+ */
+export const armCircleSplit = (check: SplitAt): boolean =>
+    activeLive?.armSplit(check) ?? false;
+
+/**
+ * Whether the selected shape's scissors are held up where a menu's preview mustn't clear them:
+ * armed from the menu (Split from here…) or shown by the keyboard (Split…)
+ */
+export const redrawHeldScissors = (): void => activeLive?.redrawHeldScissors();
+
+/** The selected shape's keyboard split put away, nothing cut (its keys went elsewhere) */
+export const endActiveKeyboardSplit = (): void =>
+    activeLive?.endKeyboardSplit();
+
+export const splitScissorsHeld = (): boolean =>
+    (activeLive?.armed() ?? false) || useKeyboardSplitStore.getState().active;
 
 /**
  * A selected placed shape of any kind, edited in place (07-placed-boxes.md), as a field editor
@@ -266,6 +391,28 @@ export class LiveBoxMode implements FieldMode {
     private scissors: Scissors | null = null;
     /** A press on the scissors: it splits there when let go */
     private scissorsPress: Scissors | null = null;
+    /**
+     * The scissors pressed on a circle's mark, dragged round it (#1337): the cut to the gap nearest
+     * the pointer, which letting go makes. Null until the pointer leaves the scissors.
+     */
+    private scissorsDrag: Scissors | null = null;
+    /** The cut the pointer picks for scissors pressed or armed on a circle, if it picks one */
+    private scissorsAim: Scissors | null = null;
+    /**
+     * A circle's scissors armed from the menu (**Split from here…**, #1337): the next click picks
+     * the cut's far end. Escape, or a click where the pointer picks no gap, puts them away.
+     */
+    private scissorsArmed: Scissors | null = null;
+    /** **Shape: Split…** from the keyboard (#1358): the stops, which one, and the cut shown there */
+    private keySplit: {
+        readonly stops: readonly Scissors[];
+        index: number;
+        shown: Scissors;
+    } | null = null;
+    /** The press that ended armed scissors: its move and release are its own */
+    private armedPress = false;
+    /** A press on a circle's scissors has left them: back on them, letting go cuts nothing */
+    private scissorsLeft = false;
     /**
      * A finger's or pen's press on a gap of the line (#1336): with no hover to show the scissors,
      * a tap there shows them, and they stay until the next press
@@ -312,14 +459,50 @@ export class LiveBoxMode implements FieldMode {
             (!sameParams(box.params, this.live.box.params) ||
                 box.recipe.id !== this.live.box.recipe.id ||
                 box.spots !== this.live.box.spots)
-        )
+        ) {
+            this.scissorsArmed = null;
+            this.scissorsAim = null;
             this.showScissors(null);
+            this.endKeyboardSplit();
+        }
         const saved = this.saved;
         // Read again unchanged (the playhead moved), the save may still be on its way
         if (!sameParams(box.params, this.live.box.params))
             this.saved = undefined;
         this.live = reopenLive(this.live, box, saved);
         this.emit();
+    }
+
+    /** The shape as it is now, a save on its way included (picking by hand reads it) */
+    pickBox(): PlacedBox {
+        return this.live.box;
+    }
+
+    /**
+     * Members' spots set by hand (By hand, 09-who-goes-where.md), saved as one
+     * undo step with the shape By hand; the shape shows them at once
+     */
+    saveSlots(slots: ReadonlyMap<number, number>): void {
+        const box = this.live.box;
+        this.saved = box.params;
+        void commitBox(
+            box,
+            box.params,
+            this.queryClient,
+            false,
+            undefined,
+            // By hand from now on: Recalculate keeps these spots (owner, 2026-11-30)
+            "hand",
+            slots,
+        );
+        const saving = useSavingBoxStore.getState().box;
+        if (saving) this.live = openLive(saving, this.live.selected);
+        this.emit();
+    }
+
+    /** A pick session is on for this shape: it takes every press, as on the open shape */
+    private picking(): boolean {
+        return activeLive === this && pickSubject()?.about === "placed";
     }
 
     /** Whether a gesture is under way on `box`'s marchers, at the moment it was pressed */
@@ -338,8 +521,141 @@ export class LiveBoxMode implements FieldMode {
         );
     }
 
-    /** Escape with a handle selected (#557): clears it, and says whether there was one */
+    /** Starts **Shape: Split…** on this shape: the scissors on its middle mark. False with none. */
+    startKeyboardSplit(): boolean {
+        const field = currentShapeField();
+        if (!field) return false;
+        const box = { ...this.live.box, params: this.live.params };
+        const stops = splitStops(box, toolEnvFor(field));
+        if (stops.length === 0) return false;
+        this.scissorsArmed = null;
+        const index = firstStop(stops);
+        this.keySplit = { stops, index, shown: stops[index]! };
+        this.showScissors(stops[index]!);
+        useKeyboardSplitStore.setState({ active: true });
+        this.emit();
+        return true;
+    }
+
+    /** The next or last stop, or with `far` a circle's far end one gap round */
+    stepKeyboardSplit(by: -1 | 1, far: boolean): boolean {
+        const split = this.keySplit;
+        if (!split) return false;
+        if (far && split.shown.check.cut.kind === "ring") {
+            const moved = movedFarEnd(split.shown, by);
+            if (moved) split.shown = moved;
+        } else {
+            split.index = nextStop(split.stops, split.index, by);
+            split.shown = split.stops[split.index]!;
+        }
+        this.showScissors(split.shown);
+        this.emit();
+        return true;
+    }
+
+    /** Splits where the keyboard's scissors are, and puts them away */
+    finishKeyboardSplit(): boolean {
+        const split = this.keySplit;
+        if (!split) return false;
+        this.endKeyboardSplit();
+        splitThroughAction(
+            split.shown.check.box,
+            split.shown.check.cut,
+            this.queryClient,
+        );
+        return true;
+    }
+
+    /**
+     * The scissors held up again (the keyboard's, or armed from the menu), where a menu's preview
+     * drew over them
+     */
+    redrawHeldScissors(): void {
+        if (this.keySplit) this.showScissors(this.keySplit.shown);
+        else if (this.scissorsArmed)
+            showSplit(
+                (this.scissorsAim ?? this.scissorsArmed).check.gap,
+                this.scissorsArmed.at,
+                (this.scissorsAim ?? this.scissorsArmed).check.mark ?? null,
+                (this.scissorsAim ?? this.scissorsArmed).sides ?? null,
+            );
+    }
+
+    /** Puts the keyboard's scissors away, nothing cut */
+    endKeyboardSplit(): void {
+        if (!this.keySplit) return;
+        this.keySplit = null;
+        this.showScissors(null);
+        useKeyboardSplitStore.setState({ active: false });
+        this.emit();
+    }
+
+    /**
+     * Arms the scissors at the gap `check` cuts from on this circle (**Split from here…**): shown
+     * with the halves, then aimed by the pointer. False where the check isn't this circle's.
+     */
+    armSplit(check: SplitAt): boolean {
+        const field = currentShapeField();
+        this.endKeyboardSplit();
+        const { cut } = check;
+        if (!field || cut.kind !== "ring" || !isRingBox(this.live.box))
+            return false;
+        if (check.box.recipe.id !== this.live.box.recipe.id) return false;
+        const env = toolEnvFor(field);
+        const mark = splitMarks(
+            { ...this.live.box, params: this.live.params },
+            env,
+        ).find(
+            (m) => m.check.cut.kind === "ring" && m.check.cut.from === cut.from,
+        );
+        if (!mark) return false;
+        const armed: Scissors = {
+            check: mark.check,
+            at: mark.at,
+            sides: mark.sides,
+        };
+        this.showScissors(armed);
+        this.scissorsArmed = armed;
+        this.scissorsAim = armed;
+        this.emit();
+        return true;
+    }
+
+    /** Whether scissors are armed from the menu (Split from here…) */
+    armed(): boolean {
+        return this.scissorsArmed !== null;
+    }
+
+    /** Puts armed scissors away: nothing cut */
+    private disarm(): void {
+        this.scissorsArmed = null;
+        this.scissorsAim = null;
+        this.showScissors(null);
+        this.emit();
+    }
+
+    /**
+     * Escape with a handle selected (#557): clears it, and says whether there was one. Through a
+     * press on the scissors, it puts them away instead: letting go then splits nothing (#1337)
+     */
     clearSelection(): boolean {
+        if (this.keySplit) {
+            this.endKeyboardSplit();
+            return true;
+        }
+        if (this.scissorsArmed) {
+            this.disarm();
+            return true;
+        }
+        if (this.scissorsPress) {
+            this.scissorsPress = null;
+            this.scissorsDrag = null;
+            this.scissorsAim = null;
+            this.scissorsLeft = false;
+            this.showScissors(null);
+            this.emit();
+            return true;
+        }
         if (!this.live.selected) return false;
         this.live = clearLiveSelection(this.live);
         this.emit();
@@ -347,6 +663,9 @@ export class LiveBoxMode implements FieldMode {
     }
 
     claims(pointer: FieldPointer, press: FieldModePress): boolean {
+        if (this.picking()) return true;
+        // Armed scissors take the next press, wherever it is: it picks the cut's far end, or ends
+        if (this.scissorsArmed) return true;
         if (this.onScissors(pointer)) return true;
         // A finger or pen on a gap of the line: a tap there shows the scissors
         if (this.gapAt(pointer)) return true;
@@ -460,12 +779,34 @@ export class LiveBoxMode implements FieldMode {
     }
 
     press(pointer: FieldPointer, { isMac }: FieldModePress): void {
+        if (this.picking()) {
+            pressPick(pointer.field, pointer.kind);
+            return;
+        }
         const field = currentShapeField();
         this.endHeld();
         if (!field) return;
+        // A press on the keyboard's scissors is theirs, as on the pointer's: let go there, it cuts
+        // what they show. Any other press puts them away, and goes on as any press
+        const keyed = this.keySplit?.shown;
+        if (keyed && this.onScissors(pointer)) {
+            this.endKeyboardSplit();
+            this.showScissors(keyed);
+            this.scissorsPress = keyed;
+            this.scissorsLeft = false;
+            return;
+        }
+        this.endKeyboardSplit();
+        // Armed scissors (Split from here…): the press is theirs, and its click picks the far end
+        // (`release`), so a press that turns into a pinch or a drag cuts nothing
+        if (this.scissorsArmed) {
+            this.armedPress = true;
+            return;
+        }
         // On the scissors, the press is theirs: let go there, it splits (#1336)
         if (this.onScissors(pointer)) {
             this.scissorsPress = this.scissors;
+            this.scissorsLeft = false;
             return;
         }
         // A mark the pointer was coming near doesn't show under a press
@@ -507,14 +848,71 @@ export class LiveBoxMode implements FieldMode {
     }
 
     move(pointer: FieldPointer): void {
+        if (this.picking()) {
+            movePick(pointer.field);
+            return;
+        }
         const field = currentShapeField();
-        if (!field || this.scissorsPress) return;
+        if (!field || this.armedPress) return;
+        if (this.scissorsPress) {
+            this.dragScissors(pointer);
+            return;
+        }
         this.live = moveLive(
             this.live,
             pointer.field,
             toolEnvFor(field, this.held?.move(pointer), { kind: pointer.kind }),
         );
         this.emit();
+    }
+
+    /**
+     * The pressed scissors of a circle dragged (#1337, owner 2026-12-01): the far end of the cut
+     * follows the pointer round the circle, gap to gap; back on the scissors, it's the halves again
+     */
+    private dragScissors(pointer: FieldPointer): void {
+        const pressed = this.scissorsPress;
+        if (!pressed) return;
+        if (!this.scissorsNear(pointer, pressed)) this.scissorsLeft = true;
+        // Back where it started after leaving: no cut shown, and letting go cuts nothing
+        if (this.scissorsLeft && this.scissorsNear(pointer, pressed)) {
+            if (pressed.check.cut.kind !== "ring") return;
+            this.scissorsDrag = null;
+            this.scissorsAim = null;
+            this.scissors = pressed;
+            showSplit(null, pressed.at, null, null);
+            return;
+        }
+        this.followScissors(pressed, pointer);
+        this.scissorsDrag = this.scissors === pressed ? null : this.scissorsAim;
+    }
+
+    /**
+     * Scissors on a circle, pressed or armed from the menu (#1337), aimed by the pointer: the cut to
+     * the gap it picks, shown with what each piece gets ({@link scissorsAim}); the halves on the
+     * scissors; no cut shown where it picks none, so letting go or clicking there cuts nothing
+     */
+    private followScissors(from: Scissors, pointer: FieldPointer): void {
+        const field = currentShapeField();
+        if (!field) return;
+        const env = toolEnvFor(field, undefined, { kind: pointer.kind });
+        const onThem = this.scissorsNear(pointer, from);
+        const next = draggedScissors(
+            from,
+            pointer.field,
+            onThem,
+            env.hitRadius,
+        );
+        if (next === null) return;
+        this.scissors = from;
+        if (next === "none") {
+            this.scissorsAim = null;
+            showSplit(null, from.at, null, null);
+            return;
+        }
+        this.scissorsAim = next;
+        if (next !== from) this.scissors = next;
+        showSplit(next.check.gap, next.at, next.check.mark ?? null, next.sides);
     }
 
     /** A role key pressed or released mid-drag: the last move again, at the last pointer */
@@ -535,13 +933,52 @@ export class LiveBoxMode implements FieldMode {
     }
 
     release(pointer: FieldPointer, click: LiveClick | null): void {
+        if (this.picking()) {
+            releasePick();
+            return;
+        }
         this.endHeld();
+        if (this.armedPress) {
+            this.armedPress = false;
+            // A click picks the far end where it is and cuts, or cuts nothing where it picks no
+            // gap; either way the scissors are put away. A drag leaves them armed.
+            const armed = this.scissorsArmed;
+            if (armed && click) {
+                this.followScissors(armed, pointer);
+                const aim = this.scissorsAim;
+                this.disarm();
+                if (aim)
+                    splitThroughAction(
+                        aim.check.box,
+                        aim.check.cut,
+                        this.queryClient,
+                    );
+            }
+            this.emit();
+            return;
+        }
         const scissors = this.scissorsPress;
         if (scissors) {
+            const dragged = this.scissorsDrag;
+            const left = this.scissorsLeft;
             this.scissorsPress = null;
+            this.scissorsDrag = null;
+            this.scissorsAim = null;
+            this.scissorsLeft = false;
             this.showScissors(null);
-            // Let go off them (dragged away), it does nothing
-            if (click && this.scissorsNear(pointer, scissors))
+            // A circle's scissors dragged round it: the cut where the pointer took its far end
+            if (dragged)
+                splitThroughAction(
+                    dragged.check.box,
+                    dragged.check.cut,
+                    this.queryClient,
+                );
+            // Let go off them (dragged away), or back on them after leaving, it does nothing; a
+            // circle's let go on them unmoved past the click's slop still cuts in halves
+            else if (
+                (click || (scissors.check.cut.kind === "ring" && !left)) &&
+                this.scissorsNear(pointer, scissors)
+            )
                 splitThroughAction(
                     scissors.check.box,
                     scissors.check.cut,
@@ -588,11 +1025,16 @@ export class LiveBoxMode implements FieldMode {
      * nothing.
      */
     longPress(): boolean {
-        return true;
+        return this.picking() ? pickLongPress() : true;
     }
 
     /** A right-click on a handle with a menu (a Line's point or segment, #569) opens it */
     openMenu(pointer: FieldPointer): boolean {
+        // Picking by hand: takes back the pair under it (09-who-goes-where.md)
+        if (this.picking()) {
+            takeBackPairAt(pointer.field, pointer.kind);
+            return true;
+        }
         const field = currentShapeField();
         if (!field || this.live.gesture) return false;
         const { kind, spots } = this.live.box;
@@ -621,9 +1063,10 @@ export class LiveBoxMode implements FieldMode {
                     ? this.split(splitAt(this.live.params))
                     : this.pickMenu(key, value),
             (params) => {
-                // A box's handles have no menu of their own: a right-click there is the field
-                // menu's, which offers Split here for the box (`useSplitHere`)
-                if (isBoxKind(this.live.box)) return [];
+                // A box's or loop's handles offer no Split here of their own: a right-click in a
+                // gap is the field menu's, which offers it and Split from here… (`useSplitHere`)
+                if (isBoxKind(this.live.box) || isRingBox(this.live.box))
+                    return [];
                 const check = splitAt(params);
                 return check ? [splitSection(check)] : [];
             },
@@ -690,9 +1133,19 @@ export class LiveBoxMode implements FieldMode {
     }
 
     cancel(): void {
+        this.endKeyboardSplit();
+        this.scissorsArmed = null;
+        this.armedPress = false;
+        this.scissorsAim = null;
         this.scissorsPress = null;
+        this.scissorsDrag = null;
+        this.scissorsLeft = false;
         this.gapPress = null;
         this.showScissors(null);
+        if (this.picking()) {
+            releasePick();
+            return;
+        }
         this.endHeld();
         this.live = openLive(this.live.box, this.live.selected);
         this.catchUp();
@@ -705,16 +1158,32 @@ export class LiveBoxMode implements FieldMode {
     }
 
     leave(): void {
+        if (this.picking()) hoverPick(null);
         showSplitMark(null);
         setShapePointerOver(false);
         showScissorsHot(false);
-        if (!this.scissorsPress && !this.scissorsTapped)
+        if (
+            !this.scissorsPress &&
+            !this.scissorsTapped &&
+            !this.scissorsArmed &&
+            !this.keySplit
+        )
             this.showScissors(null);
     }
 
     cursorAt(pointer: FieldPointer, hover?: FieldModeHover) {
+        if (this.picking()) {
+            hoverPick(pointer.field, pointer.kind);
+            return "crosshair";
+        }
         const field = currentShapeField();
         if (!field) return null;
+        // Armed scissors: the cut's far end follows the pointer round the circle
+        if (this.scissorsArmed) {
+            this.followScissors(this.scissorsArmed, pointer);
+            setShapePointerOver(true);
+            return this.scissorsAim ? "pointer" : null;
+        }
         const { kind } = this.live.box;
         const target = shapeTargetAt(
             kind,
@@ -732,7 +1201,12 @@ export class LiveBoxMode implements FieldMode {
                 ? this.markFor(pointer)
                 : null;
         // Scissors a tap showed stay until the next press, wherever a pen hovers meanwhile
-        if (!this.scissorsPress && !(this.scissorsTapped && !near))
+        // The keyboard's scissors stay where the arrows put them
+        if (
+            !this.scissorsPress &&
+            !this.keySplit &&
+            !(this.scissorsTapped && !near)
+        )
             this.hoverMark(near);
         const onThem = this.scissors !== null && this.onScissors(pointer);
         showScissorsHot(onThem);
@@ -757,8 +1231,13 @@ export class LiveBoxMode implements FieldMode {
         const calm = shapeCalm(this.live.gesture !== null);
         const { pivotPreview, scrubbing, groupMenu, stepShown, rowsGapShown } =
             useShapePointerStore.getState();
+        const walks =
+            useUiSettingsStore.getState().uiSettings.shapeWalks ?? false;
+        const start = moveStart();
         if (
-            this.shown?.live !== this.live ||
+            this.shown?.walks !== walks ||
+            this.shown.start !== start ||
+            this.shown.live !== this.live ||
             this.shown.preview !== preview ||
             this.shown.calm !== calm ||
             this.shown.pivotPreview !== pivotPreview ||
@@ -776,18 +1255,40 @@ export class LiveBoxMode implements FieldMode {
                 groupMenu,
                 stepShown,
                 rowsGapShown,
+                walks,
+                start,
             };
-        return drawingOf(this.shown);
+        const drawing = drawingOf(this.shown);
+        // Picking by hand on it, or its move previewed (09-who-goes-where.md)
+        return drawing && activeLive === this
+            ? placedPickDrawing(drawing, this.live.box)
+            : drawing;
     }
 
     subscribe(listener: () => void): () => void {
         this.listeners.add(listener);
         const unsubscribe = usePlacedBoxPreviewStore.subscribe(listener);
         const offPointer = useShapePointerStore.subscribe(listener);
+        const offPick = usePickStore.subscribe(listener);
+        const offPreview = useMovePreviewStore.subscribe(listener);
+        // The Pathways toggle, and the move it draws the walks of
+        const offSettings = useUiSettingsStore.subscribe(listener);
+        let start = moveStart();
+        const offSelection = useTimelineSelectionStore.subscribe(() => {
+            // Not every playhead tick: only a new move
+            const now = moveStart();
+            if (now === start) return;
+            start = now;
+            listener();
+        });
         return () => {
             this.listeners.delete(listener);
             unsubscribe();
             offPointer();
+            offPick();
+            offPreview();
+            offSettings();
+            offSelection();
         };
     }
 

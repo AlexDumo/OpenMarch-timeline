@@ -3592,15 +3592,30 @@ will stand, with a looping preview of the walk.
 | DL-16 | While a trail is drawn, the line's **real marchers** are drawn full size at their end spots, and their starts as faint ghosts (the shape tool's start ghosts, #417). The trail stays as drawn. What is shown is what is written.                                                                                                                                                                                                                                                 |
 | DL-17 | **▶ Preview** on the Follow path bar, off by default: on, the marchers loop the walk along the trail (start, walk, a short pause at the end, again) at the positions R-13″ gives them, over a fixed loop; off, they stand at their end spots. With the system's reduced motion on, Preview is off and can't be turned on.                                                                                                                                                        |
 
-**The Curve's shape (DL-12, DL-13).** The Curve passes through every written spot exactly. It is
+**The Curve's shape (DL-12, DL-13).** The Curve keeps the way's own points, so it edits like the
+trail that was drawn, and passes close to every written spot rather than exactly through each. It is
 built from the way `P` between the first member's end `e_0` and the leader's `e_{m−1}`: its ends are
 those two spots; the way's vertices between them become its points (the line-up's members'
 starts and the trail's corners as Corners, the trail's smooth points as Smooth with their
 roundness, an arc leg as the bend of the point before it, cut exactly where `e_0` or `e_{m−1}`
-falls inside it). A spot on a straight or arc piece is on the Curve as built. The Line's smooth
-segments are not R-14's cubics (their handles differ), so a spot on a curved piece of the way is
-added as a Smooth point of its own, which the Curve's interpolation passes through exactly; points
-that are not spots are marked to hold no marcher (`marcher: false`), so a later layout spaces
+falls inside it). A spot on a straight or arc piece is on the Curve as built. An end beside a
+Smooth point is Smooth, which leaves a third of the way toward its neighbor as R-14's ends do, so
+the Line's smooth segments through the way's points are R-14's cubics exactly (the same
+centripetal handles, scaled by tension; a freehand Curve's ends follow the same rule, so a stroke
+from a path's start to its end draws one curve with either tool). Two places are not exact. The
+cut: the Curve starts at `e_0`, so the points next to it lose their neighbor before it, and where
+`e_0` falls inside a curved piece that ends on a Corner, the Curve's first leg is straight while the
+way bends (a stroke ends on a Corner, so this is common). And the leader's start, where the line-up
+meets the trail: the way treats it as the drawn part's end (a third of the way toward its
+neighbor), the Curve as a Corner between two of its points. Typically a spot is a tenth of a step off; without
+help the worst seen was over a step. **A spot more than a quarter step off gets a Smooth point
+holding no marcher**, on the spot furthest off first, until every spot is within a quarter step or
+it has three (as a split curve keeps close, `lineSplit`); an end beside one turns Smooth, as beside
+any smooth point. Most Curves take none: in 432 sample
+trails, 69 took one and 5 took two (owner, 2026-12-01: an editable shape, the trail's own points,
+within a tolerance, over one through every spot exactly; until then each such spot was a Smooth
+point, often one per marcher). Nobody moves on opening
+(DL-14); the first change lays them onto the Curve, the short way. Points that are not spots are marked to hold no marcher (`marcher: false`), so a later layout spaces
 marchers along the Curve rather than pinning them to where the trail turned.
 
 **The recipe and spacing (DL-14).** The shape tools read a placed shape back while each member
@@ -3615,7 +3630,7 @@ Curve's length on its first edit).
 | -------- | ------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | QA-DL-10 | QA-DL-1's line, a trail straight on from the leader, Keep spacing         | One `line` v2 recipe with two points; members on their written spots; the placed shape reads back as a Line; one undo removes spots, transition and recipe |
 | QA-DL-11 | A line on an arc, a trail of one arc leg on the same circle, Keep spacing | An `arc` v2 recipe; every spot within 0.01 of its arc                                                                                                      |
-| QA-DL-12 | QA-DL-1 (a corner in the result), and a trail with a smooth point         | A `line` v2 recipe with Corner and Smooth points; every spot within 1e-6 of its path; points that aren't spots hold no marcher                             |
+| QA-DL-12 | QA-DL-1 (a corner in the result), and a trail with a smooth point         | A `line` v2 recipe with Corner and Smooth points, the way's own; every spot within a quarter step of its path; points that aren't spots hold no marcher |
 | QA-DL-13 | Open the recipe of QA-DL-12 in the shape tools; double-click a point      | Nobody moves on opening; the point turns Smooth (or Corner); the first change lays the shape out evenly; the follow move still resolves to the new spots   |
 | QA-DL-14 | A Curve saved before step 4c                                              | Same params read back, same spots, same outline                                                                                                            |
 | QA-DL-15 | Drawing a trail with points                                               | The drawing's marchers stand at exactly the spots written; ghosts at the starts; ▶ Preview at progress `p` shows `trailDragPreview(plan, p)`               |
@@ -4041,6 +4056,32 @@ Validation applies EP-1 to EP-6 to each path and EP-P1 to EP-P3 to the list. Eve
 names its id. The package's tests cover these rules and EP-R2, and check that its copy of EP-R
 matches `packages/core`'s on shared paths. Not checked: whether a path's ends match the marcher's
 spots, and whether `marcherId` names a performer. The export keeps both right.
+
+**The export** (`dots-to-om.ts`, #1163) writes one entry per performer per move the converter
+gives (EP-C1), converted within 1/100 of the show's own step (EP-C4's tolerance, or less on a
+field with smaller steps), and leaves `exactPaths` out when there are none, so a show that never
+moves exports as before. `startTick` and `endTick` are the span's start and end beats × 480, each
+rounded on its own, so moves that meet share a tick; when rounding changes a move's length, its
+keys are retimed (EP-T). Each entry is checked against EP-1 to EP-6 as it's made. A path under
+EP-6's minimum in steps is left out (the converter's minimum is in field units), which holds the
+performer still, as it is. A performer whose walk can't be converted, or whose path breaks
+another rule, gets no exact paths, and so straight lines between sets, and the rest of the show
+still exports: leaving out only the failing move would make a reader hold the performer still
+through it (EP-R2).
+
+**Measured (export, 2026-11-23).** The three v0.1.7 release files and the 42 parity shows, each
+exported, written, read back with `@openmarch/schema` 0.5.0 and played with its reader (straight
+lines between sets where it has none), against `positionAt` at every tick of the show: worst gap
+under `10⁻¹²` steps on every show. `@openmarch/schema` 0.4.2 reads the same files, drops
+`exactPaths`, and gets the same show as before. The parity shows walk only lines (43,264 paths)
+and 8 arcs; cubics are checked by a drawn smooth path in the export's tests and by QA-EP-8. The
+largest file, `perf-heavy` (180 performers, 9,000 paths, two keys each), grows from 827 KB to
+2.98 MB as JSON and from 110 KB to 289 KB gzipped (the phone gets it gzipped); a real 178-marcher
+show grows from 111 KB to 248 KB gzipped. Nearly all of it is one entry of about 230 bytes per
+straight move, which repeats two sets the coordinates already give. Converting `perf-heavy` takes
+about 30 ms, because a move that is one line or arc across its span gets its two keys without
+sampling. Curved moves are still sampled at every tick, about 1.3 ms for an 8-count cubic, so a
+show of curves takes longer; the export yields between moves.
 
 ### M.8 In a `.dots` file (step 3)
 

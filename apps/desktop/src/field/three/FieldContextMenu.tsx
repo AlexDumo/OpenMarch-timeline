@@ -111,8 +111,8 @@ import {
  *   a count, "Hold from last keyframe (3 of 5)", when it would change only some of them.
  * - **Hold style** (ADR 0015 D-5, #775), while a selected marcher is Held at the playhead: the
  *   show setting, stand, mark time or high mark time for that hold, the one in effect checked.
- * - A line's order (pathways step 4g), with two or more selected and Follow-the-leader on
- *   (#1095): **Set order**, **Reverse order** and **Clear order**.
+ * - A line's order (pathways step 4g), with two or more selected: **Set order**, **Reverse
+ *   order** and **Clear order**.
  * - Splitting moves (timeline mode, not Basic): **Split selected marchers into a new move** and
  *   **Split the move at the playhead**. An entry that can't run says why beside it (a split at
  *   a count refused while a line follows a trail), before anyone tries it.
@@ -203,7 +203,14 @@ const GROUPS: readonly (readonly MenuEntry[])[] = [
     ],
     // The selection's own: Select › (a group at once), and everyone
     [SELECT_MENU, "selectAllMarchers"],
-    ["shapeGroup", "shapeUngroup", "shapeEnterBox", "shapeSplitHere"],
+    [
+        "shapeGroup",
+        "shapeUngroup",
+        "shapeEnterBox",
+        "shapeSplitHere",
+        "shapeSplitFromHere",
+        "shapeSplit",
+    ],
     PATH,
     PATH_END,
     STATE_GROUP,
@@ -293,6 +300,12 @@ const FACING_TURNS: readonly ActionId[] = [
     "facingAngle",
 ];
 
+/** Visible (fork #1245): the selection off the field from the playhead, or back on */
+const VISIBLE_ACTIONS: readonly ActionId[] = [
+    "hideFromPlayhead",
+    "showFromPlayhead",
+];
+
 /** The Equipment and Facing actions: set what the selection holds or faces. */
 const EQUIPMENT_ACTIONS: readonly ActionId[] = [
     USUAL,
@@ -300,6 +313,7 @@ const EQUIPMENT_ACTIONS: readonly ActionId[] = [
     NOTHING,
     ...FACING_DIRECTIONS,
     ...FACING_TURNS,
+    ...VISIBLE_ACTIONS,
     ...CUE_EDITS,
 ];
 
@@ -354,7 +368,16 @@ const WHILE_AVAILABLE: ReadonlySet<ActionId> = new Set([
  * Entries about the place the menu was opened at (a placed line's Split here, #1336): shown when
  * they can run there, or greyed with why; not at all where they don't apply
  */
-const AT_A_PLACE: ReadonlySet<ActionId> = new Set(["shapeSplitHere"]);
+const AT_A_PLACE: ReadonlySet<ActionId> = new Set([
+    "shapeSplitHere",
+    "shapeSplitFromHere",
+]);
+
+/**
+ * Entries for a menu opened from the keyboard, which points at no place (Split…, #1358): there
+ * they stand in for the entries about a place; a right-click offers those instead
+ */
+const AWAY_FROM_A_PLACE: ReadonlySet<ActionId> = new Set(["shapeSplit"]);
 
 /** Entries about the marcher the menu was opened on: shown only when it was opened on one */
 const ON_A_MARCHER: ReadonlySet<ActionId> = new Set(["shapeEnterBox"]);
@@ -467,22 +490,24 @@ export default function FieldContextMenu({
             ? pathShown(id)
             : ON_A_MARCHER.has(id) && marcher === null
               ? false
-              : AT_A_PLACE.has(id)
-                ? isActionEnabled(id) || actionDisabledReason(id) !== undefined
-                : HOLD_STYLES.has(id)
-                  ? holdStyles
-                  : WHILE_AVAILABLE.has(id)
-                    ? isActionEnabled(id)
-                    : HOLDS.has(id)
-                      ? timelineMode
-                      : MOVES.has(id)
-                        ? timelineMode && hasActionHandler(id)
-                        : ORDER.has(id)
-                          ? // Gone with Follow-the-leader off (#1095): no handler then
-                            timelineMode &&
-                            selectedCount >= 2 &&
-                            hasActionHandler(id)
-                          : true;
+              : AWAY_FROM_A_PLACE.has(id)
+                ? useFieldMenuPointStore.getState().at === null
+                : AT_A_PLACE.has(id)
+                  ? isActionEnabled(id) ||
+                    actionDisabledReason(id) !== undefined
+                  : HOLD_STYLES.has(id)
+                    ? holdStyles
+                    : WHILE_AVAILABLE.has(id)
+                      ? isActionEnabled(id)
+                      : HOLDS.has(id)
+                        ? timelineMode
+                        : MOVES.has(id)
+                          ? timelineMode && hasActionHandler(id)
+                          : ORDER.has(id)
+                            ? timelineMode &&
+                              selectedCount >= 2 &&
+                              hasActionHandler(id)
+                            : true;
     // Swap's handler counts the marchers (props aren't swapped), so its own state is the answer
     const enabled = (id: ActionId) => isActionEnabled(id);
     // An entry that can't run and can't say why isn't shown: with nobody selected, that's every
@@ -914,6 +939,7 @@ export default function FieldContextMenu({
                                         t("cues.facing.angle"),
                                     )}
                                 </SubMenu>
+                                {VISIBLE_ACTIONS.map((id) => entry(id))}
                                 {cueEdits.map((id) => entry(id))}
                             </>
                         )}

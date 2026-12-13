@@ -4,10 +4,6 @@ import {
     type ActionId,
 } from "./definitions";
 import { isActionOffInWorkspace, workspaceOffReason } from "./workspaceActions";
-import {
-    isActionOffByFollowTheLeader,
-    subscribeToFollowTheLeader,
-} from "@/pathways/followTheLeader";
 
 /**
  * Why a held action was let go: its key came up, or the key was lost (the window lost focus, a
@@ -57,12 +53,8 @@ function notify() {
     listeners.forEach((listener) => listener());
 }
 
-/**
- * The action's handler, unless a setting takes the action away: with Follow-the-leader off its
- * actions have none, so no key, palette entry, menu item or button reaches them
- */
+/** The action's handler: the one registered last */
 function top(id: ActionId): ActionHandler | undefined {
-    if (isActionOffByFollowTheLeader(id)) return undefined;
     const stack = handlers.get(id);
     return stack?.[stack.length - 1];
 }
@@ -177,21 +169,38 @@ export function runAction(
     return runHandler(id, false, args, source) !== null;
 }
 
+/** When the key press running an action went down, while it runs (`keyPressTime`) */
+let pressTime: number | undefined;
+
+/**
+ * When the key that is running an action went down (its event's `timeStamp`, the clock
+ * `performance.now()` uses), for an action that times key presses (tap tempo); undefined when no
+ * key press is running one, or none said when.
+ */
+export function keyPressTime(): number | undefined {
+    return pressTime;
+}
+
 /**
  * Runs the action and returns what to call when its key is let go, or null if it didn't run or
- * doesn't care about release (`useActionHandler`'s `onRelease`).
+ * doesn't care about release (`useActionHandler`'s `onRelease`). `at` is when the key went down.
  */
 export function pressAction(
     id: ActionId,
     source: ActionRunSource = "key",
+    at?: number,
 ): ((reason: ReleaseReason) => void) | null {
-    const release = runHandler(id, true, undefined, source)?.release;
-    if (!release) return null;
-    return (reason) => release(reason);
+    pressTime = at;
+    let release: ActionHandler["release"];
+    try {
+        release = runHandler(id, true, undefined, source)?.release;
+    } finally {
+        pressTime = undefined;
+    }
+    const onRelease = release;
+    if (!onRelease) return null;
+    return (reason) => onRelease(reason);
 }
-
-// Switching Follow-the-leader adds or takes away its actions: menus and the palette read again
-subscribeToFollowTheLeader(() => notify());
 
 /** Call when a handler's `isEnabled()` result may have changed without a (un)registration. */
 export function notifyActionHandlersChanged(): void {
