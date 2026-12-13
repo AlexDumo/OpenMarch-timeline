@@ -25,10 +25,11 @@ import { sectionDisplayName } from "@/components/marcher/sectionDisplayName";
 import { getItems } from "@/db-functions/items";
 import { getMarchers } from "@/db-functions/marcher";
 import { compare, dbMarcherToMarcher } from "@/global/classes/Marcher";
+import { isBasicMode } from "@/stores/EditorModeStore";
 import { getIsPlaying } from "@/stores/IsPlayingStore";
 import { isPreviewMode } from "@/stores/PreviewModeStore";
 import { pitFamily } from "@/view3d/core/pit/catalog";
-import { idSchema } from "../agentIds";
+import { idSchema, type IdKind } from "../agentIds";
 import { createAgentRequest } from "../agentRequestStore";
 import { agentRefusal, agentResult } from "../agentResults";
 import {
@@ -46,7 +47,8 @@ import { personRequestResultSchema, recheckShowRequest } from "./requestTools";
  * cues, and holds from every page of the show, so removals require explicit confirmation on the
  * non-modal destructive request card (`requiresPerson`, `createAgentRequest`, fork #1649 / #1505).
  *
- * `remove_marchers` and `remove_props` share `createRemoveConfirmTool`, while `apply_pit_preset`
+ * `remove_marchers`, `remove_props`, `delete_moves` and `delete_pages` (`moveTools.ts`) share
+ * `createRemoveConfirmTool`, while `apply_pit_preset`
  * runs directly on a purely additive first apply and switches to the same destructive card pattern
  * whenever applying would remove or replace anything.
  */
@@ -59,9 +61,13 @@ interface CardCopy {
     readonly confirmLabelKey: string;
 }
 
-const idsFieldSchema = (uniqueMessage: string, description: string) =>
+export const idsFieldSchema = (
+    uniqueMessage: string,
+    description: string,
+    kind: IdKind = "m",
+) =>
     z
-        .array(idSchema("m"))
+        .array(idSchema(kind))
         .min(1)
         .max(500)
         .refine((ids) => new Set(ids).size === ids.length, {
@@ -75,6 +81,7 @@ interface RemoveConfirmConfig<
 > {
     readonly toolName: string;
     readonly paramKey: K;
+    /** `paramKey`'s ids, and any other choices the command takes as given */
     readonly params: z.ZodType<Record<K, number[]>>;
     readonly titleKey: string;
     readonly descriptionKey: string;
@@ -85,21 +92,37 @@ interface RemoveConfirmConfig<
     readonly loadSnapshots: (
         ids: readonly number[],
         schema: z.ZodType,
+        input: Record<K, number[]>,
     ) => Promise<
         | { readonly snapshots: TSnapshot[] }
         | { readonly refusal: ReturnType<typeof agentRefusal> }
     >;
     readonly verifySnapshots: (
         snapshots: readonly TSnapshot[],
+        input: Record<K, number[]>,
     ) => Promise<VerifyListedResult>;
-    readonly formatLine: (snapshot: TSnapshot) => string;
-    readonly cardCopy: (snapshots: readonly TSnapshot[]) => CardCopy;
+    /** The card's line for one snapshot, or a line and the lines under it */
+    readonly formatLine: (snapshot: TSnapshot) => string | string[];
+    readonly cardCopy: (
+        snapshots: readonly TSnapshot[],
+        input: Record<K, number[]>,
+    ) => CardCopy;
 }
 
-function checkRemovePreconditions(show: { readonly id: string } | null) {
+function checkRemovePreconditions(
+    show: { readonly id: string } | null,
+    expertOnly?: { readonly titleKey: string },
+) {
     if (!show) {
         return refuse("no_show_open", tolgee.t("agents.refusals.noShowOpen"));
     }
+    if (expertOnly && isBasicMode())
+        return refuse(
+            "expert_only",
+            tolgee.t("commands.refusals.expertOnly", {
+                command: tolgee.t(expertOnly.titleKey),
+            }),
+        );
     if (isPreviewMode()) {
         return refuse(
             "read_only_view",
@@ -119,6 +142,7 @@ async function recheckRemoveSnapshots<
     config: RemoveConfirmConfig<K, TSnapshot>,
     showId: string,
     snapshots: readonly TSnapshot[],
+    input: Record<K, number[]>,
 ) {
     const showBlocked = recheckShowRequest(showId, {
         disallowPlaying: true,
@@ -126,7 +150,7 @@ async function recheckRemoveSnapshots<
     });
     if (showBlocked) return showBlocked;
 
-    const check = await config.verifySnapshots(snapshots);
+    const check = await config.verifySnapshots(snapshots, input);
     if (!check.ok) {
         return {
             refusal: agentRefusal(
@@ -155,15 +179,22 @@ async function runRemoveConfirm<
 ) {
     const parsed = checkAgentParams(config.params, args);
     if ("refusal" in parsed) return { result: parsed.refusal };
-    const blocked = checkRemovePreconditions(show);
+    const blocked = checkRemovePreconditions(
+        show,
+        config.command.expertOnly === true ? config : undefined,
+    );
     if (blocked) return { result: blocked };
 
-    const ids = parsed.data[config.paramKey];
-    const loaded = await config.loadSnapshots(ids, config.params);
+    const input = parsed.data;
+    const loaded = await config.loadSnapshots(
+        input[config.paramKey],
+        config.params,
+        input,
+    );
     if ("refusal" in loaded) return { result: loaded.refusal };
     const { snapshots } = loaded;
     const count = snapshots.length;
-    const copy = config.cardCopy(snapshots);
+    const copy = config.cardCopy(snapshots, input);
 
     const created = createAgentRequest({
         tool: config.toolName,
@@ -173,15 +204,17 @@ async function runRemoveConfirm<
         titleParams: { count },
         detailKey: copy.detailKey,
         detailParams: { count },
-        detailItems: snapshots.map(config.formatLine),
+        detailItems: snapshots.flatMap(config.formatLine),
         confirmLabelKey: copy.confirmLabelKey,
         confirmLabelParams: { count },
         destructive: true,
-        recheck: () => recheckRemoveSnapshots(config, show!.id, snapshots),
+        recheck: () =>
+            recheckRemoveSnapshots(config, show!.id, snapshots, input),
         execute: async () => {
             const outcome = await runCommand(
                 config.command,
                 {
+                    ...input,
                     [config.paramKey]: snapshots.map((s) => s.id),
                     expected: snapshots,
                 },
@@ -202,7 +235,7 @@ async function runRemoveConfirm<
     };
 }
 
-function createRemoveConfirmTool<
+export function createRemoveConfirmTool<
     K extends string,
     TSnapshot extends { readonly id: number },
 >(config: RemoveConfirmConfig<K, TSnapshot>): AgentToolSpec {

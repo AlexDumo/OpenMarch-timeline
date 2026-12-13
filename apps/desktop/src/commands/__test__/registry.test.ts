@@ -354,17 +354,6 @@ const EXAMPLES: Record<string, { valid: unknown[]; invalid: unknown[] }> = {
         ],
     },
     // Structure edits need a show with pages: their valid calls are in structure.test.ts
-    delete_pages: {
-        valid: [],
-        invalid: [
-            {},
-            { pages: [2] },
-            { pages: [], moves: "keep" },
-            { pages: [2], moves: "merge" },
-            { pages: ["2"], moves: "keep" },
-            { pages: [2], moves: "keep", extra: true },
-        ],
-    },
     split_move: {
         valid: [],
         invalid: [
@@ -383,6 +372,8 @@ const EXAMPLES: Record<string, { valid: unknown[]; invalid: unknown[] }> = {
             { performer: 1, at: { page: 2, count: 0 } },
             { performer: "1", at: { page: 2, count: 2 } },
             { performer: 1, at: { beat: 4 } },
+            { move: 1 },
+            { move: 1, into: 2, performer: 1 },
         ],
     },
     set_tempo: {
@@ -722,8 +713,8 @@ const EXAMPLES: Record<string, { valid: unknown[]; invalid: unknown[] }> = {
         invalid: [
             {},
             { page: 2 },
-            { page: 2, by_counts: 2, to_count: 10 },
-            { page: 2, to_count: 0 },
+            { page: 2, by_counts: 2, counts: 10 },
+            { page: 2, counts: 0 },
             { page: 2, by_counts: 1.5 },
             { page: "2", by_counts: 2 },
         ],
@@ -743,10 +734,10 @@ const EXAMPLES: Record<string, { valid: unknown[]; invalid: unknown[] }> = {
         invalid: [
             {},
             { move: 1 },
-            { move: 1, shift_counts: 2, start_beat: 5 },
-            { move: 1, shift_counts: 1.5 },
-            { move: 1, end_beat: 0 },
-            { move: 0, shift_counts: 2 },
+            { move: 1, by_counts: 2, start: { beat: 5 } },
+            { move: 1, by_counts: 1.5 },
+            { move: 1, end: { beat: -1 } },
+            { move: 0, by_counts: 2 },
         ],
     },
     rename_move: {
@@ -803,7 +794,6 @@ describe("the command registry", () => {
             "configure_field",
             "add_pages",
             "split_page",
-            "delete_pages",
             "split_move",
             "merge_move_into_page",
             "set_tempo",

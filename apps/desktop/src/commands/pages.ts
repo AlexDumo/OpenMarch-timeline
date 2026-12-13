@@ -10,27 +10,33 @@ import {
 import {
     addPageFlagInTransaction,
     movePageFlagInTransaction,
-    planPageFlagMoveLimits,
-    type PageFlagMoveBlock,
+    pageFlagMoveBlockAt,
+    pageFlagMoveLimitsInTransaction,
 } from "@/db-functions/pageFlags";
-import { readPageGrid, readRippleRows } from "@/db-functions/timelineRipple";
+import { readPageGrid } from "@/db-functions/timelineRipple";
 import { measureKeys } from "@/hooks/queries/useMeasures";
 import { invalidatePageQueries } from "@/hooks/queries/usePages";
 import { isBasicMode } from "@/stores/EditorModeStore";
 import { readShowTiming } from "@/timeline/showTiming";
 import { pageFlags } from "@/timeline/timelinePlayhead";
 import { idSchema } from "@/agents/agentIds";
-import { refuse, succeed } from "./runCommand";
+import { notFound, refuse, refused, succeed } from "./runCommand";
 import { isolationRefusal } from "./when";
-import { NothingChanged, RefusedInWrite, writeStep } from "./writeStep";
+import {
+    NothingChanged,
+    planAndWrite,
+    RefusedInWrite,
+    writeStep,
+} from "./writeStep";
 import type { CommandRefusal, CommandResult } from "./result";
 import type { DbConnection, DbTransaction } from "@/db-functions/types";
 import type { CommandContext, CommandDefinition } from "./types";
 
 /**
- * Page commands for agents (fork #1600, #357): **Add pages** after the last one, **Split page**
- * at a count, **Edit pages** (subset flag and notes), and **Move page flag** (roll edit). Each is
- * one undo step running the timeline's own page writes.
+ * Page commands for agents (fork #1600, #357): **Add pages** after the last one, **Split page** at
+ * a count, the Inspector's Subset and notes (**Edit pages**), and a page flag's drag (**Move page
+ * flag**), each one undo step. They run the timeline's own page writes, so a page an agent adds is
+ * the page the person's + would add.
  */
 
 /** The pages as `new_pages` lists them: id, name and counts, in show order */
@@ -235,7 +241,7 @@ export const splitPageCommand: CommandDefinition<SplitPageParams> = {
 };
 
 // ---------------------------------------------------------------------------------------------
-// edit_pages (P1 subset pages, P2 page notes)
+// edit_pages
 
 const editPagesParams = z
     .object({
@@ -251,7 +257,7 @@ const editPagesParams = z
             .boolean()
             .optional()
             .describe(
-                "Set whether each page is a subset page (like 3A instead of 4). Not allowed on the first page (Home).",
+                "Whether each is a subset page (3A instead of 4). Not the first page (Home).",
             ),
         notes: z
             .string()
@@ -259,7 +265,7 @@ const editPagesParams = z
             .nullable()
             .optional()
             .describe(
-                'Page notes (HTML or plain text, as the Inspector stores them). Pass "" or null to clear.',
+                'Page notes, as the Inspector keeps them (HTML or plain text). "" or null clears them.',
             ),
     })
     .strict()
@@ -270,47 +276,35 @@ const editPagesParams = z
 
 export type EditPagesParams = z.infer<typeof editPagesParams>;
 
-/** Plans which page rows actually change, or why `edit_pages` can't run */
-async function planEditPages(
+/** The page rows that change, or why `edit_pages` can't run */
+async function editPagesPlan(
     db: DbConnection | DbTransaction,
     { pages: pageIds, subset, notes }: EditPagesParams,
 ): Promise<{ modified: ModifiedPageArgs[] } | { refusal: CommandRefusal }> {
-    const { pages } = await readShowTiming(db);
-    const byId = new Map(pages.map((p) => [p.id, p]));
+    const byId = new Map(
+        (await readShowTiming(db)).pages.map((p) => [p.id, p]),
+    );
     const missing = pageIds.filter((id) => !byId.has(id));
-    if (missing.length > 0)
-        return {
-            refusal: refuse(
-                "not_found",
-                tolgee.t("commands.refusals.notFound", { param: "pages" }),
-                { param: "pages", ids: missing },
-            ),
-        };
+    if (missing.length > 0) return notFound("pages", missing);
     if (subset !== undefined && pageIds.includes(FIRST_PAGE_ID))
-        return {
-            refusal: refuse(
-                "edit_refused",
-                tolgee.t("commands.editPages.refusedHomeSubset"),
-                { param: "pages", ids: [FIRST_PAGE_ID] },
-            ),
+        return refused("edit_refused", "commands.editPages.refusedHomeSubset", {
+            param: "pages",
+            ids: [FIRST_PAGE_ID],
+        });
+    const nextNotes = notes === "" ? null : notes;
+    const modified = pageIds.flatMap((id): ModifiedPageArgs[] => {
+        const page = byId.get(id)!;
+        const change: ModifiedPageArgs = {
+            id,
+            ...(subset !== undefined && page.isSubset !== subset
+                ? { is_subset: subset }
+                : {}),
+            ...(nextNotes !== undefined && (page.notes ?? null) !== nextNotes
+                ? { notes: nextNotes }
+                : {}),
         };
-    const nextNotes =
-        notes === undefined ? undefined : notes === "" ? null : notes;
-    const modified: ModifiedPageArgs[] = [];
-    for (const id of pageIds) {
-        const current = byId.get(id)!;
-        const change: ModifiedPageArgs = { id };
-        let differs = false;
-        if (subset !== undefined && current.isSubset !== subset) {
-            change.is_subset = subset;
-            differs = true;
-        }
-        if (nextNotes !== undefined && (current.notes ?? null) !== nextNotes) {
-            change.notes = nextNotes;
-            differs = true;
-        }
-        if (differs) modified.push(change);
-    }
+        return Object.keys(change).length > 1 ? [change] : [];
+    });
     return { modified };
 }
 
@@ -322,65 +316,49 @@ export const editPagesCommand: CommandDefinition<EditPagesParams> = {
         name: "edit_pages",
         titleKey: "commands.editPages.title",
         descriptionKey: "commands.editPages.description",
-        destructive: true,
+        destructive: false,
         idempotent: true,
     },
     stepLabel: ({ pages }) =>
         tolgee.t("commands.editPages.step", { count: pages.length }),
     stepPage: ({ pages }) => (pages.length === 1 ? pages[0]! : null),
     run: async (params, ctx): Promise<CommandResult> => {
-        const planned = await planEditPages(ctx.db, params);
-        if ("refusal" in planned) return planned.refusal;
-        const ids = planned.modified.map((m) => m.id);
-        if (ctx.dryRun)
-            return succeed(
-                ids.length === 0
-                    ? tolgee.t("commands.results.unchanged")
-                    : tolgee.t("commands.editPages.summaryDryRun", {
-                          count: ids.length,
-                      }),
-                {
-                    target: { pages: params.pages },
-                    changed: { pages: ids },
-                    dryRun: true,
-                },
-            );
-        const written = await writeStep(ctx, "editPages", async (tx) => {
-            const now = await planEditPages(tx, params);
-            if ("refusal" in now) throw new RefusedInWrite(now.refusal);
-            if (now.modified.length === 0)
-                throw new NothingChanged<number[]>([]);
-            const updated = await updatePagesInTransaction({
-                tx,
-                modifiedPages: now.modified,
-            });
-            return updated.map((p) => p.id);
-        });
-        if ("refusal" in written) return written.refusal;
-        if (written.committed) await refreshPages();
-        const changed = written.result;
+        const out = await planAndWrite(
+            ctx,
+            "editPages",
+            (db) => editPagesPlan(db, params),
+            async (tx, { modified }) => {
+                if (modified.length === 0) throw new NothingChanged([]);
+                await updatePagesInTransaction({ tx, modifiedPages: modified });
+                return modified.map((m) => m.id);
+            },
+        );
+        if ("refusal" in out) return out.refusal;
+        if (out.committed) await refreshPages();
+        const changed = out.written ?? out.planned.modified.map((m) => m.id);
         return succeed(
             changed.length === 0
                 ? tolgee.t("commands.results.unchanged")
-                : tolgee.t("commands.editPages.summary", {
-                      count: changed.length,
-                  }),
-            {
-                target: { pages: params.pages },
-                changed: { pages: changed },
-            },
+                : ctx.dryRun
+                  ? tolgee.t("commands.editPages.summaryDryRun", {
+                        count: changed.length,
+                    })
+                  : tolgee.t("commands.editPages.summary", {
+                        count: changed.length,
+                    }),
+            { changed: { pages: changed }, dryRun: ctx.dryRun || undefined },
         );
     },
 };
 
 // ---------------------------------------------------------------------------------------------
-// move_page_flag (P3 drag a page flag: roll edit)
+// move_page_flag
 
 const movePageFlagParams = z
     .object({
         page: idSchema(
             "pg",
-            "The id of the page whose ending flag moves, like pg_31 (not its number, and not Home).",
+            "The page whose flag (its last count) moves, by id like pg_31. Not the first page (Home).",
         ),
         by_counts: z
             .number()
@@ -389,108 +367,71 @@ const movePageFlagParams = z
             .max(1000)
             .optional()
             .describe(
-                "How many counts to roll the page's ending flag: positive makes this page longer (and the next page shorter, or extends the last page), negative makes it shorter. Give by_counts or to_count.",
+                "Drag the flag this many counts: positive makes the page longer and the next one shorter, negative the other way. Or give `counts`.",
             ),
-        to_count: z
+        counts: z
             .number()
             .int()
             .min(1)
             .max(2000)
             .optional()
-            .describe(
-                "The page's new length in counts (rolls its ending flag to count `to_count` of this page). Give by_counts or to_count.",
-            ),
+            .describe("The page's new number of counts. Or give `by_counts`."),
     })
     .strict()
-    .refine((p) => (p.by_counts !== undefined) !== (p.to_count !== undefined), {
-        message: "give by_counts or to_count, not both",
+    .refine((p) => (p.by_counts === undefined) !== (p.counts === undefined), {
+        message: "give by_counts or counts",
         path: ["by_counts"],
     });
 
 export type MovePageFlagParams = z.infer<typeof movePageFlagParams>;
 
-/** Plain reason why a page flag can't land there (no user-written names, ADR 0022 §6) */
-function flagBlockReason(block: PageFlagMoveBlock): string {
-    if (block.kind === "flag")
-        return tolgee.t("commands.movePageFlag.refusedNeighborFlag");
-    if (block.kind === "move") {
-        if (block.reason === "sharesRange")
-            return tolgee.t("commands.movePageFlag.refusedSharesRange");
-        if (block.reason === "leftBehind")
-            return tolgee.t("commands.movePageFlag.refusedLeftBehind");
-        return tolgee.t("commands.movePageFlag.refusedMoveInWay");
-    }
-    return tolgee.t("commands.refusals.editRefused");
-}
+/** What stops a flag, in words that name no move (ADR 0022 §6) */
+const FLAG_BLOCK_KEYS = {
+    flag: "commands.movePageFlag.refusedNeighborFlag",
+    leftBehind: "commands.movePageFlag.refusedLeftBehind",
+    sharesRange: "commands.movePageFlag.refusedSharesRange",
+    inTheWay: "commands.movePageFlag.refusedMoveInWay",
+} as const;
 
-/** Validates moving `page`'s flag and computes its target beat, limits and affected pages */
-async function planMovePageFlag(
+/** Where the flag goes and the pages that change, or why not: the drag's own limits */
+async function movePageFlagPlan(
     db: DbConnection | DbTransaction,
-    { page, by_counts, to_count }: MovePageFlagParams,
-): Promise<
-    | {
-          from: number;
-          beat: number;
-          affectedPages: number[];
-      }
-    | { refusal: CommandRefusal }
-> {
+    { page, by_counts, counts }: MovePageFlagParams,
+) {
     const isolated = isolationRefusal();
     if (isolated) return { refusal: { ...isolated, param: "page" } };
-    const grid = await readPageGrid(db);
+    const grid = await readPageGrid(db as DbTransaction);
     const index = grid.pages.findIndex((p) => p.id === page);
-    if (index < 0)
-        return {
-            refusal: refuse(
-                "not_found",
-                tolgee.t("commands.refusals.notFound", { param: "page" }),
-                { param: "page", ids: [page] },
-            ),
-        };
+    if (index < 0) return notFound("page", [page]);
     if (page === FIRST_PAGE_ID)
-        return {
-            refusal: refuse(
-                "edit_refused",
-                tolgee.t("commands.movePageFlag.refusedHome"),
-                { param: "page", ids: [FIRST_PAGE_ID] },
-            ),
-        };
-    const current = grid.pages[index]!;
-    const next = grid.pages[index + 1];
-    const from = current.end;
-    const beat =
-        by_counts !== undefined ? from + by_counts : current.start + to_count!;
-    const deltaParam = by_counts !== undefined ? "by_counts" : "to_count";
-    if (beat <= current.start)
-        return {
-            refusal: refuse(
-                "edit_refused",
-                tolgee.t("commands.movePageFlag.refusedNeighborFlag"),
-                { param: deltaParam },
-            ),
-        };
-    const affectedPages = next ? [page, next.id] : [page];
-    if (beat === from) return { from, beat, affectedPages };
-    const limits = planPageFlagMoveLimits(
-        grid,
-        await readRippleRows(db as unknown as DbTransaction),
+        return refused("edit_refused", "commands.movePageFlag.refusedHome", {
+            param: "page",
+            ids: [page],
+        });
+    const { start, end: from } = grid.pages[index]!;
+    const beat = by_counts === undefined ? start + counts! : from + by_counts;
+    const param = by_counts === undefined ? "counts" : "by_counts";
+    const pages = [
         page,
-    )!;
-    const hole = limits.holes.find((h) => h.beat === beat);
-    if (beat < limits.min || beat > limits.max || hole) {
-        const block =
-            hole?.block ??
-            (beat < limits.min ? limits.minBlock : limits.maxBlock);
-        return {
-            refusal: refuse("edit_refused", flagBlockReason(block), {
-                param: deltaParam,
-                ...(block.kind === "move" && block.timelineId !== undefined
-                    ? { ids: [block.timelineId], idsKind: "mv" as const }
-                    : {}),
-            }),
-        };
-    }
-    return { from, beat, affectedPages };
+        ...grid.pages.slice(index + 1, index + 2).map((p) => p.id),
+    ];
+    if (beat === from) return { from, beat, pages };
+    const limits = await pageFlagMoveLimitsInTransaction({
+        tx: db as DbTransaction,
+        pageId: page,
+    });
+    const block =
+        beat <= start
+            ? ({ kind: "flag" } as const)
+            : limits && pageFlagMoveBlockAt(limits, beat);
+    if (!block) return { from, beat, pages };
+    return refused(
+        "edit_refused",
+        FLAG_BLOCK_KEYS[block.kind === "move" ? block.reason : "flag"],
+        block.kind === "move" && block.timelineId !== undefined
+            ? { param, ids: [block.timelineId], idsKind: "mv" }
+            : { param },
+    );
 }
 
 export const movePageFlagCommand: CommandDefinition<MovePageFlagParams> = {
@@ -501,65 +442,43 @@ export const movePageFlagCommand: CommandDefinition<MovePageFlagParams> = {
         name: "move_page_flag",
         titleKey: "commands.movePageFlag.title",
         descriptionKey: "commands.movePageFlag.description",
-        destructive: true,
+        destructive: false,
         idempotent: false,
     },
     stepLabel: () => tolgee.t("commands.movePageFlag.step"),
     stepPage: ({ page }) => page,
     run: async (params, ctx): Promise<CommandResult> => {
-        const planned = await planMovePageFlag(ctx.db, params);
-        if ("refusal" in planned) return planned.refusal;
-        const delta = planned.beat - planned.from;
-        if (ctx.dryRun)
-            return succeed(
-                delta === 0
-                    ? tolgee.t("commands.results.unchanged")
-                    : tolgee.t("commands.movePageFlag.summaryDryRun", {
-                          counts: Math.abs(delta),
-                          direction: delta > 0 ? "later" : "earlier",
-                      }),
-                {
-                    target: { page: params.page, beat: planned.beat },
-                    changed: {
-                        pages: delta === 0 ? [] : planned.affectedPages,
-                    },
-                    dryRun: true,
-                },
-            );
-        const written = await writeStep(ctx, "movePageFlag", async (tx) => {
-            const now = await planMovePageFlag(tx, params);
-            if ("refusal" in now) throw new RefusedInWrite(now.refusal);
-            if (now.beat === now.from)
-                throw new NothingChanged({
-                    from: now.from,
-                    to: now.beat,
-                    affectedPages: [] as number[],
+        const out = await planAndWrite(
+            ctx,
+            "movePageFlag",
+            (db) => movePageFlagPlan(db, params),
+            async (tx, { from, beat }) => {
+                if (beat === from) throw new NothingChanged(null);
+                await movePageFlagInTransaction({
+                    tx,
+                    pageId: params.page,
+                    beat,
                 });
-            const moved = await movePageFlagInTransaction({
-                tx,
-                pageId: params.page,
-                beat: now.beat,
-            });
-            return {
-                from: moved.from,
-                to: moved.to,
-                affectedPages: now.affectedPages,
-            };
-        });
-        if ("refusal" in written) return written.refusal;
-        if (written.committed) await refreshPages();
-        const { from, to, affectedPages } = written.result;
-        const movedBy = to - from;
+            },
+        );
+        if ("refusal" in out) return out.refusal;
+        if (out.committed) await refreshPages();
+        const { from, beat, pages } = out.planned;
+        const by = beat - from;
+        const moved = {
+            counts: Math.abs(by),
+            direction: by > 0 ? "later" : "earlier",
+        };
         return succeed(
-            movedBy === 0
+            by === 0
                 ? tolgee.t("commands.results.unchanged")
-                : tolgee.t("commands.movePageFlag.summary", {
-                      counts: Math.abs(movedBy),
-                      direction: movedBy > 0 ? "later" : "earlier",
-                  }),
+                : ctx.dryRun
+                  ? tolgee.t("commands.movePageFlag.summaryDryRun", moved)
+                  : tolgee.t("commands.movePageFlag.summary", moved),
             {
-                target: { page: params.page, beat: to },
-                changed: { pages: affectedPages },
+                target: { page: params.page, beat },
+                changed: { pages: by === 0 ? [] : pages },
+                dryRun: ctx.dryRun || undefined,
             },
         );
     },

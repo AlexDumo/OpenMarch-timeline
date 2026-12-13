@@ -115,6 +115,28 @@ async function writeMarks(
     );
 }
 
+/** The marchers whose `dragged` hold can't end at `to` (`holdEdgeLimits`), ascending. */
+export async function holdEdgeBlockedIds(
+    tx: DbTransaction,
+    dragged: readonly HoldMark[],
+    to: number,
+): Promise<number[]> {
+    const moves = await readMoves(
+        tx,
+        dragged.map((m) => m.marcherId),
+    );
+    const showEnd = await readShowEnd(tx);
+    const blocked = dragged.filter((mark) => {
+        const limits = holdEdgeLimits({
+            mark,
+            moves: moves.get(mark.marcherId) ?? [],
+            showEnd,
+        });
+        return !limits || !holdEdgeAllows(limits, to);
+    });
+    return [...new Set(blocked.map((m) => m.marcherId))].sort((a, b) => a - b);
+}
+
 /** `setHoldEdge` inside an open `transactionWithHistory`. */
 export async function setHoldEdgeInTransaction({
     tx,
@@ -134,20 +156,8 @@ export async function setHoldEdgeInTransaction({
     const marks = await readHeldMarks(tx, ids);
     const dragged = marks.filter((m) => m.end === from);
     if (dragged.length === 0) return { changed: [] };
-    const moves = await readMoves(
-        tx,
-        dragged.map((m) => m.marcherId),
-    );
-    const showEnd = await readShowEnd(tx);
-    for (const mark of dragged) {
-        const limits = holdEdgeLimits({
-            mark,
-            moves: moves.get(mark.marcherId) ?? [],
-            showEnd,
-        });
-        if (!limits || !holdEdgeAllows(limits, to))
-            refuse(text.t("timeline.refusals.holdEdge.outside"));
-    }
+    if ((await holdEdgeBlockedIds(tx, dragged, to)).length > 0)
+        refuse(text.t("timeline.refusals.holdEdge.outside"));
     const draggedIds = [...new Set(dragged.map((m) => m.marcherId))];
     const own = marks.filter((m) => draggedIds.includes(m.marcherId));
     const after = applyHoldEdgeDrag(own, {

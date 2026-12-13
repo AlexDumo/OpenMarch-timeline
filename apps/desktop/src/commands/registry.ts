@@ -10,7 +10,7 @@ import {
 } from "./pages";
 import { deletePagesCommand } from "./pageDeletes";
 import {
-    deleteMoveCommand,
+    deleteMovesCommand,
     mergeMoveCommand,
     renameMoveCommand,
     retimeMoveCommand,
@@ -103,7 +103,7 @@ export const COMMANDS: readonly AnyCommand[] = [
     splitMarchersOutCommand,
     retimeMoveCommand,
     renameMoveCommand,
-    deleteMoveCommand,
+    deleteMovesCommand,
     setHoldEndCommand,
     splitHoldCommand,
 ];

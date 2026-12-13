@@ -1,7 +1,5 @@
-import { inArray } from "drizzle-orm";
 import { z } from "zod";
 import tolgee from "@/global/singletons/Tolgee";
-import { schema } from "@/global/database/db";
 import { idSchema } from "@/agents/agentIds";
 import { showRevision } from "@/agents/showRevision";
 import { readBasicRows } from "@/db-functions/basicRows";
@@ -15,6 +13,7 @@ import {
 } from "@/db-functions/timelineHeldArrival";
 import { NothingToDo } from "@/db-functions/timelineErrors";
 import {
+    holdEdgeBlockedIds,
     setHoldEdgeInTransaction,
     splitHoldAtInTransaction,
 } from "@/db-functions/timelineHoldExtent";
@@ -27,7 +26,6 @@ import {
     type HoldOverWindowSkipReason,
 } from "@/db-functions/timelineHoldOverWindow";
 import { setHoldStyleInTransaction } from "@/db-functions/timelineHoldStyle";
-import { readPageGrid, showEndBeat } from "@/db-functions/timelinePageGrid";
 import {
     setAsShownOnPageInTransaction,
     type SetAsShownSkip,
@@ -37,7 +35,6 @@ import type { DbConnection, DbTransaction } from "@/db-functions/types";
 import { isBasicMode } from "@/stores/EditorModeStore";
 import { lockedMarchersByPage } from "@/timeline/basicSimple";
 import { TimelineNotReadyError } from "@/timeline/timelineCoordinateWrites";
-import { holdEdgeAllows, holdEdgeLimits } from "@/timeline/holdExtent";
 import { holdEntryIds } from "@/timeline/holdMenuState";
 import type { HoldStyle } from "@/timeline/holdStyle";
 import { holdTerms } from "@/timeline/holdTerms";
@@ -51,7 +48,7 @@ import {
 } from "@/timeline/timelineStore";
 import { planUnset } from "@/timeline/timelineUnset";
 import { keepPagesOf } from "@/timeline/useKeepLaterPages";
-import { atSchema, momentOfIndex, playheadOfAt } from "./cueAt";
+import { atSchema, momentOfIndex, playheadOfAt, type CueAt } from "./cueAt";
 import { refuse, succeed } from "./runCommand";
 import { timelineRefusal } from "./timelineRefusals";
 import { isolationRefusal } from "./when";
@@ -125,7 +122,7 @@ const styleSchema = z
  * The marchers `who` names, or the refusal for ids that aren't in the show (`not_found`) or are
  * locked items (`locked`), as every agent position edit refuses them (`positionEdit.ts`)
  */
-async function performerIds(
+export async function performerIds(
     db: DbConnection,
     who: Performers,
 ): Promise<number[] | { refusal: CommandRefusal }> {
@@ -959,61 +956,60 @@ export const unsetKeyframesCommand: CommandDefinition<UnsetKeyframesParams> = {
 };
 
 // ---------------------------------------------------------------------------------------------
-// set_hold_end (P10: shorten or extend a hold by dragging its end)
+// set_hold_end and split_hold: a hold's end dragged, and Split hold here
 
-/** Builds the command `target` object for a single beat */
-function beatTargetOf(
-    beat: number,
-    flags: Parameters<typeof momentOfIndex>[1],
+/** `at`'s beat and the marchers `who` names, or the refusal, outside isolation */
+async function holdEdgePlan(
+    db: DbConnection,
+    who: Performers,
+    at: CueAt,
+    param: string,
 ) {
-    const moment = momentOfIndex(beat, flags);
-    return {
-        beat,
-        ...(moment.pageId !== null ? { page: moment.pageId } : {}),
-        ...(moment.count !== null ? { count: moment.count } : {}),
+    const isolated = isolationRefusal();
+    if (isolated) return { refusal: { ...isolated, param } };
+    const flags = pageFlags((await readShowTiming(db)).pages);
+    const head = playheadOfAt(at, flags, param);
+    if ("refusal" in head) return head;
+    const ids = await performerIds(db, who);
+    if ("refusal" in ids) return ids;
+    const { pageId, count } = momentOfIndex(head.playhead, flags);
+    const target = {
+        beat: head.playhead,
+        ...(pageId === null ? {} : { page: pageId, count }),
     };
+    return { beat: head.playhead, ids, target };
 }
 
-/** Checks `holdEdgeLimits` for every hold ending at `fromBeat` so dry runs refuse cleanly */
-async function checkHoldEdgeLimits(
-    db: DbConnection | DbTransaction,
-    dragged: readonly HeldMark[],
-    toBeat: number,
-): Promise<CommandRefusal | undefined> {
-    if (dragged.length === 0) return undefined;
-    const ids = ascending(dragged.map((m) => m.marcherId));
-    const A = schema.timeline_assignments;
-    const rows = await db
-        .select({
-            marcherId: A.marcher_id,
-            start: A.start_beat,
-            end: A.end_beat,
-        })
-        .from(A)
-        .where(inArray(A.marcher_id, ids))
-        .all();
-    const movesByMarcher = new Map<number, { start: number; end: number }[]>();
-    for (const row of rows) {
-        const list = movesByMarcher.get(row.marcherId) ?? [];
-        list.push({ start: row.start, end: row.end });
-        movesByMarcher.set(row.marcherId, list);
-    }
-    const showEnd = showEndBeat(await readPageGrid(db));
-    const blocked: number[] = [];
-    for (const mark of dragged) {
-        const limits = holdEdgeLimits({
-            mark,
-            moves: movesByMarcher.get(mark.marcherId) ?? [],
-            showEnd,
-        });
-        if (!limits || !holdEdgeAllows(limits, toBeat))
-            blocked.push(mark.marcherId);
-    }
-    if (blocked.length === 0) return undefined;
-    return refuse(
-        "edit_refused",
-        tolgee.t("timeline.refusals.holdEdge.outside"),
-        { param: "to", ids: ascending(blocked), idsKind: "m" },
+/** The result of a hold edit: who changed, and who had no hold there (`not_held`) */
+function holdEdgeResult(
+    key: string,
+    target: Record<string, unknown>,
+    ids: readonly number[],
+    changed: readonly number[],
+    dryRun: boolean,
+): CommandResult {
+    const warnings = warningsOf(
+        ids
+            .filter((id) => !changed.includes(id))
+            .map((marcherId) => ({ marcherId, code: "not_held" as const })),
+    );
+    return succeed(
+        changed.length > 0
+            ? tolgee.t(key, {
+                  ...holdTerms(),
+                  count: changed.length,
+              })
+            : tolgee.t(
+                  warnings.length > 0
+                      ? "commands.holds.noneChanged"
+                      : "commands.results.unchanged",
+              ),
+        {
+            target,
+            changed: { marchers: [...changed] },
+            warnings: warnings.length > 0 ? warnings : undefined,
+            dryRun: dryRun || undefined,
+        },
     );
 }
 
@@ -1021,47 +1017,15 @@ const setHoldEndParams = z
     .object({
         performers,
         from: atSchema.describe(
-            "Where the hold currently ends (a page and count, or a beat, as get_motion reports hold.end_beat).",
+            "Where the hold ends now: a page and count, or a beat (get_motion's hold end_beat).",
         ),
         to: atSchema.describe(
-            "Where to move the hold's end: earlier to shorten it (leaving the counts after it Not defined, minimum 1 count), or later to extend it up to the next move or the show's end.",
+            "Where it ends instead: earlier to shorten it (the counts after it become Not defined; at least 1 count stays), or later to lengthen it, up to the marcher's next move or the show's end.",
         ),
     })
     .strict();
 
 export type SetHoldEndParams = z.infer<typeof setHoldEndParams>;
-
-/** Plans `set_hold_end` before dry run or writing */
-async function planSetHoldEnd(
-    db: DbConnection,
-    { performers: who, from, to }: SetHoldEndParams,
-) {
-    const isolated = isolationRefusal();
-    if (isolated) return { refusal: { ...isolated, param: "from" } };
-    const { pages } = await readShowTiming(db);
-    const flags = pageFlags(pages);
-    const fromHead = playheadOfAt(from, flags, "from");
-    if ("refusal" in fromHead) return fromHead;
-    const toHead = playheadOfAt(to, flags, "to");
-    if ("refusal" in toHead) return toHead;
-    const ids = await performerIds(db, who);
-    if ("refusal" in ids) return ids;
-    const fromBeat = fromHead.playhead;
-    const toBeat = toHead.playhead;
-    const marks = await readHeldMarks(db, ids);
-    const dragged = marks.filter((m) => m.end === fromBeat);
-    if (fromBeat !== toBeat) {
-        const limitRefusal = await checkHoldEdgeLimits(db, dragged, toBeat);
-        if (limitRefusal) return { refusal: limitRefusal };
-    }
-    return {
-        ids,
-        fromBeat,
-        toBeat,
-        draggedIds: ascending(dragged.map((m) => m.marcherId)),
-        target: beatTargetOf(toBeat, flags),
-    };
-}
 
 export const setHoldEndCommand: CommandDefinition<SetHoldEndParams> = {
     id: "setHoldEnd",
@@ -1071,89 +1035,66 @@ export const setHoldEndCommand: CommandDefinition<SetHoldEndParams> = {
         name: "set_hold_end",
         titleKey: "commands.setHoldEnd.title",
         descriptionKey: "commands.setHoldEnd.description",
-        destructive: true,
+        destructive: false,
         idempotent: true,
     },
     stepLabel: () => tolgee.t("commands.setHoldEnd.step", holdTerms()),
     stepPage: ({ to }) => ("page" in to ? to.page : null),
-    run: async (params, ctx) => {
-        const planned = await planSetHoldEnd(ctx.db, params);
+    run: async ({ performers: who, from, to }, ctx) => {
+        const start = await readShowTiming(ctx.db);
+        const head = playheadOfAt(from, pageFlags(start.pages), "from");
+        if ("refusal" in head) return head.refusal;
+        const planned = await holdEdgePlan(ctx.db, who, to, "to");
         if ("refusal" in planned) return planned.refusal;
-        const { ids, fromBeat, toBeat, draggedIds, target } = planned;
-        if (ctx.dryRun) {
-            const wouldChange = fromBeat === toBeat ? [] : draggedIds;
-            return succeed(
-                wouldChange.length > 0
-                    ? tolgee.t("commands.setHoldEnd.summaryDryRun", {
-                          ...holdTerms(),
-                          count: wouldChange.length,
-                      })
-                    : tolgee.t("commands.results.unchanged"),
-                {
-                    target,
-                    changed: { marchers: wouldChange },
-                    dryRun: true,
-                },
+        const { ids, target } = planned;
+        const dragged = (await readHeldMarks(ctx.db, ids)).filter(
+            (m) => m.end === head.playhead && head.playhead !== planned.beat,
+        );
+        // The drag's own limits (`holdEdgeLimits`), as the write checks them
+        const blocked = await holdEdgeBlockedIds(
+            ctx.db as unknown as DbTransaction,
+            dragged,
+            planned.beat,
+        );
+        if (blocked.length > 0)
+            return refuse(
+                "edit_refused",
+                tolgee.t("timeline.refusals.holdEdge.outside"),
+                { param: "to", ids: blocked, idsKind: "m" },
             );
-        }
+        if (ctx.dryRun)
+            return holdEdgeResult(
+                "commands.setHoldEnd.summaryDryRun",
+                target,
+                ids,
+                ascending(dragged.map((m) => m.marcherId)),
+                true,
+            );
         const written = await writeOnce(ctx, "setHoldEdge", async (tx) => {
-            const txMarks = await readHeldMarks(tx, ids);
-            const hasHold = new Set(
-                txMarks
-                    .filter((m) => m.end === fromBeat)
-                    .map((m) => m.marcherId),
-            );
             const { changed } = await setHoldEdgeInTransaction({
                 tx,
                 marcherIds: ids,
-                from: fromBeat,
-                to: toBeat,
+                from: head.playhead,
+                to: planned.beat,
             });
-            return {
-                result: {
-                    changed,
-                    warnings: warningsOf(
-                        ids
-                            .filter((id) => !hasHold.has(id))
-                            .map((marcherId) => ({
-                                marcherId,
-                                code: "not_held" as const,
-                            })),
-                    ),
-                },
-                changedAny: changed.length > 0,
-            };
+            return { result: changed, changedAny: changed.length > 0 };
         });
         if ("refusal" in written) return written.refusal;
-        const { changed, warnings } = written.result;
-        return succeed(
-            changed.length > 0
-                ? tolgee.t("commands.setHoldEnd.summary", {
-                      ...holdTerms(),
-                      count: changed.length,
-                  })
-                : tolgee.t(
-                      warnings.length > 0
-                          ? "commands.holds.noneChanged"
-                          : "commands.results.unchanged",
-                  ),
-            {
-                target,
-                changed: { marchers: changed },
-                ...(warnings.length > 0 ? { warnings } : {}),
-            },
+        return holdEdgeResult(
+            "commands.setHoldEnd.summary",
+            target,
+            ids,
+            written.result,
+            false,
         );
     },
 };
-
-// ---------------------------------------------------------------------------------------------
-// split_hold (P10: Split hold here)
 
 const splitHoldParams = z
     .object({
         performers,
         at: atSchema.describe(
-            "Where to end the hold (must be strictly inside the hold: after its start and before its end). What follows becomes Not defined.",
+            "Where the hold ends instead: strictly inside it, after its start and before its end. What follows becomes Not defined.",
         ),
     })
     .strict();
@@ -1168,39 +1109,25 @@ export const splitHoldCommand: CommandDefinition<SplitHoldParams> = {
         name: "split_hold",
         titleKey: "commands.splitHold.title",
         descriptionKey: "commands.splitHold.description",
-        destructive: true,
+        destructive: false,
         idempotent: true,
     },
     stepLabel: () => tolgee.t("timeline.rangeMenu.splitHold", holdTerms()),
     stepPage: ({ at }) => ("page" in at ? at.page : null),
     run: async ({ performers: who, at }, ctx) => {
-        const isolated = isolationRefusal();
-        if (isolated) return { ...isolated, param: "at" };
-        const { pages } = await readShowTiming(ctx.db);
-        const flags = pageFlags(pages);
-        const head = playheadOfAt(at, flags, "at");
-        if ("refusal" in head) return head.refusal;
-        const beat = head.playhead;
-        const ids = await performerIds(ctx.db, who);
-        if ("refusal" in ids) return ids.refusal;
-        const target = beatTargetOf(beat, flags);
+        const planned = await holdEdgePlan(ctx.db, who, at, "at");
+        if ("refusal" in planned) return planned.refusal;
+        const { beat, ids, target } = planned;
         if (ctx.dryRun) {
-            const marks = (await readHeldMarks(ctx.db, ids)).filter(
+            const inside = (await readHeldMarks(ctx.db, ids)).filter(
                 (m) => m.start < beat && beat < m.end,
             );
-            const wouldSplit = ascending(marks.map((m) => m.marcherId));
-            return succeed(
-                wouldSplit.length > 0
-                    ? tolgee.t("commands.splitHold.summaryDryRun", {
-                          ...holdTerms(),
-                          count: wouldSplit.length,
-                      })
-                    : tolgee.t("commands.results.unchanged"),
-                {
-                    target,
-                    changed: { marchers: wouldSplit },
-                    dryRun: true,
-                },
+            return holdEdgeResult(
+                "commands.splitHold.summaryDryRun",
+                target,
+                ids,
+                ascending(inside.map((m) => m.marcherId)),
+                true,
             );
         }
         const written = await writeOnce(ctx, "splitHold", async (tx) => {
@@ -1209,40 +1136,15 @@ export const splitHoldCommand: CommandDefinition<SplitHoldParams> = {
                 marcherIds: ids,
                 beat,
             });
-            const splitSet = new Set(split);
-            return {
-                result: {
-                    split,
-                    warnings: warningsOf(
-                        ids
-                            .filter((id) => !splitSet.has(id))
-                            .map((marcherId) => ({
-                                marcherId,
-                                code: "not_held" as const,
-                            })),
-                    ),
-                },
-                changedAny: split.length > 0,
-            };
+            return { result: split, changedAny: split.length > 0 };
         });
         if ("refusal" in written) return written.refusal;
-        const { split, warnings } = written.result;
-        return succeed(
-            split.length > 0
-                ? tolgee.t("commands.splitHold.summary", {
-                      ...holdTerms(),
-                      count: split.length,
-                  })
-                : tolgee.t(
-                      warnings.length > 0
-                          ? "commands.holds.noneChanged"
-                          : "commands.results.unchanged",
-                  ),
-            {
-                target,
-                changed: { marchers: split },
-                ...(warnings.length > 0 ? { warnings } : {}),
-            },
+        return holdEdgeResult(
+            "commands.splitHold.summary",
+            target,
+            ids,
+            written.result,
+            false,
         );
     },
 };

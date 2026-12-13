@@ -1,6 +1,6 @@
 import tolgee from "@/global/singletons/Tolgee";
 import { transactionWithHistory } from "@/db-functions/history";
-import type { DbTransaction } from "@/db-functions/types";
+import type { DbConnection, DbTransaction } from "@/db-functions/types";
 import { showRevision } from "@/agents/showRevision";
 import { timelineResolverSettled } from "@/timeline/timelineStore";
 import { refuse, withDetail } from "./runCommand";
@@ -81,20 +81,57 @@ export async function writeStep<R>(
                     tolgee.t("commands.refusals.changedWhilePlanning"),
                 ),
             };
-        const refusal = timelineRefusal(error);
-        if (refusal.ids && refusal.param === undefined) {
-            // Ids with no parameter can't be encoded for the agent: drop them unless we know
-            // which parameter they came in by
-            if (marcherParam)
-                return {
-                    refusal: withDetail(
-                        { ...refusal, param: marcherParam },
-                        error,
-                    ),
-                };
-            const { ids: _ids, ...rest } = refusal;
-            return { refusal: withDetail(rest, error) };
-        }
-        return { refusal };
+        return { refusal: writeRefusal(error, marcherParam) };
     }
+}
+
+/** A timeline write's error as the refusal `writeStep` returns for it */
+function writeRefusal(error: unknown, marcherParam?: string): CommandRefusal {
+    const refusal = timelineRefusal(error);
+    if (!refusal.ids || refusal.param !== undefined) return refusal;
+    // Ids with no parameter can't be encoded for the agent: drop them unless we know which
+    // parameter they came in by
+    if (marcherParam)
+        return withDetail({ ...refusal, param: marcherParam }, error);
+    const { ids: _ids, ...rest } = refusal;
+    return withDetail(rest, error);
+}
+
+type Refused = { refusal: CommandRefusal };
+
+/**
+ * A command's plan, then its write as one undo step: `plan` runs outside any write first (alone,
+ * for a dry run) and again inside the write, so a dry run refuses what the write would and the
+ * write refuses what changed while it waited for the lock. A db check `plan` calls throws as it
+ * would in the write, and becomes the same refusal. Returns the plan and, unless it was a dry
+ * run, what `write` returned.
+ */
+export async function planAndWrite<P extends object, R>(
+    ctx: CommandContext,
+    name: string,
+    plan: (db: DbConnection | DbTransaction) => Promise<P | Refused>,
+    write: (tx: DbTransaction, planned: P) => Promise<R>,
+    { marcherParam }: { marcherParam?: string } = {},
+): Promise<Refused | { planned: P; written?: R; committed?: boolean }> {
+    let planned: P | Refused;
+    try {
+        planned = await plan(ctx.db);
+    } catch (error) {
+        return { refusal: writeRefusal(error, marcherParam) };
+    }
+    if ("refusal" in planned) return planned as Refused;
+    if (ctx.dryRun) return { planned };
+    const step = await writeStep(
+        ctx,
+        name,
+        async (tx) => {
+            const now = await plan(tx);
+            if ("refusal" in now)
+                throw new RefusedInWrite((now as Refused).refusal);
+            return await write(tx, now);
+        },
+        { marcherParam },
+    );
+    if ("refusal" in step) return step;
+    return { planned, written: step.result, committed: step.committed };
 }

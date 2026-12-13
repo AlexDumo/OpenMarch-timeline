@@ -97,17 +97,20 @@ export interface ShiftTimelineResult {
  *
  * A shift left mirrors it: the start edges grow first, assignments move earliest start first, then
  * the end edges shrink. `delta` 0 writes nothing; don't make it the only write of an edit
- * (`shiftTimeline` skips it).
+ * (`shiftTimeline` skips it). `checkOnly` makes the refusals alone and writes nothing, so a dry
+ * run refuses what the shift would.
  */
 // eslint-disable-next-line max-lines-per-function
 export const shiftTimelineInTransaction = async ({
     tx,
     timelineId,
     delta,
+    checkOnly = false,
 }: {
     tx: DbTransaction;
     timelineId: number;
     delta: number;
+    checkOnly?: boolean;
 }): Promise<ShiftTimelineResult> => {
     if (!Number.isInteger(delta))
         refuse(`a timeline moves by whole beats, not ${delta}`);
@@ -151,7 +154,7 @@ export const shiftTimelineInTransaction = async ({
     )
         refuse(pageTakeoverRefusal());
     // Past the show's end, the counts it lands on are stored first (endless counts)
-    await ensureCountsInTransaction({ tx, through: e + delta });
+    if (!checkOnly) await ensureCountsInTransaction({ tx, through: e + delta });
 
     // The rows that move
     const transitionIds = (
@@ -200,6 +203,7 @@ export const shiftTimelineInTransaction = async ({
                 );
         }
     }
+    if (checkOnly) return result;
 
     const setTimelineRange = (start: number, end: number) =>
         tx

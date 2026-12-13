@@ -1,6 +1,5 @@
 /* eslint-disable max-lines-per-function */
-import { afterEach, beforeAll, beforeEach, expect } from "vitest";
-import { eq } from "drizzle-orm";
+import { afterEach, beforeAll, beforeEach, expect, vi } from "vitest";
 import tolgee from "@/global/singletons/Tolgee";
 import { describeDbTests, schema, type DbConnection } from "@/test/base";
 import { callAgentTool, readFirstBeatId } from "@/test/agentHarness";
@@ -14,7 +13,12 @@ import { resetHistorySteps } from "@/db-functions/historySteps";
 import { appendPageOfCounts } from "@/db-functions/appendPages";
 import { createItems } from "@/db-functions/items";
 import { updatePages } from "@/db-functions/page";
-import { addPageFlag, movePageFlag } from "@/db-functions/pageFlags";
+import { deletePagesWithMoves } from "@/db-functions/pageDelete";
+import {
+    addPageFlag,
+    deletePageFlags,
+    movePageFlag,
+} from "@/db-functions/pageFlags";
 import {
     deleteTimelineAndCompare,
     renameTimeline,
@@ -40,22 +44,23 @@ import { usePreviewModeStore } from "@/stores/PreviewModeStore";
 import { useTimelineSelectionStore } from "@/stores/TimelineSelectionStore";
 import { readShowTiming } from "@/timeline/showTiming";
 import { pageFlags } from "@/timeline/timelinePlayhead";
-import { pageTimelineIds } from "@/timeline/timelineViewModel";
 import {
     startTimelineResolver,
     stopTimelineResolver,
     timelineResolverSettled,
     useTimelineResolverStore,
 } from "@/timeline/timelineStore";
+import * as moveEdits from "../moveEdits";
 import { agentCommands } from "../registry";
-import { setHoldCommand } from "../holds";
-import { editPagesCommand } from "../pages";
+import { setHoldCommand, setHoldEndCommand } from "../holds";
+import { editPagesCommand, movePageFlagCommand } from "../pages";
 import { runCommand } from "../runCommand";
+import type { AnyCommand } from "../types";
 
 /**
- * Wave 3 "Pages, moves and holds" agent tools (P1-P8, P10, R3):
- * parity with the person's writes, limits, dry runs, undo/redo/undo, and `delete_move`'s
- * destructive request card.
+ * Agent tools for pages, moves and holds (#357 wave 3): each matches the person's edit and its
+ * undo step, a dry run refuses what the write refuses, and `delete_moves` and `delete_pages`
+ * go only through the person's request card, checked again inside the write.
  */
 
 beforeAll(async () => {
@@ -68,6 +73,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+    vi.restoreAllMocks();
     stopTimelineResolver();
     showClosed();
     useTimelineSelectionStore.getState().reset();
@@ -84,30 +90,38 @@ const flagsOf = async (db: DbConnection) =>
 const pageStarting = async (db: DbConnection, start: number) =>
     (await flagsOf(db)).find((f) => f.range?.start === start)!.page.id;
 
-/** Compact snapshot of pages, timelines, assignments, held marks and resolver positions */
+/** The move over exactly `start`–`end` */
+const moveOver = async (db: DbConnection, start: number, end: number) =>
+    (await moveEdits.readMoves(db)).moves.find(
+        (m) => m.start === start && m.end === end,
+    )!.id;
+
+type Result = Record<string, unknown> & { ok: boolean };
+
+/** Opens a show and returns a caller for its agent tools, plus page ids by first beat */
+async function openShow(db: DbConnection) {
+    await startTimelineResolver(db);
+    const show = showOpened("Show");
+    const call = (tool: string, args: Record<string, unknown>) =>
+        callAgentTool(tool, { show: show.id, ...args }) as Promise<Result>;
+    const pg = async (start: number) => `pg_${await pageStarting(db, start)}`;
+    return { call, pg };
+}
+
+/** Pages, moves, assignments, holds and positions at every page end */
 async function showSnapshot(db: DbConnection) {
     await timelineResolverSettled();
     const flags = await flagsOf(db);
     const pages = flags.map((f) => ({
         id: f.page.id,
         name: f.page.name,
-        counts: f.page.counts,
         isSubset: f.page.isSubset,
         notes: f.page.notes ?? null,
         range: f.range,
     }));
     const timelines = (await db.select().from(schema.timelines).all())
-        .map((t) => ({
-            name: t.name,
-            start: t.start_beat,
-            end: t.end_beat,
-        }))
-        .sort(
-            (a, b) =>
-                a.start - b.start ||
-                a.end - b.end ||
-                (a.name ?? "").localeCompare(b.name ?? ""),
-        );
+        .map((t) => `${t.name ?? ""}:${t.start_beat}-${t.end_beat}`)
+        .sort();
     const assignments = (
         await db.select().from(schema.timeline_assignments).all()
     )
@@ -116,20 +130,21 @@ async function showSnapshot(db: DbConnection) {
     const holds = (await readHeldMarks(db))
         .map((h) => `${h.marcherId}:${h.start}-${h.end}:${h.style ?? ""}`)
         .sort();
-    const resolver = useTimelineResolverStore.getState().resolver;
-    const positions = resolver
-        ? MARCHERS.map((id) =>
-              flags.map((f) => resolver.positionAt(id, f.range?.end ?? 0)),
-          )
-        : [];
+    const resolver = useTimelineResolverStore.getState().resolver!;
+    const positions = MARCHERS.map((id) =>
+        flags.map((f) => resolver.positionAt(id, f.range?.end ?? 0)),
+    );
     return { pages, timelines, assignments, holds, positions };
 }
 
-/** Runs person's edit, records report + state, undoes, runs agent's edit, checks parity + undo/redo/undo */
-async function expectParityAndUndo(
+/**
+ * The person's edit and the agent's make the same show and the same undo step, and the agent's
+ * undoes, redoes and undoes cleanly. Leaves the agent's edit applied.
+ */
+async function expectSameEdit(
     db: DbConnection,
     person: () => Promise<unknown>,
-    byAgent: () => Promise<Record<string, unknown>>,
+    byAgent: () => Promise<Result>,
 ) {
     const initial = await showSnapshot(db);
     const g0 = await getCurrentUndoGroup(db);
@@ -137,7 +152,6 @@ async function expectParityAndUndo(
     expect(await getCurrentUndoGroup(db)).toBe(g0 + 1);
     const personReport = await readStepReport(db, "undo", g0 + 1);
     const personState = await showSnapshot(db);
-
     await performUndo(db);
     expect(await showSnapshot(db)).toEqual(initial);
 
@@ -147,725 +161,589 @@ async function expectParityAndUndo(
     expect(await getCurrentUndoGroup(db)).toBe(g1 + 1);
     expect(await readStepReport(db, "undo", g1 + 1)).toEqual(personReport);
     expect(await showSnapshot(db)).toEqual(personState);
-
-    // Undo -> Redo -> Undo
-    await performUndo(db);
-    expect(await showSnapshot(db)).toEqual(initial);
-    await performRedo(db);
-    expect(await showSnapshot(db)).toEqual(personState);
-    await performUndo(db);
-    expect(await showSnapshot(db)).toEqual(initial);
-    // Leave applied for any follow-up assertions
-    await performRedo(db);
+    for (const [step, state] of [
+        [performUndo, initial],
+        [performRedo, personState],
+        [performUndo, initial],
+        [performRedo, personState],
+    ] as const) {
+        await step(db);
+        expect(await showSnapshot(db)).toEqual(state);
+    }
     return res;
 }
 
-/** Finds the page timeline id over `range` */
-async function pageMoveOver(
+/** A dry run refuses exactly as the write does, and neither writes */
+async function expectSameRefusal(
     db: DbConnection,
-    range: { start: number; end: number },
+    command: AnyCommand,
+    params: unknown,
+    write: () => Promise<Result>,
+    expected: Record<string, unknown>,
 ) {
-    const timelines = await db
-        .select({
-            id: schema.timelines.id,
-            start: schema.timelines.start_beat,
-            end: schema.timelines.end_beat,
-        })
-        .from(schema.timelines)
-        .all();
-    const boxes = (await flagsOf(db)).flatMap((f) =>
-        f.range ? [f.range] : [],
-    );
-    const pageIds = pageTimelineIds(timelines, boxes);
-    return timelines.find(
-        (t) =>
-            pageIds.has(t.id) && t.start === range.start && t.end === range.end,
-    )!.id;
+    const group = await getCurrentUndoGroup(db);
+    const dry = await runCommand(command, params, {
+        surface: "agent",
+        db,
+        dryRun: true,
+    });
+    const wrote = await write();
+    expect(wrote).toMatchObject({ ok: false, ...expected });
+    expect(dry.result).toMatchObject({
+        ok: false,
+        code: wrote.code,
+        reason: wrote.reason,
+    });
+    expect(await getCurrentUndoGroup(db)).toBe(group);
 }
 
-describeDbTests(
-    "P1 & P2: edit_pages, subset on split_page and add_pages",
-    (it) => {
-        it("toggles subset and edits/clears notes with parity to updatePages, and supports subset on split_page and add_pages", async ({
+/** Opens a request card and returns its id and lines */
+async function openCard(
+    call: (tool: string, args: Record<string, unknown>) => Promise<Result>,
+    tool: string,
+    args: Record<string, unknown>,
+) {
+    const req = await call(tool, args);
+    expect(req, JSON.stringify(req)).toMatchObject({
+        ok: true,
+        status: "waiting_for_person",
+    });
+    const active = useAgentRequestStore.getState().active!;
+    expect(active.destructive).toBe(true);
+    return { id: req.request_id as string, lines: active.detailItems ?? [] };
+}
+
+/** The person approves the card; returns what the waiting agent gets */
+async function approve(requestId: string) {
+    const waited = callAgentTool("wait_for_request", {
+        request_id: requestId,
+        timeout_ms: 5000,
+    });
+    await useAgentRequestStore.getState().approve(requestId, {
+        trusted: true,
+        now: Date.now() + CLICK_GUARD_MS + 50,
+    });
+    return (await waited) as {
+        ok: boolean;
+        status: string;
+        result: Result;
+    };
+}
+
+describeDbTests("edit_pages, and subset on split_page and add_pages", (it) => {
+    it("match the person's page edits", async ({ db, marchersAndPages: _ }) => {
+        const { call, pg } = await openShow(db);
+        const home = (await flagsOf(db))[0]!.page.id;
+        const page2 = await pageStarting(db, 9);
+
+        await expectSameEdit(
             db,
-            marchersAndPages: _,
-        }) => {
-            await startTimelineResolver(db);
-            const show = showOpened("Pages Show");
-            const flags = await flagsOf(db);
-            const home = flags[0]!.page.id;
-            const page2 = await pageStarting(db, 9);
-            const page3 = await pageStarting(db, 17);
+            () =>
+                updatePages({
+                    db,
+                    modifiedPages: [
+                        { id: page2, is_subset: true, notes: "<p>Horns</p>" },
+                    ],
+                }),
+            () =>
+                call("edit_pages", {
+                    pages: [`pg_${page2}`],
+                    subset: true,
+                    notes: "<p>Horns</p>",
+                }),
+        );
+        // Home can't be a subset page, in the dry run too
+        await expectSameRefusal(
+            db,
+            editPagesCommand,
+            { pages: [home], subset: true },
+            () => call("edit_pages", { pages: [`pg_${home}`], subset: true }),
+            { code: "edit_refused", param: "pages", ids: [`pg_${home}`] },
+        );
 
-            // Dry run writes nothing
-            const gDry = await getCurrentUndoGroup(db);
-            const dry = await runCommand(
-                editPagesCommand,
-                { pages: [page2], subset: true, notes: "<p>Horns up</p>" },
-                { surface: "agent", db, dryRun: true },
-            );
-            expect(dry.result).toMatchObject({ ok: true, dryRun: true });
-            expect(await getCurrentUndoGroup(db)).toBe(gDry);
-
-            // Parity: edit_pages subset + notes
-            await expectParityAndUndo(
-                db,
-                () =>
-                    updatePages({
-                        db,
-                        modifiedPages: [
-                            {
-                                id: page2,
-                                is_subset: true,
-                                notes: "<p>Horns up</p>",
-                            },
-                        ],
-                    }),
-                () =>
-                    callAgentTool("edit_pages", {
-                        show: show.id,
-                        pages: [`pg_${page2}`],
-                        subset: true,
-                        notes: "<p>Horns up</p>",
-                    }),
-            );
-
-            // Repeating the same values is a no-op (no undo step)
-            const gSame = await getCurrentUndoGroup(db);
-            const same = await callAgentTool("edit_pages", {
-                show: show.id,
-                pages: [`pg_${page2}`],
-                subset: true,
-                notes: "<p>Horns up</p>",
-            });
-            expect(same).toMatchObject({ ok: true, changed: { pages: [] } });
-            expect(await getCurrentUndoGroup(db)).toBe(gSame);
-
-            // Home accepts notes but refuses subset
-            const homeNotes = await callAgentTool("edit_pages", {
-                show: show.id,
-                pages: [`pg_${home}`],
-                notes: "Pre-show",
-            });
-            expect(homeNotes).toMatchObject({
-                ok: true,
-                changed: { pages: [`pg_${home}`] },
-            });
-            expect(
-                await callAgentTool("edit_pages", {
-                    show: show.id,
-                    pages: [`pg_${home}`],
+        await expectSameEdit(
+            db,
+            () =>
+                addPageFlag({ db, beat: 21, splitMoves: false, subset: true }),
+            async () =>
+                call("split_page", {
+                    page: await pg(17),
+                    at_count: 4,
                     subset: true,
                 }),
-            ).toMatchObject({
-                ok: false,
-                code: "edit_refused",
-                param: "pages",
-                ids: [`pg_${home}`],
-            });
+        );
+        await expectSameEdit(
+            db,
+            () => appendPageOfCounts({ db, counts: 8, subset: true }),
+            () => call("add_pages", { counts: [8], subset: true }),
+        );
+    });
+});
 
-            // Clear notes with ""
-            const cleared = await callAgentTool("edit_pages", {
-                show: show.id,
-                pages: [`pg_${page2}`],
-                notes: "",
-            });
-            expect(cleared).toMatchObject({ ok: true });
-            expect(
-                (await flagsOf(db)).find((f) => f.page.id === page2)!.page
-                    .notes,
-            ).toBeNull();
-
-            // split_page with subset: true matches addPageFlag({ subset: true })
-            await expectParityAndUndo(
-                db,
-                () =>
-                    addPageFlag({
-                        db,
-                        beat: 21,
-                        splitMoves: false,
-                        subset: true,
-                    }),
-                () =>
-                    callAgentTool("split_page", {
-                        show: show.id,
-                        page: `pg_${page3}`,
-                        at_count: 4,
-                        subset: true,
-                    }),
-            );
-
-            // add_pages with subset: true matches appendPageOfCounts({ subset: true })
-            await expectParityAndUndo(
-                db,
-                () => appendPageOfCounts({ db, counts: 8, subset: true }),
-                () =>
-                    callAgentTool("add_pages", {
-                        show: show.id,
-                        counts: [8],
-                        subset: true,
-                    }),
-            );
-        });
-    },
-);
-
-describeDbTests("P3: move_page_flag (roll edit with limits)", (it) => {
-    it("matches movePageFlag via by_counts and to_count, enforces limits and isolation, and undoes cleanly", async ({
+describeDbTests("move_page_flag", (it) => {
+    it("drags a page's flag like the person, within the timeline's limits", async ({
         db,
         marchersAndPages: _,
     }) => {
-        await startTimelineResolver(db);
-        const show = showOpened("Flags Show");
-        const flags = await flagsOf(db);
-        const home = flags[0]!.page.id;
-        const page2 = await pageStarting(db, 9); // beats [9, 17)
-        const page3 = await pageStarting(db, 17); // beats [17, 25)
+        const { call, pg } = await openShow(db);
+        const page2 = await pageStarting(db, 9); // [9, 17), then [17, 25)
 
-        // Parity: by_counts +3 rolls page2's flag from 17 to 20
-        await expectParityAndUndo(
+        await expectSameEdit(
             db,
             () => movePageFlag({ db, pageId: page2, beat: 20 }),
-            () =>
-                callAgentTool("move_page_flag", {
-                    show: show.id,
-                    page: `pg_${page2}`,
-                    by_counts: 3,
-                }),
+            () => call("move_page_flag", { page: `pg_${page2}`, by_counts: 3 }),
         );
-
-        // Parity: to_count 8 brings page2 back to 8 counts (beat 17)
-        await expectParityAndUndo(
+        await expectSameEdit(
             db,
             () => movePageFlag({ db, pageId: page2, beat: 17 }),
-            () =>
-                callAgentTool("move_page_flag", {
-                    show: show.id,
-                    page: `pg_${page2}`,
-                    to_count: 8,
-                }),
+            () => call("move_page_flag", { page: `pg_${page2}`, counts: 8 }),
         );
-
-        // Neighbor flag limit: page2 can't reach page3's end (25) or shrink to 0
+        // The next flag and a page of no counts stop it, in the dry run too
+        for (const by_counts of [8, -8])
+            await expectSameRefusal(
+                db,
+                movePageFlagCommand,
+                { page: page2, by_counts },
+                () =>
+                    call("move_page_flag", { page: `pg_${page2}`, by_counts }),
+                { code: "edit_refused", param: "by_counts" },
+            );
         expect(
-            await callAgentTool("move_page_flag", {
-                show: show.id,
-                page: `pg_${page2}`,
-                by_counts: 8,
-            }),
-        ).toMatchObject({
-            ok: false,
-            code: "edit_refused",
-            param: "by_counts",
-        });
-        expect(
-            await callAgentTool("move_page_flag", {
-                show: show.id,
-                page: `pg_${page2}`,
-                by_counts: -8,
-            }),
-        ).toMatchObject({
-            ok: false,
-            code: "edit_refused",
-            param: "by_counts",
-        });
-
-        // Home is refused
-        expect(
-            await callAgentTool("move_page_flag", {
-                show: show.id,
-                page: `pg_${home}`,
+            await call("move_page_flag", {
+                page: `pg_${(await flagsOf(db))[0]!.page.id}`,
                 by_counts: 2,
             }),
         ).toMatchObject({ ok: false, code: "edit_refused", param: "page" });
-
-        // Isolated move refuses
+        // Not while a move is isolated
         useTimelineSelectionStore.setState({
             isolation: {
-                timelineId: await pageMoveOver(db, { start: 17, end: 25 }),
+                timelineId: await moveOver(db, 17, 25),
                 start: 17,
                 end: 25,
                 restore: { startBeat: 17, playheadBeat: 25 },
             },
         });
         expect(
-            await callAgentTool("move_page_flag", {
-                show: show.id,
-                page: `pg_${page3}`,
-                by_counts: 2,
-            }),
+            await call("move_page_flag", { page: await pg(17), by_counts: 2 }),
         ).toMatchObject({ ok: false, code: "edit_refused" });
     });
 });
 
-describeDbTests(
-    "R3, P4, P5, P6, P7, P8: list_moves and Expert move tools",
-    (it) => {
-        it("lists moves with typed mv_ ids, splits marchers out, retimes, renames, merges into another move, and gates delete_move behind confirmation", async ({
-            db,
-            marchersAndPages: _,
-        }) => {
-            await startTimelineResolver(db);
-            const show = showOpened("Moves Show");
-            const page2 = await pageStarting(db, 9);
-            const page3 = await pageStarting(db, 17);
-            const page2MoveId = await pageMoveOver(db, { start: 9, end: 17 });
-            const page3MoveId = await pageMoveOver(db, { start: 17, end: 25 });
-
-            // No silent route for deleting a move
-            expect(agentCommands().some((c) => c.id === "deleteMove")).toBe(
-                false,
-            );
-
-            // R3: list_moves (all and filtered by page) opens no history step
-            const gList = await getCurrentUndoGroup(db);
-            const listed = (await callAgentTool("list_moves", {
-                page: `pg_${page2}`,
-            })) as {
-                ok: boolean;
-                moves: {
-                    id: string;
-                    is_page_move: boolean;
-                    page_id: string | null;
-                    start_beat: number;
-                    end_beat: number;
-                    counts: number;
-                    members: string[];
-                }[];
-            };
-            expect(listed.ok).toBe(true);
-            expect(await getCurrentUndoGroup(db)).toBe(gList);
-            expect(listed.moves).toContainEqual(
-                expect.objectContaining({
-                    id: `mv_${page2MoveId}`,
-                    is_page_move: true,
-                    page_id: `pg_${page2}`,
-                    start_beat: 9,
-                    end_beat: 17,
-                    counts: 8,
-                }),
-            );
-
-            // get_motion returns the same typed move id
-            const motion = (await callAgentTool("get_motion", {
-                at: { page: `pg_${page2}`, count: 4 },
-                performers: ["m_1"],
-            })) as { ok: boolean; performers: { move?: { id?: string } }[] };
-            expect(motion.ok).toBe(true);
-            expect(motion.performers[0]!.move?.id).toBe(`mv_${page2MoveId}`);
-
-            // P4: split_marchers_out parity with splitMarchersIntoNewMove
-            const splitRes = (await expectParityAndUndo(
-                db,
-                () =>
-                    splitMarchersIntoNewMove({
-                        db,
-                        timelineId: page2MoveId,
-                        marcherIds: [1, 2],
-                    }),
-                () =>
-                    callAgentTool("split_marchers_out", {
-                        show: show.id,
-                        move: `mv_${page2MoveId}`,
-                        performers: ["m_1", "m_2"],
-                    }),
-            )) as { changed: { moves: string[] } };
-            const peeledIdStr = splitRes.changed.moves[0]!;
-            const peeledId = Number(peeledIdStr.replace("mv_", ""));
-            expect(peeledIdStr).toMatch(/^mv_\d+$/);
-
-            // P8 part 1: rename_move parity with renameTimeline (custom name + reset to auto)
-            await expectParityAndUndo(
-                db,
-                () =>
-                    renameTimeline({
-                        db,
-                        timelineId: peeledId,
-                        name: "Trumpet feature",
-                    }),
-                () =>
-                    callAgentTool("rename_move", {
-                        show: show.id,
-                        move: peeledIdStr,
-                        name: "Trumpet feature",
-                    }),
-            );
-            // Reset back to auto "Move N"
-            await expectParityAndUndo(
-                db,
-                () => renameTimeline({ db, timelineId: peeledId, name: null }),
-                () =>
-                    callAgentTool("rename_move", {
-                        show: show.id,
-                        move: peeledIdStr,
-                        name: null,
-                    }),
-            );
-            // Page move cannot be renamed
-            expect(
-                await callAgentTool("rename_move", {
-                    show: show.id,
-                    move: `mv_${page2MoveId}`,
-                    name: "Nope",
-                }),
-            ).toMatchObject({ ok: false, code: "edit_refused", param: "move" });
-
-            // P7: retime_move resize parity with resizeTimeline (shrink start 9 -> 11)
-            await expectParityAndUndo(
-                db,
-                () =>
-                    resizeTimeline({
-                        db,
-                        timelineId: peeledId,
-                        start: 11,
-                        end: 17,
-                    }),
-                () =>
-                    callAgentTool("retime_move", {
-                        show: show.id,
-                        move: peeledIdStr,
-                        start_beat: 11,
-                    }),
-            );
-
-            // P6: retime_move shift parity with shiftTimeline (shift -1 -> [10, 16))
-            await expectParityAndUndo(
-                db,
-                () => shiftTimeline({ db, timelineId: peeledId, delta: -1 }),
-                () =>
-                    callAgentTool("retime_move", {
-                        show: show.id,
-                        move: peeledIdStr,
-                        shift_counts: -1,
-                    }),
-            );
-
-            // Shift past show start (beat 1) is refused
-            expect(
-                await callAgentTool("retime_move", {
-                    show: show.id,
-                    move: peeledIdStr,
-                    shift_counts: -20,
-                }),
-            ).toMatchObject({
-                ok: false,
-                code: "edit_refused",
-                param: "shift_counts",
-            });
-
-            // Page move cannot be retimed via retime_move
-            expect(
-                await callAgentTool("retime_move", {
-                    show: show.id,
-                    move: `mv_${page3MoveId}`,
-                    shift_counts: 2,
-                }),
-            ).toMatchObject({ ok: false, code: "edit_refused", param: "move" });
-
-            // Peel a second custom move [3, 4] from page 2 so we can test P5 merge into another custom move
-            const split2 = (await callAgentTool("split_marchers_out", {
-                show: show.id,
-                move: `mv_${page2MoveId}`,
-                performers: ["m_3", "m_4"],
-            })) as { ok: boolean; changed: { moves: string[] } };
-            expect(split2.ok).toBe(true);
-            const secondMoveStr = split2.changed.moves[0]!;
-            const secondMoveId = Number(secondMoveStr.replace("mv_", ""));
-
-            // P5: merge_move_into_page widened to merge custom move into another custom move (fitting counts)
-            await expectParityAndUndo(
-                db,
-                () =>
-                    mergeMoves({
-                        db,
-                        sourceId: secondMoveId,
-                        targetId: peeledId,
-                    }),
-                () =>
-                    callAgentTool("merge_move_into_page", {
-                        show: show.id,
-                        move: secondMoveStr,
-                        into: peeledIdStr,
-                    }),
-            );
-
-            // Also split_move accepts typed `move` id
-            const splitByMove = await callAgentTool("split_move", {
-                show: show.id,
-                move: peeledIdStr,
-                at: { page: `pg_${page2}`, count: 4 }, // beat 13, inside [10, 16)
-            });
-            expect(splitByMove).toMatchObject({ ok: true });
-            await performUndo(db);
-            await timelineResolverSettled();
-
-            // Also test merging into a page by `into_page` (using page 3's id)
-            const dryIntoPage = await callAgentTool("merge_move_into_page", {
-                show: show.id,
-                move: peeledIdStr,
-                into_page: `pg_${page3}`,
-            });
-            expect(dryIntoPage).toMatchObject({
-                ok: false,
-                code: "edit_refused",
-            }); // marchers 1..4 are already in page 3's move
-
-            // P8 part 2: delete_move requires confirmation on the destructive request card
-            // Basic mode refuses before showing a card
-            useEditorModeStore.setState({ mode: "basic" });
-            expect(
-                await callAgentTool("delete_move", {
-                    show: show.id,
-                    move: peeledIdStr,
-                }),
-            ).toMatchObject({ ok: false, code: "expert_only" });
-            useEditorModeStore.setState({ mode: "expert" });
-
-            // Page move refuses before showing a card
-            expect(
-                await callAgentTool("delete_move", {
-                    show: show.id,
-                    move: `mv_${page3MoveId}`,
-                }),
-            ).toMatchObject({ ok: false, code: "edit_refused", param: "move" });
-
-            // Parity + undo/redo/undo for delete_move upon person approval
-            await expectParityAndUndo(
-                db,
-                () => deleteTimelineAndCompare({ db, timelineId: peeledId }),
-                async () => {
-                    const req = (await callAgentTool("delete_move", {
-                        show: show.id,
-                        move: peeledIdStr,
-                    })) as { ok: boolean; status: string; request_id: string };
-                    expect(req).toMatchObject({
-                        ok: true,
-                        status: "waiting_for_person",
-                    });
-                    const active = useAgentRequestStore.getState().active;
-                    expect(active?.destructive).toBe(true);
-                    expect(active?.detailItems?.[0]).toContain("beats 10–16");
-
-                    const waited = callAgentTool("wait_for_request", {
-                        request_id: req.request_id,
-                        timeout_ms: 5000,
-                    });
-                    const approved = await useAgentRequestStore
-                        .getState()
-                        .approve(req.request_id, {
-                            trusted: true,
-                            now: Date.now() + CLICK_GUARD_MS + 50,
-                        });
-                    expect(approved).toEqual({ acted: true, status: "done" });
-                    const out = (await waited) as {
-                        ok: boolean;
-                        status: string;
-                        result: Record<string, unknown>;
-                    };
-                    expect(out).toMatchObject({ ok: true, status: "done" });
-                    return out.result;
-                },
-            );
-            expect(
-                await db
-                    .select()
-                    .from(schema.timelines)
-                    .where(eq(schema.timelines.id, peeledId))
-                    .get(),
-            ).toBeUndefined();
-
-            // Stale snapshot guard: if the move changes while the card is open, approval is blocked
-            await performUndo(db);
-            await timelineResolverSettled();
-            const staleReq = (await callAgentTool("delete_move", {
-                show: show.id,
-                move: peeledIdStr,
-            })) as { ok: boolean; request_id: string };
-            expect(staleReq.ok).toBe(true);
-            // Shift the move before the person clicks approve
-            await shiftTimeline({ db, timelineId: peeledId, delta: 1 });
-            const staleWaited = callAgentTool("wait_for_request", {
-                request_id: staleReq.request_id,
-                timeout_ms: 5000,
-            });
-            const blocked = await useAgentRequestStore
-                .getState()
-                .approve(staleReq.request_id, {
-                    trusted: true,
-                    now: Date.now() + CLICK_GUARD_MS + 50,
-                });
-            expect(blocked).toEqual({ acted: true, status: "failed" });
-            expect(await staleWaited).toMatchObject({
-                ok: true,
-                status: "failed",
-                result: { ok: false, code: "stale_revision" },
-            });
-            // Move is still there!
-            expect(
-                await db
-                    .select()
-                    .from(schema.timelines)
-                    .where(eq(schema.timelines.id, peeledId))
-                    .get(),
-            ).toBeDefined();
-
-            // Locked prop guard on split_marchers_out
-            const firstBeat = await readFirstBeatId(db);
-            const [lockedProp] = await createItems({
-                db,
-                newItems: [
-                    {
-                        kind: "prop",
-                        home: [100, 100],
-                        beatId: firstBeat,
-                        locked: true,
-                        geometry: {
-                            outlineType: "rectangle",
-                            width: 2,
-                            depth: 1,
-                        },
-                    },
-                ],
-            });
-            expect(
-                await callAgentTool("split_marchers_out", {
-                    show: show.id,
-                    move: `mv_${page3MoveId}`,
-                    performers: [`m_${lockedProp!.marcher_id}`],
-                }),
-            ).toMatchObject({
-                ok: false,
-                code: "locked",
-                param: "performers",
-                ids: [`m_${lockedProp!.marcher_id}`],
-            });
-        });
-    },
-);
-
-describeDbTests("P10: set_hold_end and split_hold", (it) => {
-    it("shortens, extends, and splits holds with parity to setHoldEdge and splitHoldAt, in Basic and Expert", async ({
+describeDbTests("list_moves and the move tools", (it) => {
+    it("list, split out, rename, retime, merge and split moves like the person", async ({
         db,
         marchersAndPages: _,
     }) => {
-        await startTimelineResolver(db);
-        const show = showOpened("Holds Show");
-        const page2 = await pageStarting(db, 9); // [9, 17)
-        const page3 = await pageStarting(db, 17); // [17, 25)
+        const { call, pg } = await openShow(db);
+        const page2Move = await moveOver(db, 9, 17);
+        const page3Move = await moveOver(db, 17, 25);
 
-        // Create a hold across pages 2 and 3 (beats 9..25) for marchers 1 and 2
-        const held = await runCommand(
+        const listed = (await callAgentTool("list_moves", {
+            page: await pg(9),
+        })) as {
+            moves: unknown[];
+        };
+        expect(listed.moves).toEqual([
+            {
+                id: `mv_${page2Move}`,
+                name: "Page 2",
+                page: await pg(9),
+                start_beat: 9,
+                end_beat: 17,
+                members: expect.arrayContaining(["m_1", "m_4"]),
+            },
+        ]);
+
+        const split = (await expectSameEdit(
+            db,
+            () =>
+                splitMarchersIntoNewMove({
+                    db,
+                    timelineId: page2Move,
+                    marcherIds: [1, 2],
+                }),
+            () =>
+                call("split_marchers_out", {
+                    move: `mv_${page2Move}`,
+                    performers: ["m_1", "m_2"],
+                }),
+        )) as { changed: { moves: string[] } };
+        const own = split.changed.moves[0]!;
+        const ownId = Number(own.slice(3));
+
+        for (const name of ["Trumpet feature", null])
+            await expectSameEdit(
+                db,
+                () => renameTimeline({ db, timelineId: ownId, name }),
+                () => call("rename_move", { move: own, name }),
+            );
+        expect(
+            await call("rename_move", { move: `mv_${page2Move}`, name: "No" }),
+        ).toMatchObject({ ok: false, code: "edit_refused", param: "move" });
+
+        // Page 2 count 2 is beat 11
+        await expectSameEdit(
+            db,
+            () => resizeTimeline({ db, timelineId: ownId, start: 11, end: 17 }),
+            async () =>
+                call("retime_move", {
+                    move: own,
+                    start: { page: await pg(9), count: 2 },
+                }),
+        );
+        await expectSameEdit(
+            db,
+            () => shiftTimeline({ db, timelineId: ownId, delta: -1 }),
+            () => call("retime_move", { move: own, by_counts: -1 }),
+        );
+        await expectSameRefusal(
+            db,
+            moveEdits.retimeMoveCommand,
+            { move: ownId, by_counts: -20 },
+            () => call("retime_move", { move: own, by_counts: -20 }),
+            { code: "edit_refused" },
+        );
+        expect(
+            await call("retime_move", {
+                move: `mv_${page3Move}`,
+                by_counts: 2,
+            }),
+        ).toMatchObject({ ok: false, code: "edit_refused", param: "move" });
+
+        const second = (
+            (await call("split_marchers_out", {
+                move: `mv_${page2Move}`,
+                performers: ["m_3", "m_4"],
+            })) as { changed: { moves: string[] } }
+        ).changed.moves[0]!;
+        await expectSameEdit(
+            db,
+            () =>
+                mergeMoves({
+                    db,
+                    sourceId: Number(second.slice(3)),
+                    targetId: ownId,
+                }),
+            () => call("merge_move_into_page", { move: second, into: own }),
+        );
+        // Its performers are already in page 3's move: the dry run refuses the same way
+        await expectSameRefusal(
+            db,
+            moveEdits.mergeMoveCommand,
+            { move: ownId, into: page3Move },
+            () =>
+                call("merge_move_into_page", {
+                    move: own,
+                    into: `mv_${page3Move}`,
+                }),
+            { code: "edit_refused" },
+        );
+
+        // Page 2 count 4 is beat 13, inside [10, 16)
+        expect(
+            await call("split_move", {
+                move: own,
+                at: { page: await pg(9), count: 4 },
+            }),
+        ).toMatchObject({
+            ok: true,
+            changed: { moves: [expect.any(String), own] },
+        });
+
+        // A locked prop stays as it is
+        const [prop] = await createItems({
+            db,
+            newItems: [
+                {
+                    kind: "prop",
+                    home: [100, 100],
+                    beatId: await readFirstBeatId(db),
+                    locked: true,
+                    geometry: { outlineType: "rectangle", width: 2, depth: 1 },
+                },
+            ],
+        });
+        const locked = `m_${prop!.marcher_id}`;
+        expect(
+            await call("split_marchers_out", {
+                move: `mv_${page3Move}`,
+                performers: [locked],
+            }),
+        ).toMatchObject({ ok: false, code: "locked", ids: [locked] });
+    });
+});
+
+describeDbTests("delete_moves", (it) => {
+    /** Splits marchers 1 and 2 out of page 2's move into a move of their own */
+    async function ownMove(db: DbConnection) {
+        const split = await splitMarchersIntoNewMove({
+            db,
+            timelineId: await moveOver(db, 9, 17),
+            marcherIds: [1, 2],
+        });
+        await timelineResolverSettled();
+        return split.timeline.id;
+    }
+
+    it("deletes only after the person approves a card naming the move and everyone in it", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { call } = await openShow(db);
+        const own = await ownMove(db);
+        expect(agentCommands().some((c) => c.id === "deleteMoves")).toBe(false);
+
+        await expectSameEdit(
+            db,
+            () => deleteTimelineAndCompare({ db, timelineId: own }),
+            async () => {
+                const card = await openCard(call, "delete_moves", {
+                    moves: [`mv_${own}`],
+                });
+                expect(card.lines).toEqual([
+                    "Move 1 (Page 2, counts 1–8) · 2 performers",
+                    "T1 · Trumpet",
+                    "T2 · Trumpet",
+                ]);
+                const out = await approve(card.id);
+                expect(out).toMatchObject({ ok: true, status: "done" });
+                return out.result;
+            },
+        );
+        await performUndo(db);
+
+        // A page's move, Basic mode: refused before any card
+        expect(
+            await call("delete_moves", {
+                moves: [`mv_${await moveOver(db, 17, 25)}`],
+            }),
+        ).toMatchObject({ ok: false, code: "edit_refused", param: "moves" });
+        useEditorModeStore.setState({ mode: "basic" });
+        expect(
+            await call("delete_moves", { moves: [`mv_${own}`] }),
+        ).toMatchObject({ ok: false, code: "expert_only" });
+        expect(useAgentRequestStore.getState().active).toBeNull();
+    });
+
+    it("refuses when the move is renamed while the card is open", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { call } = await openShow(db);
+        const own = await ownMove(db);
+        const card = await openCard(call, "delete_moves", {
+            moves: [`mv_${own}`],
+        });
+        await renameTimeline({ db, timelineId: own, name: "Solo" });
+        const group = await getCurrentUndoGroup(db);
+        expect(await approve(card.id)).toMatchObject({
+            status: "failed",
+            result: { ok: false, code: "stale_revision", ids: [`mv_${own}`] },
+        });
+        expect(await getCurrentUndoGroup(db)).toBe(group);
+    });
+
+    it("the write checks the list again: a change after the card's check deletes nothing", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { call } = await openShow(db);
+        const own = await ownMove(db);
+        const card = await openCard(call, "delete_moves", {
+            moves: [`mv_${own}`],
+        });
+        // The card's check passes, then the move changes before the write starts
+        vi.spyOn(moveEdits, "verifyListedMoves").mockImplementationOnce(
+            async () => {
+                await renameTimeline({ db, timelineId: own, name: "Solo" });
+                return { ok: true };
+            },
+        );
+        const group = await getCurrentUndoGroup(db);
+        expect(await approve(card.id)).toMatchObject({
+            status: "failed",
+            result: { ok: false, code: "stale_revision", ids: [`mv_${own}`] },
+        });
+        // The rename is the only new step
+        expect(await getCurrentUndoGroup(db)).toBe(group + 1);
+        expect(
+            (await moveEdits.readMoves(db)).moves.some((m) => m.id === own),
+        ).toBe(true);
+    });
+});
+
+describeDbTests("delete_pages", (it) => {
+    it("deletes pages only after the person approves a card listing them", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { call } = await openShow(db);
+        const page2 = await pageStarting(db, 9);
+        const page4 = await pageStarting(db, 25);
+
+        await expectSameEdit(
+            db,
+            () => deletePageFlags({ db, pageIds: new Set([page2]) }),
+            async () => {
+                const card = await openCard(call, "delete_pages", {
+                    pages: [`pg_${page2}`],
+                    moves: "keep",
+                });
+                expect(card.lines).toEqual(["Page 2 · 8 counts"]);
+                return (await approve(card.id)).result;
+            },
+        );
+        await performUndo(db);
+
+        await expectSameEdit(
+            db,
+            () =>
+                deletePagesWithMoves({ db, pageIds: new Set([page2, page4]) }),
+            async () => {
+                const card = await openCard(call, "delete_pages", {
+                    pages: [`pg_${page4}`, `pg_${page2}`],
+                    moves: "delete",
+                });
+                // Each page, in show order, then everyone whose motion on it goes
+                const pageLines = card.lines.filter((l) =>
+                    l.startsWith("Page"),
+                );
+                expect(pageLines).toEqual([
+                    expect.stringMatching(
+                        /^Page 2 · 8 counts · its moves for \d+ performers$/,
+                    ),
+                    expect.stringMatching(
+                        /^Page 4 · 8 counts · its moves for \d+ performers$/,
+                    ),
+                ]);
+                expect(card.lines[1]).toBe("B1 · Baritone");
+                return (await approve(card.id)).result;
+            },
+        );
+    });
+
+    it("refuses when a listed page changes while the card is open", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { call } = await openShow(db);
+        const page2 = await pageStarting(db, 9);
+        const card = await openCard(call, "delete_pages", {
+            pages: [`pg_${page2}`],
+            moves: "keep",
+        });
+        await movePageFlag({ db, pageId: page2, beat: 19 });
+        const group = await getCurrentUndoGroup(db);
+        expect(await approve(card.id)).toMatchObject({
+            status: "failed",
+            result: { ok: false, code: "stale_revision" },
+        });
+        expect(await getCurrentUndoGroup(db)).toBe(group);
+    });
+});
+
+describeDbTests("set_hold_end and split_hold", (it) => {
+    it("change holds like the person, in Basic too", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { call, pg } = await openShow(db);
+        const page2 = await pageStarting(db, 9);
+        const page3 = await pageStarting(db, 17);
+        await runCommand(
             setHoldCommand,
             { performers: [1, 2], when: { pages: [page2, page3] } },
             { surface: "agent", db },
         );
-        expect(held.result.ok).toBe(true);
         await timelineResolverSettled();
 
-        // Shorten hold end from beat 25 to beat 21 (page 3 count 4) — parity with setHoldEdge
-        await expectParityAndUndo(
+        // Held over beats 9–25; page 3 count 4 is beat 21. Basic has them too
+        useEditorModeStore.setState({ mode: "basic" });
+        await expectSameEdit(
             db,
             () => setHoldEdge({ db, marcherIds: [1, 2], from: 25, to: 21 }),
-            () =>
-                callAgentTool("set_hold_end", {
-                    show: show.id,
+            async () =>
+                call("set_hold_end", {
                     performers: ["m_1", "m_2"],
-                    from: { page: `pg_${page3}`, count: 8 },
-                    to: { page: `pg_${page3}`, count: 4 },
+                    from: { page: await pg(17), count: 8 },
+                    to: { page: await pg(17), count: 4 },
                 }),
         );
-
-        // Extend hold end back from beat 21 to beat 25 (also works in Basic mode)
-        useEditorModeStore.setState({ mode: "basic" });
-        await expectParityAndUndo(
+        // A hold keeps at least one count, in the dry run too
+        await expectSameRefusal(
             db,
-            () => setHoldEdge({ db, marcherIds: [1, 2], from: 21, to: 25 }),
+            setHoldEndCommand,
+            { performers: [1], from: { beat: 21 }, to: { beat: 9 } },
             () =>
-                callAgentTool("set_hold_end", {
-                    show: show.id,
-                    performers: ["m_1", "m_2"],
+                call("set_hold_end", {
+                    performers: ["m_1"],
                     from: { beat: 21 },
-                    to: { beat: 25 },
+                    to: { beat: 9 },
                 }),
+            { code: "edit_refused", param: "to", ids: ["m_1"] },
         );
 
-        // Limit refusal: cannot shorten past start + 1 (hold starts at 9, min is 10)
-        expect(
-            await callAgentTool("set_hold_end", {
-                show: show.id,
-                performers: ["m_1"],
-                from: { beat: 25 },
-                to: { beat: 9 },
-            }),
-        ).toMatchObject({
-            ok: false,
-            code: "edit_refused",
-            param: "to",
-            ids: ["m_1"],
-        });
-
-        // split_hold at beat 15 (strictly inside [9, 25)) — parity with splitHoldAt (also works in Basic)
-        await expectParityAndUndo(
+        await expectSameEdit(
             db,
             () => splitHoldAt({ db, marcherIds: [1], beat: 15 }),
-            () =>
-                callAgentTool("split_hold", {
-                    show: show.id,
-                    performers: ["m_1"],
-                    at: { beat: 15 },
-                }),
+            () => call("split_hold", { performers: ["m_1"], at: { beat: 15 } }),
         );
-
-        // split_hold for a marcher not held there warns `not_held` and writes no undo step
-        const gNoop = await getCurrentUndoGroup(db);
-        const noop = await callAgentTool("split_hold", {
-            show: show.id,
-            performers: ["m_3"],
-            at: { beat: 15 },
-        });
-        expect(noop).toMatchObject({
+        const group = await getCurrentUndoGroup(db);
+        expect(
+            await call("split_hold", { performers: ["m_3"], at: { beat: 15 } }),
+        ).toMatchObject({
             ok: true,
             changed: { marchers: [] },
             warnings: [{ code: "not_held", ids: ["m_3"] }],
         });
-        expect(await getCurrentUndoGroup(db)).toBe(gNoop);
+        expect(await getCurrentUndoGroup(db)).toBe(group);
     });
+});
 
-    it("refuses writes while playing, in Preview, or on stale revision", async ({
+describeDbTests("every new tool", (it) => {
+    it("refuses while playing, in Preview, and on an old revision", async ({
         db,
         marchersAndPages: _,
     }) => {
-        await startTimelineResolver(db);
-        const show = showOpened("Guards Show");
-        const page2 = await pageStarting(db, 9);
-        const staleRev = showRevision() - 1;
-
-        expect(
-            await callAgentTool("edit_pages", {
-                show: show.id,
-                expect_revision: staleRev,
-                pages: [`pg_${page2}`],
-                subset: true,
-            }),
-        ).toMatchObject({ ok: false, code: "stale_revision" });
-
-        useIsPlayingStore.setState({ isPlaying: true });
-        expect(
-            await callAgentTool("move_page_flag", {
-                show: show.id,
-                page: `pg_${page2}`,
-                by_counts: 1,
-            }),
-        ).toMatchObject({ ok: false, code: "playing" });
-        useIsPlayingStore.setState({ isPlaying: false });
-
-        usePreviewModeStore.setState({ isPreview: true });
-        expect(
-            await callAgentTool("split_hold", {
-                show: show.id,
-                performers: ["m_1"],
-                at: { beat: 13 },
-            }),
-        ).toMatchObject({ ok: false, code: "read_only_view" });
+        const { call, pg } = await openShow(db);
+        const move = `mv_${await moveOver(db, 9, 17)}`;
+        const calls: [string, Record<string, unknown>][] = [
+            ["edit_pages", { pages: [await pg(9)], subset: true }],
+            ["move_page_flag", { page: await pg(9), by_counts: 1 }],
+            ["split_marchers_out", { move, performers: ["m_1"] }],
+            ["retime_move", { move, by_counts: 1 }],
+            ["rename_move", { move, name: "A" }],
+            ["delete_moves", { moves: [move] }],
+            ["delete_pages", { pages: [await pg(9)], moves: "keep" }],
+            [
+                "set_hold_end",
+                { performers: ["m_1"], from: { beat: 9 }, to: { beat: 10 } },
+            ],
+            ["split_hold", { performers: ["m_1"], at: { beat: 13 } }],
+        ];
+        const group = await getCurrentUndoGroup(db);
+        for (const [tool, args] of calls) {
+            useIsPlayingStore.setState({ isPlaying: true });
+            expect(await call(tool, args), tool).toMatchObject({
+                ok: false,
+                code: "playing",
+            });
+            useIsPlayingStore.setState({ isPlaying: false });
+            usePreviewModeStore.setState({ isPreview: true });
+            expect(await call(tool, args), tool).toMatchObject({
+                ok: false,
+                code: "read_only_view",
+            });
+            usePreviewModeStore.setState({ isPreview: false });
+            if (tool.startsWith("delete_")) continue; // the card checks its own list
+            expect(
+                await call(tool, {
+                    ...args,
+                    expect_revision: showRevision() - 1,
+                }),
+                tool,
+            ).toMatchObject({ ok: false, code: "stale_revision" });
+        }
+        expect(await getCurrentUndoGroup(db)).toBe(group);
     });
 });

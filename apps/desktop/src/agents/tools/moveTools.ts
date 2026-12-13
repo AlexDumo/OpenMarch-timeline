@@ -2,22 +2,26 @@ import { z } from "zod";
 import tolgee from "@/global/singletons/Tolgee";
 import { db } from "@/global/database/db";
 import { withTimelineWriteLock } from "@/db-functions/history";
-import { withShowParam } from "@/commands/registry";
-import { refuse, runCommand } from "@/commands/runCommand";
-import { isolationRefusal } from "@/commands/when";
 import {
-    deleteMoveCommand,
-    loadMoveDeleteSnapshot,
+    deleteMovesCommand,
+    moveDeletePlan,
+    moveLabel,
+    pageOfMove,
     readMoves,
-    verifyMoveDeleteSnapshot,
-    type MoveDeleteSnapshot,
+    verifyListedMoves,
+    type MoveSnapshot,
 } from "@/commands/moveEdits";
-import { isBasicMode } from "@/stores/EditorModeStore";
-import { getIsPlaying } from "@/stores/IsPlayingStore";
-import { isPreviewMode } from "@/stores/PreviewModeStore";
+import {
+    deletePagesCommand,
+    pageDeleteSnapshots,
+    verifyListedPages,
+    type PageSnapshot,
+} from "@/commands/pageDeletes";
+import { FIRST_PAGE_ID } from "@/db-functions/page";
+import { notFound, refused } from "@/commands/runCommand";
+import { readShowTiming } from "@/timeline/showTiming";
 import { encodeId, encodeIds, idSchema } from "../agentIds";
-import { createAgentRequest } from "../agentRequestStore";
-import { agentRefusal, agentResult } from "../agentResults";
+import { agentRefusal } from "../agentResults";
 import {
     checkAgentParams,
     jsonSchemaOf,
@@ -25,105 +29,82 @@ import {
     readResultSchema,
     type AgentToolSpec,
 } from "../agentTool";
-import { personRequestResultSchema, recheckShowRequest } from "./requestTools";
+import {
+    createRemoveConfirmTool,
+    formatRemoveMarcherLine,
+    idsFieldSchema,
+} from "./marcherRequestTools";
 
 /**
- * Move tools outside the quiet command registry:
- * - `list_moves` (R3): read-only list of the show's moves with typed `mv_` ids, names, beat spans,
- *   page association, and members.
- * - `delete_move` (P8): destructive removal of a custom move, gated behind the person's
- *   confirmation on the request card (`createAgentRequest`, ADR 0022 amendment 2026-12-13).
+ * The show's moves and pages for agents (#357 wave 3): `list_moves` reads the moves with their
+ * `mv_` ids, and `delete_moves` and `delete_pages` remove them only after the person approves the
+ * request card (`createRemoveConfirmTool`), which lists every move or page and every performer
+ * whose motion goes, checked again inside the write.
  */
 
 // ---------------------------------------------------------------------------------------------
-// list_moves (R3)
+// list_moves
 
 const listMovesParams = z
     .object({
         page: idSchema(
             "pg",
-            "Optional: only moves overlapping this page's counts, by page id like pg_31.",
+            "Only the moves over some of this page's counts, by id like pg_31.",
         ).optional(),
     })
     .strict();
 
-const moveEntrySchema = z
-    .object({
-        id: z.string(),
-        name: z.string(),
-        is_page_move: z.boolean(),
-        page_id: z.string().nullable(),
-        start_beat: z.number(),
-        end_beat: z.number(),
-        counts: z.number(),
-        members: z.array(z.string()),
-    })
-    .strict();
-
 const listMovesOutput = readResultSchema({
-    moves: z.array(moveEntrySchema),
+    moves: z.array(
+        z
+            .object({
+                id: z.string(),
+                name: z.string(),
+                page: z.string().nullable(),
+                start_beat: z.number(),
+                end_beat: z.number(),
+                members: z.array(z.string()),
+            })
+            .strict(),
+    ),
 });
 
 async function runListMoves(args: Record<string, unknown>) {
     const parsed = checkAgentParams(listMovesParams, args);
     if ("refusal" in parsed) return { result: parsed.refusal };
     const show = await withTimelineWriteLock(() => readMoves(db));
-    let filterRange: { start: number; end: number } | null | undefined;
-    if (parsed.data.page !== undefined) {
-        const flag = show.flags.find((f) => f.page.id === parsed.data.page);
-        if (!flag)
-            return {
-                result: agentRefusal(
-                    refuse(
-                        "not_found",
-                        tolgee.t("commands.refusals.notFound", {
-                            param: "page",
-                        }),
-                        { param: "page", ids: [parsed.data.page] },
-                    ),
-                    listMovesParams,
-                ),
-            };
-        filterRange = flag.range;
-    }
-    const matching =
-        filterRange === null
-            ? []
-            : show.moves
-                  .filter(
-                      (m) =>
-                          filterRange === undefined ||
-                          (m.start < filterRange.end &&
-                              filterRange.start < m.end),
-                  )
-                  .sort(
-                      (a, b) =>
-                          a.start - b.start || a.end - b.end || a.id - b.id,
-                  );
-    const moves = matching.map((m) => {
-        const isPageMove = show.pageMoveIds.has(m.id);
-        const page = show.pageOfMove.get(m.id);
-        const name = isPageMove
-            ? page
-                ? tolgee.t("timeline.rangeName.pageMove", { page: page.name })
-                : tolgee.t("timeline.moveName.unnamed")
-            : (show.labels.get(m.id) ??
-              m.name ??
-              tolgee.t("timeline.moveName.unnamed"));
+    const { page } = parsed.data;
+    const flag = show.flags.find((f) => f.page.id === page);
+    if (page !== undefined && !flag)
         return {
-            id: encodeId("mv", m.id),
-            name,
-            is_page_move: isPageMove,
-            page_id: page ? encodeId("pg", page.id) : null,
-            start_beat: m.start,
-            end_beat: m.end,
-            counts: m.end - m.start,
-            members: encodeIds(
-                "m",
-                [...m.marcherIds].sort((a, b) => a - b),
+            result: agentRefusal(
+                notFound("page", [page]).refusal,
+                listMovesParams,
             ),
         };
-    });
+    const moves = show.moves
+        .filter(
+            (m) =>
+                !flag ||
+                (!!flag.range &&
+                    m.start < flag.range.end &&
+                    flag.range.start < m.end),
+        )
+        .sort((a, b) => a.start - b.start || a.end - b.end || a.id - b.id)
+        .map((m) => {
+            const own = pageOfMove(show, m);
+            return {
+                id: encodeId("mv", m.id),
+                name: moveLabel(show, m),
+                page: own ? encodeId("pg", own.id) : null,
+                start_beat: m.start,
+                end_beat: m.end,
+                members: encodeIds(
+                    "m",
+                    [...m.marcherIds].sort((a, b) => a - b),
+                ),
+            };
+        });
     return {
         result: {
             ok: true,
@@ -153,165 +134,123 @@ export function listMovesTool(): AgentToolSpec {
 }
 
 // ---------------------------------------------------------------------------------------------
-// delete_move (P8: destructive request card)
+// delete_moves
 
-const deleteMoveInputParams = z
+/** The card's lines for one move: its name and counts, then everyone whose motion goes */
+export const formatDeleteMoveLines = (move: MoveSnapshot): string[] => [
+    tolgee.t("agents.request.deleteMoves.line", {
+        move: move.label,
+        count: move.performers.length,
+    }),
+    ...move.performers.map(formatRemoveMarcherLine),
+];
+
+export function deleteMovesTool(): AgentToolSpec {
+    return createRemoveConfirmTool<"moves", MoveSnapshot>({
+        toolName: "delete_moves",
+        paramKey: "moves",
+        params: z
+            .object({
+                moves: idsFieldSchema(
+                    "each move once",
+                    "The moves to delete, by id like mv_5 (list_moves gives them): moves of their own, not a page's.",
+                    "mv",
+                ),
+            })
+            .strict(),
+        titleKey: "agents.tools.deleteMoves.title",
+        descriptionKey: "agents.tools.deleteMoves.description",
+        waitingSummaryKey: "agents.tools.deleteMoves.waiting",
+        listChangedKey: "agents.tools.deleteMoves.listChanged",
+        blockedChangedKey: "agents.request.blocked.movesChanged",
+        command: deleteMovesCommand,
+        loadSnapshots: async (ids, schema) => {
+            const planned = await moveDeletePlan(db, ids);
+            return "refusal" in planned
+                ? { refusal: agentRefusal(planned.refusal, schema) }
+                : planned;
+        },
+        verifySnapshots: (snapshots) => verifyListedMoves(db, snapshots),
+        formatLine: formatDeleteMoveLines,
+        cardCopy: () => ({
+            titleKey: "agents.request.deleteMoves.title",
+            detailKey: "agents.request.deleteMoves.detail",
+            confirmLabelKey: "agents.request.deleteMoves.confirm",
+        }),
+    });
+}
+
+// ---------------------------------------------------------------------------------------------
+// delete_pages
+
+const deletePagesParams = z
     .object({
-        move: idSchema(
-            "mv",
-            "The custom move to delete, by id like mv_5 (list_moves gives them). Deleting a move removes its motion and requires the person's confirmation. Page moves cannot be deleted here (use delete_pages).",
+        pages: idsFieldSchema(
+            "each page once",
+            "The pages to delete, by id like pg_31 (not their numbers). The first page (Home) can't be deleted.",
+            "pg",
         ),
+        moves: z
+            .enum(["keep", "delete"])
+            .describe(
+                '"keep" is the person\'s Delete page: only the page goes, the page after it takes its counts, and motion doesn\'t change (this is how to merge a page into the next one). "delete" is Delete page and its moves: the page\'s own moves go with it, the page before takes its counts, and later pages can look different (the result lists them).',
+            ),
     })
     .strict();
 
-const deleteMoveOutput = personRequestResultSchema();
+type DeletePagesInput = z.infer<typeof deletePagesParams>;
 
-/** Formats one summary line on the confirmation card for a move to delete */
-export function formatDeleteMoveLine(snapshot: MoveDeleteSnapshot): string {
-    return tolgee.t("agents.request.deleteMove.line", {
-        label: snapshot.label,
-        start: snapshot.start_beat,
-        end: snapshot.end_beat,
-        count: snapshot.members.length,
-    });
-}
-
-async function recheckDeleteMove(showId: string, snapshot: MoveDeleteSnapshot) {
-    const showBlocked = recheckShowRequest(showId, {
-        disallowPlaying: true,
-        disallowPreview: true,
-    });
-    if (showBlocked) return showBlocked;
-    if (isBasicMode()) {
-        return {
-            refusal: agentRefusal(
-                refuse(
-                    "expert_only",
-                    tolgee.t("commands.refusals.expertOnly", {
-                        command: tolgee.t("agents.tools.deleteMove.title"),
-                    }),
-                ),
-            ),
-            personMessage: tolgee.t("agents.request.blocked.basicMode"),
-        };
-    }
-    const isolated = isolationRefusal();
-    if (isolated) {
-        return {
-            refusal: agentRefusal(
-                { ...isolated, param: "move" },
-                deleteMoveInputParams,
-            ),
-            personMessage: isolated.reason,
-        };
-    }
-    const check = await verifyMoveDeleteSnapshot(db, snapshot);
-    if (!check.ok) {
-        return {
-            refusal: agentRefusal(
-                refuse(
-                    check.reason === "missing" ? "not_found" : "stale_revision",
-                    tolgee.t("agents.tools.deleteMove.moveChanged"),
-                    { param: "move", ids: [snapshot.id] },
-                ),
-                deleteMoveInputParams,
-            ),
-            personMessage: tolgee.t("agents.request.blocked.moveChanged"),
-        };
-    }
-    return null;
-}
-
-async function runDeleteMove(
-    args: Record<string, unknown>,
-    agent: string,
-    requester: string,
-    show: { readonly id: string } | null,
-) {
-    const parsed = checkAgentParams(deleteMoveInputParams, args);
-    if ("refusal" in parsed) return { result: parsed.refusal };
-    if (!show)
-        return {
-            result: refuse(
-                "no_show_open",
-                tolgee.t("agents.refusals.noShowOpen"),
-            ),
-        };
-    if (isBasicMode())
-        return {
-            result: refuse(
-                "expert_only",
-                tolgee.t("commands.refusals.expertOnly", {
-                    command: tolgee.t("agents.tools.deleteMove.title"),
-                }),
-            ),
-        };
-    if (isPreviewMode())
-        return {
-            result: refuse(
-                "read_only_view",
-                tolgee.t("commands.refusals.readOnlyView"),
-            ),
-        };
-    if (getIsPlaying())
-        return {
-            result: refuse("playing", tolgee.t("commands.refusals.playing")),
-        };
-    const loaded = await loadMoveDeleteSnapshot(db, parsed.data.move);
-    if ("refusal" in loaded)
-        return {
-            result: agentRefusal(loaded.refusal, deleteMoveInputParams),
-        };
-    const { snapshot } = loaded;
-    const created = createAgentRequest({
-        tool: "delete_move",
-        agent,
-        requester,
-        titleKey: "agents.request.deleteMove.title",
-        detailKey: "agents.request.deleteMove.detail",
-        detailParams: { count: snapshot.members.length },
-        detailItems: [formatDeleteMoveLine(snapshot)],
-        confirmLabelKey: "agents.request.deleteMove.confirm",
-        destructive: true,
-        recheck: () => recheckDeleteMove(show.id, snapshot),
-        execute: async () => {
-            const outcome = await runCommand(
-                deleteMoveCommand,
-                { move: snapshot.id, expected: snapshot },
-                { surface: "agent", agent, db },
-            );
-            return agentResult(outcome.result, deleteMoveCommand.params);
+/** The card's lines for one page: the page, then everyone whose motion on it goes */
+const formatDeletePageLines = (page: PageSnapshot): string[] => [
+    tolgee.t(
+        page.performers.length > 0
+            ? "agents.request.deletePages.lineWithMoves"
+            : "agents.request.deletePages.line",
+        {
+            page: page.name,
+            counts: page.counts,
+            count: page.performers.length,
         },
-    });
-    if (!created.ok) return { result: created.refusal };
-    return {
-        result: {
-            ok: true,
-            status: "waiting_for_person",
-            request_id: created.id,
-            summary: tolgee.t("agents.tools.deleteMove.waiting", {
-                count: snapshot.members.length,
-            }),
-        },
-    };
-}
+    ),
+    ...page.performers.map(formatRemoveMarcherLine),
+];
 
-export function deleteMoveTool(): AgentToolSpec {
-    return {
-        listing: listingOf({
-            name: "delete_move",
-            titleKey: "agents.tools.deleteMove.title",
-            descriptionKey: "agents.tools.deleteMove.description",
-            input: withShowParam(jsonSchemaOf(deleteMoveInputParams, "input")),
-            output: deleteMoveOutput,
-            readOnly: false,
-            destructive: true,
-            idempotent: false,
+export function deletePagesTool(): AgentToolSpec {
+    return createRemoveConfirmTool<"pages", PageSnapshot>({
+        toolName: "delete_pages",
+        paramKey: "pages",
+        params: deletePagesParams,
+        titleKey: "commands.deletePages.title",
+        descriptionKey: "commands.deletePages.description",
+        waitingSummaryKey: "agents.tools.deletePages.waiting",
+        listChangedKey: "agents.tools.deletePages.listChanged",
+        blockedChangedKey: "agents.request.blocked.pagesChanged",
+        command: deletePagesCommand,
+        loadSnapshots: async (ids, schema, input) => {
+            const { pages } = await readShowTiming(db);
+            const missing = ids.filter((id) => !pages.some((p) => p.id === id));
+            const refusal = missing.length
+                ? notFound("pages", missing)
+                : ids.includes(FIRST_PAGE_ID) &&
+                  refused("edit_refused", "commands.deletePages.refusedHome", {
+                      param: "pages",
+                      ids: [FIRST_PAGE_ID],
+                  });
+            if (refusal)
+                return { refusal: agentRefusal(refusal.refusal, schema) };
+            const { moves } = input as DeletePagesInput;
+            return { snapshots: await pageDeleteSnapshots(db, ids, moves) };
+        },
+        verifySnapshots: (snapshots, input) =>
+            verifyListedPages(db, snapshots, (input as DeletePagesInput).moves),
+        formatLine: formatDeletePageLines,
+        cardCopy: (_, input) => ({
+            titleKey: "agents.request.deletePages.title",
+            detailKey:
+                (input as DeletePagesInput).moves === "delete"
+                    ? "agents.request.deletePages.detailWithMoves"
+                    : "agents.request.deletePages.detail",
+            confirmLabelKey: "agents.request.deletePages.confirm",
         }),
-        output: deleteMoveOutput,
-        takesShow: true,
-        requiresPerson: true,
-        run: (args, { agent, requester, show }) =>
-            runDeleteMove(args, agent, requester, show),
-    };
+    });
 }
