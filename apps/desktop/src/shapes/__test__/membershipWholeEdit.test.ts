@@ -219,10 +219,11 @@ describeDbTests("A drag's shape upkeep, judged on the whole edit", (it) => {
 
     /** A circle of 8 at the starting spots (count 0) */
     const homeCircle = async (db: DbConnection) => {
-        const ids = (await pages(db)).slice(0, 8);
+        const everyone = await pages(db);
+        const ids = everyone.slice(0, 8);
         const placed = await circle(db, ids, { x: 100, y: 100 }, HOME, 0);
         expect(placed.beat).toBe(0);
-        return { ids, placed };
+        return { ids, placed, other: everyone[20]! };
     };
 
     /** Each count's recipes of `key`: never two at one count */
@@ -235,31 +236,71 @@ describeDbTests("A drag's shape upkeep, judged on the whole edit", (it) => {
         return marks;
     };
 
-    it("a drag of a starting spot after a later mark took over keeps count 0 one shape", async ({
-        db,
-        marchersAndPages: _,
-    }) => {
-        const { ids, placed } = await homeCircle(db);
+    /** The home circle, all Held on page 1; member 1 dragged off there, so page 1 has a mark of 7 */
+    const pageOneMark = async (db: DbConnection) => {
+        const circle0 = await homeCircle(db);
+        const members = circle0.ids;
         await holdFromPreviousPage({
             db,
             pageBox: { start: 1, end: 9 },
-            marcherIds: ids,
+            marcherIds: members,
         });
         await timelineResolverSettled();
-        // Member 1 dragged off on page 1: it leaves, page 1 gets its own mark
-        expect(await drag(db, 1, 9, [{ marcherId: ids[0]!, ...FAR }])).toEqual([
-            [ids[0]],
-        ]);
-        // With the start flag at 0, member 3's starting spot moves: it leaves the circle there
-        await drag(db, 0, 9, [{ marcherId: ids[2]!, x: 400, y: 50 }]);
-        expect(at(ids[2]!, 0)).toEqual({ x: 400, y: 50 });
+        expect(
+            await drag(db, 1, 9, [{ marcherId: members[0]!, ...FAR }]),
+        ).toEqual([[members[0]]]);
+        const nine = (await readAllShapeRecipes(db)).find((r) => r.beat === 9)!;
+        expect(ids(nine.members)).toEqual(sorted(members.slice(1)));
+        return circle0;
+    };
+
+    for (const withOther of [false, true])
+        it(`a drag of a starting spot after a later mark took over keeps count 0 one shape, and it leaves that mark too${withOther ? " (an unrelated marcher selected too)" : ""}`, async ({
+            db,
+            marchersAndPages: _,
+        }) => {
+            const { ids: members, placed, other } = await pageOneMark(db);
+            // With the start flag at 0, member 3's starting spot moves: it leaves the circle there
+            const moves = [{ marcherId: members[2]!, x: 400, y: 50 }];
+            if (withOther) moves.push({ marcherId: other, x: 500, y: 80 });
+            await drag(db, 0, 9, moves);
+            expect(at(members[2]!, 0)).toEqual({ x: 400, y: 50 });
+            const marks = await oneAtEachCount(db, placed.shapeKey);
+            const zero = marks.find((r) => r.beat === 0)!;
+            expect(zero.members).toEqual(
+                placed.members.filter((m) => m.marcherId !== members[2]),
+            );
+            // Dragged at the playhead too: it left page 1's mark, whoever else was selected
+            const nine = marks.find((r) => r.beat === 9)!;
+            expect(ids(nine.members)).toEqual(
+                sorted(members.slice(1).filter((id) => id !== members[2])),
+            );
+            for (const beat of [0, 9]) {
+                const [shown] = await shownAt(db, beat);
+                expect(shown!.open).toEqual([]);
+            }
+        });
+
+    it("a drag together of a page's mark, all Held from their starting spots, moves it at the playhead", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { ids: members, placed } = await pageOneMark(db);
+        const seven = members.slice(1);
+        const moves = by(seven, 9);
+        await drag(db, 0, 9, moves);
+        for (const m of moves) expect(close(at(m.marcherId, 9), m)).toBe(true);
         const marks = await oneAtEachCount(db, placed.shapeKey);
+        const [shown, ...rest] = await shownAt(db, 9);
+        expect(rest).toEqual([]);
+        expect(shown!.recipe.beat).toBe(9);
+        expect(shown!.open).toEqual([]);
+        expect(ids(shown!.recipe.members)).toEqual(sorted(seven));
+        for (const m of shown!.recipe.members)
+            expect(close(m, at(m.marcherId, 9))).toBe(true);
+        // At count 0 their starting spots moved: they left it there, member 1 stays
         const zero = marks.find((r) => r.beat === 0)!;
-        expect(zero.members).toEqual(
-            placed.members.filter((m) => m.marcherId !== ids[2]),
-        );
-        const [shown0] = await shownAt(db, 0);
-        expect(shown0!.open).toEqual([]);
+        expect(ids(zero.members)).toEqual([members[0]]);
     });
 
     it("a whole drag with the start flag at 0 of a swapped circle at count 0 keeps it shown and count 0 one shape", async ({
@@ -303,5 +344,48 @@ describeDbTests("A drag's shape upkeep, judged on the whole edit", (it) => {
         expect(shown9!.recipe.members).toHaveLength(ids.length);
         for (const m of shown9!.recipe.members)
             expect(close(m, at(m.marcherId, 9))).toBe(true);
+    });
+
+    it("a drag of more marchers than one statement can bind still keeps its shapes", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const everyone = await pages(db);
+        const members = everyone.slice(0, 8);
+        const placed = await circle(
+            db,
+            members,
+            { x: 100, y: 100 },
+            range(9, 17),
+            9,
+        );
+        // The circle dragged whole, among 40,000 more ids (SQLite binds at most 32,766 at once)
+        const many = Array.from({ length: 40_000 }, (_, i) => 100_000 + i);
+        const moves = [
+            ...by(members, 17),
+            ...many.map((marcherId) => ({ marcherId, x: 0, y: 0 })),
+        ];
+        const membership = boxMembershipEdit({
+            moves,
+            beat: 17,
+            positionOf: (id, b = 17) => (id >= 100_000 ? undefined : at(id, b)),
+        });
+        const written = moves.map((m) => m.marcherId);
+        expect(
+            await membership.afterWrite(db as never, 17, written, [
+                { beat: 17, ids: written },
+            ]),
+        ).toBe(true);
+        const [moved] = (await readAllShapeRecipes(db)).filter(
+            (r) => r.shapeKey === placed.shapeKey,
+        );
+        for (const m of moved!.members) {
+            const was = placed.members.find(
+                (p) => p.marcherId === m.marcherId,
+            )!;
+            expect(close(m, { x: was.x + DELTA.x, y: was.y + DELTA.y })).toBe(
+                true,
+            );
+        }
     });
 });
