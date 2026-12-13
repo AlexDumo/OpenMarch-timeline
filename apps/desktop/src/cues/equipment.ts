@@ -4,7 +4,10 @@
  * field menu, the lane and their tests read the same answers.
  */
 import {
+    cueLibraryValue,
+    cueSettings,
     cueValueAt,
+    currentCueValueId,
     EQUIPMENT_NONE,
     EQUIPMENT_USUAL,
     type CompiledCues,
@@ -277,11 +280,35 @@ export interface CueChange {
     readonly transition?: number | null;
 }
 
-/** Two cues that set the same thing: the same value, settings and turn */
+/** A cue's settings in effect: its value's defaults (an old id's too), then its own, by key */
+const settingsInEffect = (cue: Pick<DatabaseCue, "value" | "settings">) => {
+    const all = cueSettings(cueLibraryValue(cue.value), cue.settings);
+    return JSON.stringify(
+        Object.keys(all)
+            .sort()
+            .map((key) => [key, all[key]]),
+    );
+};
+
+/**
+ * Two cues that set the same thing: the same value, settings and turn. A value's old id is its
+ * new one (`CUE_VALUE_ALIASES`), and a setting left out is its default, so the double toss a show
+ * stored is the toss as a 2.
+ */
 export const sameSetting = (a: DatabaseCue, b: DatabaseCue): boolean =>
-    a.value === b.value &&
+    currentCueValueId(a.value) === currentCueValueId(b.value) &&
     a.transition === b.transition &&
-    JSON.stringify(a.settings) === JSON.stringify(b.settings);
+    settingsInEffect(a) === settingsInEffect(b);
+
+/**
+ * Whether a cue is of the kind a Position cue of `length` meets on a count (fork #1297): lasting
+ * cues meet lasting ones and momentary ones momentary ones, whatever their lengths, since a
+ * performer is in at most one of each there.
+ */
+export const sameCueKind =
+    (length: number | null) =>
+    (cue: Pick<DatabaseCue, "length">): boolean =>
+        (cue.length === null) === (length === null);
 
 /**
  * Moving cue `cueId` to another count, or changing how long it lasts (fork #992): its performers
@@ -341,10 +368,7 @@ export function planCueChange({
         beatId,
         length,
         value: cue.value,
-        ...(position && {
-            sameKind: (c: DatabaseCue) =>
-                (c.length === null) === (length === null),
-        }),
+        ...(position && { sameKind: sameCueKind(length) }),
         matches:
             cue.type === "facing"
                 ? (c) => sameSetting(c, moved)
@@ -545,8 +569,7 @@ function whoLeaves(
         // Position: their other cue of its kind there, lasting or momentary (#1297)
         if (cue.type === "position")
             return (
-                other.beatId === cue.beatId &&
-                (other.length === null) === (cue.length === null)
+                other.beatId === cue.beatId && sameCueKind(cue.length)(other)
             );
         if (cue.type !== "facing") return false;
         const there = countOf(other.beatId);

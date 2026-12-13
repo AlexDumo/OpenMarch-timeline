@@ -4970,7 +4970,9 @@
             "naturalFor": "Natural length: {count, plural, one {# count} other {# counts}}",
             "changeTakes": "The change takes",
             "changeAtOnce": "No time",
-            "changeOver": "{count, plural, one {# count} other {# counts}}"
+            "changeOver": "{count, plural, one {# count} other {# counts}}",
+            "unfit": "This cue fits none of its performers here: they hold something else. Move it, or delete it.",
+            "caught": "Where they stay after the catch, until their next position"
         },
         "item": {
             "flag": "Flag",
@@ -5063,7 +5065,8 @@
             "notToss": "Only a numbered toss has a number",
             "noNatural": "Only a toss has a natural length",
             "tossCuts": "A toss or spin starts on its count, with no change to time",
-            "momentaryOnly": "A toss or spin always has a length"
+            "momentaryOnly": "A toss or spin always has a length",
+            "noneFit": "This cue doesn't fit what the selected performers hold there"
         },
         "facing": {
             "front": "Front",
@@ -5183,6 +5186,11 @@
                 "toss": "Sabre hilt toss",
                 "bladeToss": "Sabre blade toss"
             }
+        },
+        "notice": {
+            "addSkipped": "{count, plural, one {{names} wasn't added: this cue doesn't fit what they hold there} other {{names} weren't added: this cue doesn't fit what they hold there}}",
+            "shortened": "It takes {natural, plural, one {# count} other {# counts}} here; shortened to {count, plural, one {# count} other {# counts}} to end before the next change",
+            "tossRange": "This toss takes a number from {min} to {max}"
         }
     },
     "coordinates": {

@@ -171,8 +171,103 @@ test.describe("with a single toss on beat 9", () => {
         await expect(page.getByTestId("cue-menu-toss-number")).toHaveValue(
             "10",
         );
+        // The cursor is still in the field: Escape closes the menu
         await page.keyboard.press("Escape");
+        await expect(page.getByTestId("cue-menu")).toHaveCount(0);
         await expect(cue).toHaveText("Toss 10");
+        // One undo step puts the number and the length back
+        await waitForIdle(page);
+        await page.keyboard.press("ControlOrMeta+z");
+        await expect
+            .poll(() => saved(show))
+            .toEqual({ turns: '{"turns":1}', length: 1 });
+    });
+
+    test("a number typed and left in the field is written when the menu closes", async ({
+        show,
+    }) => {
+        const { page } = show;
+        const cue = page.getByTestId("position-lane-cue").first();
+        await expect(cue).toHaveText("Toss 1");
+        await waitForIdle(page);
+        await cue.click({ button: "right" });
+        await page.getByTestId("cue-menu-toss-number").fill("4");
+        await page.keyboard.press("Escape");
+        await expect(page.getByTestId("cue-menu")).toHaveCount(0);
+        await expect
+            .poll(() => saved(show))
+            .toEqual({ turns: '{"turns":4}', length: 2 });
+    });
+
+    test("Change to makes it a position, and one undo makes it the toss again", async ({
+        show,
+    }) => {
+        const { page } = show;
+        const cue = page.getByTestId("position-lane-cue").first();
+        await expect(cue).toHaveText("Toss 1");
+        await waitForIdle(page);
+        await cue.click({ button: "right" });
+        await page.getByTestId("cue-menu-change-to").click();
+        const list = page.getByTestId("cue-menu-change-to-content");
+        // Only what fits everyone on the cue: rifle values
+        await expect(
+            list.getByTestId("cue-menu-position-rifle.vertical"),
+        ).toBeVisible();
+        await expect(
+            list.getByTestId("cue-menu-position-flag.toss"),
+        ).toHaveCount(0);
+        await list.getByTestId("cue-menu-position-rifle.vertical").click();
+        await expect
+            .poll(async () => (await positionCues(show))[0])
+            .toMatchObject({
+                value: "builtin:rifle.vertical",
+                settings_json: "{}",
+                length: null,
+            });
+        await waitForIdle(page);
+        await page.keyboard.press("ControlOrMeta+z");
+        await expect
+            .poll(async () => (await positionCues(show))[0])
+            .toMatchObject({
+                value: "builtin:rifle.toss",
+                settings_json: '{"turns":1}',
+                length: 1,
+            });
+    });
+
+    test("Set toss number… asks inside this toss's range, and refuses the rest", async ({
+        show,
+    }) => {
+        const { page } = show;
+        const cue = page.getByTestId("position-lane-cue").first();
+        await expect(cue).toHaveText("Toss 1");
+        await waitForIdle(page);
+        await cue.click();
+        await palette(page, "Set toss number");
+        await page.keyboard.press("Enter");
+        const answer = page.getByTestId("docked-command-input");
+        await expect(answer).toHaveValue("1");
+        // not a number, and past a rifle's ten: nothing is written and the bar keeps asking
+        for (const wrong of ["abc", "12", "2.5"]) {
+            await answer.fill(wrong);
+            await page.keyboard.press("Enter");
+            await waitForIdle(page);
+            expect(await saved(show)).toEqual({
+                turns: '{"turns":1}',
+                length: 1,
+            });
+            await expect(page.getByTestId("docked-command-bar")).toBeVisible();
+        }
+        await answer.fill("6");
+        await page.keyboard.press("Enter");
+        await expect
+            .poll(() => saved(show))
+            .toEqual({ turns: '{"turns":6}', length: 3 });
+        await waitForIdle(page);
+        await page.keyboard.press("ControlOrMeta+z");
+        await expect
+            .poll(() => saved(show))
+            .toEqual({ turns: '{"turns":1}', length: 1 });
     });
 
     test("dragging its end writes the length once, when it's let go", async ({
@@ -203,5 +298,92 @@ test.describe("with a single toss on beat 9", () => {
         await waitForIdle(page);
         await page.keyboard.press("ControlOrMeta+z");
         await expect.poll(async () => (await saved(show))?.length).toBe(1);
+    });
+});
+
+test("an empty answer to a new toss's number takes the default, a one", async ({
+    show,
+}) => {
+    const { page } = show;
+    await goTo(page, "m3");
+    await waitForIdle(page);
+    await selectRifles(page);
+    await palette(page, "Position: Rifle toss");
+    await page.keyboard.press("Enter");
+    const answer = page.getByTestId("docked-command-input");
+    await answer.fill("six");
+    await page.keyboard.press("Enter");
+    await waitForIdle(page);
+    expect(await positionCues(show)).toEqual([]);
+    await answer.fill("");
+    await page.keyboard.press("Enter");
+    await expect
+        .poll(() => positionCues(show))
+        .toEqual([
+            expect.objectContaining({
+                beat_id: 9,
+                settings_json: '{"turns":1}',
+                length: 1,
+            }),
+        ]);
+});
+
+test.describe("with a position for the rifles two counts on, and a lasting one before", () => {
+    test.use({
+        seedSql: [
+            ...SHOW,
+            `INSERT INTO cues (id, type, beat_id, value, settings_json, length, transition, label) VALUES
+              (900, 'position', 11, 'builtin:rifle.vertical', '{}', NULL, NULL, 'Rifles'),
+              (901, 'position', 5, 'builtin:rifle.leftFlat', '{}', NULL, NULL, 'Rifles')`,
+            "INSERT INTO cue_marchers (cue_id, marcher_id) VALUES (900, 1), (900, 2), (901, 1), (901, 2)",
+        ],
+    });
+
+    test("a six placed there is shortened to the room it has, and says so", async ({
+        show,
+    }) => {
+        const { page } = show;
+        await goTo(page, "m3");
+        await waitForIdle(page);
+        await selectRifles(page);
+        await palette(page, "Position: Rifle toss");
+        await page.keyboard.press("Enter");
+        await page.getByTestId("docked-command-input").fill("6");
+        await page.keyboard.press("Enter");
+        await expect(
+            page.getByText(/It takes 3 counts here; shortened to 2 counts/),
+        ).toBeVisible();
+        await expect
+            .poll(async () =>
+                (await positionCues(show)).find(
+                    (c) => c.value === "builtin:rifle.toss",
+                ),
+            )
+            .toMatchObject({ beat_id: 9, length: 2 });
+    });
+
+    test("how long a change takes is set from the cue's menu, and undone in one step", async ({
+        show,
+    }) => {
+        const { page } = show;
+        const transitionOf = async () =>
+            (
+                await show.query<{ transition: number | null }>(
+                    "SELECT transition FROM cues WHERE id = 900",
+                )
+            )[0]?.transition;
+        const cue = page.locator(
+            '[data-testid="position-lane-cue"][data-cue-id="900"]',
+        );
+        await expect(cue).toBeVisible();
+        await waitForIdle(page);
+        await cue.click({ button: "right" });
+        await page.getByTestId("cue-menu-change-2").click();
+        // two counts before its count: stored as 3, counted with the count it lands on
+        await expect.poll(transitionOf).toBe(3);
+        await expect(page.getByTestId("position-lane-lead")).toBeVisible();
+        await waitForIdle(page);
+        await page.keyboard.press("ControlOrMeta+z");
+        await expect.poll(transitionOf).toBe(null);
     });
 });

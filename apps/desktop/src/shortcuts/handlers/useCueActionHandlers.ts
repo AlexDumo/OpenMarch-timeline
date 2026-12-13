@@ -32,7 +32,7 @@ import {
     type ActionId,
 } from "../definitions";
 import { useActionHandler, useActionHandlerGroup } from "../useActionHandler";
-import { askActionParams } from "../palette/actionSource";
+import { askActionParams, setActionParamsNow } from "../palette/actionSource";
 import { useFieldProperties } from "@/field/editMode/useApplyFieldEdits";
 import type { FacingChoice, FacingPick } from "@/cues/facing";
 import {
@@ -51,8 +51,10 @@ import { setEquipmentIcons } from "@/field/fieldShow";
 import {
     isMomentaryOnly,
     positionValueId,
+    tossNumberOf,
     tossTurnsField,
 } from "@/cues/position";
+import { toast } from "sonner";
 
 /** The Facing cues of the lane's keyframe (`useFacingKeyStore`) still in the show */
 function keyCuesIn(
@@ -489,7 +491,10 @@ export function useCueActionHandlers() {
             (reachedIds.length === 0
                 ? tolgee.t("actions.shape.noMarchersSelected")
                 : commands.edited("add") === null
-                  ? tolgee.t("cues.reason.allIn")
+                  ? // a Position cue takes only who holds what its value names there
+                    commands.addSkipped().length > 0
+                      ? tolgee.t("cues.reason.noneFit")
+                      : tolgee.t("cues.reason.allIn")
                   : undefined),
     });
     useActionHandler(
@@ -515,12 +520,45 @@ export function useCueActionHandlers() {
           ? undefined
           : tolgee.t("cues.reason.notPosition");
     const tossField = positionCue ? tossTurnsField(positionCue.value) : null;
+    // The bar asks the number inside the picked toss's own range, starting from the one it has
+    const tossNow = positionCue ? tossNumberOf(positionCue) : null;
+    const tossMin = tossField?.min ?? 1;
+    const tossMax = tossField?.max ?? null;
+    useEffect(() => {
+        setActionParamsNow(
+            "cueTossNumber",
+            tossMax === null
+                ? null
+                : {
+                      turns: {
+                          default: tossNow ?? tossMin,
+                          range: { min: tossMin, max: tossMax },
+                      },
+                  },
+        );
+        return () => setActionParamsNow("cueTossNumber", null);
+    }, [tossNow, tossMin, tossMax]);
     useActionHandler(
         "cueTossNumber",
         (args) => {
             const turns = Number(args?.turns);
             if (args?.turns === undefined || !Number.isFinite(turns)) {
                 askActionParams("cueTossNumber");
+                return;
+            }
+            // Outside the toss's own range it is refused, not bent to fit: a 7 is not a flag's 4
+            if (
+                !tossField ||
+                !Number.isInteger(turns) ||
+                turns < tossMin ||
+                turns > (tossMax ?? Infinity)
+            ) {
+                toast.info(
+                    tolgee.t("cues.notice.tossRange", {
+                        min: tossMin,
+                        max: tossMax ?? tossMin,
+                    }),
+                );
                 return;
             }
             commands.setTossNumber(turns);
@@ -532,22 +570,16 @@ export function useCueActionHandlers() {
                 (tossField ? undefined : tolgee.t("cues.reason.notToss")),
         },
     );
-    const natural = commands.naturalLength();
-    useActionHandler(
-        "cueNaturalLength",
-        () => natural !== null && commands.setLength(natural),
-        {
-            enabled:
-                editable && natural !== null && positionCue?.length !== natural,
-            checked:
-                editable && natural !== null && positionCue?.length === natural,
-            disabledReason:
-                positionWhy ??
-                (natural === null
-                    ? tolgee.t("cues.reason.noNatural")
-                    : undefined),
-        },
-    );
+    const natural = commands.naturalLength()?.length ?? null;
+    useActionHandler("cueNaturalLength", () => commands.setNaturalLength(), {
+        enabled:
+            editable && natural !== null && positionCue?.length !== natural,
+        checked:
+            editable && natural !== null && positionCue?.length === natural,
+        disabledReason:
+            positionWhy ??
+            (natural === null ? tolgee.t("cues.reason.noNatural") : undefined),
+    });
     const changes =
         positionCue !== null &&
         cueLibraryValue(positionCue.value)?.defaultTransition !== undefined;

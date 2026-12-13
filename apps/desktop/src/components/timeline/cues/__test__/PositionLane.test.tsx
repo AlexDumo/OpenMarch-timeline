@@ -95,6 +95,7 @@ function renderLane(cues: DatabaseCue[]) {
         compiled: compiled.compiled,
         cues,
         usual: compiled.usual,
+        countOfBeat: compiled.countOfBeat,
     });
     return render(
         <TolgeeProvider tolgee={tolgee}>
@@ -168,18 +169,26 @@ describe("the Position lane (fork #1297)", () => {
         expect(bar(container, 2).textContent).toBe("Toss 6");
         expect(bar(container, 2).className).toContain("rounded-full");
         expect(bar(container, 2).style.width).toBe(`${3 * PPB - 1}px`);
-        // the position shows before the toss and again after it
+        // the position shows before the toss; after it they stay where it was caught, which is
+        // drawn faint and isn't the cue's bar
         const vertical = container.querySelectorAll(
             '[data-testid="position-lane-cue"][data-cue-id="1"]',
         );
-        expect([...vertical].map((el) => el.textContent)).toEqual([
-            "Vertical",
-            "Vertical",
+        expect([...vertical].map((el) => el.textContent)).toEqual(["Vertical"]);
+        const plain = [
+            ...container.querySelectorAll<HTMLElement>(
+                '[data-testid="position-lane-default"]',
+            ),
+        ];
+        expect(plain.map((el) => el.textContent)).toEqual([
+            "Right flat",
+            "Right flat",
         ]);
-        expect(
-            container.querySelector('[data-testid="position-lane-default"]')
-                ?.textContent,
-        ).toBe("Right flat");
+        expect(plain.map((el) => el.hasAttribute("data-caught"))).toEqual([
+            false,
+            true,
+        ]);
+        expect(plain[1].style.left).toBe(`${15 * PPB}px`);
     });
 
     it("draws the counts a change takes faint, before the cue's count", () => {
@@ -237,6 +246,28 @@ describe("the Position lane (fork #1297)", () => {
         expect(written.at(-1)?.modifiedCues).toEqual([{ id: 2, length: 8 }]);
     });
 
+    it("a toss dragged past its performers' change of piece stops there", async () => {
+        const { container } = renderLane([
+            toss(2, 12, 6, 3),
+            {
+                ...cue(3, 18, "x"),
+                type: "equipment",
+                value: "builtin:equipment.flag",
+            },
+        ]);
+        await act(async () => {
+            fireEvent.pointerDown(endOf(container, 2), {
+                ...pointer,
+                clientX: 500,
+            });
+        });
+        await act(async () => {
+            fireEvent.pointerMove(window, { ...pointer, clientX: 900 });
+            fireEvent.pointerUp(window, { ...pointer, clientX: 900 });
+        });
+        expect(written.at(-1)?.modifiedCues).toEqual([{ id: 2, length: 6 }]);
+    });
+
     it("dragging a toss sideways moves it, keeping its length and number", async () => {
         const { container } = renderLane([toss(2, 12, 6, 3)]);
         await act(async () => {
@@ -256,10 +287,7 @@ describe("the Position lane (fork #1297)", () => {
 
     it("a toss's menu has its number field, kept whole and inside the toss's range", async () => {
         const setTossNumber = vi.fn();
-        publishCueCommands({
-            naturalLength: () => 3,
-            setTossNumber,
-        } as unknown as CueCommands);
+        publishCueCommands({ setTossNumber } as unknown as CueCommands);
         const { container, getByTestId, queryByTestId } = renderLane([
             cue(1, 4, "vertical"),
             toss(2, 12, 6, 3),
@@ -300,6 +328,79 @@ describe("the Position lane (fork #1297)", () => {
         });
         expect(setTossNumber).not.toHaveBeenCalled();
         expect(field.value).toBe("6");
+    });
+
+    it("a number still typed when the menu closes is written", async () => {
+        const setTossNumber = vi.fn();
+        publishCueCommands({ setTossNumber } as unknown as CueCommands);
+        const { container, getByTestId, queryByTestId } = renderLane([
+            toss(2, 12, 6, 3),
+        ]);
+        await act(async () => {
+            fireEvent.contextMenu(bar(container, 2), {
+                clientX: 300,
+                clientY: 30,
+            });
+        });
+        const field = getByTestId("cue-menu-toss-number") as HTMLInputElement;
+        await act(async () => {
+            fireEvent.change(field, { target: { value: "4" } });
+        });
+        expect(setTossNumber).not.toHaveBeenCalled();
+        // closed without the field losing focus first, as a click outside closes it
+        await act(async () => {
+            fireEvent.keyDown(getByTestId("cue-menu"), { key: "Escape" });
+        });
+        expect(queryByTestId("cue-menu")).toBeNull();
+        expect(setTossNumber).toHaveBeenCalledTimes(1);
+        expect(setTossNumber).toHaveBeenCalledWith(4);
+    });
+
+    it("the number's row is a menu entry: Enter on it puts the cursor in the field", async () => {
+        publishCueCommands({
+            setTossNumber: vi.fn(),
+        } as unknown as CueCommands);
+        const { container, getByTestId } = renderLane([toss(2, 12, 6, 3)]);
+        await act(async () => {
+            fireEvent.contextMenu(bar(container, 2), {
+                clientX: 300,
+                clientY: 30,
+            });
+        });
+        const row = getByTestId("cue-menu-toss-number-row");
+        expect(row.getAttribute("role")).toBe("menuitem");
+        await act(async () => {
+            row.focus();
+            fireEvent.keyDown(row, { key: "Enter" });
+        });
+        expect(document.activeElement).toBe(
+            getByTestId("cue-menu-toss-number"),
+        );
+        expect(getByTestId("cue-menu")).toBeTruthy();
+    });
+
+    it("names a toss stored under its old id with its number", () => {
+        const { container } = renderLane([cue(2, 12, "toss2", { length: 1 })]);
+        expect(bar(container, 2).textContent).toBe("Toss 2");
+    });
+
+    it("draws a cue that fits none of its performers hollow, and it can still be picked", async () => {
+        const { container, getByTestId } = renderLane([
+            toss(2, 12, 6, 3),
+            {
+                ...cue(3, 8, "x"),
+                type: "equipment",
+                value: "builtin:equipment.flag",
+            },
+        ]);
+        const unfit = bar(container, 2);
+        expect(unfit.hasAttribute("data-unfit")).toBe(true);
+        expect(unfit.title).toMatch(/fits none of its performers/);
+        await act(async () => {
+            fireEvent.contextMenu(unfit, { clientX: 300, clientY: 30 });
+        });
+        expect(useCueSelectionStore.getState().cueId).toBe(2);
+        expect(getByTestId("cue-menu-heading").textContent).toContain("Toss 6");
     });
 
     it("a position's menu offers how long its change takes, and no number", async () => {

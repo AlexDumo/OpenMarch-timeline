@@ -5,7 +5,9 @@
  * so a cue is made for the selected performers holding that at its count.
  *
  * A numbered toss released on count c is caught on the click of c + its length. Its natural length
- * is the 3D View's (`naturalCounts`): what its number's height takes at the tempo there. The rules
+ * is the 3D View's (`naturalSeconds`): what its number's height takes, in whole counts at the
+ * tempo of the counts it is in the air over. After a toss the performer stays in its catch
+ * position until their next lasting cue, as the 3D View plays it (`positionAfter`). The rules
  * here are pure, so the commands, the menus, the lane and their tests read the same answers.
  */
 import {
@@ -21,13 +23,29 @@ import {
     type CueValue,
     type PerformerCarry,
 } from "@openmarch/core";
-import type { DatabaseCue, ModifiedCueArgs } from "@/db-functions/cues";
-import { guardMoveOf, guardPositionOf, holdOf } from "@/view3d/core/guard";
-import { naturalCounts } from "@/view3d/core/guard/sample";
+import type {
+    DatabaseCue,
+    ModifiedCueArgs,
+    NewCueArgs,
+} from "@/db-functions/cues";
+import {
+    guardMoveOf,
+    guardPositionOf,
+    holdOf,
+    isHoldState,
+} from "@/view3d/core/guard";
+import { naturalSeconds } from "@/view3d/core/guard/sample";
+import {
+    hornEventAt,
+    planHornChannel,
+    type HornEvent,
+} from "@/view3d/core/marchers/hornChannel";
 import {
     editedPerformers,
     emptyPlan,
     landOn,
+    sameCueKind,
+    type CueChange,
     type EquipmentSet,
 } from "./equipment";
 
@@ -90,11 +108,68 @@ export function whoFits({
     );
 }
 
+/** The Position values that fit someone holding every one of `carries` (none for no carries). */
+export const positionValuesForAll = (
+    carries: Iterable<PerformerCarry>,
+): readonly CueValue[] => {
+    const held = [...new Set(carries)];
+    if (held.length === 0) return [];
+    return POSITION_VALUES.filter((v) => held.every((c) => v.fits.includes(c)));
+};
+
 /**
- * The Position value a performer is in under any spin or toss on `count`: their last lasting
- * position at or before it, or their equipment's default. What a toss there is thrown from.
+ * Of `marcherIds`, who cue `cue` can take: for a Position cue, those holding what its value names
+ * on its count (`fits`), and the rest (`skipped`), whom the compile would leave out. Any other
+ * cue takes everyone.
  */
-export function positionUnder(
+export function splitByFit({
+    compiled,
+    cue,
+    marcherIds,
+    countOf,
+}: {
+    compiled: CompiledCues;
+    cue: Pick<DatabaseCue, "type" | "value" | "beatId">;
+    marcherIds: readonly number[];
+    countOf: (beatId: number) => number | undefined;
+}): { fits: number[]; skipped: number[] } {
+    const count = countOf(cue.beatId);
+    if (cue.type !== "position" || count === undefined)
+        return { fits: [...marcherIds], skipped: [] };
+    const fits = whoFits({ compiled, valueId: cue.value, marcherIds, count });
+    return { fits, skipped: marcherIds.filter((id) => !fits.includes(id)) };
+}
+
+/** What the 3D View's planner makes of each performer's Position segments, kept per compile. */
+const PLANS = new WeakMap<CompiledCues, Map<number, readonly HornEvent[]>>();
+
+/** The tempo only times a snap, which no answer here reads. */
+const PLAN_OPTIONS = {
+    defaultState: "up",
+    secondsPerCount: () => 0.5,
+} as const;
+
+function planOf(
+    compiled: CompiledCues,
+    marcherId: number,
+    withoutCueId?: number,
+): readonly HornEvent[] {
+    const segments = compiled.segments(marcherId, "position");
+    if (withoutCueId !== undefined)
+        return planHornChannel(
+            segments.filter((seg) => seg.cueId !== withoutCueId),
+            PLAN_OPTIONS,
+        );
+    let plans = PLANS.get(compiled);
+    if (!plans) PLANS.set(compiled, (plans = new Map()));
+    let plan = plans.get(marcherId);
+    if (!plan)
+        plans.set(marcherId, (plan = planHornChannel(segments, PLAN_OPTIONS)));
+    return plan;
+}
+
+/** The last lasting or default value at or before `count`: what the compile has underneath. */
+function compiledUnder(
     compiled: CompiledCues,
     marcherId: number,
     count: number,
@@ -106,6 +181,38 @@ export function positionUnder(
     }
     return under;
 }
+
+/**
+ * The Position value a performer is in on `count`, as the 3D View plays it. It is the planner's
+ * own answer (`planHornChannel`), so the rule is written once: a toss is caught in its move's end
+ * position, and the performer stays there until their next lasting cue, whatever cue was
+ * underneath the toss. In the air, and during a change, they are still in the position they came
+ * from. Where the planner holds a horn state (winds, a piece's default, a value with no pose
+ * yet), the compile's value is the answer. `withoutCueId` reads it as if that cue weren't there:
+ * for a toss that is being moved.
+ */
+export function positionAfter(
+    compiled: CompiledCues,
+    marcherId: number,
+    count: number,
+    withoutCueId?: number,
+): string | null {
+    const events = planOf(compiled, marcherId, withoutCueId);
+    const event = events[hornEventAt(events, count)];
+    const ref =
+        event.fromState !== null && count < event.to
+            ? event.fromState
+            : event.state;
+    if (!isHoldState(ref)) return `${PREFIX}${ref}`;
+    const now = cueValueAt(compiled, marcherId, "position", count);
+    // under a spin or a toss it's the position underneath
+    return now !== null && guardMoveOf(now) === null && !isMomentaryOnly(now)
+        ? now
+        : compiledUnder(compiled, marcherId, count);
+}
+
+/** The position a toss on `count` is thrown from: where the performer is there (`positionAfter`). */
+export const positionUnder = positionAfter;
 
 type NumberField = Extract<CueSettingField, { kind: "number" }>;
 
@@ -138,35 +245,209 @@ export const isMomentaryOnly = (valueId: string): boolean => {
 };
 
 /**
- * The natural length in counts of the toss `valueId` thrown as a `turns` at `secondsPerCount`,
- * from its release to its catch: the 3D View's own (`naturalCounts`), so the lane offers the
- * length the toss looks right at. `from` is the Position value the performer is in before it
- * (their piece's default when it isn't one of that piece's positions). Null for a value that is
- * not a toss with a move, or without a tempo.
+ * The natural length in counts of the toss `valueId` thrown as a `turns`, from its release to its
+ * catch: the 3D View's own time in the air (`naturalSeconds`), in whole counts as its `tossCounts`
+ * takes them (never under one, an exact tie going to the fewer), so the lane offers the length the
+ * toss looks right at. `secondsOfCount(k)` is how long the k-th count after the release lasts (0:
+ * the release's own), so a toss over a tempo change is counted in real time. `from` is the
+ * Position value the performer is in before it (their piece's default when it isn't one of that
+ * piece's positions). Null for a value that is not a toss with a move, or without a tempo.
  */
 export function naturalTossLength({
     valueId,
     turns,
-    secondsPerCount,
+    secondsOfCount,
     from = null,
 }: {
     valueId: string;
     turns?: number;
-    secondsPerCount: number;
+    secondsOfCount: (k: number) => number;
     from?: string | null;
 }): number | null {
     const move = guardMoveOf(valueId);
-    if (!move?.air || !(secondsPerCount > 0)) return null;
+    if (!move?.air) return null;
     const start = guardPositionOf(from) ?? "up";
-    return naturalCounts(
-        move,
-        {
-            from: holdOf(move.family, start),
-            to: holdOf(move.family, (move.ends ?? start) as typeof start),
-            turns,
-        },
-        secondsPerCount,
-    );
+    const air = naturalSeconds(move, {
+        from: holdOf(move.family, start),
+        to: holdOf(move.family, (move.ends ?? start) as typeof start),
+        turns,
+    });
+    let elapsed = 0;
+    let last = 0;
+    // a toss is a few seconds at most; the cap only guards a show with no tempo
+    for (let k = 0; k < 256; k++) {
+        const seconds = secondsOfCount(k);
+        if (seconds > 0) last = seconds;
+        if (!(last > 0)) return null;
+        if (elapsed + last >= air) {
+            const counts = k + (air - elapsed) / last;
+            return Math.max(1, Math.ceil(counts - 0.5 - 1e-9));
+        }
+        elapsed += last;
+    }
+    return null;
+}
+
+/** What a toss's natural length is read from: the compiled show, its cues and its beats' lengths. */
+export interface TossPlace {
+    readonly compiled: CompiledCues;
+    readonly cues: readonly DatabaseCue[];
+    /** The compile's counts, in order: count `c` is `beatIds[c]`. */
+    readonly beatIds: readonly number[];
+    readonly countOfBeat: ReadonlyMap<number, number>;
+    /** The show's beats, for each count's length in seconds */
+    readonly beats: readonly {
+        readonly id: number;
+        readonly duration: number;
+    }[];
+}
+
+/**
+ * The natural length of the toss `valueId`, a `turns`, released by `marcherId` on beat `beatId`:
+ * at the tempo of the counts from there on (past the show's last count, its last tempo), thrown
+ * from the position they are in there. `withoutCueId` leaves that cue out of where they are (the
+ * toss itself, when it is being moved). Null for a value that is not a toss with a move.
+ */
+export function naturalLengthAt(
+    place: TossPlace,
+    {
+        beatId,
+        marcherId,
+        valueId,
+        turns,
+        withoutCueId,
+    }: {
+        beatId: number;
+        marcherId: number;
+        valueId: string;
+        turns: number | null;
+        withoutCueId?: number;
+    },
+): number | null {
+    const durations = new Map(place.beats.map((b) => [b.id, b.duration]));
+    const at = place.countOfBeat.get(beatId);
+    // a beat past the stored counts: the show's last tempo
+    const first = at ?? place.beatIds.length;
+    return naturalTossLength({
+        valueId,
+        turns: turns ?? undefined,
+        secondsOfCount: (k) =>
+            durations.get(
+                place.beatIds[Math.min(first + k, place.beatIds.length - 1)]!,
+            ) ?? 0,
+        from:
+            at === undefined
+                ? null
+                : positionAfter(place.compiled, marcherId, at, withoutCueId),
+    });
+}
+
+const ROOM_TYPES: readonly string[] = ["position", "equipment"];
+
+/**
+ * How many counts a spin or toss for `marcherIds` starting on `beatId` has room for (fork #1297):
+ * it ends no later than their next Position cue (the next lasting one is where its end edge stops,
+ * the next momentary one would cut it in the air, `cueEdgeDrag`), their next change of piece
+ * (after which it no longer fits them) and the show's last count. A count at least. `exceptId` is
+ * the cue itself, left out.
+ */
+export function positionRoom({
+    cues,
+    marcherIds,
+    beatId,
+    exceptId,
+    countOf,
+    showEnd,
+    types = ROOM_TYPES,
+}: {
+    cues: readonly DatabaseCue[];
+    marcherIds: readonly number[];
+    beatId: number;
+    exceptId?: number;
+    /** The cue types that end it: Position and Equipment; Equipment alone for a lasting cue's reach */
+    types?: readonly string[];
+    countOf: (beatId: number) => number | undefined;
+    /** The count after the show's last */
+    showEnd: number;
+}): number {
+    const start = countOf(beatId);
+    if (start === undefined) return Infinity;
+    const who = new Set(marcherIds);
+    let end = showEnd;
+    for (const other of cues) {
+        if (other.id === exceptId) continue;
+        if (!types.includes(other.type)) continue;
+        if (!other.marcherIds.some((id) => who.has(id))) continue;
+        const at = countOf(other.beatId);
+        if (at !== undefined && at > start) end = Math.min(end, at);
+    }
+    return Math.max(1, end - start);
+}
+
+/** `length` counts, or as many as there is `room` for: a count at least. */
+export const fitLength = (length: number, room: number): number =>
+    Math.max(1, Math.min(length, room));
+
+/**
+ * A toss cue's natural length on beat `beatId` (its own by default), fitted to the room it has
+ * there: what "at its natural length" means for a placed cue. One cue has one length, so it is
+ * its first performer's. Null when its value is not a toss with a move.
+ */
+export function cueNaturalLength(
+    place: TossPlace,
+    cue: Pick<DatabaseCue, "id" | "value" | "settings" | "marcherIds">,
+    {
+        beatId,
+        valueId = cue.value,
+        turns = tossNumberOf(cue),
+    }: { beatId: number; valueId?: string; turns?: number | null },
+): { length: number; full: number } | null {
+    const marcherId = cue.marcherIds[0];
+    if (marcherId === undefined) return null;
+    const full = naturalLengthAt(place, {
+        beatId,
+        marcherId,
+        valueId,
+        turns,
+        withoutCueId: cue.id,
+    });
+    if (full === null) return null;
+    const room = positionRoom({
+        cues: place.cues,
+        marcherIds: cue.marcherIds,
+        beatId,
+        exceptId: cue.id,
+        countOf: (id) => place.countOfBeat.get(id),
+        showEnd: place.beatIds.length,
+    });
+    return { length: fitLength(full, room), full };
+}
+
+/**
+ * A move of Position cue `cue` (`change` names another beat and no length): a toss that was at
+ * its natural length where it was gets its natural length where it lands, so a toss carried over
+ * a tempo change still hangs as long as its number does, and a later number change still moves
+ * its length. A length the designer set stays. Any other change comes back as it was.
+ */
+export function followNaturalLength(
+    place: TossPlace,
+    cue: DatabaseCue,
+    change: CueChange,
+): CueChange {
+    if (
+        cue.type !== "position" ||
+        cue.length === null ||
+        change.beatId === undefined ||
+        change.beatId === cue.beatId ||
+        change.length !== undefined
+    )
+        return change;
+    const was = cueNaturalLength(place, cue, { beatId: cue.beatId });
+    if (was?.length !== cue.length) return change;
+    const next = cueNaturalLength(place, cue, { beatId: change.beatId });
+    return next && next.length !== cue.length
+        ? { ...change, length: next.length }
+        : change;
 }
 
 /**
@@ -186,12 +467,6 @@ const sameSettings = (
     a: Readonly<Record<string, unknown>>,
     b: Readonly<Record<string, unknown>>,
 ): boolean => JSON.stringify(a) === JSON.stringify(b);
-
-/** Lasting cues only meet lasting ones on a count, and momentary ones momentary ones. */
-const sameKindAs =
-    (length: number | null) =>
-    (cue: DatabaseCue): boolean =>
-        (cue.length === null) === (length === null);
 
 /**
  * Setting Position `valueId` for `marcherIds` on `beatId`, as one undo step: a performer is in at
@@ -230,7 +505,7 @@ export function planPositionSet({
         type: "position",
         beatId,
         length,
-        sameKind: sameKindAs(length),
+        sameKind: sameCueKind(length),
         value: valueId,
         matches: (c) =>
             currentCueValueId(c.value) === valueId &&
@@ -265,6 +540,81 @@ export function planPositionSet({
 }
 
 /**
+ * Setting Position `valueId` on `beatId` for several groups of performers, each with its own
+ * length, as one undo step: where a selection's tosses differ in natural length (they throw from
+ * different positions, or have different room), each length is a cue of its own. Each group is
+ * set as `planPositionSet` sets it, one after another, and the plan is what changed in the end.
+ */
+export function planPositionSets({
+    cues,
+    valueId,
+    turns,
+    groups,
+    beatId,
+    labelFor,
+    relabelFor = labelFor,
+}: {
+    cues: readonly DatabaseCue[];
+    valueId: string;
+    turns?: number;
+    groups: readonly {
+        readonly marcherIds: readonly number[];
+        readonly length: number | null;
+    }[];
+    beatId: number;
+    labelFor: (marcherIds: readonly number[]) => string | null;
+    relabelFor?: (marcherIds: readonly number[]) => string | null;
+}): EquipmentSet {
+    let now: DatabaseCue[] = [...cues];
+    const made: NewCueArgs[] = [];
+    for (const { marcherIds, length } of groups) {
+        const step = planPositionSet({
+            cues: now,
+            valueId,
+            turns,
+            marcherIds,
+            beatId,
+            length,
+            labelFor,
+            relabelFor,
+        });
+        const gone = new Set(step.deletedCueIds);
+        const changed = new Map(step.modifiedCues.map((m) => [m.id, m]));
+        now = now
+            .filter((c) => !gone.has(c.id))
+            .map((c) => {
+                const change = changed.get(c.id);
+                return change
+                    ? {
+                          ...c,
+                          marcherIds: [...(change.marcherIds ?? c.marcherIds)],
+                          label:
+                              change.label === undefined
+                                  ? c.label
+                                  : change.label,
+                      }
+                    : c;
+            });
+        // groups differ in length, so a later one never joins a cue an earlier one made
+        made.push(...step.newCues);
+    }
+    const plan = emptyPlan();
+    const after = new Map(now.map((c) => [c.id, c]));
+    for (const cue of cues) {
+        const next = after.get(cue.id);
+        if (!next) plan.deletedCueIds.push(cue.id);
+        else if (next.marcherIds.join() !== cue.marcherIds.join())
+            plan.modifiedCues.push({
+                id: cue.id,
+                marcherIds: next.marcherIds,
+                label: next.label,
+            });
+    }
+    plan.newCues.push(...made);
+    return plan;
+}
+
+/**
  * Whether every one of `marcherIds` is already in the lasting position `valueId` on `count`. A
  * toss or spin is never "already": it can be thrown again.
  */
@@ -282,9 +632,7 @@ export function positionAlready({
     if (isMomentaryOnly(valueId)) return false;
     return (
         marcherIds.length > 0 &&
-        marcherIds.every(
-            (id) => cueValueAt(compiled, id, "position", count) === valueId,
-        )
+        marcherIds.every((id) => positionAfter(compiled, id, count) === valueId)
     );
 }
 
@@ -320,7 +668,7 @@ export function planPositionValue({
     const next = cueLibraryValue(valueId);
     if (!cue || cue.type !== "position" || next?.type !== "position")
         return plan;
-    if (cue.value === valueId) return plan;
+    if (currentCueValueId(cue.value) === valueId) return plan;
     const field = tossTurnsField(valueId);
     const was = tossNumberOf(cue);
     const turns = field ? cueSettingNumber(field, was ?? field.default) : null;
@@ -344,7 +692,7 @@ export function planPositionValue({
             type: "position",
             beatId: cue.beatId,
             length,
-            sameKind: sameKindAs(length),
+            sameKind: sameCueKind(length),
             value: valueId,
             matches: () => false,
             marcherIds: cue.marcherIds,

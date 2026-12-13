@@ -30,7 +30,11 @@
  * length is written when the drag is let go: the preview is the lane's own, and the 3D View
  * bakes a row per length only then. The counts a change takes are drawn faint before its cue's
  * count, where the compile puts them. Its cue menu also changes the value, a toss's number and
- * how long a change takes (`PositionCueMenu.tsx`).
+ * how long a change takes (`PositionCueMenu.tsx`). After a toss the performers stay in its catch
+ * position until their next lasting cue, as the 3D View plays it: that stretch is drawn faint in
+ * the catch position's name, not as the bar of the cue that was underneath. A cue that fits none
+ * of its performers any more (they were given other equipment) has a hollow, red-edged bar on a
+ * row of its own, so it can be picked, moved or deleted.
  */
 import {
     useMemo,
@@ -50,7 +54,11 @@ import {
 import { useTranslate } from "@tolgee/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
-import { VISIBLE_OFF, cueLibraryValue } from "@openmarch/core";
+import {
+    VISIBLE_OFF,
+    cueLibraryValue,
+    currentCueValueId,
+} from "@openmarch/core";
 import {
     LANE_LABEL_INSET,
     LANE_LABEL_STICKY_CLASS,
@@ -74,8 +82,13 @@ import {
     TOUCH_HIT_SIZE,
 } from "@/components/timeline/touchTargets";
 import { cueEdgeDrag, cueNeighbours, turnCounts } from "@/cues/cueEdges";
-import { isMomentaryOnly, positionKeyOf, tossNumberOf } from "@/cues/position";
-import { latestCueCommands } from "@/cues/latestCueCommands";
+import {
+    cueNaturalLength,
+    isMomentaryOnly,
+    positionKeyOf,
+    positionRoom,
+    tossNumberOf,
+} from "@/cues/position";
 import type { DatabaseCue } from "@/db-functions/cues";
 import {
     MenuTick,
@@ -196,7 +209,7 @@ const KIND = {
 /** The lane's rows from a show's cues */
 function laneOf(
     kind: ValueLaneKind,
-    show: Pick<EditorCues, "compiled" | "cues" | "usual">,
+    show: Pick<EditorCues, "compiled" | "cues" | "usual" | "countOfBeat">,
     takers: () => readonly number[],
 ): LaneData {
     if (kind === "position")
@@ -204,6 +217,7 @@ function laneOf(
             compiled: show.compiled,
             cues: show.cues,
             usual: show.usual,
+            countOfBeat: show.countOfBeat,
         });
     return kind === "equipment"
         ? equipmentLane({
@@ -424,7 +438,12 @@ export function EquipmentLaneView({
         );
         return laneOf(
             kind,
-            { compiled: compiled.compiled, cues, usual: compiled.usual },
+            {
+                compiled: compiled.compiled,
+                cues,
+                usual: compiled.usual,
+                countOfBeat: compiled.countOfBeat,
+            },
             () => facingMarcherIds(show),
         );
     }, [drag, show, beats, kind]);
@@ -458,7 +477,11 @@ export function EquipmentLaneView({
         value: string | null,
     ) => {
         const number =
-            kind === "position" && cue && cue.value === value
+            kind === "position" &&
+            cue &&
+            value !== null &&
+            // an id the library renamed is its new value (the compile gives the new one)
+            currentCueValueId(cue.value) === currentCueValueId(value)
                 ? tossNumberOf(cue)
                 : null;
         return number === null
@@ -539,7 +562,25 @@ export function EquipmentLaneView({
             cue,
             countOf: (beatId) => show.countOfBeat.get(beatId),
         });
-        const until = specAt(near.nextLasting ?? show.beatIds.length);
+        const startCount = show.countOfBeat.get(cue.beatId);
+        // A Position cue reaches no further than its performers' next change of piece, where
+        // its value stops fitting them (#1297)
+        const reach =
+            kind === "position" && startCount !== undefined
+                ? startCount +
+                  positionRoom({
+                      cues: show.cues,
+                      marcherIds: cue.marcherIds,
+                      beatId: cue.beatId,
+                      exceptId: cue.id,
+                      countOf: (beatId) => show.countOfBeat.get(beatId),
+                      showEnd: show.beatIds.length,
+                      types: ["equipment"],
+                  })
+                : Infinity;
+        const until = specAt(
+            Math.min(near.nextLasting ?? show.beatIds.length, reach),
+        );
         const pieceEnd = specAt(piece.to);
         const span = { start: at, length: cue.length };
         // A toss or spin keeps a length: its end stops at the next position (#1297)
@@ -616,7 +657,8 @@ export function EquipmentLaneView({
             };
             return Object.keys(change).length === 0
                 ? null
-                : cueChangeEdit(show, cueId, change, words);
+                : // a moved toss at its natural length takes the natural length there
+                  cueChangeEdit(show, cueId, change, words, beats);
         };
         const onMove = (ev: PointerEvent) => {
             if (ev.pointerId !== e.pointerId) return;
@@ -834,6 +876,7 @@ export function EquipmentLaneView({
                     lastingOnly={lastingOnly}
                     menu={menu}
                     show={show}
+                    beats={beats}
                     heading={cueHeading(menu.cueId)}
                     onClose={() => setMenu(null)}
                 />
@@ -1005,7 +1048,17 @@ function Piece({
             data-holds={piece.holds}
             data-value={piece.value ?? undefined}
             data-timeline-interactive={isCue ? "" : undefined}
-            title={isCue ? lockedReason : undefined}
+            data-unfit={piece.unfit ? "" : undefined}
+            data-caught={piece.caught ? "" : undefined}
+            title={
+                piece.unfit
+                    ? t("cues.lane.unfit")
+                    : piece.caught
+                      ? t("cues.lane.caught")
+                      : isCue
+                        ? lockedReason
+                        : undefined
+            }
             className={clsx(
                 "text-micro absolute top-2 flex items-center px-4 leading-none whitespace-nowrap",
                 momentary ? "rounded-full" : "rounded-4",
@@ -1016,6 +1069,11 @@ function Piece({
                           !lockedReason && "cursor-grab",
                       )
                     : "border-stroke text-text-subtitle border border-dashed",
+                // A cue that fits nobody does nothing: drawn hollow, with a warning's edge
+                piece.unfit &&
+                    "border-red border border-dashed bg-transparent line-through",
+                // Where they stay after a catch: the position's color, faint, not a cue's bar
+                piece.caught && clsx(FILL[piece.holds], "opacity-50"),
                 picked && !lead && "ring-accent ring-2",
                 lead && "opacity-40",
                 dragging && "z-[6] cursor-grabbing opacity-90 shadow-lg",
@@ -1208,6 +1266,7 @@ function CueMenuView({
     lastingOnly,
     menu,
     show,
+    beats,
     heading,
     onClose,
 }: {
@@ -1217,6 +1276,8 @@ function CueMenuView({
     lastingOnly: boolean;
     menu: CueMenu;
     show: EditorCues;
+    /** The show's beats, for a toss's natural length at the tempo on its counts */
+    beats: readonly { id: number; duration: number }[];
     /** What the cue sets and for whom ("Flag · Rifles"), so it's plain which cue it is */
     heading: string;
     onClose: () => void;
@@ -1255,7 +1316,12 @@ function CueMenuView({
     const changeDefault = position
         ? cueLibraryValue(position.value)?.defaultTransition
         : undefined;
-    const natural = position ? latestCueCommands()?.naturalLength() : null;
+    // Worked out here from the menu's own cue, not read from the commands' last pick
+    const natural = position
+        ? (cueNaturalLength({ ...show, beats }, position, {
+              beatId: position.beatId,
+          })?.length ?? null)
+        : null;
     return (
         <DropdownMenu.Root
             open
@@ -1302,11 +1368,7 @@ function CueMenuView({
                     {position && (
                         <>
                             <PositionValueMenu cue={position} show={show} />
-                            <TossNumberField
-                                // Typed text starts over from the number once it's written
-                                key={`${position.id}:${tossNumberOf(position)}`}
-                                cue={position}
-                            />
+                            <TossNumberField key={position.id} cue={position} />
                             <DropdownMenu.Separator
                                 className={MENU_SEPARATOR_CLASS}
                             />

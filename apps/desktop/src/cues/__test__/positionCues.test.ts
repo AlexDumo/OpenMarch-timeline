@@ -79,7 +79,7 @@ const natural = (valueId: string, turns: number | null) =>
     naturalTossLength({
         valueId,
         turns: turns ?? undefined,
-        secondsPerCount: 0.5,
+        secondsOfCount: () => 0.5,
     });
 
 describe("Position values (fork #1297)", () => {
@@ -174,7 +174,7 @@ describe("A toss's natural length", () => {
                 expect(
                     naturalTossLength({
                         valueId: value.id,
-                        secondsPerCount: 0.5,
+                        secondsOfCount: () => 0.5,
                     }),
                 ).toBeNull();
                 continue;
@@ -191,7 +191,7 @@ describe("A toss's natural length", () => {
                         naturalTossLength({
                             valueId: value.id,
                             turns: field ? turns : undefined,
-                            secondsPerCount: spc,
+                            secondsOfCount: () => spc,
                         }),
                     ).toBe(
                         naturalCounts(
@@ -209,7 +209,7 @@ describe("A toss's natural length", () => {
             naturalTossLength({
                 valueId: RIFLE_TOSS,
                 turns,
-                secondsPerCount: 60 / bpm,
+                secondsOfCount: () => 60 / bpm,
                 from: RIGHT_FLAT,
             });
         expect([1, 4, 6, 10].map(at(120))).toEqual([1, 2, 3, 5]);
@@ -218,19 +218,22 @@ describe("A toss's natural length", () => {
 
     it("has none for a position, a spin, or without a tempo", () => {
         expect(
-            naturalTossLength({ valueId: RIGHT_FLAT, secondsPerCount: 0.5 }),
+            naturalTossLength({
+                valueId: RIGHT_FLAT,
+                secondsOfCount: () => 0.5,
+            }),
         ).toBeNull();
         expect(
             naturalTossLength({
                 valueId: "builtin:rifle.dropSpin",
-                secondsPerCount: 0.5,
+                secondsOfCount: () => 0.5,
             }),
         ).toBeNull();
         expect(
             naturalTossLength({
                 valueId: RIFLE_TOSS,
                 turns: 6,
-                secondsPerCount: 0,
+                secondsOfCount: () => 0,
             }),
         ).toBeNull();
     });
@@ -697,8 +700,8 @@ describe("The Position lane's rows", () => {
             }),
             stored(8, "builtin:horn.down", [4]),
         ];
-        const { compiled, usual } = compile(cues);
-        const lane = positionLane({ compiled, cues, usual });
+        const { compiled, usual, countOfBeat } = compile(cues);
+        const lane = positionLane({ compiled, cues, usual, countOfBeat });
         expect(lane.marcherIds).toEqual([1, 2, 4]);
         expect(lane.rows.map((r) => r.marcherIds)).toEqual([[1, 2], [4]]);
         expect(
@@ -707,7 +710,8 @@ describe("The Position lane's rows", () => {
             [0, 4, "default", RIGHT_FLAT],
             [4, 12, "lasting", VERTICAL],
             [12, 15, "momentary", RIFLE_TOSS],
-            [15, 32, "lasting", VERTICAL],
+            // caught in right flat, where they stay (the 3D View's rule)
+            [15, 32, "default", RIGHT_FLAT],
         ]);
         expect(lane.rows[0].pieces.every((p) => p.holds === "rifle")).toBe(
             true,
@@ -726,8 +730,8 @@ describe("The Position lane's rows", () => {
     it("draws the counts a change takes before its cue's count as a piece of their own", () => {
         // a transition of 3 lands on count 8 and starts on count 6 (the compile's rule)
         const cues = [stored(8, VERTICAL, [1], { transition: 3 })];
-        const { compiled, usual } = compile(cues);
-        const lane = positionLane({ compiled, cues, usual });
+        const { compiled, usual, countOfBeat } = compile(cues);
+        const lane = positionLane({ compiled, cues, usual, countOfBeat });
         expect(lane.rows[0].pieces.map((p) => [p.from, p.to, p.kind])).toEqual([
             [0, 6, "default"],
             [6, 8, "transition"],
@@ -740,8 +744,8 @@ describe("The Position lane's rows", () => {
 
     it("leaves out a performer the cue doesn't fit, and anyone without a Position cue", () => {
         const cues = [stored(4, VERTICAL, [1, 4])];
-        const { compiled, usual } = compile(cues);
-        const lane = positionLane({ compiled, cues, usual });
+        const { compiled, usual, countOfBeat } = compile(cues);
+        const lane = positionLane({ compiled, cues, usual, countOfBeat });
         expect(lane.rows.map((r) => r.marcherIds)).toEqual([[1]]);
         expect(lane.marcherIds).toEqual([1]);
     });
