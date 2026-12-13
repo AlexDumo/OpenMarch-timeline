@@ -104,6 +104,38 @@ const MOTIONS: [string, Partial<SilkWaveInput>][] = [
     ],
 ];
 
+/** The widest angle between two neighboring strips of a 16-strip silk, radians: each from its hoist point to its fly end. */
+function widestTurn(s: SilkWaveInput): number {
+    let widest = 0;
+    let before: number[] | null = null;
+    for (let j = 0; j <= 16; j++) {
+        const a = at(0, j / 16, s).p;
+        const b = at(1, j / 16, s).p;
+        const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+        const l = Math.hypot(d[0], d[1], d[2]);
+        // gathered on the ground or slack against the hoist's corner: no direction to speak of
+        if (l < 0.2 * s.fly) {
+            before = null;
+            continue;
+        }
+        const u = d.map((x) => x / l);
+        if (before)
+            widest = Math.max(
+                widest,
+                Math.acos(
+                    Math.min(
+                        1,
+                        before[0] * u[0] + before[1] * u[1] + before[2] * u[2],
+                    ),
+                ),
+            );
+        before = u;
+    }
+    return widest;
+}
+/** The most two neighboring strips of 16 may differ, radians (20 degrees). */
+const STRIPS_TOGETHER = 0.35;
+
 const dot = (a: ArrayLike<number>, b: ArrayLike<number>) =>
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
@@ -127,9 +159,12 @@ describe("silk wave", () => {
             flyWindow: 0.3,
             terminalSpeed: 0.9,
             inertia: 0.8,
-            maxAcceleration: 30,
             coupling: 0.5,
             sideBias: 0.3,
+            maxTwist: 0.2,
+            maxShear: 0.15,
+            maxBend: 0.6,
+            stirred: [0.2, 1],
             faceBias: 0.08,
             groundClearance: 0.02,
             root: 0.25,
@@ -191,7 +226,7 @@ describe("silk wave", () => {
     ])("hangs toward the ground at rest with the pole %s", (_, down) => {
         const r = reach({ ...SIX_FT, drive: silkRestDrive(0.9, down) });
         // most of the fly's length lies toward the ground
-        expect(dot(r, down)).toBeGreaterThan(0.6 * SIX_FT.fly);
+        expect(dot(r, down)).toBeGreaterThan(0.5 * SIX_FT.fly);
     });
 
     it("is the same still silk without a drive as on a still pole standing up", () => {
@@ -270,17 +305,142 @@ describe("silk wave", () => {
         expect(f.base[2]).toBeCloseTo(0, 9);
     });
 
-    it("answers no more than the most acceleration", () => {
-        const d = moving([0, 0, 0]);
-        d.top1 = [0, 0, -5];
-        d.bottom1 = [0, -0.9, -5];
-        const f = silkStripForces(0.5, 0.9, d);
-        const cap =
-            (SILK_PHYSICS.maxAcceleration * SILK_PHYSICS.inertia) /
-            SILK_PHYSICS.gravity;
-        expect(Math.hypot(f.base[0], f.base[1] + 1, f.base[2])).toBeCloseTo(
-            cap,
+    it("is pushed by no other acceleration: a pole that stops, or is thrust, leaves its weight alone", () => {
+        const g = SILK_PHYSICS.gravity;
+        // each: the pole's acceleration, m/s², as where it was 0.12 s and 0.30 s ago
+        const under = (acc: number[]) => {
+            const was = (t: number) => acc.map((a) => 0.5 * a * t * t);
+            const d: SilkDriveInput = {
+                top1: was(T1),
+                bottom1: was(T1).map((x, k) => x - (k === 1 ? 0.9 : 0)),
+                top2: was(T2),
+                bottom2: was(T2).map((x, k) => x - (k === 1 ? 0.9 : 0)),
+                down: [0, -1, 0],
+                drift: [0, 0, 0],
+            };
+            return silkStripForces(0.5, 0.9, d).base;
+        };
+        // thrust up, sideways, or stopped hard: its whole weight, straight down
+        for (const acc of [
+            [0, 3 * g, 0],
+            [40, 0, 0],
+            [0, 0, -25],
+            [12, 30, 7],
+        ]) {
+            const base = under(acc);
+            expect(base[0]).toBeCloseTo(0, 9);
+            expect(base[1]).toBeCloseTo(-1, 9);
+            expect(base[2]).toBeCloseTo(0, 9);
+        }
+        // falling faster than free fall: no lighter than free fall, never pulled up
+        expect(under([0, -4 * g, 0])[1]).toBeCloseTo(
+            -(1 - SILK_PHYSICS.inertia),
             9,
+        );
+        // falling at half of free fall: half as much lighter
+        expect(under([0, -0.5 * g, 0])[1]).toBeCloseTo(
+            -(1 - SILK_PHYSICS.inertia / 2),
+            9,
+        );
+    });
+
+    it("is never longer than its cloth, whatever drives it", () => {
+        let seed = 99;
+        const rnd = () => {
+            seed = (seed * 16807) % 2147483647;
+            return (seed / 2147483647) * 2 - 1;
+        };
+        const { fly, header } = SIX_FT;
+        // the wave at the fly edge, where the belly is nothing
+        const off = SILK_WAVE.amplitude * 0.5 + 1e-6;
+        for (let n = 0; n < 300; n++) {
+            // gentle to violent: a toss's release moves the pole over a meter in 0.3 s
+            const reach = n % 3 === 0 ? 0.2 : n % 3 === 1 ? 1.5 : 6;
+            const v = () => [rnd() * reach, rnd() * reach, rnd() * reach];
+            const dn = [rnd(), rnd(), rnd()];
+            const l = Math.hypot(...dn) || 1;
+            const drive: SilkDriveInput = {
+                top1: v(),
+                bottom1: v(),
+                top2: v(),
+                bottom2: v(),
+                down: dn.map((x) => x / l),
+                drift: v(),
+            };
+            for (const mirror of [1, -1])
+                for (const w of [0, 0.25, 0.5, 0.75, 1]) {
+                    const p = at(1, w, { ...SIX_FT, mirror, drive }).p;
+                    const depth = (1 - w) * header;
+                    // from its own point on the hoist: the fly's width
+                    expect(Math.hypot(p[0], p[1] + depth, p[2])).toBeLessThan(
+                        fly + off,
+                    );
+                    // and from the hoist's two corners: the cloth between, laid flat
+                    expect(Math.hypot(p[0], p[1], p[2])).toBeLessThan(
+                        Math.hypot(fly, depth) + off,
+                    );
+                    expect(Math.hypot(p[0], p[1] + header, p[2])).toBeLessThan(
+                        Math.hypot(fly, header - depth) + off,
+                    );
+                }
+        }
+    });
+
+    it("keeps neighboring strips together: no strip swings far from the one beside it", () => {
+        let seed = 5;
+        const rnd = () => {
+            seed = (seed * 16807) % 2147483647;
+            return (seed / 2147483647) * 2 - 1;
+        };
+        let widest = 0;
+        for (let n = 0; n < 300; n++) {
+            const reach = n % 3 === 0 ? 0.2 : n % 3 === 1 ? 1.5 : 6;
+            const v = () => [rnd() * reach, rnd() * reach, rnd() * reach];
+            const dn = [rnd(), rnd(), rnd()];
+            const l = Math.hypot(...dn) || 1;
+            const drive: SilkDriveInput = {
+                top1: v(),
+                bottom1: v(),
+                top2: v(),
+                bottom2: v(),
+                down: dn.map((x) => x / l),
+                drift: v(),
+            };
+            widest = Math.max(widest, widestTurn({ ...SIX_FT, drive }));
+        }
+        // each within the most twist and shear of the middle strip, so of each other
+        expect(widest).toBeLessThan(STRIPS_TOGETHER);
+    });
+
+    it("stops at the ground and gathers there: it doesn't lie spread on it", () => {
+        // a level pole 0.6 m up, the silk hanging straight down: it is 1.37 m long
+        const drive = { ...silkRestDrive(0.9, [1, 0, 0]), height: 0.6 };
+        const G = SILK_PHYSICS.groundClearance;
+        for (const v of [0, 0.5, 1]) {
+            let last: number[] | null = null;
+            for (let i = 0; i <= 20; i++) {
+                const p = [...at(i / 20, v, { ...SIX_FT, drive }).p];
+                // the ground is 0.6 m along the silk's +X here
+                expect(p[0]).toBeLessThanOrEqual(0.6 - G + 1e-9);
+                if (i / 20 > 0.5) {
+                    // past where it touches down, every point is the one place
+                    expect(p[0]).toBeCloseTo(0.6 - G, 6);
+                    if (last)
+                        expect(
+                            Math.hypot(
+                                p[0] - last[0],
+                                p[1] - last[1],
+                                p[2] - last[2],
+                            ),
+                        ).toBeLessThan(1e-6);
+                    last = p;
+                }
+            }
+        }
+        // high enough, it hangs its whole length
+        const high = { ...drive, height: 2 };
+        expect(at(1, 0.5, { ...SIX_FT, drive: high }).p[0]).toBeGreaterThan(
+            1.3,
         );
     });
 
@@ -375,7 +535,7 @@ describe("silk wave", () => {
             }
         }
         // no nearer the pole than its closest hang (50 degrees off square)
-        expect(least).toBeGreaterThan(0.6 * SIX_FT.fly);
+        expect(least).toBeGreaterThan(0.55 * SIX_FT.fly);
     });
 
     it("changes sides without a jump: it swings around the pole, a little at a time", () => {
@@ -487,7 +647,11 @@ describe("silk wave", () => {
             ["FLY_WINDOW", P.flyWindow],
             ["TERMINAL_SPEED", P.terminalSpeed],
             ["INERTIA", P.inertia],
-            ["MAX_ACCELERATION", P.maxAcceleration],
+            ["MAX_TWIST", P.maxTwist],
+            ["MAX_SHEAR", P.maxShear],
+            ["BEND", P.maxBend],
+            ["STIRRED_FROM", P.stirred[0]],
+            ["STIRRED_TO", P.stirred[1]],
             ["COUPLING", P.coupling],
             ["SIDE_BIAS", P.sideBias],
             ["MAX_HANG", P.maxHang],

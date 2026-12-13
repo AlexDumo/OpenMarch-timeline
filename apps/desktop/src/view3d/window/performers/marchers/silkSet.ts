@@ -23,11 +23,11 @@
  * - No shadows at any quality (props-spec.md section 7, "Rendering").
  * - Each silk's drive (`silkDrive.ts`: where its pole was a moment ago,
  *   which way the ground is, how its performer travels) and wave phases are
- *   written from the count alone into a small float texture, five texels a
+ *   written from the count alone into a small float texture, six texels a
  *   silk, so a scrub back to a count draws the same silks as playing there.
  *   A texture, not attributes: the compiled program uses 14 of the 16 vertex
  *   attribute slots WebGL2 guarantees (the instance matrix takes four), and
- *   a drive is five more.
+ *   a drive is six more.
  * - A silk stops at the ground under its performer's feet.
  */
 import * as THREE from "three";
@@ -653,7 +653,10 @@ export class SilkSet {
         bone: new Float32Array(16),
         frames: [0, 1, 2].map(() => new Float32Array(16)),
         phases: { wavePhase: 0, bellyPhase: 0 },
-        rest: silkRestDrive(1) as Record<keyof SilkDriveInput, number[]>,
+        rest: silkRestDrive(1) as SilkDriveInput & {
+            bottom1: number[];
+            bottom2: number[];
+        },
     };
     /** The slots that carry a silk, each once. */
     readonly slots: readonly number[];

@@ -14,7 +14,7 @@
  * Also how a drive is laid out for the shader: {@link SILK_DRIVE_TEXELS}
  * RGBA texels a silk ({@link writeSilkDrive}). Pure: no three.js.
  */
-import { SILK_PHYSICS, type SilkDriveInput } from "./silkWave";
+import { SILK_NO_GROUND, SILK_PHYSICS, type SilkDriveInput } from "./silkWave";
 
 type Matrix = ArrayLike<number>;
 
@@ -85,7 +85,8 @@ const S = {
         bottom2: [0, -1, 0],
         down: [0, -1, 0],
         drift: [0, 0, 0],
-    },
+        height: SILK_NO_GROUND,
+    } as SilkDriveInput,
 };
 
 /** Where `past` puts the silk point (0, y, 0), in the frame `inv` is the inverse of. */
@@ -118,7 +119,10 @@ export function silkDrive(
     turn = 0,
     out: SilkDriveInput = S.drive,
 ): SilkDriveInput {
-    const d = out as Record<keyof SilkDriveInput, number[]>;
+    const d = out as unknown as Record<
+        Exclude<keyof SilkDriveInput, "height">,
+        number[]
+    >;
     const inv = S.inv;
     if (
         !finite(now) ||
@@ -135,6 +139,7 @@ export function silkDrive(
         }
         d.down[0] = d.down[2] = 0;
         d.down[1] = -1;
+        out.height = SILK_NO_GROUND;
         return out;
     }
     pastPoint(inv, past1, 0, d.top1);
@@ -142,6 +147,7 @@ export function silkDrive(
     pastPoint(inv, past2, 0, d.top2);
     pastPoint(inv, past2, -header, d.bottom2);
     // the ground is under the performer's feet
+    out.height = now[13];
     turnInto(inv, 0, -1, 0, d.down, 0);
     const l = Math.hypot(d.down[0], d.down[1], d.down[2]) || 1;
     for (let k = 0; k < 3; k++) d.down[k] /= l;
@@ -159,7 +165,7 @@ function finite(m: Matrix): boolean {
 }
 
 /** RGBA texels a silk takes in the drive texture. */
-export const SILK_DRIVE_TEXELS = 5;
+export const SILK_DRIVE_TEXELS = 6;
 /** Floats a silk takes in the drive texture. */
 export const SILK_DRIVE_FLOATS = SILK_DRIVE_TEXELS * 4;
 
@@ -174,6 +180,9 @@ export const SILK_DRIVE_FLOATS = SILK_DRIVE_TEXELS * 4;
  * | 2     | top2    | drift z     |
  * | 3     | bottom2 | wave phase  |
  * | 4     | down    | belly phase |
+ * | 5     | height  |             |
+ *
+ * (the height in the last texel's x alone)
  */
 export function writeSilkDrive(
     data: Float32Array,
@@ -194,6 +203,9 @@ export function writeSilkDrive(
     data[o + 11] = d.drift[2];
     data[o + 15] = wavePhase;
     data[o + 19] = bellyPhase;
+    const h = d.height ?? SILK_NO_GROUND;
+    data[o + 20] = Number.isFinite(h) ? h : SILK_NO_GROUND;
+    data[o + 21] = data[o + 22] = data[o + 23] = 0;
 }
 
 /** The drive and phases {@link writeSilkDrive} wrote at float `o` of `data`. */
@@ -214,6 +226,7 @@ export function readSilkDrive(
             bottom2: v(3),
             down: v(4),
             drift: [data[o + 3], data[o + 7], data[o + 11]],
+            height: data[o + 20],
         },
         wavePhase: data[o + 15],
         bellyPhase: data[o + 19],
@@ -229,8 +242,9 @@ SilkDrive silkDriveAt(highp sampler2D tex, int silk, out vec2 phases) {
   vec4 c = texelFetch(tex, at + ivec2(2, 0), 0);
   vec4 d = texelFetch(tex, at + ivec2(3, 0), 0);
   vec4 e = texelFetch(tex, at + ivec2(4, 0), 0);
+  float height = texelFetch(tex, at + ivec2(5, 0), 0).x;
   phases = vec2(d.w, e.w);
-  return SilkDrive(a.xyz, b.xyz, c.xyz, d.xyz, e.xyz, vec3(a.w, b.w, c.w));
+  return SilkDrive(a.xyz, b.xyz, c.xyz, d.xyz, e.xyz, vec3(a.w, b.w, c.w), height);
 }
 `;
 

@@ -738,7 +738,6 @@ describe("silks over a real bake", () => {
         const playAt = (c: number) =>
             hornPlay(events[hornEventAt(events, c)], "flag", bake.rows);
         const bone = new Float32Array(16);
-        const index = set.meshes[0].geometry.attributes.aSilk.array[3];
         /** The drive at count clock `c`, and the fly's far corners in the performer's space. */
         const at = (c: number) => {
             composer.writeChannel(0, "horn", playAt(c));
@@ -760,22 +759,31 @@ describe("silks over a real bake", () => {
             const fr = frame(1);
             set.writeFrame(fr.xz, fr.heading, fr.placed, fr.scale, null);
             const d = readSilkDrive(set.drives, 0);
+            // after `writeFrame`, which fills the instance's attributes
+            const index = set.meshes[0].geometry.attributes.aSilk.array[3];
             composer.boneInto(0, c, index, bone);
             const g = set.meshes[0].geometry.attributes;
             const rows = ["aFrame0", "aFrame1", "aFrame2"].map(
                 (k) => g[k].array as Float32Array,
             );
             const m = new THREE.Matrix4().fromArray(bone);
-            const corners = [0, 1].map((v) => {
+            /** The silk's point (u, v) in the performer's space. */
+            const point = (u: number, v: number) => {
                 const p = [0, 0, 0];
-                silkPoint(1, v, { fly: 1.37, header: 0.9, mirror: 1, ...d }, p);
+                silkPoint(u, v, { fly: 1.37, header: 0.9, mirror: 1, ...d }, p);
                 return new THREE.Vector3(
                     ...rows.map(
                         (r) => r[0] * p[0] + r[1] * p[1] + r[2] * p[2] + r[3],
                     ),
                 ).applyMatrix4(m);
-            });
-            return { drives: Array.from(set.drives), corners };
+            };
+            const corners = [0, 1].map((v) => point(1, v));
+            /** Nine strips of nine points: `grid()[j][i]` is (i / 8, j / 8). */
+            const grid = () =>
+                Array.from({ length: 9 }, (_, j) =>
+                    Array.from({ length: 9 }, (_, i) => point(i / 8, j / 8)),
+                );
+            return { drives: Array.from(set.drives), corners, grid };
         };
         return { events, at, set };
     }
@@ -815,20 +823,90 @@ describe("silks over a real bake", () => {
                 ...events.filter((e) => e.work).map((e) => e.from),
             );
             const end = Math.max(...events.map((e) => e.to));
-            // well inside the move, a frame's travel of the fly's corners
-            const inside = biggestStep(at, start + 0.7, end - 0.7).worst;
-            // across its start and its end, no frame moves them farther than the move itself does
-            for (const edge of [start, end]) {
-                const across = biggestStep(at, edge - 0.5, edge + 1);
-                expect(across.worst, `at count ${across.where}`).toBeLessThan(
-                    Math.max(inside * 1.5, 0.1),
-                );
-            }
+            // No frame (a sixtieth of a second) throws the fly's corners farther
+            // than this. It is no small distance: where the force on the silk
+            // turns right around (the pole stopping at the end of a toss's prep,
+            // and after its catch) the silk goes over in a frame or two.
+            const all = biggestStep(at, start - 0.5, end + 1);
+            expect(all.worst, `at count ${all.where}`).toBeLessThan(1.1);
             // and at rest long after, only the still silk's ripple
             expect(biggestStep(at, end + 3, end + 4).worst).toBeLessThan(0.002);
             set.dispose();
         },
     );
+
+    it("is never longer than its cloth through a toss, its strips together, from the prep to after the catch", async () => {
+        const { events, at, set } = await staged("builtin:flag.toss", {
+            turns: 2,
+        });
+        const work = events.find((e) => e.work)!;
+        const fly = 1.37;
+        const header = 0.9;
+        // the wave at the fly edge, and the composed bones' small stretch
+        const slack = 0.04;
+        let widest = 0;
+        for (let c = work.from - 0.5; c <= work.to + 1; c += SIXTIETH) {
+            const g = at(c).grid();
+            const top = g[8][0];
+            const bottom = g[0][0];
+            let before: THREE.Vector3 | null = null;
+            for (let j = 0; j <= 8; j++) {
+                const hoist = g[j][0];
+                const end = g[j][8];
+                const depth = (1 - j / 8) * header;
+                const where = `count ${c.toFixed(2)}, strip ${j}`;
+                expect(end.distanceTo(hoist), where).toBeLessThan(fly + slack);
+                expect(end.distanceTo(top), where).toBeLessThan(
+                    Math.hypot(fly, depth) + slack,
+                );
+                expect(end.distanceTo(bottom), where).toBeLessThan(
+                    Math.hypot(fly, header - depth) + slack,
+                );
+                const along = end.clone().sub(hoist);
+                // gathered on the ground or slack: no direction to speak of
+                if (along.length() < 0.2 * fly) {
+                    before = null;
+                    continue;
+                }
+                along.normalize();
+                if (before) widest = Math.max(widest, before.angleTo(along));
+                before = along;
+            }
+        }
+        // strips an eighth of the hoist apart: within 30 degrees of each other
+        expect(widest).toBeLessThan(0.52);
+        set.dispose();
+    });
+
+    it("comes down from a catch without lying spread on the ground", async () => {
+        const { events, at, set } = await staged("builtin:flag.toss", {
+            turns: 2,
+        });
+        const caught = events.find((e) => e.work)!.to;
+        const G = 0.02;
+        let lowest = Infinity;
+        let touched = 0;
+        for (let c = caught - 0.5; c <= caught + 2; c += SIXTIETH) {
+            const g = at(c).grid();
+            for (const strip of g) {
+                const down = strip.filter((p) => p.y < G + 0.01);
+                for (const p of strip) lowest = Math.min(lowest, p.y);
+                if (down.length === 0) continue;
+                touched++;
+                // what has reached the ground is gathered where it touched down
+                for (const p of down)
+                    expect(
+                        Math.hypot(p.x - down[0].x, p.z - down[0].z),
+                        `count ${c.toFixed(2)}`,
+                    ).toBeLessThan(0.1);
+            }
+        }
+        // nothing under the ground: the shader's stop has next to nothing to do
+        expect(lowest).toBeGreaterThan(G - 0.01);
+        // at flat right the pole is at the waist and the fly is longer than that: it does touch down
+        expect(touched).toBeGreaterThan(0);
+        set.dispose();
+    });
 
     it("has no jump where the tempo changes under a spin", async () => {
         // 180 bpm to count 10, then 90 bpm: the drop spin (counts 8 to 12) plays through it

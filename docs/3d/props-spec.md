@@ -697,8 +697,8 @@ coupling and droop) it is **pending the ADR owner's agreement**._
 
 - A **stateless vertex-shader surface**, inserted before `skinning_vertex` in the
   existing `onBeforeCompile` chain. Each row of the grid is a strip of cloth leaving the
-  pole, and it runs the way the force on it points: gravity, less the pole's own
-  acceleration, less the drag of the air it moves through. A belly and a traveling wave
+  pole, and it runs the way the force on it points: gravity (lighter while the pole
+  falls freely), less the drag of the air it moves through. A belly and a traveling wave
   ride on top and grow with the air's speed over the cloth. So a silk hangs toward the
   ground at any pole angle, streams behind a performer who travels, trails a spin,
   carries on for a moment when the pole stops and has settled a third of a second later,
@@ -714,21 +714,33 @@ coupling and droop) it is **pending the ADR owner's agreement**._
   same silk for the same count.
 - No cloth simulation (WebGL2 has no GPU cloth path; CPU simulation is stateful and
   breaks seeking). Baked caches (VAT) only later, for named flag work [02].
-- It does not wrap the pole, fold, collide with itself or avoid the performer's body. It
-  stops at the ground under the performer's feet. No wind.
-- Each silk's drive is five texels of a small float texture, not vertex attributes: the
+- The cloth doesn't stretch: each strip is as long as its cloth, and a strip that leans
+  along the pole is drawn short, slack, so no point is farther from the hoist's corners
+  than the cloth between them. Neighboring strips stay together (each within a bounded
+  twist and lean of the middle strip), and a strip bends no more than 34 degrees from
+  one of its four steps to the next, working in from the fly.
+- It does not wrap the pole, collide with itself or avoid the performer's body. Where a
+  strip reaches the ground under the performer's feet it ends, the rest of it gathered
+  there: a silk does not lie spread on the ground. No wind.
+- Each silk's drive is six texels of a small float texture, not vertex attributes: the
   silk program uses 14 of the 16 attributes WebGL2 guarantees.
 - **Global defaults, not editable in the UI** [10]:
   - Wave: amplitude 0.055 m, wavelength 0.9 m, wave speed 0.2 m/s, speed coupling 0.25.
   - Hang and trail: windows 0.12 s (the cloth by the pole) and 0.30 s (the fly); the
-    silk streams at 45 degrees at 0.9 m/s; 0.8 of the pole's acceleration cancels
-    gravity, up to 30 m/s²; each strip follows the middle strip's motion by half; a pull
+    silk streams at 45 degrees at 0.9 m/s; free fall takes 0.8 of the silk's weight,
+    and no other acceleration pushes it; each strip follows the middle strip's motion
+    by half, and turns no more than 0.2 rad about the pole and leans no more than 0.15
+    (a sine) from it; a pull
     of 0.3 g toward the silk's own side of the pole and 0.08 g out of its face (the
     other face for a mirror image), so a force swinging through the pole's line takes
-    the silk around the pole and it never closes to a sliver; the silk hangs no closer
-    to its pole than 40 degrees (50 off square), reached over the first quarter of the
-    fly; it stops 2 cm above the ground.
+    the silk around the pole and it never closes to a sliver; a still silk hangs no
+    closer to its pole than 40 degrees (50 off square), reached over the first quarter
+    of the fly, and the pole's motion lets it lie along the pole; it stops 2 cm above the ground.
 - **Known gaps:**
+  - Where the force on a silk turns right around (a pole that stops hard, as at the end
+    of a toss's prep and just after its catch) the silk goes over in a frame or two: up
+    to about a meter at its fly corners in one frame at 60 a second. Nothing remembers
+    how fast the cloth was moving, so nothing slows it.
   - Only the hands (the Horn/Equipment channel) are played back for the earlier
     instants. The Feet, the head turn and a drummer's upper shift are read as they are
     now, so a change of Feet clip can nudge a silk once.

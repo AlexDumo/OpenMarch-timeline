@@ -222,6 +222,26 @@ const CASES: Case[] = [
         bellyPhase: 1.1,
     },
     {
+        name: "hanging from a level pole to the ground",
+        size: SIX_FT,
+        mirror: 1,
+        cut: 0,
+        silk: 12,
+        drive: { ...silkRestDrive(0.9, [1, 0, 0]), height: 0.6 },
+        wavePhase: 3.3,
+        bellyPhase: 2,
+    },
+    {
+        name: "tumbling close over the ground",
+        size: SIX_FT,
+        mirror: -1,
+        cut: 0,
+        silk: 40,
+        drive: { ...tumbling(51, 0.9), height: 0.7 },
+        wavePhase: 2.2,
+        bellyPhase: 0.4,
+    },
+    {
         name: "the swing cut's mirror image, tumbling, in the third row",
         size: SWING,
         mirror: -1,
@@ -346,9 +366,26 @@ describe("the silk's shader, run", () => {
                         got[o + 3] * normal[0] +
                         got[o + 4] * normal[1] +
                         got[o + 5] * normal[2];
-                    leastAgreement = Math.min(leastAgreement, agree);
-                    // 3 degrees: its slopes are differences over small steps
-                    expect(agree, where).toBeGreaterThan(0.9986);
+                    // cloth gathered on the ground is a point: it has no normal to compare
+                    const beside = [0, 0, 0];
+                    silkPoint(
+                        Math.max(u - 0.03, 0),
+                        v,
+                        { ...c.size, mirror: c.mirror, cut, ...d },
+                        beside,
+                    );
+                    const gathered =
+                        u > 0 &&
+                        Math.hypot(
+                            beside[0] - p[0],
+                            beside[1] - p[1],
+                            beside[2] - p[2],
+                        ) < 1e-4;
+                    if (!gathered) {
+                        leastAgreement = Math.min(leastAgreement, agree);
+                        // 3 degrees: its slopes are differences over small steps
+                        expect(agree, where).toBeGreaterThan(0.9986);
+                    }
                     const flat = silkPlanar(u, v, cut);
                     expect(got[o + 6], where).toBeCloseTo(flat[0], 5);
                     expect(got[o + 7], where).toBeCloseTo(flat[1], 4);

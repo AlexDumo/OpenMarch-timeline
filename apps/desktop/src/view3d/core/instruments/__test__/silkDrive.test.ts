@@ -11,6 +11,7 @@ import {
     writeSilkDrive,
 } from "../silkDrive";
 import {
+    SILK_NO_GROUND,
     SILK_PHYSICS,
     silkRestDrive,
     silkStripForces,
@@ -148,8 +149,8 @@ describe("silkDrive", () => {
 });
 
 describe("the drive texture", () => {
-    it("holds a drive and its phases in five texels, and reads them back", () => {
-        expect(SILK_DRIVE_TEXELS).toBe(5);
+    it("holds a drive and its phases in six texels, and reads them back", () => {
+        expect(SILK_DRIVE_TEXELS).toBe(6);
         const d: SilkDriveInput = {
             top1: [1, 2, 3],
             bottom1: [4, 5, 6],
@@ -157,6 +158,7 @@ describe("the drive texture", () => {
             bottom2: [10, 11, 12],
             down: [13, 14, 15],
             drift: [16, 17, 18],
+            height: 21,
         };
         const data = new Float32Array(SILK_DRIVE_FLOATS * 3);
         writeSilkDrive(data, SILK_DRIVE_FLOATS, d, 19, 20);
@@ -173,14 +175,17 @@ describe("the drive texture", () => {
             new Array(SILK_DRIVE_FLOATS).fill(0),
         );
         // texel by texel, as the shader unpacks them
-        expect(Array.from(data.subarray(20, 40))).toEqual([
+        expect(Array.from(data.subarray(24, 48))).toEqual([
             1, 2, 3, 16, 4, 5, 6, 17, 7, 8, 9, 18, 10, 11, 12, 19, 13, 14, 15,
-            20,
+            20, 21, 0, 0, 0,
         ]);
+        // a silk with no ground under it is given one far below
+        writeSilkDrive(data, 0, { ...d, height: undefined }, 0, 0);
+        expect(data[20]).toBe(SILK_NO_GROUND);
         const glsl = silkDriveShader(256);
-        expect(glsl).toContain("(silk % 256) * 5");
+        expect(glsl).toContain("(silk % 256) * 6");
         expect(glsl).toContain(
-            "SilkDrive(a.xyz, b.xyz, c.xyz, d.xyz, e.xyz, vec3(a.w, b.w, c.w))",
+            "SilkDrive(a.xyz, b.xyz, c.xyz, d.xyz, e.xyz, vec3(a.w, b.w, c.w), height)",
         );
         expect(glsl).toContain("phases = vec2(d.w, e.w)");
     });
