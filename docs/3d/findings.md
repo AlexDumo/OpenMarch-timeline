@@ -1207,7 +1207,7 @@ college-day,hs-day,hs-night,pro-dome`, 3 rounds, M1 Pro (14-core GPU), AC
 
 - Read: everything on costs about 0.1–0.5 ms a frame. Contact shading is
   about 0.15–0.35 ms, the haze about 0.1–0.25 ms where lamps are lit (none
-  by day), and the vignette, the dust (one draw of 2,320 points) and the
+  by day), and the vignette, the dust (one draw of 232 points) and the
   glints are inside the noise. Wall-clock frames with gl.finish stayed at
   4–7 ms on and off in the same session, well over 60 fps.
 - Idle: 0 draws in 2 s with the effects on, in all three venues. The effects

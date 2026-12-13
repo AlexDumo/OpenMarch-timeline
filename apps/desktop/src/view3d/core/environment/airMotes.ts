@@ -20,7 +20,7 @@ import { createRng } from "./random";
  * What hangs in the air under a venue's lamps, one of the viewer's extra
  * effects (`post/extraEffects.ts`; opt-in, high quality only): one `Points`
  * draw call, placed and lit in its vertex shader, so a frame costs a few
- * thousand vertices and no CPU work.
+ * hundred vertices and no CPU work.
  *
  * - **Motes**: dust indoors, insects outdoors, drifting through the air near
  *   the camera. They are lit by the same lamps as the haze (`BeamLight`), so
@@ -38,9 +38,9 @@ import { createRng } from "./random";
  */
 export const AIR_MOTES = {
     /** Motes drifting near the camera. */
-    drifting: 1600,
+    drifting: 160,
     /** Moths around each lamp head. */
-    perSwarm: 90,
+    perSwarm: 9,
     /** The motes wrap in a box this wide round the camera, meters. */
     box: 40,
     /** How tall the layer of air they hang in is, meters. */
