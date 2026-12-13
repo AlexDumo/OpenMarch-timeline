@@ -201,12 +201,20 @@ export async function drawnLanesOfTransitions(
     db: DbConnection | DbTransaction,
     transitionIds: Iterable<number>,
 ): Promise<DatabaseTimelineLane[]> {
-    const lanes = await lanesOfTransitions(db, transitionIds);
-    const riders = await riderRoutesOf(
-        db,
-        lanes.map((l) => l.route_id),
-    );
-    return lanes.filter((l) => !riders.has(l.route_id));
+    const ids = [...new Set(transitionIds)];
+    if (ids.length === 0) return [];
+    const L = schema.timeline_lanes;
+    return await db
+        .select()
+        .from(L)
+        .where(
+            and(
+                inArray(L.transition_id, ids),
+                sql`NOT ${isRiderRouteSql(L.route_id)}`,
+            ),
+        )
+        .orderBy(asc(L.transition_id), asc(L.slot_index))
+        .all();
 }
 
 /**
