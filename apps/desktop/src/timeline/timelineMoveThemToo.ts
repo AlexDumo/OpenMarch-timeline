@@ -370,15 +370,15 @@ export async function moveMarchersAndOfferFollowUp({
         keepLaterPages,
         keepUnchanged,
         afterWrite: membership
-            ? async (tx, beat, written, atCount) => {
+            ? async (tx, beat, written, edit) => {
                   const own = afterWrite
-                      ? (await afterWrite(tx, beat, written, atCount)) !== false
+                      ? (await afterWrite(tx, beat, written, edit)) !== false
                       : false;
                   const boxes = await membership.afterWrite(
                       tx,
                       beat,
                       written,
-                      atCount,
+                      edit,
                   );
                   return own || boxes;
               }
@@ -446,12 +446,12 @@ function membershipFor(
         moves,
         beat,
         // Read inside the edit, when the resolver has every earlier write but not this one
-        positionOf: (id) => {
+        positionOf: (id, at = beat) => {
             const resolver = useTimelineResolverStore.getState().resolver;
             if (!resolver) return undefined;
             // A marcher the resolver doesn't know isn't on a spot: never fail the edit over it
             try {
-                const [x, y] = editingPositionAt(resolver, id, beat);
+                const [x, y] = editingPositionAt(resolver, id, at);
                 return { x, y };
             } catch {
                 return undefined;
