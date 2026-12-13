@@ -35,6 +35,7 @@ import { toastTimelineError } from "@/timeline/timelineErrorMessages";
 import { useTimelineResolverStore } from "@/timeline/timelineStore";
 import {
     loopParamAt,
+    loopParamNear,
     loopTrack,
     slideDragTo,
     slideGrab,
@@ -323,7 +324,8 @@ export function grabSlide(t: number, at: XY): void {
 export function dragSlide(at: XY): void {
     updateSlide((s, slide) => {
         if (!slide.grab) return s;
-        const { t } = loopParamAt(slide.track, at);
+        // Followed along the loop from where the pointer was, through any crossing
+        const { t } = loopParamNear(slide.track, at, slide.grab.at);
         const next = slideDragTo(slide.grab, t, slide.track.n);
         return {
             ...s,

@@ -6,6 +6,7 @@ import type { XY } from "../../types";
 import type { KindLoop } from "../loop";
 import {
     loopParamAt,
+    loopParamNear,
     loopPointAt,
     loopTrack,
     loopWaysAt,
@@ -113,10 +114,25 @@ describe("a slide's drag", () => {
     it("stops at 8 laps either way, and comes back as soon as the pointer does", () => {
         const far = Array.from({ length: 220 }, (_, i) => i * 0.5);
         expect(dragThrough(far)).toBe(maxSlide(N));
-        // Held at 8 laps on: one spot back round the loop is one spot back
-        expect(dragThrough([...far, maxSlide(N) - 1])).toBe(maxSlide(N) - 1);
+        // Held at 8 laps, with the pointer gone on past: one spot back is one spot back
+        expect(dragThrough([...far, far.at(-1)! - 1])).toBe(maxSlide(N) - 1);
         const back = Array.from({ length: 220 }, (_, i) => -i * 0.5);
         expect(dragThrough(back)).toBe(-maxSlide(N));
+    });
+
+    it("holds at 8 laps while the pointer goes on round, never dropping back (8 spots)", () => {
+        const n = 8;
+        let drag = slideGrab(0, 0);
+        const seen: number[] = [];
+        for (let i = 1; i <= 12 * n * 4; i++) {
+            const next = slideDragTo(drag, (((i / 4) % n) + n) % n, n);
+            drag = next.drag;
+            seen.push(next.spots);
+        }
+        expect(seen.at(-1)).toBe(maxSlide(n));
+        seen.forEach((k, i) => {
+            if (i > 0) expect(k).toBeGreaterThanOrEqual(seen[i - 1]!);
+        });
     });
 
     it("starts from the slide shown: a slid shape grabbed again goes on from there", () => {
@@ -125,6 +141,45 @@ describe("a slide's drag", () => {
         // The limit counts from the shape's own spots, not from the grab
         const far = Array.from({ length: 220 }, (_, i) => 5 + i * 0.5);
         expect(dragThrough(far, 3, 5)).toBe(maxSlide(N));
+    });
+
+    it("follows a loop that crosses itself through the crossing, on the branch it's on", () => {
+        // A bow tie: slot 0 at the bottom left, the legs crossing at the middle twice
+        const bowTie: KindLoop = {
+            start: { x: -10, y: -10 },
+            legs: [
+                { at: { x: 10, y: 10 }, slot: 1 },
+                { at: { x: 10, y: -10 }, slot: 2 },
+                { at: { x: -10, y: 10 }, slot: 3 },
+                { at: { x: -10, y: -10 }, slot: 0 },
+            ],
+        };
+        const track = loopTrack(bowTie)!;
+        expect(track.n).toBe(4);
+        // Both crossings are the same point: the whole loop's nearest can't tell them apart
+        expect(near(loopPointAt(track, 0.5), loopPointAt(track, 2.5))).toBe(
+            true,
+        );
+        let drag = slideGrab(0, 0);
+        let slid = 0;
+        for (let i = 1; i <= 40; i++) {
+            const pointer = loopPointAt(track, i / 10);
+            const { t } = loopParamNear(track, pointer, drag.at);
+            const next = slideDragTo(drag, t, track.n);
+            drag = next.drag;
+            slid = next.spots;
+            expect(drag.at).toBeCloseTo(i / 10, 9);
+        }
+        // Once round, crossing twice: a lap, not one short
+        expect(slid).toBe(4);
+    });
+
+    it("takes the pointer where it went when another part of the loop is plainly nearer", () => {
+        const track = loopTrack(circle)!;
+        // From slot 0's spot straight to slot 6's, across the circle
+        expect(loopParamNear(track, spots[6]!, 0).t).toBeCloseTo(6, 6);
+        // Near where it was, the way round nearest it
+        expect(loopParamNear(track, spots[11]!, 0.2).t).toBeCloseTo(-1, 6);
     });
 
     it("unwraps to the nearest way round", () => {

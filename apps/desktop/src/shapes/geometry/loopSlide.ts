@@ -8,8 +8,8 @@ import { loopSpot, loopSpots, MAX_WALK_LAPS, walkEndSlot } from "./loopWalk";
  * loop itself, is grabbed and dragged along the loop, and the whole membership slides with it,
  * snapped to spots; dragged on past a full loop, it goes round again, up to `MAX_WALK_LAPS` laps.
  * Here is what the drag reads off the loop: how far round it a point on the field is, measured in
- * spots (`LoopTrack`, `loopParamAt`), and how far a drag has slid (`slideOf`). Everything here is
- * pure, in field units.
+ * spots (`LoopTrack`, `loopParamAt`, `loopParamNear`), and how far a drag has slid (`slideDragTo`).
+ * Everything here is pure, in field units.
  */
 
 /** How many pieces an arc leg is followed in, to measure and draw it */
@@ -99,6 +99,53 @@ export function loopParamAt(
     return { t: ((best.t % n) + n) % n, off: best.off };
 }
 
+/** How far either way, in spots, `loopParamNear` looks for the pointer along the loop */
+const nearReach = (n: number): number => Math.min(n / 4, 2);
+
+/**
+ * How far round `track` the pointer at `p` is, followed along the loop from where it was (`near`,
+ * in spots, unwrapped: laps counted): the nearest point of the loop within a little way of `near`,
+ * so a loop that crosses itself (a figure 8) is followed through the crossing on the branch the
+ * drag is on, never jumping to the other. When some other part of the loop is nearer the pointer
+ * by more than a spot's length, the pointer has gone there, and it's taken there. `t` comes back
+ * unwrapped, the way round nearest `near`.
+ */
+export function loopParamNear(
+    track: LoopTrack,
+    p: XY,
+    near: number,
+): { readonly t: number; readonly off: number } {
+    const { points, at, n } = track;
+    const reach = nearReach(n);
+    let best = { t: near, off: Infinity };
+    let length = 0;
+    for (let i = 0; i + 1 < points.length; i++) {
+        const a = points[i]!;
+        const b = points[i + 1]!;
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const len2 = dx * dx + dy * dy;
+        length += Math.sqrt(len2);
+        // This piece's stretch of the loop, the way round nearest `near`, within reach of it
+        const span = at[i + 1]! - at[i]!;
+        const from = nearestRound(at[i]!, near, n);
+        const lo = Math.max(from, near - reach);
+        const hi = Math.min(from + span, near + reach);
+        if (lo > hi + 1e-12) continue;
+        const sLo = span > 0 ? (lo - from) / span : 0;
+        const sHi = span > 0 ? (hi - from) / span : 1;
+        const onPiece =
+            len2 > 0 ? ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2 : 0;
+        const s = Math.max(sLo, Math.min(sHi, onPiece));
+        const off = Math.hypot(a.x + dx * s - p.x, a.y + dy * s - p.y);
+        if (off < best.off) best = { t: from + span * s, off };
+    }
+    const whole = loopParamAt(track, p);
+    return whole.off + length / n < best.off
+        ? { t: nearestRound(whole.t, near, n), off: whole.off }
+        : best;
+}
+
 /** The point `t` spots round `track` (any number, laps wrapped) */
 export function loopPointAt(track: LoopTrack, t: number): XY {
     const { points, at, n } = track;
@@ -138,13 +185,15 @@ export const nearestRound = (t: number, near: number, n: number): number =>
 export const maxSlide = (n: number): number => MAX_WALK_LAPS * n;
 
 /**
- * A slide's drag: where on the loop it was grabbed (`t0`, in spots), the slide then (`from`), and
- * how far round the pointer has been followed since (`last`, unwrapped: past `t0 + n` on the
- * second lap)
+ * A slide's drag: where on the loop it was grabbed (`t0`, in spots), the slide then (`from`), where
+ * the pointer is along the loop (`at`, followed from the grab, unwrapped: past `t0 + n` on the
+ * second lap), and how far round the drag counts (`last`): it goes as the pointer goes, but holds
+ * at `maxSlide` either way, and comes back as soon as the pointer turns back
  */
 export interface SlideDrag {
     readonly t0: number;
     readonly from: number;
+    readonly at: number;
     readonly last: number;
 }
 
@@ -152,12 +201,14 @@ export interface SlideDrag {
 export const slideGrab = (t: number, from: number): SlideDrag => ({
     t0: t,
     from,
+    at: t,
     last: t,
 });
 
 /**
- * The drag followed to `t` (in `[0, n)`): the way round nearest where it was, held within
- * `maxSlide` either way, and the slide it gives, snapped to the nearest spot
+ * The drag followed to `t` (in spots round the loop, any lap: from `loopParamNear`, or in `[0, n)`):
+ * the pointer taken the way round nearest where it was, the drag moved as far as it went, held
+ * within `maxSlide` either way, and the slide it gives, snapped to the nearest spot
  */
 export function slideDragTo(
     drag: SlideDrag,
@@ -167,12 +218,13 @@ export function slideDragTo(
     const limit = maxSlide(n);
     const low = drag.t0 - drag.from - limit;
     const high = drag.t0 - drag.from + limit;
-    const last = Math.max(low, Math.min(high, nearestRound(t, drag.last, n)));
+    const at = nearestRound(t, drag.at, n);
+    const last = Math.max(low, Math.min(high, drag.last + (at - drag.at)));
     const spots = Math.max(
         -limit,
         Math.min(limit, drag.from + Math.round(last - drag.t0)),
     );
-    return { drag: { ...drag, last }, spots: spots === 0 ? 0 : spots };
+    return { drag: { ...drag, at, last }, spots: spots === 0 ? 0 : spots };
 }
 
 /** Where each member stands slid `spots` spots round from its start slot, in their order */
