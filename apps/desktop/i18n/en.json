@@ -3497,11 +3497,11 @@
             "destinationShapeUnsuitable": "That destination doesn't fit the transition. A follow-the-leader transition can't end on a block, and a block needs at least as many places as the transition has slots.",
             "followLeaderBlock": "A follow-the-leader transition can't end on a block. Choose a line, curve, circle or box instead.",
             "followLeaderNeedsShape": "A follow-the-leader transition needs a shape to follow.",
-            "heldConflict": "{count, plural, =1 {{names} is {held} on {pages}. {clearThisPage} to remove the hold, or drag inside it to move it.} other {{names} are {held} on {pages}. {clearThisPage} to remove the holds, or drag inside them to move them.}}",
+            "heldConflict": "{count, plural, =1 {{names} is {held} on {pages}. {clearThisPage} to remove the hold, or edit the page it starts from to move it.} other {{names} are {held} on {pages}. {clearThisPage} to remove the holds, or edit the page they start from to move them.}}",
             "heldHoldsOverlap": "A marcher can't have two {held} holds over the same counts.",
             "heldPages": "{count, plural, =1 {Page {pages}} other {Pages {pages}}}",
             "legacyConvertedTimeline": "This file was converted to timelines by an earlier development build, which put several page moves in one timeline, so it can't be edited. Convert it again: open its backup (the file saved next to it before the conversion).",
-            "moveInHeldHold": "That would put a move inside a {held} hold. {clearThisPage} to remove the hold, or drag inside it to move it.",
+            "moveInHeldHold": "That would put a move inside a {held} hold. {clearThisPage} to remove the hold, or edit the page it starts from to move it.",
             "notJoined": {
                 "marcherCount": "{count, plural, one {# marcher} other {# marchers}}",
                 "message": "{names} couldn't join their moves: {reason}.",

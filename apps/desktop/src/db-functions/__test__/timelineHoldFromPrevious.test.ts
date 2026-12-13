@@ -1380,7 +1380,7 @@ describeDbTests("The E-H1 refusal names who and where", (it) => {
             (r) => r.id === a,
         )!;
         expect(timelineErrorMessage(error)).toBe(
-            `${m.drill_prefix}${m.drill_order} is Held on Page 3. Clear this page to remove the hold, or drag inside it to move it.`,
+            `${m.drill_prefix}${m.drill_order} is Held on Page 3. Clear this page to remove the hold, or edit the page it starts from to move it.`,
         );
     });
 });
@@ -2305,7 +2305,7 @@ describeDbTests(
             ]).catch((e: unknown) => e);
             expect(timelineErrorCode(error)).toBe("E-H1");
             expect(timelineErrorMessage(error)).toBe(
-                `${await nameOf(db, c)} is Held on Page 1. Clear this page to remove the hold, or drag inside it to move it.`,
+                `${await nameOf(db, c)} is Held on Page 1. Clear this page to remove the hold, or edit the page it starts from to move it.`,
             );
             expect(await snapshotWithHomes(db)).toEqual(rows);
         });

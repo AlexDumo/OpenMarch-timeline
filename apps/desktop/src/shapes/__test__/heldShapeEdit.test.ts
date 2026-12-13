@@ -25,9 +25,9 @@ import { writePlacement } from "../tool/shapePlacement";
 
 /**
  * A box placed on page 2 and Held through page 3 (owner, 2026-11-15: a hold links counts, a shape
- * only arranges marchers), then changed on page 3 through the shape tool's write: the change goes
- * to page 2, members and recipe (at page 2's count), and page 3 gets no copy of its own. A box only partly Held there
- * is edited too (#1460, rule A; both rules: heldShapeRules.test.ts).
+ * only arranges marchers), then changed on page 3 through the shape tool's write: the held members
+ * walk to their new spots during page 3, page 2 is untouched, and page 3 gets its own copy of the
+ * recipe (#1460, owner 2026-12-13: held marchers walk; more cases in heldShapeRules.test.ts).
  */
 
 afterEach(() => stopTimelineResolver());

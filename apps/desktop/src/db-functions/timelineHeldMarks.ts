@@ -353,23 +353,37 @@ export async function restoreHoldsNotWalkedInTransaction(
             .all();
         if (walked.length > 0) continue;
         if (restId !== null) await tx.delete(h).where(eq(h.id, restId));
+        // Its own row only: ids are reused (no AUTOINCREMENT), so a deleted hold's id may now
+        // belong to another marcher's rest (review on #1720)
         const [kept] = await tx
             .select({ id: h.id })
             .from(h)
-            .where(eq(h.id, mark.id))
+            .where(
+                and(
+                    eq(h.id, mark.id),
+                    eq(h.marcher_id, mark.marcherId),
+                    eq(h.start_beat, mark.start),
+                ),
+            )
             .all();
-        if (kept)
+        if (kept) {
             await tx
                 .update(h)
                 .set({ end_beat: mark.end })
                 .where(eq(h.id, mark.id));
-        else
-            await tx.insert(h).values({
-                id: mark.id,
-                marcher_id: mark.marcherId,
-                start_beat: mark.start,
-                end_beat: mark.end,
-                style: mark.style ?? null,
-            });
+            continue;
+        }
+        const [taken] = await tx
+            .select({ id: h.id })
+            .from(h)
+            .where(eq(h.id, mark.id))
+            .all();
+        await tx.insert(h).values({
+            ...(taken ? {} : { id: mark.id }),
+            marcher_id: mark.marcherId,
+            start_beat: mark.start,
+            end_beat: mark.end,
+            style: mark.style ?? null,
+        });
     }
 }

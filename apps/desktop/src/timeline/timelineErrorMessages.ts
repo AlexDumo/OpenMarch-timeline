@@ -113,7 +113,7 @@ export const TIMELINE_ERROR_MESSAGES: Readonly<
     "E-H1": {
         key: "timeline.errors.moveInHeldHold",
         defaultMessage:
-            "That would put a move inside a {held} hold. {clearThisPage} to remove the hold, or drag inside it to move it.",
+            "That would put a move inside a {held} hold. {clearThisPage} to remove the hold, or edit the page it starts from to move it.",
     },
     "E-H3": {
         key: "timeline.errors.heldHoldsOverlap",
@@ -180,7 +180,7 @@ export function isLegacyConversionViolation(error: unknown): boolean {
 export const HELD_CONFLICT_MESSAGE: TimelineErrorMessage = {
     key: "timeline.errors.heldConflict",
     defaultMessage:
-        "{count, plural, =1 {{names} is {held} on {pages}. {clearThisPage} to remove the hold, or drag inside it to move it.} other {{names} are {held} on {pages}. {clearThisPage} to remove the holds, or drag inside them to move them.}}",
+        "{count, plural, =1 {{names} is {held} on {pages}. {clearThisPage} to remove the hold, or edit the page it starts from to move it.} other {{names} are {held} on {pages}. {clearThisPage} to remove the holds, or edit the page they start from to move them.}}",
 };
 
 /** The marchers and pages a hold message names, as its arguments. */
