@@ -136,8 +136,8 @@ const arrangeParams = z
             ),
         spacing_steps: z
             .number()
+            .finite()
             .positive()
-            .max(100)
             .optional()
             .describe(
                 `For the space ops only: steps between neighbors (the Steps box). The one nearest side 1 (space_side_to_side) or the back (space_front_to_back) stays, the others follow toward side 2 or the front. ${N_TO_5_HINT}`,

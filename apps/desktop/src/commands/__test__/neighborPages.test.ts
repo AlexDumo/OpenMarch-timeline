@@ -302,6 +302,75 @@ describeDbTests("neighbor page commands", (it) => {
         expect(now()).toEqual(before);
     });
 
+    it("copy_positions from Home, a held page or the page before copies their spots; all leaves props", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        await startTimelineResolver(db);
+        const flags = pageFlags((await readShowTiming(db)).pages);
+        const home = flags[0]!.page.id;
+        const [page1, page2, page4] = await Promise.all(
+            [1, 9, 25].map((start) => pageStarting(db, start)),
+        );
+        // Page 4 holds them: its spots are page 3's
+        expect(
+            (
+                await agent(db, clearPositionsCommand, {
+                    performers: [8, 9],
+                    page: page4,
+                })
+            ).result.ok,
+        ).toBe(true);
+        await place(db, page1, [
+            { performer: 8, x_steps: -10, y_steps: 10 },
+            { performer: 9, x_steps: 10, y_steps: 10 },
+        ]);
+        const onPage2 = () => [positionAt(8, 17), positionAt(9, 17)];
+        for (const [from, beat] of [
+            [home, 0],
+            [page4, 33],
+            [page1, 9],
+        ] as const) {
+            const spots = [positionAt(8, beat), positionAt(9, beat)];
+            const { result } = await agent(db, copyPositionsCommand, {
+                performers: [8, 9],
+                page: page2,
+                from: { page: from },
+            });
+            expect(result).toMatchObject({ ok: true });
+            await timelineResolverSettled();
+            expect(onPage2()).toEqual(spots);
+        }
+        // "all" is the performers: a prop stays where it is
+        const firstBeat = await db
+            .select({ id: schema.beats.id })
+            .from(schema.beats)
+            .orderBy(schema.beats.position)
+            .get();
+        const [prop] = await createItems({
+            db,
+            newItems: [
+                {
+                    kind: "equipment",
+                    home: [100, 100],
+                    beatId: firstBeat!.id,
+                    geometry: { outlineType: "rectangle", width: 2, depth: 1 },
+                },
+            ],
+        });
+        await timelineResolverSettled();
+        const propSpot = positionAt(prop!.marcher_id, 17);
+        const { result } = await agent(db, copyPositionsCommand, {
+            performers: "all",
+            page: page2,
+            from: { page: home },
+        });
+        expect(result).toMatchObject({ ok: true });
+        await timelineResolverSettled();
+        expect(positionAt(prop!.marcher_id, 17)).toEqual(propSpot);
+        expect(onPage2()).toEqual([positionAt(8, 0), positionAt(9, 0)]);
+    });
+
     it("refuses the first page, unknown pages and an empty list, writing nothing", async ({
         db,
         marchersAndPages: _,

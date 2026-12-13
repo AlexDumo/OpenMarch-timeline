@@ -420,14 +420,52 @@ describeDbTests("position commands", (it) => {
             ],
             when: { page },
         });
-        await run({
-            performers: [8, 9, 10],
+        await timelineResolverSettled();
+        const performers = [8, 9, 10];
+        const spaced = {
+            performers,
             op: "space_side_to_side",
             spacing_steps: 2,
-        });
+        };
+        const placed = await getCurrentUndoGroup(db);
+        // A dry run writes nothing
+        for (const params of [
+            spaced,
+            { performers, op: "rotate", degrees: 90 },
+        ]) {
+            const { result } = await runCommand(
+                arrangePerformersCommand,
+                { ...params, when: { page } },
+                { surface: "agent", db, dryRun: true },
+            );
+            expect(result.ok).toBe(true);
+        }
+        expect(await getCurrentUndoGroup(db)).toBe(placed);
+        expectSteps(8, 3, 4);
+        await run(spaced);
+        expect(await getCurrentUndoGroup(db)).toBe(placed + 1);
         expectSteps(9, 0, 6);
         expectSteps(8, 2, 4);
         expectSteps(10, 4, 2);
+        for (const [step, x8] of [
+            [performUndo, 3],
+            [performRedo, 2],
+            [performUndo, 3],
+        ] as const) {
+            await step(db);
+            await timelineResolverSettled();
+            expectSteps(8, x8, 4);
+        }
+
+        // Flips about a point of their box: its front edge, then its side 2 edge
+        await run({ performers, op: "mirror_front_to_back", pivot: "front" });
+        expectSteps(8, 3, 0);
+        expectSteps(9, 0, -2);
+        expectSteps(10, 10, 2);
+        await run({ performers, op: "mirror_side_to_side", pivot: "side_2" });
+        expectSteps(8, 17, 0);
+        expectSteps(9, 20, -2);
+        expectSteps(10, 10, 2);
     });
 
     it("the person's Distribute with the Steps box runs the same command on their selection", async ({
@@ -470,6 +508,12 @@ describeDbTests("position commands", (it) => {
         await timelineResolverSettled();
         for (const { marcher_id, x, y } of expected)
             expect(positionAt(marcher_id, 17)).toEqual([x, y]);
+        // The Steps box has no upper limit, as before it ran through Arrange
+        await arrangeSelection({
+            op: "space_side_to_side",
+            spacing_steps: 120,
+        });
+        expect(await getCurrentUndoGroup(db)).toBe(group + 2);
     });
 
     it("refuses degrees and spacing_steps where they don't belong, naming them", async ({
