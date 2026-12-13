@@ -728,6 +728,31 @@ export async function readAllShapeRecipes(
     );
 }
 
+/**
+ * Every mark of the shapes `shapeKeys`, with their members: their shapes, and an ungroup mark a
+ * shape became where it was ungrouped (it keeps the key); not order marks
+ */
+export async function readShapeMarks(
+    db: DbConnection | DbTransaction,
+    shapeKeys: readonly number[],
+): Promise<StoredShapeRecipe[]> {
+    if (shapeKeys.length === 0) return [];
+    const rows = await db
+        .select({ id: recipes.id })
+        .from(recipes)
+        .where(
+            and(
+                inArray(recipes.shape_key, [...new Set(shapeKeys)]),
+                notInArray(recipes.kind, [...ORDER_MARK_KINDS]),
+            ),
+        )
+        .all();
+    return recipesById(
+        db,
+        rows.map((r) => r.id),
+    );
+}
+
 /** Recipes by id, with their members in slot order */
 async function recipesById(
     db: DbConnection | DbTransaction,

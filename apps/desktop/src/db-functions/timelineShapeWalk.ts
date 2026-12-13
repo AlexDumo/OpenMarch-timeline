@@ -1,0 +1,275 @@
+/**
+ * **Walk round a shape**, the writer (bean council D3, #1208): each member of a placed loop shape
+ * goes the same number of spots round it over a move, as an end spot, an exact path and a link
+ * (the rows are described in `shapeWalkUpkeep.ts`, which keeps them true after every edit). The
+ * palette's "Walk round shape" runs it until the slide gesture (P7) does.
+ */
+import { and, eq, inArray, sql } from "drizzle-orm";
+import { createResolver, type ExactPath } from "@openmarch/core";
+import * as schema from "@om-electron/database/migrations/schema";
+import { readTimelineTables } from "@/timeline/timelineRows";
+import { isUngrouped } from "@/shapes/placed/placedBox";
+import {
+    isWalkCount,
+    loopSpot,
+    loopSpots,
+    MAX_WALK_LAPS,
+    walkEndSlot,
+} from "@/shapes/geometry/loopWalk";
+import type { DbConnection, DbTransaction } from "./types";
+import { sameBeat } from "./shapeRecipes";
+import {
+    claimedBy,
+    deriveSites,
+    linkData,
+    loopOf,
+    markInForce,
+    marksOf,
+    SHAPE_WALK_ROLE,
+    startSlot,
+    type PositionAt,
+    type ShapeWalkLink,
+    type WalkEndReason,
+    type WalkSite,
+} from "./shapeWalkUpkeep";
+import { setExactPathsInTransaction } from "./timelineExactPaths";
+import {
+    moveMarchersInTarget,
+    type TimelineEditTarget,
+    type TimelineMoveResult,
+} from "./timelineMoves";
+import { refuse } from "./timelineErrors";
+
+/** What writing a walk did */
+export interface ShapeWalkWritten {
+    /** The members now walking round the shape, with their routes */
+    readonly walking: readonly { marcherId: number; routeId: number }[];
+    /** The members that walk straight to their spot instead, and why */
+    readonly straight: readonly {
+        marcherId: number;
+        reason: WalkEndReason | "notWholeMove" | "refused";
+    }[];
+}
+
+/**
+ * Writes the walks round shape `shapeKey` of `marcherIds` over the moves that bring them to count
+ * `endBeat`, `spots` spots round its loop each, with their links: one exact path per member on its
+ * own lane (`setExactPathsInTransaction`, one resolver for them all) and a `recipe` link on its
+ * route. The members' end spots are the caller's to write first (`walkShapeRound`). A member whose
+ * walk can't be made walks straight to its spot, as before: no move of its own ending there that
+ * it starts, its move not starting at or after the shape's mark, not in the shape there, or one
+ * the path writer would refuse (a shared spot, follow-the-leader).
+ */
+export async function writeShapeWalksInTransaction({
+    tx,
+    shapeKey,
+    endBeat,
+    spots,
+    marcherIds,
+}: {
+    tx: DbTransaction;
+    shapeKey: number;
+    endBeat: number;
+    spots: number;
+    marcherIds: readonly number[];
+}): Promise<ShapeWalkWritten> {
+    const A = schema.timeline_assignments;
+    const T = schema.timeline_transitions;
+    const link: ShapeWalkLink = {
+        v: 1,
+        shapeKey,
+        role: SHAPE_WALK_ROLE,
+        spots,
+    };
+    const straight: {
+        marcherId: number;
+        reason: WalkEndReason | "notWholeMove" | "refused";
+    }[] = [];
+    const ids = [...new Set(marcherIds)];
+    if (ids.length === 0) return { walking: [], straight };
+    const rows = await tx
+        .select({ row: A, transition: T })
+        .from(A)
+        .innerJoin(T, eq(T.id, A.transition_id))
+        .where(
+            and(
+                inArray(A.marcher_id, ids),
+                sql`abs(${A.end_beat} - ${endBeat}) < 1e-9`,
+            ),
+        )
+        .all();
+    const sites: (Pick<WalkSite, "link" | "lane" | "marcherId"> & {
+        timelineId: number;
+    })[] = [];
+    for (const marcherId of ids) {
+        // The row that plays at the count: the top layer's, then the latest to start
+        const mine = rows
+            .filter((r) => r.row.marcher_id === marcherId)
+            .sort(
+                (a, b) =>
+                    b.row.layer - a.row.layer ||
+                    b.row.start_beat - a.row.start_beat,
+            )[0];
+        // A walk is a whole move: the member starts it, from the move's start
+        if (!mine || mine.row.start_beat !== mine.transition.start_beat) {
+            straight.push({ marcherId, reason: "notWholeMove" });
+            continue;
+        }
+        sites.push({
+            link,
+            marcherId,
+            timelineId: mine.transition.timeline_id,
+            lane: {
+                transitionId: mine.transition.id,
+                slot: mine.row.slot_index,
+                start: mine.transition.start_beat,
+                end: mine.transition.end_beat,
+                ftl: mine.transition.path_style === "follow_the_leader",
+            },
+        });
+    }
+    const derived = await deriveSites(tx, sites);
+    const toWrite: { site: (typeof sites)[number]; path: ExactPath }[] = [];
+    sites.forEach((site, i) => {
+        const d = derived[i]!;
+        if ("ended" in d)
+            straight.push({ marcherId: site.marcherId!, reason: d.ended });
+        else toWrite.push({ site, path: d.path });
+    });
+    const written = await setExactPathsInTransaction({
+        tx,
+        paths: toWrite.map(({ site, path }) => ({
+            timelineId: site.timelineId,
+            marcherId: site.marcherId!,
+            path,
+        })),
+        skipRefused: true,
+    });
+    const walking: { marcherId: number; routeId: number }[] = [];
+    const S = schema.timeline_route_sources;
+    for (let i = 0; i < toWrite.length; i++) {
+        const { site } = toWrite[i]!;
+        const w = written[i]!;
+        if (!w.written || w.transitionId !== site.lane!.transitionId) {
+            straight.push({ marcherId: site.marcherId!, reason: "refused" });
+            continue;
+        }
+        await tx.insert(S).values({
+            route_id: w.routeId,
+            kind: "recipe",
+            source_route_id: null,
+            data: linkData(shapeKey, spots),
+        });
+        walking.push({ marcherId: site.marcherId!, routeId: w.routeId });
+    }
+    return { walking, straight };
+}
+
+/** Where a walk written through `target` starts: the start of its window or page */
+export function walkStartOf(target: TimelineEditTarget): number | null {
+    switch (target.kind) {
+        case "range":
+            return target.start;
+        case "point":
+            return target.box.start;
+        case "count":
+            return target.window.start;
+        default:
+            return null;
+    }
+}
+
+/** What `walkShapeRound` did */
+export interface ShapeWalkResult extends ShapeWalkWritten {
+    readonly moves: TimelineMoveResult;
+}
+
+/**
+ * **Walk round shape** (the palette's test hook until the slide gesture, P7): shape `shapeKey`'s
+ * members each go `spots` spots round its loop over the edit window `target`, as one undo step.
+ * The shape is taken as it stands where the window starts (its mark in force there); each member
+ * starts from its spot there and lands on the spot `spots` on, written as a canvas edit to the
+ * window's end (`moveMarchersInTarget`, every member set, the ones landing where they stood too),
+ * then its walk and link (`writeShapeWalksInTransaction`).
+ *
+ * Refused (`E-ARGS`, nothing written): a target that isn't a window, a page or a count; no mark of
+ * the shape at or before the window's start; a mark of it inside the window (the shape changes
+ * there: a walk goes round a shape as it stands); a shape with no loop; or `spots` 0 or past
+ * `MAX_WALK_LAPS` laps.
+ */
+export async function walkShapeRound({
+    db,
+    target,
+    shapeKey,
+    spots,
+}: {
+    db: DbConnection;
+    target: TimelineEditTarget;
+    shapeKey: number;
+    spots: number;
+}): Promise<ShapeWalkResult> {
+    const start = walkStartOf(target);
+    if (start === null) refuse("a walk round a shape needs a window or a page");
+    const end =
+        target.kind === "range"
+            ? target.end
+            : target.kind === "point" || target.kind === "count"
+              ? target.beat
+              : start;
+    const marks = (await marksOf(db, [shapeKey])).get(shapeKey) ?? [];
+    const mark = markInForce(marks, start);
+    if (!mark || isUngrouped(mark))
+        refuse("the shape isn't placed where the walk starts");
+    if (marks.some((m) => m.beat > start + 1e-9 && m.beat <= end + 1e-9))
+        refuse("the shape changes inside the walk");
+    const loop = loopOf(mark);
+    if (!loop) refuse("the shape has no loop to walk round");
+    const n = loopSpots(loop);
+    if (!isWalkCount(n, spots))
+        refuse(`a walk goes 1 to ${n * MAX_WALK_LAPS} spots round either way`);
+    // Each member's start spot, as the upkeep works it out (one resolver, only when carried)
+    const carried = !sameBeat(mark.beat, start);
+    const resolver = carried
+        ? createResolver((await readTimelineTables(db)).snapshot)
+        : null;
+    const positionAt: PositionAt = (m, beat) =>
+        resolver!.positionAt(m, beat) as [number, number];
+    const taken = claimedBy(db)(shapeKey);
+    const moves: { marcherId: number; x: number; y: number }[] = [];
+    for (const member of mark.members) {
+        if (carried && (await taken(member.marcherId, mark.beat, start)))
+            continue;
+        const slot = startSlot(
+            mark,
+            loop,
+            member.marcherId,
+            start,
+            positionAt,
+        )!;
+        const at = loopSpot(loop, walkEndSlot(n, slot, spots))!;
+        moves.push({ marcherId: member.marcherId, x: at.x, y: at.y });
+    }
+    let written: ShapeWalkWritten = { walking: [], straight: [] };
+    const memberIds = new Set(moves.map((m) => m.marcherId));
+    const result = await moveMarchersInTarget({
+        db,
+        target,
+        moves,
+        keepUnchanged: true,
+        afterWrite: async (tx, beat, ids) => {
+            const these = await writeShapeWalksInTransaction({
+                tx,
+                shapeKey,
+                endBeat: beat,
+                spots,
+                marcherIds: ids.filter((id) => memberIds.has(id)),
+            });
+            written = {
+                walking: [...written.walking, ...these.walking],
+                straight: [...written.straight, ...these.straight],
+            };
+            return these.walking.length > 0;
+        },
+    });
+    return { ...written, moves: result };
+}

@@ -23,6 +23,7 @@ import {
     readHeldUpkeepBefore,
 } from "./timelineHeldUpkeep";
 import { keepShapeRecipesTrueInTransaction } from "./shapeRecipeUpkeep";
+import { keepLinkedWalksTrueInTransaction } from "./shapeWalkUpkeep";
 import {
     bumpTimelineDisplayVersion,
     historyStatementTable,
@@ -341,6 +342,10 @@ export const transactionWithHistory = async <T>(
                 // the edit's undo step, in place of the old cascade from moves (ADR 0006 revision
                 // of 2026-11-22, §4); read from the change log, before it's drained below
                 await keepShapeRecipesTrueInTransaction(tx);
+                // Walks round a shape follow their shape's marks and their members' rows: each
+                // link whose shape or member the edit changed is worked out again, or ends (bean
+                // council D3, #1208)
+                await keepLinkedWalksTrueInTransaction(tx, groupBefore);
                 // And again for any row the upkeep wrote (nothing to do when it wrote none)
                 await keepLayersTrueInTransaction(tx, groupBefore);
 
