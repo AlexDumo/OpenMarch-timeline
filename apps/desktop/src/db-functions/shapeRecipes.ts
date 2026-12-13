@@ -1,6 +1,10 @@
 import { and, eq, inArray, notInArray, sql } from "drizzle-orm";
 import * as schema from "@om-electron/database/migrations/schema";
 import { markOrderModelInTransaction } from "./timelineLanes";
+import {
+    noteShapeMarkInserted,
+    noteShapeMarksEdited,
+} from "./shapeMarksEdited";
 import type { DbConnection, DbTransaction } from "./types";
 
 /**
@@ -62,6 +66,26 @@ export const recipesAtBeat = (beat: number) =>
     sql`${recipes.beat} BETWEEN ${beat - 1e-9} AND ${beat + 1e-9}`;
 
 /**
+ * Notes the shapes of the recipes `where` selects as edited in `tx` (`shapeMarksEdited.ts`), read
+ * before the write that changes or deletes them, so the turn upkeep after the edit lays their
+ * turning moves again
+ */
+async function noteRecipesEdited(
+    tx: DbTransaction,
+    where: ReturnType<typeof and>,
+): Promise<void> {
+    const rows = await tx
+        .selectDistinct({ key: recipes.shape_key })
+        .from(recipes)
+        .where(where)
+        .all();
+    noteShapeMarksEdited(
+        tx,
+        rows.map((r) => r.key),
+    );
+}
+
+/**
  * Saves a recipe for `members` at count `beat`, replacing `replaces` when given (an edited recipe
  * keeps its id and its shape key). Every member is listed, whichever move brings it there or none
  * (§1.3). They leave the other recipes of their class at the count (shapes and ungroup marks one
@@ -119,6 +143,7 @@ export async function saveShapeRecipeInTransaction({
             .run();
         await tx.delete(members).where(eq(members.recipe_id, replaces)).run();
         id = replaces;
+        await noteRecipesEdited(tx, eq(recipes.id, id));
     } else {
         // The id SQLite would give it, written out so a new shape's key can be its own id
         const next = await tx
@@ -130,6 +155,10 @@ export async function saveShapeRecipeInTransaction({
             .insert(recipes)
             .values({ ...values, id, shape_key: shapeKey ?? id })
             .run();
+        // A new mark of a shape placed before may stand between two of its marks: the turn
+        // upkeep gives it its share of the turn between them (D5)
+        if (shapeKey !== undefined) noteShapeMarkInserted(tx, { id, shapeKey });
+        else noteShapeMarksEdited(tx, [id]);
     }
 
     // Out of the other recipes at its count
@@ -192,6 +221,23 @@ async function takeOutOfOthers(
         .select({ id: recipes.id })
         .from(recipes)
         .where(and(recipesAtBeat(beat), notInArray(recipes.id, [id]), kinds));
+    await noteRecipesEdited(
+        tx,
+        and(
+            inArray(
+                recipes.id,
+                tx
+                    .select({ id: members.recipe_id })
+                    .from(members)
+                    .where(
+                        and(
+                            inArray(members.recipe_id, others),
+                            inArray(members.marcher_id, [...marcherIds]),
+                        ),
+                    ),
+            ),
+        ),
+    );
     await tx
         .delete(members)
         .where(
@@ -279,6 +325,7 @@ export async function dropOrderMarksInTransaction(
     if (end === undefined) return;
     const marks = await orderMarksAtBeat(tx, end);
     if (marks.length === 0) return;
+    await noteRecipesEdited(tx, and(inArray(recipes.id, marks)));
     await tx
         .delete(members)
         .where(
@@ -316,7 +363,12 @@ export async function rippleShapeRecipesInTransaction(
     const rippled = rippledRecipes.get(tx) ?? new Set<number>();
     rippledRecipes.set(tx, rippled);
     const all = await tx
-        .select({ id: recipes.id, beat: recipes.beat, kind: recipes.kind })
+        .select({
+            id: recipes.id,
+            beat: recipes.beat,
+            kind: recipes.kind,
+            key: recipes.shape_key,
+        })
         .from(recipes)
         .all();
     const gone: number[] = [];
@@ -326,6 +378,7 @@ export async function rippleShapeRecipesInTransaction(
         const next = place(recipe.beat);
         if (next === null) {
             gone.push(recipe.id);
+            noteShapeMarksEdited(tx, [recipe.key]);
             continue;
         }
         kept.push({
@@ -336,6 +389,7 @@ export async function rippleShapeRecipesInTransaction(
         });
         if (sameBeat(next, recipe.beat)) continue;
         rippled.add(recipe.id);
+        noteShapeMarksEdited(tx, [recipe.key]);
         await tx
             .update(recipes)
             .set({ beat: next })
@@ -368,6 +422,15 @@ export async function settleRecipesMetInTransaction(
         kept.some((b) => b.id !== a.id && sameBeat(a.now, b.now)),
     );
     if (met.length === 0) return;
+    await noteRecipesEdited(
+        tx,
+        and(
+            inArray(
+                recipes.id,
+                met.map((m) => m.id),
+            ),
+        ),
+    );
     const rows = await tx
         .select({ recipe: members.recipe_id, marcher: members.marcher_id })
         .from(members)
@@ -491,6 +554,15 @@ export async function dropUngroupedLeavers(
         )
         .all();
     if (marks.length === 0) return;
+    await noteRecipesEdited(
+        tx,
+        and(
+            inArray(
+                recipes.id,
+                marks.map((m) => m.id),
+            ),
+        ),
+    );
     for (const mark of marks) {
         const a = schema.timeline_assignments;
         const stillArriving = new Set(
@@ -580,6 +652,7 @@ export async function leaveShapesAtCountInTransaction(
             .all()
     ).map((r) => r.id);
     if (losing.length === 0) return;
+    await noteRecipesEdited(tx, and(inArray(recipes.id, losing)));
     // A shape losing members keeps its spot count, so the rest stay where they are
     await tx
         .update(recipes)
@@ -652,12 +725,14 @@ export async function deleteShapeRecipeInTransaction(
     tx: DbTransaction,
     id: number,
 ): Promise<void> {
+    await noteRecipesEdited(tx, eq(recipes.id, id));
     await tx.delete(members).where(eq(members.recipe_id, id)).run();
     await tx.delete(recipes).where(eq(recipes.id, id)).run();
 }
 
 /** Deletes the recipes nobody is in anymore */
 export async function deleteEmptyRecipes(tx: DbTransaction): Promise<void> {
+    await noteRecipesEdited(tx, noMembers());
     await tx.delete(recipes).where(noMembers()).run();
 }
 
