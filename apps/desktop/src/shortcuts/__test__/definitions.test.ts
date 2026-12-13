@@ -107,6 +107,17 @@ describe("ACTIONS", () => {
         );
     });
 
+    it("names every Position value three ways: short, with its equipment, and abbreviated as the library does", () => {
+        for (const value of CUE_LIBRARY.filter((v) => v.type === "position")) {
+            const key = value.id.replace("builtin:", "");
+            expect(typeof lookup(`cues.position.${key}`), key).toBe("string");
+            expect(typeof lookup(`cues.positionFull.${key}`), key).toBe(
+                "string",
+            );
+            expect(lookup(`cues.positionShort.${key}`), key).toBe(value.label);
+        }
+    });
+
     it("asks a numbered toss's number inside the library's range for that toss (#1297)", () => {
         const numbered = CUE_LIBRARY.flatMap((v) => {
             const field = v.settings?.find((f) => f.key === "turns");

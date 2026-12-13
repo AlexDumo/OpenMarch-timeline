@@ -99,3 +99,26 @@ export function useRowNameWidth<T extends HTMLElement>() {
     }, []);
     return { ref, width };
 }
+
+/** About how wide a character of a bar's name is, in px (the lanes' micro text) */
+const NAME_CHAR_PX = 5;
+/** A bar's padding at both ends together, in px */
+const NAME_PADDING_PX = 8;
+
+/**
+ * The name a bar `width` px wide shows: its name, or its short form (a value's abbreviation, "R
+ * flat" for "Right flat") when the name wouldn't fit and there is one. By a count of characters,
+ * not a measurement: a narrow bar gets the short form a little early rather than "Ri…". A bar
+ * showing the short form says its whole name in its tooltip.
+ */
+export function barName(
+    name: string,
+    short: string | undefined,
+    width: number,
+): string {
+    return short !== undefined &&
+        short.length < name.length &&
+        name.length * NAME_CHAR_PX + NAME_PADDING_PX > width
+        ? short
+        : name;
+}

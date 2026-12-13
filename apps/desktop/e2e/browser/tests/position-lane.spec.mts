@@ -7,7 +7,7 @@ import { seedShowSql, type SeedPosition } from "../seed.mjs";
 // the playhead. A position lasts until the next; a toss is thrown by its number and starts at the
 // length that number takes at the tempo there.
 //
-// Two rifles and a trumpet at 120 bpm. Measures start every 4 beats: measure 3 starts on beat 9.
+// Two rifles, a trumpet and a flag at 120 bpm. Measures start every 4 beats: measure 3 starts on beat 9.
 const SHOW = seedShowSql({
     beats: 32,
     measureStarts: [1, 5, 9, 13, 17, 21, 25, 29],
@@ -16,11 +16,13 @@ const SHOW = seedShowSql({
         { id: 1, section: "Rifle", prefix: "R", order: 1 },
         { id: 2, section: "Rifle", prefix: "R", order: 2 },
         { id: 3, section: "Trumpet", prefix: "T", order: 1 },
+        { id: 4, section: "Color Guard", prefix: "G", order: 1 },
     ],
     positions: Array.from({ length: 4 }, (): SeedPosition[] => [
         [1, 400, 300],
         [2, 500, 300],
         [3, 600, 300],
+        [4, 700, 300],
     ]),
 });
 test.use({ seedSql: SHOW });
@@ -386,4 +388,30 @@ test.describe("with a position for the rifles two counts on, and a lasting one b
         await page.keyboard.press("ControlOrMeta+z");
         await expect.poll(transitionOf).toBe(null);
     });
+});
+
+// Found in the app: "Flag pop toss" comes first in the list and holds every word of "Flag toss"
+test("the command bar puts the toss typed in full first, not the pop toss", async ({
+    show,
+}) => {
+    const { page } = show;
+    await goTo(page, "m3");
+    await waitForIdle(page);
+    await clickMarcher(page, "G1");
+    await palette(page, "Position: Flag toss");
+    await expect(page.getByRole("option").first()).toHaveText(
+        /^Position: Flag toss/,
+    );
+    await page.keyboard.press("Enter");
+    await page.getByTestId("docked-command-input").fill("2");
+    await page.keyboard.press("Enter");
+    await expect
+        .poll(() => positionCues(show))
+        .toEqual([
+            expect.objectContaining({
+                value: "builtin:flag.toss",
+                settings_json: '{"turns":2}',
+                who: "4",
+            }),
+        ]);
 });

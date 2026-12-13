@@ -5191,6 +5191,51 @@
             "addSkipped": "{count, plural, one {{names} wasn't added: this cue doesn't fit what they hold there} other {{names} weren't added: this cue doesn't fit what they hold there}}",
             "shortened": "It takes {natural, plural, one {# count} other {# counts}} here; shortened to {count, plural, one {# count} other {# counts}} to end before the next change",
             "tossRange": "This toss takes a number from {min} to {max}"
+        },
+        "positionShort": {
+            "horn": {
+                "up": "HU",
+                "down": "HD",
+                "trail": "Trail"
+            },
+            "battery": {
+                "playing": "Play",
+                "sticksIn": "In",
+                "sticksDown": "Down"
+            },
+            "flag": {
+                "carry": "Carry",
+                "rightShoulder": "R shoulder",
+                "leftShoulder": "L shoulder",
+                "frontAngle": "Front",
+                "backAngle": "Back",
+                "rightAngle": "R angle",
+                "leftAngle": "L angle",
+                "flatRight": "Flat R",
+                "flatLeft": "Flat L",
+                "slam": "Slam",
+                "dropSpin": "Drop",
+                "pop": "Pop",
+                "toss": "Toss"
+            },
+            "rifle": {
+                "rightFlat": "R flat",
+                "leftFlat": "L flat",
+                "vertical": "Vert",
+                "dropSpin": "Drop",
+                "toss": "Toss",
+                "rightShoulder": "Shoulder",
+                "leftSpin": "L spin"
+            },
+            "sabre": {
+                "rightFlat": "R flat",
+                "leftFlat": "L flat",
+                "vertical": "Vert",
+                "dropSpin": "Drop",
+                "leftSpin": "Left",
+                "toss": "Hilt",
+                "bladeToss": "Blade"
+            }
         }
     },
     "coordinates": {

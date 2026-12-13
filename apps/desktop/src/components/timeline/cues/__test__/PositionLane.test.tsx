@@ -21,6 +21,7 @@ import { publishCueCommands } from "@/cues/latestCueCommands";
 import type { CueCommands } from "@/cues/useCueCommands";
 import { useTimelineSelectionStore } from "@/stores/TimelineSelectionStore";
 import { EquipmentLaneView } from "../EquipmentLane";
+import { barName } from "../cueLaneParts";
 
 // The edits a drag writes, instead of the database
 const written: CueEdit[] = [];
@@ -157,6 +158,16 @@ beforeEach(() => {
 afterEach(() => {
     publishCueCommands(null);
     cleanup();
+});
+
+describe("a bar's name", () => {
+    it("is its abbreviation only when the name wouldn't fit and a shorter one exists", () => {
+        expect(barName("Right flat", "R flat", 200)).toBe("Right flat");
+        expect(barName("Right flat", "R flat", 30)).toBe("R flat");
+        expect(barName("Pop toss", "Pop", 15)).toBe("Pop");
+        expect(barName("Toss", "Toss", 15)).toBe("Toss");
+        expect(barName("Rifle", undefined, 15)).toBe("Rifle");
+    });
 });
 
 describe("the Position lane (fork #1297)", () => {
@@ -377,6 +388,23 @@ describe("the Position lane (fork #1297)", () => {
             getByTestId("cue-menu-toss-number"),
         );
         expect(getByTestId("cue-menu")).toBeTruthy();
+    });
+
+    it("a bar too narrow for its name shows the value's abbreviation, and its name in its tooltip", () => {
+        const { container } = renderLane([
+            cue(1, 4, "rightShoulder", { length: 2 }),
+            toss(2, 12, 6, 1),
+            cue(3, 20, "rightShoulder", { length: 8 }),
+        ]);
+        // two counts are 31 px: "Right shoulder" doesn't fit
+        expect(bar(container, 1).textContent).toBe("Shoulder");
+        expect(bar(container, 1).title).toBe("Right shoulder");
+        // "Toss 6" has no shorter form
+        expect(bar(container, 2).textContent).toBe("Toss 6");
+        expect(bar(container, 2).title).toBe("");
+        // with room, the name, and no tooltip
+        expect(bar(container, 3).textContent).toBe("Right shoulder");
+        expect(bar(container, 3).title).toBe("");
     });
 
     it("names a toss stored under its old id with its number", () => {

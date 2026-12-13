@@ -148,6 +148,7 @@ import {
     ROW,
     ROW_NAME_GAP,
     SUMMARY,
+    barName,
     useLongPressMenu,
     useRowNameWidth,
 } from "./cueLaneParts";
@@ -471,11 +472,19 @@ export function EquipmentLaneView({
             return t(`cues.value.${key}`);
         return key ? t(`cues.item.${key}`) : (value ?? "");
     };
-    /** What a cue sets, a toss with its number ("Toss 6") */
+    /**
+     * What a cue sets, a toss with its number ("Toss 6"). `short` gives a Position value's
+     * abbreviation ("R flat", "Hilt 4") for a bar too narrow for its name, or undefined where
+     * there is none.
+     */
     const cueValueName = (
         cue: DatabaseCue | undefined,
         value: string | null,
+        short = false,
     ) => {
+        const key = kind === "position" ? positionKeyOf(value) : null;
+        if (short && !key) return undefined;
+        const name = short ? t(`cues.positionShort.${key}`) : valueName(value);
         const number =
             kind === "position" &&
             cue &&
@@ -485,8 +494,8 @@ export function EquipmentLaneView({
                 ? tossNumberOf(cue)
                 : null;
         return number === null
-            ? valueName(value)
-            : t("cues.lane.tossName", { name: valueName(value), number });
+            ? name
+            : t("cues.lane.tossName", { name, number });
     };
     const cueOf = (cueId: number | null) =>
         cueId === null ? undefined : show?.cues.find((c) => c.id === cueId);
@@ -831,9 +840,16 @@ export function EquipmentLaneView({
                                         left={xOf(piece.from)}
                                         width={xOf(piece.to) - xOf(piece.from)}
                                         dragging={dragged}
-                                        name={cueValueName(
+                                        name={
+                                            cueValueName(
+                                                cueOf(piece.cueId),
+                                                piece.value,
+                                            )!
+                                        }
+                                        shortName={cueValueName(
                                             cueOf(piece.cueId),
                                             piece.value,
+                                            true,
                                         )}
                                         picture={flagOf(piece.value)}
                                         nameInset={nameInset}
@@ -941,6 +957,7 @@ function Piece({
     width,
     dragging,
     name,
+    shortName,
     picture,
     nameInset,
     startsHere,
@@ -957,6 +974,8 @@ function Piece({
     width: number;
     dragging: boolean;
     name: string;
+    /** Its abbreviation, shown when the bar is too narrow for its name (the Position lane) */
+    shortName?: string;
     /** The show's flag it hands out, whose picture goes before its name */
     picture: ShowFlag | undefined;
     /** How wide the row's pinned name is: the bar's own name pins just past it */
@@ -983,6 +1002,8 @@ function Piece({
     // As a move's clip: up to 6 px handles inside each edge, none on a very short bar
     const handleWidth = clipHandleWidth(drawnWidth);
     const edges = isCue && !lead && !lockedReason && handleWidth > 0;
+    // A short bar shows the value's abbreviation, and its whole name in its tooltip
+    const shown = barName(name, shortName, drawnWidth);
     /** One edge's handle: an ew-resize cursor, a bar on hover, and a finger's 44 px while picked */
     const edge = (side: "start" | "end") => {
         const label = t(
@@ -1055,9 +1076,11 @@ function Piece({
                     ? t("cues.lane.unfit")
                     : piece.caught
                       ? t("cues.lane.caught")
-                      : isCue
+                      : isCue && lockedReason
                         ? lockedReason
-                        : undefined
+                        : shown !== name
+                          ? name
+                          : undefined
             }
             className={clsx(
                 "text-micro absolute top-2 flex items-center px-4 leading-none whitespace-nowrap",
@@ -1118,7 +1141,7 @@ function Piece({
                 {picture && (
                     <FlagPicture hash={picture.thumbnail} className="size-14" />
                 )}
-                <span className="min-w-0 truncate">{name}</span>
+                <span className="min-w-0 truncate">{shown}</span>
             </span>
             {edges && startsHere && edge("start")}
             {edges && endEdge && edge("end")}
