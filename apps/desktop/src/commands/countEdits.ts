@@ -9,24 +9,20 @@ import {
     insertArgsFor,
     planAddCounts,
     planRemoveCounts,
-    wouldRemoveAnyPage,
     type AddCountsPlan,
-    type CountDrillChoice,
     type RemoveCountsPlan,
 } from "@/tempo/countEditPlan";
 import {
-    deleteCountsInTransaction,
-    HiddenSetError,
-    insertCountsInTransaction,
-    readHiddenSetsIn,
-    readMovesIn,
-    type DeleteCountsArgs,
-    type HiddenSet,
-    type InsertCountsArgs,
+    CountEditRefusedError,
+    deleteCounts,
+    endMovesEarly,
+    hiddenSetsIn,
+    insertCounts,
+    readMoves,
+    type CountEditResult,
 } from "@/tempo/tempoWrites";
 import { readTempo, type Tempo } from "./setTempo";
 import {
-    activeMeasures,
     invalidateTempoQueries,
     invalidMusicParam,
     musicCountSchema,
@@ -40,20 +36,29 @@ import type { CommandRefusal, CommandResult, CommandWarning } from "./result";
 import type { CommandDefinition } from "./types";
 
 /**
- * Adding and removing counts or whole measures for agents (gap audit T1 and T2):
- * - `insert_counts`: add counts before/after a count, or add whole measures before/after a
- *   measure, with the drill choice `keep`, `shift`, or `adjust`.
- * - `delete_counts`: remove a count, a range of counts, or whole measures, with the same drill
- *   choice and hidden-set checks (and optional `end_hidden_moves_early`).
- *
- * Both share `tempo/countEditPlan.ts` and `tempo/tempoWrites.ts` with Edit music (`TempoBand.tsx`).
+ * Adding and removing counts for agents (gap audit T1, T2), with Edit music's own answers
+ * (`TempoBand.tsx` `askAdd`, `askRemove`), planned by `tempo/countEditPlan.ts` and written by the
+ * same `tempo/tempoWrites.ts` functions, inside the command's one undo step.
  */
 
-const drillChoiceSchema = z
-    .enum(["keep", "shift", "adjust"])
-    .describe(
-        '"keep": re-space the measure so later music stays on the same seconds (single count only, as "Keep everything else in place" in Edit music), and moves over the spot keep their counts. "shift": shift later music in time while moves over the spot keep their counts. "adjust": shift later music in time and stretch or shrink moves over the spot (as "Shift everything after" in Edit music).',
-    );
+const KEEP =
+    '"keep" is "Keep everything else in place": the measure is re-divided so later music stays on the same seconds (one count only, where Edit music offers it).';
+const SHIFT =
+    '"shift" is "Shift everything after": later music moves, and the move over the spot stretches or shortens.';
+
+type Planned<P> = { plan: P; pages: number[] } | { refusal: CommandRefusal };
+
+const couldNotKeep = (result: CountEditResult | null): CommandWarning[] =>
+    result?.couldNotKeep
+        ? [
+              {
+                  code: "moves_could_not_keep",
+                  message: tolgee.t("commands.countEdits.warningCouldNotKeep", {
+                      count: result.couldNotKeep,
+                  }),
+              },
+          ]
+        : [];
 
 // ---------------------------------------------------------------------------------------------
 // T1: insert_counts
@@ -72,154 +77,116 @@ const insertCountsParams = z
                     .min(1)
                     .optional()
                     .describe(
-                        "1-based count in that measure (as get_music uses). Required when adding counts; omit when adding measures.",
+                        "1-based count in that measure. Omit to add a measure before this measure, with as many counts and the same time signature (as Add a measure before).",
                     ),
                 position: z
                     .enum(["before", "after"])
                     .optional()
                     .describe(
-                        'Insert "before" (default) or "after" the named count or measure.',
+                        'Add the counts "before" (default) or "after" that count.',
                     ),
             })
-            .strict()
-            .describe(
-                "Where in the music to insert: a measure and count (when adding counts), or a measure (when adding measures).",
-            ),
+            .strict(),
         counts: z
             .number()
             .int()
             .min(1)
             .max(200)
             .optional()
+            .describe("How many counts to add (default 1)."),
+        drill: z
+            .enum(["keep", "shift", "hold"])
             .describe(
-                "How many counts to insert. Give counts or measures, not both.",
+                `Edit music's answer. ${KEEP} ${SHIFT} "hold" is "Hold the drill here instead": no count is added; the move over the spot ends a count early, so its marchers hold for that count (one count only).`,
             ),
-        measures: z
-            .number()
-            .int()
-            .min(1)
-            .max(50)
-            .optional()
-            .describe(
-                "How many whole measures to insert (each with the named measure's count length and time signature). Give counts or measures, not both.",
-            ),
-        drill: drillChoiceSchema,
     })
     .strict()
-    .refine((p) => (p.counts === undefined) !== (p.measures === undefined), {
-        message: "give counts or measures, not both",
-        path: ["counts"],
-    })
-    .refine((p) => p.counts === undefined || p.at.count !== undefined, {
-        message: "at.count is required when adding counts",
-        path: ["at", "count"],
-    })
-    .refine((p) => p.measures === undefined || p.at.count === undefined, {
-        message: "omit at.count when adding whole measures",
-        path: ["at", "count"],
-    })
     .refine(
         (p) =>
-            p.drill !== "keep" || (p.measures === undefined && p.counts === 1),
+            p.at.count !== undefined ||
+            (p.counts === undefined && p.at.position === undefined),
         {
             message:
-                'drill "keep" is only for inserting 1 count; use "shift" or "adjust" for multiple counts or measures',
-            path: ["drill"],
+                "to add a measure, omit counts and position; to add counts, give at.count",
+            path: ["at", "count"],
         },
     );
 
 export type InsertCountsParams = z.infer<typeof insertCountsParams>;
 
-async function resolveInsertPlan(
+async function planInsert(
     p: InsertCountsParams,
     conn: DbConnection | DbTransaction,
     tempo: Tempo,
-): Promise<
-    | { plan: AddCountsPlan; args: InsertCountsArgs; pages: number[] }
-    | { refusal: CommandRefusal }
-> {
-    const position = p.at.position ?? "before";
-    let atBeat: number;
-    let totalCounts: number;
-    let asMeasure = false;
-    let measureCount = 1;
-    let copyFollowingMeter = true;
-
-    if (p.measures !== undefined) {
+): Promise<Planned<AddCountsPlan>> {
+    let at: number;
+    let count: number;
+    if (p.at.count === undefined) {
         const found = resolveMeasure(p.at.measure, tempo.data, "at.measure");
         if ("refusal" in found) return found;
-        const { measure } = found;
-        atBeat =
-            position === "after"
-                ? measure.start + measure.counts
-                : measure.start;
-        totalCounts = measure.counts * p.measures;
-        asMeasure = true;
-        measureCount = p.measures;
-        copyFollowingMeter = position === "before";
+        at = found.measure.start;
+        count = found.measure.counts;
     } else {
-        const resolved = resolveMusicCount(
-            { measure: p.at.measure, count: p.at.count! },
+        const found = resolveMusicCount(
+            { measure: p.at.measure, count: p.at.count },
             tempo.data,
             "at",
         );
-        if ("refusal" in resolved) return resolved;
-        atBeat = position === "after" ? resolved.beat + 1 : resolved.beat;
-        totalCounts = p.counts!;
+        if ("refusal" in found) return found;
+        at = p.at.position === "after" ? found.beat + 1 : found.beat;
+        count = p.counts ?? 1;
     }
-
     const pageStarts = new Set(
         tempo.flags.flatMap((f) => (f.range ? [f.range.start] : [])),
     );
-    const moves = await readMovesIn(conn);
     const plan = planAddCounts({
         data: tempo.data,
-        at: atBeat,
-        count: totalCounts,
-        asMeasure,
-        measureCount,
-        copyFollowingMeter,
-        moves,
+        at,
+        count,
+        asMeasure: p.at.count === undefined,
+        moves: await readMoves(conn),
         isPageStart: (beat) => pageStarts.has(beat),
     });
-    const args = insertArgsFor(plan, p.drill);
-    if (!args) {
+    const one = count === 1 && !plan.asMeasure;
+    if (p.drill === "hold" && !one)
         return invalidMusicParam(
             "drill",
-            '"shift" or "adjust" (keep is only for inserting 1 count)',
+            '"shift" or "keep" ("hold" adds one count)',
         );
-    }
-    const pages = pagesOver(
-        tempo,
-        Math.max(1, atBeat - 1),
-        Math.max(1, atBeat - 1) + 1,
-    );
-    return { plan, args, pages };
+    if (p.drill === "hold" && plan.breath.length === 0)
+        return {
+            refusal: refuse(
+                "edit_refused",
+                tolgee.t("commands.insertCounts.noMoveToHold"),
+                { param: "drill" },
+            ),
+        };
+    if (p.drill === "keep" && !plan.keepRespaced)
+        return invalidMusicParam("drill", '"shift" ("keep" is for one count)');
+    const spot = Math.max(1, at - 1);
+    return { plan, pages: pagesOver(tempo, spot, spot + 1) };
 }
 
-function insertSummary(p: InsertCountsParams, dryRun: boolean): string {
-    const position = p.at.position ?? "before";
-    if (p.measures !== undefined) {
-        return tolgee.t(
-            dryRun
-                ? "commands.insertCounts.measuresDryRun"
-                : "commands.insertCounts.measuresDone",
-            {
-                count: p.measures,
-                measure: String(p.at.measure),
-                position,
-            },
-        );
-    }
+function insertSummary(
+    p: InsertCountsParams,
+    plan: AddCountsPlan,
+    dryRun: boolean,
+): string {
+    const what =
+        p.drill === "hold"
+            ? "hold"
+            : plan.asMeasure
+              ? "measure"
+              : (p.at.position ?? "before");
     return tolgee.t(
         dryRun
-            ? "commands.insertCounts.countsDryRun"
-            : "commands.insertCounts.countsDone",
+            ? "commands.insertCounts.summaryDryRun"
+            : "commands.insertCounts.summary",
         {
-            count: p.counts!,
+            what,
+            count: p.drill === "hold" ? plan.breath.length : plan.count,
             measure: String(p.at.measure),
-            beat: String(p.at.count!),
-            position,
+            beat: String(p.at.count ?? 1),
         },
     );
 }
@@ -236,60 +203,46 @@ export const insertCountsCommand: CommandDefinition<InsertCountsParams> = {
         idempotent: false,
     },
     stepLabel: (p) =>
-        p.measures !== undefined
-            ? tolgee.t("commands.insertCounts.stepMeasures", {
-                  count: p.measures,
-              })
-            : tolgee.t("commands.insertCounts.stepCounts", {
-                  count: p.counts ?? 1,
-              }),
+        tolgee.t("commands.insertCounts.step", {
+            hold: p.drill === "hold" ? "yes" : "no",
+        }),
     run: async (p, ctx): Promise<CommandResult> => {
-        const tempo = await readTempo(ctx.db);
-        const planned = await resolveInsertPlan(p, ctx.db, tempo);
+        const planned = await planInsert(p, ctx.db, await readTempo(ctx.db));
         if ("refusal" in planned) return planned.refusal;
-        const target = {
-            start_beat: planned.plan.at,
-            end_beat: planned.plan.at + planned.plan.count,
-        };
-        if (ctx.dryRun) {
-            return succeed(insertSummary(p, true), {
-                target,
+        const target = (plan: AddCountsPlan) => ({
+            start_beat: plan.at,
+            end_beat: plan.at + (p.drill === "hold" ? 0 : plan.count),
+        });
+        if (ctx.dryRun)
+            return succeed(insertSummary(p, planned.plan, true), {
+                target: target(planned.plan),
                 changed: { pages: planned.pages },
                 dryRun: true,
             });
-        }
         const written = await writeStep(ctx, "insertCounts", async (tx) => {
-            const now = await readTempo(tx);
-            const again = await resolveInsertPlan(p, tx, now);
+            const again = await planInsert(p, tx, await readTempo(tx));
             if ("refusal" in again) throw new RefusedInWrite(again.refusal);
-            const editResult = await insertCountsInTransaction(tx, again.args);
+            if (p.drill === "hold") {
+                await endMovesEarly({
+                    timelineIds: again.plan.breath.map((m) => m.id),
+                    within: tx,
+                });
+                return { ...again, edit: null };
+            }
+            const args = insertArgsFor(again.plan, p.drill)!;
             return {
-                editResult,
-                target: {
-                    start_beat: again.plan.at,
-                    end_beat: again.plan.at + again.plan.count,
-                },
-                pages: again.pages,
+                ...again,
+                edit: await insertCounts({ ...args, within: tx }),
             };
         });
         if ("refusal" in written) return written.refusal;
         await invalidateTempoQueries();
-        afterCountEdit(written.result.editResult, queryClient);
-        const warnings: CommandWarning[] =
-            written.result.editResult.couldNotKeep > 0
-                ? [
-                      {
-                          code: "moves_could_not_keep",
-                          message: tolgee.t(
-                              "commands.countEdits.warningCouldNotKeep",
-                              { count: written.result.editResult.couldNotKeep },
-                          ),
-                      },
-                  ]
-                : [];
-        return succeed(insertSummary(p, false), {
-            target: written.result.target,
-            changed: { pages: written.result.pages },
+        const { plan, pages, edit } = written.result;
+        if (edit) afterCountEdit(edit, queryClient);
+        const warnings = couldNotKeep(edit);
+        return succeed(insertSummary(p, plan, false), {
+            target: target(plan),
+            changed: { pages },
             ...(warnings.length ? { warnings } : {}),
         });
     },
@@ -302,248 +255,169 @@ const deleteCountsParams = z
     .object({
         range: z
             .object({
-                start: musicCountSchema.describe(
-                    "First count to remove (inclusive).",
-                ),
+                start: musicCountSchema.describe("First count to remove."),
                 end: musicCountSchema
                     .optional()
                     .describe(
-                        "Last count to remove (inclusive). Omit to remove only start.",
+                        "Last count to remove. Omit to remove only start.",
                     ),
             })
             .strict()
             .optional()
             .describe(
-                "A single count or inclusive range of counts to remove. Give range or measures, not both.",
+                "A count or a range of counts to remove (as removing a selection). Give range or measure.",
             ),
-        measures: z
-            .object({
-                first_measure: z
-                    .number()
-                    .int()
-                    .describe(
-                        "First measure to remove, by its number as get_music returns it.",
-                    ),
-                last_measure: z
-                    .number()
-                    .int()
-                    .optional()
-                    .describe(
-                        "Last measure to remove (inclusive). Omit to remove only first_measure.",
-                    ),
-            })
-            .strict()
+        measure: z
+            .number()
+            .int()
             .optional()
             .describe(
-                "One measure or an inclusive range of whole measures to remove. Give range or measures, not both.",
+                "A whole measure to remove, by its number as get_music returns it (as Remove measure). Give range or measure.",
             ),
-        drill: drillChoiceSchema,
+        drill: z
+            .enum(["keep", "shift"])
+            .describe(`Edit music's answer. ${KEEP} ${SHIFT}`),
         end_hidden_moves_early: z
             .boolean()
             .optional()
             .describe(
-                "When removing these counts would leave an inner move (keyframe) ending on the same count as the move under it (hiding that set), set true to end the inner move one count earlier instead. Default false (refused with details).",
+                "When the removal would leave a keyframe ending on the same count as the move under it (hiding that set), true ends the keyframe a count earlier, as Edit music offers. Default false: refused with details.",
             ),
     })
     .strict()
-    .refine((p) => (p.range === undefined) !== (p.measures === undefined), {
-        message: "give range or measures, not both",
+    .refine((p) => (p.range === undefined) !== (p.measure === undefined), {
+        message: "give range or measure",
         path: ["range"],
     });
 
 export type DeleteCountsParams = z.infer<typeof deleteCountsParams>;
 
-function resolveDeleteSpan(
+function spanToRemove(
     p: DeleteCountsParams,
     tempo: Tempo,
 ): { from: number; to: number } | { refusal: CommandRefusal } {
-    if (p.range) {
-        const start = resolveMusicCount(
-            p.range.start,
-            tempo.data,
-            "range.start",
-        );
-        if ("refusal" in start) return start;
-        if (!p.range.end) return { from: start.beat, to: start.beat + 1 };
-        const end = resolveMusicCount(p.range.end, tempo.data, "range.end");
-        if ("refusal" in end) return end;
-        if (end.beat < start.beat) {
-            return invalidMusicParam(
-                "range.end",
-                "a count at or after range.start",
-            );
-        }
-        return { from: start.beat, to: end.beat + 1 };
+    if (p.measure !== undefined) {
+        const found = resolveMeasure(p.measure, tempo.data, "measure");
+        if ("refusal" in found) return found;
+        const { start, counts } = found.measure;
+        return {
+            from: start,
+            to: Math.min(start + counts, tempo.data.durations.length),
+        };
     }
-    const { first_measure, last_measure } = p.measures!;
-    const measures = activeMeasures(tempo.data);
-    const numbers = measures.map((m) => m.number);
-    const span =
-        numbers.length > 0
-            ? `${Math.min(...numbers)} to ${Math.max(...numbers)}`
-            : "none: the show has no counts";
-    const first = measures.findIndex((m) => m.number === first_measure);
-    if (first < 0)
+    const start = resolveMusicCount(p.range!.start, tempo.data, "range.start");
+    if ("refusal" in start) return start;
+    if (!p.range!.end) return { from: start.beat, to: start.beat + 1 };
+    const end = resolveMusicCount(p.range!.end, tempo.data, "range.end");
+    if ("refusal" in end) return end;
+    if (end.beat < start.beat)
         return invalidMusicParam(
-            "measures.first_measure",
-            `a measure number, ${span}`,
+            "range.end",
+            "a count at or after range.start",
         );
-    const lastNumber = last_measure ?? first_measure;
-    const last = measures.findIndex(
-        (m, i) => i >= first && m.number === lastNumber,
-    );
-    if (last < 0)
-        return invalidMusicParam(
-            "measures.last_measure",
-            `first_measure or a later measure number, ${span}`,
-        );
-    const endMeasure = measures[last]!;
-    return {
-        from: measures[first]!.start,
-        to: Math.min(
-            endMeasure.start + endMeasure.counts,
-            tempo.data.durations.length,
-        ),
-    };
+    return { from: start.beat, to: end.beat + 1 };
 }
 
-async function hiddenSetRefusal(
-    conn: DbConnection | DbTransaction,
-    from: number,
-    to: number,
-    hidden: readonly HiddenSet[],
-    tooShort: boolean,
-): Promise<CommandRefusal> {
-    const marchers = [...new Set(hidden.flatMap((h) => h.marchers))].sort(
-        (a, b) => a - b,
-    );
-    const fewerTo = await findFewerSafeEnd(from, to, conn);
-    return refuse(
-        "edit_refused",
-        tooShort
-            ? tolgee.t("commands.deleteCounts.refusedHiddenTooShort")
-            : tolgee.t("commands.deleteCounts.refusedHidden"),
-        {
-            ids: marchers,
-            idsKind: "m",
-            current: {
-                hidden_sets: hidden.length,
-                can_end_early: !tooShort,
-                ...(fewerTo !== null
-                    ? { max_safe_counts: fewerTo - from }
-                    : {}),
-            },
-        },
-    );
-}
-
-async function resolveDeletePlan(
+async function planDelete(
     p: DeleteCountsParams,
     conn: DbConnection | DbTransaction,
     tempo: Tempo,
-): Promise<
-    | { plan: RemoveCountsPlan; args: DeleteCountsArgs; pages: number[] }
-    | { refusal: CommandRefusal }
-> {
-    const span = resolveDeleteSpan(p, tempo);
+): Promise<Planned<RemoveCountsPlan>> {
+    const span = spanToRemove(p, tempo);
     if ("refusal" in span) return span;
     const { from, to } = span;
+    const refused = (key: string) => ({
+        refusal: refuse("edit_refused", tolgee.t(key)),
+    });
+    // Refused by the write too (`deleteCounts`, the ripple): checked here so a dry
+    // run says so
     if (
-        wouldRemoveAnyPage(
-            tempo.flags.map((f) => f.range),
-            from,
-            to,
+        tempo.flags.some(
+            (f) => f.range && f.range.start >= from && f.range.end <= to,
         )
-    ) {
-        return {
-            refusal: refuse(
-                "edit_refused",
-                tolgee.t("tempoMode.errors.wouldRemovePage"),
-            ),
-        };
-    }
-    const [moves, hidden] = await Promise.all([
-        readMovesIn(conn),
-        readHiddenSetsIn(conn, from, to),
-    ]);
-    if (moves.some((m) => m.start >= from && m.end <= to)) {
-        return {
-            refusal: refuse(
-                "edit_refused",
-                tolgee.t("commands.deleteCounts.refusedEmptyMove"),
-            ),
-        };
-    }
+    )
+        return refused("tempoMode.errors.wouldRemovePage");
+    const moves = await readMoves(conn);
+    if (moves.some((m) => m.start >= from && m.end <= to))
+        return refused("commands.deleteCounts.refusedEmptyMove");
     const plan = planRemoveCounts({
         data: tempo.data,
         from,
         to,
         moves,
-        hidden,
+        hidden: await hiddenSetsIn(conn, from, to),
     });
-    const endEarly = p.end_hidden_moves_early === true;
-    if (plan.hidden.length && (!endEarly || plan.tooShort)) {
+    if (plan.hidden.length && (!p.end_hidden_moves_early || plan.tooShort)) {
+        const fewerTo = await findFewerSafeEnd(from, to, conn);
         return {
-            refusal: await hiddenSetRefusal(
-                conn,
-                from,
-                to,
-                plan.hidden,
-                plan.tooShort,
+            refusal: refuse(
+                "edit_refused",
+                tolgee.t(
+                    plan.tooShort
+                        ? "commands.deleteCounts.refusedHiddenTooShort"
+                        : "commands.deleteCounts.refusedHidden",
+                ),
+                {
+                    ids: [
+                        ...new Set(plan.hidden.flatMap((h) => h.marchers)),
+                    ].sort((a, b) => a - b),
+                    idsKind: "m",
+                    current: {
+                        hidden_sets: plan.hidden.length,
+                        can_end_early: !plan.tooShort,
+                        ...(fewerTo !== null
+                            ? { max_safe_counts: fewerTo - from }
+                            : {}),
+                    },
+                },
             ),
         };
     }
-    const args = deleteArgsFor(plan, p.drill as CountDrillChoice, endEarly);
-    if (!args) {
+    if (p.drill === "keep" && !plan.keepRespaced)
         return invalidMusicParam(
             "drill",
-            '"shift" or "adjust" (keep is only for removing 1 count from a measure with at least 2 counts)',
+            '"shift" ("keep" is for one count of a measure with more)',
         );
-    }
-    return { plan, args, pages: pagesOver(tempo, from, to) };
+    return { plan, pages: pagesOver(tempo, from, to) };
 }
 
-function deleteSummary(
-    removed: number,
-    endedHiddenEarly: boolean,
+function deleteResult(
+    { plan, pages }: { plan: RemoveCountsPlan; pages: number[] },
+    edit: CountEditResult | null,
     dryRun: boolean,
-): string {
-    const base = tolgee.t(
-        dryRun
-            ? "commands.deleteCounts.summaryDryRun"
-            : "commands.deleteCounts.summaryDone",
-        { count: removed },
+): CommandResult {
+    const marks = plan.lostMarks.map((m) => m.mark!);
+    const warnings: CommandWarning[] = [
+        ...(marks.length
+            ? [
+                  {
+                      code: "rehearsal_marks_removed",
+                      message: tolgee.t("tempoMode.band.ask.remove.marksGo", {
+                          count: marks.length,
+                          marks: marks.join(", "),
+                      }),
+                  },
+              ]
+            : []),
+        ...couldNotKeep(edit),
+    ];
+    return succeed(
+        tolgee.t(
+            dryRun
+                ? "commands.deleteCounts.summaryDryRun"
+                : "commands.deleteCounts.summary",
+            {
+                count: plan.removed,
+                endedEarly: plan.hidden.length ? "yes" : "no",
+            },
+        ),
+        {
+            target: { start_beat: plan.from, end_beat: plan.to },
+            changed: { pages },
+            ...(warnings.length ? { warnings } : {}),
+            ...(dryRun ? { dryRun: true } : {}),
+        },
     );
-    if (!endedHiddenEarly) return base;
-    return `${base} ${tolgee.t(
-        dryRun
-            ? "commands.deleteCounts.endedEarlyDryRun"
-            : "commands.deleteCounts.endedEarlyDone",
-    )}`;
-}
-
-function deleteWarnings(
-    plan: RemoveCountsPlan,
-    couldNotKeep: number,
-): CommandWarning[] {
-    const warnings: CommandWarning[] = [];
-    if (plan.lostMarks.length > 0) {
-        warnings.push({
-            code: "rehearsal_marks_removed",
-            message: tolgee.t("commands.deleteCounts.warningMarksLost", {
-                count: plan.lostMarks.length,
-            }),
-        });
-    }
-    if (couldNotKeep > 0) {
-        warnings.push({
-            code: "moves_could_not_keep",
-            message: tolgee.t("commands.countEdits.warningCouldNotKeep", {
-                count: couldNotKeep,
-            }),
-        });
-    }
-    return warnings;
 }
 
 export const deleteCountsCommand: CommandDefinition<DeleteCountsParams> = {
@@ -559,83 +433,30 @@ export const deleteCountsCommand: CommandDefinition<DeleteCountsParams> = {
     },
     stepLabel: () => tolgee.t("commands.deleteCounts.step"),
     run: async (p, ctx): Promise<CommandResult> => {
-        const tempo = await readTempo(ctx.db);
-        const planned = await resolveDeletePlan(p, ctx.db, tempo);
+        const planned = await planDelete(p, ctx.db, await readTempo(ctx.db));
         if ("refusal" in planned) return planned.refusal;
-        const target = {
-            start_beat: planned.plan.from,
-            end_beat: planned.plan.to,
-        };
-        const endedEarly =
-            planned.plan.hidden.length > 0 && p.end_hidden_moves_early === true;
-        if (ctx.dryRun) {
-            const warnings = deleteWarnings(planned.plan, 0);
-            return succeed(
-                deleteSummary(planned.plan.removed, endedEarly, true),
-                {
-                    target,
-                    changed: { pages: planned.pages },
-                    ...(warnings.length ? { warnings } : {}),
-                    dryRun: true,
-                },
-            );
-        }
+        if (ctx.dryRun) return deleteResult(planned, null, true);
         const written = await writeStep(ctx, "deleteCounts", async (tx) => {
-            const now = await readTempo(tx);
-            const again = await resolveDeletePlan(p, tx, now);
+            const again = await planDelete(p, tx, await readTempo(tx));
             if ("refusal" in again) throw new RefusedInWrite(again.refusal);
+            const args = deleteArgsFor(
+                again.plan,
+                p.drill,
+                p.end_hidden_moves_early === true,
+            )!;
             try {
-                const editResult = await deleteCountsInTransaction(
-                    tx,
-                    again.args,
-                );
                 return {
-                    plan: again.plan,
-                    editResult,
-                    pages: again.pages,
+                    ...again,
+                    edit: await deleteCounts({ ...args, within: tx }),
                 };
             } catch (error) {
-                if (error instanceof HiddenSetError) {
-                    throw new RefusedInWrite(
-                        await hiddenSetRefusal(
-                            tx,
-                            again.plan.from,
-                            again.plan.to,
-                            error.hidden,
-                            error.hidden.some((h) => h.counts < 2),
-                        ),
-                    );
-                }
-                if (
-                    error instanceof Error &&
-                    (error.message ===
-                        tolgee.t("tempoMode.errors.wouldRemovePage") ||
-                        error.message ===
-                            tolgee.t("tempoMode.errors.cantRemoveLastCount"))
-                ) {
-                    throw new RefusedInWrite(
-                        refuse("edit_refused", error.message),
-                    );
-                }
-                throw error;
+                if (!(error instanceof CountEditRefusedError)) throw error;
+                throw new RefusedInWrite(refuse("edit_refused", error.message));
             }
         });
         if ("refusal" in written) return written.refusal;
         await invalidateTempoQueries();
-        afterCountEdit(written.result.editResult, queryClient);
-        const { plan, editResult, pages } = written.result;
-        const warnings = deleteWarnings(plan, editResult.couldNotKeep);
-        return succeed(
-            deleteSummary(
-                plan.removed,
-                plan.hidden.length > 0 && p.end_hidden_moves_early === true,
-                false,
-            ),
-            {
-                target: { start_beat: plan.from, end_beat: plan.to },
-                changed: { pages },
-                ...(warnings.length ? { warnings } : {}),
-            },
-        );
+        afterCountEdit(written.result.edit, queryClient);
+        return deleteResult(written.result, written.result.edit, false);
     },
 };

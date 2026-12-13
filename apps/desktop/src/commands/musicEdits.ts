@@ -12,25 +12,22 @@ import { HOLD_MAX_SECONDS, planSetHeldCounts } from "@/tempo/holdPlan";
 import { MIN_COUNT_SECONDS } from "@/tempo/tempoMath";
 import {
     durationEditChangesAnything,
-    moveRehearsalMarkInTransaction,
-    setMeasureNumberInTransaction,
-    setRehearsalMarkInTransaction,
+    moveRehearsalMark,
+    setMeasureNumber,
+    setRehearsalMark,
     writeDurationsInTransaction,
 } from "@/tempo/tempoWrites";
 import type { TempoData, TempoMeasure } from "@/tempo/useTempoData";
 import { readTempo, type Tempo } from "./setTempo";
 import { refuse, succeed } from "./runCommand";
 import { NothingChanged, RefusedInWrite, writeStep } from "./writeStep";
-import type { CommandRefusal, CommandResult, CommandWarning } from "./result";
+import type { CommandRefusal, CommandResult } from "./result";
 import type { CommandDefinition } from "./types";
 
 /**
- * Music and timing commands for agents (gap audit T3, T4, T5, T7):
- * - `edit_measure`: add, rename, clear or move rehearsal marks, and renumber a measure (T3/T5);
- * - `set_held_counts`: mark or unmark fermatas (held counts) and set their length in seconds (T4);
- * - `set_audio_offset`: set the music offset in seconds as one undoable step (T7).
- *
- * All measure and count parameters match `get_music`'s outputs (`measure`, `{ measure, count }`).
+ * Music commands for agents (gap audit T3, T4, T5, T7), each one undo step with Edit music's own
+ * writes: `edit_measure` (rehearsal marks and measure numbers), `set_held_counts` (fermatas) and
+ * `set_audio_offset`. Measures and counts are named as `get_music` returns them.
  */
 
 /** A count in the music: the measure number and 1-based count in it, matching `get_music` */
@@ -62,51 +59,44 @@ export const invalidMusicParam = (
     ),
 });
 
-/** Measures starting on a count of the show (the ones `get_music` returns) */
-export function activeMeasures(
-    data: Pick<TempoData, "measures" | "durations">,
-) {
-    return data.measures.filter(
-        (m) => m.start >= 1 && m.start < data.durations.length,
-    );
-}
+type MusicData = Pick<TempoData, "measures" | "durations">;
 
 /** Look up a measure by its displayed number, or return an `invalid_params` refusal */
 export function resolveMeasure(
     number: number,
-    data: Pick<TempoData, "measures" | "durations">,
+    data: MusicData,
     param: string,
 ): { measure: TempoMeasure } | { refusal: CommandRefusal } {
-    const measures = activeMeasures(data);
+    // The measures starting on a count of the show (the ones `get_music` returns)
+    const measures = data.measures.filter(
+        (m) => m.start >= 1 && m.start < data.durations.length,
+    );
     const measure = measures.find((m) => m.number === number);
-    if (!measure) {
-        const numbers = measures.map((m) => m.number);
-        return invalidMusicParam(
-            param,
-            numbers.length > 0
-                ? `a measure number, ${Math.min(...numbers)} to ${Math.max(...numbers)}`
-                : "a measure number: the show has no counts",
-        );
-    }
-    return { measure };
+    if (measure) return { measure };
+    const numbers = measures.map((m) => m.number);
+    return invalidMusicParam(
+        param,
+        numbers.length > 0
+            ? `a measure number, ${Math.min(...numbers)} to ${Math.max(...numbers)}`
+            : "a measure number: the show has no counts",
+    );
 }
 
 /** Resolve `{ measure, count }` to its spec beat ordinal, or return an `invalid_params` refusal */
 export function resolveMusicCount(
     ref: MusicCountRef,
-    data: Pick<TempoData, "measures" | "durations">,
+    data: MusicData,
     paramPrefix: string,
-): { beat: number; measure: TempoMeasure } | { refusal: CommandRefusal } {
+): { beat: number } | { refusal: CommandRefusal } {
     const found = resolveMeasure(ref.measure, data, `${paramPrefix}.measure`);
     if ("refusal" in found) return found;
     const { measure } = found;
-    if (ref.count < 1 || ref.count > measure.counts) {
+    if (ref.count > measure.counts)
         return invalidMusicParam(
             `${paramPrefix}.count`,
             `a count from 1 to ${measure.counts} in measure ${measure.number}`,
         );
-    }
-    return { beat: measure.start + ref.count - 1, measure };
+    return { beat: measure.start + ref.count - 1 };
 }
 
 /** Page ids whose counts overlap `[from, to)` */
@@ -121,6 +111,17 @@ export async function invalidateTempoQueries(): Promise<void> {
     await queryClient.invalidateQueries({ queryKey: beatKeys.all() });
     await queryClient.invalidateQueries({ queryKey: measureKeys.all() });
     await invalidatePageQueries(queryClient);
+}
+
+/** After a write: its refusal, "unchanged" when it changed nothing, or `done` once refreshed */
+async function afterWrite<R>(
+    out: { result: R; committed: boolean } | { refusal: CommandRefusal },
+    done: (result: R) => CommandResult | Promise<CommandResult>,
+): Promise<CommandResult> {
+    if ("refusal" in out) return out.refusal;
+    if (!out.committed) return succeed(tolgee.t("commands.results.unchanged"));
+    await invalidateTempoQueries();
+    return await done(out.result);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -142,14 +143,14 @@ const editMeasureParams = z
             .nullable()
             .optional()
             .describe(
-                'Set or rename this measure\'s rehearsal mark (such as "A", "B" or "Closer"), or null to clear it. Omit to leave unchanged.',
+                'Set or rename this measure\'s rehearsal mark (such as "A" or "Closer"), or null to clear it.',
             ),
         move_mark_to: z
             .number()
             .int()
             .optional()
             .describe(
-                "Move this measure's rehearsal mark to another measure (by its number as get_music returns it), clearing it here. Cannot be combined with rehearsal_mark.",
+                "Move this measure's rehearsal mark to another measure, by its number. Refused when that measure has a mark, as in Edit music.",
             ),
         number: z
             .number()
@@ -159,7 +160,7 @@ const editMeasureParams = z
             .nullable()
             .optional()
             .describe(
-                "Renumber measures starting here (for example after a cut), or null to clear a manual number override and count on from the measure before. Omit to leave unchanged.",
+                "Number measures from this one on starting at this number (as Renumber), or null to clear the number given by hand.",
             ),
     })
     .strict()
@@ -174,8 +175,7 @@ const editMeasureParams = z
         },
     )
     .refine(
-        (p) =>
-            !(p.rehearsal_mark !== undefined && p.move_mark_to !== undefined),
+        (p) => p.rehearsal_mark === undefined || p.move_mark_to === undefined,
         {
             message: "give rehearsal_mark or move_mark_to, not both",
             path: ["move_mark_to"],
@@ -184,27 +184,25 @@ const editMeasureParams = z
 
 export type EditMeasureParams = z.infer<typeof editMeasureParams>;
 
-interface MeasureEditPlan {
-    readonly measure: TempoMeasure;
-    readonly targetMeasure?: TempoMeasure;
-    readonly markChanged: boolean;
-    readonly moveChanged: boolean;
-    readonly numberChanged: boolean;
-    readonly duplicateMarkOn?: number;
+interface MeasureEdit {
+    measure: TempoMeasure;
+    moveTo?: TempoMeasure;
+    mark: boolean;
+    number: boolean;
+    /** Another measure that has the mark being set */
+    duplicateOn?: number;
 }
 
 function planEditMeasure(
     p: EditMeasureParams,
     tempo: Tempo,
-): MeasureEditPlan | { refusal: CommandRefusal } {
+): MeasureEdit | { refusal: CommandRefusal } {
     const found = resolveMeasure(p.measure, tempo.data, "measure");
     if ("refusal" in found) return found;
     const { measure } = found;
-
-    let targetMeasure: TempoMeasure | undefined;
-    let moveChanged = false;
+    let moveTo: TempoMeasure | undefined;
     if (p.move_mark_to !== undefined) {
-        if (!measure.mark || measure.id === null) {
+        if (!measure.mark || measure.id === null)
             return {
                 refusal: refuse(
                     "edit_refused",
@@ -214,115 +212,88 @@ function planEditMeasure(
                     { param: "measure" },
                 ),
             };
-        }
         const dest = resolveMeasure(p.move_mark_to, tempo.data, "move_mark_to");
         if ("refusal" in dest) return dest;
-        targetMeasure = dest.measure;
-        moveChanged = targetMeasure.start !== measure.start;
+        if (dest.measure.start !== measure.start) moveTo = dest.measure;
+        // As Edit music's drag: a mark never replaces another
+        if (moveTo?.mark)
+            return {
+                refusal: refuse(
+                    "edit_refused",
+                    tolgee.t("tempoMode.band.toast.markAlreadyThere", {
+                        measure: String(moveTo.number),
+                        mark: moveTo.mark,
+                    }),
+                    { param: "move_mark_to" },
+                ),
+            };
     }
-
-    const markChanged =
+    const mark =
         p.rehearsal_mark !== undefined &&
         (p.rehearsal_mark ?? null) !== (measure.mark ?? null);
-
-    const numberChanged =
+    const number =
         p.number !== undefined &&
         (p.number === null
             ? measure.overridden
             : !measure.overridden || measure.number !== p.number);
-
-    const duplicate =
-        markChanged && p.rehearsal_mark
-            ? tempo.data.measures.find(
-                  (o) =>
-                      o.mark === p.rehearsal_mark &&
-                      o.id !== null &&
-                      o.start !== measure.start,
-              )
-            : undefined;
-
-    return {
-        measure,
-        targetMeasure,
-        markChanged,
-        moveChanged,
-        numberChanged,
-        duplicateMarkOn: duplicate?.number,
-    };
-}
-
-function measureEditTarget(plan: MeasureEditPlan) {
-    const start = plan.targetMeasure
-        ? Math.min(plan.measure.start, plan.targetMeasure.start)
-        : plan.measure.start;
-    const end = plan.targetMeasure
-        ? Math.max(
-              plan.measure.start + plan.measure.counts,
-              plan.targetMeasure.start + plan.targetMeasure.counts,
+    const duplicate = mark
+        ? tempo.data.measures.find(
+              (o) =>
+                  o.mark === p.rehearsal_mark &&
+                  o.id !== null &&
+                  o.start !== measure.start,
           )
-        : plan.measure.start + plan.measure.counts;
-    return { start_beat: start, end_beat: end };
+        : undefined;
+    return { measure, moveTo, mark, number, duplicateOn: duplicate?.number };
 }
 
-function editMeasureSummary(
+function editMeasureResult(
     p: EditMeasureParams,
-    plan: MeasureEditPlan,
+    plan: MeasureEdit,
+    tempo: Tempo,
     dryRun: boolean,
-): string {
+) {
+    const at = [plan.measure, ...(plan.moveTo ? [plan.moveTo] : [])];
+    const start = Math.min(...at.map((m) => m.start));
+    const end = Math.max(...at.map((m) => m.start + m.counts));
     const parts: string[] = [];
-    const m = String(p.measure);
-    if (p.move_mark_to !== undefined) {
+    const say = (key: string, values: Record<string, string>) =>
         parts.push(
-            tolgee.t(
-                dryRun
-                    ? "commands.editMeasure.moveDryRun"
-                    : "commands.editMeasure.moveDone",
-                { from: m, to: String(p.move_mark_to) },
-            ),
+            tolgee.t(`commands.editMeasure.${key}`, {
+                ...values,
+                dryRun: dryRun ? "yes" : "no",
+            }),
         );
-    } else if (p.rehearsal_mark !== undefined) {
-        parts.push(
-            tolgee.t(
-                p.rehearsal_mark === null
-                    ? dryRun
-                        ? "commands.editMeasure.clearMarkDryRun"
-                        : "commands.editMeasure.clearMarkDone"
-                    : dryRun
-                      ? "commands.editMeasure.setMarkDryRun"
-                      : "commands.editMeasure.setMarkDone",
-                { measure: m },
-            ),
-        );
-    }
-    if (p.number !== undefined) {
-        parts.push(
-            tolgee.t(
-                p.number === null
-                    ? dryRun
-                        ? "commands.editMeasure.clearNumberDryRun"
-                        : "commands.editMeasure.clearNumberDone"
-                    : dryRun
-                      ? "commands.editMeasure.setNumberDryRun"
-                      : "commands.editMeasure.setNumberDone",
-                { measure: m, number: String(p.number ?? plan.measure.number) },
-            ),
-        );
-    }
-    return parts.join(" ");
-}
-
-function duplicateMarkWarnings(plan: MeasureEditPlan): CommandWarning[] {
-    return plan.duplicateMarkOn === undefined
-        ? []
-        : [
-              {
-                  code: "duplicate_rehearsal_mark",
-                  message: tolgee.t(
-                      "commands.editMeasure.warningDuplicateMark",
-                      { measure: String(plan.duplicateMarkOn) },
-                  ),
-              },
-          ];
+    const measure = String(p.measure);
+    if (p.move_mark_to !== undefined)
+        say("move", { from: measure, to: String(p.move_mark_to) });
+    if (p.rehearsal_mark !== undefined)
+        say(p.rehearsal_mark === null ? "clearMark" : "setMark", { measure });
+    if (p.number !== undefined)
+        say(p.number === null ? "clearNumber" : "setNumber", {
+            measure,
+            number: String(p.number),
+        });
+    return {
+        summary: parts.join(" "),
+        extra: {
+            target: { start_beat: start, end_beat: end },
+            changed: { pages: pagesOver(tempo, start, end) },
+            warnings:
+                plan.duplicateOn === undefined
+                    ? undefined
+                    : [
+                          {
+                              code: "duplicate_rehearsal_mark",
+                              message: tolgee.t(
+                                  "commands.editMeasure.warningDuplicateMark",
+                                  { measure: String(plan.duplicateOn) },
+                              ),
+                          },
+                      ],
+            dryRun: dryRun || undefined,
+        },
+    };
 }
 
 export const editMeasureCommand: CommandDefinition<EditMeasureParams> = {
@@ -334,75 +305,45 @@ export const editMeasureCommand: CommandDefinition<EditMeasureParams> = {
         titleKey: "commands.editMeasure.title",
         descriptionKey: "commands.editMeasure.description",
         destructive: false,
-        idempotent: true,
+        idempotent: false,
     },
     stepLabel: () => tolgee.t("commands.editMeasure.step"),
     run: async (p, ctx): Promise<CommandResult> => {
         const tempo = await readTempo(ctx.db);
-        const planned = planEditMeasure(p, tempo);
-        if ("refusal" in planned) return planned.refusal;
-        const target = measureEditTarget(planned);
-        const pages = pagesOver(tempo, target.start_beat, target.end_beat);
-        const warnings = duplicateMarkWarnings(planned);
+        const plan = planEditMeasure(p, tempo);
+        if ("refusal" in plan) return plan.refusal;
         if (ctx.dryRun) {
-            return succeed(editMeasureSummary(p, planned, true), {
-                target,
-                changed: { pages },
-                ...(warnings.length ? { warnings } : {}),
-                dryRun: true,
-            });
+            const { summary, extra } = editMeasureResult(p, plan, tempo, true);
+            return succeed(summary, extra);
         }
-        const written = await writeStep(ctx, "editMeasure", async (tx) => {
+        const out = await writeStep(ctx, "editMeasure", async (tx) => {
             const now = await readTempo(tx);
             const again = planEditMeasure(p, now);
             if ("refusal" in again) throw new RefusedInWrite(again.refusal);
-            if (
-                !again.markChanged &&
-                !again.moveChanged &&
-                !again.numberChanged
-            )
+            if (!again.mark && !again.moveTo && !again.number)
                 throw new NothingChanged(null);
-            if (again.moveChanged && again.targetMeasure) {
-                await moveRehearsalMarkInTransaction(tx, {
+            if (again.moveTo)
+                await moveRehearsalMark({
                     fromId: again.measure.id!,
-                    to: again.targetMeasure,
+                    to: again.moveTo,
                     mark: again.measure.mark!,
+                    within: tx,
                 });
-            }
-            if (again.markChanged) {
-                await setRehearsalMarkInTransaction(tx, {
+            if (again.mark)
+                await setRehearsalMark({
                     measure: again.measure,
                     mark: p.rehearsal_mark!,
+                    within: tx,
                 });
-            }
-            if (again.numberChanged) {
-                await setMeasureNumberInTransaction(tx, {
+            if (again.number)
+                await setMeasureNumber({
                     measure: again.measure,
                     number: p.number!,
+                    within: tx,
                 });
-            }
-            const t = measureEditTarget(again);
-            return {
-                plan: again,
-                target: t,
-                pages: pagesOver(now, t.start_beat, t.end_beat),
-            };
+            return editMeasureResult(p, again, now, false);
         });
-        if ("refusal" in written) return written.refusal;
-        if (!written.committed || !written.result) {
-            return succeed(tolgee.t("commands.results.unchanged"), {
-                target,
-                changed: { pages: [] },
-            });
-        }
-        await invalidateTempoQueries();
-        const { plan, target: doneTarget, pages: donePages } = written.result;
-        const doneWarnings = duplicateMarkWarnings(plan);
-        return succeed(editMeasureSummary(p, plan, false), {
-            target: doneTarget,
-            changed: { pages: donePages },
-            ...(doneWarnings.length ? { warnings: doneWarnings } : {}),
-        });
+        return afterWrite(out, ({ summary, extra }) => succeed(summary, extra));
     },
 };
 
@@ -421,13 +362,11 @@ const setHeldCountsParams = z
                     list.length,
                 { message: "each count once" },
             )
-            .describe(
-                "Counts to mark or unmark as fermatas (held counts), each as { measure, count } matching get_music.",
-            ),
+            .describe("Counts to make held (fermatas) or ordinary again."),
         held: z
             .boolean()
             .describe(
-                "True to make these counts held (fermatas) or set their seconds; false to make them ordinary counts again.",
+                "True to make the counts held, or set their length; false to make them ordinary counts again.",
             ),
         seconds: z
             .number()
@@ -435,7 +374,7 @@ const setHeldCountsParams = z
             .max(HOLD_MAX_SECONDS)
             .optional()
             .describe(
-                "Optional length in seconds for each held count (0.15 to 600). Only allowed when held is true; omit to keep each count's current length.",
+                "Length in seconds of each held count (0.15 to 600), only with held true. Omit to keep each count's length.",
             ),
     })
     .strict()
@@ -446,55 +385,21 @@ const setHeldCountsParams = z
 
 export type SetHeldCountsParams = z.infer<typeof setHeldCountsParams>;
 
-function resolveHeldBeats(
-    counts: readonly MusicCountRef[],
+function heldBeats(
+    p: SetHeldCountsParams,
     tempo: Tempo,
-): { beats: number[] } | { refusal: CommandRefusal } {
+): { beats: number[]; start: number; end: number } | CommandRefusal {
     const beats: number[] = [];
-    for (let i = 0; i < counts.length; i++) {
-        const resolved = resolveMusicCount(
-            counts[i]!,
-            tempo.data,
-            `counts.${i}`,
-        );
-        if ("refusal" in resolved) return resolved;
-        beats.push(resolved.beat);
+    for (const [i, count] of p.counts.entries()) {
+        const found = resolveMusicCount(count, tempo.data, `counts.${i}`);
+        if ("refusal" in found) return found.refusal;
+        beats.push(found.beat);
     }
-    return { beats };
-}
-
-function heldPages(tempo: Tempo, beats: readonly number[]): number[] {
-    const ids = new Set<number>();
-    for (const b of beats) {
-        for (const id of pagesOver(tempo, b, b + 1)) ids.add(id);
-    }
-    return [...ids];
-}
-
-function heldSummary(p: SetHeldCountsParams, dryRun: boolean): string {
-    const count = p.counts.length;
-    if (!p.held) {
-        return tolgee.t(
-            dryRun
-                ? "commands.setHeldCounts.clearDryRun"
-                : "commands.setHeldCounts.clearDone",
-            { count },
-        );
-    }
-    if (p.seconds !== undefined) {
-        return tolgee.t(
-            dryRun
-                ? "commands.setHeldCounts.setWithSecondsDryRun"
-                : "commands.setHeldCounts.setWithSecondsDone",
-            { count, seconds: Number(p.seconds.toFixed(3)) + 0 },
-        );
-    }
-    return tolgee.t(
-        dryRun
-            ? "commands.setHeldCounts.setDryRun"
-            : "commands.setHeldCounts.setDone",
-        { count },
-    );
+    return {
+        beats,
+        start: Math.min(...beats),
+        end: Math.max(...beats) + 1,
+    };
 }
 
 export const setHeldCountsCommand: CommandDefinition<SetHeldCountsParams> = {
@@ -511,25 +416,31 @@ export const setHeldCountsCommand: CommandDefinition<SetHeldCountsParams> = {
     stepLabel: () => tolgee.t("commands.setHeldCounts.step"),
     run: async (p, ctx): Promise<CommandResult> => {
         const tempo = await readTempo(ctx.db);
-        const resolved = resolveHeldBeats(p.counts, tempo);
-        if ("refusal" in resolved) return resolved.refusal;
-        const { beats } = resolved;
-        const target = {
-            start_beat: Math.min(...beats),
-            end_beat: Math.max(...beats) + 1,
-        };
-        const pages = heldPages(tempo, beats);
-        if (ctx.dryRun) {
-            return succeed(heldSummary(p, true), {
-                target,
-                changed: { pages },
-                dryRun: true,
+        const found = heldBeats(p, tempo);
+        if ("ok" in found) return found;
+        const summary = (dryRun: boolean) =>
+            tolgee.t("commands.setHeldCounts.summary", {
+                dryRun: dryRun ? "yes" : "no",
+                held: p.seconds !== undefined ? "seconds" : String(p.held),
+                count: p.counts.length,
+                seconds: Number((p.seconds ?? 0).toFixed(3)) + 0,
             });
-        }
-        const written = await writeStep(ctx, "setHeldCounts", async (tx) => {
+        const extra = {
+            target: { start_beat: found.start, end_beat: found.end },
+            changed: {
+                pages: [
+                    ...new Set(
+                        found.beats.flatMap((b) => pagesOver(tempo, b, b + 1)),
+                    ),
+                ],
+            },
+        };
+        if (ctx.dryRun)
+            return succeed(summary(true), { ...extra, dryRun: true });
+        const out = await writeStep(ctx, "setHeldCounts", async (tx) => {
             const now = await readTempo(tx);
-            const again = resolveHeldBeats(p.counts, now);
-            if ("refusal" in again) throw new RefusedInWrite(again.refusal);
+            const again = heldBeats(p, now);
+            if ("ok" in again) throw new RefusedInWrite(again);
             const edit = planSetHeldCounts(
                 now.data,
                 again.beats,
@@ -539,26 +450,8 @@ export const setHeldCountsCommand: CommandDefinition<SetHeldCountsParams> = {
             if (!(await durationEditChangesAnything(edit, tx)))
                 throw new NothingChanged(null);
             await writeDurationsInTransaction(tx, edit);
-            return {
-                target: {
-                    start_beat: Math.min(...again.beats),
-                    end_beat: Math.max(...again.beats) + 1,
-                },
-                pages: heldPages(now, again.beats),
-            };
         });
-        if ("refusal" in written) return written.refusal;
-        if (!written.committed || !written.result) {
-            return succeed(tolgee.t("commands.results.unchanged"), {
-                target,
-                changed: { pages: [] },
-            });
-        }
-        await invalidateTempoQueries();
-        return succeed(heldSummary(p, false), {
-            target: written.result.target,
-            changed: { pages: written.result.pages },
-        });
+        return afterWrite(out, () => succeed(summary(false), extra));
     },
 };
 
@@ -573,7 +466,7 @@ const setAudioOffsetParams = z
             .min(-3600)
             .max(3600)
             .describe(
-                "Seconds after count 1 that the music starts (-3600 to 3600). Positive delays the music; negative skips into the music.",
+                "Seconds after count 1 that the music starts (-3600 to 3600). Negative skips into the music.",
             ),
     })
     .strict();
@@ -594,31 +487,21 @@ export const setAudioOffsetCommand: CommandDefinition<SetAudioOffsetParams> = {
     stepLabel: () => tolgee.t("commands.setAudioOffset.step"),
     run: async (p, ctx): Promise<CommandResult> => {
         const seconds = p.seconds + 0;
-        const formatted = Number(seconds.toFixed(3)) + 0;
-        if (ctx.dryRun) {
-            return succeed(
-                tolgee.t("commands.setAudioOffset.summaryDryRun", {
-                    seconds: formatted,
-                }),
-                { dryRun: true },
-            );
-        }
-        const written = await writeStep(ctx, "setAudioOffset", async (tx) => {
+        const summary = (dryRun: boolean) =>
+            tolgee.t("commands.setAudioOffset.summary", {
+                dryRun: dryRun ? "yes" : "no",
+                seconds: Number(seconds.toFixed(3)) + 0,
+            });
+        if (ctx.dryRun) return succeed(summary(true), { dryRun: true });
+        const out = await writeStep(ctx, "setAudioOffset", async (tx) => {
             const { data } = await readTempo(tx);
             if (Math.abs(data.audioOffset - seconds) < 1e-9)
                 throw new NothingChanged(null);
             await setAudioOffsetInTransaction(tx, seconds);
-            return null;
         });
-        if ("refusal" in written) return written.refusal;
-        if (!written.committed) {
-            return succeed(tolgee.t("commands.results.unchanged"));
-        }
-        await queryClient.invalidateQueries({ queryKey: tempoSettingsKey });
-        return succeed(
-            tolgee.t("commands.setAudioOffset.summary", {
-                seconds: formatted,
-            }),
-        );
+        return afterWrite(out, async () => {
+            await queryClient.invalidateQueries({ queryKey: tempoSettingsKey });
+            return succeed(summary(false));
+        });
     },
 };

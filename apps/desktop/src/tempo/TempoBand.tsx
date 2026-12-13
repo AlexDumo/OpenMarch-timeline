@@ -1246,7 +1246,7 @@ function TempoLanes({ geometry }: { geometry: TimelineBandGeometry }) {
                 " ",
             );
         const keepArgs = insertArgsFor(plan, "keep");
-        const shiftArgs = insertArgsFor(plan, "adjust")!;
+        const shiftArgs = insertArgsFor(plan, "shift")!;
         setAsk({
             x: e.clientX,
             y: e.clientY,
@@ -1353,8 +1353,8 @@ function TempoLanes({ geometry }: { geometry: TimelineBandGeometry }) {
                 ? moveName(under)
                 : t("tempoMode.band.ask.hidden.theMove");
             // Fewer: the most counts from `from` that hide nothing (one left after the keyframe)
-            const fewerTo = await findFewerSafeEnd(from, to).catch(() => null);
-            const fixArgs = deleteArgsFor(plan, "adjust", true)!;
+            const fewerTo = await findFewerSafeEnd(from, to);
+            const fixArgs = deleteArgsFor(plan, "shift", true)!;
             setAsk({
                 x: e.clientX,
                 y: e.clientY,
@@ -1473,7 +1473,7 @@ function TempoLanes({ geometry }: { geometry: TimelineBandGeometry }) {
                   });
         };
         const keepArgs = deleteArgsFor(plan, "keep");
-        const shiftArgs = deleteArgsFor(plan, "adjust")!;
+        const shiftArgs = deleteArgsFor(plan, "shift")!;
         setAsk({
             x: e.clientX,
             y: e.clientY,

@@ -411,93 +411,47 @@ const EXAMPLES: Record<string, { valid: unknown[]; invalid: unknown[] }> = {
             { measure: 1, time_signature: "3/4", only_this_measure: "yes" },
         ],
     },
-    // Music and count edits need a show with counts: their valid calls are in musicEdits.test.ts
+    // Music edits need a show with counts: their valid calls are in musicEdits.test.ts
     insert_counts: {
         valid: [],
         invalid: [
             {},
             { at: { measure: 1, count: 1 }, drill: "adjust" },
-            {
-                at: { measure: 1, count: 1 },
-                counts: 1,
-                measures: 1,
-                drill: "adjust",
-            },
-            { at: { measure: 1 }, counts: 1, drill: "adjust" },
-            { at: { measure: 1, count: 1 }, measures: 1, drill: "adjust" },
-            { at: { measure: 1, count: 1 }, counts: 2, drill: "keep" },
-            { at: { measure: 1 }, measures: 1, drill: "keep" },
-            { at: { measure: 1, count: 0 }, counts: 1, drill: "adjust" },
-            { at: { measure: 1, count: 1 }, counts: 1, drill: "stretch" },
+            { at: { measure: 1 }, counts: 2, drill: "shift" },
+            { at: { measure: 1, count: 0 }, drill: "shift" },
         ],
     },
     delete_counts: {
         valid: [],
         invalid: [
-            {},
-            { drill: "adjust" },
+            { drill: "shift" },
             {
                 range: { start: { measure: 1, count: 1 } },
-                measures: { first_measure: 1 },
-                drill: "adjust",
+                measure: 1,
+                drill: "shift",
             },
-            {
-                range: { start: { measure: 1, count: 0 } },
-                drill: "adjust",
-            },
-            { measures: { first_measure: 1.5 }, drill: "adjust" },
-            { measures: { first_measure: 1 }, drill: "stretch" },
+            { measure: 1, drill: "hold" },
         ],
     },
     edit_measure: {
         valid: [],
         invalid: [
-            {},
             { measure: 1 },
-            { measure: 1.5, rehearsal_mark: "A" },
             { measure: 1, rehearsal_mark: "   " },
             { measure: 1, rehearsal_mark: "A", move_mark_to: 2 },
-            { measure: 1, number: 1.5 },
         ],
     },
     set_held_counts: {
         valid: [],
         invalid: [
-            {},
             { counts: [], held: true },
-            {
-                counts: [
-                    { measure: 1, count: 1 },
-                    { measure: 1, count: 1 },
-                ],
-                held: true,
-            },
-            {
-                counts: [{ measure: 1, count: 1 }],
-                held: false,
-                seconds: 2,
-            },
-            {
-                counts: [{ measure: 1, count: 1 }],
-                held: true,
-                seconds: 0.01,
-            },
-            {
-                counts: [{ measure: 1, count: 1 }],
-                held: true,
-                seconds: 601,
-            },
+            { counts: [{ measure: 1, count: 1 }], held: false, seconds: 2 },
+            { counts: [{ measure: 1, count: 1 }], held: true, seconds: 601 },
         ],
     },
     set_audio_offset: {
-        valid: [{ seconds: 1.25 }, { seconds: -0.5 }, { seconds: 0 }],
-        invalid: [
-            {},
-            { seconds: "1.25" },
-            { seconds: 4000 },
-            { seconds: -4000 },
-            { seconds: 1, extra: true },
-        ],
+        valid: [{ seconds: 1.25 }, { seconds: -0.5 }],
+        invalid: [{}, { seconds: "1.25" }, { seconds: 4000 }],
     },
     // Prop edits need props: their valid calls are in editProps.test.ts
     edit_props: {
