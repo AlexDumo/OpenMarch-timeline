@@ -232,6 +232,7 @@ const snapshot = async (db: DbConnection, id: number) => {
 /** Everything the edit can change, to check one undo puts it all back */
 const whole = async (db: DbConnection, ids: readonly number[]) => ({
     recipes: await recipes(db),
+    timelines: await db.select().from(schema.timelines).all(),
     each: await Promise.all(ids.map((id) => snapshot(db, id))),
 });
 
