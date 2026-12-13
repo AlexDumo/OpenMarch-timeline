@@ -56,6 +56,7 @@ export * from "./brand";
 export * from "./signage";
 export * from "./lightPole";
 export * from "./lampGlare";
+export * from "./airMotes";
 export * from "./videoBoard";
 export * from "./crowd";
 export * from "./occlusion";
