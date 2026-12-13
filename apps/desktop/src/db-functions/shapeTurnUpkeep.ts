@@ -32,6 +32,7 @@ import {
     slotKey,
 } from "./timelineLanes";
 import { writeRouteGeometryInTransaction } from "./timelineRouteGeometry";
+import { assertNoTimelineCommitViolationsInTransaction } from "./timelineChanges";
 
 /**
  * **Keeping turning shapes true after an edit** (#355, bean council D1 and D5). When the move
@@ -312,6 +313,9 @@ interface TurnPair {
     readonly frame: RouteFrame;
 }
 
+/** A turning pair's name in a {@link ShapeTurnState}: its shape and its marks' counts */
+const pairId = (pair: TurnPair) => `${pair.key}@${pair.a.beat}-${pair.b.beat}`;
+
 /** The pairs of consecutive marks of each shape whose move turns */
 function turningPairs(marks: ReadonlyMap<number, TurnMark[]>): TurnPair[] {
     const pairs: TurnPair[] = [];
@@ -389,8 +393,9 @@ interface TurnPlan {
 
 /**
  * Plans a pass over the shapes `keys` (see the module comment): every turning pair of a shape in
- * `edited`, and of the others only the pairs that already have a rider's link, so an edit to moves
- * keeps a turn true but never starts one. `links` are the shapes' blend links.
+ * `edited`, and of the others only the pairs that already have a rider's link (or are named in
+ * `turning`), so an edit to moves keeps a turn true but never starts one. `links` are the shapes'
+ * blend links.
  */
 // One plan, read in order
 // eslint-disable-next-line max-lines-per-function
@@ -400,10 +405,13 @@ async function planTurns(
     edited: ReadonlySet<number>,
     marks: ReadonlyMap<number, TurnMark[]>,
     links: readonly BlendLink[],
+    turning: ReadonlySet<string> = new Set(),
 ): Promise<TurnPlan> {
     const pairs = turningPairs(marks).filter(
         (pair) =>
-            edited.has(pair.key) || links.some((link) => linkIn(link, pair)),
+            edited.has(pair.key) ||
+            turning.has(pairId(pair)) ||
+            links.some((link) => linkIn(link, pair)),
     );
     if (pairs.length === 0 && links.length === 0)
         return { keys, lay: [], end: [] };
@@ -619,35 +627,94 @@ export async function keepShapeTurnsTrueInTransaction(
     const linked = new Set(links.map((link) => link.shapeKey));
     const scope = keys.filter((key) => edited.has(key) || linked.has(key));
     if (scope.length === 0) return null;
+    // The pass resolves the moves, which only a complete edit can be (a slot with no spot, a row
+    // past its slot count): an edit that breaks them is refused here as the commit would refuse it
+    await assertNoTimelineCommitViolationsInTransaction(tx);
     const marks = await marksOf(tx, scope);
     await shareTurnsWithInsertedMarks(tx, marks);
     return applyTurns(tx, await planTurns(tx, scope, edited, marks, links));
 }
 
-/**
- * "Turns are true" (the history fuzzer's invariant): what a pass over every shape with a rider's
- * link would change, which is nothing when each such turn's riders, routes and links are as its
- * marks and its riders' moves say. Writes nothing.
- */
-export async function shapeTurnsOutOfTrue(
-    db: DbConnection | DbTransaction,
-): Promise<{ lay: number; end: number }> {
-    if (!(await anyShapeMark(db))) return { lay: 0, end: 0 };
-    const keyed = await db
+/** The shape marks and turns as they stand, to compare with after an edit (the fuzzer's) */
+export interface ShapeTurnState {
+    /** The turning pairs that have a rider's link */
+    readonly turning: ReadonlySet<string>;
+    /** Each shape's marks, as one comparable string */
+    readonly marks: ReadonlyMap<number, string>;
+}
+
+/** Every shape with a mark or a rider's link, and their marks and links */
+async function everyTurn(db: DbConnection | DbTransaction) {
+    const marked = await db
+        .selectDistinct({ key: recipes.shape_key })
+        .from(recipes)
+        .all();
+    const linked = await db
         .selectDistinct({
             key: sql<number>`json_extract(${S.data}, '$.shapeKey')`,
         })
         .from(S)
         .where(and(eq(S.kind, "recipe"), isRiderLinkSql(S.data)))
         .all();
-    const keys = keyed.map((k) => Number(k.key));
-    const links = await blendLinksOf(db, keys);
+    const keys = [...new Set([...marked, ...linked].map((k) => Number(k.key)))];
+    return {
+        keys,
+        marks: await marksOf(db, keys),
+        links: await blendLinksOf(db, keys),
+    };
+}
+
+/** The shape marks and turns of the show (see {@link ShapeTurnState}). Writes nothing. */
+export async function shapeTurnState(
+    db: DbConnection | DbTransaction,
+): Promise<ShapeTurnState> {
+    if (!(await anyShapeMark(db)))
+        return { turning: new Set(), marks: new Map() };
+    const { marks, links } = await everyTurn(db);
+    return {
+        turning: new Set(
+            turningPairs(marks)
+                .filter((pair) => links.some((link) => linkIn(link, pair)))
+                .map(pairId),
+        ),
+        marks: new Map(
+            [...marks].map(([key, list]) => [key, JSON.stringify(list)]),
+        ),
+    };
+}
+
+/**
+ * "Turns are true" (the history fuzzer's invariant): what a pass over every shape would change,
+ * which is nothing when each turn's riders, routes and links are as its marks and riders' moves
+ * say. Given `before`, the state before an edit, the pass also lays every pair of a shape whose
+ * marks the edit changed and every pair that was turning before it, so a turn whose riders' links
+ * all went is caught; a pair an edit to moves made able to turn still needn't start (D5). Writes
+ * nothing.
+ */
+export async function shapeTurnsOutOfTrue(
+    db: DbConnection | DbTransaction,
+    before?: ShapeTurnState,
+): Promise<{ lay: number; end: number }> {
+    if (!(await anyShapeMark(db))) return { lay: 0, end: 0 };
+    const { keys, marks, links } = await everyTurn(db);
+    const edited = new Set(
+        before
+            ? keys.filter(
+                  (key) =>
+                      before.marks.get(key) !==
+                      (marks.has(key)
+                          ? JSON.stringify(marks.get(key))
+                          : undefined),
+              )
+            : [],
+    );
     const plan = await planTurns(
         db,
         keys,
-        new Set(),
-        await marksOf(db, keys),
+        edited,
+        marks,
         links,
+        before?.turning,
     );
     return { lay: plan.lay.length, end: plan.end.length };
 }

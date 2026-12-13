@@ -587,6 +587,25 @@ describeDbTests("turning shapes", (it) => {
         }
     });
 
+    it("an edit that leaves a rider's slot with no spot is refused as the commit would, not resolved", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        await turnedBox(db);
+        const before = await blends(db);
+        const { lanes } = before;
+        const D = schema.timeline_slot_destinations;
+        await expect(
+            transactionWithHistory(db, "drop spots", async (tx) => {
+                await tx
+                    .delete(D)
+                    .where(eq(D.transition_id, lanes[0]!.transition_id))
+                    .run();
+            }),
+        ).rejects.toMatchObject({ name: "TimelineCommitViolationError" });
+        expect(await blends(db)).toEqual(before);
+    });
+
     it("a member that leaves the later mark walks straight; the others keep turning", async ({
         db,
         marchersAndPages: _,
@@ -886,7 +905,7 @@ describeDbTests("turning shapes", (it) => {
         expect((await blends(db)).links).toHaveLength(IDS.length);
     });
 
-    it("a mark put in between two takes its share of the turn by counts", async ({
+    it("a mark put in between two keeps the turn its own edit drew; the later mark keeps the rest", async ({
         db,
         marchersAndPages: _,
     }) => {
