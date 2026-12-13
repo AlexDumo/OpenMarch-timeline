@@ -45,6 +45,11 @@ export type RefusalCode = (typeof REFUSAL_CODES)[number];
 /** The warning a write gets when something after its commit failed (ADR 0022 §4.7) */
 export const CHECK_FAILED = "check_failed";
 
+/** A point in steps from the field's center front, as agents give positions */
+const stepPointSchema = z
+    .object({ x_steps: z.number(), y_steps: z.number() })
+    .strict();
+
 /**
  * The pages a step created, in show order, with the names people call them by: a page's id is not
  * its number (`pg_4` may be page 7), so an agent reads the name here
@@ -102,6 +107,15 @@ function resultSchemasWith<Id extends z.ZodType>(id: Id) {
             /** The ids the step created or changed, by kind */
             changed: idLists.optional(),
             new_pages: newPagesSchema(id).optional(),
+            /**
+             * Where a line's or arc's ends stand after an edit that asked to move them
+             * (`edit_shape`), in steps from the field's center front: kept spacing or an arc's
+             * circle can hold an end away from the asked point
+             */
+            ends: z
+                .object({ start: stepPointSchema, end: stepPointSchema })
+                .strict()
+                .optional(),
             warnings: z.array(warning).optional(),
             /** True when nothing was written: the result is what the command would do (`dryRun`) */
             dryRun: z.literal(true).optional(),

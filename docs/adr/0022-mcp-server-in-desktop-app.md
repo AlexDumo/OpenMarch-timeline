@@ -663,6 +663,10 @@ turned on screen, and report failures only as toasts.
   removed in each table of the show file, read from the step's undo history. The counts are close,
   not exact: a row added and then changed in the same step counts as added while the step is
   applied, and as added and changed once it is undone.
+- **§6, results: `ends`.** An `edit_shape` call that moves a line's or arc's `start` or `end`
+  returns `ends`, where both ends stand afterwards in steps, since kept spacing or an arc past a
+  half turn can hold an end away from the asked point. Each end that landed elsewhere also gets an
+  `end_moved` warning (fork #1667).
 - **Edits over time take one `when` parameter** (phase 1 onward): one page, a list of pages, counts
   inside one page, beats (Expert only), or the context token's time selection. The app turns it
   into its usual edit target. The person's timeline never moves.
