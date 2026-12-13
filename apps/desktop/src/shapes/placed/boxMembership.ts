@@ -1,6 +1,6 @@
 import {
     readShapeRecipe,
-    readShapeRecipesWithMarksOf,
+    readShapeRecipesAround,
     saveShapeRecipeInTransaction,
     type ShapeRecipeMember,
 } from "@/db-functions/shapeRecipes";
@@ -122,8 +122,15 @@ async function saveChange(
  * A box placed at an earlier count and held to this moment is saved as a copy at this edit's
  * count, a mark of the same shape (its `shapeKey`); the earlier one stays as it was.
  *
- * An edit that writes at another count too (the starting spots, count 0, of members Held from
- * them, whose whole hold moves) judges the shapes there as they stand there, at their own count.
+ * The whole edit is judged once, at `afterWrite`'s first call, when every position is written
+ * (a drag inside holds writes the Held ones to the moves arriving at them, apart from the rest,
+ * and those Held from their starting spots to count 0, each in a call of its own), from the
+ * recipes as they were before it. At the drag's count everyone the edit wrote stands where they
+ * were dragged, even when nothing was written at it (all of them Held from their starting spots).
+ * A count other than the drag's (count 0) is judged against the shapes as they stand there, at
+ * their own count. A shape carried to the drag's count from that other count, none of whose moved
+ * members was written at the drag's count, is changed only there, at its own count (as a Held
+ * shape's edit is, #485).
  *
  * @param beat the moment the edit writes at
  * @param positionOf where a marcher stands before the edit, at `beat` unless another count is
@@ -150,49 +157,59 @@ export function boxMembershipEdit({
     const movedAll = new Map(
         moves.map((m) => [m.marcherId, { x: m.x, y: m.y }] as const),
     );
-    // Each shape is judged once per count the edit writes at (`shapeKey@count`)
-    const judged = new Set<string>();
+    let judged = false;
     return {
         leaves,
         async afterWrite(tx, at, written, edit = [{ beat: at, ids: written }]) {
-            const here = new Set(written);
-            if (![...movedAll.keys()].some((id) => here.has(id))) return false;
-            // Who moved at this count, judged on the whole edit, not on each call (a drag inside
-            // a hold writes the Held ones to the move arriving at it, apart from the rest, and
-            // those Held from their starting spots to count 0). At the edit's count everyone it
-            // wrote stands where they were dragged; at another count, only those written there
-            const atEdit = sameCount(at, beat);
-            const whole = new Set(
-                edit.flatMap((w) =>
-                    atEdit || sameCount(w.beat, at) ? w.ids : [],
-                ),
-            );
-            const moved = new Map(
-                [...movedAll].filter(([id]) => whole.has(id)),
-            );
-            const recipes = await recipesAround(tx, [...moved.keys()]);
-            if (recipes.length === 0) return false;
-            // The shapes as they stand at the count written (`positionOf` before the edit)
-            const boxes = boxesAt({
-                recipes,
-                beat: atEdit ? beat : at,
-                positionOf: atEdit ? positionOf : (id) => positionOf(id, at),
+            if (judged) return false;
+            const writtenAt = (count: number) =>
+                new Set(
+                    edit.flatMap((w) =>
+                        sameCount(w.beat, count) ? w.ids : [],
+                    ),
+                );
+            const movedOf = (ids: ReadonlySet<number>) =>
+                new Map([...movedAll].filter(([id]) => ids.has(id)));
+            const moved = movedOf(new Set(edit.flatMap((w) => w.ids)));
+            if (moved.size === 0) return false;
+            judged = true;
+            const recipes = await readShapeRecipesAround({
+                db: tx,
+                marcherIds: [...moved.keys()],
             });
-            let wrote = false;
-            for (const read of boxes) {
-                const key = `${read.recipe.shapeKey}@${at}`;
-                if (judged.has(key)) continue;
-                judged.add(key);
-                const own = sameCount(recipeCount(read.recipe), at);
-                // At its own count, it changes its own listing, not who stands where later
-                const box = own ? atOwnCount(read) : read;
-                // Members swapped by hand on a page the shape is carried onto stay in it (§9.3)
-                const carried = !own && box.carried === true;
-                const change = membershipAfter(box, moved, carried);
-                if (change.type === "none") continue;
-                const left = await saveChange(tx, at, box, own, change);
-                if (left) leaves.push(left);
-                wrote = true;
+            if (recipes.length === 0) return false;
+            const others = [
+                ...new Set(
+                    edit.map((w) => w.beat).filter((b) => !sameCount(b, beat)),
+                ),
+            ];
+            const atDrag = writtenAt(beat);
+            const drag = await judgeAt(tx, {
+                // As the moves store the drag's count, when anything was written at it
+                at: edit.find((w) => sameCount(w.beat, beat))?.beat ?? beat,
+                boxes: boxesAt({ recipes, beat, positionOf }),
+                moved,
+                leaves,
+                elsewhere: (box) =>
+                    others.some((c) => sameCount(recipeCount(box.recipe), c)) &&
+                    !box.recipe.members.some(
+                        (m) =>
+                            moved.has(m.marcherId) && atDrag.has(m.marcherId),
+                    ),
+            });
+            let wrote = drag;
+            for (const count of others) {
+                const there = await judgeAt(tx, {
+                    at: count,
+                    boxes: boxesAt({
+                        recipes,
+                        beat: count,
+                        positionOf: (id) => positionOf(id, count),
+                    }),
+                    moved: movedOf(writtenAt(count)),
+                    leaves,
+                });
+                wrote ||= there;
             }
             return wrote;
         },
@@ -200,25 +217,40 @@ export function boxMembershipEdit({
 }
 
 /**
- * The recipes that say which shapes `marcherIds` stand in and who else does: every mark of their
- * shapes (so only the mark in force fills by anyone, §9.3), and every recipe listing a member of
- * those, so a member a later shape took counts as taken
+ * Judges `boxes` (the shapes at a count, as they stood before the edit) on `moved`, saving each
+ * change at `at` and adding who left to `leaves`; a carried shape `elsewhere` says is changed at
+ * another count is left alone. Whether anything was saved.
  */
-async function recipesAround(
+async function judgeAt(
     tx: DbTransaction,
-    marcherIds: readonly number[],
-): Promise<Awaited<ReturnType<typeof readShapeRecipesWithMarksOf>>> {
-    if (marcherIds.length === 0) return [];
-    const theirs = await readShapeRecipesWithMarksOf({ db: tx, marcherIds });
-    const ids = new Set(marcherIds);
-    const others = [
-        ...new Set(theirs.flatMap((r) => r.members.map((m) => m.marcherId))),
-    ].filter((id) => !ids.has(id));
-    if (others.length === 0) return theirs;
-    const more = await readShapeRecipesWithMarksOf({
-        db: tx,
-        marcherIds: others,
-    });
-    const seen = new Set(theirs.map((r) => r.id));
-    return [...theirs, ...more.filter((r) => !seen.has(r.id))];
+    {
+        at,
+        boxes,
+        moved,
+        leaves,
+        elsewhere,
+    }: {
+        at: number;
+        boxes: readonly PlacedBox[];
+        moved: ReadonlyMap<number, XY>;
+        leaves: BoxLeave[];
+        elsewhere?: (box: PlacedBox) => boolean;
+    },
+): Promise<boolean> {
+    if (moved.size === 0) return false;
+    let wrote = false;
+    for (const shown of boxes) {
+        const own = sameCount(recipeCount(shown.recipe), at);
+        if (!own && elsewhere?.(shown)) continue;
+        // At its own count, it changes its own listing, not who stands where later
+        const box = own ? atOwnCount(shown) : shown;
+        // Members swapped by hand on a page the shape is carried onto stay in it (§9.3)
+        const carried = !own && box.carried === true;
+        const change = membershipAfter(box, moved, carried);
+        if (change.type === "none") continue;
+        const left = await saveChange(tx, at, box, own, change);
+        if (left) leaves.push(left);
+        wrote = true;
+    }
+    return wrote;
 }

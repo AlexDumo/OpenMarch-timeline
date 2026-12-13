@@ -9,6 +9,7 @@ import {
     useTimelineResolverStore,
 } from "@/timeline/timelineStore";
 import { createLastPage, deletePages } from "@/db-functions/page";
+import { moveMarchersInTarget } from "@/db-functions/timelineMoves";
 import { exactPathFromSamples, type RecordedSample } from "../recordedPath";
 import { writeTake } from "../recordTakeWrite";
 
@@ -51,6 +52,45 @@ function walk(
         });
     }
     return out;
+}
+
+/** The exact path stored for `marcherId`'s move over `[start, end]`, or undefined */
+async function storedPath(
+    db: DbConnection,
+    marcherId: number,
+    start: number,
+    end: number,
+): Promise<unknown> {
+    const assignments = await db
+        .select()
+        .from(schema.timeline_assignments)
+        .all();
+    const transitions = await db
+        .select()
+        .from(schema.timeline_transitions)
+        .all();
+    const lanes = await db.select().from(schema.timeline_lanes).all();
+    const routes = await db.select().from(schema.timeline_routes).all();
+    const mine = assignments.find(
+        (a) =>
+            a.marcher_id === marcherId &&
+            transitions.some(
+                (t) =>
+                    t.id === a.transition_id &&
+                    t.start_beat === start &&
+                    t.end_beat === end,
+            ),
+    );
+    const lane =
+        mine &&
+        lanes.find(
+            (l) =>
+                l.transition_id === mine.transition_id &&
+                l.slot_index === mine.slot_index,
+        );
+    const exact =
+        lane && routes.find((r) => r.id === lane.route_id)?.exact_path;
+    return exact ? JSON.parse(exact) : undefined;
 }
 
 describeDbTests("Saving a Record path take", (it) => {
@@ -114,4 +154,68 @@ describeDbTests("Saving a Record path take", (it) => {
             expect(JSON.parse(route.exact_path!)).toEqual(path);
         }
     });
+
+    for (const [name, moved, start] of [
+        ["moves over pages 1 and 2, a take over both", [1, 9], 1],
+        ["a move over page 2, a take over its second half", [9], 13],
+    ] as const)
+        it(`a marcher ending on its old spot is skipped, the others still save (${name})`, async ({
+            db,
+            marchersAndPages: _,
+        }) => {
+            const [kept, other] = await pages(db);
+            // Its own moves already there, each a page long
+            for (const [i, from] of moved.entries()) {
+                await moveMarchersInTarget({
+                    db,
+                    target: { kind: "range", start: from, end: from + 8 },
+                    moves: [kept!, other!].map((marcherId) => {
+                        const [x, y] = resolver().positionAt(marcherId, from);
+                        return { marcherId, x: x + 10 * (i + 1), y };
+                    }),
+                });
+                await timelineResolverSettled();
+            }
+            const ticks = (17 - start) * TICKS_PER_BEAT;
+            const takeOf = (
+                marcherId: number,
+                to: { x: number; y: number },
+            ) => {
+                const [x, y] = resolver().positionAt(marcherId, start);
+                return {
+                    marcherId,
+                    to,
+                    path: exactPathFromSamples(
+                        walk({ x, y }, to, ticks),
+                        ticks,
+                        0.1125,
+                    )!,
+                };
+            };
+            // One ends where it already stood at 17 (Record keeps its old spot); one somewhere new
+            const [kx, ky] = resolver().positionAt(kept!, 17);
+            const [ox, oy] = resolver().positionAt(other!, 17);
+            const takes = [
+                takeOf(kept!, { x: kx, y: ky }),
+                takeOf(other!, { x: ox + 50, y: oy + 30 }),
+            ];
+            const written = await writeTake({
+                database: db,
+                start,
+                end: 17,
+                paths: takes.map(({ marcherId, path }) => ({
+                    marcherId,
+                    path,
+                })),
+                moves: takes.map(({ marcherId, to }) => ({ marcherId, ...to })),
+            });
+            await timelineResolverSettled();
+            expect([...written.saved]).toEqual([other]);
+            expect([...written.skipped.keys()]).toEqual([kept]);
+            expect(written.skipped.get(kept!)).toMatch(/isn't in this move/);
+            expect(await storedPath(db, other!, start, 17)).toEqual(
+                takes[1]!.path,
+            );
+            expect(await storedPath(db, kept!, start, 17)).toBeUndefined();
+        });
 });

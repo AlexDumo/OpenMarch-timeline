@@ -15,8 +15,8 @@ export interface TakeWritten {
  * Writes a Record path take over `[start, end]` as one edit: each marcher moved to its end spot
  * (`moves`) in the window's move, made or joined as a drag over it would (passing any flags
  * inside), and its recorded walk (`paths`) stored as that move's exact path. A marcher who can't
- * walk a recorded path there (a hold that ends it early, a follow move) keeps its old way there;
- * the others' takes still save.
+ * walk a recorded path there (a hold that ends it early, a follow move, an end spot kept so no
+ * move over the window was written for it) keeps its old way there; the others' takes still save.
  */
 export async function writeTake({
     database,
@@ -46,6 +46,7 @@ export async function writeTake({
                 const refused = await exactPathRefusal(() =>
                     setExactPathAtCountInTransaction({
                         tx,
+                        start,
                         beat,
                         marcherId,
                         path,
