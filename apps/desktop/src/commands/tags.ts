@@ -4,6 +4,7 @@ import tolgee from "@/global/singletons/Tolgee";
 import { schema } from "@/global/database/db";
 import { queryClient } from "@/global/queryClient";
 import { idSchema } from "@/agents/agentIds";
+import { setStepLabel } from "@/db-functions/history";
 import {
     _createMarcherTagsInTransaction,
     _createTagsInTransaction,
@@ -160,7 +161,8 @@ export const tagMarchersCommand: CommandDefinition<TagMarchersParams> = {
         name: "tag_marchers",
         titleKey: "commands.tags.tagMarchers.title",
         descriptionKey: "commands.tags.tagMarchers.description",
-        destructive: false,
+        // `remove` deletes tag links, and with them the tag's looks on those marchers
+        destructive: true,
         idempotent: false,
     },
     stepLabel: (p) =>
@@ -253,6 +255,7 @@ export const editTagsCommand: CommandDefinition<EditTagsParams> = {
         destructive: true,
         idempotent: false,
     },
+    // Named again in `run` once the renames that change something are known
     stepLabel: (p) =>
         tolgee.t("commands.tags.editTags.step", {
             renamed: p.rename?.length ?? 0,
@@ -274,9 +277,27 @@ export const editTagsCommand: CommandDefinition<EditTagsParams> = {
             (r) => tags.find((tag) => tag.id === r.tag)!.name !== r.name,
         );
         const deletes = p.delete ?? [];
-        const counts = { renamed: renames.length, deleted: deletes.length };
         if (renames.length + deletes.length === 0)
             return succeed(tolgee.t("commands.tags.editTags.nothing"));
+        // Their looks go by the cascade; counted first, so a dry run says what a delete takes
+        const looks =
+            deletes.length === 0
+                ? 0
+                : (
+                      await ctx.db
+                          .select({ id: schema.tag_appearances.id })
+                          .from(schema.tag_appearances)
+                          .where(
+                              inArray(schema.tag_appearances.tag_id, deletes),
+                          )
+                          .all()
+                  ).length;
+        const counts = {
+            renamed: renames.length,
+            deleted: deletes.length,
+            looks,
+        };
+        setStepLabel(ctx.db, tolgee.t("commands.tags.editTags.step", counts));
         if (ctx.dryRun)
             return succeed(
                 tolgee.t("commands.tags.editTags.summaryDryRun", counts),
@@ -294,30 +315,20 @@ export const editTagsCommand: CommandDefinition<EditTagsParams> = {
                         name: r.name,
                     })),
                 });
-            if (deletes.length === 0) return 0;
-            // Their looks go by the cascade; counted for the result first
-            const looks = await tx
-                .select({ id: schema.tag_appearances.id })
-                .from(schema.tag_appearances)
-                .where(inArray(schema.tag_appearances.tag_id, deletes))
-                .all();
-            await deleteTagsInTransaction({ tx, tagIds: new Set(deletes) });
-            return looks.length;
+            if (deletes.length > 0)
+                await deleteTagsInTransaction({
+                    tx,
+                    tagIds: new Set(deletes),
+                });
         });
         if ("refusal" in written) return written.refusal;
-        return succeed(
-            tolgee.t("commands.tags.editTags.summary", {
-                ...counts,
-                looks: written.result,
-            }),
-            {
-                changed: {
-                    ...(renames.length > 0
-                        ? { tags: renames.map((r) => r.tag) }
-                        : {}),
-                    ...(deletes.length > 0 ? { removed_tags: deletes } : {}),
-                },
+        return succeed(tolgee.t("commands.tags.editTags.summary", counts), {
+            changed: {
+                ...(renames.length > 0
+                    ? { tags: renames.map((r) => r.tag) }
+                    : {}),
+                ...(deletes.length > 0 ? { removed_tags: deletes } : {}),
             },
-        );
+        });
     },
 };

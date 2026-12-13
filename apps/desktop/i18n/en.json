@@ -607,11 +607,11 @@
         },
         "tags": {
             "editTags": {
-                "description": "Renames or deletes tags, as one undo step. A tag is a label on marchers and props (list_marchers lists tags and who has them). Deleting a tag takes it off everyone and deletes its looks on every page; the marchers, their drill and their cues stay.",
+                "description": "Renames or deletes tags, as one undo step. A tag is a label on marchers and props (list_marchers lists tags and who has them). Deleting a tag takes it off everyone and deletes its looks on every page; the marchers, their drill and their cues stay. list_marchers gives each tag's `looks` count, and a dry run says how many a delete would take.",
                 "nothing": "Nothing changed: those tags already have those names.",
-                "step": "{deleted, plural, =0 {{renamed, plural, one {Rename a tag} other {Rename # tags}}} one {Delete a tag} other {Delete # tags}}",
+                "step": "{deleted, plural, =0 {{renamed, plural, one {Rename a tag} other {Rename # tags}}} other {{renamed, plural, =0 {{deleted, plural, one {Delete a tag} other {Delete # tags}}} other {Rename and delete tags}}}}",
                 "summary": "Renamed {renamed, plural, one {# tag} other {# tags}} and deleted {deleted, plural, one {# tag} other {# tags}}, with {looks, plural, one {# look} other {# looks}}.",
-                "summaryDryRun": "Would rename {renamed, plural, one {# tag} other {# tags}} and delete {deleted, plural, one {# tag} other {# tags}}.",
+                "summaryDryRun": "Would rename {renamed, plural, one {# tag} other {# tags}} and delete {deleted, plural, one {# tag} other {# tags}}, with {looks, plural, one {# look} other {# looks}}.",
                 "title": "Rename or delete tags"
             },
             "marchersNotFound": "Some ids aren't marchers or props in this show. list_marchers and list_props give the current ids.",
@@ -6831,7 +6831,7 @@
                 "title": "Run the checks"
             },
             "listMarchers": {
-                "description": "Lists every marcher (performer) in the open show with its id, drill number, name, section, year, notes and tags, and the show's tags with their ids (like tg_3), names and members. Props aren't in `marchers`; list them with the props tool.",
+                "description": "Lists every marcher (performer) in the open show with its id, drill number, name, section, year, notes and tags, and the show's tags with their ids (like tg_3), names, members and `looks`: how many looks (colors and shapes from a page on) the tag has, which deleting it deletes too. Props aren't in `marchers`; list them with the props tool.",
                 "summary": "{count, plural, one {# marcher} other {# marchers}}.",
                 "title": "List the marchers"
             },

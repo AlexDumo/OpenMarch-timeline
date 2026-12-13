@@ -3,11 +3,12 @@ import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { TolgeeProvider } from "@tolgee/react";
-import { inArray } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import tolgee from "@/global/singletons/Tolgee";
 import { describeDbTests, schema, type DbConnection } from "@/test/base";
 import {
     getCurrentUndoGroup,
+    performRedo,
     performUndo,
     transactionWithHistory,
 } from "@/db-functions/history";
@@ -102,6 +103,44 @@ async function tagTables(db: DbConnection) {
         ),
     };
 }
+
+/** Undoes, redoes and undoes the newest step, checking it gives `before` and `after` each time */
+async function undoRedoUndo<T>(
+    db: DbConnection,
+    read: () => Promise<T>,
+    before: T,
+    after: T,
+) {
+    await performUndo(db);
+    expect(await read()).toEqual(before);
+    await performRedo(db);
+    expect(await read()).toEqual(after);
+    await performUndo(db);
+    expect(await read()).toEqual(before);
+}
+
+/** `command` run as an agent's dry run: it says what it would do and writes nothing */
+async function dryRun<T>(
+    db: DbConnection,
+    command: AnyCommand,
+    params: unknown,
+    read: () => Promise<T>,
+) {
+    const before = await read();
+    const group = await getCurrentUndoGroup(db);
+    const { result, committed } = await runCommand(command, params, {
+        surface: "agent",
+        db,
+        dryRun: true,
+    });
+    expect(result).toMatchObject({ ok: true, dryRun: true });
+    expect(committed).toBe(false);
+    expect(await read()).toEqual(before);
+    expect(await getCurrentUndoGroup(db)).toBe(group);
+    return result;
+}
+
+const newestStepLabel = () => listHistorySteps().undo[0]?.label;
 
 /** The newest step's report and `read()`, then the step taken back */
 async function personStep<T>(db: DbConnection, read: () => Promise<T>) {
@@ -199,7 +238,13 @@ describeDbTests("edit_marchers", (it) => {
         db,
         marchersAndPages: _,
     }) => {
-        const before = await marcherRows(db, [1, 2, 3]);
+        // A file can hold a negative number already: the swap parks below it
+        await db
+            .update(schema.marchers)
+            .set({ drill_order: -1 })
+            .where(eq(schema.marchers.id, 4));
+        const read = () => marcherRows(db, [1, 2, 3, 4]);
+        const before = await read();
         const mellophones = await db
             .select()
             .from(schema.marchers)
@@ -213,13 +258,27 @@ describeDbTests("edit_marchers", (it) => {
             ) + 1;
         const steps = listHistorySteps().undo.length;
 
-        const result = await call("edit_marchers", {
+        const swap = {
             marchers: [
                 { id: "m_1", drill_number: 2 },
                 { id: "m_2", drill_number: 1 },
                 { id: "m_3", section: "Mellophone", name: "Bo" },
             ],
-        });
+        };
+        expect(
+            await dryRun(
+                db,
+                editMarchersCommand,
+                {
+                    marchers: [
+                        { id: 1, drill_number: 2 },
+                        { id: 2, drill_number: 1 },
+                    ],
+                },
+                read,
+            ),
+        ).toMatchObject({ summary: "Would edit 2 marchers." });
+        const result = await call("edit_marchers", swap);
         expect(result).toMatchObject({
             ok: true,
             changed: { marchers: ["m_1", "m_2", "m_3"] },
@@ -234,6 +293,8 @@ describeDbTests("edit_marchers", (it) => {
             ],
         });
         expect(listHistorySteps().undo.length).toBe(steps + 1);
+        expect(newestStepLabel()).toBe("Edit 3 marchers");
+        const after = await read();
 
         // Again: nothing to change, no step
         expect(
@@ -243,8 +304,39 @@ describeDbTests("edit_marchers", (it) => {
         ).toMatchObject({ ok: true });
         expect(listHistorySteps().undo.length).toBe(steps + 1);
 
-        await performUndo(db);
-        expect(await marcherRows(db, [1, 2, 3])).toEqual(before);
+        // Redo parks and swaps again; nothing is left on a parking number
+        await undoRedoUndo(db, read, before, after);
+    });
+
+    it('clears with "", and names the step by the marchers that change', async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const read = () => marcherRows(db, [1, 2]);
+        await call("edit_marchers", {
+            marchers: [{ id: "m_1", name: "Ada", year: "12", notes: "lead" }],
+        });
+        const before = await read();
+        const cleared = { id: "m_1", name: "", year: "", notes: "" };
+        expect(
+            await dryRun(
+                db,
+                editMarchersCommand,
+                { marchers: [{ ...cleared, id: 1 }] },
+                read,
+            ),
+        ).toMatchObject({ summary: "Would edit 1 marcher." });
+        expect(
+            await call("edit_marchers", {
+                // m_2 is a Trumpet already: no change
+                marchers: [cleared, { id: "m_2", section: "Trumpet" }],
+            }),
+        ).toMatchObject({ ok: true, changed: { marchers: ["m_1"] } });
+        const after = await read();
+        expect(after[0]).toMatchObject({ name: "", year: "", notes: "" });
+        expect(after[1]).toEqual(before[1]);
+        expect(newestStepLabel()).toBe("Edit a marcher");
+        await undoRedoUndo(db, read, before, after);
     });
 
     it("refuses a taken number, props, playing, Preview and a show changed since the call", async ({
@@ -390,7 +482,6 @@ describeDbTests("tag_marchers and edit_tags", (it) => {
             db,
             newItems: [{ tag_id: tag, start_page_id: page!.id }],
         });
-        const withLook = await read();
         await transactionWithHistory(db, "updateTags", (tx) =>
             updateTagsInTransaction({
                 tx,
@@ -419,10 +510,93 @@ describeDbTests("tag_marchers and edit_tags", (it) => {
         );
         expect(agentDeleted.after).toEqual(personDeleted);
         expect(personDeleted.looks).toEqual([]);
-        // Undo gives back its members and looks
-        await performUndo(db);
-        expect((await read()).links).toEqual(withLook.links);
-        expect((await read()).looks).toEqual(withLook.looks);
+        // Undo gives back the tag, its members and its looks; redo deletes them again
+        expect(agentRenamed.after.tags).toMatchObject([{ name: "Sabres" }]);
+        expect(agentRenamed.after.looks).toHaveLength(1);
+        await undoRedoUndo(db, read, agentRenamed.after, personDeleted);
+    });
+
+    it("tag props, count a tag's looks before a delete, and name a rename-and-delete step", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const read = () => tagTables(db);
+        const [beat] = await db.select().from(schema.beats).all();
+        const [item] = await createItems({
+            db,
+            newItems: [
+                {
+                    kind: "prop",
+                    name: "Stage",
+                    home: [100, 100],
+                    beatId: beat!.id,
+                    geometry: { outlineType: "rectangle", width: 2, depth: 2 },
+                },
+            ],
+        });
+        const prop = `m_${item!.marcher_id}`;
+        expect(
+            await call("tag_marchers", {
+                new_tag: "Rifles",
+                add: ["m_1", prop],
+            }),
+        ).toMatchObject({ ok: true, changed: { marchers: ["m_1", prop] } });
+        await call("tag_marchers", { new_tag: "Flags", add: ["m_2"] });
+        expect(
+            await dryRun(
+                db,
+                tagMarchersCommand,
+                { tag: 1, remove: [item!.marcher_id] },
+                read,
+            ),
+        ).toMatchObject({
+            summary:
+                "Would give the tag to 0 marchers and take it off 1 marcher.",
+        });
+        const [page] = await db.select().from(schema.pages).all();
+        await createTagAppearances({
+            db,
+            newItems: [{ tag_id: 1, start_page_id: page!.id }],
+        });
+        expect(await call("list_marchers", {})).toMatchObject({
+            tags: [
+                { id: "tg_1", members: ["m_1", prop], looks: 1 },
+                { id: "tg_2", members: ["m_2"], looks: 0 },
+            ],
+        });
+
+        const edit = { rename: [{ tag: 2, name: "Sabres" }], delete: [1] };
+        expect(await dryRun(db, editTagsCommand, edit, read)).toMatchObject({
+            summary: "Would rename 1 tag and delete 1 tag, with 1 look.",
+        });
+        // A name the tag has already isn't a rename
+        expect(
+            await call("edit_tags", {
+                rename: [
+                    { tag: "tg_1", name: "Rifles" },
+                    { tag: "tg_2", name: "Flags" },
+                ],
+            }),
+        ).toMatchObject({
+            ok: true,
+            summary: expect.stringMatching(/^Nothing/),
+        });
+        expect(
+            await call("edit_tags", {
+                rename: [
+                    { tag: "tg_1", name: "Rifles" },
+                    { tag: "tg_2", name: "Sabres" },
+                ],
+            }),
+        ).toMatchObject({ ok: true });
+        expect(newestStepLabel()).toBe("Rename a tag");
+        expect(
+            await call("edit_tags", {
+                rename: [{ tag: "tg_2", name: "Swords" }],
+                delete: ["tg_1"],
+            }),
+        ).toMatchObject({ ok: true });
+        expect(newestStepLabel()).toBe("Rename and delete tags");
     });
 
     it("list and refuse with tg_ ids", async ({ db, marchersAndPages: _ }) => {

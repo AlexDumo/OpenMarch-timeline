@@ -14,6 +14,8 @@ import {
     type ModifiedMarcherArgs,
 } from "@/db-functions/marcher";
 import { marcherKeys } from "@/hooks/queries/useMarchers";
+import { marcherAppearancesKeys } from "@/hooks/queries/marcherAppearancesKeys";
+import { setStepLabel } from "@/db-functions/history";
 import { SECTION_NAMES } from "./marchers";
 import { refuse, succeed } from "./runCommand";
 import { writeStep } from "./writeStep";
@@ -198,6 +200,11 @@ export const editMarchersCommand: CommandDefinition<EditMarchersParams> = {
         const { changes } = plan;
         if (changes.length === 0)
             return succeed(tolgee.t("commands.editMarchers.nothing"));
+        // The step names the marchers that change, not every one the call named
+        setStepLabel(
+            ctx.db,
+            tolgee.t("commands.editMarchers.step", { count: changes.length }),
+        );
         if (ctx.dryRun)
             return succeed(
                 tolgee.t("commands.editMarchers.summaryDryRun", {
@@ -211,17 +218,22 @@ export const editMarchersCommand: CommandDefinition<EditMarchersParams> = {
         // The show is checked unchanged since the call arrived inside the write, so the plan
         // from the reads above still holds
         const written = await writeStep(ctx, "editMarchers", async (tx) => {
-            // Renumbered marchers first stand on numbers no one has (-id), so two can swap
-            // without tripping the file's one-number-each rule halfway
+            // Renumbered marchers first stand on numbers no one has (below the show's lowest,
+            // which a file may already have made negative), so two can swap without tripping
+            // the file's one-number-each rule halfway
             const renumbered = changes.filter(
                 (c) => c.drill_order !== undefined,
+            );
+            const lowest = rows.reduce(
+                (low, r) => Math.min(low, r.drill_order),
+                0,
             );
             if (renumbered.length > 1)
                 await updateMarchersInTransaction({
                     tx,
-                    modifiedMarchers: renumbered.map((c) => ({
+                    modifiedMarchers: renumbered.map((c, i) => ({
                         id: c.id,
-                        drill_order: -c.id,
+                        drill_order: lowest - 1 - i,
                     })),
                 });
             return await updateMarchersInTransaction({
@@ -232,6 +244,11 @@ export const editMarchersCommand: CommandDefinition<EditMarchersParams> = {
         if ("refusal" in written) return written.refusal;
 
         await queryClient.invalidateQueries({ queryKey: marcherKeys.all() });
+        // A new section brings its colors: the 3D View's looks are cached apart from the marchers
+        if (changes.some((c) => c.section !== undefined))
+            await queryClient.invalidateQueries({
+                queryKey: marcherAppearancesKeys.all(),
+            });
         const edited = written.result;
         return succeed(
             tolgee.t("commands.editMarchers.summary", { count: edited.length }),

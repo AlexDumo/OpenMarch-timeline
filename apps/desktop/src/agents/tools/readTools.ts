@@ -218,6 +218,7 @@ const tagSchema = z
         id: z.string(),
         name: z.string().nullable(),
         members: z.array(z.string()),
+        looks: z.number().int(),
     })
     .strict();
 
@@ -242,10 +243,14 @@ function listMarchersTool(): AgentToolSpec {
         run: async (args) => {
             const parsed = checkAgentParams(noParams, args);
             if ("refusal" in parsed) return { result: parsed.refusal };
-            const [rows, tags, links] = await Promise.all([
+            const [rows, tags, links, looks] = await Promise.all([
                 getMarcherRowsIncludingItems({ db }),
                 db.select().from(schema.tags).all(),
                 db.select().from(schema.marcher_tags).all(),
+                db
+                    .select({ tag_id: schema.tag_appearances.tag_id })
+                    .from(schema.tag_appearances)
+                    .all(),
             ]);
             const performers = rows.filter((row) => row.type !== "item");
             const tagsOf = (marcherId: number) =>
@@ -276,6 +281,9 @@ function listMarchersTool(): AgentToolSpec {
                             members: links
                                 .filter((l) => l.tag_id === tag.id)
                                 .map((l) => encodeId("m", l.marcher_id)),
+                            // What deleting the tag would take with it (edit_tags)
+                            looks: looks.filter((l) => l.tag_id === tag.id)
+                                .length,
                         })),
                     },
                 ),
