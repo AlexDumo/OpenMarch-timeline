@@ -21,6 +21,12 @@ import {
 } from "./frame";
 import { linePull } from "./edgeGuides";
 import { carryPivot, pivotOf, snapPivot, withPivot } from "./pivot";
+import {
+    carryDrawnTurn,
+    drawnTurnOf,
+    turnedOnBy,
+    withDrawnTurn,
+} from "./drawnTurn";
 
 /**
  * The gestures every open or selected shape has, whatever its kind
@@ -386,6 +392,12 @@ export function dragShape(
     gesture: ShapeGesture,
     pointer: XY,
     env: ToolEnv,
+    /**
+     * The shape the gesture's last pointer move made: a turn adds its step from there to the
+     * shape's turn as drawn (`drawnTurn.ts`), so going round more than once counts. From the
+     * press when absent.
+     */
+    previous?: unknown,
 ): unknown {
     const base = gesture.base;
     const offset = "offset" in gesture ? gesture.offset : undefined;
@@ -394,7 +406,20 @@ export function dragShape(
         : pointer;
     if (gesture.type === "pivot")
         return withPivot(base, snapPivot(kind.frameOf(base, n), at, env));
-    return carryPivot(base, dragged(kind, n, gesture, at, env));
+    const out = carryDrawnTurn(
+        base,
+        carryPivot(base, dragged(kind, n, gesture, at, env)),
+    );
+    if (gesture.type !== "rotate" || out === base) return out;
+    const was = previous ?? base;
+    return withDrawnTurn(
+        out,
+        turnedOnBy(
+            drawnTurnOf(was) ?? 0,
+            shapeTurn(kind, was, n),
+            shapeTurn(kind, out, n),
+        ),
+    );
 }
 
 function dragged(
@@ -565,13 +590,16 @@ export function turnShape(
             ),
         ),
     );
-    return settled(
+    const out = settled(
         kind,
         turned,
         n,
         env,
         samePivot(pivotOf(params), pivot) ? pivotPoint(frame, pivot) : null,
     );
+    // Counted from the turn it had, the way it was asked: ⟳ a quarter clockwise, a typed turn
+    // from the one shown, a scrub as far as it went
+    return withDrawnTurn(out, (drawnTurnOf(params) ?? 0) + by);
 }
 
 /**
