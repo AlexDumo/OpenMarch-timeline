@@ -530,9 +530,9 @@ describe("where a value applies (ADR 0015 D-3)", () => {
         ]);
         expect(shape(compiled.segments(4, "position"))).toEqual([
             [0, 8, "default", "builtin:rifle.rightFlat"],
-            [8, 12, "default", "builtin:sabre.set"],
+            [8, 12, "default", "builtin:sabre.rightFlat"],
             [12, 14, "momentary", "builtin:sabre.toss"],
-            [14, 32, "default", "builtin:sabre.set"],
+            [14, 32, "default", "builtin:sabre.rightFlat"],
         ]);
         // both are skipped for what Equipment gives then: a quiet note each
         expect(compiled.notes).toEqual([

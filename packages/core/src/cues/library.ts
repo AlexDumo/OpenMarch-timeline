@@ -205,6 +205,8 @@ export const CUE_VALUE_ALIASES: Readonly<Record<string, string>> = {
     "builtin:rifle.toss1": "builtin:rifle.toss",
     "builtin:rifle.toss2": "builtin:rifle.toss",
     "builtin:sabre.toss1": "builtin:sabre.toss",
+    // the sabre's resting position by its modern name
+    "builtin:sabre.set": "builtin:sabre.rightFlat",
 };
 
 /**
@@ -302,7 +304,7 @@ const DEFAULT_POSITION: Record<PerformerCarry, string | null> = {
     battery: "builtin:battery.playing",
     flag: "builtin:flag.set",
     rifle: "builtin:rifle.rightFlat",
-    sabre: "builtin:sabre.set",
+    sabre: "builtin:sabre.rightFlat",
     none: null,
 };
 
