@@ -18,8 +18,10 @@
 // cspell:ignore ifmt multisampled renderbuffers
 import { _roots, type RootState } from "@react-three/fiber";
 import type { WebGLRenderer } from "three";
+import { EXTRA_LOOK } from "@/view3d/core/post";
 import { useView3dSceneStore } from "@/view3d/window/sceneStore";
 import { useCameraStore } from "@/view3d/window/camera/cameraStore";
+import { setExtraEffectsTime } from "@/view3d/window/extraEffectsPreference";
 import { wallNowMs } from "@/view3d/sync/protocol";
 import type { ViewPose } from "@/view3d/core/cameraList";
 
@@ -426,6 +428,26 @@ export function installBench(host: Host) {
             h.setClock(false, showMs, wallNowMs());
             h.publish();
             return showMs;
+        },
+
+        /** Holds the show paused at `showMs` (the capture clips step it frame by frame). */
+        seekMs(showMs: number) {
+            const h = host as unknown as {
+                setClock(playing: boolean, ms: number, wall: number): void;
+                publish(): void;
+            };
+            h.setClock(false, showMs, wallNowMs());
+            h.publish();
+        },
+
+        /** Fixes the time the extra effects' motes move by, seconds; null follows the frame clock. */
+        setEffectsTime(seconds: number | null) {
+            setExtraEffectsTime(seconds);
+        },
+
+        /** Changes the extra effects' look in place, to time one effect at a time (0 turns a pass off). */
+        tuneEffects(look: Partial<Record<keyof typeof EXTRA_LOOK, number>>) {
+            Object.assign(EXTRA_LOOK, look);
         },
 
         cameras() {
