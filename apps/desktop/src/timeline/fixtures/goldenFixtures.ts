@@ -67,6 +67,12 @@ const g6Flat = () =>
         [6, 0],
     ]);
 
+/**
+ * G6's show, which is no longer a golden vector (its inherited order went with stored shapes): four
+ * marchers on a line at beat 4, following the leader to beat 12, in slot order (R-13′).
+ */
+export const followTheLeaderShow = (): TimelineSnapshot => g6Flat();
+
 const arc = (bulge: number): TimelineSnapshot => {
     const row = rowBuilder();
     return oneMarcher(
