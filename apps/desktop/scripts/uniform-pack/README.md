@@ -7,7 +7,7 @@ headless Chromium: the import that turns SVG and PNG art into a pack, the pack f
 the 3D View's marchers and its flats atlas. Only the show database is replaced
 (`page/packStore.ts`), so what they build and draw is what the app builds and draws.
 
-The agent skill `.claude/skills/uniform-from-photos` uses them to turn photos into a pack.
+The agent skill `.agents/skills/uniform-from-photos` uses them to turn photos into a pack.
 
 Run every command from `apps/desktop`. A relative path is taken from the folder you typed the
 command in, not from `apps/desktop`.
