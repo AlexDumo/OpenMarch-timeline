@@ -78,6 +78,9 @@ const linkItem = (label: string, url: string): MenuItemConstructorOptions => ({
     },
 });
 
+/** File ▸ Close's id, for `buildApplicationMenu` to find it */
+export const FILE_CLOSE_ID = "fileClose";
+
 /**
  * The application menu in the app language (`./i18n`). Built again whenever the language
  * changes, since Electron can't relabel a menu in place, and when the editor mode changes: in
@@ -90,14 +93,17 @@ export function buildApplicationMenu({
     checked = {},
     history = { undo: null, redo: null },
     recentFiles = [],
+    closeEnabled,
 }: {
     basic?: boolean;
     saveNow?: boolean;
     checked?: Readonly<Record<string, boolean>>;
     history?: MenuHistoryLabels;
     recentFiles?: readonly MenuRecentFile[];
+    /** Whether File ▸ Close would close anything in the window in front, asked each time */
+    closeEnabled?: () => boolean;
 } = {}): Menu {
-    return Menu.buildFromTemplate(
+    const menu = Menu.buildFromTemplate(
         applicationMenuTemplate({
             basic,
             saveNow,
@@ -109,6 +115,17 @@ export function buildApplicationMenu({
             isWindows: process.platform === "win32",
         }),
     );
+    // Close is greyed out where it would do nothing (the start page, the new show steps). That
+    // changes with the window in front and the open show, so the item works it out whenever
+    // Electron asks, when the menu opens or its key is pressed, instead of when the menu is built.
+    const close = menu.getMenuItemById(FILE_CLOSE_ID);
+    if (close && closeEnabled)
+        Object.defineProperty(close, "enabled", {
+            configurable: true,
+            get: closeEnabled,
+            set() {},
+        });
+    return menu;
 }
 
 /** A show in File ▸ Open Recent */
@@ -263,6 +280,7 @@ export function applicationMenuTemplate({
                 { type: "separator" },
                 {
                     // The window in front; in the editor, the show (closing the editor quits)
+                    id: FILE_CLOSE_ID,
                     label: t("menu.file.close"),
                     accelerator: "CommandOrControl+W",
                     click(_item, focusedWindow) {

@@ -1360,14 +1360,19 @@ ipcMain.handle("settings:open", () => openSettings());
  * since closing the editor quits the app (`closeActionFor`).
  */
 export function closeFromMenu(focused: BaseWindow | undefined) {
-    if (!focused || focused.isDestroyed()) return;
-    const action = closeActionFor({
-        isEditor: focused === win,
+    const action = closeActionIn(focused);
+    if (action === "closeShow") void closeCurrentFile();
+    else if (action === "closeWindow") focused?.close();
+}
+
+/** What File ▸ Close would do in `window`: "nothing" greys it out */
+function closeActionIn(window: BaseWindow | null | undefined) {
+    if (!window || window.isDestroyed()) return "nothing";
+    return closeActionFor({
+        isEditor: window === win,
         showOpen: DatabaseServices.databaseIsReady(),
         newShowDraft: !!currentNewShowDraftPath,
     });
-    if (action === "closeShow") void closeCurrentFile();
-    else if (action === "closeWindow") focused.close();
 }
 
 /** File ▸ Open Recent: opens the show as the launch page's recent shows do */
@@ -1417,6 +1422,8 @@ function showApplicationMenu() {
         checked: menuChecked,
         history: menuHistory,
         recentFiles: (menuRecentFiles ??= getRecentFiles()),
+        closeEnabled: () =>
+            closeActionIn(BrowserWindow.getFocusedWindow()) !== "nothing",
     });
     Menu.setApplicationMenu(applicationMenu);
 }

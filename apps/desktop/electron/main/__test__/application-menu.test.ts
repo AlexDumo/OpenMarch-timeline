@@ -7,13 +7,33 @@ vi.mock("electron", () => ({
     app: { name: "OpenMarch", isPackaged: true },
     BaseWindow: class {},
     dialog: {},
-    Menu: {},
+    Menu: {
+        // Stands in for Electron's: the template's items, found by id
+        buildFromTemplate: (template: MenuItemConstructorOptions[]) => ({
+            getMenuItemById(id: string) {
+                const find = (
+                    entries: MenuItemConstructorOptions[],
+                ): MenuItemConstructorOptions | null => {
+                    for (const entry of entries) {
+                        if (entry.id === id) return entry;
+                        const inner = Array.isArray(entry.submenu)
+                            ? find(entry.submenu)
+                            : null;
+                        if (inner) return inner;
+                    }
+                    return null;
+                };
+                return find(template);
+            },
+        }),
+    },
     shell: {},
 }));
 vi.mock("../index", () => ({}));
 vi.mock("../view3dWindow", () => ({ openView3dWindow: vi.fn() }));
 
-const { applicationMenuTemplate } = await import("../application-menu");
+const { applicationMenuTemplate, buildApplicationMenu, FILE_CLOSE_ID } =
+    await import("../application-menu");
 
 type Template = MenuItemConstructorOptions[];
 
@@ -44,6 +64,17 @@ describe("the application menu", () => {
             expect(item(template, "File", "Close")?.accelerator).toBe(
                 "CommandOrControl+W",
             );
+    });
+
+    it("greys out Close whenever it would do nothing, asking each time", () => {
+        let enabled = false;
+        const close = buildApplicationMenu({
+            closeEnabled: () => enabled,
+        }).getMenuItemById(FILE_CLOSE_ID);
+        expect(close?.label).toBe("Close");
+        expect(close?.enabled).toBe(false);
+        enabled = true;
+        expect(close?.enabled).toBe(true);
     });
 
     it("puts Settings in the app menu on macOS and in File elsewhere", () => {
