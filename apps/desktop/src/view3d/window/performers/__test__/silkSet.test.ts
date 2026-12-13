@@ -7,11 +7,16 @@ import {
     defaultPerformerBody,
     sectionUniform,
 } from "@/view3d/core/marchers/looks";
-import { buildCountClock } from "@/view3d/core/marchers/countClock";
+import {
+    buildCountClock,
+    countBefore,
+    msAtCount,
+    secondsPerCount,
+    type CountClock,
+} from "@/view3d/core/marchers/countClock";
 import type { MarcherPlan } from "@/view3d/core/marchers/planner";
 import {
     SILK_GRID,
-    SILK_PHYSICS,
     silkPoint,
     silkRestDrive,
 } from "@/view3d/core/instruments/silkWave";
@@ -246,9 +251,8 @@ describe("silkMaterial", () => {
         expect(own).toHaveLength(9);
         // and a silk stops at the ground, after skinning
         expect(vs).toMatch(
-            /transformed = \(bakeSkin[^;]+;\s+transformed\.y = max\(transformed\.y, 0\.020000\);/,
+            /transformed = \(bakeSkin[^;]+;\s+transformed\.y = silkGround\(transformed\.y\);/,
         );
-        expect(SILK_PHYSICS.groundClearance).toBe(0.02);
         // a patterned silk samples its preset's band of the pattern texture
         expect(
             (shader.uniforms.uSilkPatterns as { value: unknown }).value,
@@ -552,7 +556,9 @@ describe("SilkSet", () => {
         };
         const driveAt = (count: number) => {
             const m = motion.update(count);
-            expect(m.secondsPerCount).toBe(0.5);
+            // 120 bpm: 0.12 s and 0.30 s are 0.24 and 0.6 counts
+            expect(count - m.past[0]).toBeCloseTo(0.24, 9);
+            expect(count - m.past[1]).toBeCloseTo(0.6, 9);
             set.writeMotion(m, still, count, f.heading, f.scale);
             return readSilkDrive(set.drives, 0).drive;
         };
@@ -574,10 +580,38 @@ describe("SilkSet", () => {
         // a smaller performer covers the same ground: more of their own lengths
         set.writeMotion(motion.update(10), still, 10, f.heading, [0.5]);
         expect(speed(readSilkDrive(set.drives, 0).drive)).toBeCloseTo(1.2, 4);
-        // without bones the poles are taken as still
+        // without bones the poles are taken as still, standing up
         set.writeMotion(motion.update(10));
-        expect(speed(readSilkDrive(set.drives, 0).drive)).toBe(0);
+        const none = readSilkDrive(set.drives, 0).drive;
+        expect(speed(none)).toBe(0);
+        expect(Array.from(none.down)).toEqual([0, -1, 0]);
+        expect(none.bottom2[1]).toBeCloseTo(-0.9, 6);
         set.dispose();
+    });
+
+    it("reads the pole 0.12 s and 0.30 s back in time, whatever the tempo does between", () => {
+        // 8 counts at 180 bpm, then 90 bpm
+        const beats = Array.from({ length: 24 }, (_, k) => ({
+            id: k + 1,
+            timestamp: k < 8 ? k / 3 : 8 / 3 + ((k - 8) * 2) / 3,
+            duration: k < 8 ? 1 / 3 : 2 / 3,
+        }));
+        const clock = buildCountClock(beats);
+        const { showPlans } = show(1, 24);
+        const motion = new SilkMotion(showPlans, clock, [0]);
+        for (const c of [3, 7.9, 8, 8.05, 8.2, 8.44, 9, 15]) {
+            const { past } = motion.update(c);
+            expect(msAtCount(clock, c) - msAtCount(clock, past[0])).toBeCloseTo(
+                120,
+                6,
+            );
+            expect(msAtCount(clock, c) - msAtCount(clock, past[1])).toBeCloseTo(
+                300,
+                6,
+            );
+        }
+        // just after the change the far instant is still in the fast counts: 0.9 counts back, not 0.45
+        expect(8.05 - motion.update(8.05).past[1]).toBeGreaterThan(0.8);
     });
 
     it("reads what the hands played a moment ago, not what they play now", async () => {
@@ -600,7 +634,7 @@ describe("SilkSet", () => {
         set.writeMotion(
             {
                 seconds: 0,
-                secondsPerCount: 0.5,
+                past: [20 - 0.24, 20 - 0.6],
                 velocity: new Float32Array(2),
                 turn: new Float32Array(1),
                 distance: new Float64Array(1),
@@ -640,7 +674,19 @@ function swinging(): SilkBones {
 const SIXTIETH = 1 / 30; // of a count: a frame at 120 bpm
 
 describe("silks over a real bake", () => {
-    async function staged(value: string, settings: Record<string, unknown>) {
+    /** 120 bpm all through. */
+    const STEADY = buildCountClock(
+        Array.from({ length: 64 }, (_, k) => ({
+            timestamp: k * 0.5,
+            duration: 0.5,
+        })),
+    );
+
+    async function staged(
+        value: string,
+        settings: Record<string, unknown>,
+        clock: CountClock = STEADY,
+    ) {
         const f = async (file: string) => {
             const b = fs.readFileSync(path.join(root, file));
             const ab = new ArrayBuffer(b.byteLength);
@@ -670,7 +716,10 @@ describe("silks over a real bake", () => {
                         cueId: 1,
                     },
                 ],
-                { defaultState: "up", secondsPerCount: () => 0.5 },
+                {
+                    defaultState: "up",
+                    secondsPerCount: (k) => secondsPerCount(clock, k),
+                },
             ),
             "flag",
         );
@@ -695,8 +744,11 @@ describe("silks over a real bake", () => {
             composer.writeChannel(0, "horn", playAt(c));
             set.writeMotion(
                 {
-                    seconds: c * 0.5,
-                    secondsPerCount: 0.5,
+                    seconds: msAtCount(clock, c) / 1000,
+                    past: [
+                        countBefore(clock, c, 0.12),
+                        countBefore(clock, c, 0.3),
+                    ],
                     velocity: new Float32Array(2),
                     turn: new Float32Array(1),
                     distance: new Float64Array(1),
@@ -777,6 +829,31 @@ describe("silks over a real bake", () => {
             set.dispose();
         },
     );
+
+    it("has no jump where the tempo changes under a spin", async () => {
+        // 180 bpm to count 10, then 90 bpm: the drop spin (counts 8 to 12) plays through it
+        const clock = buildCountClock(
+            Array.from({ length: 40 }, (_, k) => ({
+                timestamp: k < 10 ? k / 3 : 10 / 3 + ((k - 10) * 2) / 3,
+                duration: k < 10 ? 1 / 3 : 2 / 3,
+            })),
+        );
+        const { at, set } = await staged("builtin:flag.dropSpin", {}, clock);
+        const e = 1e-5;
+        const before = at(10 - e);
+        const after = at(10 + e);
+        // the pole is moving there
+        expect(after.drives.slice(0, 20)).not.toEqual(
+            at(30).drives.slice(0, 20),
+        );
+        // and where it was 0.12 s and 0.30 s ago reads the same from either side
+        for (let k = 0; k < 20; k++)
+            expect(after.drives[k]).toBeCloseTo(before.drives[k], 3);
+        after.corners.forEach((p, k) =>
+            expect(p.distanceTo(before.corners[k])).toBeLessThan(0.002),
+        );
+        set.dispose();
+    });
 
     it("writes the same floats forward, backward and after a jump", async () => {
         const { at, set } = await staged("builtin:flag.dropSpin", {});

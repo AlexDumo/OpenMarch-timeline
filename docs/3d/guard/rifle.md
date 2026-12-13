@@ -51,7 +51,11 @@ hangs at the side, the fingers a little forward of straight down.
   butt plate, so it does not go round the wood, and for a few samples it
   shows inside the butt's lower edge.
 
-## The toss's dip: the right elbow (2026-12-12)
+## The toss's dip: the right elbow (first take, 2026-12-12)
+
+This is the builder's change, not an owner ruling: the owner asked for the
+elbow out to the side with the forearm near level under the chin, and has
+not yet looked at what was built.
 
 At the dip the right elbow now sits out to the performer's right, level
 with the shoulder (0.04 m above it), and the forearm runs near level (17
@@ -64,9 +68,10 @@ out and as far back (`DIP_ELBOW_RIGHT`), not out alone. On its way up the
 right wrist passes close in front of its shoulder, the arm folded, and an
 elbow told only "out" whips round behind the wrist's line in two samples.
 Leaning back, it goes out and back steadily as the arm folds and comes
-level as it opens. The prep's arms now turn 30 degrees a sample at most
-(the prep's own limit is 32, the arms' 40); the heights, grips, dip timing
-and waiting arms are as they were.
+level as it opens. Measured over the prep out of every rifle position, the
+arms now turn 28 degrees a sample at most with the whole prep and 30 with
+half a count of it (the prep's own limit is 32, the arms' 40); the heights,
+grips, dip timing and waiting arms are as they were.
 
 The forearm is level and at chin height, but it points forward from the
 elbow, not across under the chin: the dip's grips put the right hand beside

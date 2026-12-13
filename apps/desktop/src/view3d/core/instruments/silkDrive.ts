@@ -120,10 +120,6 @@ export function silkDrive(
 ): SilkDriveInput {
     const d = out as Record<keyof SilkDriveInput, number[]>;
     const inv = S.inv;
-    const finite = (m: Matrix) => {
-        for (let k = 0; k < 16; k++) if (!Number.isFinite(m[k])) return false;
-        return true;
-    };
     if (
         !finite(now) ||
         !finite(past1) ||
@@ -156,6 +152,12 @@ export function silkDrive(
     return out;
 }
 
+/** Whether every entry of `m` is a number. */
+function finite(m: Matrix): boolean {
+    for (let k = 0; k < 16; k++) if (!Number.isFinite(m[k])) return false;
+    return true;
+}
+
 /** RGBA texels a silk takes in the drive texture. */
 export const SILK_DRIVE_TEXELS = 5;
 /** Floats a silk takes in the drive texture. */
@@ -180,9 +182,13 @@ export function writeSilkDrive(
     wavePhase: number,
     bellyPhase: number,
 ): void {
-    const rows = [d.top1, d.bottom1, d.top2, d.bottom2, d.down];
-    for (let t = 0; t < SILK_DRIVE_TEXELS; t++)
-        for (let k = 0; k < 3; k++) data[o + t * 4 + k] = rows[t][k];
+    for (let k = 0; k < 3; k++) {
+        data[o + k] = d.top1[k];
+        data[o + 4 + k] = d.bottom1[k];
+        data[o + 8 + k] = d.top2[k];
+        data[o + 12 + k] = d.bottom2[k];
+        data[o + 16 + k] = d.down[k];
+    }
     data[o + 3] = d.drift[0];
     data[o + 7] = d.drift[1];
     data[o + 11] = d.drift[2];
@@ -227,3 +233,35 @@ SilkDrive silkDriveAt(highp sampler2D tex, int silk, out vec2 phases) {
   return SilkDrive(a.xyz, b.xyz, c.xyz, d.xyz, e.xyz, vec3(a.w, b.w, c.w));
 }
 `;
+
+/**
+ * The event of a performer's Horn/Equipment `events` (in order of `from`)
+ * that was playing at count clock `count`, a moment before the one playing
+ * now (`now`, its index; below 0 when none is known): the last one starting
+ * at or before `count`. Undefined when the performer held another piece then
+ * (an Equipment cue's `held`): that piece's hands say nothing of where this
+ * one's pole was, so the silk takes this piece as held all along and doesn't
+ * whip on a change of piece.
+ */
+export function pastHornEvent<E extends { from: number; held?: number }>(
+    events: readonly E[],
+    count: number,
+    now: number,
+): E | undefined {
+    if (events.length === 0) return undefined;
+    // a moment ago is this event or, just after a change, the one before
+    let i =
+        now > 0 && now < events.length && events[now].from > count
+            ? now - 1
+            : now;
+    if (!(i >= 0 && i < events.length && events[i].from <= count)) i = 0;
+    while (i + 1 < events.length && events[i + 1].from <= count) i++;
+    const e = events[i];
+    if (
+        now >= 0 &&
+        now < events.length &&
+        (events[now].held ?? 0) !== (e.held ?? 0)
+    )
+        return undefined;
+    return e;
+}

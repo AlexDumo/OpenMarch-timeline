@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
     SILK_DRIVE_FLOATS,
     SILK_DRIVE_TEXELS,
+    pastHornEvent,
     readSilkDrive,
     silkDrive,
     silkDriveShader,
@@ -182,5 +183,54 @@ describe("the drive texture", () => {
             "SilkDrive(a.xyz, b.xyz, c.xyz, d.xyz, e.xyz, vec3(a.w, b.w, c.w))",
         );
         expect(glsl).toContain("phases = vec2(d.w, e.w)");
+    });
+});
+
+describe("pastHornEvent", () => {
+    // a hold, a spin from 8 that a toss cuts short at 10, the hold again from 13
+    const events = [
+        { from: 0, name: "hold" },
+        { from: 8, name: "spin" },
+        { from: 10, name: "toss" },
+        { from: 13, name: "hold again" },
+    ];
+    const name = (count: number, now: number) =>
+        pastHornEvent(events, count, now)?.name;
+
+    it("gives the move that was cut short, just after the cut", () => {
+        // the toss plays now (index 2); 0.3 s ago the spin did
+        expect(name(9.6, 2)).toBe("spin");
+        expect(name(10, 2)).toBe("toss");
+        expect(name(10.4, 2)).toBe("toss");
+        // two events back, when both changes fall inside the window
+        expect(name(7.9, 2)).toBe("hold");
+    });
+
+    it("gives the same answer whatever the cursor: stale, ahead, unset or out of range", () => {
+        for (const count of [-1, 0, 7.99, 8, 9.6, 10, 12.99, 13, 40])
+            for (const now of [-1, 0, 1, 2, 3, 99])
+                expect(name(count, now), `${count} from ${now}`).toBe(
+                    name(
+                        count,
+                        events.findLastIndex((e) => e.from <= count),
+                    ),
+                );
+        expect(name(-1, 0)).toBe("hold");
+        expect(pastHornEvent([], 3, 0)).toBeUndefined();
+    });
+
+    it("doesn't look back past a change of piece", () => {
+        const held = [
+            { from: 0, held: 0, name: "rifle" },
+            { from: 6, held: 0, name: "rifle toss" },
+            { from: 8, held: 1, name: "flag" },
+            { from: 9, held: 1, name: "flag spin" },
+        ];
+        // the flag is in hand now: a moment ago, in the rifle's time, says nothing of its pole
+        expect(pastHornEvent(held, 7.8, 2)).toBeUndefined();
+        expect(pastHornEvent(held, 8.2, 2)?.name).toBe("flag");
+        expect(pastHornEvent(held, 8.9, 3)?.name).toBe("flag");
+        // events with no piece of their own are all the one piece
+        expect(pastHornEvent(events, 9, 3)?.name).toBe("spin");
     });
 });

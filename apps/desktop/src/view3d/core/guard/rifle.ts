@@ -340,7 +340,9 @@ const SWING_ELBOW_RIGHT: Vec3 = [-1, -0.3, 0];
  * points only out, it whips round behind the wrist's line in two samples
  * (the hand turned 44 degrees in one, over the limit of 40). Leaning back,
  * it goes out and back steadily as the arm folds and comes level as it
- * opens: 28 degrees a sample at most, under the prep's own 32.
+ * opens. Measured over the prep out of every rifle position: the arms turn
+ * 28 degrees a sample at most with the whole prep and 30 with half a count
+ * of it, under the prep's own 32.
  */
 const DIP_ELBOW_RIGHT: Vec3 = [-1, 0, -0.8];
 

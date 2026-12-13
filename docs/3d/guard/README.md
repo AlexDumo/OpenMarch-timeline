@@ -201,8 +201,11 @@ key needs at least one hand on the piece. Keys are strictly in order.
   matter of data: the sampler catches into whatever position it is given.
   Without `ends` a toss is caught in the position the performer was in.
 - `air.turns`: `"setting"` for a toss thrown by its number: it turns the
-  cue's `turns` setting times (1 to 10), the way `air.turnSign` says (1 or
-  -1; absent: 1). Or a whole number, signed, for a toss that always turns
+  cue's `turns` setting times, the way `air.turnSign` says (1 or -1;
+  absent: 1). The number is 1 to 10, or 1 to as many as the piece's own
+  table has when the toss gives one (`air.peaks`, below): a number stored
+  past that plays as the last (`tossNumberOf` in `sample.ts`), and its row
+  is named by the number it plays. Or a whole number, signed, for a toss that always turns
   that many times. In the toaster plane (across the body) a positive turn
   is counterclockwise as the performer sees it. In the `parallel` (level)
   and `45` planes a positive turn is counterclockwise seen from above; on
@@ -273,10 +276,19 @@ A spin's blend carries each hand with the piece. A hand that cannot stay on
 the piece without leaving the arm's reach lets go, its wrist goes straight
 to where the other pose has it, and it takes the piece again when the blend
 is over (`MoveSample.on` says which hands hold it at each instant). That
-rule is for a spin's two blends only. A toss's prep always carries the
-hands with the piece, so a position too far from the toss's release grips
-takes a wrist out of reach and fails `checkMove`: move the position or the
-grips.
+rule is for a spin's two blends only. A toss's prep carries a hand that is
+on or near the piece with the piece, so a position too far from the toss's
+release grips takes a wrist out of reach and fails `checkMove`: move the
+position or the grips.
+
+**A hand that is away from the piece is not carried** (`changePose` in
+`pose.ts`). In any change of pose, a hand that is on the piece at one end
+and away from it at the other (an arm hanging at the side, as in the
+rifle's right shoulder or a drop spin's free arm) goes straight through
+the body's space instead of with the piece's frame, which would swing it
+round with the piece and through the chest. "Away" comes in steadily: a
+wrist within 0.2 m of the piece's line is carried, one 0.4 m or more from
+it goes straight, and between the two the hand does a share of each.
 
 **A hand that trades faces goes round the piece** (owner, 2026-12-12;
 `changePose` in `pose.ts`). In every change from one pose to another (a
@@ -327,8 +339,12 @@ A toss of length `L` on count `c`:
 high each number's toss peaks: its balance point above the floor
 (`TOSS_PEAK` in `arc.ts`, in meters; in feet 5, 6, 7.5, 9.5, 12, 15, 18,
 21, 24 and 27 for a 1 to a 10). A 10's 25 to 30 ft is the owner's cap; the
-lower numbers are a first take he will tune, so nothing else may write a
-height. The arc's rise is what takes it from this performer's release and
+lower numbers are a first take he will tune. A piece with heights of its
+own gives its toss a table in `air.peaks` (meters, a 1 first): the flag
+toss's is 8, 12, 16 and 20 ft, the pop's one entry, and the sabre's blade
+toss takes the first three of the rifle's. The table's length is also the
+highest number that toss takes. Those two places, `TOSS_PEAK` and a toss's
+`air.peaks`, are the only ones that may write a height. The arc's rise is what takes it from this performer's release and
 catch heights up to that peak (`riseFor`). The time in the air only nudges
 it, in five steps (`nudgeStep`): none within a quarter of the natural time
 either way, a twentieth of the rise more from there and a tenth at one and

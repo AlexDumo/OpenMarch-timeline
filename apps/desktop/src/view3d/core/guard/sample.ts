@@ -135,18 +135,23 @@ export const prepCounts = (move: GuardMove, prep?: number) =>
     Math.min(move.lead, Math.max(0, prep ?? move.lead));
 
 /**
+ * The number `move`, a toss thrown by its number, plays for a cue's
+ * `turns` setting: a whole number from 1 (`tossNumber`), and no higher
+ * than the piece's own table goes (`air.peaks`), so a flag toss stored as
+ * a 9 is its 4. What a row's name and the scrub page's readout carry.
+ */
+export const tossNumberOf = (move: GuardMove, setting: unknown): number =>
+    Math.min(tossNumber(setting), move.air?.peaks?.length ?? Infinity);
+
+/**
  * The signed whole turns a toss makes in the air: its own, or its number
- * (`turns`, a cue's setting) the way its `turnSign` says. 0 for a spin.
+ * (`turns`, a cue's setting, as `tossNumberOf` caps it) the way its
+ * `turnSign` says. 0 for a spin.
  */
 export function tossTurns(move: GuardMove, turns?: number): number {
     if (!move.air) return 0;
     if (move.air.turns !== "setting") return move.air.turns;
-    // no higher than the piece's own table goes (`air.peaks`)
-    const number = Math.min(
-        tossNumber(turns),
-        move.air.peaks?.length ?? Infinity,
-    );
-    return (move.air.turnSign ?? 1) * number;
+    return (move.air.turnSign ?? 1) * tossNumberOf(move, turns);
 }
 
 /**

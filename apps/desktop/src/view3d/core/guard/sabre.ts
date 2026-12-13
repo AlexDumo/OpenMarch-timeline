@@ -24,6 +24,7 @@ import type { Hold, HoldState } from "../instruments/holds";
 import type { Vec3 } from "../instruments/mesh";
 import type { GuardFamily, HoldRef } from "./index";
 import type { GuardMove, HandKey, MoveKey } from "./move";
+import { TOSS_PEAK } from "./arc";
 import { cross } from "./frame";
 import { READY_ARMS, holdOfPose, poseOfKey } from "./pose";
 
@@ -311,10 +312,11 @@ const LEFT_ARM_AT_RELEASE = 0.6;
  * straight up from the shoulder, where every toss's left arm waits
  * (`READY_ARMS`): it rises out to the performer's left, a little behind
  * the shoulders' line, the hand flat and in line with the arm, its palm
- * turning in toward the body by the top. It stays well clear of the sabre
- * all the way (over 0.3 m from its line), so a change of pose takes the
- * hand straight from the hilt to the arm and never carries it with the
- * sabre (`changePose`).
+ * turning in toward the body by the top. It stays clear of the sabre all
+ * the way (0.36 m from its line at the nearest), so a change of pose takes
+ * the hand nearly straight from the hilt to the arm and hardly carries it
+ * with the sabre: `changePose` carries a hand within 0.2 m of the piece,
+ * takes one 0.4 m or more away straight, and blends between the two.
  */
 function leftArmUp(u: number): HandKey {
     if (u >= 1) return READY_ARMS.left;
@@ -381,12 +383,14 @@ function trackAndThrow(dip: number): MoveKey[] {
  * its forearm lifts on the right side of the body like a track; the sabre
  * turns on the right side, counterclockwise as the performer sees it, and
  * comes down into right flat. The free arm is straight up from the
- * release. Heights are the rifle's table.
+ * release. Heights are the first three of the rifle's table.
  *
  * A first take: the direction, the dip and the release height have no
  * written source. The thumb on the back edge can't be shown: the hand has
  * no fingers.
  */
+/** The highest number a blade toss takes (the cue library's `sabre.bladeToss` field says the same). */
+const BLADE_TOSS_MOST = 3;
 const BLADE_TOSS: GuardMove = {
     id: "sabre.bladeToss",
     family: "sabre",
@@ -400,6 +404,8 @@ const BLADE_TOSS: GuardMove = {
         turnSign: 1,
         plane: "toaster",
         balance: ON.balance,
+        // a 1 to a 3, at the rifle's heights for them: a stored number past 3 plays as the 3
+        peaks: TOSS_PEAK.slice(0, BLADE_TOSS_MOST),
         ready: { head: { pitch: 25, roll: 0 } },
     },
 };

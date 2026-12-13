@@ -105,9 +105,14 @@ import {
     isHoldState,
     type HoldRef,
 } from "../guard";
-import { tossNumber } from "../guard/arc";
 import type { GuardMove } from "../guard/move";
-import { airCounts, moveSpan, nudgeOf, playedLength } from "../guard/sample";
+import {
+    airCounts,
+    moveSpan,
+    nudgeOf,
+    playedLength,
+    tossNumberOf,
+} from "../guard/sample";
 
 /**
  * What a marcher carries, for the cues that fit them: their section's usual
@@ -264,7 +269,8 @@ function workOf(
 ): HornWork {
     const length = playedLength(move, seg.to - seg.from);
     const numbered = move.air?.turns === "setting";
-    const turns = numbered ? tossNumber(seg.settings.turns) : undefined;
+    // as it plays: no higher than the piece's own table goes, so two numbers that play the same name one row
+    const turns = numbered ? tossNumberOf(move, seg.settings.turns) : undefined;
     // in quarter counts, rounded down, so the tempo doesn't make a row of its own
     const prep = time < move.lead ? Math.floor(time * 4 + 1e-9) / 4 : undefined;
     const work: HornWork = {
