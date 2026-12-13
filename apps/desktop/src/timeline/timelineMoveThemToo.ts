@@ -370,11 +370,16 @@ export async function moveMarchersAndOfferFollowUp({
         keepLaterPages,
         keepUnchanged,
         afterWrite: membership
-            ? async (tx, beat, written) => {
+            ? async (tx, beat, written, atCount) => {
                   const own = afterWrite
-                      ? (await afterWrite(tx, beat, written)) !== false
+                      ? (await afterWrite(tx, beat, written, atCount)) !== false
                       : false;
-                  const boxes = await membership.afterWrite(tx, beat, written);
+                  const boxes = await membership.afterWrite(
+                      tx,
+                      beat,
+                      written,
+                      atCount,
+                  );
                   return own || boxes;
               }
             : afterWrite,

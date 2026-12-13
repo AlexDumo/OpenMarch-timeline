@@ -53,13 +53,16 @@ export function openSpotStatus({
     spans,
     positionAt,
 }: {
-    spot: Pick<OpenSpot, "x" | "y" | "taken">;
+    spot: Pick<OpenSpot, "x" | "y" | "taken" | "own">;
     markBeat: number;
     beat: number;
     spans: readonly StatusSpan[];
     positionAt: (beat: number) => XY | undefined;
 }): OpenSpotStatus {
     if (spot.taken) return { kind: "empty" };
+    // A ring standing in for another spot (a carried shape whose members moved round, §9.3) says
+    // what its marcher did about its own spot
+    const mine = spot.own ?? spot;
     const moves = spans.filter((s) => s.kind !== "hold");
 
     // Its move to the shape, cut short by a higher layer before it arrived (R-2): the row ends at
@@ -81,7 +84,7 @@ export function openSpotStatus({
     for (const s of moves) {
         if (s.end <= beat + EPS || !Number.isFinite(s.end)) continue;
         if (looked++ >= LOOK_AHEAD) break;
-        if (onSpot(positionAt(s.end), spot))
+        if (onSpot(positionAt(s.end), mine))
             return beat <= markBeat + EPS
                 ? { kind: "late", at: s.end }
                 : { kind: "onTheWay", at: s.end };
@@ -93,7 +96,7 @@ export function openSpotStatus({
         const s = moves[i]!;
         if (!Number.isFinite(s.start) || s.start >= beat - EPS) continue;
         if (looked++ >= LOOK_AHEAD) break;
-        if (onSpot(positionAt(s.start), spot))
+        if (onSpot(positionAt(s.start), mine))
             return { kind: "left", at: s.start };
     }
     return { kind: "away" };
