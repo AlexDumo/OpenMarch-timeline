@@ -228,18 +228,20 @@ export default function NewShowDialog({
         }
     }, [wizardState.draftFilePath, t]);
 
-    const handleNext = useCallback(async () => {
-        if (!canGoNext || isCompleting || isCreatingDraft) return;
+    const handleNext = useCallback(async (): Promise<boolean> => {
+        if (!canGoNext || isCompleting || isCreatingDraft) return false;
 
         if (currentStep === "project") {
             const draftFilePath = await ensureDraftCreated();
-            if (!draftFilePath) return;
+            if (!draftFilePath) return false;
         }
 
         markStepComplete();
         if (currentStepIndex < wizardSteps.length - 1) {
             setCurrentStepIndex((i) => i + 1);
+            return true;
         }
+        return false;
     }, [
         canGoNext,
         isCompleting,
@@ -420,8 +422,8 @@ export default function NewShowDialog({
         }
     }, [t, closeAndReset]);
 
-    const handleComplete = useCallback(async () => {
-        if (isCompleting) return;
+    const handleComplete = useCallback(async (): Promise<boolean> => {
+        if (isCompleting) return false;
         setIsCompleting(true);
         try {
             const withDefaults: NewShowWizardState = {
@@ -444,7 +446,7 @@ export default function NewShowDialog({
 
             const draftFilePath =
                 withDefaults.draftFilePath ?? (await ensureDraftCreated());
-            if (!draftFilePath) return;
+            if (!draftFilePath) return false;
 
             const form = wizardStateToFormState({
                 ...withDefaults,
@@ -455,6 +457,7 @@ export default function NewShowDialog({
             resetWizard();
             onCreated();
             onOpenChange(false);
+            return true;
         } catch (error) {
             // Only NewShowError messages are written for people; anything else is internal
             // detail ("Missing beat at position…"), logged by conToastError
@@ -463,6 +466,7 @@ export default function NewShowDialog({
                     ? error.message
                     : t("launchpage.newShow.errors.createFailed");
             conToastError(message, error);
+            return false;
         } finally {
             setIsCompleting(false);
         }
@@ -492,8 +496,7 @@ export default function NewShowDialog({
         const field = blurredField.current;
         blurredField.current = null;
         // Focus goes back to the field Enter was pressed in whenever the dialog stays on its
-        // step (refused, busy, or the show's file couldn't be made), so the keys go on working;
-        // a new step moves focus itself, and the field is gone by then
+        // step (refused, busy, or the show's file couldn't be made), so the keys go on working
         const refocusField = () => {
             const active = document.activeElement;
             if (
@@ -512,9 +515,11 @@ export default function NewShowDialog({
             refocusField();
             return;
         }
-        void (isLastStep ? handleComplete() : handleNext()).finally(
-            refocusField,
-        );
+        // Only when it stayed: a new step moves focus itself, and refocusing the old field first
+        // would have a screen reader read it out on the way
+        void (isLastStep ? handleComplete() : handleNext()).then((movedOn) => {
+            if (!movedOn) refocusField();
+        });
         // Only a new request runs it
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [advanceRequest]);

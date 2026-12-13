@@ -132,7 +132,7 @@ export default function StartStep({
             >
                 <div
                     className={clsx(
-                        "rounded-6 h-auto justify-start gap-12 border p-16 text-left",
+                        "rounded-6 focus-visible:outline-accent h-auto justify-start gap-12 border p-16 text-left outline-hidden focus-visible:outline-2 focus-visible:outline-offset-2",
                         selectedMode === "blank"
                             ? "bg-accent/20 border-accent"
                             : "bg-fg-2 border-stroke",
@@ -158,7 +158,7 @@ export default function StartStep({
                 </div>
                 <div
                     className={clsx(
-                        "rounded-6 h-auto justify-start gap-12 border p-16 text-left",
+                        "rounded-6 focus-visible:outline-accent h-auto justify-start gap-12 border p-16 text-left outline-hidden focus-visible:outline-2 focus-visible:outline-offset-2",
                         selectedMode === "importPrevious"
                             ? "bg-accent/20 border-accent"
                             : "bg-fg-2 border-stroke",
@@ -196,7 +196,7 @@ export default function StartStep({
                 </div>
                 <div
                     className={clsx(
-                        "rounded-6 h-auto justify-start gap-12 border p-16 text-left",
+                        "rounded-6 focus-visible:outline-accent h-auto justify-start gap-12 border p-16 text-left outline-hidden focus-visible:outline-2 focus-visible:outline-offset-2",
                         selectedMode === "importDrill"
                             ? "bg-accent/20 border-accent"
                             : "bg-fg-2 border-stroke",

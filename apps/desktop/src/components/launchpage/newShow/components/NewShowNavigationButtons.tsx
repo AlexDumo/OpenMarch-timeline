@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Button, LongPressBubble } from "@openmarch/ui";
 import { T, useTranslate } from "@tolgee/react";
 import clsx from "clsx";
@@ -46,6 +46,9 @@ export default function NewShowNavigationButtons({
     const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
     const [reasonOpen, setReasonOpen] = useState(false);
     const [flash, setFlash] = useState(false);
+    // What opened the reason: a press on Next (then Escape is the bubble's) or a refused Enter
+    // (then Escape still does what it does)
+    const openedBy = useRef<"press" | "key">("press");
     // What a screen reader hears on a refused Enter: the bubble beside Next isn't read out, and
     // focus stays in the field. A trailing no-break space alternates so the same reason twice
     // is a change, and is read out again
@@ -60,6 +63,7 @@ export default function NewShowNavigationButtons({
     // A refused Enter: Next lights up and says why, then fades
     useEffect(() => {
         if (refusedEnterCount === 0 || !reason) return;
+        openedBy.current = "key";
         setFlash(true);
         setReasonOpen(true);
         setAnnouncement((previous) =>
@@ -76,6 +80,19 @@ export default function NewShowNavigationButtons({
         closeReason();
         setAnnouncement("");
     }, [reason, closeReason]);
+    // Escape closes a reason a press opened, and nothing else: the dialog must not close (or
+    // ask to discard the show) under it. The capture phase runs before the dialog's own Escape.
+    // As ActionButton does
+    useEffect(() => {
+        if (!reasonOpen) return;
+        const onKey = (event: KeyboardEvent) => {
+            if (event.key !== "Escape") return;
+            if (openedBy.current === "press") event.stopPropagation();
+            closeReason();
+        };
+        window.addEventListener("keydown", onKey, true);
+        return () => window.removeEventListener("keydown", onKey, true);
+    }, [reasonOpen, closeReason]);
 
     const primaryLabel = t(
         isLastStep ? "launchpage.newShow.create" : "launchpage.newShow.next",
@@ -86,6 +103,7 @@ export default function NewShowNavigationButtons({
             onClick={() => {
                 if (reason) {
                     // A press on it says why, instead of doing nothing
+                    openedBy.current = "press";
                     setReasonOpen(true);
                     return;
                 }

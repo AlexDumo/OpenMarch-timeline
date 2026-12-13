@@ -7,7 +7,14 @@ import {
     it,
     vi,
 } from "vitest";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+    act,
+    cleanup,
+    fireEvent,
+    render,
+    screen,
+    waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { TolgeeProvider } from "@tolgee/react";
 import tolgee from "@/global/singletons/Tolgee";
@@ -143,7 +150,7 @@ describe("New show dialog keys", () => {
         await heading("Activity and field");
     });
 
-    it("a held Enter goes on one step, not through the whole dialog", async () => {
+    it("a held Enter (key repeats) doesn't go on, on a card or in a field", async () => {
         const user = userEvent.setup();
         render(
             <NewShowDialog open onOpenChange={vi.fn()} onCreated={vi.fn()} />,
@@ -153,12 +160,58 @@ describe("New show dialog keys", () => {
             name: /Start blank show/,
         });
         await waitFor(() => expect(blank).toHaveFocus());
-        // One press, then the key repeating while held
-        await user.keyboard("{Enter>3/}");
+        // A repeat on the card: nothing chosen, still on Start
+        fireEvent.keyDown(blank, { key: "Enter", repeat: true });
+        await act(async () => {});
+        expect(stepTitle()).toBe("Start setup");
+        expect(blank).toHaveAttribute("aria-checked", "false");
+
+        await user.keyboard("{Enter}");
         await heading("Project details");
-        // Let anything the repeats queued settle before looking
+        const name = screen.getByPlaceholderText("Show name");
+        await waitFor(() => expect(name).toHaveFocus());
+        await user.keyboard("Fall Show");
+        await waitFor(() =>
+            expect(
+                screen.getByRole("button", { name: "Next", exact: true }),
+            ).not.toHaveAttribute("aria-disabled"),
+        );
+        // A repeat in a field that could go on: it doesn't
+        fireEvent.keyDown(name, { key: "Enter", repeat: true });
         await act(async () => {});
         expect(stepTitle()).toBe("Project details");
+        expect(electron.createNewShowDraft).not.toHaveBeenCalled();
+    });
+
+    it("Escape closes the reason a click opened, not the dialog", async () => {
+        const user = userEvent.setup();
+        const onOpenChange = vi.fn();
+        render(
+            <NewShowDialog
+                open
+                onOpenChange={onOpenChange}
+                onCreated={vi.fn()}
+            />,
+            { wrapper: Providers },
+        );
+        const next = await screen.findByRole("button", {
+            name: "Next",
+            exact: true,
+        });
+        await user.click(next);
+        await screen.findByRole("tooltip", {
+            name: "Choose how to start first",
+        });
+        await user.keyboard("{Escape}");
+        await waitFor(() =>
+            expect(
+                screen.queryByRole("tooltip", {
+                    name: "Choose how to start first",
+                }),
+            ).toBeNull(),
+        );
+        expect(onOpenChange).not.toHaveBeenCalled();
+        expect(stepTitle()).toBe("Start setup");
     });
 
     it("greyed-out Next says why when pressed", async () => {
