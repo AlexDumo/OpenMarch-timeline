@@ -1,14 +1,7 @@
 import { expect } from "vitest";
 import { asc, eq, sql } from "drizzle-orm";
-import {
-    createResolver,
-    exactPieces,
-    type ExactPath,
-    type Resolver,
-    type XY,
-} from "@openmarch/core";
+import { exactPieces, type ExactPath, type XY } from "@openmarch/core";
 import { DbConnection, describeDbTests, schema } from "@/test/base";
-import { readTimelineTables } from "@/timeline/timelineRows";
 import {
     circleSpots,
     outlineCircle,
@@ -24,11 +17,24 @@ import {
     deleteShapeRecipeInTransaction,
     saveShapeRecipeInTransaction,
 } from "../shapeRecipes";
-import { moveMarchersInTarget } from "../timelineMoves";
 import { drawRoute } from "../timelineRoutes";
 import { splitTimelineAtBeat } from "../timelineSplitAtBeat";
 import { walksAreTrue, SHAPE_WALK_ROLE } from "../shapeWalkUpkeep";
 import { walkShapeRound } from "../timelineShapeWalk";
+import {
+    CENTER,
+    circle,
+    links,
+    moves,
+    N,
+    pathOf,
+    placeCircle,
+    playback,
+    resolverOf,
+    spots,
+    tables,
+    walk,
+} from "./shapeWalkShow";
 
 /**
  * Walking round a shape, the data (bean council D3, P5; #1208): twelve marchers placed in a
@@ -40,124 +46,8 @@ import { walkShapeRound } from "../timelineShapeWalk";
  * the route.
  */
 
-const N = 12;
-const CENTER = { x: 400, y: 300 };
-const circle = outlineCircle(CENTER, 24, 0);
-const spots = circleSpots(circle, N);
-
-const resolverOf = async (db: DbConnection): Promise<Resolver> =>
-    createResolver((await readTimelineTables(db)).snapshot);
-
 const near = (a: XY, b: { x: number; y: number }, tol = 1e-9) =>
     Math.hypot(a[0] - b.x, a[1] - b.y) <= tol;
-
-/** The show's moves in order: the circle is placed at the end of the first, walked in the second */
-async function moves(db: DbConnection) {
-    const rows = await db
-        .select()
-        .from(schema.timelines)
-        .orderBy(asc(schema.timelines.start_beat))
-        .all();
-    const [a, b, c] = rows.filter((t) => t.start_beat > 0);
-    return { a: a!, b: b!, c: c! };
-}
-
-/** Twelve marchers placed in the circle at the end of the first move; the shape's key */
-async function placeCircle(db: DbConnection, radiusInterval = 24) {
-    const { a } = await moves(db);
-    const members = (await resolverOf(db)).marcherIds().slice(0, N);
-    const params = outlineCircle(CENTER, radiusInterval, 0);
-    const at = circleSpots(params, N);
-    let shapeKey = -1;
-    await moveMarchersInTarget({
-        db,
-        target: { kind: "range", start: a.start_beat, end: a.end_beat },
-        moves: members.map((marcherId, i) => ({
-            marcherId,
-            x: at[i]!.x,
-            y: at[i]!.y,
-        })),
-        keepUnchanged: true,
-        afterWrite: async (tx, beat) => {
-            shapeKey = await saveShapeRecipeInTransaction({
-                tx,
-                beat,
-                recipe: {
-                    kind: "circle",
-                    kindVersion: 2,
-                    params: { ...params, spots: N },
-                    orderMode: "keep",
-                    reverse: false,
-                },
-                members: members.map((marcherId, i) => ({
-                    marcherId,
-                    slot: i,
-                    x: at[i]!.x,
-                    y: at[i]!.y,
-                })),
-            });
-        },
-    });
-    return { shapeKey, members };
-}
-
-/** Walks the circle `count` spots round over the move after it */
-async function walk(db: DbConnection, shapeKey: number, count: number) {
-    const { b } = await moves(db);
-    return await walkShapeRound({
-        db,
-        target: { kind: "range", start: b.start_beat, end: b.end_beat },
-        shapeKey,
-        spots: count,
-    });
-}
-
-const links = async (db: DbConnection) =>
-    db
-        .select()
-        .from(schema.timeline_route_sources)
-        .orderBy(asc(schema.timeline_route_sources.id))
-        .all();
-
-const routeOf = async (db: DbConnection, routeId: number) =>
-    (await db
-        .select()
-        .from(schema.timeline_routes)
-        .where(eq(schema.timeline_routes.id, routeId))
-        .get())!;
-
-const pathOf = async (db: DbConnection, routeId: number) => {
-    const raw = (await routeOf(db, routeId)).exact_path;
-    return raw === null ? null : (JSON.parse(raw) as ExactPath);
-};
-
-const tables = async (db: DbConnection) => ({
-    routes: await db.select().from(schema.timeline_routes).all(),
-    lanes: await db.select().from(schema.timeline_lanes).all(),
-    links: await links(db),
-    assignments: await db.select().from(schema.timeline_assignments).all(),
-    destinations: await db
-        .select()
-        .from(schema.timeline_slot_destinations)
-        .all(),
-    recipes: await db.select().from(schema.timeline_shape_recipes).all(),
-});
-
-/** Where each member is over the walk, sampled */
-async function playback(db: DbConnection, members: readonly number[]) {
-    const { b } = await moves(db);
-    const r = await resolverOf(db);
-    const out: XY[] = [];
-    for (const m of members)
-        for (let k = 0; k <= 16; k++)
-            out.push(
-                r.positionAt(
-                    m,
-                    b.start_beat + ((b.end_beat - b.start_beat) * k) / 16,
-                ),
-            );
-    return out;
-}
 
 describeDbTests("Walk round a shape: the data", (it) => {
     it("each member lands 3 spots on, along the circle's own arcs, with a link to the shape", async ({
