@@ -585,7 +585,7 @@ describe("planHornChannel: staying in the catch position (owner, 2026-12-12)", (
         wellFormed(events);
     });
 
-    it("stays through a second toss and a value with no move", () => {
+    it("stays through a spin and a second toss", () => {
         const events = eventsOf([
             cue(1, 2, "builtin:rifle.vertical"),
             toss(2, 5),
@@ -594,11 +594,19 @@ describe("planHornChannel: staying in the catch position (owner, 2026-12-12)", (
         ]);
         const states = events.filter((e) => e.from >= 7).map((e) => e.state);
         expect(new Set(states)).toEqual(new Set(["rifle.rightFlat"]));
+        // the spin plays over the catch position and settles back into it
         expect(works(events)[1]).toMatchObject({
-            from: 10.5,
+            from: 9,
+            fromState: "rifle.rightFlat",
+            state: "rifle.rightFlat",
+            work: { move: "rifle.dropSpin", release: 9, length: 2 },
+        });
+        // and the second toss leaves from it, caught on 14
+        expect(works(events)[2]).toMatchObject({
             to: 14,
             fromState: "rifle.rightFlat",
             state: "rifle.rightFlat",
+            work: { move: "rifle.toss", release: 12 },
         });
     });
 

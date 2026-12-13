@@ -16,7 +16,8 @@ import { peakOf } from "../arc";
 import { frameOf, toFrame } from "../frame";
 import { GUARD_FAMILIES, guardMoveOf, holdOf } from "../index";
 import type { GuardMove } from "../move";
-import { palmOf } from "../pose";
+import { faceOf, palmOf } from "../pose";
+import { sectionOf } from "../section";
 import {
     HANDS_EARLY,
     moveSpan,
@@ -812,6 +813,19 @@ describe.each([
         // over its own flat it turns from the first click to the last
         expect(at(0.05).turnRate).toBeCloseTo(spin.sign, 2);
         expect(at(1.95).turnRate).toBeCloseTo(spin.sign, 2);
+    });
+
+    it("keeps the spinning hand under the grip as the rifle rolls over it, and off the rifle's top face", () => {
+        const section = sectionOf("rifle")!;
+        for (let i = 0; i <= 60; i++) {
+            const { hold } = at(i / 60);
+            const arm = hold[spin.spins];
+            const middle = add(arm.wrist, mul(arm.fingers, 0.075));
+            const c = toFrame(frameOf(hold.instrument), middle);
+            // on the under face or in the wood, never on top
+            expect(faceOf(c, section), `t=${i / 60}`).not.toBe("over");
+            expect(c[1]).toBeLessThan(section(c[2]).top);
+        }
     });
 
     it("passes the move checks over every rifle position, and from each into each other", () => {

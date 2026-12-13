@@ -5,7 +5,6 @@
  * rifle's top. Frame and landmarks as in `holds.ts`. Pure: no three.js.
  */
 import { add, armTo, mul, sub, unit } from "../instruments/arm";
-import { RIFLE_STATIONS, sectionAt } from "../instruments/guard";
 import type { Hold, HoldState } from "../instruments/holds";
 import type { Vec3 } from "../instruments/mesh";
 import type { GuardFamily, HoldRef } from "./index";
@@ -428,14 +427,16 @@ const eased = (u: number) => {
 const palmTurned = (t: number) =>
     t <= 0.25 ? eased(t / 0.25) : t <= 0.5 ? 1 : 1 - eased((t - 0.5) / 0.4);
 /**
- * How far short of the wood's far face the spinning hand's middle stops as
- * the rifle rolls over it, meters. On the count it lies on its own face;
- * half a turn on, when the rifle is the other way up, it has sunk through
- * the wood to just inside the other face. So in the body's space the hand
- * stays under the grip while the rifle turns over it, and it never reaches
- * the other face: it has no face to trade mid-turn.
+ * Where the spinning hand's middle is, off the rifle's line toward its
+ * top, half a turn on, when the rifle is the other way up: just inside
+ * the wood's top face there (`RIFLE_STATIONS`: the top is 0.004 m off the
+ * line at the neck and 0.021 m a third back from the tip). On the count
+ * the hand lies under the rifle; as the rifle rolls over it the hand sinks
+ * through the wood to here. So in the body's space it stays under the grip
+ * while the rifle turns over it, and it never reaches the top face: it has
+ * no face to trade mid-turn.
  */
-const SPIN_SINK = 0.004;
+const SPIN_SUNK = { neck: 0, thirdFromTip: 0.015 } as const;
 
 /**
  * One turn of a spin in one hand, `sign` 1 counterclockwise as the
@@ -454,6 +455,7 @@ function spinKeys(
     sign: 1 | -1,
     grips: Pick<MoveKey, "right" | "left">,
     spins: "right" | "left",
+    sunk: number,
     palmTurns: boolean,
 ): MoveKey[] {
     const other = spins === "right" ? "left" : "right";
@@ -467,11 +469,6 @@ function spinKeys(
     const elbow = (side: "right" | "left") =>
         side === "right" ? FLAT_ELBOW_RIGHT : FLAT_ELBOW_LEFT;
     const pushing: MoveKey["right"] = { ...pushed, out: elbow(other) };
-    // the face the spinning hand lies on, and how far it sinks toward the line mid-turn
-    const under = (held.lift ?? 0) < 0 ? -1 : 1;
-    const section = sectionAt(RIFLE_STATIONS, held.on);
-    const sunk =
-        under < 0 ? section.top - SPIN_SINK : section.bottom + SPIN_SINK;
     // the pushing hand's wrist where it pushes: a palm's length back from its middle on the rifle's face
     const pushWrist = sub(
         add(pushedAt, [0, pushed.lift ?? 0, 0]),
@@ -509,7 +506,7 @@ function spinKeys(
             ...held,
             lift: (held.lift ?? 0) * (1 - sink) + sunk * sink,
             // from where the flat has it toward the way the rifle's top goes
-            palm: [sign * Math.sin(turned), -under * Math.cos(turned), 0],
+            palm: [sign * Math.sin(turned), Math.cos(turned), 0],
             out: elbow(spins),
         };
     };
@@ -576,7 +573,7 @@ const DROP_SPIN: GuardMove = {
     loop: 1,
     plane: "toaster",
     enters: SPIN_ENTERS,
-    keys: spinKeys(1, RIGHT_FLAT, "right", true),
+    keys: spinKeys(1, RIGHT_FLAT, "right", SPIN_SUNK.neck, true),
 };
 
 /**
@@ -598,7 +595,7 @@ const LEFT_SPIN: GuardMove = {
     loop: 1,
     plane: "toaster",
     enters: SPIN_ENTERS,
-    keys: spinKeys(-1, LEFT_FLAT, "left", false),
+    keys: spinKeys(-1, LEFT_FLAT, "left", SPIN_SUNK.thirdFromTip, false),
 };
 
 export const RIFLE: GuardFamily = {
