@@ -770,6 +770,8 @@ function PathEditorBar({
         ? { turns: 0, corners: 0 }
         : offCountTally(trailCornersOf(session));
     const stored = session.target.routeId !== null;
+    // One walker of a shape selected (P7): its bar has the walk's actions, not its own path's
+    const walk = usePathPenStore((s) => s.walk !== null);
     // The open path's selected point: Corner | Smooth for it, as its menu has (step 2)
     const shape = shapeOf(session);
     const picked = drawing ? -1 : pointOf(shape, session.selected);
@@ -974,7 +976,8 @@ function PathEditorBar({
                             </Tip>
                         </>
                     )}
-                    {stored && trail && (
+                    {stored && walk && <WalkTrailControls />}
+                    {stored && !walk && trail && (
                         <>
                             <Divider />
                             <IconButton
@@ -992,7 +995,7 @@ function PathEditorBar({
                             </IconButton>
                         </>
                     )}
-                    {stored && (
+                    {stored && !walk && (
                         <>
                             <Divider />
                             <PathMoreMenu session={session} />

@@ -2047,10 +2047,12 @@ export async function acknowledgeOpenPath(): Promise<void> {
  */
 export async function removeShownWalk(): Promise<void> {
     const { walk, saving, session } = usePathPenStore.getState();
-    if (!walk || saving || session) return;
+    if (!walk || saving || session?.phase === "drawing") return;
     usePathPenStore.setState({ saving: true });
     try {
         const gone = await removeShapeWalk({ db, routeIds: walk.routeIds });
+        // One walker's path shown: it's gone with the walk
+        if (usePathPenStore.getState().session) clearPath();
         usePathPenStore.setState((state) => ({
             walk: null,
             ownLines: [],

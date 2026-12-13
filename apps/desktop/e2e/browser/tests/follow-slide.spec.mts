@@ -281,6 +281,20 @@ test("change: Follow on a placed circle slides everyone round it, laps past a fu
     await expect.poll(() => walkLinks(show)).toHaveLength(N);
     await waitForIdle(page);
 
+    // One walker selected: its bar has the walk's actions, and Remove trail takes the whole walk
+    await clickMarcher(page, "T1");
+    await expect
+        .poll(async () => (await readField(page)).selection)
+        .toEqual([1]);
+    const own = page.getByTestId("path-editor");
+    await expect(own.getByTestId("path-reverse")).toBeDisabled();
+    await own.getByTestId("path-remove").click();
+    await expect.poll(() => walkLinks(show)).toEqual([]);
+    expect(byId(await savedPositions(show, 2))).toEqual(ends);
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect.poll(() => walkLinks(show)).toHaveLength(N);
+    await waitForIdle(page);
+
     // Typed 0: everyone back on their own spots, and the walk goes
     await openSlide(show);
     await page.getByTestId("slide-spots-number").click();
@@ -335,4 +349,17 @@ test("change: on a touch screen, one marcher tapped, Follow in the toolbar, and 
     ]);
     await expect.poll(() => walkLinks(show)).toHaveLength(N);
     await expectSlid(show, 3, -1);
+    await waitForIdle(page);
+
+    // One walker tapped: Remove trail on its bar takes the whole walk away
+    const walker = (await drawnMarchers(page))[0]!;
+    await tap(page, walker.screen);
+    await expect
+        .poll(async () => (await readField(page)).selection)
+        .toEqual([walker.id]);
+    await expect(
+        page.getByTestId("path-editor").getByTestId("path-reverse"),
+    ).toBeDisabled();
+    await page.getByTestId("path-editor").getByTestId("path-remove").click();
+    await expect.poll(() => walkLinks(show)).toEqual([]);
 });

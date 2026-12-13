@@ -251,6 +251,12 @@ describeDbTests("The slide: the data", (it) => {
             routeIds,
         });
         expect((await shownWalkOf(db, routeIds.slice(0, 2)))?.spots).toBe(4);
+        // One walker selected: the whole shape's walk, so Remove trail takes all of it (D7)
+        const one = (await shownWalkOf(db, [routeIds[3]!]))!;
+        expect(one.spots).toBe(4);
+        expect([...one.routeIds].sort((x, y) => x - y)).toEqual(
+            [...routeIds].sort((x, y) => x - y),
+        );
         expect(await shownWalkOf(db, [])).toBeNull();
 
         // A path drawn over one member's walk: its route is an own path like any other now
@@ -261,6 +267,8 @@ describeDbTests("The slide: the data", (it) => {
             points: [{ at: [CENTER.x, CENTER.y] }],
         });
         expect(await shownWalkOf(db, routeIds)).toBeNull();
-        expect(await shownWalkOf(db, routeIds.slice(1))).not.toBeNull();
+        expect(
+            (await shownWalkOf(db, routeIds.slice(1)))?.routeIds,
+        ).toHaveLength(N - 1);
     });
 });

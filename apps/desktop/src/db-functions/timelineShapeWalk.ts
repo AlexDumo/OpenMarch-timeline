@@ -495,8 +495,10 @@ export interface ShownWalk {
 }
 
 /**
- * The walk round a shape that the routes `routeIds` are (the selected marchers' own paths), or null
- * when they aren't all linked to one shape's walk: then they're own paths like any other
+ * The walk round a shape that the routes `routeIds` are (the selected marchers' own paths, one or
+ * more), or null when they aren't all linked to one shape's walk: then they're own paths like any
+ * other. Its routes are the whole walk's, every member's, so Remove trail takes the shape's walk
+ * (D7); a part of a walk cut in two keeps the routes given.
  */
 export async function shownWalkOf(
     db: DbConnection | DbTransaction,
@@ -527,5 +529,19 @@ export async function shownWalkOf(
         !ids.every((id) => links.get(id)?.shapeKey === first.shapeKey)
     )
         return null;
-    return { shapeKey: first.shapeKey, spots: first.spots, routeIds: ids };
+    // The whole shape's walk over that move, whoever of it is selected (D7): its every route
+    const L = schema.timeline_lanes;
+    const T = schema.timeline_transitions;
+    const end = await db
+        .select({ beat: T.end_beat })
+        .from(L)
+        .innerJoin(T, eq(T.id, L.transition_id))
+        .where(eq(L.route_id, ids[0]!))
+        .get();
+    const whole = end ? await shapeWalkAt(db, first.shapeKey, end.beat) : null;
+    const all =
+        whole && ids.every((id) => whole.routeIds.includes(id))
+            ? [...whole.routeIds]
+            : ids;
+    return { shapeKey: first.shapeKey, spots: first.spots, routeIds: all };
 }

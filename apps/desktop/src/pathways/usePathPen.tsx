@@ -142,10 +142,10 @@ export function usePathPenActions(): void {
     const trailShown = usePathPenStore(
         (s) => !!s.session?.target.trail && s.session.target.routeId !== null,
     );
-    // A walk round a shape shown for the selection (bean council D7, P7): Remove trail takes its
-    // paths away; Reverse leader is greyed out, there being no leader
+    // A walk round a shape shown for the selection, one walker or more (bean council D7, P7):
+    // Remove trail takes the shape's walk away; Reverse leader is greyed out, there being no leader
     const walkShown = usePathPenStore(
-        (s) => s.walk !== null && s.session === null,
+        (s) => s.walk !== null && s.session?.phase !== "drawing",
     );
     const selectedIds = performers.map((m) => m.id).sort((a, b) => a - b);
     const selectionKey = selectedIds.join(",");
@@ -748,14 +748,17 @@ export function usePathPenActions(): void {
                           reads,
                       )
                     : [];
-            // Their own paths a walk round a shape (P7): the bar has its trail's actions
+            // Their own paths a walk round a shape, or one walker's (P7): the bar has the walk's
+            // trail actions
             const walk =
                 lines.length > 1
                     ? await shownWalkOf(
                           db,
                           lines.map((l) => l.target.routeId!),
                       )
-                    : null;
+                    : one !== null && own && own.routeId !== null
+                      ? await shownWalkOf(db, [own.routeId])
+                      : null;
             if (ask !== asked.current) return;
             if (usePathPenStore.getState().session?.phase === "drawing") return;
             setGroupCommands([], rejoinTarget);
