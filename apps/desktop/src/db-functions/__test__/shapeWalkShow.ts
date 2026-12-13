@@ -13,7 +13,10 @@ import {
     type CircleParams,
 } from "@/shapes/circle/circleGeometry";
 import { saveShapeRecipeInTransaction } from "../shapeRecipes";
-import { moveMarchersInTarget } from "../timelineMoves";
+import {
+    moveMarchersInTarget,
+    type TimelineEditTarget,
+} from "../timelineMoves";
 import { walkShapeRound } from "../timelineShapeWalk";
 
 /**
@@ -83,20 +86,26 @@ export async function placeCircle(db: DbConnection, radiusInterval = 24) {
 
 /**
  * The circle's mark edited as the app edits a shape where it's placed: its members (`members`, in
- * slot order; more or fewer than before adds or takes out) moved onto the spots of `params` at
- * the end of the first move, and its recipe saved over the old one, in one edit
+ * slot order; more or fewer than before adds or takes out) moved onto the spots of `params` where
+ * it's placed (`target`: the end of the first move unless said), and its recipe saved over the old
+ * one, in one edit
  */
 export async function editCircle(
     db: DbConnection,
     shapeKey: number,
     members: readonly number[],
     params: CircleParams,
+    target?: TimelineEditTarget,
 ) {
     const { a } = await moves(db);
     const at = circleSpots(params, members.length);
     await moveMarchersInTarget({
         db,
-        target: { kind: "range", start: a.start_beat, end: a.end_beat },
+        target: target ?? {
+            kind: "range",
+            start: a.start_beat,
+            end: a.end_beat,
+        },
         moves: members.map((marcherId, i) => ({
             marcherId,
             x: at[i]!.x,

@@ -81,12 +81,8 @@ describeDbTests("Walk round a shape: the data", (it) => {
         });
         for (const { routeId } of done.walking) {
             const path = (await pathOf(db, routeId))!;
-            // Three arcs, two keys: the circle's own, at an even pace
-            expect(path.shapes.map((s) => s.kind)).toEqual([
-                "arc",
-                "arc",
-                "arc",
-            ]);
+            // One arc, the circle's own through the spots it passes, at an even pace (two keys)
+            expect(path.shapes.map((s) => s.kind)).toEqual(["arc"]);
             expect(path.keys).toHaveLength(2);
         }
         const rows = await links(db);
@@ -126,8 +122,9 @@ describeDbTests("Walk round a shape: the data", (it) => {
                 ),
             ).toBe(true),
         );
+        // A lap is two half turns, however many spots it passes
         const path = (await pathOf(db, lap.walking[0]!.routeId))!;
-        expect(exactPieces(path)).toHaveLength(N);
+        expect(exactPieces(path)).toHaveLength(2);
 
         await performUndo(db);
         await walk(db, shapeKey, -2);
@@ -173,9 +170,9 @@ describeDbTests("Walk round a shape: the data", (it) => {
         await editCircle(db, shapeKey, members, bigger);
         expect(await walksAreTrue(db)).toEqual([]);
         const path = (await pathOf(db, done.walking[0]!.routeId))!;
-        // Its middle arcs run round the bigger circle now
-        const middle = exactPieces(path)![1]!;
-        expect(middle.circle!.radius).toBeCloseTo(radiusOf(bigger, N), 9);
+        // Its arc runs round the bigger circle now
+        const arc = exactPieces(path)![0]!;
+        expect(arc.circle!.radius).toBeCloseTo(radiusOf(bigger, N), 9);
         // One undo step takes the mark and the walks back together
         await performUndo(db);
         expect(await tables(db)).toEqual(walked);
@@ -266,6 +263,68 @@ describeDbTests("Walk round a shape: the data", (it) => {
                 { marcherId: members[1]!, x: spots[0]!.x, y: spots[0]!.y },
             ],
         });
+        expect(await walksAreTrue(db)).toEqual([]);
+    });
+
+    it("Basic doesn't lock walkers: walking again replaces the walk, and a walker dragged at its end leaves it, walking straight", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { shapeKey, members } = await placeCircle(db);
+        await walk(db, shapeKey, 3);
+        const { b } = await moves(db);
+        const page = { start: b.start_beat, end: b.end_beat };
+        const atEnd = {
+            kind: "point",
+            beat: page.end,
+            box: page,
+        } as const;
+
+        // Walking again on the page in Basic: the new walk replaces the old
+        const again = await walkShapeRound({
+            db,
+            target: atEnd,
+            shapeKey,
+            spots: 5,
+        });
+        expect(again.straight).toEqual([]);
+        expect(again.walking).toHaveLength(N);
+        const rows = await links(db);
+        expect(rows).toHaveLength(N);
+        for (const row of rows) expect(JSON.parse(row.data!).spots).toBe(5);
+        let r = await resolverOf(db);
+        members.forEach((m, i) =>
+            expect(
+                near(r.positionAt(m, page.end), spots[(i + 5) % N]!, 1e-6),
+            ).toBe(true),
+        );
+        expect(await walksAreTrue(db)).toEqual([]);
+
+        // A walker dragged at the walk's end in Basic: it walks straight there, the others go on
+        const dragged = members[2]!;
+        const from = r.positionAt(dragged, page.start);
+        const to = { x: CENTER.x + 3, y: CENTER.y + 1 };
+        await moveMarchersInTarget({
+            db,
+            target: atEnd,
+            moves: [{ marcherId: dragged, ...to }],
+        });
+        expect(await links(db)).toHaveLength(N - 1);
+        r = await resolverOf(db);
+        const mid = r.positionAt(dragged, (page.start + page.end) / 2);
+        expect(
+            near(mid, {
+                x: (from[0] + to.x) / 2,
+                y: (from[1] + to.y) / 2,
+            }),
+        ).toBe(true);
+        expect(near(r.positionAt(dragged, page.end), to)).toBe(true);
+        expect(near(r.positionAt(members[3]!, page.end), spots[8]!, 1e-6)).toBe(
+            true,
+        );
+        expect(await walksAreTrue(db)).toEqual([]);
+        await performUndo(db);
+        expect(await links(db)).toHaveLength(N);
         expect(await walksAreTrue(db)).toEqual([]);
     });
 

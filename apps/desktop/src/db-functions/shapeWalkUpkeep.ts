@@ -43,7 +43,8 @@
  *
  * - **The member leaves** (D6) when it's taken out of the shape, another shape takes it, or it's
  *   dragged off its spot where the walk starts or off its end spot: its link and its path go, so
- *   it walks straight; the others stay linked.
+ *   it walks straight; the others stay linked. A Basic edit of its row does the same while the
+ *   edit runs (`dropWalkLanesInTransaction`), so that end isn't in the report.
  * - Otherwise the link row goes and the route stays as it is, so playback doesn't change: the
  *   shape's mark gone or ungrouped, a kind with no loop, a path drawn or written over the walk,
  *   the part before it unlinked, Unlink (`unlinkShapeWalksInTransaction`).
@@ -53,7 +54,16 @@
  * mark at the walk's end, the end spots are that mark's, and the link leaves them where they are
  * (the turning walk, P8, takes it from there).
  */
-import { and, eq, inArray, lte, notInArray, sql } from "drizzle-orm";
+import {
+    and,
+    eq,
+    inArray,
+    isNull,
+    lte,
+    notInArray,
+    sql,
+    type SQL,
+} from "drizzle-orm";
 import {
     createResolver,
     exactEnd,
@@ -82,7 +92,11 @@ import {
     type StoredShapeRecipe,
 } from "./shapeRecipes";
 import { writeExactPathInTransaction } from "./timelineRouteGeometry";
-import { deleteRouteSourcesInTransaction, slotKey } from "./timelineLanes";
+import {
+    deleteRouteSourcesInTransaction,
+    slotKey,
+    sweepOrphanRoutesInTransaction,
+} from "./timelineLanes";
 import { updateTimelineSlotDestinationInTransaction } from "./timelineTransitionsInTransaction";
 
 /** The `role` of a walk's link */
@@ -237,9 +251,7 @@ export interface WalkSite {
     readonly linkId: number;
     readonly routeId: number;
     readonly link: ShapeWalkLink;
-    /** Its stored exact path; null when the route has none */
-    readonly stored: ExactPath | null;
-    /** The own lane walking the route, null when there's none */
+    /** The own lane walking the route with an exact path, null when there's none */
     readonly lane: {
         readonly transitionId: number;
         readonly slot: number;
@@ -438,6 +450,67 @@ const isWalkLink = () =>
         sql`json_extract(${schema.timeline_route_sources.data}, '$.role') = ${SHAPE_WALK_ROLE}`,
     );
 
+/**
+ * SQL: whether route `routeId` (a column) is a walk's, linked to its shape. Basic doesn't count its
+ * lane as a drawn path (`basicRows.ts`): a Basic edit of its row ends the walk
+ * (`dropWalkLanesInTransaction`), as a turning shape's rider lane is the shape's (#355).
+ */
+export const isWalkRouteSql = (routeId: SQL): SQL =>
+    sql`EXISTS (SELECT 1 FROM timeline_route_sources ws WHERE ws.route_id = ${routeId} AND ws.kind = 'recipe' AND json_extract(ws.data, '$.role') = ${SHAPE_WALK_ROLE})`;
+
+/**
+ * **A Basic edit of a walker's row ends its walk** (#1208): the own lanes of `slots` that walk
+ * round a shape go, with their routes and links, so the rows walk straight to wherever the edit
+ * puts them. Walking round the shape again lays a new walk after it. Other lanes are left alone.
+ */
+export async function dropWalkLanesInTransaction(
+    tx: DbTransaction,
+    slots: readonly { transitionId: number; slotIndex: number }[],
+): Promise<void> {
+    if (slots.length === 0) return;
+    const L = schema.timeline_lanes;
+    const transitionIds = [...new Set(slots.map((s) => s.transitionId))];
+    const wanted = new Set(
+        slots.map((s) => `${s.transitionId}:${s.slotIndex}`),
+    );
+    const lanes = (
+        await tx
+            .select({
+                id: L.id,
+                routeId: L.route_id,
+                transitionId: L.transition_id,
+                slot: L.slot_index,
+            })
+            .from(L)
+            .where(
+                and(
+                    inArray(L.transition_id, transitionIds),
+                    isNull(L.offset_x),
+                    isWalkRouteSql(sql`${L.route_id}`),
+                ),
+            )
+            .all()
+    ).filter((l) => wanted.has(`${l.transitionId}:${l.slot}`));
+    if (lanes.length === 0) return;
+    const S = schema.timeline_route_sources;
+    await tx.delete(S).where(
+        and(
+            inArray(
+                S.route_id,
+                lanes.map((l) => l.routeId),
+            ),
+            isWalkLink(),
+        ),
+    );
+    await tx.delete(L).where(
+        inArray(
+            L.id,
+            lanes.map((l) => l.id),
+        ),
+    );
+    await sweepOrphanRoutesInTransaction(tx);
+}
+
 /** Whether the show has any walk round a shape: one cheap read, so an edit of a show without is free */
 export async function hasShapeWalks(
     db: DbConnection | DbTransaction,
@@ -489,7 +562,8 @@ async function readWalkSites(
             linkId: S.id,
             routeId: S.route_id,
             data: S.data,
-            exact: R.exact_path,
+            // Only whether it has one: the paths are read for the walks an edit affects
+            hasExact: sql<number>`${R.exact_path} IS NOT NULL`,
             laneOffset: L.offset_x,
             transitionId: L.transition_id,
             slot: L.slot_index,
@@ -542,11 +616,7 @@ async function readWalkSites(
             linkId: row.linkId,
             routeId: row.routeId,
             link,
-            stored:
-                row.exact === null
-                    ? null
-                    : (JSON.parse(row.exact) as ExactPath),
-            lane: row.exact === null ? null : lane,
+            lane: row.hasExact ? lane : null,
             marcherId: founder?.marcherId ?? null,
         });
     }
@@ -758,8 +828,29 @@ export async function cutWalkLinkInTransaction(
     }
 }
 
-const samePath = (a: ExactPath | null, b: ExactPath): boolean =>
-    a !== null && JSON.stringify(a) === JSON.stringify(b);
+/** The stored exact paths of `routeIds`, as stored */
+async function storedPaths(
+    db: DbConnection | DbTransaction,
+    routeIds: readonly number[],
+): Promise<Map<number, string | null>> {
+    const R = schema.timeline_routes;
+    const out = new Map<number, string | null>();
+    if (routeIds.length === 0) return out;
+    const rows = await db
+        .select({ id: R.id, exact: R.exact_path })
+        .from(R)
+        .where(inArray(R.id, [...new Set(routeIds)]))
+        .all();
+    for (const row of rows) out.set(row.id, row.exact);
+    return out;
+}
+
+/** Whether the path stored as `raw` is `path` */
+const samePath = (raw: string | null | undefined, path: ExactPath): boolean => {
+    if (raw == null) return false;
+    const written = JSON.stringify(path);
+    return raw === written || JSON.stringify(JSON.parse(raw)) === written;
+};
 
 // ---------------------------------------------------------------------------
 // The invariant: walks are true
@@ -787,6 +878,10 @@ export async function walksAreTrue(
 ): Promise<UntrueWalk[]> {
     const sites = await readWalkSites(db);
     const derived = await deriveSites(db, sites);
+    const stored = await storedPaths(
+        db,
+        sites.map((s) => s.routeId),
+    );
     const out: UntrueWalk[] = [];
     sites.forEach((site, i) => {
         const d = derived[i]!;
@@ -796,7 +891,7 @@ export async function walksAreTrue(
                 marcherId: site.marcherId,
                 problem: d.ended,
             });
-        else if (!samePath(site.stored, d.path) || !endKept(d))
+        else if (!samePath(stored.get(site.routeId), d.path) || !endKept(d))
             out.push({
                 routeId: site.routeId,
                 marcherId: site.marcherId,
@@ -1055,6 +1150,10 @@ async function settleWalksInTransaction(
         (a, b) => (a.link.part?.from ?? 0) - (b.link.part?.from ?? 0),
     );
     const derived = await deriveSites(tx, ordered, everyone);
+    const stored = await storedPaths(
+        tx,
+        ordered.map((s) => s.routeId),
+    );
     const gone = new Set<WalkSite>();
     for (const [i, site] of ordered.entries()) {
         let d = derived[i]!;
@@ -1065,7 +1164,11 @@ async function settleWalksInTransaction(
         if (!("ended" in d) && !endKept(d) && site.lane) {
             // Still where the walk left it: the end spot goes with the walk (the shape where it
             // starts was edited). Moved off it, the member leaves (D6)
-            if (site.stored && samePlace(d.endSpot!, exactEnd(site.stored))) {
+            const raw = stored.get(site.routeId);
+            if (
+                raw != null &&
+                samePlace(d.endSpot!, exactEnd(JSON.parse(raw) as ExactPath))
+            ) {
                 await updateTimelineSlotDestinationInTransaction({
                     tx,
                     transitionId: site.lane.transitionId,
@@ -1091,7 +1194,7 @@ async function settleWalksInTransaction(
             });
             continue;
         }
-        if (samePath(site.stored, d.path)) continue;
+        if (samePath(stored.get(site.routeId), d.path)) continue;
         await writeExactPathInTransaction(tx, site.routeId, d.path);
         kept.rewritten.push(site.routeId);
     }
