@@ -8,6 +8,12 @@ import { mergeMoveCommand, splitMoveCommand } from "./moveEdits";
 import { setTempoCommand } from "./setTempo";
 import { setTimeSignatureCommand } from "./setTimeSignature";
 import { editPropsCommand } from "./editProps";
+import {
+    addPitEquipmentCommand,
+    addPropsCommand,
+    applyPitPresetCommand,
+    removePropsCommand,
+} from "./props";
 import { addMarchersCommand, removeMarchersCommand } from "./marchers";
 import {
     arrangePerformersCommand,
@@ -60,6 +66,10 @@ export const COMMANDS: readonly AnyCommand[] = [
     defineAsShownCommand,
     unsetKeyframesCommand,
     editPropsCommand,
+    addPropsCommand,
+    addPitEquipmentCommand,
+    applyPitPresetCommand,
+    removePropsCommand,
     addMarchersCommand,
     removeMarchersCommand,
     placeShapeCommand,

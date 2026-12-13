@@ -607,6 +607,34 @@
             "summaryDryRun": "{count, plural, one {Would add a page.} other {Would add # pages.}}",
             "title": "Add pages"
         },
+        "addPitEquipment": {
+            "description": "Adds front ensemble equipment or podiums from OpenMarch's built-in 3D catalog, as one undo step, the way the Front ensemble panel's Add view does. Each entry names a built-in `model` (e.g. `pit/marimba-4.3`, `pit/conductor-podium`) and `position` in steps from center front (negative `y_steps` is in front of the front sideline), plus optional `name` (defaults to the next numbered family name), `rotation_degrees` (defaults to 0°, or 180° for a podium behind the field's center line), and `locked` (default true). Optional `at` sets the beat the first Outline starts (default beat 0 / Home). Returns typed `m_` ids in `changed.props` and each new item in `new_props`.",
+            "step": "{count, plural, one {Add a piece of equipment} other {Add # pieces of equipment}}",
+            "summary": "{count, plural, one {Added # piece of equipment.} other {Added # pieces of equipment.}}",
+            "summaryDryRun": "{count, plural, one {Would add # piece of equipment.} other {Would add # pieces of equipment.}}",
+            "title": "Add front ensemble equipment"
+        },
+        "addProps": {
+            "description": "Adds props to the open show, as one undo step, the way the Props panel does: drawn outlines (`rectangle`, `circle`, `polygon`, `arc`, or `freehand`) or already-imported 3D models (`model` from list_props's `imported_models`). Rectangles and circles take `position` in steps and `width_m` (and `depth_m` for rectangles); polygons, arcs, and freehand shapes take `points` in steps (`[start, control, end]` for an arc). Optional `name`, `surface` (`floor`, `platform`, or `obstacle`), `height_m`, `color`, `locked` (default false), `facing_degrees` (stored as a Facing cue), `rolls_out_from` (floor props only), and top-level `at` (default beat 0 / Home). Returns typed `m_` ids in `changed.props` and each new prop in `new_props`.",
+            "fieldNotReady": "The show's field isn't set up yet, so props and equipment can't be placed in steps. Set up the field first.",
+            "modelNotFound": "That imported 3D model isn't in this show's assets. list_props gives the available `imported_models`.",
+            "step": "{count, plural, one {Add a prop} other {Add # props}}",
+            "summary": "{count, plural, one {Added # prop.} other {Added # props.}}",
+            "summaryDryRun": "{count, plural, one {Would add # prop.} other {Would add # props.}}",
+            "title": "Add props"
+        },
+        "applyPitPreset": {
+            "description": "Applies a Small, Medium, or Large front ensemble preset in front of the 50 yard line, as one undo step, matching the Front ensemble panel's presets. Places locked instruments, speakers, podium, and mixer from the start of the show; with `add_performers` (default true), adds players on each instrument's playing spot and a Drum Major on the podium (skipping performers the show already has). Re-applying replaces only the previous preset's equipment and reseats or removes unmoved leftover preset players; hand-added equipment and performers with moves stay untouched. Returns typed `m_` ids in `changed`, `new_props`, and `new_marchers`.",
+            "step": "Apply {size} front ensemble preset",
+            "summary": "Applied the front ensemble preset ({equipment, plural, one {# piece of equipment} other {# pieces of equipment}}, {performers, plural, =0 {no new performers} one {# new performer} other {# new performers}}).",
+            "summaryDryRun": "Would apply the front ensemble preset ({count, plural, one {# piece of equipment} other {# pieces of equipment}}).",
+            "title": "Apply front ensemble preset"
+        },
+        "removeProps": {
+            "step": "{count, plural, one {Remove a prop or piece of equipment} other {Remove # props and equipment}}",
+            "summary": "{count, plural, one {Removed # prop or piece of equipment.} other {Removed # props and equipment.}}",
+            "summaryDryRun": "{count, plural, one {Would remove # prop or piece of equipment.} other {Would remove # props and equipment.}}"
+        },
         "splitPage": {
             "description": "Splits a page in two at a count, as one undo step: counts 1 to `at_count` become a new page before it, and the rest stay in the page, which keeps its id. Later pages are numbered one higher. Marchers' motion doesn't change; the new page holds where they are at that count. The result's `new_pages` gives the new page's id and name.",
             "refusedCount": "That count isn't inside the page. Split at a count from 1 to the page's counts minus 1; the first page (Home) can't be split.",
@@ -859,7 +887,7 @@
             "title": "Unset keyframes"
         },
         "editProps": {
-            "description": "Changes props or front ensemble equipment as the Inspector does, as one undo step: their name, their lock, a prop's color and surface (floor, platform or obstacle), and their Outline from a moment on: width, depth and height in meters, how many counts the change takes, and a Floor prop's roll-out. Give the props by id (list_props). A prop's turn is its facing: use set_facing. Adding or removing props isn't something agents can do yet. Running it again with the same parameters changes nothing.",
+            "description": "Changes props or front ensemble equipment as the Inspector does, as one undo step: their name, their lock, a prop's color and surface (floor, platform or obstacle), and their Outline from a moment on: width, depth and height in meters, how many counts the change takes, and a Floor prop's roll-out. Give the props by id (list_props). A prop's turn is its facing: use set_facing. To add props or pit equipment use add_props, add_pit_equipment, or apply_pit_preset; to delete them use remove_props. Running it again with the same parameters changes nothing.",
             "keepsFootprint": "That prop's imported model is flat and keeps its footprint: give one of width_m or depth_m and the other follows. Its height can change on its own.",
             "keepsProportions": "That prop's imported model keeps its proportions: give one of width_m, depth_m or height_m, and the others follow.",
             "noOutline": "That prop isn't on the field then, so it has no Outline to change. Pick a moment where it stands on the field.",
@@ -6804,7 +6832,7 @@
                 "title": "List the marchers"
             },
             "listProps": {
-                "description": "Lists the props and equipment in the open show with their ids (the same ids positions use), names, kind, color, whether they are locked, and their size in meters at the start of the show.",
+                "description": "Lists the props and front ensemble equipment in the open show with their ids (the same ids positions use), drill numbers, names, kind, surface, outline shape, 3D model, color, whether they are locked or from a pit preset, and their size in meters at the start of the show, plus any imported 3D models available to place.",
                 "summary": "{count, plural, one {# prop} other {# props}}.",
                 "title": "List the props"
             },
@@ -6834,6 +6862,13 @@
                 "notFound": "Some ids in “marchers” aren't performers in this show. list_marchers gives the current performer ids.",
                 "title": "Request removing marchers",
                 "waiting": "Asked the person to confirm removing {count, plural, one {# marcher} other {# marchers}}. Call wait_for_request with this request_id."
+            },
+            "removeProps": {
+                "description": "Asks the person to confirm removing props or front ensemble equipment from the open show. Removing them deletes their positions, outlines, paths, cues, and holds on every page, so the app shows a destructive confirmation card listing every item to remove. Returns `status: \"waiting_for_person\"` with a `request_id`; call `wait_for_request` for the outcome. On approval, removes exactly those items in one undoable step; refused if the list changed before approval.",
+                "listChanged": "Those props or equipment changed before you approved, so nothing was removed. Read list_props again before trying again.",
+                "notFound": "Some ids in “props” aren't props or equipment in this show. list_props gives the current prop and equipment ids.",
+                "title": "Request removing props or equipment",
+                "waiting": "Asked the person to confirm removing {count, plural, one {# prop or piece of equipment} other {# props and equipment}}. Call wait_for_request with this request_id."
             },
             "removeUnusedAssets": {
                 "description": "Asks the person to confirm permanently removing unused embedded assets (3D models, uniforms, flags) from the open show. Removing assets cannot be undone. Returns `status: \"done\"` right away when there are no unused assets, otherwise `status: \"waiting_for_person\"` with a `request_id`.",
@@ -6884,7 +6919,7 @@
                 "title": "Show performers on the field"
             },
             "showSummary": {
-                "description": "Reads the open show: its id (pass it as `show` to every change), the field with its lines (where configure_field finds them), the mode (Basic or Expert), how many marchers each section has, the pages with their ids and counts, and the page the person has selected. Read this first.",
+                "description": "Reads the open show: its id (pass it as `show` to every change), the field with its lines (where configure_field finds them), the mode (Basic or Expert), how many marchers, props, and front ensemble equipment it has, each section's count, the pages with their ids and counts, and the page the person has selected. Read this first.",
                 "summary": "The show has {marchers, plural, one {# marcher} other {# marchers}} on {pages, plural, one {# page} other {# pages}}.",
                 "title": "Read the show summary"
             },
@@ -6973,6 +7008,7 @@
                 "mobileNotSignedIn": "Sign in to OpenMarch first.",
                 "noShowOpen": "No show is open anymore.",
                 "preview": "Exit Preview first.",
+                "propsChanged": "One or more of those props or equipment changed or were already removed.",
                 "showChanged": "Another show is open now.",
                 "updateNeedsMove": "Move OpenMarch to Applications before installing updates.",
                 "updateNotReady": "No downloaded update is ready to install.",
@@ -7011,6 +7047,12 @@
                 "confirm": "Remove {count, plural, one {# marcher} other {# marchers}}",
                 "detail": "{count, plural, one {Removes this marcher and their positions, paths, cues, and holds from every page of the show. This can be undone.} other {Removes these marchers and their positions, paths, cues, and holds from every page of the show. This can be undone.}}",
                 "title": "Remove {count, plural, one {# marcher} other {# marchers}}"
+            },
+            "removeProps": {
+                "detail": "{count, plural, one {Removes this item and its positions, outlines, paths, cues, and holds from every page of the show. This can be undone.} other {Removes these items and their positions, outlines, paths, cues, and holds from every page of the show. This can be undone.}}",
+                "titleEquipment": "Remove {count, plural, one {# piece of equipment} other {# pieces of equipment}}",
+                "titleMixed": "Remove {count, plural, one {# item} other {# props and equipment}}",
+                "titleProps": "Remove {count, plural, one {# prop} other {# props}}"
             },
             "removeUnusedAssets": {
                 "confirm": "Remove",

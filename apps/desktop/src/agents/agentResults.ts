@@ -31,6 +31,7 @@ const CHANGED_KINDS: Record<string, IdKind> = {
     marchers: "m",
     removed_marchers: "m",
     props: "m",
+    removed_props: "m",
     pages: "pg",
     removed_pages: "pg",
     cues: "cu",
@@ -89,8 +90,15 @@ export function agentResult(
     schema?: z.ZodType,
 ): AgentCommandResult {
     if (!result.ok) return agentRefusal(result, schema);
-    const { changed, new_pages, new_marchers, warnings, target, ...rest } =
-        result;
+    const {
+        changed,
+        new_pages,
+        new_marchers,
+        new_props,
+        warnings,
+        target,
+        ...rest
+    } = result;
     return {
         ...rest,
         ...(changed === undefined
@@ -121,6 +129,14 @@ export function agentResult(
                   new_marchers: new_marchers.map((marcher) => ({
                       ...marcher,
                       id: encodeId("m", marcher.id),
+                  })),
+              }),
+        ...(new_props === undefined
+            ? {}
+            : {
+                  new_props: new_props.map((prop) => ({
+                      ...prop,
+                      id: encodeId("m", prop.id),
                   })),
               }),
         ...(warnings === undefined
