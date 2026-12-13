@@ -152,6 +152,7 @@ export function choosePillPosition(
             width: pill.width,
             height: pill.height,
         };
+        const wanted = { ...rect };
         // Slid clear of the layers over the field first, so one in the way of a spot (the
         // Inspector's edge tab beside the bottom-right one) moves the pill along, not elsewhere.
         // Clear of what's dragged on the field too if it can be, else of its handles at least
@@ -195,7 +196,11 @@ export function choosePillPosition(
             overControl,
             overHandles,
             overArea,
-            middle: isMiddleSpot(rect, container),
+            // Only a slide off a handle is held to the edges (#939): a layer in the way keeps
+            // the old slide, which the tool cards' scenarios rely on
+            middle:
+                isMiddleSpot(rect, container) &&
+                coversHandle(wanted, obstacles),
             covered,
             top: candidate.top,
             fieldArea,
@@ -249,7 +254,11 @@ export function keepOrSlide(
     // A slide from an edge into the field's middle is no slide (#939): a new spot at an edge
     // instead, so the pill doesn't sit where a first stroke lands
     const landed = { ...inside, left: slid.left, top: slid.top };
-    if (isMiddleSpot(landed, container) && !isMiddleSpot(inside, container))
+    if (
+        coversHandle(inside, obstacles) &&
+        isMiddleSpot(landed, container) &&
+        !isMiddleSpot(inside, container)
+    )
         return null;
     return at(slid);
 }

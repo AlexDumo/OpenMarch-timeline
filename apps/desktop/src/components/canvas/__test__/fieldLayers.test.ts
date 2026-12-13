@@ -425,6 +425,21 @@ describe("the pill stays at an edge of the field (#939)", () => {
         expect(inMiddle(spot)).toBe(false);
     });
 
+    it("leaves a slide off a layer alone, even into the middle (no handle in the way)", () => {
+        // A task card down the bottom: the pill slides above it, as the tool cards rely on
+        const card = { left: 0, top: 300, width: 747, height: 256 };
+        const shown = {
+            left: 51,
+            top: 490,
+            width: pill.width,
+            height: pill.height,
+        };
+        const next = keepOrSlide(shown, container, [card]);
+        expect(next).not.toBeNull();
+        expect(next).not.toBe("keep");
+        expect(inMiddle(next as { left: number; bottom: number })).toBe(true);
+    });
+
     it("still slides along the bottom when that clears the handle", () => {
         const handles = aroundPoints([{ x: 100, y: 515 }]);
         const shown = { left: 51, top: 490, width: 200, height: pill.height };
