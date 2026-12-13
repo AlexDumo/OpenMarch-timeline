@@ -12,6 +12,7 @@ import { runChecksTool } from "./tools/checkTools";
 import { listCuesTool } from "./tools/cueTools";
 import { exportTools } from "./tools/exportTools";
 import {
+    applyPitPresetTool,
     removeMarchersTool,
     removePropsTool,
 } from "./tools/marcherRequestTools";
@@ -115,6 +116,7 @@ export function allAgentTools(): AgentToolSpec[] {
         ...appRequestTools(),
         removeMarchersTool(),
         removePropsTool(),
+        applyPitPresetTool(),
         ...exportTools(),
         pagePreviewTool(),
         ...agentCommands()

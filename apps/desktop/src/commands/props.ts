@@ -1,21 +1,26 @@
 import { z } from "zod";
 import { eq, inArray } from "drizzle-orm";
 import {
-    FieldProperties,
     validateDestination,
     validateHome,
+    type FieldProperties,
     type XY,
 } from "@openmarch/core";
 import tolgee from "@/global/singletons/Tolgee";
 import { schema } from "@/global/database/db";
 import { queryClient } from "@/global/queryClient";
+import { getSectionObjectByName } from "@/global/classes/Sections";
 import { idSchema } from "@/agents/agentIds";
 import {
     createItemsInTransaction,
     type NewItemArgs,
 } from "@/db-functions/items";
 import { removeMarchersInTransaction } from "@/db-functions/marcher";
-import { applyPitPresetInTransaction } from "@/db-functions/pitPreset";
+import {
+    applyPitPresetInTransaction,
+    planPitPresetImpact,
+    type PitPresetPlannedImpact,
+} from "@/db-functions/pitPreset";
 import { getShowAssets } from "@/db-functions/showAssets";
 import type { DbConnection, DbTransaction } from "@/db-functions/types";
 import { cueKeys } from "@/hooks/queries/useCues";
@@ -47,11 +52,24 @@ import {
     pitFamily,
     pitVariant,
 } from "@/view3d/core/pit/catalog";
-import { PIT_PRESET_SIZES } from "@/view3d/core/pit/presets";
+import {
+    PIT_PRESET_SIZES,
+    type PitPresetSize,
+} from "@/view3d/core/pit/presets";
 import { readShowTiming } from "@/timeline/showTiming";
 import { pageFlags } from "@/timeline/timelinePlayhead";
 import { atSchema, momentOfIndex, playheadOfAt, type CueAt } from "./cueAt";
-import { stepPointSchema, toFieldPoint } from "./shapeHelpers";
+import {
+    marcherSnapshotSchema,
+    sameMarcherSnapshot,
+    verifyListedSnapshots,
+    type VerifyListedResult,
+} from "./marchers";
+import {
+    readFieldProperties,
+    stepPointSchema,
+    toFieldPoint,
+} from "./shapeHelpers";
 import { refuse, succeed } from "./runCommand";
 import { RefusedInWrite, writeStep } from "./writeStep";
 import type { CommandRefusal, CommandResult } from "./result";
@@ -66,8 +84,11 @@ import type { CommandContext, CommandDefinition } from "./types";
  * - `addPitEquipmentCommand` (`add_pit_equipment`): places front ensemble equipment and podiums
  *   from the built-in 3D pit catalog (`PIT_MODEL_IDS`) through `newEquipment`,
  *   `equipmentRotationAt`, `nextEquipmentName`, and `createItemsInTransaction`.
- * - `applyPitPresetCommand` (`apply_pit_preset`): applies a Small, Medium, or Large pit preset
- *   through `pitPresetApplyArgs` and `applyPitPresetInTransaction`.
+ * - `applyPitPresetCommand`: applies a Small, Medium, or Large pit preset through
+ *   `pitPresetApplyArgs` and `applyPitPresetInTransaction`. Agents reach it through
+ *   `apply_pit_preset` in `agents/tools/marcherRequestTools.ts`: a first apply that only adds runs
+ *   directly, while a re-apply that would remove or replace anything goes through the confirmation
+ *   card and verifies the listed snapshot inside the transaction.
  * - `removePropsCommand`: removes props and/or pit equipment in one undo step through
  *   `removeMarchersInTransaction`, verifying the approved snapshot inside the transaction. Agents
  *   reach it only through the person-confirm request card (`remove_props`), never silently.
@@ -76,6 +97,11 @@ import type { CommandContext, CommandDefinition } from "./types";
 const MAX_ADD_ITEMS = 100;
 const MAX_REMOVE_TOTAL = 500;
 const METERS = z.number().min(0.01).max(1000);
+
+type OutlineTarget = { beat: number; page?: number | null; count?: number };
+type PlannedItems =
+    | { newItems: NewItemArgs[]; target: OutlineTarget }
+    | { refusal: CommandRefusal };
 
 const invalid = (param: string, expected: string): CommandRefusal =>
     refuse(
@@ -90,14 +116,18 @@ const optionalText = (value: string | null | undefined): string | null => {
     return trimmed.length > 0 ? trimmed : null;
 };
 
-async function readFieldProperties(
+async function requireField(
     conn: DbConnection | DbTransaction,
-): Promise<FieldProperties | null> {
-    const row = await conn
-        .select({ json_data: schema.field_properties.json_data })
-        .from(schema.field_properties)
-        .get();
-    return row ? new FieldProperties(JSON.parse(row.json_data)) : null;
+): Promise<{ field: FieldProperties } | { refusal: CommandRefusal }> {
+    const field = await readFieldProperties(conn);
+    return field
+        ? { field }
+        : {
+              refusal: refuse(
+                  "not_ready",
+                  tolgee.t("commands.addProps.fieldNotReady"),
+              ),
+          };
 }
 
 function checkHome(home: XY, param: string): CommandRefusal | null {
@@ -111,11 +141,7 @@ async function resolveOutlineAt(
     at: CueAt | undefined,
     conn: DbConnection | DbTransaction,
 ): Promise<
-    | {
-          beatId: number;
-          target: { beat: number; page?: number | null; count?: number };
-      }
-    | { refusal: CommandRefusal }
+    { beatId: number; target: OutlineTarget } | { refusal: CommandRefusal }
 > {
     const { beats, pages } = await readShowTiming(conn);
     const flags = pageFlags(pages);
@@ -550,22 +576,10 @@ function planDrawnProp(
 async function planAddProps(
     p: AddPropsParams,
     conn: DbConnection | DbTransaction,
-): Promise<
-    | {
-          newItems: NewItemArgs[];
-          target: { beat: number; page?: number | null; count?: number };
-      }
-    | { refusal: CommandRefusal }
-> {
-    const field = await readFieldProperties(conn);
-    if (!field) {
-        return {
-            refusal: refuse(
-                "not_ready",
-                tolgee.t("commands.addProps.fieldNotReady"),
-            ),
-        };
-    }
+): Promise<PlannedItems> {
+    const fieldRes = await requireField(conn);
+    if ("refusal" in fieldRes) return fieldRes;
+    const { field } = fieldRes;
     const resolved = await resolveOutlineAt(p.at, conn);
     if ("refusal" in resolved) return resolved;
 
@@ -611,13 +625,7 @@ async function planAddProps(
 async function runCreateItems(
     ctx: CommandContext,
     stepName: string,
-    plan: (conn: DbConnection | DbTransaction) => Promise<
-        | {
-              newItems: NewItemArgs[];
-              target: { beat: number; page?: number | null; count?: number };
-          }
-        | { refusal: CommandRefusal }
-    >,
+    plan: (conn: DbConnection | DbTransaction) => Promise<PlannedItems>,
     keys: { summary: string; summaryDryRun: string },
 ): Promise<CommandResult> {
     const planned = await plan(ctx.db);
@@ -733,22 +741,10 @@ export type AddPitEquipmentParams = z.infer<typeof addPitEquipmentParams>;
 async function planAddPitEquipment(
     p: AddPitEquipmentParams,
     conn: DbConnection | DbTransaction,
-): Promise<
-    | {
-          newItems: NewItemArgs[];
-          target: { beat: number; page?: number | null; count?: number };
-      }
-    | { refusal: CommandRefusal }
-> {
-    const field = await readFieldProperties(conn);
-    if (!field) {
-        return {
-            refusal: refuse(
-                "not_ready",
-                tolgee.t("commands.addProps.fieldNotReady"),
-            ),
-        };
-    }
+): Promise<PlannedItems> {
+    const fieldRes = await requireField(conn);
+    if ("refusal" in fieldRes) return fieldRes;
+    const { field } = fieldRes;
     const resolved = await resolveOutlineAt(p.at, conn);
     if ("refusal" in resolved) return resolved;
 
@@ -811,156 +807,9 @@ export const addPitEquipmentCommand: CommandDefinition<AddPitEquipmentParams> =
     };
 
 // ---------------------------------------------------------------------------------------------
-// apply_pit_preset
+// Snapshots for person-confirmed removals (`remove_props` and `apply_pit_preset` re-apply)
 
-const applyPitPresetParams = z
-    .object({
-        size: z
-            .enum(PIT_PRESET_SIZES)
-            .describe(
-                'Front ensemble preset size: "small", "medium", or "large".',
-            ),
-        add_performers: z
-            .boolean()
-            .optional()
-            .describe(
-                "Also add a performer at each instrument's playing spot and a Drum Major on the podium (default true), skipping performers the show already has.",
-            ),
-    })
-    .strict();
-
-export type ApplyPitPresetParams = z.infer<typeof applyPitPresetParams>;
-
-async function readPresetContext(conn: DbConnection | DbTransaction): Promise<
-    | {
-          field: FieldProperties;
-          firstBeatId: number;
-          target: { beat: number; page?: number; count?: number };
-      }
-    | { refusal: CommandRefusal }
-> {
-    const [field, timing] = await Promise.all([
-        readFieldProperties(conn),
-        readShowTiming(conn),
-    ]);
-    if (!field) {
-        return {
-            refusal: refuse(
-                "not_ready",
-                tolgee.t("commands.addProps.fieldNotReady"),
-            ),
-        };
-    }
-    const firstBeat = timing.beats[0];
-    if (!firstBeat) {
-        return {
-            refusal: refuse("edit_refused", tolgee.t("commands.cues.noCounts")),
-        };
-    }
-    const firstPage = pageFlags(timing.pages)[0];
-    return {
-        field,
-        firstBeatId: firstBeat.id,
-        target: {
-            beat: 0,
-            ...(firstPage ? { page: firstPage.page.id, count: 0 } : {}),
-        },
-    };
-}
-
-export const applyPitPresetCommand: CommandDefinition<ApplyPitPresetParams> = {
-    id: "applyPitPreset",
-    params: applyPitPresetParams,
-    writes: true,
-    forAgents: {
-        name: "apply_pit_preset",
-        titleKey: "commands.applyPitPreset.title",
-        descriptionKey: "commands.applyPitPreset.description",
-        destructive: true,
-        idempotent: false,
-    },
-    stepLabel: ({ size }) =>
-        tolgee.t("commands.applyPitPreset.step", {
-            size: tolgee.t(`frontEnsemble.presets.${size}`),
-        }),
-    run: async (p, ctx): Promise<CommandResult> => {
-        const ready = await readPresetContext(ctx.db);
-        if ("refusal" in ready) return ready.refusal;
-        const addPerformers = p.add_performers ?? true;
-        if (ctx.dryRun) {
-            const args = pitPresetApplyArgs({
-                size: p.size,
-                field: ready.field,
-                beatId: ready.firstBeatId,
-                addPerformers,
-                familyName: (family) => tolgee.t(`pit.family.${family}`),
-            });
-            return succeed(
-                tolgee.t("commands.applyPitPreset.summaryDryRun", {
-                    count: args.equipment.length,
-                }),
-                { target: ready.target, dryRun: true },
-            );
-        }
-
-        const written = await writeStep(ctx, "applyPitPreset", async (tx) => {
-            const now = await readPresetContext(tx);
-            if ("refusal" in now) throw new RefusedInWrite(now.refusal);
-            const args = pitPresetApplyArgs({
-                size: p.size,
-                field: now.field,
-                beatId: now.firstBeatId,
-                addPerformers,
-                familyName: (family) => tolgee.t(`pit.family.${family}`),
-            });
-            const applied = await applyPitPresetInTransaction({ tx, ...args });
-            const summaries = await readCreatedProps(
-                tx,
-                applied.items.map((i) => i.id),
-            );
-            return { applied, summaries, target: now.target };
-        });
-        if ("refusal" in written) return written.refusal;
-
-        await invalidateItemsQueries(true);
-        const { applied, summaries, target } = written.result;
-        const changed: Record<string, number[]> = {
-            props: summaries.map((s) => s.id),
-        };
-        if (applied.performers.length > 0)
-            changed.marchers = applied.performers.map((m) => m.id);
-        if (applied.removedMarcherIds.length > 0)
-            changed.removed_props = applied.removedMarcherIds;
-        if (applied.removedPerformerIds.length > 0)
-            changed.removed_marchers = applied.removedPerformerIds;
-
-        return succeed(
-            tolgee.t("commands.applyPitPreset.summary", {
-                equipment: summaries.length,
-                performers: applied.performers.length,
-            }),
-            {
-                target,
-                changed,
-                new_props: summaries,
-                ...(applied.performers.length > 0
-                    ? {
-                          new_marchers: applied.performers.map((m) => ({
-                              id: m.id,
-                              drill_number: `${m.drill_prefix}${m.drill_order}`,
-                              section: m.section,
-                          })),
-                      }
-                    : {}),
-            },
-        );
-    },
-};
-
-// ---------------------------------------------------------------------------------------------
-// removeProps (internal command called after person confirmation by `remove_props`)
-
-const propSnapshotSchema = z
+export const propSnapshotSchema = z
     .object({
         id: idSchema("m"),
         drill_prefix: z.string(),
@@ -974,40 +823,25 @@ const propSnapshotSchema = z
 
 export type ListedPropSnapshot = z.infer<typeof propSnapshotSchema>;
 
-const removePropsParams = z
-    .object({
-        props: z
-            .array(idSchema("m"))
-            .min(1)
-            .max(MAX_REMOVE_TOTAL)
-            .refine((ids) => new Set(ids).size === ids.length, {
-                message: "each prop once",
-            }),
-        expected: z.array(propSnapshotSchema).optional(),
-    })
-    .strict()
-    // The card lists `expected`; removing anything it didn't list would skip the person's check.
-    .refine(
-        ({ props, expected }) =>
-            expected === undefined ||
-            (expected.length === props.length &&
-                expected.every((s) => props.includes(s.id))),
-        {
-            message: "props must be exactly the listed ids",
-            path: ["props"],
-        },
-    );
+const samePropSnapshot = (
+    row: {
+        drill_prefix: string;
+        drill_order: number;
+        name: string | null;
+        kind: "prop" | "equipment";
+        surface_type: "floor" | "platform" | "obstacle" | null;
+        model: string | null;
+    },
+    snapshot: ListedPropSnapshot,
+): boolean =>
+    row.drill_prefix === snapshot.drill_prefix &&
+    row.drill_order === snapshot.drill_order &&
+    (row.name ?? null) === snapshot.name &&
+    row.kind === snapshot.kind &&
+    (row.surface_type ?? null) === snapshot.surface_type &&
+    (row.model ?? null) === snapshot.model;
 
-export type RemovePropsParams = z.infer<typeof removePropsParams>;
-
-export type VerifyListedPropsResult =
-    | { readonly ok: true }
-    | { readonly ok: false; readonly reason: "missing"; readonly ids: number[] }
-    | {
-          readonly ok: false;
-          readonly reason: "changed";
-          readonly ids: number[];
-      };
+export type VerifyListedPropsResult = VerifyListedResult;
 
 /**
  * Verifies that every prop or piece of equipment shown on the confirmation card still exists
@@ -1037,44 +871,356 @@ export async function verifyListedProps(
         .where(inArray(schema.marchers.id, ids))
         .all();
 
-    const byId = new Map(rows.map((r) => [r.id, r]));
-    const missing = expected.filter((s) => !byId.has(s.id)).map((s) => s.id);
-    if (missing.length > 0)
-        return { ok: false, reason: "missing", ids: missing };
-
-    const changed = expected
-        .filter((s) => {
-            const row = byId.get(s.id)!;
-            return (
-                row.drill_prefix !== s.drill_prefix ||
-                row.drill_order !== s.drill_order ||
-                (row.name ?? null) !== s.name ||
-                row.kind !== s.kind ||
-                (row.surface_type ?? null) !== s.surface_type ||
-                (row.model ?? null) !== s.model
-            );
-        })
-        .map((s) => s.id);
-    if (changed.length > 0)
-        return { ok: false, reason: "changed", ids: changed };
-    return { ok: true };
+    return verifyListedSnapshots(rows, expected, samePropSnapshot);
 }
+
+async function checkListedProps(
+    conn: DbConnection | DbTransaction,
+    expected: readonly ListedPropSnapshot[],
+): Promise<CommandRefusal | null> {
+    const check = await verifyListedProps(conn, expected);
+    if (check.ok) return null;
+    return refuse(
+        check.reason === "missing" ? "not_found" : "stale_revision",
+        tolgee.t("agents.tools.removeProps.listChanged"),
+        { param: "props", ids: check.ids },
+    );
+}
+
+// ---------------------------------------------------------------------------------------------
+// apply_pit_preset (internal command; agents reach it via `apply_pit_preset` in marcherRequestTools)
+
+export const applyPitPresetInputSchema = z
+    .object({
+        size: z
+            .enum(PIT_PRESET_SIZES)
+            .describe(
+                'Front ensemble preset size: "small", "medium", or "large".',
+            ),
+        add_performers: z
+            .boolean()
+            .optional()
+            .describe(
+                "Also add a performer at each instrument's playing spot and a Drum Major on the podium (default true), skipping performers the show already has. On a re-apply, also moves players from old preset spots onto the new spots (including players with moves) and removes leftover unmoved pit players.",
+            ),
+    })
+    .strict();
+
+export const pitPresetExpectedSchema = z
+    .object({
+        items: z.array(propSnapshotSchema),
+        removedPerformers: z.array(marcherSnapshotSchema),
+        movedPerformers: z.array(marcherSnapshotSchema),
+    })
+    .strict();
+
+export type PitPresetExpectedSnapshot = z.infer<typeof pitPresetExpectedSchema>;
+
+const applyPitPresetParams = applyPitPresetInputSchema
+    .extend({ expected: pitPresetExpectedSchema.optional() })
+    .strict();
+
+export type ApplyPitPresetParams = z.infer<typeof applyPitPresetParams>;
+
+function buildPitPresetArgs(
+    size: PitPresetSize,
+    field: FieldProperties,
+    beatId: number,
+    addPerformers: boolean,
+) {
+    return pitPresetApplyArgs({
+        size,
+        field,
+        beatId,
+        addPerformers,
+        familyName: (family) => tolgee.t(`pit.family.${family}`),
+    });
+}
+
+const compareDrill = (
+    a: { drill_prefix: string; drill_order: number },
+    b: { drill_prefix: string; drill_order: number },
+) =>
+    a.drill_prefix.localeCompare(b.drill_prefix) ||
+    a.drill_order - b.drill_order;
+
+const compareSectionOrder = (
+    a: { section: string; drill_order: number },
+    b: { section: string; drill_order: number },
+) =>
+    getSectionObjectByName(a.section).compareTo(
+        getSectionObjectByName(b.section),
+    ) || a.drill_order - b.drill_order;
+
+async function readPresetContext(conn: DbConnection | DbTransaction): Promise<
+    | {
+          field: FieldProperties;
+          firstBeatId: number;
+          target: OutlineTarget;
+      }
+    | { refusal: CommandRefusal }
+> {
+    const [fieldRes, timing] = await Promise.all([
+        requireField(conn),
+        readShowTiming(conn),
+    ]);
+    if ("refusal" in fieldRes) return fieldRes;
+    const firstBeat = timing.beats[0];
+    if (!firstBeat) {
+        return {
+            refusal: refuse("edit_refused", tolgee.t("commands.cues.noCounts")),
+        };
+    }
+    const firstPage = pageFlags(timing.pages)[0];
+    return {
+        field: fieldRes.field,
+        firstBeatId: firstBeat.id,
+        target: {
+            beat: 0,
+            ...(firstPage ? { page: firstPage.page.id, count: 0 } : {}),
+        },
+    };
+}
+
+/**
+ * Plans applying a pit preset without writing: resolves field/timing, builds preset args once,
+ * and computes the sorted equipment and performers that would be removed or moved.
+ */
+export async function planPitPresetForCommand(
+    p: { size: PitPresetSize; add_performers?: boolean },
+    conn: DbConnection | DbTransaction,
+): Promise<
+    | {
+          target: OutlineTarget;
+          args: ReturnType<typeof buildPitPresetArgs>;
+          impact: PitPresetPlannedImpact;
+      }
+    | { refusal: CommandRefusal }
+> {
+    const ready = await readPresetContext(conn);
+    if ("refusal" in ready) return ready;
+    const args = buildPitPresetArgs(
+        p.size,
+        ready.field,
+        ready.firstBeatId,
+        p.add_performers ?? true,
+    );
+    const raw = await planPitPresetImpact(conn, args);
+    return {
+        target: ready.target,
+        args,
+        impact: {
+            removedItems: [...raw.removedItems].sort(compareDrill),
+            removedPerformers: [...raw.removedPerformers].sort(
+                compareSectionOrder,
+            ),
+            movedPerformers: [...raw.movedPerformers].sort(compareSectionOrder),
+        },
+    };
+}
+
+/**
+ * Verifies that the live preset impact matches `expected` exactly (same items to remove, same
+ * leftover performers to remove, same performers to move, with unchanged names/numbers/details).
+ */
+export function verifyPresetExpected(
+    impact: PitPresetPlannedImpact,
+    expected: PitPresetExpectedSnapshot,
+): CommandRefusal | null {
+    const itemsCheck = verifyListedSnapshots(
+        impact.removedItems,
+        expected.items,
+        samePropSnapshot,
+        { exact: true },
+    );
+    const removedCheck = verifyListedSnapshots(
+        impact.removedPerformers,
+        expected.removedPerformers,
+        sameMarcherSnapshot,
+        { exact: true },
+    );
+    const movedCheck = verifyListedSnapshots(
+        impact.movedPerformers,
+        expected.movedPerformers,
+        sameMarcherSnapshot,
+        { exact: true },
+    );
+    if (!itemsCheck.ok || !removedCheck.ok || !movedCheck.ok) {
+        return refuse(
+            "stale_revision",
+            tolgee.t("agents.tools.applyPitPreset.listChanged"),
+        );
+    }
+    return null;
+}
+
+function presetDryRunResult(
+    planned: Extract<
+        Awaited<ReturnType<typeof planPitPresetForCommand>>,
+        { target: OutlineTarget }
+    >,
+): CommandResult {
+    const { removedItems, removedPerformers, movedPerformers } = planned.impact;
+    const changed: Record<string, number[]> = {};
+    if (removedItems.length > 0)
+        changed.removed_props = removedItems.map((i) => i.id);
+    if (removedPerformers.length > 0)
+        changed.removed_marchers = removedPerformers.map((m) => m.id);
+    if (movedPerformers.length > 0)
+        changed.marchers = movedPerformers.map((m) => m.id);
+    const hasImpact =
+        removedItems.length > 0 ||
+        removedPerformers.length > 0 ||
+        movedPerformers.length > 0;
+    return succeed(
+        hasImpact
+            ? tolgee.t("commands.applyPitPreset.summaryDryRunReplace", {
+                  equipment: planned.args.equipment.length,
+                  removedItems: removedItems.length,
+                  removedPerformers: removedPerformers.length,
+                  movedPerformers: movedPerformers.length,
+              })
+            : tolgee.t("commands.applyPitPreset.summaryDryRun", {
+                  count: planned.args.equipment.length,
+              }),
+        {
+            target: planned.target,
+            ...(Object.keys(changed).length > 0 ? { changed } : {}),
+            dryRun: true,
+        },
+    );
+}
+
+function presetAppliedResult(
+    applied: Awaited<ReturnType<typeof applyPitPresetInTransaction>>,
+    summaries: CreatedPropSummary[],
+    target: OutlineTarget,
+): CommandResult {
+    const changed: Record<string, number[]> = {
+        props: summaries.map((s) => s.id),
+    };
+    const changedMarchers = [
+        ...applied.performers.map((m) => m.id),
+        ...applied.movedPerformerIds,
+    ];
+    if (changedMarchers.length > 0) changed.marchers = changedMarchers;
+    if (applied.removedMarcherIds.length > 0)
+        changed.removed_props = applied.removedMarcherIds;
+    if (applied.removedPerformerIds.length > 0)
+        changed.removed_marchers = applied.removedPerformerIds;
+
+    const replaced =
+        applied.removedMarcherIds.length > 0 ||
+        applied.removedPerformerIds.length > 0 ||
+        applied.movedPerformerIds.length > 0;
+    return succeed(
+        replaced
+            ? tolgee.t("commands.applyPitPreset.summaryReplaced", {
+                  equipment: summaries.length,
+                  performers: applied.performers.length,
+                  moved: applied.movedPerformerIds.length,
+                  removedItems: applied.removedMarcherIds.length,
+                  removedPerformers: applied.removedPerformerIds.length,
+              })
+            : tolgee.t("commands.applyPitPreset.summary", {
+                  equipment: summaries.length,
+                  performers: applied.performers.length,
+              }),
+        {
+            target,
+            changed,
+            new_props: summaries,
+            ...(applied.performers.length > 0
+                ? {
+                      new_marchers: applied.performers.map((m) => ({
+                          id: m.id,
+                          drill_number: `${m.drill_prefix}${m.drill_order}`,
+                          section: m.section,
+                      })),
+                  }
+                : {}),
+        },
+    );
+}
+
+export const applyPitPresetCommand: CommandDefinition<ApplyPitPresetParams> = {
+    id: "applyPitPreset",
+    params: applyPitPresetParams,
+    writes: true,
+    stepLabel: ({ size }) =>
+        tolgee.t("commands.applyPitPreset.step", {
+            size: tolgee.t(`frontEnsemble.presets.${size}`),
+        }),
+    run: async (p, ctx): Promise<CommandResult> => {
+        const planned = await planPitPresetForCommand(p, ctx.db);
+        if ("refusal" in planned) return planned.refusal;
+        if (p.expected) {
+            const mismatch = verifyPresetExpected(planned.impact, p.expected);
+            if (mismatch) return mismatch;
+        }
+        if (ctx.dryRun) return presetDryRunResult(planned);
+
+        const written = await writeStep(ctx, "applyPitPreset", async (tx) => {
+            const now = await planPitPresetForCommand(p, tx);
+            if ("refusal" in now) throw new RefusedInWrite(now.refusal);
+            if (p.expected) {
+                const mismatch = verifyPresetExpected(now.impact, p.expected);
+                if (mismatch) throw new RefusedInWrite(mismatch);
+            }
+            const applied = await applyPitPresetInTransaction({
+                tx,
+                ...now.args,
+            });
+            const summaries = await readCreatedProps(
+                tx,
+                applied.items.map((i) => i.id),
+            );
+            return { applied, summaries, target: now.target };
+        });
+        if ("refusal" in written) return written.refusal;
+
+        await invalidateItemsQueries(true);
+        const { applied, summaries, target } = written.result;
+        return presetAppliedResult(applied, summaries, target);
+    },
+};
+
+// ---------------------------------------------------------------------------------------------
+// removeProps (internal command called after person confirmation by `remove_props`)
+
+const removePropsParams = z
+    .object({
+        props: z
+            .array(idSchema("m"))
+            .min(1)
+            .max(MAX_REMOVE_TOTAL)
+            .refine((ids) => new Set(ids).size === ids.length, {
+                message: "each prop once",
+            }),
+        expected: z.array(propSnapshotSchema).optional(),
+    })
+    .strict()
+    // The card lists `expected`; removing anything it didn't list would skip the person's check.
+    .refine(
+        ({ props, expected }) =>
+            expected === undefined ||
+            (expected.length === props.length &&
+                expected.every((s) => props.includes(s.id))),
+        {
+            message: "props must be exactly the listed ids",
+            path: ["props"],
+        },
+    );
+
+export type RemovePropsParams = z.infer<typeof removePropsParams>;
 
 async function verifyRemovePropsInTransaction(
     tx: DbTransaction,
     p: RemovePropsParams,
 ): Promise<void> {
     if (p.expected) {
-        const check = await verifyListedProps(tx, p.expected);
-        if (!check.ok) {
-            throw new RefusedInWrite(
-                refuse(
-                    check.reason === "missing" ? "not_found" : "stale_revision",
-                    tolgee.t("agents.tools.removeProps.listChanged"),
-                    { param: "props", ids: check.ids },
-                ),
-            );
-        }
+        const refusal = await checkListedProps(tx, p.expected);
+        if (refusal) throw new RefusedInWrite(refusal);
     }
     const rows = await tx
         .select({ id: schema.items.marcher_id })
@@ -1101,14 +1247,8 @@ export const removePropsCommand: CommandDefinition<RemovePropsParams> = {
         tolgee.t("commands.removeProps.step", { count: props.length }),
     run: async (p, ctx): Promise<CommandResult> => {
         if (p.expected) {
-            const check = await verifyListedProps(ctx.db, p.expected);
-            if (!check.ok) {
-                return refuse(
-                    check.reason === "missing" ? "not_found" : "stale_revision",
-                    tolgee.t("agents.tools.removeProps.listChanged"),
-                    { param: "props", ids: check.ids },
-                );
-            }
+            const refusal = await checkListedProps(ctx.db, p.expected);
+            if (refusal) return refusal;
         }
         if (ctx.dryRun) {
             return succeed(

@@ -624,11 +624,11 @@
             "title": "Add props"
         },
         "applyPitPreset": {
-            "description": "Applies a Small, Medium, or Large front ensemble preset in front of the 50 yard line, as one undo step, matching the Front ensemble panel's presets. Places locked instruments, speakers, podium, and mixer from the start of the show; with `add_performers` (default true), adds players on each instrument's playing spot and a Drum Major on the podium (skipping performers the show already has). Re-applying replaces only the previous preset's equipment and reseats or removes unmoved leftover preset players; hand-added equipment and performers with moves stay untouched. Returns typed `m_` ids in `changed`, `new_props`, and `new_marchers`.",
             "step": "Apply {size} front ensemble preset",
             "summary": "Applied the front ensemble preset ({equipment, plural, one {# piece of equipment} other {# pieces of equipment}}, {performers, plural, =0 {no new performers} one {# new performer} other {# new performers}}).",
             "summaryDryRun": "Would apply the front ensemble preset ({count, plural, one {# piece of equipment} other {# pieces of equipment}}).",
-            "title": "Apply front ensemble preset"
+            "summaryDryRunReplace": "Would apply the front ensemble preset ({equipment, plural, one {# piece of equipment} other {# pieces of equipment}}), removing {removedItems, plural, one {# previous preset item} other {# previous preset items}}{removedPerformers, plural, =0 {} one {, removing # performer} other {, removing # performers}}{movedPerformers, plural, =0 {} one {, and moving # performer} other {, and moving # performers}}.",
+            "summaryReplaced": "Applied the front ensemble preset ({equipment, plural, one {# piece of equipment} other {# pieces of equipment}}, {performers, plural, =0 {no new performers} one {# new performer} other {# new performers}}, {moved, plural, =0 {none moved} one {# moved} other {# moved}}, {removedItems, plural, one {# previous item removed} other {# previous items removed}}{removedPerformers, plural, =0 {} one {, # performer removed} other {, # performers removed}})."
         },
         "removeProps": {
             "step": "{count, plural, one {Remove a prop or piece of equipment} other {Remove # props and equipment}}",
@@ -6745,6 +6745,12 @@
             "unsupported": "On Windows, connect by URL: in OpenMarch's Settings > Experimental, turn on AI agents and Also allow connections by URL."
         },
         "tools": {
+            "applyPitPreset": {
+                "description": "Applies a Small, Medium, or Large front ensemble preset in front of the 50 yard line, matching the Front ensemble panel's presets. Places locked instruments, speakers, podium, and mixer from the start of the show; with `add_performers` (default true), adds players on each instrument's playing spot and a Drum Major on the podium (skipping performers the show already has). When no previous preset equipment exists, applies immediately in one undo step. When re-applying over an existing preset, replaces every item from the previous preset (including ones renamed, moved, unlocked, or given cues; hand-added equipment stays), and with `add_performers` true moves players standing on old preset spots onto the new spots (including players who have drill moves) and removes leftover pit players who have no drill moves. Because a re-apply removes data, it shows a destructive confirmation card listing every item and performer to remove and naming every performer to move, returning `status: \"waiting_for_person\"` with a `request_id` (call `wait_for_request` for the outcome; refused if the affected list changes before approval). Returns typed `m_` ids in `changed` (including moved performers in `changed.marchers`), `new_props`, and `new_marchers`.",
+                "listChanged": "The equipment or performers affected by this preset changed before you approved, so nothing was changed. Read list_props and list_marchers before trying again.",
+                "title": "Apply front ensemble preset",
+                "waiting": "Asked the person to confirm replacing the front ensemble with the {size} preset (removing {items, plural, one {# piece of equipment} other {# pieces of equipment}}{performers, plural, =0 {} one { and # performer} other { and # performers}}{moved, plural, =0 {} one {, moving # performer} other {, moving # performers}}). Call wait_for_request with this request_id."
+            },
             "cancelRequest": {
                 "description": "Withdraws a pending person-confirmation request named by its `request_id` and closes the request card. Has no effect if the request already finished; refused with `busy` if the person already clicked approve and the action is running.",
                 "summary": "Cancelled the pending request.",
@@ -6997,6 +7003,16 @@
             "turnOff": "Turn off Agents"
         },
         "request": {
+            "applyPitPreset": {
+                "confirm": "Replace preset",
+                "detailItemsOnly": "{items, plural, one {Removes this piece of equipment from the previous preset and its positions, outlines, paths, cues, and holds on every page. Hand-added equipment stays. This can be undone.} other {Removes these # pieces of equipment from the previous preset and their positions, outlines, paths, cues, and holds on every page. Hand-added equipment stays. This can be undone.}}",
+                "detailWithMoves": "Removes {items, plural, one {# piece of equipment} other {# pieces of equipment}} from the previous preset (and their positions, outlines, paths, cues, and holds on every page) and moves {moved, plural, one {# performer} other {# performers}} onto the new spots. Hand-added equipment stays. This can be undone.",
+                "detailWithRemovals": "Removes {items, plural, one {# piece of equipment} other {# pieces of equipment}} and {performers, plural, one {# performer} other {# performers}} (along with their positions, outlines, paths, cues, and holds on every page){moved, plural, =0 {} one {, and moves # performer onto the new spots} other {, and moves # performers onto the new spots}}. Hand-added equipment stays. This can be undone.",
+                "movePerformer": "Move: {performer}",
+                "removeItem": "Remove: {item}",
+                "removePerformer": "Remove: {performer}",
+                "title": "Replace front ensemble with {size} preset"
+            },
             "applying": "Applying…",
             "applyingHint": "Applying your choice…",
             "askedBySelfNamed": "An agent calling itself “{agent}” asks",
@@ -7007,6 +7023,7 @@
                 "mobileNotLinked": "Link this show to an OpenMarch Mobile production first.",
                 "mobileNotSignedIn": "Sign in to OpenMarch first.",
                 "noShowOpen": "No show is open anymore.",
+                "presetChanged": "The equipment or performers affected by this preset changed while the card was open.",
                 "preview": "Exit Preview first.",
                 "propsChanged": "One or more of those props or equipment changed or were already removed.",
                 "showChanged": "Another show is open now.",
@@ -7049,6 +7066,7 @@
                 "title": "Remove {count, plural, one {# marcher} other {# marchers}}"
             },
             "removeProps": {
+                "confirm": "Remove",
                 "detail": "{count, plural, one {Removes this item and its positions, outlines, paths, cues, and holds from every page of the show. This can be undone.} other {Removes these items and their positions, outlines, paths, cues, and holds from every page of the show. This can be undone.}}",
                 "titleEquipment": "Remove {count, plural, one {# piece of equipment} other {# pieces of equipment}}",
                 "titleMixed": "Remove {count, plural, one {# item} other {# props and equipment}}",

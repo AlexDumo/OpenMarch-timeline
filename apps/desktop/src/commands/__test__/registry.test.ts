@@ -563,15 +563,6 @@ const EXAMPLES: Record<string, { valid: unknown[]; invalid: unknown[] }> = {
             },
         ],
     },
-    apply_pit_preset: {
-        valid: [{ size: "small" }, { size: "medium", add_performers: false }],
-        invalid: [
-            {},
-            { size: "huge" },
-            { size: "small", add_performers: "yes" },
-            { size: "large", extra: true },
-        ],
-    },
     add_marchers: {
         valid: [
             { marchers: [{ section: "Trumpet", count: 4 }] },
@@ -721,7 +712,6 @@ describe("the command registry", () => {
             "edit_props",
             "add_props",
             "add_pit_equipment",
-            "apply_pit_preset",
             "add_marchers",
             "place_shape",
             "edit_shape",

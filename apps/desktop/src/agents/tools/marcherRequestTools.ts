@@ -2,17 +2,24 @@ import { z } from "zod";
 import tolgee from "@/global/singletons/Tolgee";
 import { db } from "@/global/database/db";
 import { withShowParam } from "@/commands/registry";
+import { agentCommandResultSchema } from "@/commands/result";
 import { refuse, runCommand } from "@/commands/runCommand";
 import type { AnyCommand } from "@/commands/types";
 import {
     removeMarchersCommand,
     verifyListedMarchers,
     type ListedMarcherSnapshot,
+    type VerifyListedResult,
 } from "@/commands/marchers";
 import {
+    applyPitPresetCommand,
+    applyPitPresetInputSchema,
+    planPitPresetForCommand,
     removePropsCommand,
     verifyListedProps,
+    verifyPresetExpected,
     type ListedPropSnapshot,
+    type PitPresetExpectedSnapshot,
 } from "@/commands/props";
 import { sectionDisplayName } from "@/components/marcher/sectionDisplayName";
 import { getItems } from "@/db-functions/items";
@@ -33,24 +40,18 @@ import {
 import { personRequestResultSchema, recheckShowRequest } from "./requestTools";
 
 /**
- * Person-confirmed destructive removal tools (`remove_marchers` and `remove_props`):
+ * Person-confirmed destructive removal tools (`remove_marchers`, `remove_props`, and
+ * `apply_pit_preset` when replacing an existing preset):
  * Removing performers, props, or front ensemble equipment deletes their positions, outlines, paths,
- * cues, and holds from every page of the show, so both require explicit confirmation on the
+ * cues, and holds from every page of the show, so removals require explicit confirmation on the
  * non-modal destructive request card (`requiresPerson`, `createAgentRequest`, fork #1649 / #1505).
  *
- * Both share `createRemoveConfirmTool` so pre-checks, card creation, post-click re-checks, and
- * snapshot-verified command execution stay in one place.
+ * `remove_marchers` and `remove_props` share `createRemoveConfirmTool`, while `apply_pit_preset`
+ * runs directly on a purely additive first apply and switches to the same destructive card pattern
+ * whenever applying would remove or replace anything.
  */
 
 const removeConfirmOutput = personRequestResultSchema();
-
-type SnapshotVerifyResult =
-    | { readonly ok: true }
-    | {
-          readonly ok: false;
-          readonly reason: "missing" | "changed";
-          readonly ids: number[];
-      };
 
 interface CardCopy {
     readonly titleKey: string;
@@ -58,11 +59,23 @@ interface CardCopy {
     readonly confirmLabelKey: string;
 }
 
-interface RemoveConfirmConfig<TSnapshot extends { readonly id: number }> {
+const idsFieldSchema = (uniqueMessage: string, description: string) =>
+    z
+        .array(idSchema("m"))
+        .min(1)
+        .max(500)
+        .refine((ids) => new Set(ids).size === ids.length, {
+            message: uniqueMessage,
+        })
+        .describe(description);
+
+interface RemoveConfirmConfig<
+    K extends string,
+    TSnapshot extends { readonly id: number },
+> {
     readonly toolName: string;
-    readonly paramKey: string;
-    readonly paramDescription: string;
-    readonly uniqueMessage: string;
+    readonly paramKey: K;
+    readonly params: z.ZodType<Record<K, number[]>>;
     readonly titleKey: string;
     readonly descriptionKey: string;
     readonly waitingSummaryKey: string;
@@ -78,7 +91,7 @@ interface RemoveConfirmConfig<TSnapshot extends { readonly id: number }> {
     >;
     readonly verifySnapshots: (
         snapshots: readonly TSnapshot[],
-    ) => Promise<SnapshotVerifyResult>;
+    ) => Promise<VerifyListedResult>;
     readonly formatLine: (snapshot: TSnapshot) => string;
     readonly cardCopy: (snapshots: readonly TSnapshot[]) => CardCopy;
 }
@@ -100,10 +113,10 @@ function checkRemovePreconditions(show: { readonly id: string } | null) {
 }
 
 async function recheckRemoveSnapshots<
+    K extends string,
     TSnapshot extends { readonly id: number },
 >(
-    config: RemoveConfirmConfig<TSnapshot>,
-    params: z.ZodType,
+    config: RemoveConfirmConfig<K, TSnapshot>,
     showId: string,
     snapshots: readonly TSnapshot[],
 ) {
@@ -122,7 +135,7 @@ async function recheckRemoveSnapshots<
                     tolgee.t(config.listChangedKey),
                     { param: config.paramKey, ids: check.ids },
                 ),
-                params,
+                config.params,
             ),
             personMessage: tolgee.t(config.blockedChangedKey),
         };
@@ -130,21 +143,23 @@ async function recheckRemoveSnapshots<
     return null;
 }
 
-async function runRemoveConfirm<TSnapshot extends { readonly id: number }>(
-    config: RemoveConfirmConfig<TSnapshot>,
-    params: z.ZodType,
+async function runRemoveConfirm<
+    K extends string,
+    TSnapshot extends { readonly id: number },
+>(
+    config: RemoveConfirmConfig<K, TSnapshot>,
     args: Record<string, unknown>,
     agent: string,
     requester: string,
     show: { readonly id: string } | null,
 ) {
-    const parsed = checkAgentParams(params, args);
+    const parsed = checkAgentParams(config.params, args);
     if ("refusal" in parsed) return { result: parsed.refusal };
     const blocked = checkRemovePreconditions(show);
     if (blocked) return { result: blocked };
 
-    const ids = (parsed.data as Record<string, number[]>)[config.paramKey]!;
-    const loaded = await config.loadSnapshots(ids, params);
+    const ids = parsed.data[config.paramKey];
+    const loaded = await config.loadSnapshots(ids, config.params);
     if ("refusal" in loaded) return { result: loaded.refusal };
     const { snapshots } = loaded;
     const count = snapshots.length;
@@ -162,8 +177,7 @@ async function runRemoveConfirm<TSnapshot extends { readonly id: number }>(
         confirmLabelKey: copy.confirmLabelKey,
         confirmLabelParams: { count },
         destructive: true,
-        recheck: () =>
-            recheckRemoveSnapshots(config, params, show!.id, snapshots),
+        recheck: () => recheckRemoveSnapshots(config, show!.id, snapshots),
         execute: async () => {
             const outcome = await runCommand(
                 config.command,
@@ -188,28 +202,16 @@ async function runRemoveConfirm<TSnapshot extends { readonly id: number }>(
     };
 }
 
-function createRemoveConfirmTool<TSnapshot extends { readonly id: number }>(
-    config: RemoveConfirmConfig<TSnapshot>,
-): AgentToolSpec {
-    const params = z
-        .object({
-            [config.paramKey]: z
-                .array(idSchema("m"))
-                .min(1)
-                .max(500)
-                .refine((ids) => new Set(ids).size === ids.length, {
-                    message: config.uniqueMessage,
-                })
-                .describe(config.paramDescription),
-        })
-        .strict();
-
+function createRemoveConfirmTool<
+    K extends string,
+    TSnapshot extends { readonly id: number },
+>(config: RemoveConfirmConfig<K, TSnapshot>): AgentToolSpec {
     return {
         listing: listingOf({
             name: config.toolName,
             titleKey: config.titleKey,
             descriptionKey: config.descriptionKey,
-            input: withShowParam(jsonSchemaOf(params, "input")),
+            input: withShowParam(jsonSchemaOf(config.params, "input")),
             output: removeConfirmOutput,
             readOnly: false,
             destructive: true,
@@ -219,7 +221,7 @@ function createRemoveConfirmTool<TSnapshot extends { readonly id: number }>(
         takesShow: true,
         requiresPerson: true,
         run: (args, { agent, requester, show }) =>
-            runRemoveConfirm(config, params, args, agent, requester, show),
+            runRemoveConfirm(config, args, agent, requester, show),
     };
 }
 
@@ -237,12 +239,17 @@ export function formatRemoveMarcherLine(m: ListedMarcherSnapshot): string {
 }
 
 export function removeMarchersTool(): AgentToolSpec {
-    return createRemoveConfirmTool<ListedMarcherSnapshot>({
+    return createRemoveConfirmTool<"marchers", ListedMarcherSnapshot>({
         toolName: "remove_marchers",
         paramKey: "marchers",
-        paramDescription:
-            "The marchers (performers) to remove, by id like m_41 (list_marchers gives them). Removing performers removes their positions, paths, cues, and holds on every page and requires the person's confirmation.",
-        uniqueMessage: "each marcher once",
+        params: z
+            .object({
+                marchers: idsFieldSchema(
+                    "each marcher once",
+                    "The marchers (performers) to remove, by id like m_41 (list_marchers gives them). Removing performers removes their positions, paths, cues, and holds on every page and requires the person's confirmation.",
+                ),
+            })
+            .strict(),
         titleKey: "agents.tools.removeMarchers.title",
         descriptionKey: "agents.tools.removeMarchers.description",
         waitingSummaryKey: "agents.tools.removeMarchers.waiting",
@@ -309,12 +316,17 @@ export function formatRemovePropLine(p: ListedPropSnapshot): string {
 }
 
 export function removePropsTool(): AgentToolSpec {
-    return createRemoveConfirmTool<ListedPropSnapshot>({
+    return createRemoveConfirmTool<"props", ListedPropSnapshot>({
         toolName: "remove_props",
         paramKey: "props",
-        paramDescription:
-            "The props or front ensemble equipment to remove, by id like m_41 (list_props gives them). Removing them deletes their positions, outlines, paths, cues, and holds on every page and requires the person's confirmation.",
-        uniqueMessage: "each prop once",
+        params: z
+            .object({
+                props: idsFieldSchema(
+                    "each prop once",
+                    "The props or front ensemble equipment to remove, by id like m_41 (list_props gives them). Removing them deletes their positions, outlines, paths, cues, and holds on every page and requires the person's confirmation.",
+                ),
+            })
+            .strict(),
         titleKey: "agents.tools.removeProps.title",
         descriptionKey: "agents.tools.removeProps.description",
         waitingSummaryKey: "agents.tools.removeProps.waiting",
@@ -369,8 +381,194 @@ export function removePropsTool(): AgentToolSpec {
             return {
                 titleKey,
                 detailKey: "agents.request.removeProps.detail",
-                confirmLabelKey: titleKey,
+                confirmLabelKey: "agents.request.removeProps.confirm",
             };
         },
     });
+}
+
+// ---------------------------------------------------------------------------------------------
+// apply_pit_preset
+
+function presetCardDetailKey(
+    removedPerformers: number,
+    movedPerformers: number,
+): string {
+    if (removedPerformers > 0)
+        return "agents.request.applyPitPreset.detailWithRemovals";
+    if (movedPerformers > 0)
+        return "agents.request.applyPitPreset.detailWithMoves";
+    return "agents.request.applyPitPreset.detailItemsOnly";
+}
+
+function formatPresetDetailItems(
+    expected: PitPresetExpectedSnapshot,
+): string[] {
+    return [
+        ...expected.items.map((item) =>
+            tolgee.t("agents.request.applyPitPreset.removeItem", {
+                item: formatRemovePropLine(item),
+            }),
+        ),
+        ...expected.removedPerformers.map((performer) =>
+            tolgee.t("agents.request.applyPitPreset.removePerformer", {
+                performer: formatRemoveMarcherLine(performer),
+            }),
+        ),
+        ...expected.movedPerformers.map((performer) =>
+            tolgee.t("agents.request.applyPitPreset.movePerformer", {
+                performer: formatRemoveMarcherLine(performer),
+            }),
+        ),
+    ];
+}
+
+async function recheckPitPreset(
+    showId: string,
+    input: z.infer<typeof applyPitPresetInputSchema>,
+    expected: PitPresetExpectedSnapshot,
+) {
+    const showBlocked = recheckShowRequest(showId, {
+        disallowPlaying: true,
+        disallowPreview: true,
+    });
+    if (showBlocked) return showBlocked;
+    const now = await planPitPresetForCommand(input, db);
+    const refusal =
+        "refusal" in now
+            ? now.refusal
+            : verifyPresetExpected(now.impact, expected);
+    if (!refusal) return null;
+    return {
+        refusal: agentRefusal(refusal, applyPitPresetInputSchema),
+        personMessage: tolgee.t("agents.request.blocked.presetChanged"),
+    };
+}
+
+function requestPitPresetConfirmation(
+    input: z.infer<typeof applyPitPresetInputSchema>,
+    expected: PitPresetExpectedSnapshot,
+    agent: string,
+    requester: string,
+    showId: string,
+) {
+    const { items, removedPerformers, movedPerformers } = expected;
+    const sizeLabel = tolgee.t(`frontEnsemble.presets.${input.size}`);
+    const created = createAgentRequest({
+        tool: "apply_pit_preset",
+        agent,
+        requester,
+        titleKey: "agents.request.applyPitPreset.title",
+        titleParams: { size: sizeLabel },
+        detailKey: presetCardDetailKey(
+            removedPerformers.length,
+            movedPerformers.length,
+        ),
+        detailParams: {
+            items: items.length,
+            performers: removedPerformers.length,
+            moved: movedPerformers.length,
+        },
+        detailItems: formatPresetDetailItems(expected),
+        confirmLabelKey: "agents.request.applyPitPreset.confirm",
+        destructive: true,
+        recheck: () => recheckPitPreset(showId, input, expected),
+        execute: async () => {
+            const outcome = await runCommand(
+                applyPitPresetCommand,
+                { ...input, expected },
+                { surface: "agent", agent, db },
+            );
+            return agentResult(outcome.result, applyPitPresetCommand.params);
+        },
+    });
+    if (!created.ok) return { result: created.refusal };
+    return {
+        result: {
+            ok: true,
+            status: "waiting_for_person",
+            request_id: created.id,
+            summary: tolgee.t("agents.tools.applyPitPreset.waiting", {
+                size: sizeLabel,
+                items: items.length,
+                performers: removedPerformers.length,
+                moved: movedPerformers.length,
+            }),
+        },
+    };
+}
+
+async function runApplyPitPresetTool(
+    args: Record<string, unknown>,
+    agent: string,
+    requester: string,
+    signal: AbortSignal,
+    show: { readonly id: string } | null,
+) {
+    const parsed = checkAgentParams(applyPitPresetInputSchema, args);
+    if ("refusal" in parsed) return { result: parsed.refusal };
+    const blocked = checkRemovePreconditions(show);
+    if (blocked) return { result: blocked };
+
+    const planned = await planPitPresetForCommand(parsed.data, db);
+    if ("refusal" in planned) {
+        return {
+            result: agentRefusal(planned.refusal, applyPitPresetInputSchema),
+        };
+    }
+
+    const { removedItems, removedPerformers, movedPerformers } = planned.impact;
+    const expected: PitPresetExpectedSnapshot = {
+        items: removedItems,
+        removedPerformers,
+        movedPerformers,
+    };
+    const hasDestructiveImpact =
+        removedItems.length > 0 ||
+        removedPerformers.length > 0 ||
+        movedPerformers.length > 0;
+
+    if (hasDestructiveImpact) {
+        return requestPitPresetConfirmation(
+            parsed.data,
+            expected,
+            agent,
+            requester,
+            show!.id,
+        );
+    }
+
+    const outcome = await runCommand(
+        applyPitPresetCommand,
+        { ...parsed.data, expected },
+        { surface: "agent", agent, signal, db },
+    );
+    return {
+        result: agentResult(outcome.result, applyPitPresetCommand.params),
+        ...(outcome.revision === undefined
+            ? {}
+            : { revision: outcome.revision }),
+    };
+}
+
+export function applyPitPresetTool(): AgentToolSpec {
+    return {
+        listing: listingOf({
+            name: "apply_pit_preset",
+            titleKey: "agents.tools.applyPitPreset.title",
+            descriptionKey: "agents.tools.applyPitPreset.description",
+            input: withShowParam(
+                jsonSchemaOf(applyPitPresetInputSchema, "input"),
+            ),
+            output: agentCommandResultSchema,
+            readOnly: false,
+            destructive: true,
+            idempotent: false,
+        }),
+        output: agentCommandResultSchema,
+        takesShow: true,
+        requiresPerson: true,
+        run: (args, { agent, requester, signal, show }) =>
+            runApplyPitPresetTool(args, agent, requester, signal, show),
+    };
 }

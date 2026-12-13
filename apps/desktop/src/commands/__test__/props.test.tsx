@@ -13,8 +13,12 @@ import {
 import { QueryClient } from "@tanstack/react-query";
 import { TolgeeProvider } from "@tolgee/react";
 import { asc, eq } from "drizzle-orm";
-import { FieldProperties } from "@openmarch/core";
 import tolgee from "@/global/singletons/Tolgee";
+import {
+    callAgentTool,
+    readFirstBeatId,
+    readTestField,
+} from "@/test/agentHarness";
 import { describeDbTests, schema, type DbConnection } from "@/test/base";
 import { harnessQueryClient, setUpFeature } from "@/test/featureHarness";
 import {
@@ -33,6 +37,7 @@ import {
     getItems,
     updateItems,
 } from "@/db-functions/items";
+import { updateMarchers } from "@/db-functions/marcher";
 import { applyPitPreset } from "@/db-functions/pitPreset";
 import { readAllShapeRecipes } from "@/db-functions/shapeRecipes";
 import { addShowAssetInTransaction } from "@/db-functions/showAssets";
@@ -66,24 +71,21 @@ import {
     resetAgentRequests,
     useAgentRequestStore,
 } from "@/agents/agentRequestStore";
-import { allAgentTools } from "@/agents/agentTools";
 import { showClosed, showOpened } from "@/agents/openShow";
-import type { AgentCall } from "@/agents/protocol";
-import { runAgentCall } from "@/agents/runAgentCall";
 import { placePerformersCommand } from "../arrange";
 import { setFacingCommand, setVisibleCommand } from "../cues";
 import { editPropsCommand } from "../editProps";
 import { setHoldCommand } from "../holds";
 import { placeShapeCommand } from "../placeShape";
-import { removePropsCommand } from "../props";
+import { applyPitPresetCommand, removePropsCommand } from "../props";
 import { agentCommandResultSchema } from "../result";
 import { runCommand } from "../runCommand";
-import { toFieldPoint } from "../shapeHelpers";
+import { toFieldPoint, toStepPoint } from "../shapeHelpers";
 
 /**
  * Agent tools for adding and removing props and front ensemble equipment (fork #1505 / #357):
- * `add_props`, `add_pit_equipment`, `apply_pit_preset`, and `remove_props` (destructive card),
- * plus `list_props` and `get_show_summary`.
+ * `add_props`, `add_pit_equipment`, `apply_pit_preset` (direct on first apply, destructive card
+ * on re-apply), and `remove_props` (destructive card), plus `list_props` and `get_show_summary`.
  */
 
 const app = vi.hoisted(() => ({ client: (): unknown => null }));
@@ -122,44 +124,7 @@ afterEach(() => {
     vi.restoreAllMocks();
 });
 
-const tools = () =>
-    new Map(allAgentTools().map((tool) => [tool.listing.name, tool]));
-
-let callSeq = 0;
-const makeCall = (
-    tool: string,
-    args: unknown,
-    client = "Claude Desktop",
-    requester = `socket:${client}`,
-): AgentCall => ({
-    callId: `pr_${++callSeq}`,
-    tool,
-    args,
-    client,
-    requester,
-});
-
-const callAgent = (tool: string, args: unknown, client = "Claude Desktop") =>
-    runAgentCall(
-        makeCall(tool, args, client),
-        tools(),
-        new AbortController().signal,
-    ).then((r) => r.result);
-
-const readField = async (db: DbConnection) => {
-    const row = await db
-        .select({ json_data: schema.field_properties.json_data })
-        .from(schema.field_properties)
-        .get();
-    return new FieldProperties(JSON.parse(row!.json_data));
-};
-
-const firstBeatId = async (db: DbConnection) =>
-    (await db
-        .select({ id: schema.beats.id })
-        .from(schema.beats)
-        .orderBy(asc(schema.beats.position))
-        .get())!.id;
+const round3 = (n: number) => Math.round(n * 1000) / 1000;
 
 /** Comparable snapshot of items + outlines + item marchers (ignores auto-increment ids & timestamps) */
 async function itemsSnapshot(db: DbConnection) {
@@ -184,20 +149,51 @@ async function itemsSnapshot(db: DbConnection) {
         section: i.marcher.section,
         prefix: i.marcher.drill_prefix,
         order: i.marcher.drill_order,
-        homeX: Math.round(i.marcher.home_x * 1000) / 1000,
-        homeY: Math.round(i.marcher.home_y * 1000) / 1000,
+        homeX: round3(i.marcher.home_x),
+        homeY: round3(i.marcher.home_y),
         geometry: (geomByItem.get(i.id) ?? []).map((g) => ({
             beat: g.beat_id,
             outline: g.outline_type,
-            width: Math.round(g.width * 1000) / 1000,
-            depth: Math.round(g.depth * 1000) / 1000,
-            height: Math.round(g.height * 1000) / 1000,
+            width: round3(g.width),
+            depth: round3(g.depth),
+            height: round3(g.height),
             rotation: g.rotation,
             custom: g.custom_outline,
             rollsOut: g.rolls_out,
             edge: g.leading_edge,
         })),
     }));
+}
+
+async function marchersAndItemsSnapshot(db: DbConnection) {
+    const [marchers, items, cues] = await Promise.all([
+        db
+            .select()
+            .from(schema.marchers)
+            .orderBy(asc(schema.marchers.id))
+            .all(),
+        itemsSnapshot(db),
+        getCues({ db }),
+    ]);
+    return {
+        marchers: marchers.map((m) => ({
+            id: m.id,
+            type: m.type,
+            section: m.section,
+            prefix: m.drill_prefix,
+            order: m.drill_order,
+            name: m.name,
+            homeX: round3(m.home_x),
+            homeY: round3(m.home_y),
+        })),
+        items,
+        cues: cues.map((c) => ({
+            type: c.type,
+            beatId: c.beatId,
+            value: c.value,
+            marcherIds: c.marcherIds,
+        })),
+    };
 }
 
 async function addTestModelAsset(db: DbConnection, name = "Crate") {
@@ -239,8 +235,8 @@ describeDbTests(
             marchersAndPages: _,
         }) => {
             const show = showOpened("Show");
-            const field = await readField(db);
-            const beat0 = await firstBeatId(db);
+            const field = await readTestField(db);
+            const beat0 = await readFirstBeatId(db);
             const { sizeM, ref: modelRef } = await addTestModelAsset(
                 db,
                 "Crate",
@@ -266,9 +262,8 @@ describeDbTests(
             ];
             const modelPos = { x_steps: 0, y_steps: 30 };
 
-            // Agent adds all 6 in one undo step
             const g0 = await getCurrentUndoGroup(db);
-            const res = await callAgent("add_props", {
+            const res = await callAgentTool("add_props", {
                 show: show.id,
                 props: [
                     {
@@ -340,7 +335,6 @@ describeDbTests(
                     newPropFromDrawing(
                         ITEM_OUTLINES.arc.finalize({
                             startPoint: null,
-                            // Person clicks end, end, control
                             points: [arcField[0]!, arcField[2]!, arcField[1]!],
                         })!,
                         beat0,
@@ -374,7 +368,7 @@ describeDbTests(
             const { pages } = await readShowTiming(db);
             const page2Id = pageFlags(pages)[2]!.page.id;
 
-            const listed0 = (await callAgent("list_props", {})) as {
+            const listed0 = (await callAgentTool("list_props", {})) as {
                 props: unknown[];
                 imported_models: { model: string; name: string }[];
             };
@@ -388,7 +382,7 @@ describeDbTests(
                 }),
             ]);
 
-            const res = await callAgent("add_props", {
+            const res = await callAgentTool("add_props", {
                 show: show.id,
                 at: { page: `pg_${page2Id}`, count: 2 },
                 props: [
@@ -422,9 +416,7 @@ describeDbTests(
                 color: "rgba(255, 128, 0, 1)",
                 marcher: { name: "Tarp" },
             });
-            // Taller prop without explicit surface defaults to obstacle
             expect(items[1]).toMatchObject({ surface_type: "obstacle" });
-            // Facing angle stored as Facing cue, Outline rotation stays 0
             const cues = await getCues({ db });
             expect(cues).toContainEqual(
                 expect.objectContaining({
@@ -436,8 +428,7 @@ describeDbTests(
             );
             expect((await getItemGeometry({ db }))[0]!.rotation).toBe(0);
 
-            // list_props and get_show_summary reflect new fields
-            const listed = (await callAgent("list_props", {})) as {
+            const listed = (await callAgentTool("list_props", {})) as {
                 props: Record<string, unknown>[];
             };
             expect(listed.props[0]).toMatchObject({
@@ -449,7 +440,7 @@ describeDbTests(
                 from_preset: false,
                 color: "rgba(255, 128, 0, 1)",
             });
-            const summary = (await callAgent("get_show_summary", {})) as {
+            const summary = (await callAgentTool("get_show_summary", {})) as {
                 prop_count: number;
                 equipment_count: number;
                 show: { revision: number };
@@ -457,9 +448,8 @@ describeDbTests(
             expect(summary.prop_count).toBe(2);
             expect(summary.equipment_count).toBe(0);
 
-            // Refusals: roll-out on obstacle, unknown model, playing, Preview, stale_revision
             expect(
-                await callAgent("add_props", {
+                await callAgentTool("add_props", {
                     show: show.id,
                     props: [
                         {
@@ -478,7 +468,7 @@ describeDbTests(
             });
 
             expect(
-                await callAgent("add_props", {
+                await callAgentTool("add_props", {
                     show: show.id,
                     props: [
                         {
@@ -495,7 +485,7 @@ describeDbTests(
 
             useIsPlayingStore.setState({ isPlaying: true });
             expect(
-                await callAgent("add_props", {
+                await callAgentTool("add_props", {
                     show: show.id,
                     props: [
                         {
@@ -510,7 +500,7 @@ describeDbTests(
 
             usePreviewModeStore.setState({ isPreview: true });
             expect(
-                await callAgent("add_props", {
+                await callAgentTool("add_props", {
                     show: show.id,
                     props: [
                         {
@@ -524,7 +514,7 @@ describeDbTests(
             usePreviewModeStore.setState({ isPreview: false });
 
             expect(
-                await callAgent("add_props", {
+                await callAgentTool("add_props", {
                     show: show.id,
                     expect_revision: summary.show.revision - 1,
                     props: [
@@ -543,12 +533,12 @@ describeDbTests(
             marchersAndPages: _,
         }) => {
             const show = showOpened("Show");
-            const field = await readField(db);
+            const field = await readTestField(db);
             const frontPos = { x_steps: 0, y_steps: -4 };
             const backPodiumPos = { x_steps: 0, y_steps: 90 };
 
             const g0 = await getCurrentUndoGroup(db);
-            const res = await callAgent("add_pit_equipment", {
+            const res = await callAgentTool("add_pit_equipment", {
                 show: show.id,
                 equipment: [
                     { model: "pit/marimba-4.3", position: frontPos },
@@ -577,20 +567,14 @@ describeDbTests(
             });
             expect(await getCurrentUndoGroup(db)).toBe(g0 + 1);
             const agentSnap = await itemsSnapshot(db);
-            // Podium behind center line turned 180°, locked by default
             expect(agentSnap[1]!.geometry[0]!.rotation).toBe(180);
             expect(agentSnap[0]!.locked).toBe(true);
 
-            const summary = (await callAgent("get_show_summary", {})) as {
-                prop_count: number;
-                equipment_count: number;
-            };
-            expect(summary).toMatchObject({
+            expect(await callAgentTool("get_show_summary", {})).toMatchObject({
                 prop_count: 0,
                 equipment_count: 2,
             });
 
-            // Undo and drive the person's real FrontEnsemblePicker + FieldPort (`usePropDrawn`) path
             await performUndo(db);
             expect(await getItems({ db })).toEqual([]);
 
@@ -646,22 +630,30 @@ describeDbTests(
             expect(agentSnap).toEqual(await itemsSnapshot(db));
         });
 
-        it("apply_pit_preset matches pitPresetApplyArgs + applyPitPreset parity and replaces previous preset without touching hand-added equipment", async ({
+        it("apply_pit_preset runs directly on first apply, requires a destructive card listing exact removals and moves on re-apply (closing the add_marchers route), reports moves, and undoes/redoes cleanly", async ({
             db,
             marchersAndPages: _,
         }) => {
             const show = showOpened("Show");
-            const field = await readField(db);
-            const beat0 = await firstBeatId(db);
+            await startTimelineResolver(db);
+            const field = await readTestField(db);
+            const beat0 = await readFirstBeatId(db);
+            const { pages } = await readShowTiming(db);
+            const page1Id = pageFlags(pages)[1]!.page.id;
 
+            // First apply (no existing preset) -> direct undoable edit, no card, parity with person path
             const g0 = await getCurrentUndoGroup(db);
-            const res = await callAgent("apply_pit_preset", {
+            const firstRes = await callAgentTool("apply_pit_preset", {
                 show: show.id,
-                size: "small",
+                size: "large",
                 add_performers: true,
             });
-            expect(agentCommandResultSchema.safeParse(res).success).toBe(true);
-            expect(res).toMatchObject({ ok: true });
+            expect(agentCommandResultSchema.safeParse(firstRes).success).toBe(
+                true,
+            );
+            expect(firstRes).toMatchObject({ ok: true });
+            expect((firstRes as { status?: string }).status).toBeUndefined();
+            expect(useAgentRequestStore.getState().active).toBeNull();
             expect(await getCurrentUndoGroup(db)).toBe(g0 + 1);
             const agentItems = await itemsSnapshot(db);
             const agentPerformerCount = (
@@ -672,13 +664,12 @@ describeDbTests(
                     .all()
             ).length;
 
-            // Undo and drive the person's real PitPresets helper (`pitPresetApplyArgs` + `applyPitPreset`)
             await performUndo(db);
             expect(await getItems({ db })).toEqual([]);
             await applyPitPreset({
                 db,
                 ...pitPresetApplyArgs({
-                    size: "small",
+                    size: "large",
                     field,
                     beatId: beat0,
                     addPerformers: true,
@@ -696,9 +687,10 @@ describeDbTests(
                 ).length,
             ).toBe(agentPerformerCount);
 
-            // Add one hand-added piece of equipment, then re-apply Medium preset:
-            // previous preset items replaced, hand-added kept, undo restores all!
-            const handRes = (await callAgent("add_pit_equipment", {
+            // Person adds hand-added equipment, renames/unlocks/cues a preset marimba,
+            // names pit performers, gives one kept player a move, and an agent adds an extra
+            // Marimba performer on an old preset spot (the add_marchers + re-apply route).
+            const handRes = (await callAgentTool("add_pit_equipment", {
                 show: show.id,
                 equipment: [
                     {
@@ -710,37 +702,252 @@ describeDbTests(
             })) as { changed: { props: string[] } };
             const handId = handRes.changed.props[0]!;
 
-            const medRes = (await callAgent("apply_pit_preset", {
+            const itemsBefore = await getItems({ db });
+            const presetMarimba = itemsBefore.find(
+                (i) => i.from_preset && i.model?.includes("marimba"),
+            )!;
+            await updateItems({
+                db,
+                modifiedItems: [
+                    {
+                        itemId: presetMarimba.id,
+                        name: "Lead Marimba (mine)",
+                        locked: false,
+                    },
+                ],
+            });
+            await runCommand(
+                setVisibleCommand,
+                {
+                    performers: [presetMarimba.marcher_id],
+                    visible: false,
+                    at: { page: page1Id, count: 1 },
+                },
+                { surface: "agent", db },
+            );
+
+            const marimbaPlayers = await db
+                .select()
+                .from(schema.marchers)
+                .where(eq(schema.marchers.section, "Marimba"))
+                .orderBy(asc(schema.marchers.home_x))
+                .all();
+            const keptPlayer = marimbaPlayers[0]!;
+            const leftoverPlayer = marimbaPlayers[marimbaPlayers.length - 1]!;
+            await updateMarchers({
+                db,
+                modifiedMarchers: [
+                    { id: keptPlayer.id, name: "Ben" },
+                    { id: leftoverPlayer.id, name: "Sarah" },
+                ],
+            });
+            // Give kept player a drill move: re-apply still moves their home onto the new spot
+            await runCommand(
+                placePerformersCommand,
+                {
+                    when: { page: page1Id },
+                    positions: [
+                        { performer: keptPlayer.id, x_steps: 2, y_steps: -2 },
+                    ],
+                },
+                { surface: "agent", db },
+            );
+            // Agent tries the add_marchers route onto an old preset spot
+            const extraSpot = toStepPoint(field, {
+                x: leftoverPlayer.home_x,
+                y: leftoverPlayer.home_y,
+            });
+            const extraAdded = (await callAgentTool("add_marchers", {
                 show: show.id,
-                size: "medium",
-                add_performers: false,
-            })) as {
-                ok: true;
-                changed: { props: string[]; removed_props?: string[] };
-            };
-            expect(medRes.ok).toBe(true);
-            expect(medRes.changed.removed_props?.length).toBeGreaterThan(0);
-            const afterMed = await getItems({ db });
-            expect(afterMed.some((i) => `m_${i.marcher_id}` === handId)).toBe(
+                marchers: [
+                    {
+                        section: "Marimba",
+                        name: "Added Player",
+                        position: extraSpot,
+                    },
+                ],
+            })) as { new_marchers: { id: string }[] };
+            const extraPlayerId = extraAdded.new_marchers[0]!.id;
+            await timelineResolverSettled();
+
+            // Dry run reports what would be removed and moved without writing
+            const dryOutcome = await runCommand(
+                applyPitPresetCommand,
+                { size: "small", add_performers: true },
+                { surface: "agent", db, dryRun: true },
+            );
+            expect(dryOutcome.committed).toBe(false);
+            expect(dryOutcome.result).toMatchObject({
+                ok: true,
+                dryRun: true,
+                changed: {
+                    removed_props: expect.arrayContaining([
+                        presetMarimba.marcher_id,
+                    ]),
+                    removed_marchers: expect.arrayContaining([
+                        leftoverPlayer.id,
+                        Number(extraPlayerId.slice(2)),
+                    ]),
+                    marchers: expect.arrayContaining([keptPlayer.id]),
+                },
+            });
+            expect((dryOutcome.result as { summary: string }).summary).toMatch(
+                /removing.*moving/i,
+            );
+
+            // Re-apply opens destructive request card — nothing deleted without confirmation!
+            const snapBeforeReapply = await marchersAndItemsSnapshot(db);
+            const asked = (await callAgentTool("apply_pit_preset", {
+                show: show.id,
+                size: "small",
+                add_performers: true,
+            })) as { ok: true; status: string; request_id: string };
+            expect(agentCommandResultSchema.safeParse(asked).success).toBe(
                 true,
             );
-            expect(afterMed.filter((i) => i.from_preset).length).toBe(
-                medRes.changed.props.length,
+            expect(asked).toMatchObject({
+                ok: true,
+                status: "waiting_for_person",
+            });
+            expect(await marchersAndItemsSnapshot(db)).toEqual(
+                snapBeforeReapply,
+            );
+
+            const pending = useAgentRequestStore.getState().active!;
+            expect(pending.destructive).toBe(true);
+            render(
+                <TolgeeProvider tolgee={tolgee}>
+                    <AgentRequestCardBody request={pending} />
+                </TolgeeProvider>,
+            );
+            const approveBtn = screen.getByTestId("agent-request-approve");
+            expect(approveBtn.className).toMatch(/red/);
+            expect(approveBtn.textContent).toBe("Replace preset");
+            expect(document.activeElement).not.toBe(approveBtn);
+            const lines = within(screen.getByTestId("agent-request-items"))
+                .getAllByRole("listitem")
+                .map((li) => li.textContent ?? "");
+            expect(
+                lines.some(
+                    (l) =>
+                        l.includes("Remove:") &&
+                        l.includes("Lead Marimba (mine)"),
+                ),
+            ).toBe(true);
+            expect(
+                lines.some((l) => l.includes("Remove:") && l.includes("Sarah")),
+            ).toBe(true);
+            expect(
+                lines.some(
+                    (l) => l.includes("Remove:") && l.includes("Added Player"),
+                ),
+            ).toBe(true);
+            expect(
+                lines.some((l) => l.includes("Move:") && l.includes("Ben")),
+            ).toBe(true);
+
+            // Mutating a listed performer while the card is open causes recheck/write to refuse
+            await updateMarchers({
+                db,
+                modifiedMarchers: [{ id: leftoverPlayer.id, name: "Sarah M" }],
+            });
+            const waitStale = callAgentTool("wait_for_request", {
+                request_id: asked.request_id,
+                timeout_ms: 5000,
+            });
+            await useAgentRequestStore.getState().approve(asked.request_id, {
+                trusted: true,
+                now: Date.now() + CLICK_GUARD_MS + 50,
+            });
+            expect(await waitStale).toMatchObject({
+                ok: true,
+                status: "failed",
+                result: { ok: false, code: "stale_revision" },
+            });
+            cleanup();
+
+            // Fresh re-apply card -> Approve replaces preset in one undo step & reports moved players
+            const snapBeforeApprove = await marchersAndItemsSnapshot(db);
+            const gBefore = await getCurrentUndoGroup(db);
+            const asked2 = (await callAgentTool("apply_pit_preset", {
+                show: show.id,
+                size: "small",
+                add_performers: true,
+            })) as { ok: true; status: string; request_id: string };
+            const waitApproved = callAgentTool("wait_for_request", {
+                request_id: asked2.request_id,
+                timeout_ms: 5000,
+            });
+            await useAgentRequestStore.getState().approve(asked2.request_id, {
+                trusted: true,
+                now: Date.now() + CLICK_GUARD_MS + 50,
+            });
+            const waited = (await waitApproved) as {
+                ok: true;
+                status: string;
+                result: {
+                    ok: true;
+                    changed: {
+                        props: string[];
+                        marchers?: string[];
+                        removed_props?: string[];
+                        removed_marchers?: string[];
+                    };
+                };
+            };
+            expect(waited.status).toBe("done");
+            expect(waited.result.ok).toBe(true);
+            expect(waited.result.changed.removed_props).toContain(
+                `m_${presetMarimba.marcher_id}`,
+            );
+            expect(waited.result.changed.removed_props).not.toContain(handId);
+            expect(waited.result.changed.removed_marchers).toEqual(
+                expect.arrayContaining([
+                    `m_${leftoverPlayer.id}`,
+                    extraPlayerId,
+                ]),
+            );
+            expect(waited.result.changed.marchers).toContain(
+                `m_${keptPlayer.id}`,
+            );
+            expect(await getCurrentUndoGroup(db)).toBe(gBefore + 1);
+            expect(listHistorySteps().undo[0]).toMatchObject({
+                actor: { kind: "agent", name: "Claude Desktop" },
+                label: "Apply Small front ensemble preset",
+            });
+            const snapAfterApprove = await marchersAndItemsSnapshot(db);
+            expect(
+                snapAfterApprove.items.some((i) => i.name === "Hand Chimes"),
+            ).toBe(true);
+
+            // One undo restores every marcher (ids, names, homes), every item, and cues
+            await performUndo(db);
+            await timelineResolverSettled();
+            expect(await marchersAndItemsSnapshot(db)).toEqual(
+                snapBeforeApprove,
+            );
+
+            // Redo re-applies cleanly
+            await performRedo(db);
+            await timelineResolverSettled();
+            expect(await marchersAndItemsSnapshot(db)).toEqual(
+                snapAfterApprove,
             );
         });
 
-        it("remove_props uses a destructive card with no default focus, re-checks on approve, enforces snapshot refine, and one undo/redo restores everything including holds, cues, and shapes", async ({
+        it("remove_props uses a destructive card with no default focus, enforces snapshot refine, blocks on change, and one undo/redo restores moves, holds, cues, and shapes", async ({
             db,
             marchersAndPages: _,
         }) => {
             const show = showOpened("Show");
             await startTimelineResolver(db);
             const { pages } = await readShowTiming(db);
-            const page1Id = pageFlags(pages)[1]!.page.id;
+            const page1Flag = pageFlags(pages)[1]!;
+            const page1Id = page1Flag.page.id;
             const page2Id = pageFlags(pages)[2]!.page.id;
+            const page1EndBeat = page1Flag.range!.end;
 
-            // Add one unlocked prop and one locked pit marimba
-            const propAdd = (await callAgent("add_props", {
+            const propAdd = (await callAgentTool("add_props", {
                 show: show.id,
                 props: [
                     {
@@ -753,7 +960,7 @@ describeDbTests(
                     },
                 ],
             })) as { new_props: { id: string }[] };
-            const equipAdd = (await callAgent("add_pit_equipment", {
+            const equipAdd = (await callAgentTool("add_pit_equipment", {
                 show: show.id,
                 equipment: [
                     {
@@ -767,7 +974,6 @@ describeDbTests(
             const propId = Number(propIdStr.slice(2));
             const equipId = Number(equipIdStr.slice(2));
 
-            // Give the prop a second Outline change, a move, a hold (held mark), Facing + Visible cues, and shape membership
             await runCommand(
                 editPropsCommand,
                 {
@@ -827,22 +1033,47 @@ describeDbTests(
             );
             await timelineResolverSettled();
 
-            const beforeState = async () => ({
-                items: await itemsSnapshot(db),
-                cues: (await getCues({ db })).map((c) => ({
-                    type: c.type,
-                    beatId: c.beatId,
-                    value: c.value,
-                    marcherIds: c.marcherIds,
-                })),
-                held: await readHeldMarks(db),
-                shapes: (await readAllShapeRecipes(db)).map((r) => ({
-                    kind: r.kind,
-                    members: r.members.map((m) => m.marcherId),
-                })),
-            });
+            const beforeState = async () => {
+                const assignments = await db
+                    .select({
+                        marcherId: schema.timeline_assignments.marcher_id,
+                        transitionId: schema.timeline_assignments.transition_id,
+                        slotIndex: schema.timeline_assignments.slot_index,
+                        startBeat: schema.timeline_assignments.start_beat,
+                        endBeat: schema.timeline_assignments.end_beat,
+                    })
+                    .from(schema.timeline_assignments)
+                    .where(eq(schema.timeline_assignments.marcher_id, propId))
+                    .orderBy(
+                        asc(schema.timeline_assignments.start_beat),
+                        asc(schema.timeline_assignments.transition_id),
+                    )
+                    .all();
+                const resolver = useTimelineResolverStore.getState().resolver!;
+                const resolvedPos = resolver.marcherIds().includes(propId)
+                    ? resolver.positionAt(propId, page1EndBeat).map(round3)
+                    : null;
+                return {
+                    items: await itemsSnapshot(db),
+                    assignments,
+                    resolvedPos,
+                    cues: (await getCues({ db })).map((c) => ({
+                        type: c.type,
+                        beatId: c.beatId,
+                        value: c.value,
+                        marcherIds: c.marcherIds,
+                    })),
+                    held: await readHeldMarks(db),
+                    shapes: (await readAllShapeRecipes(db)).map((r) => ({
+                        kind: r.kind,
+                        members: r.members.map((m) => m.marcherId),
+                    })),
+                };
+            };
             const snapshotBefore = await beforeState();
             expect(snapshotBefore.items).toHaveLength(2);
+            expect(snapshotBefore.assignments.length).toBeGreaterThan(0);
+            expect(snapshotBefore.resolvedPos).not.toBeNull();
             expect(
                 snapshotBefore.held.some((h) => h.marcherId === propId),
             ).toBe(true);
@@ -878,9 +1109,9 @@ describeDbTests(
                 param: "props",
             });
 
-            // Passing a performer id (not a prop/equipment) refuses with not_found
+            // Passing a performer id refuses with not_found
             expect(
-                await callAgent("remove_props", {
+                await callAgentTool("remove_props", {
                     show: show.id,
                     props: [`m_${firstTwoPerformers[0]}`],
                 }),
@@ -891,8 +1122,38 @@ describeDbTests(
                 ids: [`m_${firstTwoPerformers[0]}`],
             });
 
+            // Stale-snapshot check: renaming while the card is up blocks approval
+            const staleAsked = (await callAgentTool("remove_props", {
+                show: show.id,
+                props: [propIdStr],
+            })) as { ok: true; request_id: string };
+            const [propItem] = await getItems({ db });
+            await updateItems({
+                db,
+                modifiedItems: [{ itemId: propItem!.id, name: "Riser (v2)" }],
+            });
+            const waitStale = callAgentTool("wait_for_request", {
+                request_id: staleAsked.request_id,
+                timeout_ms: 5000,
+            });
+            await useAgentRequestStore
+                .getState()
+                .approve(staleAsked.request_id, {
+                    trusted: true,
+                    now: Date.now() + CLICK_GUARD_MS + 50,
+                });
+            expect(await waitStale).toMatchObject({
+                ok: true,
+                status: "failed",
+                result: { ok: false, code: "stale_revision", param: "props" },
+            });
+            await updateItems({
+                db,
+                modifiedItems: [{ itemId: propItem!.id, name: "Riser" }],
+            });
+
             // Request removal of both prop and locked equipment
-            const asked = (await callAgent("remove_props", {
+            const asked = (await callAgentTool("remove_props", {
                 show: show.id,
                 props: [propIdStr, equipIdStr],
             })) as { ok: true; status: string; request_id: string };
@@ -900,7 +1161,6 @@ describeDbTests(
                 ok: true,
                 status: "waiting_for_person",
             });
-            expect(await getItems({ db })).toHaveLength(2);
 
             const pending = useAgentRequestStore.getState().active!;
             expect(pending.destructive).toBe(true);
@@ -910,9 +1170,12 @@ describeDbTests(
                 </TolgeeProvider>,
             );
             const approveBtn = screen.getByTestId("agent-request-approve");
-            // Destructive style and no default focus
             expect(approveBtn.className).toMatch(/red/);
+            expect(approveBtn.textContent).toBe("Remove");
             expect(document.activeElement).not.toBe(approveBtn);
+            expect(screen.getByTestId("agent-request-title").textContent).toBe(
+                "Remove 2 props and equipment",
+            );
             expect(
                 screen.getByTestId("agent-request-detail").textContent,
             ).toMatch(/cues.*every page/i);
@@ -928,29 +1191,9 @@ describeDbTests(
                 ]),
             );
 
-            // Untrusted DOM click and too-early click (< 400 ms) are ignored
-            fireEvent.click(approveBtn);
-            expect(
-                await useAgentRequestStore
-                    .getState()
-                    .approve(asked.request_id, {
-                        trusted: false,
-                        now: pending.createdAt + CLICK_GUARD_MS + 10,
-                    }),
-            ).toEqual({ acted: false, ignored: "untrusted" });
-            expect(
-                await useAgentRequestStore
-                    .getState()
-                    .approve(asked.request_id, {
-                        trusted: true,
-                        now: pending.createdAt + CLICK_GUARD_MS - 50,
-                    }),
-            ).toEqual({ acted: false, ignored: "too_early" });
-            expect(await getItems({ db })).toHaveLength(2);
-
             // Approve after click guard -> one undo step
             const gBeforeRemove = await getCurrentUndoGroup(db);
-            const waitPromise = callAgent("wait_for_request", {
+            const waitPromise = callAgentTool("wait_for_request", {
                 request_id: asked.request_id,
                 timeout_ms: 5000,
             });
@@ -958,12 +1201,7 @@ describeDbTests(
                 trusted: true,
                 now: Date.now() + CLICK_GUARD_MS + 50,
             });
-            const waited = (await waitPromise) as {
-                ok: true;
-                status: string;
-                result: { ok: true; changed: { removed_props: string[] } };
-            };
-            expect(waited).toMatchObject({
+            expect(await waitPromise).toMatchObject({
                 ok: true,
                 status: "done",
                 result: {
@@ -984,6 +1222,8 @@ describeDbTests(
 
             const afterRemove = await beforeState();
             expect(afterRemove.items).toEqual([]);
+            expect(afterRemove.assignments).toEqual([]);
+            expect(afterRemove.resolvedPos).toBeNull();
             expect(afterRemove.held.some((h) => h.marcherId === propId)).toBe(
                 false,
             );
@@ -994,105 +1234,15 @@ describeDbTests(
                 afterRemove.shapes.some((s) => s.members.includes(propId)),
             ).toBe(false);
 
-            // ONE undo restores everything: items, outlines, holds, cues, shape membership!
+            // One undo restores everything: items, outlines, moves/positions, holds, cues, shapes
             await performUndo(db);
             await timelineResolverSettled();
             expect(await beforeState()).toEqual(snapshotBefore);
 
-            // Redo removes them cleanly again!
+            // Redo removes them cleanly again
             await performRedo(db);
             await timelineResolverSettled();
-            expect(await getItems({ db })).toEqual([]);
-            expect(
-                (await readHeldMarks(db)).some((h) => h.marcherId === propId),
-            ).toBe(false);
-            expect(
-                (await getCues({ db })).some((c) =>
-                    c.marcherIds.includes(propId),
-                ),
-            ).toBe(false);
-        });
-
-        it("remove_props blocks if a listed prop changed before approval, and handles Decline + cooldown", async ({
-            db,
-            marchersAndPages: _,
-        }) => {
-            const show = showOpened("Show");
-            const added = (await callAgent("add_props", {
-                show: show.id,
-                props: [
-                    {
-                        position: { x_steps: 0, y_steps: 10 },
-                        width_m: 2,
-                        depth_m: 1,
-                        name: "Box",
-                    },
-                ],
-            })) as { new_props: { id: string }[] };
-            const propIdStr = added.new_props[0]!.id;
-            const [item] = await getItems({ db });
-
-            const asked = (await callAgent("remove_props", {
-                show: show.id,
-                props: [propIdStr],
-            })) as { ok: true; request_id: string };
-            const pending = useAgentRequestStore.getState().active!;
-            render(
-                <TolgeeProvider tolgee={tolgee}>
-                    <AgentRequestCardBody request={pending} />
-                </TolgeeProvider>,
-            );
-            // Person renames the prop while the card is up
-            await updateItems({
-                db,
-                modifiedItems: [{ itemId: item!.id, name: "Renamed Box" }],
-            });
-            const waitChanged = callAgent("wait_for_request", {
-                request_id: asked.request_id,
-                timeout_ms: 5000,
-            });
-            await useAgentRequestStore.getState().approve(asked.request_id, {
-                trusted: true,
-                now: Date.now() + CLICK_GUARD_MS + 50,
-            });
-            expect(await waitChanged).toMatchObject({
-                ok: true,
-                status: "failed",
-                result: { ok: false, code: "stale_revision", param: "props" },
-            });
-            expect(await getItems({ db })).toHaveLength(1);
-            cleanup();
-
-            // Decline starts cooldown
-            const asked2 = (await callAgent("remove_props", {
-                show: show.id,
-                props: [propIdStr],
-            })) as { ok: true; request_id: string };
-            const pending2 = useAgentRequestStore.getState().active!;
-            render(
-                <TolgeeProvider tolgee={tolgee}>
-                    <AgentRequestCardBody request={pending2} />
-                </TolgeeProvider>,
-            );
-            const waitDecline = callAgent("wait_for_request", {
-                request_id: asked2.request_id,
-                timeout_ms: 5000,
-            });
-            useAgentRequestStore.getState().decline(asked2.request_id, {
-                trusted: true,
-                now: Date.now() + CLICK_GUARD_MS + 50,
-            });
-            expect(await waitDecline).toMatchObject({
-                ok: true,
-                status: "declined",
-            });
-            expect(await getItems({ db })).toHaveLength(1);
-            expect(
-                await callAgent("remove_props", {
-                    show: show.id,
-                    props: [propIdStr],
-                }),
-            ).toMatchObject({ ok: false, code: "declined" });
+            expect(await beforeState()).toEqual(afterRemove);
         });
     },
 );

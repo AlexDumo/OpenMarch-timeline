@@ -302,6 +302,7 @@ describe("the tool list", () => {
                     "remove_unused_assets",
                     "remove_marchers",
                     "remove_props",
+                    "apply_pit_preset",
                     "check_for_updates",
                     "install_update",
                     "upload_to_mobile",
