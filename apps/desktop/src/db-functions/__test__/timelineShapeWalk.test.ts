@@ -2,21 +2,14 @@ import { expect } from "vitest";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { exactPieces, type ExactPath, type XY } from "@openmarch/core";
 import { DbConnection, describeDbTests, schema } from "@/test/base";
-import {
-    circleSpots,
-    outlineCircle,
-    radiusOf,
-} from "@/shapes/circle/circleGeometry";
+import { outlineCircle, radiusOf } from "@/shapes/circle/circleGeometry";
 import {
     performRedo,
     performUndo,
     resetTimelineChangeLog,
     transactionWithHistory,
 } from "../history";
-import {
-    deleteShapeRecipeInTransaction,
-    saveShapeRecipeInTransaction,
-} from "../shapeRecipes";
+import { deleteShapeRecipeInTransaction } from "../shapeRecipes";
 import { drawRoute } from "../timelineRoutes";
 import { resizeTimeline } from "../timelineResize";
 import { splitTimelineAtBeat } from "../timelineSplitAtBeat";
@@ -35,6 +28,7 @@ import {
     spots,
     tables,
     walk,
+    editCircle,
 } from "./shapeWalkShow";
 
 /**
@@ -171,34 +165,9 @@ describeDbTests("Walk round a shape: the data", (it) => {
         const { shapeKey, members } = await placeCircle(db);
         const done = await walk(db, shapeKey, 3);
         const walked = await tables(db);
-        const mark = (await db
-            .select()
-            .from(schema.timeline_shape_recipes)
-            .where(eq(schema.timeline_shape_recipes.id, shapeKey))
-            .get())!;
-        // The circle on the walk's first count twice as wide, only as a shape (nobody moves)
+        // The circle on the walk's first count twice as wide, its members moved onto it
         const bigger = outlineCircle(CENTER, 48, 0);
-        const at = circleSpots(bigger, N);
-        await transactionWithHistory(db, "editShape", (tx) =>
-            saveShapeRecipeInTransaction({
-                tx,
-                beat: mark.beat,
-                recipe: {
-                    kind: "circle",
-                    kindVersion: 2,
-                    params: { ...bigger, spots: N },
-                    orderMode: "keep",
-                    reverse: false,
-                },
-                members: members.map((marcherId, i) => ({
-                    marcherId,
-                    slot: i,
-                    x: at[i]!.x,
-                    y: at[i]!.y,
-                })),
-                replaces: shapeKey,
-            }),
-        );
+        await editCircle(db, shapeKey, members, bigger);
         expect(await walksAreTrue(db)).toEqual([]);
         const path = (await pathOf(db, done.walking[0]!.routeId))!;
         // Its middle arcs run round the bigger circle now
@@ -400,26 +369,7 @@ describeDbTests("Walk round a shape: the data", (it) => {
 
         // The shape twice as wide on its own page: every part is worked out again from it, and
         // the parts still meet where the cuts are
-        await transactionWithHistory(db, "editShape", (tx) =>
-            saveShapeRecipeInTransaction({
-                tx,
-                beat: span.start,
-                recipe: {
-                    kind: "circle",
-                    kindVersion: 2,
-                    params: { ...outlineCircle(CENTER, 48, 0), spots: N },
-                    orderMode: "keep",
-                    reverse: false,
-                },
-                members: members.map((marcherId, i) => ({
-                    marcherId,
-                    slot: i,
-                    x: spots[i]!.x,
-                    y: spots[i]!.y,
-                })),
-                replaces: shapeKey,
-            }),
-        );
+        await editCircle(db, shapeKey, members, outlineCircle(CENTER, 48, 0));
         expect(await walksAreTrue(db)).toEqual([]);
         const byMember = await partsByMember(db);
         for (const chain of byMember.values()) {

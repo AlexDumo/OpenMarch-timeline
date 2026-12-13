@@ -7,7 +7,11 @@ import {
 } from "@openmarch/core";
 import { DbConnection, schema } from "@/test/base";
 import { readTimelineTables } from "@/timeline/timelineRows";
-import { circleSpots, outlineCircle } from "@/shapes/circle/circleGeometry";
+import {
+    circleSpots,
+    outlineCircle,
+    type CircleParams,
+} from "@/shapes/circle/circleGeometry";
 import { saveShapeRecipeInTransaction } from "../shapeRecipes";
 import { moveMarchersInTarget } from "../timelineMoves";
 import { walkShapeRound } from "../timelineShapeWalk";
@@ -75,6 +79,52 @@ export async function placeCircle(db: DbConnection, radiusInterval = 24) {
         },
     });
     return { shapeKey, members };
+}
+
+/**
+ * The circle's mark edited as the app edits a shape where it's placed: its members (`members`, in
+ * slot order; more or fewer than before adds or takes out) moved onto the spots of `params` at
+ * the end of the first move, and its recipe saved over the old one, in one edit
+ */
+export async function editCircle(
+    db: DbConnection,
+    shapeKey: number,
+    members: readonly number[],
+    params: CircleParams,
+) {
+    const { a } = await moves(db);
+    const at = circleSpots(params, members.length);
+    await moveMarchersInTarget({
+        db,
+        target: { kind: "range", start: a.start_beat, end: a.end_beat },
+        moves: members.map((marcherId, i) => ({
+            marcherId,
+            x: at[i]!.x,
+            y: at[i]!.y,
+        })),
+        keepUnchanged: true,
+        afterWrite: async (tx, beat) => {
+            await saveShapeRecipeInTransaction({
+                tx,
+                beat,
+                recipe: {
+                    kind: "circle",
+                    kindVersion: 2,
+                    params: { ...params, spots: members.length },
+                    orderMode: "keep",
+                    reverse: false,
+                },
+                members: members.map((marcherId, i) => ({
+                    marcherId,
+                    slot: i,
+                    x: at[i]!.x,
+                    y: at[i]!.y,
+                })),
+                replaces: shapeKey,
+            });
+        },
+    });
+    return at;
 }
 
 /** Walks the circle `count` spots round over the move after it */

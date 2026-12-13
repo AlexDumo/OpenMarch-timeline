@@ -23,7 +23,10 @@ import {
     readHeldUpkeepBefore,
 } from "./timelineHeldUpkeep";
 import { keepShapeRecipesTrueInTransaction } from "./shapeRecipeUpkeep";
-import { keepLinkedWalksTrueInTransaction } from "./shapeWalkUpkeep";
+import {
+    keepLinkedWalksTrueInTransaction,
+    readWalkUpkeepBefore,
+} from "./shapeWalkUpkeep";
 import {
     bumpTimelineDisplayVersion,
     historyStatementTable,
@@ -329,6 +332,9 @@ export const transactionWithHistory = async <T>(
                 // after the edit can tell a deleted arrival from a re-timed one (ADR 0012
                 // amendment 2026-10-30, Upkeep)
                 const heldBefore = await readHeldUpkeepBefore(tx);
+                // The walked shapes' marks, so the step after the edit can tell who it added to
+                // a shape walked round: they join its walks (bean council D6, #1208)
+                const walksBefore = await readWalkUpkeepBefore(tx);
                 // Execute the function
                 result = await func(tx);
                 // Every layer the edit touched is worked out from the rule (spec §6.2 L-6, ADR 0012
@@ -343,9 +349,14 @@ export const transactionWithHistory = async <T>(
                 // of 2026-11-22, §4); read from the change log, before it's drained below
                 await keepShapeRecipesTrueInTransaction(tx);
                 // Walks round a shape follow their shape's marks and their members' rows: each
-                // link whose shape or member the edit changed is worked out again, or ends (bean
-                // council D3, #1208)
-                await keepLinkedWalksTrueInTransaction(tx, groupBefore);
+                // link whose shape or member the edit changed is worked out again with its end
+                // spot, or ends; members added where a walk starts join it (bean council D3, D6,
+                // #1208)
+                await keepLinkedWalksTrueInTransaction(
+                    tx,
+                    groupBefore,
+                    walksBefore,
+                );
                 // And again for any row the upkeep wrote (nothing to do when it wrote none)
                 await keepLayersTrueInTransaction(tx, groupBefore);
 

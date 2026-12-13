@@ -30,15 +30,20 @@ import {
     type PositionAt,
     type ShapeWalkLink,
     type WalkEndReason,
+    type WalkLinkEnded,
     type WalkSite,
+    unlinkShapeWalksInTransaction,
 } from "./shapeWalkUpkeep";
 import { setExactPathsInTransaction } from "./timelineExactPaths";
 import {
+    moveMarchersInRangeInTransaction,
     moveMarchersInTarget,
     type TimelineEditTarget,
     type TimelineMoveResult,
 } from "./timelineMoves";
 import { refuse } from "./timelineErrors";
+import { trimHeldMarksUnderRowsInTransaction } from "./timelineHeldMarks";
+import { transactionWithHistory } from "./history";
 
 /** What writing a walk did */
 export interface ShapeWalkWritten {
@@ -190,12 +195,14 @@ export interface ShapeWalkResult extends ShapeWalkWritten {
  * The shape is taken as it stands where the window starts (its mark in force there); each member
  * starts from its spot there and lands on the spot `spots` on, written as a canvas edit to the
  * window's end (`moveMarchersInTarget`, every member set, the ones landing where they stood too),
- * then its walk and link (`writeShapeWalksInTransaction`).
+ * then its walk and link (`writeShapeWalksInTransaction`). A member that doesn't stand on its spot
+ * where the window starts (dragged off it, or a window starting mid-move) isn't moved and isn't
+ * linked: it walks as it did (`straight`, `offSpot`; D6).
  *
  * Refused (`E-ARGS`, nothing written): a target that isn't a window, a page or a count; no mark of
  * the shape at or before the window's start; a mark of it inside the window (the shape changes
- * there: a walk goes round a shape as it stands); a shape with no loop; or `spots` 0 or past
- * `MAX_WALK_LAPS` laps.
+ * there: a walk goes round a shape as it stands); a shape with no loop; `spots` 0 or past
+ * `MAX_WALK_LAPS` laps; or no member standing on its spot where the window starts.
  */
 export async function walkShapeRound({
     db,
@@ -227,29 +234,31 @@ export async function walkShapeRound({
     const n = loopSpots(loop);
     if (!isWalkCount(n, spots))
         refuse(`a walk goes 1 to ${n * MAX_WALK_LAPS} spots round either way`);
-    // Each member's start spot, as the upkeep works it out (one resolver, only when carried)
+    // Each member's start spot, as the upkeep works it out (one resolver for them all). One that
+    // doesn't stand on its spot there isn't moved: it walks as it did (D6)
     const carried = !sameBeat(mark.beat, start);
-    const resolver = carried
-        ? createResolver((await readTimelineTables(db)).snapshot)
-        : null;
+    const resolver = createResolver((await readTimelineTables(db)).snapshot);
     const positionAt: PositionAt = (m, beat) =>
-        resolver!.positionAt(m, beat) as [number, number];
+        resolver.positionAt(m, beat) as [number, number];
     const taken = claimedBy(db)(shapeKey);
     const moves: { marcherId: number; x: number; y: number }[] = [];
+    const offSpot: ShapeWalkWritten["straight"][number][] = [];
     for (const member of mark.members) {
         if (carried && (await taken(member.marcherId, mark.beat, start)))
             continue;
-        const slot = startSlot(
-            mark,
-            loop,
-            member.marcherId,
-            start,
-            positionAt,
-        )!;
+        const slot = startSlot(mark, loop, member.marcherId, start, positionAt);
+        if (slot == null) {
+            offSpot.push({ marcherId: member.marcherId, reason: "offSpot" });
+            continue;
+        }
         const at = loopSpot(loop, walkEndSlot(n, slot, spots))!;
         moves.push({ marcherId: member.marcherId, x: at.x, y: at.y });
     }
-    let written: ShapeWalkWritten = { walking: [], straight: [] };
+    if (moves.length === 0)
+        refuse(
+            "no member of the shape stands on its spot where the walk starts",
+        );
+    let written: ShapeWalkWritten = { walking: [], straight: offSpot };
     const memberIds = new Set(moves.map((m) => m.marcherId));
     const result = await moveMarchersInTarget({
         db,
@@ -272,4 +281,64 @@ export async function walkShapeRound({
         },
     });
     return { ...written, moves: result };
+}
+
+/**
+ * A member added to the shape where a walk starts **joins** the walk (D6; the walk upkeep,
+ * `keepLinkedWalksTrueInTransaction`, finds who): its end spot at the walk's end is the spot
+ * `spots` on round the loop from its own, `at`, written as a canvas edit over the walk's move
+ * `range` (`moveMarchersInRangeInTransaction`, which adds it to the move); a hold of its there
+ * ends where the move starts, as an edit over a hold walks it (#1460); then its path and link
+ * (`writeShapeWalksInTransaction`). Returns its route, or null when its walk couldn't be written
+ * (the caller rolls the join back).
+ */
+export async function joinWalkInTransaction({
+    tx,
+    shapeKey,
+    range,
+    spots,
+    marcherId,
+    at,
+}: {
+    tx: DbTransaction;
+    shapeKey: number;
+    range: { start: number; end: number };
+    spots: number;
+    marcherId: number;
+    at: readonly [number, number];
+}): Promise<number | null> {
+    await moveMarchersInRangeInTransaction({
+        tx,
+        range,
+        moves: [{ marcherId, x: at[0], y: at[1] }],
+        keepUnchanged: true,
+    });
+    await trimHeldMarksUnderRowsInTransaction(tx, [marcherId]);
+    const written = await writeShapeWalksInTransaction({
+        tx,
+        shapeKey,
+        endBeat: range.end,
+        spots,
+        marcherIds: [marcherId],
+    });
+    return written.walking[0]?.routeId ?? null;
+}
+
+/**
+ * **Unlink from shape** (D6): the walks round a shape that `routeIds` hold stop following it, as
+ * one undo step. Only the link rows go, so everyone plays as before; the paths are the marchers'
+ * own from now on. A later part of a walk cut in two ends with the part before it
+ * (the walk upkeep). Returns the links that ended.
+ */
+export async function unlinkShapeWalks({
+    db,
+    routeIds,
+}: {
+    db: DbConnection;
+    routeIds: readonly number[];
+}): Promise<WalkLinkEnded[]> {
+    if (routeIds.length === 0) return [];
+    return await transactionWithHistory(db, "unlinkShapeWalks", (tx) =>
+        unlinkShapeWalksInTransaction(tx, routeIds),
+    );
 }
