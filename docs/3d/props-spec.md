@@ -691,19 +691,39 @@ rounded to the page. Printing behavior cues stays out of scope.
 
 ### Motion [02, 10]
 
-- A **stateless vertex-shader wave** driven by the show clock (`uCount`), a
-  per-instance phase seed, and the marcher's ground speed and turn rate, with
-  analytic normals, inserted before `skinning_vertex` in the existing
-  `onBeforeCompile` chain. Deterministic, so scrubbing and seeking stay exact.
-  No cloth simulation (WebGL2 has no GPU cloth path; CPU simulation is
-  stateful and breaks seeking). Baked caches (VAT) only later, for named flag
-  work such as tosses and spins [02].
-- Motion variant: **B, hang and billow**, from the silk prototype
-  (`prototype/silk-look`, `a7c7974f`): the silk hangs at rest and billows when
-  the performer moves [10].
+_This list describes what is built (the guard moves plan, "Silk", box E). Where it
+differs from ADR 0010 D-17 (what drives the silk, and the defaults that replace turn
+coupling and droop) it is **pending the ADR owner's agreement**._
+
+- A **stateless vertex-shader surface**, inserted before `skinning_vertex` in the
+  existing `onBeforeCompile` chain. Each row of the grid is a strip of cloth leaving the
+  pole, and it runs the way the force on it points: gravity, less the pole's own
+  acceleration, less the drag of the air it moves through. A belly and a traveling wave
+  ride on top and grow with the air's speed over the cloth. So a silk hangs toward the
+  ground at any pole angle, streams behind a performer who travels, trails a spin,
+  carries on for a moment when the pole stops and has settled a third of a second later,
+  and floats in a toss.
+- It is driven by the show clock, a per-instance phase seed, the way to the ground, the
+  pole's recent motion, and the performer's ground velocity and turn rate. The pole's
+  motion is not remembered from the frames before: each frame the CPU reads the silk's
+  bone from the bake at the current count and at two earlier instants (0.12 s and 0.30 s
+  back, in counts by the local tempo) and gives the shader where the hoist's two ends
+  were. Deterministic, so scrubbing, playing backward, seeking and video export draw the
+  same silk for the same count.
+- No cloth simulation (WebGL2 has no GPU cloth path; CPU simulation is stateful and
+  breaks seeking). Baked caches (VAT) only later, for named flag work [02].
+- It does not wrap the pole, fold, collide with itself or avoid the performer's body. It
+  stops at the ground under the performer's feet. No wind.
+- Each silk's drive is five texels of a small float texture, not vertex attributes: the
+  silk program uses 14 of the 16 attributes WebGL2 guarantees.
 - **Global defaults, not editable in the UI** [10]:
-  - Motion: amplitude 0.055 m, wavelength 0.9 m, wave speed 0.2 m/s, speed
-    coupling 0.25, turn coupling 0.05, droop at rest 0.5.
+  - Wave: amplitude 0.055 m, wavelength 0.9 m, wave speed 0.2 m/s, speed coupling 0.25.
+  - Hang and trail: windows 0.12 s (the cloth by the pole) and 0.30 s (the fly); the
+    silk streams at 45 degrees at 0.9 m/s; 0.8 of the pole's acceleration cancels
+    gravity, up to 30 m/s²; each strip follows the middle strip's motion by half; a pull
+    of 0.3 g toward the silk's own side of the pole; the silk hangs no closer to its
+    pole than 40 degrees (50 off square), reached over the first quarter of the fly;
+    it stops 2 cm above the ground.
   - Look: sheen 0, back-side print 1 (a single-sided silk shows the mirrored
     print at full strength), grid 24 × 16, swing silk at real size
     44 × 66 in.

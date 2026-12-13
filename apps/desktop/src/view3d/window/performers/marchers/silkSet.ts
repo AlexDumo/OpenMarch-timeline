@@ -25,8 +25,9 @@
  *   which way the ground is, how its performer travels) and wave phases are
  *   written from the count alone into a small float texture, five texels a
  *   silk, so a scrub back to a count draws the same silks as playing there.
- *   A texture, not attributes: the program already takes all 16 vertex
- *   attributes WebGL2 guarantees.
+ *   A texture, not attributes: the compiled program uses 14 of the 16 vertex
+ *   attribute slots WebGL2 guarantees (the instance matrix takes four), and
+ *   a drive is five more.
  * - A silk stops at the ground under its performer's feet.
  */
 import * as THREE from "three";

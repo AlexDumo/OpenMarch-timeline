@@ -147,7 +147,8 @@ Built in box A; checked here against the written technique.
   should the left hand be on the hip?
 - Which side a slam goes to, and how steep it should be.
 - Back angle, which reads as back and right.
-- Left angle and flat left: the silk stands up from the pole until the silk
-  physics hang it.
+- Left angle and flat left: the silk now hangs from the pole toward the
+  ground. At flat left and flat right a 54 in fly reaches the turf and lies
+  flat along it; whether the flats should be held higher is open.
 - The toss starting from flat right with no dip.
 - The four toss heights.

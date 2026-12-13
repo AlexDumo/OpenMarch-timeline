@@ -237,9 +237,9 @@ describe("silkMaterial", () => {
         );
         expect(vs).not.toContain("#include <skinning_vertex>");
         expect(shader.uniforms.uComposed).toBeDefined();
-        // the drive comes from a texture: the program is at WebGL2's 16
-        // guaranteed vertex attributes (position, normal, uv, the instance
-        // matrix's four, and these nine)
+        // the drive comes from a texture: the compiled program uses 14 of
+        // WebGL2's 16 guaranteed attribute slots (position, the instance
+        // matrix's four, and these nine), and a drive is five vectors
         expect(shader.uniforms.uSilkDrive).toBeDefined();
         expect(vs).toContain("silkDriveAt(uSilkDrive, int(aDrive + 0.5)");
         const own = vs.match(/^attribute \w+ a\w+;$/gm) ?? [];
