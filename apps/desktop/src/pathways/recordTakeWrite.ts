@@ -1,0 +1,83 @@
+import type { ExactPath } from "@openmarch/core";
+import type { DbConnection } from "@/db-functions/types";
+import { TimelineWriteError } from "@/db-functions/timelineErrors";
+import { moveMarchersInTarget } from "@/db-functions/timelineMoves";
+import { setExactPathAtCountInTransaction } from "@/db-functions/timelineExactPaths";
+import { timelineErrorMessage } from "@/timeline/timelineErrorMessages";
+
+/** What saving a take wrote: the marchers whose paths were saved, and why the others weren't */
+export interface TakeWritten {
+    readonly saved: readonly number[];
+    readonly skipped: ReadonlyMap<number, string>;
+}
+
+/**
+ * Writes a Record path take over `[start, end]` as one edit: each marcher moved to its end spot
+ * (`moves`) in the window's move, made or joined as a drag over it would (passing any flags
+ * inside), and its recorded walk (`paths`) stored as that move's exact path. A marcher who can't
+ * walk a recorded path there (a hold that ends it early, a follow move) keeps its old way there;
+ * the others' takes still save.
+ */
+export async function writeTake({
+    database,
+    start,
+    end,
+    paths,
+    moves,
+}: {
+    database: DbConnection;
+    start: number;
+    end: number;
+    paths: readonly { marcherId: number; path: ExactPath }[];
+    moves: readonly { marcherId: number; x: number; y: number }[];
+}): Promise<TakeWritten> {
+    const saved: number[] = [];
+    const skipped = new Map<number, string>();
+    await moveMarchersInTarget({
+        db: database,
+        target: { kind: "range", start, end },
+        moves: [...moves],
+        // Called with the count the edit wrote at, not a move: each walk goes to the move its
+        // marcher arrives in there
+        afterWrite: async (tx, beat, marcherIds) => {
+            let wrote = false;
+            for (const { marcherId, path } of paths) {
+                if (!marcherIds.includes(marcherId)) continue;
+                const refused = await exactPathRefusal(() =>
+                    setExactPathAtCountInTransaction({
+                        tx,
+                        beat,
+                        marcherId,
+                        path,
+                    }),
+                );
+                if (refused !== null) {
+                    skipped.set(marcherId, refused);
+                    continue;
+                }
+                if (!saved.includes(marcherId)) saved.push(marcherId);
+                wrote = true;
+            }
+            return wrote;
+        },
+    });
+    return { saved, skipped };
+}
+
+/**
+ * Runs a write that may refuse (a `TimelineWriteError` with text, thrown before it writes): its
+ * reason, or null when it wrote. Anything else is thrown on, failing the take's save.
+ */
+async function exactPathRefusal(
+    write: () => Promise<unknown>,
+): Promise<string | null> {
+    try {
+        await write();
+        return null;
+    } catch (error) {
+        // A refusal for the user (it carries its text) is checked before anything is written
+        if (error instanceof TimelineWriteError && error.text)
+            return timelineErrorMessage(error);
+        throw error;
+    }
+}
