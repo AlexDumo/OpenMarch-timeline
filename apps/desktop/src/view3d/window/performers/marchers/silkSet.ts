@@ -1,4 +1,4 @@
-// cspell:words glsl beginnormal skinbase skinnormal
+// cspell:words glsl beginnormal skinbase skinnormal highp
 /**
  * The flags' silks, drawn apart from the instruments (props-spec.md
  * section 7, ADR 0010 D-17): one instanced cloth mesh per detail tier for

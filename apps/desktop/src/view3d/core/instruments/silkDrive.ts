@@ -1,3 +1,4 @@
+// cspell:words highp
 /**
  * What moves a silk at a count ({@link SilkDriveInput}), worked out from
  * where its frame is now and where it was a short while ago: the guard moves
