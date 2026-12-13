@@ -44,7 +44,6 @@ import {
 import {
     dropRiderLanesInTransaction,
     drawnLanesOfTransitions,
-    lanesOfTransitions,
 } from "./timelineLanes";
 
 /**

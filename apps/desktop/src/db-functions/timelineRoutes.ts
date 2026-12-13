@@ -805,33 +805,17 @@ export async function planRouteCut(
     const A = resolver.explain(m, t.start_beat).origin;
     const B = await destinationOf(tx, t, row.slot_index);
     const geometry = JSON.parse(route.geometry) as RouteGeometry;
+    const at = { transitionId: t.id, slot: lane.slot_index, routeId: route.id };
+    const pB = (beat - t.start_beat) / (t.end_beat - t.start_beat);
     if (geometry.frame) {
         // R-21: a turning shape's rider (a frame, nothing drawn) is cut into its frame's two
-        // parts (`splitFrame`), which play the same as the whole. A path drawn inside a frame
-        // isn't cut yet
-        if (
-            route.exact_path !== null ||
-            geometry.points.length > 0 ||
-            geometry.toBulge !== undefined
-        )
-            refuse(routeRefusal.notYet(await moveNameOf(tx, t.timeline_id)));
-        return {
-            transitionId: t.id,
-            slot: lane.slot_index,
-            routeId: route.id,
-            ...cutFrame(
-                geometry,
-                A,
-                B,
-                (beat - t.start_beat) / (t.end_beat - t.start_beat),
-            ),
-        };
+        // parts (`splitFrame`), which play the same as the whole
+        await refuseDrawnInFrame(tx, t, route, geometry);
+        return { ...at, ...cutFrame(geometry, A, B, pB) };
     }
     if (route.exact_path !== null)
         return {
-            transitionId: t.id,
-            slot: lane.slot_index,
-            routeId: route.id,
+            ...at,
             ...cutExactPath(
                 JSON.parse(route.exact_path) as ExactPath,
                 A,
@@ -842,7 +826,6 @@ export async function planRouteCut(
         };
     // R-14 with the route's tensions and the ends it was drawn against (step 2)
     const path = routePath(A, geometry.points, B, geometry);
-    const pB = (beat - t.start_beat) / (t.end_beat - t.start_beat);
     const d = pB * path.L;
     const C = routePoint(path, pB);
     const far = (k: number) =>
@@ -851,9 +834,7 @@ export async function planRouteCut(
         .map((src, k) => ({ src, k }))
         .filter(({ src }) => src >= 0);
     return {
-        transitionId: t.id,
-        slot: lane.slot_index,
-        routeId: route.id,
+        ...at,
         C,
         ...cutHalves(
             geometry,
@@ -863,6 +844,21 @@ export async function planRouteCut(
             inner.filter(({ k }) => far(k)),
         ),
     };
+}
+
+/** R-21: a path drawn inside a turning shape's frame isn't cut at a count yet. */
+async function refuseDrawnInFrame(
+    tx: DbTransaction,
+    t: typeof schema.timeline_transitions.$inferSelect,
+    route: typeof schema.timeline_routes.$inferSelect,
+    geometry: RouteGeometry,
+) {
+    if (
+        route.exact_path !== null ||
+        geometry.points.length > 0 ||
+        geometry.toBulge !== undefined
+    )
+        refuse(routeRefusal.notYet(await moveNameOf(tx, t.timeline_id)));
 }
 
 /**

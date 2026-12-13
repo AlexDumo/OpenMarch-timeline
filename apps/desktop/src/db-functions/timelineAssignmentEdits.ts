@@ -28,7 +28,6 @@ import { text } from "@/timeline/timelineText";
 import {
     dropRiderLanesInTransaction,
     drawnLanesOfTransitions,
-    lanesOfTransitions,
     sweepOrphanRoutesInTransaction,
 } from "./timelineLanes";
 
