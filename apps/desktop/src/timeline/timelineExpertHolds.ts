@@ -17,8 +17,8 @@ import type { HeldMark } from "@/db-functions/timelineHeldMarks";
 /**
  * **Hold over the window** (the start flag to the playhead; holds, fork #476) as the UI runs it.
  * One undo step, and it says nothing when it holds everyone it was given: the timeline and the
- * field show the hold. Only the marchers it left alone get a toast, naming them and why (a shape
- * or follow-the-leader member keeps refusing, with a reason, until #434 / #504). A refusal is a
+ * field show the hold. Only the marchers it left alone get a toast, naming them and why (a
+ * follow-the-leader member keeps refusing, with a reason, until #434 / #504). A refusal is a
  * toast, never thrown.
  */
 
@@ -31,11 +31,6 @@ const SKIP_WORDS: Record<SkipReason, { key: string; defaultValue: string }> = {
         defaultValue:
             "{names}: already {heldLower} from the start flag to the playhead",
     },
-    shape: {
-        key: "timeline.expertHolds.shape",
-        defaultValue:
-            "{names}: in a shape between the start flag and the playhead",
-    },
     followLeader: {
         key: "timeline.expertHolds.followLeader",
         defaultValue:
@@ -45,10 +40,6 @@ const SKIP_WORDS: Record<SkipReason, { key: string; defaultValue: string }> = {
         key: "timeline.expertHolds.followLeaderOrder",
         defaultValue:
             "{names}: shares a curved move with a follow-the-leader order",
-    },
-    arrivalShape: {
-        key: "timeline.expertHolds.arrivalShape",
-        defaultValue: "{names}: the hold would start where a shape ends",
     },
     arrivalFollowLeader: {
         key: "timeline.expertHolds.arrivalFollowLeader",
@@ -132,8 +123,8 @@ export async function holdOverWindowOn(
 /**
  * What **Hold over the window** would make, for the bars while it's highlighted: for each selected
  * marcher it would change, from where the write would start it (`holdOverWindowStart`) to the
- * playhead. Null when it would change no one. A marcher only the command can rule out (a shape's
- * move, say) shows here and is skipped, and named, on the click.
+ * playhead. Null when it would change no one. A marcher only the command can rule out (a
+ * follow-the-leader move, say) shows here and is skipped, and named, on the click.
  *
  * @param rowsOf a marcher's moves
  * @param showStart where the show's first page starts

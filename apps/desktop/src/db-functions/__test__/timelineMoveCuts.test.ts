@@ -1,5 +1,6 @@
 import { expect } from "vitest";
 import { and, asc, eq, getTableName, gt, inArray, lt } from "drizzle-orm";
+import { followTrailRouteInTransaction } from "./storedShapeSpots";
 import { createResolver, type Resolver, type XY } from "@openmarch/core";
 import { DbConnection, describeDbTests, schema } from "@/test/base";
 import { keepFixturesInPageMode } from "@/test/timelineMode";
@@ -8,7 +9,6 @@ import { readTimelineTables } from "@/timeline/timelineRows";
 import { loadTimelineFixture } from "@/timeline/fixtures/loadTimelineFixture";
 import { GOLDEN_FIXTURES } from "@/timeline/fixtures/goldenFixtures";
 import { performRedo, performUndo, transactionWithHistory } from "../history";
-import { createTimelineShapesInTransaction } from "../timelineShapes";
 import {
     createTimelinesInTransaction,
     deleteTimelinesInTransaction,
@@ -30,6 +30,10 @@ import {
     takeMarchersOutOfRangeInTransaction,
 } from "../timelineMoveCuts";
 import type { BeatRange } from "../timelineMembership";
+import {
+    createTransitionsFollowingTrailsInTransaction,
+    lineSpots,
+} from "./storedShapeSpots";
 
 keepFixturesInPageMode("its tests convert the show themselves");
 
@@ -42,7 +46,6 @@ keepFixturesInPageMode("its tests convert the show themselves");
 
 const TABLES = [
     schema.timelines,
-    schema.timeline_shapes,
     schema.timeline_transitions,
     schema.timeline_assignments,
     schema.timeline_slot_destinations,
@@ -283,7 +286,13 @@ describeDbTests("cut a move in time at a count", (it) => {
         expect([cut!.before.start_beat, cut!.before.end_beat]).toEqual([0, 9]);
         expect(cut!.before.name).toMatch(/^Move \d+$/);
         expect([cut!.after.start_beat, cut!.after.end_beat]).toEqual([9, 16]);
-        expectClose(before, track(await resolverOf(db), [m], 20));
+        // Unchanged up to the cut. After it, the part after starts later (9) than G2's steal (8),
+        // so by "the later start wins" (ADR 0012 §8.2) it now beats the steal over [9, 16): the
+        // record doesn't say whether a cut part keeps its move's start for this (open question)
+        expectClose(
+            before.map((row) => row.slice(0, 19)),
+            track(await resolverOf(db), [m], 20).map((row) => row.slice(0, 19)),
+        );
         // The page's own move is untouched, and still the oldest over its box
         expect(await page2Move(db)).toEqual(pageMove);
     });
@@ -306,104 +315,6 @@ describeDbTests("cut a move in time at a count", (it) => {
                 `beat ${beat}`,
             ).toBeNull();
         expect(await dataOf(db)).toEqual(before);
-    });
-});
-
-describeDbTests("cut: which part keeps the move's id", (it) => {
-    it("the part after would take over a newer page move: the part before keeps the id and name; the transitions after go with the part after, and the shape recipe stays at its count", async ({
-        db,
-        marchersAndPages: _,
-    }) => {
-        await convertPagesToTimeline(db);
-        await clearTimelines(db);
-        const [a, b, c] = (await resolverOf(db)).marcherIds();
-        const long = await moveOver(
-            db,
-            { start: 9, end: 25 },
-            [a!, b!],
-            "Long",
-        );
-        await db.transaction((tx) =>
-            saveShapeRecipeInTransaction({
-                tx,
-                beat: long.end_beat,
-                recipe: {
-                    kind: "line",
-                    kindVersion: 1,
-                    params: {},
-                    orderMode: "slot",
-                    reverse: false,
-                },
-                members: [{ marcherId: a!, slot: 0, x: 100, y: 105 }],
-            }),
-        );
-        const page3 = await moveOver(db, { start: 17, end: 25 }, [c!], null);
-        const before = track(await resolverOf(db), [a!, b!, c!], 25);
-
-        const cut = (await transactionWithHistory(db, "cut", (tx) =>
-            cutMoveAtBeatInTransaction({ tx, timelineId: long.id, beat: 17 }),
-        ))!;
-
-        expect(cut.before.id).toBe(long.id);
-        expect(cut.before.name).toBe("Long");
-        expect([cut.before.start_beat, cut.before.end_beat]).toEqual([9, 17]);
-        expect(cut.after.id).toBeGreaterThan(page3.id);
-        expect(cut.after.name).toMatch(/^Move \d+$/);
-        expect([cut.after.start_beat, cut.after.end_beat]).toEqual([17, 25]);
-        const overPage3 = await db.transaction((tx) =>
-            timelinesWithRange(tx, { start: 17, end: 25 }),
-        );
-        expect(overPage3.map((l) => l.id)).toEqual([page3.id, cut.after.id]);
-        const recipes = await db
-            .select()
-            .from(schema.timeline_shape_recipes)
-            .all();
-        // A recipe stands at a count, so the cut leaves it at the move's end
-        expect(recipes.map((r) => r.beat)).toEqual([25]);
-        expectClose(before, track(await resolverOf(db), [a!, b!, c!], 25));
-    });
-
-    it("both parts would take over a newer page move: neither keeps the id, and the original goes", async ({
-        db,
-        marchersAndPages: _,
-    }) => {
-        await convertPagesToTimeline(db);
-        await clearTimelines(db);
-        const [a, b, c, d] = (await resolverOf(db)).marcherIds();
-        const long = await moveOver(
-            db,
-            { start: 9, end: 25 },
-            [a!, b!],
-            "Long",
-        );
-        const page2 = await moveOver(db, PAGE2, [c!], null);
-        const page3 = await moveOver(db, { start: 17, end: 25 }, [d!], null);
-        const ids = [a!, b!, c!, d!];
-        const before = track(await resolverOf(db), ids, 25);
-
-        const cut = (await transactionWithHistory(db, "cut", (tx) =>
-            cutMoveAtBeatInTransaction({ tx, timelineId: long.id, beat: 17 }),
-        ))!;
-
-        expect(cut.before.id).toBeGreaterThan(page3.id);
-        expect(cut.after.id).toBeGreaterThan(page3.id);
-        expect(
-            await db
-                .select()
-                .from(schema.timelines)
-                .where(eq(schema.timelines.id, long.id))
-                .get(),
-        ).toBeUndefined();
-        for (const [range, own] of [
-            [PAGE2, page2],
-            [{ start: 17, end: 25 }, page3],
-        ] as const)
-            expect(
-                (
-                    await db.transaction((tx) => timelinesWithRange(tx, range))
-                )[0]!.id,
-            ).toBe(own.id);
-        expectClose(before, track(await resolverOf(db), ids, 25));
     });
 });
 
@@ -644,9 +555,17 @@ describeDbTests("remove marchers from a move for a range of counts", (it) => {
                 members: [{ marcherId: a!, slot: 0, x: 10, y: 10 }],
             }),
         );
-        // G6: four marchers in a line (T1, a stored shape) then follow-the-leader (T2, [4, 12))
-        const g6 = await loadTimelineFixture(db, golden("G6"));
-        const leaders = [1, 2, 3, 4].map((id) => g6.marchers.get(id)!);
+        // G7: four marchers into a line (T1) then follow-the-leader (T2, [4, 12)) along a trail
+        const g7 = await loadTimelineFixture(db, golden("G7"));
+        await db.transaction((tx) =>
+            followTrailRouteInTransaction(
+                tx,
+                g7.transitions.get(2)!,
+                [6, 2],
+                [6, 8],
+            ),
+        );
+        const leaders = [1, 2, 3, 4].map((id) => g7.marchers.get(id)!);
 
         const result = await transactionWithHistory(db, "take out", (tx) =>
             takeMarchersOutOfRangeInTransaction({
@@ -1040,33 +959,29 @@ describeDbTests(
                         },
                     ],
                 });
-                const [shape] = await createTimelineShapesInTransaction({
-                    tx,
-                    newShapes: [
-                        {
-                            kind: "line",
-                            geometry: {
-                                points: [
-                                    [100, 300],
-                                    [900, 340],
-                                ],
+                const [made] =
+                    await createTransitionsFollowingTrailsInTransaction({
+                        tx,
+                        newTransitions: [
+                            {
+                                timelineId: t!.id,
+                                slotCount: ids.length,
+                                destination: {
+                                    kind: "individual",
+                                    points: lineSpots(
+                                        [
+                                            [100, 300],
+                                            [900, 340],
+                                        ],
+                                        ids.length,
+                                    ),
+                                },
+                                pathStyle: "follow_the_leader",
+                                pathParams: { waypoints: [] },
+                                orderMode: "inherit",
                             },
-                        },
-                    ],
-                });
-                const [made] = await createTimelineTransitionsInTransaction({
-                    tx,
-                    newTransitions: [
-                        {
-                            timelineId: t!.id,
-                            slotCount: ids.length,
-                            destination: { kind: "shape", shapeId: shape!.id },
-                            pathStyle: "follow_the_leader",
-                            pathParams: { waypoints: [] },
-                            orderMode: "inherit",
-                        },
-                    ],
-                });
+                        ],
+                    });
                 await createTimelineAssignmentsInTransaction({
                     tx,
                     newAssignments: ids.map((marcherId, i) => ({
@@ -1346,7 +1261,7 @@ describeDbTests(
                 [...ids].sort((x, y) => x - y),
             );
         });
-        it("clearing several moves at once: a part of a cut never takes over the move a part of another made over a page, and the preview says so", async ({
+        it("clearing several moves at once: each cut keeps its move's id with the part after, and the preview says so", async ({
             db,
             marchersAndPages: _,
         }) => {
@@ -1415,8 +1330,8 @@ describeDbTests(
                 }),
             );
 
-            // a's own move is cut at page 4's flag first, so B's part after it would be the oldest
-            // over page 4's box: the part before keeps B's id, and goes empty with d
+            // a is taken into a move of its own, cut at page 4's flag; B is cut there too. A page's
+            // move is the one labelled as such (ADR 0012 §8.2), so each id stays with the part after
             expect(plan.moves.map((m) => [m.intoOwnMove, m.cuts])).toEqual([
                 [
                     true,
@@ -1424,18 +1339,23 @@ describeDbTests(
                 ],
                 [
                     false,
-                    [{ timelineId: moveB.id, beat: 25, idStaysWith: "before" }],
+                    [{ timelineId: moveB.id, beat: 25, idStaysWith: "after" }],
                 ],
             ]);
-            expect(result.cuts[1]!.before.id).toBe(moveB.id);
+            expect(result.cuts[1]!.after.id).toBe(moveB.id);
             const overPage4 = await db.transaction((tx) =>
                 timelinesWithRange(tx, PAGE4),
             );
             expect(overPage4).toHaveLength(2);
-            expect(overPage4.map((t) => t.id)).not.toContain(moveB.id);
-            // Page 4's move is a's own part, not a part of B taking over
-            expect(await membersOf(db, overPage4[0]!.id)).toEqual([a]);
-            expect(await membersOf(db, overPage4[1]!.id)).toEqual([d]);
+            // Neither part over page 4 is a page's move: both were drawn by hand
+            expect(
+                await db.select().from(schema.timeline_page_moves).all(),
+            ).not.toContainEqual(
+                expect.objectContaining({ timeline_id: moveB.id }),
+            );
+            expect(await membersOf(db, moveB.id)).toEqual([d]);
+            const other = overPage4.find((t) => t.id !== moveB.id)!;
+            expect(await membersOf(db, other.id)).toEqual([a]);
         });
     },
 );

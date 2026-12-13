@@ -100,6 +100,8 @@ export interface TimelineInput {
      * tests; the app words it when it shows it (`describeMoveClips`)
      */
     readonly unnamed?: boolean;
+    /** A page's own move (`timeline_page_moves`, ADR 0012 §8.2), not one drawn by hand */
+    readonly page?: boolean;
     readonly color: string;
     readonly startBeatIndex: number;
     readonly endBeatIndex: number;

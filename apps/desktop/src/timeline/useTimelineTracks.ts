@@ -32,13 +32,14 @@ export async function readTimelineViewTables(
         .from(schema.timeline_assignments)
         .orderBy(asc(schema.timeline_assignments.id))
         .all();
-    const shapes = await db
-        .select({
-            id: schema.timeline_shapes.id,
-            name: schema.timeline_shapes.name,
-        })
-        .from(schema.timeline_shapes)
-        .all();
+    const pageMoves = new Set(
+        (
+            await db
+                .select({ id: schema.timeline_page_moves.timeline_id })
+                .from(schema.timeline_page_moves)
+                .all()
+        ).map((r) => r.id),
+    );
     const marchers = await db
         .select({
             id: schema.marchers.id,
@@ -53,18 +54,17 @@ export async function readTimelineViewTables(
             name: t.name,
             start: t.start_beat,
             end: t.end_beat,
+            page: pageMoves.has(t.id),
         })),
         transitions: transitions.map((t) => ({
             id: t.id,
             timelineId: t.timeline_id,
-            destShapeId: t.dest_shape_id,
             slotCount: t.slot_count,
             start: t.start_beat,
             end: t.end_beat,
             trail: t.path_style === "follow_the_leader" && t.route_id !== null,
         })),
         assignments: assignments.map(assignmentFromRow),
-        shapes,
         marchers: marchers.map((m) => ({
             id: m.id,
             label: `${m.drill_prefix}${m.drill_order}`,

@@ -12,7 +12,6 @@ import {
     marcherFromImage,
     removeSlotDestination,
     routeFromImage,
-    shapeFromImage,
     slotDestinationFromImage,
     transitionFromImage,
     withPoints,
@@ -22,16 +21,16 @@ import {
 
 /**
  * The resolver host for one open file (ADR 0012 §4, spec §10.2): the resolver plus the
- * post-commit mirror it reads marchers, shapes and transitions from.
+ * post-commit mirror it reads marchers and transitions from.
  *
- * The resolver keeps a reference to `snapshot` and reads `marchers`, `shapes`, `transitions`, `routes` and `lanes`
+ * The resolver keeps a reference to `snapshot` and reads `marchers`, `transitions`, `routes` and `lanes`
  * from it on every batch, so the mirror is updated in place, and always before
  * `resolver.notify`. `snapshot.assignments` is only the cold build's input: the resolver keeps
  * its own assignment index, updated from the batches.
  */
 export interface TimelineHost {
     readonly snapshot: TimelineSnapshot;
-    /** Individually placed destinations behind the shapeless transitions' `points` */
+    /** Individually placed destinations behind the transitions' `points` */
     readonly destinations: SlotDestinationIndex;
     /** Marcher homes by id, behind `snapshot.marchers` */
     readonly homes: Map<number, XY>;
@@ -74,13 +73,6 @@ export function applyBatchToMirror(
                     const m = marcherFromImage(change.after);
                     homes.set(m.id, m.home);
                 } else homes.delete(change.rowId);
-                break;
-            case "shapes":
-                if (change.after)
-                    snapshot.shapes[change.rowId] = shapeFromImage(
-                        change.after,
-                    );
-                else delete snapshot.shapes[change.rowId];
                 break;
             case "transitions":
                 if (change.after)

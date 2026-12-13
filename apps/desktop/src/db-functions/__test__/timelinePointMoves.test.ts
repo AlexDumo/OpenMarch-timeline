@@ -74,7 +74,6 @@ const madeInTimelineMode = async (db: DbConnection) => {
         "timeline_slot_destinations",
         "timeline_assignments",
         "timeline_transitions",
-        "timeline_shapes",
         "timelines",
     ])
         await db.run(sql.raw(`DELETE FROM ${table}`));

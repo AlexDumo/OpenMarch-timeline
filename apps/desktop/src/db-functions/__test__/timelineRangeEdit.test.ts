@@ -9,17 +9,15 @@ import {
     TimelineCommitViolationError,
     TimelineWriteError,
     createTimelineAssignmentsInTransaction,
-    createTimelineShapesInTransaction,
     createTimelineTransitionsInTransaction,
     createTimelinesInTransaction,
     deleteTimelineTransitionsInTransaction,
     mapDbErrors,
-    setTimelineTransitionDestinationInTransaction,
     setTimelineTransitionRangeInTransaction,
     subscribeTimelineChanges,
-    updateTimelineShapesInTransaction,
     updateTimelineTransitionsInTransaction,
 } from "../index";
+import { lineSpots } from "./storedShapeSpots";
 
 /**
  * The R-E1 range procedure and the write-path storage tests (docs/timeline/phases/
@@ -35,7 +33,6 @@ import {
 const tablesToCheck = [
     schema.marchers,
     schema.timelines,
-    schema.timeline_shapes,
     schema.timeline_transitions,
     schema.timeline_assignments,
     schema.timeline_slot_destinations,
@@ -111,25 +108,9 @@ const recordBatches = async (run: () => Promise<unknown>) => {
     return batches;
 };
 
-const LINE = {
-    kind: "line",
-    geometry: {
-        points: [
-            [0, 0],
-            [10, 0],
-        ],
-    },
-} as const;
-
-const block = (rows: number, cols: number) =>
-    ({
-        kind: "block",
-        geometry: { origin: [0, 0], rows, cols, spacing: [2, 2] },
-    }) as const;
-
 /**
- * One edit: 4 marchers, a timeline [8, 24), a line shape, and transition T spanning it (C-11) with
- * 4 slots on the line. Its assignments (ids 1 to 4):
+ * One edit: 4 marchers, a timeline [8, 24), and transition T spanning it (C-11) with 4 slots, their
+ * end spots along a line. Its assignments (ids 1 to 4):
  *
  * - 1: marcher 1, `[8, 24)`, anchored at both ends;
  * - 2: marcher 2, `[12, 20)`, unanchored;
@@ -150,10 +131,6 @@ const seed = (db: DbConnection) =>
             newTimelines: [{ name: "Opener", startBeat: 8, endBeat: 24 }],
             tx,
         });
-        const [shape] = await createTimelineShapesInTransaction({
-            newShapes: [LINE],
-            tx,
-        });
         const [t] = await createTimelineTransitionsInTransaction({
             newTransitions: [
                 {
@@ -161,7 +138,16 @@ const seed = (db: DbConnection) =>
                     startBeat: 8,
                     endBeat: 24,
                     slotCount: 4,
-                    destination: { kind: "shape", shapeId: shape!.id },
+                    destination: {
+                        kind: "individual",
+                        points: lineSpots(
+                            [
+                                [0, 0],
+                                [10, 0],
+                            ],
+                            4,
+                        ),
+                    },
                 },
             ],
             tx,
@@ -182,7 +168,7 @@ const seed = (db: DbConnection) =>
             })),
             tx,
         });
-        return { timelineId: timeline!.id, shapeId: shape!.id, t: t!.id };
+        return { timelineId: timeline!.id, t: t!.id };
     });
 
 /** A new timeline over `[start, end)`, for a transition that spans it (C-11). */
@@ -252,7 +238,7 @@ describeDbTests("timeline range edit (R-E1) and write-path storage", (it) => {
         testWithHistory(
             "QA-DB-24: stretching into a same-layer neighbor is rejected with E-A3",
             async ({ db }) => {
-                const { shapeId, t } = await seed(db);
+                const { t } = await seed(db);
                 await transactionWithHistory(db, "neighbor", async (tx) => {
                     const [u] = await createTimelineTransitionsInTransaction({
                         newTransitions: [
@@ -261,7 +247,10 @@ describeDbTests("timeline range edit (R-E1) and write-path storage", (it) => {
                                 startBeat: 24,
                                 endBeat: 40,
                                 slotCount: 1,
-                                destination: { kind: "shape", shapeId },
+                                destination: {
+                                    kind: "individual",
+                                    points: [[10, 0]],
+                                },
                             },
                         ],
                         tx,
@@ -286,7 +275,7 @@ describeDbTests("timeline range edit (R-E1) and write-path storage", (it) => {
         testWithHistory(
             "the timeline and every transition in it move together (C-11)",
             async ({ db }) => {
-                const { timelineId, shapeId, t } = await seed(db);
+                const { timelineId, t } = await seed(db);
                 const [sibling] = await transactionWithHistory(
                     db,
                     "sibling",
@@ -296,7 +285,10 @@ describeDbTests("timeline range edit (R-E1) and write-path storage", (it) => {
                                 {
                                     timelineId,
                                     slotCount: 1,
-                                    destination: { kind: "shape", shapeId },
+                                    destination: {
+                                        kind: "individual",
+                                        points: [[0, 0]],
+                                    },
                                 },
                             ],
                             tx,
@@ -319,7 +311,7 @@ describeDbTests("timeline range edit (R-E1) and write-path storage", (it) => {
         testWithHistory(
             "an edit that leaves a transition off its timeline's range is refused at commit (E-T1, C-11), and a missing transition with E-ARGS",
             async ({ db }) => {
-                const { shapeId } = await seed(db);
+                await seed(db);
                 const before = await snapshot(db);
                 // The row triggers allow a transition inside its timeline, so write one past the
                 // write functions' check; the commit check refuses the whole edit
@@ -328,18 +320,26 @@ describeDbTests("timeline range edit (R-E1) and write-path storage", (it) => {
                     "partial",
                     async (tx) => {
                         const timelineId = await timelineOver(tx, 32, 64);
-                        await tx
+                        const made = await tx
                             .insert(schema.timeline_transitions)
                             .values({
                                 timeline_id: timelineId,
-                                dest_shape_id: shapeId,
                                 path_style: "direct",
                                 order_mode: "inherit",
                                 slot_count: 1,
                                 start_beat: 32,
                                 end_beat: 48,
                             })
-                            .run();
+                            .returning({ id: schema.timeline_transitions.id })
+                            .get();
+                        await tx
+                            .insert(schema.timeline_slot_destinations)
+                            .values({
+                                transition_id: made.id,
+                                slot_index: 0,
+                                x: 0,
+                                y: 0,
+                            });
                     },
                 ).then(
                     () => undefined,
@@ -445,7 +445,7 @@ describeDbTests("timeline range edit (R-E1) and write-path storage", (it) => {
                 },
             ]);
 
-            // The delete: every assignment explicitly, then the transition (C-1)
+            // The delete: every assignment explicitly, its end spots, then the transition (C-1)
             const deletes = changes.slice(3);
             expect(deletes.every((c) => c.after === null)).toBe(true);
             expect(
@@ -460,7 +460,14 @@ describeDbTests("timeline range edit (R-E1) and write-path storage", (it) => {
                 before: expect.objectContaining({ start: 8, end: 32 }),
                 after: null,
             });
-            expect(deletes).toHaveLength(before.length + 1);
+            // ...and its 4 slots' end spots (C-1)
+            expect(
+                deletes.filter(
+                    (c) =>
+                        c.table !== "assignments" && c.table !== "transitions",
+                ),
+            ).toHaveLength(4);
+            expect(deletes).toHaveLength(before.length + 4 + 1);
             expect(
                 await db.select().from(schema.timeline_assignments).all(),
             ).toEqual([]);
@@ -593,44 +600,11 @@ describeDbTests("timeline range edit (R-E1) and write-path storage", (it) => {
         });
     });
 
-    describe("QA-DB-25: I-S1 and I-T2 in the app write path", () => {
+    describe("QA-DB-25: I-T2 in the app write path", () => {
         testWithHistory(
-            "geometry that doesn't fit its kind and params that don't fit the style are rejected",
+            "params that don't fit the style are rejected",
             async ({ db }) => {
-                const { timelineId, shapeId, t } = await seed(db);
-                // A line's geometry under the circle kind
-                await expectRejected(db, "E-S1", () =>
-                    transactionWithHistory(db, "c", (tx) =>
-                        createTimelineShapesInTransaction({
-                            newShapes: [
-                                {
-                                    kind: "circle",
-                                    geometry: LINE.geometry as never,
-                                },
-                            ],
-                            tx,
-                        }),
-                    ),
-                );
-                // A block without spacing
-                await expectRejected(db, "E-S1", () =>
-                    transactionWithHistory(db, "u", (tx) =>
-                        updateTimelineShapesInTransaction({
-                            modifiedShapes: [
-                                {
-                                    id: shapeId,
-                                    kind: "block",
-                                    geometry: {
-                                        origin: [0, 0],
-                                        rows: 2,
-                                        cols: 2,
-                                    } as never,
-                                },
-                            ],
-                            tx,
-                        }),
-                    ),
-                );
+                const { timelineId, t } = await seed(db);
                 // Waypoints on an arc
                 await expectRejected(db, "E-P1", () =>
                     transactionWithHistory(db, "c", (tx) =>
@@ -641,7 +615,10 @@ describeDbTests("timeline range edit (R-E1) and write-path storage", (it) => {
                                     slotCount: 1,
                                     pathStyle: "arc",
                                     pathParams: { waypoints: [[1, 1]] },
-                                    destination: { kind: "shape", shapeId },
+                                    destination: {
+                                        kind: "individual",
+                                        points: [[1, 1]],
+                                    },
                                 },
                             ],
                             tx,
@@ -667,177 +644,6 @@ describeDbTests("timeline range edit (R-E1) and write-path storage", (it) => {
         );
     });
 
-    describe("block shapes: E-T3/E-T4 (PR #10 follow-up)", () => {
-        /**
-         * The seed, plus a 2x2 block (capacity 4), a shapeless 2-slot transition spanning a new
-         * timeline [32, 48), and an empty timeline [48, 64) (`timelineId` now names it).
-         */
-        const seedBlocks = async (db: DbConnection) => {
-            const seeded = await seed(db);
-            return await transactionWithHistory(db, "blocks", async (tx) => {
-                const [blockShape] = await createTimelineShapesInTransaction({
-                    newShapes: [block(2, 2)],
-                    tx,
-                });
-                const [individual] =
-                    await createTimelineTransitionsInTransaction({
-                        newTransitions: [
-                            {
-                                timelineId: await timelineOver(tx, 32, 48),
-                                startBeat: 32,
-                                endBeat: 48,
-                                slotCount: 2,
-                                destination: {
-                                    kind: "individual",
-                                    points: [
-                                        [1, 1],
-                                        [2, 2],
-                                    ],
-                                },
-                            },
-                        ],
-                        tx,
-                    });
-                return {
-                    ...seeded,
-                    timelineId: await timelineOver(tx, 48, 64),
-                    blockId: blockShape!.id,
-                    individualId: individual!.id,
-                };
-            });
-        };
-
-        testWithHistory("on create", async ({ db }) => {
-            const { timelineId, blockId } = await seedBlocks(db);
-            const base = {
-                timelineId,
-                startBeat: 48,
-                endBeat: 64,
-                destination: { kind: "shape", shapeId: blockId } as const,
-            };
-            await expectRejected(db, "E-T3/E-T4", () =>
-                transactionWithHistory(db, "ftl", (tx) =>
-                    createTimelineTransitionsInTransaction({
-                        newTransitions: [
-                            {
-                                ...base,
-                                slotCount: 2,
-                                pathStyle: "follow_the_leader",
-                                pathParams: { waypoints: [] },
-                            },
-                        ],
-                        tx,
-                    }),
-                ),
-            );
-            await expectRejected(db, "E-T3/E-T4", () =>
-                transactionWithHistory(db, "over", (tx) =>
-                    createTimelineTransitionsInTransaction({
-                        newTransitions: [{ ...base, slotCount: 5 }],
-                        tx,
-                    }),
-                ),
-            );
-            // Exactly at capacity is fine (QA-DB-16)
-            await transactionWithHistory(db, "full", (tx) =>
-                createTimelineTransitionsInTransaction({
-                    newTransitions: [{ ...base, slotCount: 4 }],
-                    tx,
-                }),
-            );
-        });
-
-        testWithHistory("on a switch to the block", async ({ db }) => {
-            const { t, blockId, individualId } = await seedBlocks(db);
-            // Individual points to a block too small for 2 slots
-            const [small] = await transactionWithHistory(db, "small", (tx) =>
-                createTimelineShapesInTransaction({
-                    newShapes: [block(1, 1)],
-                    tx,
-                }),
-            );
-            await expectRejected(db, "E-T3/E-T4", () =>
-                transactionWithHistory(db, "switch", (tx) =>
-                    setTimelineTransitionDestinationInTransaction({
-                        transitionId: individualId,
-                        destination: { kind: "shape", shapeId: small!.id },
-                        tx,
-                    }),
-                ),
-            );
-            // A follow-the-leader transition from its line to the block
-            await transactionWithHistory(db, "ftl", (tx) =>
-                updateTimelineTransitionsInTransaction({
-                    modifiedTransitions: [
-                        {
-                            id: t,
-                            pathStyle: "follow_the_leader",
-                            pathParams: { waypoints: [] },
-                        },
-                    ],
-                    tx,
-                }),
-            );
-            await expectRejected(db, "E-T3/E-T4", () =>
-                transactionWithHistory(db, "switch", (tx) =>
-                    setTimelineTransitionDestinationInTransaction({
-                        transitionId: t,
-                        destination: { kind: "shape", shapeId: blockId },
-                        tx,
-                    }),
-                ),
-            );
-        });
-
-        testWithHistory("on a shape or transition update", async ({ db }) => {
-            const { blockId, individualId } = await seedBlocks(db);
-            await transactionWithHistory(db, "use", (tx) =>
-                setTimelineTransitionDestinationInTransaction({
-                    transitionId: individualId,
-                    destination: { kind: "shape", shapeId: blockId },
-                    tx,
-                }),
-            );
-            // QA-DB-21: the block shrinks below the transition's 2 slots
-            await expectRejected(db, "E-T3/E-T4", () =>
-                transactionWithHistory(db, "reshape", (tx) =>
-                    updateTimelineShapesInTransaction({
-                        modifiedShapes: [
-                            { id: blockId, geometry: block(1, 1).geometry },
-                        ],
-                        tx,
-                    }),
-                ),
-            );
-            // The transition grows past the block's 4 slots
-            await expectRejected(db, "E-T3/E-T4", () =>
-                transactionWithHistory(db, "grow", (tx) =>
-                    updateTimelineTransitionsInTransaction({
-                        modifiedTransitions: [
-                            { id: individualId, slotCount: 5 },
-                        ],
-                        tx,
-                    }),
-                ),
-            );
-            // The transition becomes follow-the-leader on the block
-            await expectRejected(db, "E-T3/E-T4", () =>
-                transactionWithHistory(db, "ftl", (tx) =>
-                    updateTimelineTransitionsInTransaction({
-                        modifiedTransitions: [
-                            {
-                                id: individualId,
-                                pathStyle: "follow_the_leader",
-                                pathParams: { waypoints: [] },
-                            },
-                        ],
-                        tx,
-                    }),
-                ),
-            );
-        });
-    });
-
     describe("other trigger rejections and duplicate ids (PR #10 follow-ups)", () => {
         testWithHistory(
             "E-A2: shrinking slot_count below an occupied slot",
@@ -847,7 +653,17 @@ describeDbTests("timeline range edit (R-E1) and write-path storage", (it) => {
                 await expectRejected(db, "E-A2", () =>
                     transactionWithHistory(db, "shrink", (tx) =>
                         updateTimelineTransitionsInTransaction({
-                            modifiedTransitions: [{ id: t, slotCount: 3 }],
+                            modifiedTransitions: [
+                                {
+                                    id: t,
+                                    slotCount: 3,
+                                    points: [
+                                        [0, 0],
+                                        [5, 0],
+                                        [10, 0],
+                                    ],
+                                },
+                            ],
                             tx,
                         }),
                     ),
@@ -860,13 +676,13 @@ describeDbTests("timeline range edit (R-E1) and write-path storage", (it) => {
             async ({ db }) => {
                 const { t } = await seed(db);
                 const error = await expectRejected(db, "E-T6", () =>
-                    transactionWithHistory(db, "pointOnShaped", (tx) =>
+                    transactionWithHistory(db, "pointPastSlots", (tx) =>
                         mapDbErrors(() =>
                             tx
                                 .insert(schema.timeline_slot_destinations)
                                 .values({
                                     transition_id: t,
-                                    slot_index: 0,
+                                    slot_index: 4,
                                     x: 1,
                                     y: 1,
                                 }),
@@ -881,24 +697,13 @@ describeDbTests("timeline range edit (R-E1) and write-path storage", (it) => {
         testWithHistory(
             "an update that names one row twice is refused with E-ARGS",
             async ({ db }) => {
-                const { t, shapeId } = await seed(db);
+                const { t } = await seed(db);
                 await expectRejected(db, "E-ARGS", () =>
                     transactionWithHistory(db, "dup", (tx) =>
                         updateTimelineTransitionsInTransaction({
                             modifiedTransitions: [
                                 { id: t, orderMode: "slot" },
                                 { id: t, slotCount: 5 },
-                            ],
-                            tx,
-                        }),
-                    ),
-                );
-                await expectRejected(db, "E-ARGS", () =>
-                    transactionWithHistory(db, "dup", (tx) =>
-                        updateTimelineShapesInTransaction({
-                            modifiedShapes: [
-                                { id: shapeId, name: "A" },
-                                { id: shapeId, name: "B" },
                             ],
                             tx,
                         }),

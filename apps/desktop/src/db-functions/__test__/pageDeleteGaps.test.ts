@@ -32,7 +32,6 @@ const TABLES = [
     schema.marchers,
     schema.tag_appearances,
     schema.timelines,
-    schema.timeline_shapes,
     schema.timeline_transitions,
     schema.timeline_assignments,
     schema.timeline_slot_destinations,
@@ -57,7 +56,6 @@ const madeInTimelineMode = async (db: DbConnection) => {
         "timeline_slot_destinations",
         "timeline_assignments",
         "timeline_transitions",
-        "timeline_shapes",
         "timelines",
     ])
         await db.run(sql.raw(`DELETE FROM ${table}`));
@@ -107,30 +105,32 @@ describeDbTests(
             return { a: a!, b: b! };
         };
 
-        it("Delete page and its moves on page 2 keeps the user's window move over pages 1-2 (V-149)", async ({
+        it("Delete page and its moves on page 2 cuts the window move over pages 1-2 at page 2's start", async ({
             db,
             marchersAndPages: _,
         }) => {
             const { a } = await windowOverPages1And2(db);
+            const cutSpot = (await resolverOf(db)).positionAt(a, 9);
 
             const result = await deletePagesWithMoves({
                 db,
                 pageIds: new Set([2]),
             });
 
-            // It starts before page 2's box, so it isn't page 2's move: it stays, and still ends at
-            // beat 17, now page 1's flag
-            expect(await rowsOf(db, a)).toEqual([[1, 17, 0]]);
-            expect(await timelineRanges(db)).toEqual([[1, 17]]);
+            // ADR 0012 §8.2: the window crosses page 2's start, so it is cut at 9 and its part inside
+            // page 2 goes. Page 1 takes page 2's box, but the part left keeps its counts: it ends
+            // on the cut count, and the marcher stands there
+            expect(await rowsOf(db, a)).toEqual([[1, 9, 0]]);
+            expect(await timelineRanges(db)).toEqual([[1, 9]]);
             const after = await resolverOf(db);
-            for (const beat of [17, 25, 49])
-                expect(after.positionAt(a, beat)).toEqual([300, 200]);
-            // Page 1's flag (9 before, 17 now) went from partway along the move to its end; later
-            // pages keep their look
-            expect(result.changedPages.map((p) => p.id)).toEqual([1]);
+            for (const beat of [9, 17, 25, 49])
+                expect(after.positionAt(a, beat)).toEqual(cutSpot);
+            // Page 1 still shows the spot it showed at its flag (9 then); the window's end spot is
+            // gone, so every later page shows something else
+            expect(result.changedPages.map((p) => p.id)).toEqual([3, 4, 5, 6]);
         });
 
-        it("a window over pages 1-3 stays when page 3 is deleted with its moves", async ({
+        it("a window over pages 1-3 is cut when page 3 is deleted with its moves", async ({
             db,
             marchersAndPages: _,
         }) => {
@@ -142,13 +142,16 @@ describeDbTests(
                 moves: [{ marcherId: a!, x: 300, y: 200 }],
             });
             expect(await rowsOf(db, a!)).toEqual([[1, 25, 0]]);
+            const cutSpot = (await resolverOf(db)).positionAt(a!, 17);
 
             await deletePagesWithMoves({ db, pageIds: new Set([3]) });
 
-            expect(await rowsOf(db, a!)).toEqual([[1, 25, 0]]);
-            expect((await resolverOf(db)).positionAt(a!, 49)).toEqual([
-                300, 200,
-            ]);
+            // Cut at page 3's start (17), its part inside page 3 goes; page 2 takes page 3's box,
+            // and the part left keeps its counts, ending on the cut count
+            expect(await rowsOf(db, a!)).toEqual([[1, 17, 0]]);
+            const after = await resolverOf(db);
+            for (const beat of [17, 25, 49])
+                expect(after.positionAt(a!, beat)).toEqual(cutSpot);
         });
 
         it("a move inside the deleted page's box still goes with it, next to a kept window", async ({
@@ -171,12 +174,12 @@ describeDbTests(
 
             await deletePagesWithMoves({ db, pageIds: new Set([2]) });
 
-            expect(await rowsOf(db, a!)).toEqual([[1, 17, 0]]);
+            expect(await rowsOf(db, a!)).toEqual([[1, 9, 0]]);
             expect(await rowsOf(db, b!)).toEqual([]);
             expect((await resolverOf(db)).positionAt(b!, 25)).toEqual(homeB);
         });
 
-        it("deleting a page inside the window (not at its end) keeps the move, which ends a page earlier", async ({
+        it("deleting a page inside the window (not at its end) cuts the move at both its edges", async ({
             db,
             marchersAndPages: _,
         }) => {
@@ -188,13 +191,21 @@ describeDbTests(
                 moves: [{ marcherId: a!, x: 300, y: 200 }],
             });
 
+            const cutSpot = (await resolverOf(db)).positionAt(a!, 9);
+
             await deletePagesWithMoves({ db, pageIds: new Set([2]) });
 
-            // Page 1 takes page 2's beats; the window's end flag (page 3's) stays at 25
-            expect(await rowsOf(db, a!)).toEqual([[1, 25, 0]]);
-            expect((await resolverOf(db)).positionAt(a!, 25)).toEqual([
-                300, 200,
+            // Cut at 9 and 17, the part inside page 2 goes. Page 1 takes page 2's beats, but the
+            // first part keeps its counts and ends at 9, where the marcher stands until the last
+            // part, which keeps the window's end at 25
+            expect(await rowsOf(db, a!)).toEqual([
+                [1, 9, 0],
+                [17, 25, 0],
             ]);
+            const after = await resolverOf(db);
+            expect(after.positionAt(a!, 9)).toEqual(cutSpot);
+            expect(after.positionAt(a!, 17)).toEqual(cutSpot);
+            expect(after.positionAt(a!, 25)).toEqual([300, 200]);
         });
 
         it("Delete page (the flag delete) keeps the window move and every later page's look", async ({
@@ -209,7 +220,7 @@ describeDbTests(
             ]);
         });
 
-        it("drawn over stored page moves, the window sits at layer 1 and stays", async ({
+        it("drawn over stored page moves, the window sits at layer 1 and is cut with them", async ({
             db,
             marchersAndPages: _,
         }) => {
@@ -237,16 +248,21 @@ describeDbTests(
                 [9, 17, 0],
             ]);
 
+            const cutSpot = (await resolverOf(db)).positionAt(a!, 9);
+
             await deletePagesWithMoves({ db, pageIds: new Set([2]) });
 
-            // Page 2's own page move goes; the window (a track) stays
+            // Page 2's own move goes, and so does the window's part inside page 2 (cut at 9). Page 1
+            // takes page 2's box, so its own move runs to 17; the window's first part keeps its
+            // counts and ends at 9 (ADR 0012 §8.2), and page 1's move takes the marcher on to its
+            // spot at 17
             expect(await rowsOf(db, a!)).toEqual([
                 [1, 17, 0],
-                [1, 17, 1],
+                [1, 9, 1],
             ]);
-            expect((await resolverOf(db)).positionAt(a!, 17)).toEqual([
-                300, 200,
-            ]);
+            const after = await resolverOf(db);
+            expect(after.positionAt(a!, 9)).toEqual(cutSpot);
+            expect(after.positionAt(a!, 17)).toEqual([100, 100]);
         });
 
         it("Undo brings the window move back", async ({

@@ -12,8 +12,12 @@ import {
     createOwnTransitionsInTransaction,
     type BeatRange,
 } from "./timelineMembership";
-import { createRangeTimelineInTransaction } from "./timelineMoveNames";
-import { createTimelinesInTransaction, findTimelineByRange } from "./timelines";
+import {
+    createRangeTimelineInTransaction,
+    pageMoveTimelineInTransaction,
+} from "./timelineMoveNames";
+import { pageHolding, readPageMoveIds } from "./timelinePageMoves";
+import { placeholderLayer } from "./timelineLayers";
 import { readPageGrid } from "./timelineRipple";
 import { updateTimelineSlotDestinationInTransaction } from "./timelineTransitions";
 import { clearOwnPageMoves } from "./timelineMoveHelpers";
@@ -71,10 +75,10 @@ import { text } from "@/timeline/timelineText";
  *
  * Positions ("r's end", "the held position", "where r starts") are the resolver's, read once
  * from the rows the edit sees before anything is written, and only when an edit reads one. New
- * moves go on the layer of the move they replace or follow (0 when the marcher has none in the
- * box), never `stealLayer`: nothing in a simple box overlaps them. They get their own one-slot
- * `direct` transition (C-11) in the timeline over their range, reused when one is stored (C-12)
- * and created otherwise. A converted page's shared transition the edit leaves is compacted, one it
+ * moves get their own one-slot `direct` transition (C-11) in the page's own move over their range
+ * (`pageMoveTimelineInTransaction`): both halves of a point are moves the page made, labelled as
+ * such (ADR 0012 §8.2). Their layers are worked out from the rule at the end of the edit
+ * (`keepLayersTrueInTransaction`), never chosen here. A converted page's shared transition the edit leaves is compacted, one it
  * empties is deleted, and a timeline left with no transition is deleted (`clearOwnPageMoves` with
  * `tidyShared`), so Basic makes no vacant slot. (Compaction stops at a last slot that was already
  * vacant, and skips a transition sharing a marcher with an inheriting follow-the-leader one; their
@@ -94,7 +98,6 @@ interface NewMove {
     start: number;
     end: number;
     point: XY;
-    layer: number;
     /**
      * The move (not a page's, UI-25) this is a part of: it goes into a move of its own over its
      * range, never into the timeline a page box there stands for (`splitMovesAtBeatInTransaction`)
@@ -249,13 +252,11 @@ const setEnding = (
         start: row.start,
         end: row.end,
         point,
-        layer: row.layer,
     });
 };
 
 /**
- * Plans `first` and `second` (meeting at `first.end`) as one move arriving where `second` did, on
- * `first`'s layer.
+ * Plans `first` and `second` (meeting at `first.end`) as one move arriving where `second` did.
  *
  * A merge that would go nowhere (arriving where `first` starts) is deleted instead, so the marcher
  * holds there as it did before the point was set, and the hold's end isn't left as a tick. Moves
@@ -301,7 +302,6 @@ const planMerge = async (
         start: first.start,
         end: second.end,
         point,
-        layer: first.layer,
     });
 };
 
@@ -309,14 +309,14 @@ const planMerge = async (
  * The hold `[g0, g1)` a point at `beat` is in: from the last move's end (or the page's start) to
  * the next move (or flag). A Held hold ending in it ends it there instead, so the move leaves
  * where the hold ends (leaving early, holds decision 6), and one starting in it stops the stay
- * where it starts. `layer` is the layer of the move before or after it.
+ * where it starts.
  */
 const holdAround = (
     rows: readonly BasicRow[],
     marks: readonly { start: number; end: number }[],
     box: Box,
     beat: number,
-): { g0: number; g1: number; layer: number } => {
+): { g0: number; g1: number } => {
     const before = rows.filter((r) => r.end < beat);
     const previous = before[before.length - 1];
     const next = rows.find((r) => r.start >= beat);
@@ -329,7 +329,6 @@ const holdAround = (
             next?.start ?? box.end,
             ...marks.filter((m) => m.start >= beat).map((m) => m.start),
         ),
-        layer: previous?.layer ?? next?.layer ?? 0,
     };
 };
 
@@ -367,14 +366,12 @@ const planPoint = async (
                 start: inside.start,
                 end: beat,
                 point,
-                layer: inside.layer,
             },
             {
                 marcherId,
                 start: beat,
                 end: inside.end,
                 point: await at(inside.end),
-                layer: inside.layer,
             },
         );
         return;
@@ -401,28 +398,23 @@ const planPoint = async (
         return;
     }
 
-    const { g0, g1, layer } = holdAround(
-        rows,
-        state.marksOf(marcherId),
-        box,
-        beat,
-    );
-    plan.added.push({ marcherId, start: g0, end: beat, point, layer });
+    const { g0, g1 } = holdAround(rows, state.marksOf(marcherId), box, beat);
+    plan.added.push({ marcherId, start: g0, end: beat, point });
     if (beat < g1)
         plan.added.push({
             marcherId,
             start: beat,
             end: g1,
             point: await at(beat),
-            layer,
         });
 };
 
 /**
  * Writes `plan`: slot destinations first, then the deleted rows (with their
  * one-slot transitions and emptied timelines, as `clearOwnPageMoves`), then the new moves, each
- * in the timeline over its range (one per range, C-12). Deleting before adding keeps every layer
- * free of overlaps at each statement (I-A3).
+ * in the page's own move over its range. Deleting before adding keeps every layer free of
+ * overlaps at each statement (I-A3); the new rows go on a free layer and the edit's end works out
+ * their real ones (spec §6.2 L-6).
  */
 const writePlan = async (
     tx: DbTransaction,
@@ -431,7 +423,6 @@ const writePlan = async (
     const result: TimelineMoveResult = {
         homes: [],
         slots: [],
-        convertedTransitionIds: [],
     };
     for (const { row, point } of plan.setDestinations) {
         await updateTimelineSlotDestinationInTransaction({
@@ -474,20 +465,31 @@ const writePlan = async (
         const key = `${added.start}:${added.end}:${added.moveOf ?? ""}`;
         byRange.set(key, [...(byRange.get(key) ?? []), added]);
     }
+    const grid = byRange.size > 0 ? await readPageGrid(tx) : null;
     for (const members of byRange.values()) {
         const { start, end, moveOf } = members[0]!;
         const timeline =
             moveOf === undefined
-                ? ((await findTimelineByRange(tx, { start, end })) ??
-                  (await createRangeTimelineInTransaction(tx, {
+                ? await pageMoveTimelineInTransaction(
+                      tx,
+                      { start, end },
+                      pageHolding(grid!, { start, end }) ?? null,
+                  )
+                : await createRangeTimelineInTransaction(tx, {
                       startBeat: start,
                       endBeat: end,
-                  })))
-                : await movePartTimeline(tx, { start, end });
+                      allowSharedRanges: true,
+                  });
+        const layered = [];
+        for (const m of members)
+            layered.push({
+                ...m,
+                layer: await placeholderLayer(tx, [m.marcherId], start, end),
+            });
         const own = await createOwnTransitionsInTransaction(
             tx,
             timeline,
-            members,
+            layered,
         );
         for (const t of own)
             result.slots.push({
@@ -499,26 +501,6 @@ const writePlan = async (
     if (plan.cleared.length > 0)
         result.cleared = [...new Set(plan.cleared)].sort((x, y) => x - y);
     return result;
-};
-
-/**
- * A new move over `range` for part of a move (`NewMove.moveOf`). Its range keeps an older
- * timeline, empty if none is stored yet, so the move stays a move (a clip) and the page box there
- * stands for the older one (ADR 0012, UI-25 amendment).
- */
-const movePartTimeline = async (tx: DbTransaction, range: BeatRange) => {
-    if (!(await findTimelineByRange(tx, range)))
-        await createTimelinesInTransaction({
-            tx,
-            newTimelines: [
-                { name: null, startBeat: range.start, endBeat: range.end },
-            ],
-        });
-    return await createRangeTimelineInTransaction(tx, {
-        startBeat: range.start,
-        endBeat: range.end,
-        allowSharedRanges: true,
-    });
 };
 
 /**
@@ -549,8 +531,7 @@ export async function setPositionsAtBeatInTransaction({
      */
     keepUnchanged?: boolean;
 }): Promise<TimelineMoveResult> {
-    if (moves.length === 0)
-        return { homes: [], slots: [], convertedTransitionIds: [] };
+    if (moves.length === 0) return { homes: [], slots: [] };
     refuseBeat(beat, box, false);
     refuseDuplicateMarchers(moves);
     for (const m of moves)
@@ -590,8 +571,7 @@ export async function removePositionAtBeatInTransaction({
     box: { start: number; end: number };
     marcherIds: readonly number[];
 }): Promise<TimelineMoveResult> {
-    if (marcherIds.length === 0)
-        return { homes: [], slots: [], convertedTransitionIds: [] };
+    if (marcherIds.length === 0) return { homes: [], slots: [] };
     refuseBeat(beat, box, true);
     const ids = [...new Set(marcherIds)];
     const state = await readBoxState(tx, box, ids);
@@ -649,7 +629,6 @@ const planRejoinHold = async (
         start: first.start,
         end,
         point,
-        layer: first.layer,
     });
 };
 
@@ -694,8 +673,7 @@ export async function removePositionAtBeat({
     box: { start: number; end: number };
     marcherIds: readonly number[];
 }): Promise<TimelineMoveResult> {
-    if (marcherIds.length === 0)
-        return { homes: [], slots: [], convertedTransitionIds: [] };
+    if (marcherIds.length === 0) return { homes: [], slots: [] };
     try {
         return await transactionWithHistory(
             db,
@@ -733,7 +711,7 @@ export interface SplitMovesResult {
  *
  * For each marcher with a row r where `r.start < beat < r.end`, simple on `box`, r becomes
  * `[r.start, beat)` → the marcher's position at `beat` and `[beat, r.end)` → its position at
- * r.end (r's destination), both on r's layer. Positions are the resolver's, read once before
+ * r.end (r's destination). Positions are the resolver's, read once before
  * anything is written. A direct move is a straight line at a constant speed per beat (R-7), so
  * the two halves give the same position at every beat as r did. Marchers that aren't simple on the box (moves across its flags,
  * overlapping, shaped or not direct) are left alone and listed in `leftAlone`: they stay Expert
@@ -773,16 +751,10 @@ export async function splitMovesAtBeatInTransaction({
     const state = await readBoxState(tx, box, across, {
         refuseLocked: false,
     });
-    // A move over the box that isn't the page's (split off it, UI-25) splits into two moves
-    const page = await findTimelineByRange(tx, box);
-    const moveOf = (timelineId: number) => {
-        const range = state.timelineRange.get(timelineId);
-        return range?.start === box.start &&
-            range.end === box.end &&
-            timelineId !== page?.id
-            ? { moveOf: timelineId }
-            : {};
-    };
+    // A move that isn't one the page made (one split off it, UI-25) splits into two moves
+    const pageMoves = await readPageMoveIds(tx);
+    const moveOf = (timelineId: number) =>
+        pageMoves.has(timelineId) ? {} : { moveOf: timelineId };
     const plan = emptyPlan();
     const split: number[] = [];
     for (const marcherId of across) {
@@ -799,7 +771,6 @@ export async function splitMovesAtBeatInTransaction({
                 start: row.start,
                 end: beat,
                 point: await state.positionAt(marcherId, beat),
-                layer: row.layer,
                 ...part,
             },
             {
@@ -807,7 +778,6 @@ export async function splitMovesAtBeatInTransaction({
                 start: beat,
                 end: row.end,
                 point: await state.positionAt(marcherId, row.end),
-                layer: row.layer,
                 ...part,
             },
         );

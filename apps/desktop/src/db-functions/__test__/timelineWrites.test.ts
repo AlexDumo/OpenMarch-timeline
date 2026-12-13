@@ -8,19 +8,15 @@ import {
     TimelineWriteError,
     chunked,
     createTimelineAssignmentsInTransaction,
-    createTimelineShapesInTransaction,
     createTimelineTransitionsInTransaction,
     createTimelinesInTransaction,
     deleteTimelineAssignmentsInTransaction,
-    deleteTimelineShapesInTransaction,
     deleteTimelineTransitionsInTransaction,
     deleteTimelinesInTransaction,
     insertTimelineAssignmentsBulkInTransaction,
     setTimelineSlotDestinationsInTransaction,
-    setTimelineTransitionDestinationInTransaction,
     updateMarcherHomesInTransaction,
     updateTimelineAssignmentsInTransaction,
-    updateTimelineShapesInTransaction,
     updateTimelineSlotDestinationInTransaction,
     updateTimelineTransitionsInTransaction,
     updateTimelinesInTransaction,
@@ -28,15 +24,13 @@ import {
 
 /**
  * The timeline db-functions (docs/timeline/phases/04-write-path-undo.md P4.4, P4.6): happy paths,
- * rejected writes that leave the database unchanged, shape/individual switches in one edit, and
- * child-first deletes (C-1). Each test runs through the history fixture, which undoes and redoes
+ * rejected writes that leave the database unchanged, and child-first deletes (C-1). Each test runs through the history fixture, which undoes and redoes
  * everything the test did and compares whole rows of these tables.
  */
 
 const tablesToCheck = [
     schema.marchers,
     schema.timelines,
-    schema.timeline_shapes,
     schema.timeline_transitions,
     schema.timeline_assignments,
     schema.timeline_slot_destinations,
@@ -48,16 +42,6 @@ const snapshot = async (db: DbConnection) => {
         out[getTableName(table)] = await db.select().from(table).all();
     return out;
 };
-
-const LINE = {
-    kind: "line",
-    geometry: {
-        points: [
-            [0, 0],
-            [10, 0],
-        ],
-    },
-} as const;
 
 /** Runs `write` and expects a `TimelineWriteError` with `code`; the database must be unchanged. */
 const expectRejected = async (
@@ -78,9 +62,9 @@ const expectRejected = async (
 };
 
 /**
- * One edit: 3 marchers, timelines [0, 16), [16, 32) and an empty [32, 48), a line shape,
- * transition 1 (shape, 2 slots) spanning the first timeline and transition 2 (individual points,
- * 2 slots) spanning the second (C-11). Returns the created ids.
+ * One edit: 3 marchers, timelines [0, 16), [16, 32) and an empty [32, 48), transition 1
+ * (2 slots, spots along a line) spanning the first timeline and transition 2 (2 slots) spanning
+ * the second (C-11). Returns the created ids.
  */
 const seed = (db: DbConnection) =>
     transactionWithHistory(db, "seed", async (tx) => {
@@ -98,10 +82,6 @@ const seed = (db: DbConnection) =>
                 ],
                 tx,
             });
-        const [shape] = await createTimelineShapesInTransaction({
-            newShapes: [LINE],
-            tx,
-        });
         const [t1, t2] = await createTimelineTransitionsInTransaction({
             newTransitions: [
                 {
@@ -109,7 +89,13 @@ const seed = (db: DbConnection) =>
                     startBeat: 0,
                     endBeat: 16,
                     slotCount: 2,
-                    destination: { kind: "shape", shapeId: shape!.id },
+                    destination: {
+                        kind: "individual",
+                        points: [
+                            [0, 0],
+                            [10, 0],
+                        ],
+                    },
                 },
                 {
                     timelineId: timeline2!.id,
@@ -157,7 +143,6 @@ const seed = (db: DbConnection) =>
             timelineId: timeline!.id,
             timeline2Id: timeline2!.id,
             emptyTimelineId: emptyTimeline!.id,
-            shapeId: shape!.id,
             t1: t1!.id,
             t2: t2!.id,
             assignmentIds: assignments.map((a) => a.id),
@@ -249,137 +234,9 @@ describeDbTests("timeline db-functions", (it) => {
         );
     });
 
-    describe("shapes", () => {
-        testWithHistory(
-            "create normalizes a circle start angle",
-            async ({ db }) => {
-                await seed(db);
-                const [shape] = await transactionWithHistory(db, "c", (tx) =>
-                    createTimelineShapesInTransaction({
-                        newShapes: [
-                            {
-                                kind: "circle",
-                                geometry: {
-                                    center: [0, 0],
-                                    radius: 5,
-                                    start_angle: 7,
-                                    clockwise: true,
-                                },
-                            },
-                        ],
-                        tx,
-                    }),
-                );
-                const geometry = JSON.parse(shape!.geometry) as {
-                    start_angle: number;
-                };
-                expect(geometry.start_angle).toBeCloseTo(7 - 2 * Math.PI, 12);
-                expect(geometry.start_angle).toBeGreaterThanOrEqual(0);
-                expect(geometry.start_angle).toBeLessThan(2 * Math.PI);
-            },
-        );
-
-        testWithHistory("update and delete", async ({ db }) => {
-            await seed(db);
-            const [shape] = await transactionWithHistory(db, "c", (tx) =>
-                createTimelineShapesInTransaction({
-                    newShapes: [
-                        {
-                            kind: "box",
-                            geometry: { origin: [0, 0], width: 4, height: 2 },
-                        },
-                    ],
-                    tx,
-                }),
-            );
-            const [updated] = await transactionWithHistory(db, "u", (tx) =>
-                updateTimelineShapesInTransaction({
-                    modifiedShapes: [
-                        {
-                            id: shape!.id,
-                            name: "Box",
-                            geometry: {
-                                origin: [0, 0],
-                                width: 8,
-                                height: 2,
-                            },
-                        },
-                    ],
-                    tx,
-                }),
-            );
-            expect(updated).toMatchObject({ name: "Box" });
-            const deleted = await transactionWithHistory(db, "d", (tx) =>
-                deleteTimelineShapesInTransaction({
-                    shapeIds: new Set([shape!.id]),
-                    tx,
-                }),
-            );
-            expect(deleted).toHaveLength(1);
-        });
-
-        testWithHistory(
-            "rejections leave the database unchanged",
-            async ({ db }) => {
-                const { shapeId } = await seed(db);
-                await expectRejected(db, "E-S1", () =>
-                    transactionWithHistory(db, "c", (tx) =>
-                        createTimelineShapesInTransaction({
-                            newShapes: [
-                                LINE,
-                                {
-                                    kind: "line",
-                                    geometry: {
-                                        points: [
-                                            [0, 0],
-                                            [0, 0],
-                                        ],
-                                    },
-                                },
-                            ],
-                            tx,
-                        }),
-                    ),
-                );
-                await expectRejected(db, "E-S1", () =>
-                    transactionWithHistory(db, "u", (tx) =>
-                        updateTimelineShapesInTransaction({
-                            modifiedShapes: [
-                                {
-                                    id: shapeId,
-                                    geometry: {
-                                        points: [[0, 0]],
-                                    } as never,
-                                },
-                            ],
-                            tx,
-                        }),
-                    ),
-                );
-                await expectRejected(db, "E-ARGS", () =>
-                    transactionWithHistory(db, "u", (tx) =>
-                        updateTimelineShapesInTransaction({
-                            modifiedShapes: [{ id: shapeId, kind: "freehand" }],
-                            tx,
-                        }),
-                    ),
-                );
-                // A shape a transition uses can't be deleted
-                await expectRejected(db, "E-DB", () =>
-                    transactionWithHistory(db, "d", (tx) =>
-                        deleteTimelineShapesInTransaction({
-                            shapeIds: new Set([shapeId]),
-                            tx,
-                        }),
-                    ),
-                );
-            },
-        );
-    });
-
     describe("transitions", () => {
         testWithHistory("create, update, delete", async ({ db }) => {
-            const { emptyTimelineId, shapeId } = await seed(db);
+            const { emptyTimelineId } = await seed(db);
             const [created] = await transactionWithHistory(db, "c", (tx) =>
                 createTimelineTransitionsInTransaction({
                     newTransitions: [
@@ -390,7 +247,13 @@ describeDbTests("timeline db-functions", (it) => {
                             slotCount: 2,
                             pathStyle: "arc",
                             pathParams: { bulge: 0.25 },
-                            destination: { kind: "shape", shapeId },
+                            destination: {
+                                kind: "individual",
+                                points: [
+                                    [1, 1],
+                                    [2, 2],
+                                ],
+                            },
                         },
                     ],
                     tx,
@@ -409,6 +272,12 @@ describeDbTests("timeline db-functions", (it) => {
                             pathParams: null,
                             orderMode: "slot",
                             slotCount: 4,
+                            points: [
+                                [1, 1],
+                                [2, 2],
+                                [3, 3],
+                                [4, 4],
+                            ],
                         },
                     ],
                     tx,
@@ -434,7 +303,7 @@ describeDbTests("timeline db-functions", (it) => {
         });
 
         testWithHistory(
-            "changing a shapeless slot count replaces its points",
+            "changing a slot count replaces its points",
             async ({ db }) => {
                 const { t2 } = await seed(db);
                 await transactionWithHistory(db, "u", (tx) =>
@@ -473,7 +342,7 @@ describeDbTests("timeline db-functions", (it) => {
         testWithHistory(
             "a transition spans its timeline: another range is refused, none takes the timeline's (C-11)",
             async ({ db }) => {
-                const { timelineId, shapeId } = await seed(db);
+                const { timelineId } = await seed(db);
                 await expectRejected(db, "E-ARGS", () =>
                     transactionWithHistory(db, "c", (tx) =>
                         createTimelineTransitionsInTransaction({
@@ -483,7 +352,10 @@ describeDbTests("timeline db-functions", (it) => {
                                     startBeat: 0,
                                     endBeat: 8,
                                     slotCount: 1,
-                                    destination: { kind: "shape", shapeId },
+                                    destination: {
+                                        kind: "individual",
+                                        points: [[0, 0]],
+                                    },
                                 },
                             ],
                             tx,
@@ -497,7 +369,10 @@ describeDbTests("timeline db-functions", (it) => {
                             {
                                 timelineId,
                                 slotCount: 1,
-                                destination: { kind: "shape", shapeId },
+                                destination: {
+                                    kind: "individual",
+                                    points: [[0, 0]],
+                                },
                             },
                         ],
                         tx,
@@ -514,7 +389,7 @@ describeDbTests("timeline db-functions", (it) => {
         testWithHistory(
             "validator rejections leave the database unchanged",
             async ({ db }) => {
-                const { emptyTimelineId, shapeId, t1, t2 } = await seed(db);
+                const { emptyTimelineId, t1, t2 } = await seed(db);
                 const base = {
                     timelineId: emptyTimelineId,
                     startBeat: 32,
@@ -529,7 +404,13 @@ describeDbTests("timeline db-functions", (it) => {
                                     ...base,
                                     pathStyle: "arc",
                                     pathParams: { bulge: 0.9 },
-                                    destination: { kind: "shape", shapeId },
+                                    destination: {
+                                        kind: "individual",
+                                        points: [
+                                            [1, 1],
+                                            [2, 2],
+                                        ],
+                                    },
                                 },
                             ],
                             tx,
@@ -611,60 +492,8 @@ describeDbTests("timeline db-functions", (it) => {
     });
 
     describe("destinations", () => {
-        testWithHistory(
-            "shape to individual in one edit",
-            async ({ db, expectNumberOfChanges }) => {
-                const { t1 } = await seed(db);
-                const state = await expectNumberOfChanges.getDatabaseState(db);
-                const row = await transactionWithHistory(db, "switch", (tx) =>
-                    setTimelineTransitionDestinationInTransaction({
-                        transitionId: t1,
-                        destination: {
-                            kind: "individual",
-                            points: [
-                                [5, 5],
-                                [6, 6],
-                            ],
-                        },
-                        tx,
-                    }),
-                );
-                expect(row.dest_shape_id).toBeNull();
-                const rows = await db
-                    .select()
-                    .from(schema.timeline_slot_destinations);
-                expect(rows.filter((d) => d.transition_id === t1)).toHaveLength(
-                    2,
-                );
-                await expectNumberOfChanges.test(db, 1, state);
-            },
-        );
-
-        testWithHistory(
-            "individual to shape in one edit",
-            async ({ db, expectNumberOfChanges }) => {
-                const { t2, shapeId } = await seed(db);
-                const state = await expectNumberOfChanges.getDatabaseState(db);
-                const row = await transactionWithHistory(db, "switch", (tx) =>
-                    setTimelineTransitionDestinationInTransaction({
-                        transitionId: t2,
-                        destination: { kind: "shape", shapeId },
-                        tx,
-                    }),
-                );
-                expect(row.dest_shape_id).toBe(shapeId);
-                const rows = await db
-                    .select()
-                    .from(schema.timeline_slot_destinations);
-                expect(rows.filter((d) => d.transition_id === t2)).toHaveLength(
-                    0,
-                );
-                await expectNumberOfChanges.test(db, 1, state);
-            },
-        );
-
         testWithHistory("set and move individual points", async ({ db }) => {
-            const { t1, t2 } = await seed(db);
+            const { t2 } = await seed(db);
             const points = await transactionWithHistory(db, "set", (tx) =>
                 setTimelineSlotDestinationsInTransaction({
                     transitionId: t2,
@@ -706,28 +535,6 @@ describeDbTests("timeline db-functions", (it) => {
                             [1e7, 0],
                             [0, 0],
                         ],
-                        tx,
-                    }),
-                ),
-            );
-            // A shaped transition has no points to set
-            await expectRejected(db, "E-ARGS", () =>
-                transactionWithHistory(db, "set", (tx) =>
-                    setTimelineSlotDestinationsInTransaction({
-                        transitionId: t1,
-                        points: [
-                            [1, 1],
-                            [2, 2],
-                        ],
-                        tx,
-                    }),
-                ),
-            );
-            await expectRejected(db, "E-D2", () =>
-                transactionWithHistory(db, "switch", (tx) =>
-                    setTimelineTransitionDestinationInTransaction({
-                        transitionId: t1,
-                        destination: { kind: "individual", points: [[1, 1]] },
                         tx,
                     }),
                 ),
@@ -941,7 +748,7 @@ describeDbTests("timeline db-functions", (it) => {
         testWithHistory(
             "a timeline with transitions, assignments and destinations",
             async ({ db, expectNumberOfChanges }) => {
-                const { timelineId, timeline2Id, emptyTimelineId, shapeId } =
+                const { timelineId, timeline2Id, emptyTimelineId } =
                     await seed(db);
                 const state = await expectNumberOfChanges.getDatabaseState(db);
                 const deleted = await transactionWithHistory(
@@ -961,9 +768,6 @@ describeDbTests("timeline db-functions", (it) => {
                 expect(after.timeline_transitions).toHaveLength(0);
                 expect(after.timeline_assignments).toHaveLength(0);
                 expect(after.timeline_slot_destinations).toHaveLength(0);
-                // Shapes are shared and stay
-                expect(after.timeline_shapes).toHaveLength(1);
-                expect(after.timeline_shapes[0]).toMatchObject({ id: shapeId });
                 await expectNumberOfChanges.test(db, 1, state);
             },
         );
@@ -982,7 +786,8 @@ describeDbTests("timeline db-functions", (it) => {
                 const after = await snapshot(db);
                 expect(after.timeline_transitions).toHaveLength(1);
                 expect(after.timeline_assignments).toHaveLength(2);
-                expect(after.timeline_slot_destinations).toHaveLength(0);
+                // Transition 1's spots stay
+                expect(after.timeline_slot_destinations).toHaveLength(2);
                 // Its timeline had no other transition, so it went too (C-11)
                 expect(after.timelines).toHaveLength(2);
                 await expectNumberOfChanges.test(db, 1, state);

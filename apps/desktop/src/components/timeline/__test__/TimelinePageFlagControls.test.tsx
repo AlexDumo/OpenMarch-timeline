@@ -420,19 +420,22 @@ describe("clips only for timelines off the page boxes (UI-10)", () => {
         expect(timelinesOffPages([t(1, 9)], [])).toEqual([t(1, 9)]);
     });
 
-    it("keeps the clip of a move split off a page's timeline: the box stands for the oldest (UI-25)", () => {
+    it("keeps the clip of a move split off a page's timeline: the box stands for the page's own move (UI-25)", () => {
         const t = (
             linkId: number,
             startBeatIndex: number,
             endBeatIndex: number,
+            page = false,
         ) => ({
             linkId,
             startBeatIndex,
             endBeatIndex,
+            ...(page ? { page } : {}),
         });
+        // 3 and 4 are pages' own moves (`timeline_page_moves`, ADR 0012 §8.2), whatever their ids
         expect(
             timelinesOffPages(
-                [t(7, 9, 17), t(3, 9, 17), t(9, 9, 17), t(4, 1, 9)],
+                [t(7, 9, 17), t(3, 9, 17, true), t(9, 9, 17), t(4, 1, 9, true)],
                 PAGES,
             ),
         ).toEqual([t(7, 9, 17), t(9, 9, 17)]);

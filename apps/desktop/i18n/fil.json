@@ -2510,7 +2510,6 @@
         },
         "holdFromPrevious": {
             "arrivalFollowLeader": "{names}: sumusunod sa leader ang galaw bago ang {page}",
-            "arrivalShape": "{names}: nagtatapos sa hugis ang galaw bago ang {page}",
             "count": "{count, plural, one {# miyembro} other {# miyembro}}",
             "crossesFlag": "{names}: may galaw na tumatawid sa isa sa mga marka ng pahina",
             "done": "{held} ang {names} sa {page}",
@@ -2521,7 +2520,6 @@
             "homeShape": "{names}: hugis ang nagtatakda ng panimulang puwesto. I-ungroup ito sa simula ng palabas para ma-hold sila nang isa-isa",
             "none": "Walang {held} sa {page}",
             "notHeldReasons": "Hindi {heldLower}: {reasons}",
-            "shape": "{names}: nasa hugis sa pahinang ito",
             "holdError": "Hindi ma-hold ang mga miyembro",
             "paused": "I-pause para baguhin ang mga hold",
             "styleNoneHeld": "Walang napiling miyembro na Naka-hold sa playhead",
@@ -2898,7 +2896,6 @@
             "member": "may miyembrong sumasali o umaalis dito",
             "stopsAt": "hihinto sa {name}",
             "taken": "sakop na ng {name} ang mga bilang na ito",
-            "takenMerge": "sakop na ng {name} ang mga bilang na ito; isama na lang ito roon",
             "change": "{before} → {after, plural, one {# bilang} other {# bilang}}",
             "changeNamed": "{label}: {before} → {after, plural, one {# bilang} other {# bilang}}",
             "throughFlags": "{count, plural, one {dadaan sa # marka ng pahina} other {dadaan sa # marka ng pahina}}",
@@ -2909,7 +2906,6 @@
             "range": "Pahina {first}–{last}"
         },
         "refusals": {
-            "pageTakeover": "Kapag tumapat ito nang eksakto sa mga bilang ng pahinang ito, magiging sariling galaw na ito ng pahina. Isama na lang ito sa pahina.",
             "resize": {
                 "memberChange": "May miyembrong sumasali o umaalis sa galaw na ito sa gitna nito; hindi makalalampas ang gilid sa bilang na iyon.",
                 "minimum": "Hindi bababa sa 1 bilang ang haba ng isang galaw.",
@@ -2922,7 +2918,6 @@
                 "allSelected": "Napili ang lahat ng miyembro sa {move}. Piliin lang ang mga ihihiwalay.",
                 "noneSelected": "Pumili ng mga miyembro sa {move} para ihiwalay sila sa isang bagong galaw.",
                 "selectToSplit": "piliin ang mga miyembrong ihihiwalay",
-                "sharedShape": "{count, plural, =1 {Papunta ang {marchers} sa iisang hugis kasama ang {others}, kaya hindi sila mapaghihiwalay. Piliin silang lahat, o wala ni isa sa kanila.} other {Papunta ang {marchers} sa iisang hugis kasama ang {others}, kaya hindi sila mapaghihiwalay. Piliin silang lahat, o wala ni isa sa kanila.}}",
                 "followTogether": "{count, plural, =1 {Sumusunod sa leader ang {marchers} kasama ang {others}, kaya hindi sila mapaghihiwalay. Piliin silang lahat, o wala ni isa sa kanila.} other {Sumusunod sa leader ang {marchers} kasama ang {others}, kaya hindi sila mapaghihiwalay. Piliin silang lahat, o wala ni isa sa kanila.}}"
             },
             "members": {
@@ -2982,9 +2977,6 @@
                 "tooEarly": "nagsisimula ang timeline sa kumpas {start}, kaya hindi ito mailalipat nang {count, plural, one {# kumpas} other {# kumpas}} na mas maaga",
                 "tooLate": "hindi mailalipat ang timeline nang lampas sa kumpas {max}"
             },
-            "shapes": {
-                "selectToMove": "piliin ang mga miyembrong ililipat sa hugis"
-            },
             "ripple": {
                 "noCounts": "dahil sa pagbabagong ito, mawawalan ng bilang ang {what}; burahin o paikliin muna ito",
                 "outsideShow": "dahil sa pagbabagong ito, malilipat ang {what} sa labas ng palabas"
@@ -2996,10 +2988,8 @@
         },
         "expertHolds": {
             "held": "{names}: {heldLower} na mula sa panimulang marka hanggang sa playhead",
-            "shape": "{names}: nasa hugis sa pagitan ng panimulang marka at playhead",
             "followLeader": "{names}: sumusunod sa leader sa pagitan ng panimulang marka at playhead",
             "followLeaderOrder": "{names}: may kurbadong galaw na kasama sa isang follow-the-leader na pagkakasunod",
-            "arrivalShape": "{names}: magsisimula ang hold kung saan nagtatapos ang isang hugis",
             "arrivalFollowLeader": "{names}: magsisimula ang hold kung saan nagtatapos ang isang follow-the-leader na galaw",
             "homeShape": "{names}: hugis ang nagtatakda ng panimulang puwesto. I-ungroup ito sa simula ng palabas para ma-hold sila nang isa-isa",
             "endsWithoutArriving": "{names}: nagtatapos ang huling galaw bago ang panimulang marka nang hindi dumarating doon",

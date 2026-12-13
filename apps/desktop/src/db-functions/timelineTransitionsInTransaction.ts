@@ -47,10 +47,11 @@ export type DatabaseTimelineTransition =
 export type DatabaseTimelineSlotDestination =
     typeof schema.timeline_slot_destinations.$inferSelect;
 
-/** Where a transition ends: a shape, or one point per slot (D-16). */
-export type TimelineTransitionDestination =
-    | { kind: "shape"; shapeId: number }
-    | { kind: "individual"; points: XY[] };
+/** Where a transition ends: one point per slot (D-16). */
+export type TimelineTransitionDestination = {
+    kind: "individual";
+    points: XY[];
+};
 
 /** Path parameters by style: `null` (direct), `{bulge}` (arc), `{waypoints}` (follow_the_leader). */
 export type TimelinePathParams = { bulge: number } | { waypoints: XY[] } | null;
@@ -77,7 +78,7 @@ export interface ModifiedTimelineTransitionArgs {
     pathParams?: TimelinePathParams;
     orderMode?: OrderMode;
     /**
-     * Shapeless transitions keep one destination per slot, so a new `slotCount` needs the full
+     * A transition keeps one destination per slot, so a new `slotCount` needs the full
      * new `points` in the same call.
      */
     slotCount?: number;
@@ -119,11 +120,12 @@ const insertDestinations = async (
         await tx.insert(schema.timeline_slot_destinations).values(chunk);
 };
 
-const refuseFtlWithoutShape = (): never => {
-    throw new TimelineWriteError(
-        "E-T5",
-        "follow_the_leader needs a destination shape",
-    );
+/**
+ * Follow the leader walks a trail (a route, I-T5′): these writers make none, so they refuse it.
+ * The trail commands (`timelineTrails.ts`) write a follow move with its route.
+ */
+const refuseFtlWithoutTrail = (): never => {
+    throw new TimelineWriteError("E-T5", "follow_the_leader needs a trail");
 };
 
 export const getTimelineTransitionById = async ({
@@ -155,8 +157,7 @@ export const getTimelineSlotDestinations = async ({
         .orderBy(asc(schema.timeline_slot_destinations.slot_index));
 
 /**
- * Creates transitions, each with its destination in the same edit: a shape id, or one point per
- * slot (I-T6). Path parameters and points are validated first (E-P1, E-D2). Each transition spans
+ * Creates transitions, each with its destination in the same edit: one point per slot (I-T6). Path parameters and points are validated first (E-P1, E-D2). Each transition spans
  * its whole timeline (C-11): it takes the timeline's range, and a different one is refused
  * (E-ARGS). A timeline may own several transitions; they all share its range.
  */
@@ -201,13 +202,11 @@ const insertTimelineTransitions = async (
             validatePathParams(style, t.pathParams ?? null),
             "path parameters",
         );
-        if (t.destination.kind === "individual") {
-            assertValid(
-                validateDestinations(t.destination.points, t.slotCount),
-                "destinations",
-            );
-            if (style === "follow_the_leader") refuseFtlWithoutShape();
-        }
+        assertValid(
+            validateDestinations(t.destination.points, t.slotCount),
+            "destinations",
+        );
+        if (style === "follow_the_leader") refuseFtlWithoutTrail();
     }
     const created: DatabaseTimelineTransition[] = [];
     for (const t of newTransitions) {
@@ -216,10 +215,6 @@ const insertTimelineTransitions = async (
                 .insert(schema.timeline_transitions)
                 .values({
                     timeline_id: t.timelineId,
-                    dest_shape_id:
-                        t.destination.kind === "shape"
-                            ? t.destination.shapeId
-                            : null,
                     path_style: t.pathStyle ?? "direct",
                     path_params: paramsToJson(t.pathParams),
                     order_mode: t.orderMode ?? "inherit",
@@ -229,8 +224,7 @@ const insertTimelineTransitions = async (
                 })
                 .returning()
                 .get();
-            if (t.destination.kind === "individual")
-                await insertDestinations(tx, inserted.id, t.destination.points);
+            await insertDestinations(tx, inserted.id, t.destination.points);
             return inserted;
         });
         created.push(row);
@@ -283,32 +277,25 @@ export const updateTimelineTransitionsInTransaction = async ({
             set.path_style = style;
             set.path_params = paramsToJson(m.pathParams);
         }
-        if (style === "follow_the_leader" && existing.dest_shape_id === null)
-            refuseFtlWithoutShape();
+        if (style === "follow_the_leader" && existing.route_id === null)
+            refuseFtlWithoutTrail();
         if (m.orderMode !== undefined) set.order_mode = m.orderMode;
 
         let replaceDestinations = false;
         const slotCount = m.slotCount ?? existing.slot_count;
         if (m.slotCount !== undefined) set.slot_count = m.slotCount;
-        if (existing.dest_shape_id === null) {
-            if (
-                m.slotCount !== undefined &&
-                m.slotCount !== existing.slot_count
-            ) {
-                if (m.points === undefined)
-                    refuse(
-                        "changing the slot count of a transition with individual destinations needs the new points",
-                    );
-            }
-            if (m.points !== undefined) {
-                assertValid(
-                    validateDestinations(m.points, slotCount),
-                    "destinations",
+        if (m.slotCount !== undefined && m.slotCount !== existing.slot_count) {
+            if (m.points === undefined)
+                refuse(
+                    "changing the slot count of a transition needs the new points",
                 );
-                replaceDestinations = true;
-            }
-        } else if (m.points !== undefined) {
-            refuse("a transition with a destination shape has no points");
+        }
+        if (m.points !== undefined) {
+            assertValid(
+                validateDestinations(m.points, slotCount),
+                "destinations",
+            );
+            replaceDestinations = true;
         }
 
         plans.push({ m, set, replaceDestinations, dropLanesFrom });
@@ -491,59 +478,7 @@ export const setTimelineTransitionRangeInTransaction = async ({
     return await requireTransition(tx, transitionId);
 };
 
-/**
- * Sets a transition's destination, switching between a shape and individual points in one edit.
- *
- * The triggers fix the order (I-T6): to individual points, the shape is cleared first and then
- * every point is inserted; to a shape, the points are deleted first and then the shape is set.
- * Points are validated (E-D2) before anything is written.
- */
-export const setTimelineTransitionDestinationInTransaction = async ({
-    transitionId,
-    destination,
-    tx,
-}: {
-    transitionId: number;
-    destination: TimelineTransitionDestination;
-    tx: DbTransaction;
-}): Promise<DatabaseTimelineTransition> => {
-    const existing = await requireTransition(tx, transitionId);
-    if (destination.kind === "individual") {
-        assertValid(
-            validateDestinations(destination.points, existing.slot_count),
-            "destinations",
-        );
-        if (existing.path_style === "follow_the_leader")
-            refuseFtlWithoutShape();
-    }
-    return await mapDbErrors(async () => {
-        const destinations = schema.timeline_slot_destinations;
-        if (destination.kind === "shape") {
-            await tx
-                .delete(destinations)
-                .where(eq(destinations.transition_id, transitionId));
-            return await tx
-                .update(schema.timeline_transitions)
-                .set({ dest_shape_id: destination.shapeId })
-                .where(eq(schema.timeline_transitions.id, transitionId))
-                .returning()
-                .get();
-        }
-        const row = await tx
-            .update(schema.timeline_transitions)
-            .set({ dest_shape_id: null })
-            .where(eq(schema.timeline_transitions.id, transitionId))
-            .returning()
-            .get();
-        await tx
-            .delete(destinations)
-            .where(eq(destinations.transition_id, transitionId));
-        await insertDestinations(tx, transitionId, destination.points);
-        return row;
-    });
-};
-
-/** Replaces the individual destinations of a shapeless transition (one point per slot). */
+/** Replaces the individual destinations of a transition (one point per slot). */
 export const setTimelineSlotDestinationsInTransaction = async ({
     transitionId,
     points,
@@ -554,10 +489,6 @@ export const setTimelineSlotDestinationsInTransaction = async ({
     tx: DbTransaction;
 }): Promise<DatabaseTimelineSlotDestination[]> => {
     const existing = await requireTransition(tx, transitionId);
-    if (existing.dest_shape_id !== null)
-        refuse(
-            `transition ${transitionId} has a destination shape; switch it to individual destinations instead`,
-        );
     assertValid(
         validateDestinations(points, existing.slot_count),
         "destinations",

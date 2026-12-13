@@ -93,7 +93,13 @@
  *   has run on it, new files included (`markShapeAtCountModel`, after the migrations on every
  *   open). Unlike the versions above, this one isn't kept for files that use a feature: every
  *   file this build opens has the new column. It merged after 25, so it took the next number above
- *   the newest rather than its lab numbers (20, then 23).
+ *   the newest rather than its lab numbers (20, then 23). Migration
+ *   `0033_page_moves_no_stored_shapes` ships in the same version (ADR 0012 §8.2 and §8.8, fork
+ *   #1458 and #505): `timeline_page_moves` says which moves a page made, every layer is worked
+ *   out from the stacking rule, and `timeline_shapes` and `timeline_transitions.dest_shape_id`
+ *   are dropped (their spots stored as plain end spots). Nothing at 26 had shipped before it, so
+ *   it didn't take a number of its own. A file 0033 runs on has its page moves labelled once as
+ *   it opens (`labelPageMovesOnOpen`).
  */
 import type { DatabaseSync } from "node:sqlite";
 import { recoverParkedFloorInTransaction } from "./parkedFloor";
@@ -343,6 +349,10 @@ export function markShapeAtCountModel(db: DatabaseSync): void {
             `PRAGMA user_version = ${SHAPE_AT_COUNT_USER_VERSION}`,
         ).run();
 }
+
+/** Whether migration 0033 has run on the file: it has `timeline_page_moves`. */
+export const hasPageMovesTable = (db: DatabaseSync): boolean =>
+    hasTable(db, "timeline_page_moves");
 
 /**
  * Whether opening the file would raise its version (`markLaneModelIfLaned`,

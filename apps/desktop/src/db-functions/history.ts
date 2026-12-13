@@ -1,3 +1,4 @@
+import { keepLayersTrueInTransaction } from "./timelineLayers";
 import {
     incrementHistoryGroupInTransaction,
     getCurrentHistoryGroup,
@@ -329,6 +330,9 @@ export const transactionWithHistory = async <T>(
                 const heldBefore = await readHeldUpkeepBefore(tx);
                 // Execute the function
                 result = await func(tx);
+                // Every layer the edit touched is worked out from the rule (spec §6.2 L-6, ADR 0012
+                // §8.2), before the upkeep below reads who plays where
+                await keepLayersTrueInTransaction(tx, groupBefore);
                 // Held marks follow a re-timed arrival, go with a deleted one and are trimmed
                 // where a re-timed row covers them, in the edit's undo step. Never in undo or
                 // redo replay
@@ -337,6 +341,8 @@ export const transactionWithHistory = async <T>(
                 // the edit's undo step, in place of the old cascade from moves (ADR 0006 revision
                 // of 2026-11-22, §4); read from the change log, before it's drained below
                 await keepShapeRecipesTrueInTransaction(tx);
+                // And again for any row the upkeep wrote (nothing to do when it wrote none)
+                await keepLayersTrueInTransaction(tx, groupBefore);
 
                 const groupAfter =
                     (

@@ -68,6 +68,8 @@ export interface StoredTimelineMembership {
     readonly id: number;
     readonly start: number;
     readonly end: number;
+    /** A page's own move (`timeline_page_moves`, ADR 0012 §8.2), which a page box stands for */
+    readonly page: boolean;
     readonly marcherIds: ReadonlySet<number>;
     /** The timeline's name (UI-14 Rename), `null` or absent when it has none */
     readonly name?: string | null;

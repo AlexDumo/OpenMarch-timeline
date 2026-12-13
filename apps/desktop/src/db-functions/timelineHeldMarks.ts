@@ -168,15 +168,13 @@ export async function splitHeldEditsInTransaction<
 
 /**
  * Why a drag inside a hold can't edit `arrival`, or null when it can: it is a follow-the-leader
- * move, or a transition into a stored shape (a shape destination), which the edit would rewrite.
- * A placed shape's move can: its positions are ordinary points, and its recipe is saved with the
+ * move, which the edit would rewrite. A placed shape's move can: its positions are ordinary points, and its recipe is saved with the
  * move by the edit (owner, 2026-11-15).
  */
 export function arrivalSkipReason(
     arrival: HeldArrival,
 ): MoveMemberSkipReason | null {
     if (arrival.pathStyle === "follow_the_leader") return "followTheLeader";
-    if (arrival.shapeId !== null) return "shape";
     return null;
 }
 

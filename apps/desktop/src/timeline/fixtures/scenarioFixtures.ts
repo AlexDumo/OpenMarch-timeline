@@ -2,7 +2,6 @@ import type {
     AssignmentRow,
     PathParams,
     PathStyle,
-    ShapeRow,
     TimelineSnapshot,
     TransitionRow,
     XY,
@@ -10,7 +9,9 @@ import type {
 import {
     line,
     rowBuilder,
+    spots,
     tr,
+    type FixtureShape,
     type FixtureTimeline,
     type TimelineFixture,
 } from "./fixtureTypes";
@@ -27,7 +28,7 @@ const block16 = (): TimelineSnapshot["marchers"] =>
         home: [2 * (i % 4), 2 * Math.floor(i / 4)] as XY,
     }));
 
-const circle = (center: XY, radius: number): ShapeRow => ({
+const circle = (center: XY, radius: number): FixtureShape => ({
     kind: "circle",
     geometry: { center, radius, start_angle: 0, clockwise: false },
 });
@@ -40,8 +41,9 @@ export function sc01(): TimelineFixture {
         description: "baseline: a 4 x 4 block moves to a 16-slot circle",
         show: {
             marchers: block16(),
-            shapes: { 1: circle([3, 20], 8) },
-            transitions: { 1: tr(1, 0, 16, 1, { slots: 16 }) },
+            transitions: {
+                1: tr(1, 0, 16, spots(circle([3, 20], 8), 16), { slots: 16 }),
+            },
             assignments: Array.from({ length: 16 }, (_, i) =>
                 row(i + 1, 1, i, 0, 16),
             ),
@@ -65,19 +67,33 @@ export function sc03(): TimelineFixture {
                 id: i + 1,
                 home: [2 * i, 0] as XY,
             })),
-            shapes: {
-                1: line([
-                    [0, 16],
-                    [30, 16],
-                ]),
-                2: line([
-                    [-10, 24],
-                    [40, 24],
-                ]),
-            },
             transitions: {
-                1: tr(1, 0, 16, 1, { slots: 16 }),
-                2: tr(2, 8, 16, 2, { slots: 8 }),
+                1: tr(
+                    1,
+                    0,
+                    16,
+                    spots(
+                        line([
+                            [0, 16],
+                            [30, 16],
+                        ]),
+                        16,
+                    ),
+                    { slots: 16 },
+                ),
+                2: tr(
+                    2,
+                    8,
+                    16,
+                    spots(
+                        line([
+                            [-10, 24],
+                            [40, 24],
+                        ]),
+                        8,
+                    ),
+                    { slots: 8 },
+                ),
             },
             assignments: [
                 ...Array.from({ length: 16 }, (_, i) =>
@@ -89,6 +105,18 @@ export function sc03(): TimelineFixture {
     };
 }
 
+const squiggle = line(
+    [
+        [-16, 40],
+        [-8, 48],
+        [0, 40],
+        [8, 48],
+        [16, 40],
+        [24, 48],
+    ],
+    "freehand",
+);
+
 /** QA-SC-05: a block forms a circle, then follows the leader into a freehand squiggle. */
 export function sc05(): TimelineFixture {
     const row = rowBuilder();
@@ -97,23 +125,9 @@ export function sc05(): TimelineFixture {
         description: "follow-the-leader: a circle files into a squiggle",
         show: {
             marchers: block16(),
-            shapes: {
-                1: circle([0, 20], 8),
-                2: line(
-                    [
-                        [-16, 40],
-                        [-8, 48],
-                        [0, 40],
-                        [8, 48],
-                        [16, 40],
-                        [24, 48],
-                    ],
-                    "freehand",
-                ),
-            },
             transitions: {
-                1: tr(1, 0, 8, 1, { slots: 16 }),
-                2: tr(2, 8, 24, 2, {
+                1: tr(1, 0, 8, spots(circle([0, 20], 8), 16), { slots: 16 }),
+                2: tr(2, 8, 24, spots(squiggle, 16), {
                     slots: 16,
                     style: "follow_the_leader",
                     params: { waypoints: [] },
@@ -233,7 +247,8 @@ export function sc11(
     if (extra < 0) throw new Error("SC-11: too few group transitions");
     while (extra-- > 0) counts[1 + Math.floor(R() * (size.groups - 1))]!++;
 
-    const shapes: Record<number, ShapeRow> = {};
+    // Shapes the moves sample their spots from (`spots`), reused as the stored ones were
+    const shapes: Record<number, FixtureShape> = {};
     const transitions: Record<number, TransitionRow> = {};
     const assignments: AssignmentRow[] = [];
     const timelineOf = new Map<number, number>();
@@ -251,7 +266,7 @@ export function sc11(
             : style === "follow_the_leader"
               ? { waypoints: Array.from({ length: ri(0, 2) }, pt) }
               : null;
-    const newShape = (slots: number, style: PathStyle): ShapeRow => {
+    const newShape = (slots: number, style: PathStyle): FixtureShape => {
         const kinds =
             style === "follow_the_leader"
                 ? (["line", "freehand", "box", "circle"] as const)
@@ -322,13 +337,21 @@ export function sc11(
     ): number => {
         const style = pickStyle();
         const id = ++transitionCount;
-        transitions[id] = tr(id, start, end, shapeFor(slots, style), {
-            slots,
-            style,
-            params: paramsFor(style),
-            order:
-                style === "follow_the_leader" && R() < 0.2 ? "slot" : "inherit",
-        });
+        transitions[id] = tr(
+            id,
+            start,
+            end,
+            spots(shapes[shapeFor(slots, style)]!, slots),
+            {
+                slots,
+                style,
+                params: paramsFor(style),
+                order:
+                    style === "follow_the_leader" && R() < 0.2
+                        ? "slot"
+                        : "inherit",
+            },
+        );
         timelineOf.set(id, timeline);
         return id;
     };
@@ -426,7 +449,7 @@ export function sc11(
     return {
         name: `QA-SC-11 (seed ${seed})`,
         description: `scale: ${size.marchers} marchers, ${transitionCount} transitions, ${shapeCount} shapes`,
-        show: { marchers, shapes, transitions, assignments },
+        show: { marchers, transitions, assignments },
         timelines,
     };
 }

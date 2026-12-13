@@ -19,7 +19,7 @@ import { performRedo, performUndo, transactionWithHistory } from "../history";
 import { TimelineWriteError } from "../timelineErrors";
 import {
     setTimelineRangeInTransaction,
-    setTimelineTransitionDestinationInTransaction,
+    setTimelineSlotDestinationsInTransaction,
 } from "../timelineTransitionsInTransaction";
 import { splitTimelineAtBeat } from "../timelineSplitAtBeat";
 import { drawRoute, removeRoute } from "../timelineRoutes";
@@ -235,15 +235,12 @@ describeDbTests("Exact paths: store and play (ADR 0018 step 3)", (it) => {
             .all();
         const moved: XY = [spots[slot]!.x + 24, spots[slot]!.y + 12];
         await transactionWithHistory(db, "moveSpot", (tx) =>
-            setTimelineTransitionDestinationInTransaction({
+            setTimelineSlotDestinationsInTransaction({
                 tx,
                 transitionId,
-                destination: {
-                    kind: "individual",
-                    points: spots.map((s) =>
-                        s.slot_index === slot ? moved : [s.x, s.y],
-                    ),
-                },
+                points: spots.map((s) =>
+                    s.slot_index === slot ? moved : [s.x, s.y],
+                ),
             }),
         );
         expect(await storedPath(db, routeId)).toEqual(path);
@@ -303,15 +300,12 @@ describeDbTests("Exact paths: store and play (ADR 0018 step 3)", (it) => {
             spots[row.slot_index]!.y,
         ];
         await transactionWithHistory(db, "moveSpot", (tx) =>
-            setTimelineTransitionDestinationInTransaction({
+            setTimelineSlotDestinationsInTransaction({
                 tx,
                 transitionId: t1.id,
-                destination: {
-                    kind: "individual",
-                    points: spots.map((s) =>
-                        s.slot_index === row.slot_index ? moved : [s.x, s.y],
-                    ),
-                },
+                points: spots.map((s) =>
+                    s.slot_index === row.slot_index ? moved : [s.x, s.y],
+                ),
             }),
         );
         expect(await storedPath(db, routeId)).toEqual(path);

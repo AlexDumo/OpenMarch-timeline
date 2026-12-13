@@ -15,9 +15,7 @@ import {
     type SplitIdKeeper,
     type SplitTimelineResult,
 } from "./timelineSplitAtBeat";
-import { setTimelineTransitionDestinationInTransaction } from "./timelineTransitionsInTransaction";
-import { timelinesWithRange } from "./timelines";
-import { clearOwnPageMoves, sampleShape } from "./timelineMoveHelpers";
+import { clearOwnPageMoves } from "./timelineMoveHelpers";
 import { memberRowsWhere, readTimeline } from "./timelineMemberRows";
 import { lanedSlots, slotKey } from "./timelineLanes";
 import {
@@ -37,10 +35,8 @@ import {
  *    before the count is unchanged on a direct or arc path (an arc's first part is an arc of the
  *    same circle, #591), and after it on a direct path; a curved path starts a new curve there. A part may land on a range another move already has, as a split
  *    by marcher may (UI-25), so a cut at a page's flags can make a move over exactly the page box.
- *    The original move keeps its id as the part after the count, unless that part would take over
- *    a page's move (it would be the oldest over a range a newer move has: a page's own move is the
- *    oldest over its box). Then the part before keeps the id, or neither does (the original goes)
- *    when that part would take one over too (`SplitIdKeeper`). The transitions after the count,
+ *    The original move keeps its id as the part after the count; a page's move cut in two stays the
+ *    page's in both parts (ADR 0012 §8.2). The transitions after the count,
  *    and any shape recipe (#363), stay with the part after it. A count not strictly inside the
  *    move, or one with nobody moving on a side of it, needs no cut: nothing is written.
  * 2. **Remove marchers from a move for a range of counts**
@@ -63,8 +59,7 @@ import {
  * **Follow-the-leader members stay** (owner, 2026-10-30, holds README decisions 6–14, interim
  * until fork #504): a marcher whose row is in a follow-the-leader transition is left in it and
  * reported in `skipped` with the reason. The others are still removed. `skippedRefusal` words them
- * for the toast. A transition into a stored shape (Q-14, no recipe) is switched to individual
- * points first, as a canvas move switches it, so the marchers who stay keep their spots.
+ * for the toast.
  *
  * **A placed shape's members go like anyone** (owner, 2026-11-15, reversing the 2026-10-30
  * interim rule for them). A shape stands at a count, not in a move (ADR 0006 revision of
@@ -80,23 +75,19 @@ import {
  *
  * **Preview:** `planRemovalFromRange` changes nothing and says what a removal would do: who would
  * be refused and why, who would leave, and the cuts. The write functions carry out its plan, so a
- * command's preview and its write can't disagree. Each cut's id keeper is worked out against the
- * moves as the plan's earlier writes leave them (`PlannedRanges`), so a part of one move's cut
- * doesn't take over a page move that another move's part makes in the same removal.
+ * command's preview and its write can't disagree. Each new part's id is worked out against the
+ * moves as the plan's earlier writes leave them (`PlannedRanges`).
  *
  * The writes run inside the caller's edit (`transactionWithHistory`), so the command is one undo
  * step.
  */
 
 /**
- * Why a marcher can't be taken out of its move: it is in a shape or follows the leader, or it
+ * Why a marcher can't be taken out of its move: it follows the leader, or it
  * shares a move whose path a cut would change with a marcher in an inheriting follow-the-leader
  * order, so it can't be taken into a move of its own (`followTheLeaderOrder`).
  */
-export type MoveMemberSkipReason =
-    | "shape"
-    | "followTheLeader"
-    | "followTheLeaderOrder";
+export type MoveMemberSkipReason = "followTheLeader" | "followTheLeaderOrder";
 
 /** A marcher left in its move, with why. */
 export interface MoveMemberSkip {
@@ -178,10 +169,8 @@ interface MoveSpan {
 
 /**
  * The moves' ranges as the writes planned so far would leave them. A removal from several moves
- * writes them one after another, and a part an earlier one makes (a cut's new part, or a marchers'
- * own move) can land on a range that a later cut's part would then take over, so the plan works
- * out each cut's id keeper against what the write will find there. New moves get ids above every
- * stored one, in the order the writes make them, as the database does.
+ * writes them one after another, so the plan gives each new part the id the write will give it:
+ * above every stored one, in the order the writes make them, as the database does.
  */
 class PlannedRanges {
     /** Stored moves a planned write changes, or deletes (`null`), and the new ones, by id */
@@ -189,19 +178,6 @@ class PlannedRanges {
     private nextId = FIRST_NEW_ID;
 
     constructor(private readonly tx: DbTransaction) {}
-
-    /** The ids of the moves over exactly `range`, oldest first. */
-    async withRange(range: BeatRange): Promise<number[]> {
-        const stored = (await timelinesWithRange(this.tx, range))
-            .map((l) => l.id)
-            .filter((id) => !this.changed.has(id));
-        const planned = [...this.changed]
-            .filter(
-                ([, r]) => r && r.start === range.start && r.end === range.end,
-            )
-            .map(([id]) => id);
-        return [...stored, ...planned].sort((a, b) => a - b);
-    }
 
     /** A move a write makes over `range`; returns its id. */
     add(range: BeatRange): number {
@@ -229,40 +205,15 @@ class PlannedRanges {
     }> {
         const beforeRange = { start: move.start, end: beat };
         const afterRange = { start: beat, end: move.end };
-        const idStaysWith: SplitIdKeeper = !(await this.wouldTakeOver(
-            move.id,
-            afterRange,
-        ))
-            ? "after"
-            : (await this.wouldTakeOver(move.id, beforeRange))
-              ? "neither"
-              : "before";
-        // The split moves a part after the beat out first, then makes the part before
-        let afterId = move.id;
-        if (idStaysWith === "after") this.set(move.id, afterRange);
-        else afterId = this.add(afterRange);
-        let beforeId = move.id;
-        if (idStaysWith === "before") this.set(move.id, beforeRange);
-        else beforeId = this.add(beforeRange);
-        if (idStaysWith === "neither") this.set(move.id, null);
+        // A part never takes over a page's move: a page's move is the one labelled as such
+        // (ADR 0012 §8.2), so the part after the count always keeps the id
+        const idStaysWith: SplitIdKeeper = "after";
+        this.set(move.id, afterRange);
         return {
             idStaysWith,
-            before: { id: beforeId, ...beforeRange },
-            after: { id: afterId, ...afterRange },
+            before: { id: this.add(beforeRange), ...beforeRange },
+            after: { id: move.id, ...afterRange },
         };
-    }
-
-    /**
-     * Whether move `id` would take over the move of `range` if it ran over it: some other move has
-     * the range and all of them are newer, so `id` would be the oldest there, which is what makes
-     * a page box's move the page's own (`timelinesWithRange(...)[0]`).
-     */
-    private async wouldTakeOver(
-        id: number,
-        range: BeatRange,
-    ): Promise<boolean> {
-        const oldest = (await this.withRange(range)).find((m) => m !== id);
-        return oldest !== undefined && oldest > id;
     }
 }
 
@@ -310,7 +261,6 @@ export async function cutMoveAtBeatInTransaction({
 export interface MoveRow {
     row: DatabaseTimelineAssignment;
     timelineId: number;
-    shapeId: number | null;
     pathStyle: string;
     /** Its slot walks a drawn path (a lane, spec v0.10): its motion isn't a straight line */
     laned: boolean;
@@ -346,48 +296,11 @@ export async function rowsIn(
     return members.map((m) => ({
         row: m.assignment,
         timelineId: m.timeline.id,
-        shapeId: m.transition.dest_shape_id,
         pathStyle: m.transition.path_style,
         laned: laned.has(
             slotKey(m.assignment.transition_id, m.assignment.slot_index),
         ),
     }));
-}
-
-/**
- * Switches the shape-backed transitions among `rows` to individual points first, copying the
- * shape's samples (Q-14, as a canvas move does), so the slots can be compacted and the marchers
- * who stay keep their spots.
- */
-async function switchToIndividualPoints(
-    tx: DbTransaction,
-    rows: readonly MoveRow[],
-): Promise<void> {
-    const T = schema.timeline_transitions;
-    for (const transitionId of ascending(
-        rows.filter((r) => r.shapeId !== null).map((r) => r.row.transition_id),
-    )) {
-        const transition = await tx
-            .select()
-            .from(T)
-            .where(eq(T.id, transitionId))
-            .get();
-        if (!transition || transition.dest_shape_id === null) continue;
-        const shape = await tx
-            .select()
-            .from(schema.timeline_shapes)
-            .where(eq(schema.timeline_shapes.id, transition.dest_shape_id))
-            .get();
-        if (!shape) continue;
-        await setTimelineTransitionDestinationInTransaction({
-            tx,
-            transitionId,
-            destination: {
-                kind: "individual",
-                points: sampleShape(shape, transition.slot_count),
-            },
-        });
-    }
 }
 
 /** Each marcher among `rows` that has to stay in its move, with why (see the module comment). */
@@ -523,9 +436,7 @@ async function planMove(
             r.row.start_beat < lastCut,
     );
     if (intoOwnMove) {
-        const why = await splitRefusal(tx, id, removed, {
-            storedShapesSwitched: true,
-        });
+        const why = await splitRefusal(tx, id, removed);
         if (why) return why;
     }
     const counts = { start: move.start_beat, end: move.end_beat };
@@ -587,7 +498,6 @@ async function removeFromMove(
         marcherIds: plan.removed,
         range,
     });
-    await switchToIndividualPoints(tx, removed);
     await clearOwnPageMoves(
         tx,
         removed.map((r) => r.row),
@@ -722,19 +632,6 @@ export async function takeMarchersIntoOwnMoveInTransaction({
     const going = new Set(taken);
     if (rows.every((r) => going.has(r.row.marcher_id)))
         return { taken, stayed: plan.skipped, timelineId };
-    // Only transitions shared with someone who stays are switched; a whole one keeps its shape
-    const staying = new Set(
-        rows
-            .filter((r) => !going.has(r.row.marcher_id))
-            .map((r) => r.row.transition_id),
-    );
-    await switchToIndividualPoints(
-        tx,
-        rows.filter(
-            (r) =>
-                going.has(r.row.marcher_id) && staying.has(r.row.transition_id),
-        ),
-    );
     const split = await splitMarchersIntoNewMoveInTransaction({
         tx,
         timelineId,
@@ -744,7 +641,6 @@ export async function takeMarchersIntoOwnMoveInTransaction({
 }
 
 const REASON_WORDS: Record<MoveMemberSkipReason, [string, string]> = {
-    shape: ["is in a shape", "are in a shape"],
     followTheLeader: ["follows the leader", "follow the leader"],
     followTheLeaderOrder: [
         "shares a curved move with a follow-the-leader order",
@@ -785,12 +681,10 @@ export async function skippedRefusal(
                 : names;
         return { count: names.length, names: textList(shown) };
     };
-    const shape = named("shape");
     const leader = named("followTheLeader");
     const order = named("followTheLeaderOrder");
     const parts = (
         [
-            ["shape", shape],
             ["followTheLeader", leader],
             ["followTheLeaderOrder", order],
         ] as const
@@ -807,8 +701,10 @@ export async function skippedRefusal(
         message: `${parts.join(", and ")}, so ${them} move here.`,
         params: {
             count: ids.length,
-            shapeCount: shape.count,
-            shapeNames: shape.names,
+            // The translated message still has a stored shape's part (ADR 0012 §8.8 removed
+            // them); it stays empty until the message is translated again
+            shapeCount: 0,
+            shapeNames: "",
             leaderCount: leader.count,
             leaderNames: leader.names,
             orderCount: order.count,

@@ -1,4 +1,4 @@
-import { and, eq, inArray, lt, gt, notInArray, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { refuseTrailsInMoves } from "./timelineTrails";
 import {
     createResolver,
@@ -6,12 +6,11 @@ import {
     type PathStyle,
 } from "@openmarch/core";
 import { schema } from "@/global/database/db";
-import { readTimelineTables, shapeFromRow } from "@/timeline/timelineRows";
+import { readTimelineTables } from "@/timeline/timelineRows";
 import {
     autoMoveNumber,
     normalizeMoveName,
 } from "@/timeline/timelineViewModel";
-import { castSlots, transitionSlotPoints } from "@/timeline/timelineCasting";
 import { DEFAULT_BULGE } from "@/timeline/timelinePathDefaults";
 import { DbConnection, DbTransaction } from "./types";
 import {
@@ -20,7 +19,7 @@ import {
 } from "./timelineMoveNames";
 import { transactionWithHistory } from "./history";
 import { changedPagesAround, type NamedPage } from "./pageDelete";
-import { mapDbErrors, refuse, TimelineWriteError } from "./timelineErrors";
+import { mapDbErrors, refuse } from "./timelineErrors";
 import {
     deleteTimelinesInTransaction,
     findTimelineByRange,
@@ -30,15 +29,15 @@ import {
 import { createTimelineTransitionsInTransaction } from "./timelineTransitions";
 import { refuseMoveRoutesForPath } from "./timelineRoutes";
 import { ensureCountsInTransaction } from "./endlessCounts";
-import {
-    marcherLabels,
-    pageMoveTakenOver,
-    pageTakeoverRefusal,
-    readMoveWords,
-} from "./timelineMoveNames";
+import { marcherLabels, readMoveWords } from "./timelineMoveNames";
 import { text } from "@/timeline/timelineText";
 import { beatWhere } from "@/timeline/timelineRangeWords";
 import { createTimelineAssignmentsInTransaction } from "./timelineAssignments";
+import {
+    deriveLayersInTransaction,
+    liftToTemporaryLayersInTransaction,
+    placeholderLayer,
+} from "./timelineLayers";
 import {
     updateTimelineTransitionsInTransaction,
     type ModifiedTimelineTransitionArgs,
@@ -53,9 +52,6 @@ import {
 
 /** The largest beat a row may hold (spec I-N2). */
 const MAX_BEAT = 2147483647;
-
-/** The largest layer a row may hold (spec I-N2). */
-const MAX_LAYER = 1000;
 
 const isBeat = (n: number) => Number.isInteger(n) && n >= 0 && n <= MAX_BEAT;
 
@@ -79,9 +75,11 @@ export interface ShiftTimelineResult {
  * Refused before anything is written:
  *
  * - `E-ARGS`: a missing timeline, a delta that isn't a whole number, or one that would take the
- *   timeline before beat 0 or past the largest beat;
- * - `E-A3`: a moved assignment that would overlap the same marcher's assignment at the same layer
- *   in another timeline.
+ *   timeline before beat 0 or past the largest beat.
+ *
+ * The moved rows go to temporary layers first, and every moved marcher's layers are worked out from
+ * the rule at the end (spec §6.2 L-6), so a move may land over another one of the same marcher;
+ * `E-ARGS` then refuses a row landing on the exact counts of one of the same kind (L-4).
  *
  * The statements are ordered so that every intermediate state passes the row triggers (U-3), so
  * undo, which replays them in reverse, lands only on valid states too. For a shift right
@@ -143,13 +141,6 @@ export const shiftTimelineInTransaction = async ({
                 max: MAX_BEAT,
             }),
         );
-    if (
-        await pageMoveTakenOver(tx, timelineId, {
-            start: s + delta,
-            end: e + delta,
-        })
-    )
-        refuse(pageTakeoverRefusal());
     // Past the show's end, the counts it lands on are stored first (endless counts)
     await ensureCountsInTransaction({ tx, through: e + delta });
 
@@ -170,36 +161,13 @@ export const shiftTimelineInTransaction = async ({
                   .where(inArray(assignments.transition_id, transitionIds))
                   .all();
 
-    // E-A3: a moved row against the same marcher's rows at its layer in other timelines
-    if (moved.length > 0) {
-        const marcherIds = [...new Set(moved.map((a) => a.marcher_id))];
-        const others = await tx
-            .select()
-            .from(assignments)
-            .where(
-                and(
-                    inArray(assignments.marcher_id, marcherIds),
-                    notInArray(assignments.transition_id, transitionIds),
-                ),
-            )
-            .all();
-        for (const a of moved) {
-            const start = a.start_beat + delta;
-            const end = a.end_beat + delta;
-            const hit = others.find(
-                (o) =>
-                    o.marcher_id === a.marcher_id &&
-                    o.layer === a.layer &&
-                    o.start_beat < end &&
-                    start < o.end_beat,
-            );
-            if (hit)
-                throw new TimelineWriteError(
-                    "E-A3",
-                    `moving the timeline would overlap marcher ${a.marcher_id}'s assignment over beats [${hit.start_beat}, ${hit.end_beat}) at layer ${hit.layer} in another timeline`,
-                );
-        }
-    }
+    // Spec §6.2 L-6: the moved rows go to temporary layers first, so they can pass over any other
+    // row of their marchers; their real layers are worked out right after (a clip move no longer
+    // fails with E-A3, ADR 0012 amendment 2026-10-16)
+    await liftToTemporaryLayersInTransaction(
+        tx,
+        moved.map((a) => a.id),
+    );
 
     const setTimelineRange = (start: number, end: number) =>
         tx
@@ -236,6 +204,10 @@ export const shiftTimelineInTransaction = async ({
                 .set({
                     start_beat: a.start_beat + delta,
                     end_beat: a.end_beat + delta,
+                    // Dragged whole, a part of a cut move ranks over its own counts again (ADR
+                    // 0012 §8.2)
+                    rank_start_beat: null,
+                    rank_end_beat: null,
                 })
                 .where(eq(assignments.id, a.id));
 
@@ -252,6 +224,9 @@ export const shiftTimelineInTransaction = async ({
                 .where(eq(transitions.timeline_id, timelineId));
         await setTimelineRange(s + delta, e + delta);
     });
+    await deriveLayersInTransaction(tx, [
+        ...new Set(moved.map((a) => a.marcher_id)),
+    ]);
     return result;
 };
 
@@ -278,53 +253,16 @@ export const shiftTimeline = async ({
 // Create Track
 // ---------------------------------------------------------------------------
 
-/** What a new track moves: one marcher, or the given marchers into a shape. */
-export type CreateTrackTarget =
-    | { kind: "marcher"; marcherId: number }
-    | { kind: "shape"; shapeId: number; marcherIds: readonly number[] };
+/** What a new track moves: one marcher. */
+export type CreateTrackTarget = { kind: "marcher"; marcherId: number };
 
 export interface CreateTrackResult {
     timelineId: number;
     transitionId: number;
     assignmentIds: number[];
-    /** The layer the assignments were made at (see `createTrackInTransaction`) */
+    /** The layer the assignments got, worked out from the rule (spec §6.2) */
     layer: number;
 }
-
-/**
- * The layer for new assignments of `marcherIds` over `[start, end)`: 0 when none of them has an
- * assignment there, otherwise one above the highest layer among the ones that overlap, so the new
- * track steals the range (R-2) instead of colliding with what's there (E-A3).
- */
-export const stealLayer = async (
-    tx: DbTransaction,
-    marcherIds: readonly number[],
-    start: number,
-    end: number,
-    /** Ends the refusal's message, after "the range already has assignments at the highest layer" */
-    consequence = "so a new track can't be added over it",
-): Promise<number> => {
-    const a = schema.timeline_assignments;
-    const overlapping = await tx
-        .select({ layer: a.layer })
-        .from(a)
-        .where(
-            and(
-                inArray(a.marcher_id, [...marcherIds]),
-                lt(a.start_beat, end),
-                gt(a.end_beat, start),
-            ),
-        )
-        .all();
-    if (overlapping.length === 0) return 0;
-    const layer = Math.max(...overlapping.map((o) => o.layer)) + 1;
-    if (layer > MAX_LAYER)
-        throw new TimelineWriteError(
-            "E-A3",
-            `the range already has assignments at the highest layer (${MAX_LAYER}), ${consequence}`,
-        );
-    return layer;
-};
 
 const requireMarchers = async (
     tx: DbTransaction,
@@ -340,43 +278,25 @@ const requireMarchers = async (
     if (missing !== undefined) refuse(`marcher ${missing} does not exist`);
 };
 
-/** How many slots a shape can take: a block's grid size; any other shape, the slot limit (I-N2). */
-const shapeCapacity = (shape: typeof schema.timeline_shapes.$inferSelect) => {
-    if (shape.kind !== "block") return 10000;
-    const geometry = JSON.parse(shape.geometry) as {
-        rows: number;
-        cols: number;
-    };
-    return geometry.rows * geometry.cols;
-};
-
 /**
  * Create Track (ui.md's mapping table): one edit that creates a timeline over `[startBeat,
- * endBeat)` with one `direct` transition over the same range, and its assignments. When a stored
- * timeline already has that range, the transition goes into it instead (one timeline per range,
- * C-12).
+ * endBeat)` with one `direct` transition over the same range, and its assignment. When a stored
+ * timeline already has that range, the transition goes into it instead (C-12; a page's own move
+ * first, `findTimelineByRange`).
  *
- * - **A marcher:** the transition has no shape and one slot, whose destination is the marcher's
- *   position at `startBeat` (read from a resolver over the rows this edit sees), so the marcher
- *   doesn't jump at the range start: it holds still there until the destination is edited. That
- *   still changes the show when the track steals a move in progress: the marcher stops for the
- *   range, and since progress is measured against the stolen transition's own end (D-7), that
- *   move resumes afterwards with a catch-up, a visible change of speed.
- * - **A shape:** the transition goes into the shape with one slot per marcher, and each marcher
- *   takes the slot nearest to where it stands at `startBeat` (nearest-slot casting, P8.4, so the
- *   total distance is as small as it can be). A block with fewer cells than marchers is refused
- *   (`E-T4`).
+ * The transition has one slot, whose destination is the marcher's position at `startBeat` (read
+ * from a resolver over the rows this edit sees), so the marcher doesn't jump at the range start: it
+ * holds still there until the destination is edited. That still changes the show when the track
+ * wins over a move in progress: the marcher stops for the range, and since progress is measured
+ * against that move's own end (D-7), it resumes afterwards with a catch-up, a visible change of
+ * speed.
  *
- * **The layer** (decision UI-6 in ui.md): the assignments go one layer above the highest layer the
- * marchers already have in the range, or at 0 where they have none there, so the new track steals
- * the range (R-2) the way a breakaway does (golden vector G2). A layer-0 track over a converted
- * show's page moves would always overlap them (E-A3).
+ * **The layer** is worked out from the rule (spec §6.2, ADR 0012 §8.2): the assignment is written
+ * on a free layer above the marcher's rows over the range, and the edit's end sets the real one.
  *
  * Refused before anything is written: a range that isn't whole beats inside `[0, 2³¹ − 1]` with
- * positive length, a missing marcher or shape, no marchers for a shape, or a marcher named twice
- * (`E-ARGS`).
+ * positive length, or a missing marcher (`E-ARGS`).
  */
-// eslint-disable-next-line max-lines-per-function
 export const createTrackInTransaction = async ({
     tx,
     target,
@@ -393,89 +313,41 @@ export const createTrackInTransaction = async ({
             `a track needs a range of whole beats with its end after its start, not [${startBeat}, ${endBeat})`,
         );
 
-    const marcherIds =
-        target.kind === "marcher"
-            ? [target.marcherId]
-            : [...target.marcherIds].sort((a, b) => a - b);
-    if (marcherIds.length === 0)
-        refuse(text.t("timeline.refusals.shapes.selectToMove"));
-    if (new Set(marcherIds).size !== marcherIds.length)
-        refuse("a marcher appears more than once");
+    const marcherIds = [target.marcherId];
     await requireMarchers(tx, marcherIds);
     // Past the show's end, the counts it lands on are stored first (endless counts)
     await ensureCountsInTransaction({ tx, through: endBeat });
 
-    let destination:
-        | { kind: "shape"; shapeId: number }
-        | { kind: "individual"; points: [number, number][] };
-    let slotOf: ReadonlyMap<number, number> = new Map([[marcherIds[0]!, 0]]);
-    if (target.kind === "shape") {
-        const shape = await tx
-            .select()
-            .from(schema.timeline_shapes)
-            .where(eq(schema.timeline_shapes.id, target.shapeId))
-            .get();
-        if (!shape) refuse(`shape ${target.shapeId} does not exist`);
-        const capacity = shapeCapacity(shape);
-        if (marcherIds.length > capacity)
-            throw new TimelineWriteError(
-                "E-T4",
-                `the shape has room for ${capacity} marcher${
-                    capacity === 1 ? "" : "s"
-                }, not ${marcherIds.length}`,
-            );
-        destination = { kind: "shape", shapeId: shape.id };
-        const { snapshot } = await readTimelineTables(tx);
-        const resolver = createResolver(snapshot);
-        const points = transitionSlotPoints(
-            {
-                id: 0,
-                start: startBeat,
-                end: endBeat,
-                dest: shape.id,
-                slots: marcherIds.length,
-                style: "direct",
-                order: "inherit",
-                params: null,
-            },
-            { [shape.id]: shapeFromRow(shape) },
-        );
-        // Past MAX_CAST_SLOTS the solve is too slow for one click, so castSlots falls back to id
-        // order (marcherIds is sorted)
-        slotOf = castSlots(
-            "direct",
-            marcherIds.map((id) => ({
-                id,
-                xy: resolver.positionAt(id, startBeat),
-            })),
-            points.map((xy, slot) => ({ slot, xy })),
-        );
-    } else {
-        const { snapshot } = await readTimelineTables(tx);
-        const [x, y] = createResolver(snapshot).positionAt(
+    const slotOf: ReadonlyMap<number, number> = new Map([
+        [target.marcherId, 0],
+    ]);
+    const { snapshot } = await readTimelineTables(tx);
+    const [x, y] = createResolver(snapshot).positionAt(
+        target.marcherId,
+        startBeat,
+    );
+    if (!validateDestination([x, y]).ok) {
+        const { boxes } = await readMoveWords(tx);
+        const at = beatWhere(startBeat, boxes);
+        const marcher = (await marcherLabels(tx, [target.marcherId])).get(
             target.marcherId,
-            startBeat,
+        )!;
+        refuse(
+            at
+                ? text.t("timeline.refusals.members.offField", {
+                      marcher,
+                      at,
+                  })
+                : text.t("timeline.refusals.members.offFieldNoWhere", {
+                      marcher,
+                  }),
         );
-        if (!validateDestination([x, y]).ok) {
-            const { boxes } = await readMoveWords(tx);
-            const at = beatWhere(startBeat, boxes);
-            const marcher = (await marcherLabels(tx, [target.marcherId])).get(
-                target.marcherId,
-            )!;
-            refuse(
-                at
-                    ? text.t("timeline.refusals.members.offField", {
-                          marcher,
-                          at,
-                      })
-                    : text.t("timeline.refusals.members.offFieldNoWhere", {
-                          marcher,
-                      }),
-            );
-        }
-        destination = { kind: "individual", points: [[x, y]] };
     }
-    const layer = await stealLayer(tx, marcherIds, startBeat, endBeat);
+    const destination = {
+        kind: "individual" as const,
+        points: [[x, y]] as [number, number][],
+    };
+    const layer = await placeholderLayer(tx, marcherIds, startBeat, endBeat);
 
     // One timeline per range (C-12): a stored timeline over the range (a converted page's, say)
     // takes the new transition alongside its others (C-11)
@@ -505,11 +377,17 @@ export const createTrackInTransaction = async ({
             layer,
         })),
     });
+    await deriveLayersInTransaction(tx, marcherIds);
+    const [assignment] = await tx
+        .select({ layer: schema.timeline_assignments.layer })
+        .from(schema.timeline_assignments)
+        .where(eq(schema.timeline_assignments.id, created[0]!.id))
+        .all();
     return {
         timelineId: timeline!.id,
         transitionId: transition!.id,
         assignmentIds: created.map((a) => a.id),
-        layer,
+        layer: assignment!.layer,
     };
 };
 

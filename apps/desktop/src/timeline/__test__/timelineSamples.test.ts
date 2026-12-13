@@ -34,7 +34,7 @@ function makeBeats(
 const fixture = (name: string) =>
     GOLDEN_FIXTURES.find((g) => g.name === name)!.build().show;
 
-const FIXTURE_NAMES = ["G1", "G8", "G8b", "G6", "G12"] as const;
+const FIXTURE_NAMES = ["G1", "G8", "G8b", "G7", "G12"] as const;
 /** The Float32 rounding the default export adds, for coordinates in these shows (< 100) */
 const FLOAT32_SLACK = 1e-5;
 

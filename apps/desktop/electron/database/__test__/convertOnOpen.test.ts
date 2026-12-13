@@ -464,9 +464,11 @@ describe.each(["in-thread", "worker"] as const)("convert on open (%s)", (m) => {
                 homes: state.homes,
                 changeLog: state.changeLog,
                 history: state.history,
-                shapes: withDb(filePath, (db) =>
+                pageMoves: withDb(filePath, (db) =>
                     db
-                        .prepare("SELECT count(*) AS n FROM timeline_shapes")
+                        .prepare(
+                            "SELECT count(*) AS n FROM timeline_page_moves",
+                        )
                         .get(),
                 ),
                 destinations: withDb(filePath, (db) =>

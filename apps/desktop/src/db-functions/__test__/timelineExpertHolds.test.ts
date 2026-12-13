@@ -22,11 +22,14 @@ import { readHeldMarks } from "../timelineHeldMarks";
 import { holdFromPreviousPage } from "../timelineHoldFromPrevious";
 import { holdOverWindow } from "../timelineHoldOverWindow";
 import { createTimelinesInTransaction } from "../timelines";
-import { createTimelineShapesInTransaction } from "../timelineShapes";
 import { createTimelineTransitionsInTransaction } from "../timelineTransitionsInTransaction";
 import { createTimelineAssignmentsInTransaction } from "../timelineAssignments";
 
 import { showEndBeat, readPageGrid } from "../timelinePageGrid";
+import {
+    createTransitionsFollowingTrailsInTransaction,
+    lineSpots,
+} from "./storedShapeSpots";
 
 keepFixturesInPageMode(
     "its tests trim the show, write timeline rows and set the flag themselves",
@@ -180,27 +183,22 @@ const followTheLeader = (
                 { name: "Ftl", startBeat: range.start, endBeat: range.end },
             ],
         });
-        const [shape] = await createTimelineShapesInTransaction({
-            tx,
-            newShapes: [
-                {
-                    kind: "line",
-                    geometry: {
-                        points: [
-                            [100, 300],
-                            [900, 340],
-                        ],
-                    },
-                },
-            ],
-        });
-        const [made] = await createTimelineTransitionsInTransaction({
+        const [made] = await createTransitionsFollowingTrailsInTransaction({
             tx,
             newTransitions: [
                 {
                     timelineId: t!.id,
                     slotCount: 1,
-                    destination: { kind: "shape", shapeId: shape!.id },
+                    destination: {
+                        kind: "individual",
+                        points: lineSpots(
+                            [
+                                [100, 300],
+                                [900, 340],
+                            ],
+                            1,
+                        ),
+                    },
                     pathStyle: "follow_the_leader",
                     pathParams: { waypoints: [] },
                     orderMode: "slot",

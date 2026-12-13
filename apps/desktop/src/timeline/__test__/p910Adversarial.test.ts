@@ -305,7 +305,6 @@ async function expectStructure(
         expect(own.length, `timeline ${l.id}`).toBe(1);
         const t = own[0]!;
         expect([t.start_beat, t.end_beat]).toEqual([l.start_beat, l.end_beat]);
-        expect(t.dest_shape_id).toBeNull();
         expect(t.path_style).toBe("direct");
         const as = assignments.filter((a) => a.transition_id === t.id);
         expect(as.length).toBe(t.slot_count);

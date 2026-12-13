@@ -4,18 +4,11 @@ import { toast } from "sonner";
 import { DbConnection, describeDbTests, schema } from "@/test/base";
 import { createLastPage } from "@/db-functions/page";
 import { createMarchers } from "@/db-functions/marcher";
-import {
-    performRedo,
-    performUndo,
-    transactionWithHistory,
-} from "@/db-functions/history";
+import { performRedo, performUndo } from "@/db-functions/history";
 import {
     moveMarchersInTarget,
-    shiftSlotDestinations,
     type TimelineMarcherMove,
 } from "@/db-functions/timelineMoves";
-import { createTimelineShapesInTransaction } from "@/db-functions/timelineShapes";
-import { setTimelineTransitionDestinationInTransaction } from "@/db-functions/timelineTransitions";
 import type Page from "@/global/classes/Page";
 import { deleteTimelineAndCompare } from "@/db-functions/timelineCommands";
 import { moveDeletedMessage } from "@/components/timeline/useTimelineCommands";
@@ -29,7 +22,6 @@ import {
 } from "../timelineMoveThemToo";
 import { pageFlags } from "../timelinePlayhead";
 import {
-    resolverSpans,
     startTimelineResolver,
     stopTimelineResolver,
     timelineResolverSettled,
@@ -235,69 +227,6 @@ describeDbTests("timeline mode: Move them too", (it) => {
         expect(message).toBe(
             "OT1, OT2 and OT8 have their own later moves, so they kept their spots",
         );
-    });
-
-    it("a shape-backed later move is skipped and not listed", async ({
-        db,
-    }) => {
-        const { pages, marchers } = await studyShow(db);
-        const resolver = useTimelineResolverStore.getState().resolver!;
-        const ot1Move = resolverSpans(resolver, marchers[0]!).find(
-            (s) => s.kind !== "hold" && s.end === box(pages[2]!).end,
-        )!;
-        await transactionWithHistory(db, "shape", async (tx) => {
-            const [shape] = await createTimelineShapesInTransaction({
-                tx,
-                newShapes: [
-                    {
-                        kind: "circle",
-                        geometry: {
-                            center: [60, 210],
-                            radius: 10,
-                            start_angle: 0,
-                            clockwise: true,
-                        },
-                    },
-                ],
-            });
-            await setTimelineTransitionDestinationInTransaction({
-                tx,
-                transitionId: ot1Move.transitionId!,
-                destination: { kind: "shape", shapeId: shape!.id },
-            });
-        });
-        await timelineResolverSettled();
-        const shaped = at(marchers[0]!, pages[2]!);
-        const info = vi.spyOn(toast, "info").mockImplementation(() => 0);
-        await moveMarchersAndOfferFollowUp({
-            database: db,
-            target: box(pages[1]!),
-            moves: shortenMoves(marchers),
-        });
-        const [message, options] = await moveThemTooCall(info);
-        expect(message).toBe(
-            "OT8 has its own move on Page 2, so it kept its spot",
-        );
-        (options as { action: { onClick: () => void } }).action.onClick();
-        await vi.waitFor(() =>
-            expect(at(marchers[7]!, pages[2]!)).toEqual([500, 250]),
-        );
-        expect(at(marchers[0]!, pages[2]!)).toEqual(shaped);
-        // Shifting a shape-backed slot directly writes nothing
-        expect(
-            await shiftSlotDestinations({
-                db,
-                shifts: [
-                    {
-                        marcherId: marchers[0]!,
-                        transitionId: ot1Move.transitionId!,
-                        slotIndex: ot1Move.slot!,
-                        dx: 1,
-                        dy: 1,
-                    },
-                ],
-            }),
-        ).toEqual([]);
     });
 
     it("an older edit's check finishing after a newer one's shows no toast (pre-merge review U5)", async ({

@@ -16,6 +16,7 @@ import {
     NOTIFY_CASES,
     aImg,
     beatsOf,
+    boxSpots,
     clone,
     expectAgrees,
     expectClosed,
@@ -32,7 +33,7 @@ describe("resolver: public construction and queries", () => {
         const g = GOLDEN.find((x) => x.name.startsWith("G12"))!;
         const db = g.db();
         const r = createResolver(db);
-        expectPositions(r, g.expected);
+        expectPositions(r, g.expected, g.eps);
         const o = createTimelineOracleForTesting(db);
         for (const b of beatsOf(db))
             for (const m of r.marcherIds()) {
@@ -44,16 +45,16 @@ describe("resolver: public construction and queries", () => {
     });
 
     it("positionsAt writes x, y pairs in marcherIds() order as Float64", () => {
-        const db = GOLDEN.find((x) => x.name.startsWith("G6"))!.db();
+        const db = GOLDEN.find((x) => x.name.startsWith("G7"))!.db();
         db.marchers.reverse();
         const r = createResolver(db);
         expect(r.marcherIds()).toEqual([1, 2, 3, 4]);
         const out = new Float64Array(8);
-        r.positionsAt(8, out);
-        [4, 0, 6, 0, 6, 2, 6, 4].forEach((v, i) =>
+        r.positionsAt(12, out);
+        [6, 8, 6, 6, 6, 4, 6, 2].forEach((v, i) =>
             expect(out[i]).toBeCloseTo(v, 9),
         );
-        expect(() => r.positionsAt(8, new Float64Array(7))).toThrow();
+        expect(() => r.positionsAt(12, new Float64Array(7))).toThrow();
     });
 
     it("explain reports the span, origin, progress, FTL q and diagnostics", () => {
@@ -71,11 +72,11 @@ describe("resolver: public construction and queries", () => {
         expect(joiner.originFrom).toMatchObject({ kind: "hold", start: 4 });
         expect(joiner.progress).toBe(0.5);
         expect(joiner.ftl?.q).toBeNull();
-        expect(joiner.ftl?.entry.members).toEqual([2, 3, 4]);
+        expect(joiner.ftl?.entry.members).toEqual([4, 3, 2]);
         expect(joiner.diagnostics.map((d) => d.code)).toContain(
             "D-FTL-NONFOUNDING",
         );
-        const founder = r.explain(4, 8);
+        const founder = r.explain(2, 8);
         expect(founder.span.kind).toBe("founding");
         expect(founder.ftl?.q).toBe(2);
         expect(founder.progress).toBe(0.5);
@@ -188,11 +189,8 @@ describe("resolver notify() (spec 9.4, 10.2)", () => {
         const r = createCachedResolver(host);
         r.warmAll();
         const e = new Editor(host);
-        // The last FTL's box changes: nothing before beat 24 depends on it.
-        e.updateShape(7, {
-            kind: "box",
-            geometry: { origin: [-6, -6], width: 5, height: 3 },
-        });
+        // The last FTL's spots round its box move: nothing before beat 24 depends on them.
+        e.movePoints(8, boxSpots([-6, -6], 5, 3));
         const report = r.notify(e.batch());
         expect(report.ftlEntriesDirtied).toBe(1);
         // only the origins after T8's spans: the trailing holds of M1-M4

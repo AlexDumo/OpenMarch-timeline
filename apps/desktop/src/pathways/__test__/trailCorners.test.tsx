@@ -185,13 +185,11 @@ describe("corner counts on a trail (spec L.9, pathways step 6)", () => {
                 { id: 1, home: [0, 0] },
                 { id: 3, home: [8, 0] },
             ],
-            shapes: {},
             transitions: {
                 1: {
                     id: 1,
                     start: 0,
                     end: 16,
-                    dest: null,
                     points: [
                         [20, 10],
                         [24, 12],

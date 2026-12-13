@@ -143,7 +143,7 @@ describe("holdFromPreviousMessage", () => {
                     held: [1, 2],
                     skipped: [
                         { marcherId: 3, reason: "noArrival" },
-                        { marcherId: 4, reason: "shape" },
+                        { marcherId: 4, reason: "followLeader" },
                     ],
                 },
                 "3",
@@ -152,7 +152,7 @@ describe("holdFromPreviousMessage", () => {
         ).toEqual({
             title: "T1 and T2 Held on Page 3",
             description:
-                "Not held: T3: a move ends at Page 3 without arriving there; T4: in a shape on this page",
+                "Not held: T3: a move ends at Page 3 without arriving there; T4: follows the leader on this page",
         });
     });
 

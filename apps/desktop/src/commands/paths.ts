@@ -230,10 +230,6 @@ const AGENT_REASONS: Record<string, { reason: string; param: string }> = {
         reason: "commands.paths.refusals.partWay",
         param: "performers",
     },
-    "timeline.refusals.trail.sharedShape": {
-        reason: "commands.paths.refusals.sharedShape",
-        param: "performers",
-    },
     "timeline.refusals.trail.notFitted": {
         reason: "commands.paths.refusals.notFitted",
         param: "performers",

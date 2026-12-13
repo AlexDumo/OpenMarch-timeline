@@ -977,6 +977,30 @@ are in [CONTEXT.md](../../CONTEXT.md), under Motion.
   including moves drawn by hand. A move that crosses the page's edge is cut at the edge. This
   replaces the part of V-149 that kept "a track the user made".
 
+Three edge cases the rule above left open, settled by a design council on 2026-12-13 (fork #1458,
+PR #1739):
+
+- **A cut never changes who plays.** Split at playhead, Clear, a hold or any other cut leaves
+  both parts ranking as the move they were cut from. The part after the cut keeps the original
+  move's start for ranking ("ranks from", `timeline_assignments.rank_start_beat`, null for its
+  own start); the part before keeps the original's end ("ranks to", `rank_end_beat`), so the
+  same-start tie-break doesn't make it the shorter move. Both are counts, so the rewrite in
+  §8.1 moves them, and they never fall inside the row's own counts. They are cleared when the
+  designer moves that part's start (or end) edge or drags the whole part; joining the parts back
+  gives one row from the earlier start, with nothing stored. So in any stack, a cut at any count
+  leaves playback unchanged outside the span it removes.
+- **A drag on a merged page box edits the page's own move that ends at the box's flag.** After a
+  flag is deleted the merged page holds several of its own moves. A drag on its box sets the
+  spot of the marcher's own move ending at the flag; a marcher with none gets one from its last
+  landing inside the box to the flag. It never writes a move over the whole box under the
+  page's older, shorter moves, and a marcher's own moves on one page never overlap.
+- **Delete page and its moves doesn't stretch the parts it cuts.** They keep their counts and end
+  on the cut count, where the marcher stands. The page before still takes the deleted page's
+  counts, so its own move ending on the removed flag stretches over them.
+
+The notice on open also names the marchers whose follow-the-leader move into a stored shape
+became a direct move (§8.8), in one wording for both causes.
+
 **8.3 The four states**
 
 For one marcher on one page:

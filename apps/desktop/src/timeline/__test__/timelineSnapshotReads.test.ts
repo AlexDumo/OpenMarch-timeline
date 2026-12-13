@@ -37,7 +37,7 @@ function otherWindowDb(beforeStatement: (sql: string) => Promise<void>) {
 async function replaceTransition(db: DbConnection, id: number) {
     await db.transaction(async (tx) => {
         const cols =
-            "timeline_id, dest_shape_id, path_style, path_params, order_mode, slot_count, start_beat, end_beat";
+            "timeline_id, path_style, path_params, order_mode, slot_count, start_beat, end_beat";
         await tx.run(
             sql.raw(
                 `INSERT INTO timeline_transitions (${cols}) SELECT ${cols} FROM timeline_transitions WHERE id = ${id}`,

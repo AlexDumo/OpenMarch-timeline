@@ -1,22 +1,21 @@
 /**
  * Write-path validators for the invariants SQLite cannot check (spec 5.2, 6):
- * I-S1 (shape geometry), I-T2 (path parameters), I-D2 (individual
- * destinations) and I-N2 (home coordinates). Pure functions over `unknown`
+ * I-T2 (path parameters), I-D2 (individual destinations) and I-N2 (home
+ * coordinates). Pure functions over `unknown`
  * input, so they can guard JSON straight from an import or an IPC call.
  *
  * SQLite's `json_valid` accepts `1e999`, which parses to Infinity in JS, so
  * finiteness and the point bound are checked here (QA-DB-31).
  */
-import type { PathStyle, ShapeKind } from "./types";
+import type { PathStyle } from "./types";
 
-/** Every authored point lies in [-COORD_BOUND, COORD_BOUND]^2 (I-S1, I-T2, I-D2, I-N2). */
+/** Every authored point lies in [-COORD_BOUND, COORD_BOUND]^2 (I-T2, I-D2, I-N2). */
 export const COORD_BOUND = 1e6;
 /** Largest legal arc |bulge| (minor arcs only, D-15). */
 export const MAX_ABS_BULGE = 0.5;
-const TWO_PI = 2 * Math.PI;
 
-/** `E-S1` shape, `E-P1` path params, `E-D2` destination, `E-N2` home, `E-R1` route (v0.9). */
-export type ValidationCode = "E-S1" | "E-P1" | "E-D2" | "E-N2" | "E-R1";
+/** `E-P1` path params, `E-D2` destination, `E-N2` home, `E-R1` route (v0.9). */
+export type ValidationCode = "E-P1" | "E-D2" | "E-N2" | "E-R1";
 
 /** Longest route point id (spec 5.2, I-R1). */
 export const MAX_ROUTE_POINT_ID_LENGTH = 16;
@@ -61,18 +60,6 @@ export interface ValidationError {
 export type ValidationResult =
     | { ok: true }
     | { ok: false; errors: ValidationError[] };
-
-/**
- * Normalize a circle start angle to [0, 2*PI): theta mod 2*PI, and 0 if
- * rounding produces exactly 2*PI (I-S1). Returns NaN for a non-finite input,
- * which the validators then reject.
- */
-export function normalizeStartAngle(theta: number): number {
-    if (!Number.isFinite(theta)) return NaN;
-    let r = theta % TWO_PI;
-    if (r < 0) r += TWO_PI;
-    return r >= TWO_PI || r === 0 ? 0 : r; // r === 0 also folds -0 to +0
-}
 
 // ---------------------------------------------------------------------------
 // Internals
@@ -119,20 +106,18 @@ function boundedNumber(v: unknown, path: string, push: Push): v is number {
     return true;
 }
 
-/** An [x, y] pair of finite numbers, within the bound unless `bounded` is false. */
+/** An [x, y] pair of finite numbers within the bound. */
 function pointOf(
     v: unknown,
     path: string,
     push: Push,
-    bounded = true,
 ): [number, number] | null {
     if (!Array.isArray(v) || v.length !== 2) {
         push(path, `${path} must be an [x, y] pair`);
         return null;
     }
-    const check = bounded ? boundedNumber : finiteNumber;
-    const okX = check(v[0], `${path}[0]`, push);
-    const okY = check(v[1], `${path}[1]`, push);
+    const okX = boundedNumber(v[0], `${path}[0]`, push);
+    const okY = boundedNumber(v[1], `${path}[1]`, push);
     return okX && okY ? [v[0] as number, v[1] as number] : null;
 }
 
@@ -162,129 +147,6 @@ function pointList(
         else ok = false;
     });
     return ok ? out : null;
-}
-
-// ---------------------------------------------------------------------------
-// Shape geometry (I-S1)
-// ---------------------------------------------------------------------------
-
-/** Validate a shape's geometry JSON for its kind (I-S1). Errors are `E-S1`. */
-export function validateShapeGeometry(
-    kind: ShapeKind,
-    geometry: unknown,
-): ValidationResult {
-    const { push, result } = collector("E-S1");
-    if (!isRecord(geometry)) {
-        push("", `geometry for a ${kind} must be an object`);
-        return result();
-    }
-    switch (kind) {
-        case "line":
-        case "freehand": {
-            noExtraKeys(geometry, ["points"], push);
-            const pts = pointList(geometry.points, "points", push);
-            if (!pts) break;
-            if (kind === "line") {
-                const [a, b] = pts;
-                if (pts.length !== 2 || !a || !b)
-                    push("points", "a line has exactly 2 points");
-                else if (a[0] === b[0] && a[1] === b[1])
-                    push("points", "line endpoints must be distinct");
-            } else if (pts.length < 2) {
-                push("points", "a freehand path has at least 2 points");
-            } else {
-                let len = 0;
-                for (let i = 1; i < pts.length; i++) {
-                    const p = pts[i]!;
-                    const q = pts[i - 1]!;
-                    len += Math.hypot(p[0] - q[0], p[1] - q[1]);
-                }
-                if (!(len > 0))
-                    push("points", "a freehand path must have positive length");
-            }
-            break;
-        }
-        case "box": {
-            noExtraKeys(geometry, ["origin", "width", "height"], push);
-            const o = pointOf(geometry.origin, "origin", push);
-            const w = finiteNumber(geometry.width, "width", push)
-                ? geometry.width
-                : null;
-            const h = finiteNumber(geometry.height, "height", push)
-                ? geometry.height
-                : null;
-            if (w !== null && !(w > 0)) push("width", "width must be > 0");
-            if (h !== null && !(h > 0)) push("height", "height must be > 0");
-            // The far corner is (x + w, y + h); origin is already bounded.
-            if (o && w !== null && w > 0 && !inBound(o[0] + w))
-                push("width", "box far corner x is outside [-1e6, 1e6]");
-            if (o && h !== null && h > 0 && !inBound(o[1] + h))
-                push("height", "box far corner y is outside [-1e6, 1e6]");
-            break;
-        }
-        case "circle": {
-            noExtraKeys(
-                geometry,
-                ["center", "radius", "start_angle", "clockwise"],
-                push,
-            );
-            const c = pointOf(geometry.center, "center", push);
-            const r = finiteNumber(geometry.radius, "radius", push)
-                ? geometry.radius
-                : null;
-            if (r !== null && !(r > 0 && r <= COORD_BOUND))
-                push("radius", "radius must be in (0, 1e6]");
-            // The whole perimeter lies within center +/- radius on each axis.
-            if (c && r !== null && r > 0 && r <= COORD_BOUND) {
-                if (!inBound(c[0] - r) || !inBound(c[0] + r))
-                    push("radius", "circle extends outside [-1e6, 1e6] in x");
-                if (!inBound(c[1] - r) || !inBound(c[1] + r))
-                    push("radius", "circle extends outside [-1e6, 1e6] in y");
-            }
-            if (finiteNumber(geometry.start_angle, "start_angle", push)) {
-                if (
-                    !(
-                        geometry.start_angle >= 0 &&
-                        geometry.start_angle < TWO_PI
-                    )
-                )
-                    push("start_angle", "start_angle must be in [0, 2*PI)");
-            }
-            if (typeof geometry.clockwise !== "boolean")
-                push("clockwise", "clockwise must be a boolean");
-            break;
-        }
-        case "block": {
-            noExtraKeys(geometry, ["origin", "rows", "cols", "spacing"], push);
-            const o = pointOf(geometry.origin, "origin", push);
-            const s = pointOf(geometry.spacing, "spacing", push, false);
-            const dim = (key: "rows" | "cols"): number | null => {
-                const v = geometry[key];
-                if (!finiteNumber(v, key, push)) return null;
-                if (!Number.isInteger(v) || v < 1) {
-                    push(key, `${key} must be an integer >= 1`);
-                    return null;
-                }
-                return v;
-            };
-            const rows = dim("rows");
-            const cols = dim("cols");
-            // The grid is affine in (row, col), so its extreme points are the
-            // four corners; checking them bounds every one of rows*cols points.
-            if (o && s && rows !== null && cols !== null) {
-                const farX = o[0] + (cols - 1) * s[0];
-                const farY = o[1] + (rows - 1) * s[1];
-                if (!inBound(farX))
-                    push("cols", "block grid extends outside [-1e6, 1e6] in x");
-                if (!inBound(farY))
-                    push("rows", "block grid extends outside [-1e6, 1e6] in y");
-            }
-            break;
-        }
-        default:
-            push("", `unknown shape kind "${String(kind)}"`);
-    }
-    return result();
 }
 
 // ---------------------------------------------------------------------------
@@ -339,7 +201,7 @@ export function validatePathParams(
 // ---------------------------------------------------------------------------
 
 /**
- * Validate the individual destinations of a shapeless transition: exactly one
+ * Validate the individual destinations of a transition: exactly one
  * finite in-bounds point per slot (I-D2, D-16). Errors are `E-D2`.
  */
 export function validateDestinations(

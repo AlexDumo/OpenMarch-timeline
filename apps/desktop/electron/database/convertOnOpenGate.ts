@@ -153,16 +153,16 @@ const tableExists = (db: DatabaseSync, name: string) =>
         .get(name);
 
 /**
- * Number of timelines plus timeline shapes (transitions live under
- * timelines), or 0 for a file that predates the timeline tables.
+ * Number of timelines, plus timeline shapes in a file from before migration 0033 (transitions live
+ * under timelines), or 0 for a file that predates the timeline tables.
  */
 export function countTimelineRows(db: DatabaseSync): number {
-    if (!tableExists(db, "timelines") || !tableExists(db, "timeline_shapes"))
-        return 0;
+    if (!tableExists(db, "timelines")) return 0;
+    const shapes = tableExists(db, "timeline_shapes")
+        ? " + (SELECT count(*) FROM timeline_shapes)"
+        : "";
     const row = db
-        .prepare(
-            "SELECT (SELECT count(*) FROM timelines) + (SELECT count(*) FROM timeline_shapes) AS n",
-        )
+        .prepare(`SELECT (SELECT count(*) FROM timelines)${shapes} AS n`)
         .get() as { n: number };
     return Number(row.n);
 }

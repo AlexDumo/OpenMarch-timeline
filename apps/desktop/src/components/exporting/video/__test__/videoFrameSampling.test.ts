@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createResolver } from "@openmarch/core";
-import { GOLDEN_FIXTURES } from "@/timeline/fixtures/goldenFixtures";
+import { followTheLeaderShow } from "@/timeline/fixtures/goldenFixtures";
 import { beatAtTime, type BeatTiming } from "@/timeline/timeMap";
 import { ResolverFrameSampler } from "@/timeline/timelineExport";
 import { FieldMarchers } from "@/field/three/fieldMarchers";
@@ -18,7 +18,7 @@ const beats: BeatTiming[] = (() => {
     return out;
 })();
 
-const show = GOLDEN_FIXTURES.find((g) => g.name === "G6")!.build().show;
+const show = followTheLeaderShow();
 
 /** What the export's off-screen field holds after drawing the frame at `timeSeconds`. */
 function drawnAt(

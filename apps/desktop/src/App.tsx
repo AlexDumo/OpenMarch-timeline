@@ -43,6 +43,7 @@ import WorkingCopyConflictDialog from "@/components/workingCopy/WorkingCopyConfl
 import TitleBar from "@/components/titlebar/TitleBar";
 import { useUiSettingsStore } from "./stores/UiSettingsStore";
 import { useSnapOnWhenFileOpens } from "./hooks/useSnapOnWhenFileOpens";
+import { useStackingNoticeOnOpen } from "./timeline/useStackingNoticeOnOpen";
 import CanvasZoomControls from "@/components/canvas/CanvasZoomControls";
 import FieldDisplayBar from "@/components/canvas/display/FieldDisplayBar";
 import Sidebar from "@/components/sidebar/Sidebar";
@@ -230,6 +231,8 @@ function App() {
 
     // A forgotten Snap toggle doesn't carry into the file just opened or made
     useSnapOnWhenFileOpens(databaseIsReady);
+    // A show saved before moves stacked by one rule: name the marchers who now play differently
+    useStackingNoticeOnOpen(databaseIsReady);
 
     /**
      * Invalidate history queries when a mutation is added.

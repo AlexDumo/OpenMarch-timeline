@@ -6,80 +6,14 @@
  * subject and the expectation.
  *
  * Do not import anything from `../geom` (or `../oracle`) into this file. Where
- * the model uses a binary search, a chord-form arc or a trail object, this file
- * deliberately uses a linear walk, the textbook centre-and-radius arc, and
- * plain point-to-segment distances.
+ * the model uses a chord-form arc or a trail object, this file deliberately
+ * uses the textbook centre-and-radius arc and plain point-to-segment distances.
  */
-import type { ShapeRow, TimelineSnapshot, XY } from "../types";
+import type { TimelineSnapshot, XY } from "../types";
 
 /** Euclidean distance. */
 export const d2 = (a: XY, b: XY): number =>
     Math.hypot(a[0] - b[0], a[1] - b[1]);
-
-/** The polyline of a polyline-like shape (line, freehand, box perimeter); null for circles and blocks. */
-export function polyOf(shape: ShapeRow): XY[] | null {
-    if (shape.kind === "line" || shape.kind === "freehand")
-        return shape.geometry.points;
-    if (shape.kind === "box") {
-        const g = shape.geometry;
-        const [x, y] = g.origin;
-        return [
-            [x, y],
-            [x + g.width, y],
-            [x + g.width, y + g.height],
-            [x, y + g.height],
-            [x, y],
-        ];
-    }
-    return null;
-}
-
-/** The point at arc length `s` along `pts`, by a linear walk (the model uses a binary search). */
-export function walk(pts: readonly XY[], s: number): XY {
-    let acc = 0;
-    for (let i = 1; i < pts.length; i++) {
-        const a = pts[i - 1]!;
-        const b = pts[i]!;
-        const seg = d2(a, b);
-        if (seg > 0 && acc + seg >= s) {
-            const f = (s - acc) / seg;
-            return [a[0] + f * (b[0] - a[0]), a[1] + f * (b[1] - a[1])];
-        }
-        acc += seg;
-    }
-    return pts[pts.length - 1]!;
-}
-
-/** R-13 destination samples, computed from the shape definition. */
-export function exactSamples(shape: ShapeRow, n: number): XY[] {
-    if (shape.kind === "block") {
-        const g = shape.geometry;
-        return Array.from(
-            { length: n },
-            (_, i): XY => [
-                g.origin[0] + (i % g.cols) * g.spacing[0],
-                g.origin[1] + Math.floor(i / g.cols) * g.spacing[1],
-            ],
-        );
-    }
-    const closed = shape.kind === "circle" || shape.kind === "box";
-    const t = (i: number) => (closed ? i / n : n === 1 ? 0 : i / (n - 1));
-    if (shape.kind === "circle") {
-        const g = shape.geometry;
-        return Array.from({ length: n }, (_, i): XY => {
-            const a =
-                g.start_angle + (g.clockwise ? -1 : 1) * 2 * Math.PI * t(i);
-            return [
-                g.center[0] + g.radius * Math.cos(a),
-                g.center[1] + g.radius * Math.sin(a),
-            ];
-        });
-    }
-    const pts = polyOf(shape)!;
-    let L = 0;
-    for (let i = 1; i < pts.length; i++) L += d2(pts[i - 1]!, pts[i]!);
-    return Array.from({ length: n }, (_, i) => walk(pts, t(i) * L));
-}
 
 /** Distance from `p` to the segment `ab`. */
 export function distToSeg(p: XY, a: XY, b: XY): number {
@@ -103,13 +37,6 @@ export function distToPoly(p: XY, pts: readonly XY[]): number {
     for (let i = 1; i < pts.length; i++)
         best = Math.min(best, distToSeg(p, pts[i - 1]!, pts[i]!));
     return best;
-}
-
-/** Distance from `p` to a path-kind shape (a circle is measured radially). */
-export function distToShape(p: XY, shape: ShapeRow): number {
-    if (shape.kind === "circle")
-        return Math.abs(d2(p, shape.geometry.center) - shape.geometry.radius);
-    return distToPoly(p, polyOf(shape)!);
 }
 
 /**
@@ -137,8 +64,7 @@ export function arcCentreForm(A: XY, B: XY, k: number, p: number): XY {
 
 /**
  * β (spec 8.11): the largest distance from the field origin to any authored
- * point: homes, waypoints, individual destinations and every point of every
- * shape (a circle's whole perimeter, a block's whole grid).
+ * point: homes, waypoints and individual destinations.
  */
 export function betaOf(db: TimelineSnapshot): number {
     let b = 0;
@@ -149,20 +75,6 @@ export function betaOf(db: TimelineSnapshot): number {
     for (const t of Object.values(db.transitions)) {
         (t.params?.waypoints ?? []).forEach(see);
         (t.points ?? []).forEach(see);
-    }
-    for (const s of Object.values(db.shapes)) {
-        if (s.kind === "circle") {
-            const g = s.geometry;
-            b = Math.max(b, Math.hypot(g.center[0], g.center[1]) + g.radius);
-        } else if (s.kind === "block") {
-            const g = s.geometry;
-            for (let r = 0; r < g.rows; r++)
-                for (let c = 0; c < g.cols; c++)
-                    see([
-                        g.origin[0] + c * g.spacing[0],
-                        g.origin[1] + r * g.spacing[1],
-                    ]);
-        } else polyOf(s)!.forEach(see);
     }
     return b;
 }

@@ -23,9 +23,6 @@ export type {
     Counters,
     Resolver,
     TimelineSnapshot,
-    ShapeKind,
-    ShapeRow,
-    ShapeGeometry,
     PathStyle,
     OrderMode,
     PathParams,
@@ -102,7 +99,6 @@ export type {
     LaneSample,
 } from "./adjust";
 export {
-    validateShapeGeometry,
     validatePathParams,
     validateDestinations,
     validateDestination,
@@ -110,7 +106,6 @@ export {
     validateRouteGeometry,
     validateLaneOffset,
     validateAdjustProfile,
-    normalizeStartAngle,
     MAX_ROUTE_POINT_ID_LENGTH,
     MAX_ROUTE_TENSION,
     MAX_ROUTE_BULGE,

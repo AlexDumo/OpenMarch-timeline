@@ -73,7 +73,6 @@ describeDbTests("change-log REAL precision", (it) => {
                 await tx.insert(schema.timeline_transitions).values({
                     id: 1,
                     timeline_id: 1,
-                    dest_shape_id: null,
                     slot_count: 1,
                     start_beat: 0,
                     end_beat: 16,

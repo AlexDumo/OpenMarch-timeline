@@ -5,15 +5,12 @@ import {
     classifySpan,
     clamp01,
     cumOf,
-    destPath,
     destinationsOf,
     flatten,
     lerp,
-    paramT,
     pointAtDistance,
-    sampleDestinations,
 } from "../geom";
-import type { AssignmentRow, ShapeRow, XY } from "../types";
+import type { AssignmentRow, XY } from "../types";
 
 let RID = 1;
 const row = (
@@ -45,16 +42,11 @@ describe("lerp", () => {
     });
 });
 
-describe("clamp01 / paramT", () => {
+describe("clamp01", () => {
     it("clamps", () => {
         expect(clamp01(-1)).toBe(0);
         expect(clamp01(2)).toBe(1);
         expect(clamp01(0.3)).toBe(0.3);
-    });
-    it("open paths span [0,1], closed paths wrap, n = 1 gives 0", () => {
-        expect(paramT(false, 0, 1)).toBe(0);
-        expect(paramT(false, 3, 4)).toBe(1);
-        expect(paramT(true, 3, 4)).toBe(0.75);
     });
 });
 
@@ -124,106 +116,14 @@ describe("arcPoint (R-8)", () => {
     });
 });
 
-describe("destPath / sampleDestinations (R-13)", () => {
-    it("line: open, endpoints exact", () => {
-        const s: ShapeRow = {
-            kind: "line",
-            geometry: {
-                points: [
-                    [0, 0],
-                    [6, 0],
-                ],
-            },
-        };
-        const P = destPath(s);
-        expect(P.closed).toBe(false);
-        expect(P.L).toBe(6);
-        expect(sampleDestinations(s, 4)).toEqual([
-            [0, 0],
-            [2, 0],
-            [4, 0],
-            [6, 0],
-        ]);
-        expect(sampleDestinations(s, 1)).toEqual([[0, 0]]);
-    });
-    it("box: closed, perimeter walk without repeating the start", () => {
-        const s: ShapeRow = {
-            kind: "box",
-            geometry: { origin: [0, 0], width: 4, height: 4 },
-        };
-        expect(destPath(s).closed).toBe(true);
-        expect(sampleDestinations(s, 4)).toEqual([
-            [0, 0],
-            [4, 0],
-            [4, 4],
-            [0, 4],
-        ]);
-    });
-    it("circle: exact parameterization, direction and start angle", () => {
-        const ccw: ShapeRow = {
-            kind: "circle",
-            geometry: {
-                center: [10, 10],
-                radius: 5,
-                start_angle: 0,
-                clockwise: false,
-            },
-        };
-        const q = sampleDestinations(ccw, 4);
-        const want: XY[] = [
-            [15, 10],
-            [10, 15],
-            [5, 10],
-            [10, 5],
-        ];
-        q.forEach((p, i) => {
-            expect(p[0]).toBeCloseTo(want[i][0], 12);
-            expect(p[1]).toBeCloseTo(want[i][1], 12);
-        });
-        const cw = sampleDestinations(
-            {
-                kind: "circle",
-                geometry: { ...ccw.geometry, clockwise: true },
-            },
-            4,
-        );
-        expect(cw[1][0]).toBeCloseTo(10, 12);
-        expect(cw[1][1]).toBeCloseTo(5, 12);
-    });
-    it("freehand may revisit a point (coincident samples are not an error)", () => {
-        const s: ShapeRow = {
-            kind: "freehand",
-            geometry: {
-                points: [
-                    [0, 0],
-                    [2, 0],
-                    [0, 0],
-                ],
-            },
-        };
-        const d = sampleDestinations(s, 3);
-        expect(d[0]).toEqual([0, 0]);
-        expect(d[2]).toEqual([0, 0]);
-    });
-    it("block: row-major grid", () => {
-        const s: ShapeRow = {
-            kind: "block",
-            geometry: { origin: [1, 1], rows: 2, cols: 2, spacing: [2, 3] },
-        };
-        expect(sampleDestinations(s, 3)).toEqual([
-            [1, 1],
-            [3, 1],
-            [1, 4],
-        ]);
-        expect(() => destPath(s)).toThrow();
-    });
+describe("destinationsOf (R-13, D-16)", () => {
     it("individual destinations are copied and truncated to slots", () => {
         const pts: XY[] = [
             [1, 2],
             [3, 4],
             [5, 6],
         ];
-        const d = destinationsOf({ dest: null, points: pts, slots: 2 }, {});
+        const d = destinationsOf({ points: pts, slots: 2 });
         expect(d).toEqual([
             [1, 2],
             [3, 4],

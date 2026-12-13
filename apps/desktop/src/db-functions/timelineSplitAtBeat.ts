@@ -1,4 +1,4 @@
-import { asc, eq, inArray } from "drizzle-orm";
+import { asc, eq, inArray, sql } from "drizzle-orm";
 import { refuseTrailRows } from "./timelineTrails";
 import {
     createResolver,
@@ -19,6 +19,7 @@ import {
     readMoveWords,
 } from "./timelineMoveNames";
 import { findTimelineByRange, type DatabaseTimeline } from "./timelines";
+import { readPageMoves } from "./timelinePageMoves";
 import {
     createTimelineTransitionsInTransaction,
     deleteTimelineTransitionRowsInTransaction,
@@ -26,6 +27,7 @@ import {
 } from "./timelineTransitionsInTransaction";
 import {
     createTimelineAssignmentsInTransaction,
+    rankOfPart,
     type DatabaseTimelineAssignment,
 } from "./timelineAssignments";
 import {
@@ -92,8 +94,7 @@ import {
  *
  * Refused (`E-ARGS`) before any write: a beat that isn't whole or strictly inside the move, a
  * move that already runs over either half (one timeline per range, C-12: only a move split off
- * by marchers shares one, UI-25; and a half landing on a page's box with a timeline would take
- * over the page's move, `pageMoveTakenOver`), and a move with no row before or none after the
+ * by marchers shares one, UI-25), and a move with no row before or none after the
  * beat (the halves would be empty).
  */
 
@@ -433,6 +434,11 @@ async function writeSplit({
 }): Promise<SplitTimelineResult> {
     const timelineId = timeline.id;
     const s0 = timeline.start_beat;
+    // A page's move cut in two is still the page's (ADR 0012 §8.2): the new half keeps its label
+    const labels = await readPageMoves(tx);
+    const page = labels.has(timelineId)
+        ? { pageId: labels.get(timelineId)! }
+        : ("none" as const);
     const L = schema.timelines;
     const T = schema.timeline_transitions;
     const A = schema.timeline_assignments;
@@ -442,10 +448,14 @@ async function writeSplit({
     const crossing = rows
         .filter((r) => r.start_beat < beat && beat < r.end_beat)
         .map((r) => r.id);
+    // A cut never changes who plays (ADR 0012 §8.2): the part after still ranks from the start
     if (crossing.length > 0)
         await tx
             .update(A)
-            .set({ start_beat: beat })
+            .set({
+                rank_start_beat: sql`coalesce(${A.rank_start_beat}, ${A.start_beat})`,
+                start_beat: beat,
+            })
             .where(inArray(A.id, crossing));
 
     // 2. A transition nobody takes any more goes
@@ -478,7 +488,13 @@ async function writeSplit({
                   .where(eq(L.id, timelineId))
                   .returning()
                   .get())!
-            : await moveAfterHalfOut(tx, timeline, beat, allowSharedRanges);
+            : await moveAfterHalfOut(
+                  tx,
+                  timeline,
+                  beat,
+                  allowSharedRanges,
+                  page,
+              );
 
     // 4. The half before the beat
     const before =
@@ -488,6 +504,7 @@ async function writeSplit({
                   startBeat: s0,
                   endBeat: beat,
                   allowSharedRanges,
+                  page,
               });
     for (const plan of plans) await writeFirstHalf(tx, before, plan);
     // Neither half keeps the id: the original, empty now, goes
@@ -589,11 +606,13 @@ async function moveAfterHalfOut(
     timeline: DatabaseTimeline,
     beat: number,
     allowSharedRanges: boolean,
+    page: "none" | { readonly pageId: number | null },
 ): Promise<DatabaseTimeline> {
     const after = await createRangeTimelineInTransaction(tx, {
         startBeat: beat,
         endBeat: timeline.end_beat,
         allowSharedRanges,
+        page,
     });
     await tx
         .update(schema.timeline_transitions)
@@ -670,6 +689,7 @@ async function writeFirstHalfTransition(
                 startBeat: f.start,
                 endBeat: f.end,
                 layer: f.row.layer,
+                ...rankOfPart(f.row, f.start, f.end),
             })),
         });
     }

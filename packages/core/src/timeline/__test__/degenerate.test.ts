@@ -1,6 +1,6 @@
 // cspell:ignore NONFOUNDING goldens
 /**
- * Degenerate-geometry goldens QA-DG-1..7 (spec 8.10, 12.4) and the third-review
+ * Degenerate-geometry goldens QA-DG-1..6 (spec 8.10, 12.4) and the third-review
  * regression QA-REG-5 (spec 12.6, 8.11), against the reference oracle. The
  * expected numbers are the spec's literal values. P-11 (no NaN or infinity) is
  * checked on every fixture over a grid of beats.
@@ -13,30 +13,25 @@ import { createOracle } from "../oracle";
 import type {
     AssignmentRow,
     DiagnosticCode,
-    ShapeRow,
     TimelineSnapshot,
     TransitionRow,
     XY,
 } from "../types";
 
 let RID = 1;
-const line = (...points: XY[]): ShapeRow => ({
-    kind: "line",
-    geometry: { points },
-});
-/** `P(x, y)`: a one-slot line shape at (x, y) (spec 12.1). */
-const P = (x: number, y: number): ShapeRow => line([x, y], [x + 1, y]);
+/** `P(x, y)`: the spot of a one-slot transition at (x, y) (spec 12.1). */
+const P = (x: number, y: number): XY[] => [[x, y]];
 const tr = (
     id: number,
     start: number,
     end: number,
-    dest: number | null,
+    points: XY[],
     extra: Partial<TransitionRow> = {},
 ): TransitionRow => ({
     id,
     start,
     end,
-    dest,
+    points,
     slots: 1,
     style: "direct",
     order: "inherit",
@@ -44,8 +39,8 @@ const tr = (
     ...extra,
 });
 /** An FTL transition over [0, 8) in slot order with no waypoints (spec 12.4 QA-DG preamble). */
-const ftl = (extra: Partial<TransitionRow> = {}): TransitionRow =>
-    tr(1, 0, 8, 1, {
+const ftl = (points: XY[], extra: Partial<TransitionRow> = {}): TransitionRow =>
+    tr(1, 0, 8, points, {
         style: "follow_the_leader",
         order: "slot",
         params: { waypoints: [] },
@@ -108,8 +103,7 @@ describe("QA-DG degenerate geometry (spec 8.10)", () => {
     it("QA-DG-1: one-slot FTL ends on the entrance point", () => {
         const db: TimelineSnapshot = {
             marchers: [{ id: 1, home: [0, 0] }],
-            shapes: { 1: line([4, 0], [4, 6]) },
-            transitions: { 1: ftl() },
+            transitions: { 1: ftl([[4, 0]]) },
             assignments: [row(1, 1, 0, 0, 8)],
         };
         expectPositions(db, [
@@ -126,8 +120,15 @@ describe("QA-DG degenerate geometry (spec 8.10)", () => {
                 { id: 1, home: [0, 0] },
                 { id: 2, home: [0, 0] },
             ],
-            shapes: { 1: line([2, 0], [2, 4]) },
-            transitions: { 1: ftl({ slots: 2 }) },
+            transitions: {
+                1: ftl(
+                    [
+                        [2, 0],
+                        [2, 4],
+                    ],
+                    { slots: 2 },
+                ),
+            },
             assignments: [row(1, 1, 0, 0, 8), row(2, 1, 1, 0, 8)],
         };
         expectPositions(db, [
@@ -145,17 +146,22 @@ describe("QA-DG degenerate geometry (spec 8.10)", () => {
                 { id: 1, home: [0, 0] },
                 { id: 2, home: [2, 2] },
             ],
-            shapes: { 1: line([2, 2], [2, 6]) },
             transitions: {
-                1: ftl({
-                    slots: 2,
-                    params: {
-                        waypoints: [
-                            [2, 2],
-                            [2, 2],
-                        ],
+                1: ftl(
+                    [
+                        [2, 2],
+                        [2, 6],
+                    ],
+                    {
+                        slots: 2,
+                        params: {
+                            waypoints: [
+                                [2, 2],
+                                [2, 2],
+                            ],
+                        },
                     },
-                }),
+                ),
             },
             assignments: [row(1, 1, 0, 0, 8), row(2, 1, 1, 0, 8)],
         };
@@ -168,21 +174,29 @@ describe("QA-DG degenerate geometry (spec 8.10)", () => {
         expectAllFinite(db);
     });
 
-    it("QA-DG-4: no founders raises D-FTL-EMPTY and fills from the far end", () => {
+    it("QA-DG-4: no founders raises D-FTL-EMPTY and each joiner walks straight to its own spot", () => {
         const db: TimelineSnapshot = {
             marchers: [
                 { id: 1, home: [0, 0] },
                 { id: 2, home: [0, 2] },
             ],
-            shapes: { 1: line([4, 0], [4, 6]) },
-            transitions: { 1: ftl({ slots: 2 }) },
+            transitions: {
+                1: ftl(
+                    [
+                        [4, 0],
+                        [4, 6],
+                    ],
+                    { slots: 2 },
+                ),
+            },
             assignments: [row(1, 1, 0, 4, 8), row(2, 1, 1, 4, 8)],
         };
+        // R-13′: every row takes its own slot's spot (stored shapes filled from the far end)
         expectPositions(db, [
-            [1, 6, 2, 3],
-            [2, 6, 2, 1],
-            [1, 8, 4, 6],
-            [2, 8, 4, 0],
+            [1, 6, 2, 0],
+            [2, 6, 2, 4],
+            [1, 8, 4, 0],
+            [2, 8, 4, 6],
         ]);
         expectAllFinite(db);
         const empty = createOracle(db)
@@ -194,28 +208,24 @@ describe("QA-DG degenerate geometry (spec 8.10)", () => {
         expect(createOracle(db).ftlEntry(1).members).toEqual([]);
     });
 
-    it("QA-DG-5: coincident samples on a freehand destination are allowed", () => {
+    it("QA-DG-5: coincident end spots on a line that doubles back are allowed", () => {
         const db: TimelineSnapshot = {
             marchers: [
                 { id: 1, home: [0, 0] },
                 { id: 2, home: [-2, 0] },
                 { id: 3, home: [-4, 0] },
             ],
-            shapes: {
-                1: {
-                    kind: "freehand",
-                    geometry: {
-                        points: [
-                            [0, 2],
-                            [0, 2],
-                            [4, 2],
-                            [4, 2],
-                            [0, 2],
-                        ],
-                    },
-                },
+            // the spots a freehand (0,2) (0,2) (4,2) (4,2) (0,2) sampled for three slots
+            transitions: {
+                1: ftl(
+                    [
+                        [0, 2],
+                        [4, 2],
+                        [0, 2],
+                    ],
+                    { slots: 3 },
+                ),
             },
-            transitions: { 1: ftl({ slots: 3 }) },
             assignments: [
                 row(3, 1, 0, 0, 8),
                 row(2, 1, 1, 0, 8),
@@ -234,50 +244,16 @@ describe("QA-DG degenerate geometry (spec 8.10)", () => {
     it("QA-DG-6: an arc whose origin equals its destination stays put", () => {
         const db: TimelineSnapshot = {
             marchers: [{ id: 1, home: [3, 3] }],
-            shapes: { 1: P(3, 3) },
             transitions: {
-                1: tr(1, 0, 8, 1, { style: "arc", params: { bulge: 0.5 } }),
+                1: tr(1, 0, 8, P(3, 3), {
+                    style: "arc",
+                    params: { bulge: 0.5 },
+                }),
             },
             assignments: [row(1, 1, 0, 0, 8)],
         };
         expectPositions(db, [[1, 4, 3, 3]], 1e-4);
         expectAllFinite(db);
-    });
-
-    it("QA-DG-7: inherit ignores founder slot numbers but a joiner's slot picks its target", () => {
-        const db: TimelineSnapshot = {
-            marchers: [1, 2, 3, 4].map((id, i) => ({
-                id,
-                home: [2 * i, 0] as XY,
-            })),
-            shapes: { 1: line([0, 0], [4, 0]), 2: line([6, 2], [6, 8]) },
-            transitions: {
-                1: tr(1, 0, 4, 1, { slots: 3 }),
-                2: tr(2, 4, 12, 2, {
-                    slots: 4,
-                    style: "follow_the_leader",
-                    params: { waypoints: [] },
-                }),
-            },
-            assignments: [
-                row(1, 1, 0, 0, 4),
-                row(2, 1, 1, 0, 4),
-                row(3, 1, 2, 0, 4),
-                row(1, 2, 3, 4, 12),
-                row(2, 2, 1, 4, 12),
-                row(3, 2, 2, 4, 12),
-                row(4, 2, 0, 8, 12),
-            ],
-        };
-        expectPositions(db, [
-            [1, 12, 6, 4],
-            [2, 12, 6, 6],
-            [3, 12, 6, 8],
-            [4, 12, 6, 2],
-        ]);
-        expectAllFinite(db);
-        // The founders come from one upstream transition, so no fallback.
-        expect(codes(db)).not.toContain("D-ORDER-FALLBACK");
     });
 });
 
@@ -289,17 +265,16 @@ describe("QA-REG-5: chained partial minor arcs (spec 8.11)", () => {
         const transitions: Record<number, TransitionRow> = {};
         const assignments: AssignmentRow[] = [];
         for (let i = 0; i < n; i++) {
-            transitions[i + 1] = tr(i + 1, i, i + 2, 1, {
+            transitions[i + 1] = tr(i + 1, i, i + 2, P(0, 0), {
                 style: "arc",
                 params: { bulge },
             });
             assignments.push(row(1, i + 1, 0, i, i + 1));
         }
-        transitions[n + 1] = tr(n + 1, n, n + 4, 2);
+        transitions[n + 1] = tr(n + 1, n, n + 4, P(1, 1));
         assignments.push(row(1, n + 1, 0, n, n + 4));
         return {
             marchers: [{ id: 1, home: [1e6, 0] }],
-            shapes: { 1: P(0, 0), 2: P(1, 1) },
             transitions,
             assignments,
         };

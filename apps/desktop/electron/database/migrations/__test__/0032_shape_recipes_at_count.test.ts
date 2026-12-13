@@ -13,8 +13,10 @@ import * as os from "os";
 import * as path from "path";
 import {
     createNewTimelineShow,
+    migrationsFolder,
     withDb,
 } from "../../__test__/convertOnOpenFixtures";
+import { readTaggedMigrations } from "../../services/DrizzleMigrationService";
 import {
     migrationTagged,
     rollBackMigrationsFrom,
@@ -275,20 +277,19 @@ describe(`Migration ${AT_COUNT.tag}`, () => {
         },
     );
 
-    it("keeps the history of a file whose history doesn't name the table", async () => {
+    it("leaves the history of a file whose history doesn't name the table to 0033, which clears every file's", async () => {
         await betaFile(file, "other");
+        const sqlOf = (statements: string[]) =>
+            statements.join("\n").replace(/^--.*$/gm, "");
+        const ownSql = readTaggedMigrations(migrationsFolder).find(
+            (m) => m.tag === SHAPE_AT_COUNT_MIGRATION.tag,
+        )!.sql;
+        // 0032 clears only a history that names its table
+        expect(sqlOf(ownSql)).toMatch(/DELETE FROM `history_undo`[\s\S]*WHERE/);
         await migrateFile(file);
         withDb(file, (db) => {
-            expect(
-                (
-                    db.prepare("SELECT sql FROM history_undo").all() as {
-                        sql: string;
-                    }[]
-                ).map((r) => r.sql),
-            ).toEqual(['UPDATE "marchers" SET "name"=NULL WHERE rowid=1']);
-            expect(
-                db.prepare("SELECT count(*) AS n FROM history_redo").get(),
-            ).toEqual({ n: 1 });
+            expect(db.prepare("SELECT * FROM history_undo").all()).toEqual([]);
+            expect(db.prepare("SELECT * FROM history_redo").all()).toEqual([]);
         });
     });
 

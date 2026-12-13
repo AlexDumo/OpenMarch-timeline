@@ -128,7 +128,7 @@ const positions = async (db: DatabaseSync) => {
 const transitionRows = (db: DatabaseSync) =>
     db
         .prepare(
-            `SELECT rowid AS rid, id, timeline_id, dest_shape_id, path_style, path_params, order_mode,
+            `SELECT rowid AS rid, id, timeline_id, path_style, path_params, order_mode,
                     slot_count, start_beat, end_beat FROM timeline_transitions ORDER BY rowid`,
         )
         .all();
@@ -187,7 +187,7 @@ describe(`Migration ${ROUTES_MIGRATION.tag} (QA-MIG-R1)`, () => {
         // Positions against v0.1.7's own playback: v017Files.test.ts
     });
 
-    it("opens a current fork file: rows and row ids, triggers, history triggers and stored undo steps survive the rebuild", async () => {
+    it("opens a current fork file: rows and row ids, triggers and history triggers survive the rebuild", async () => {
         await createPageShow(showPath);
         await open(showPath);
         // This build reads only its own schema, so the positions are taken before the rollback
@@ -259,9 +259,12 @@ describe(`Migration ${ROUTES_MIGRATION.tag} (QA-MIG-R1)`, () => {
                 )
                 .get() as { sql: string };
             expect(ut.sql).toContain('"route_id"');
-            // the history is kept, and its stored step still replays
-            expect(history(db)).toEqual(before.history);
-            db.exec(String(before.history.undo.at(-1)!.sql));
+            // 0033, which runs after it, clears the history: a stored step names
+            // `dest_shape_id` (#505). Put the edit back by hand instead
+            expect(history(db)).toEqual({ undo: [], redo: [] });
+            db.exec(
+                "UPDATE timeline_transitions SET order_mode = 'inherit' WHERE id = (SELECT min(id) FROM timeline_transitions)",
+            );
             expect(await positions(db)).toEqual(positionsBefore);
             expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
             expect(db.prepare("PRAGMA integrity_check").get()).toEqual({
@@ -311,7 +314,6 @@ describe("routes and lanes storage (QA-DB-R1, QA-DB-R2, QA-DB-L1 to QA-DB-L3)", 
             INSERT INTO timelines (id, start_beat, end_beat) VALUES (1, 0, 8);
             INSERT INTO timelines (id, start_beat, end_beat) VALUES (2, 0, 8);
             INSERT INTO timeline_routes (id, geometry) VALUES (1, '{"v":1,"from":[0,0],"to":[4,4],"points":[]}');
-            INSERT INTO timeline_shapes (id, kind, geometry) VALUES (1, 'line', '{"points":[[0,0],[1,0]]}');
         `);
     });
 
@@ -328,7 +330,6 @@ describe("routes and lanes storage (QA-DB-R1, QA-DB-R2, QA-DB-L1 to QA-DB-L3)", 
             slot_count: 2,
             start_beat: 0,
             end_beat: 8,
-            dest_shape_id: 1,
             ...cols,
         };
         const keys = Object.keys(all);
@@ -383,9 +384,6 @@ describe("routes and lanes storage (QA-DB-R1, QA-DB-R2, QA-DB-L1 to QA-DB-L3)", 
         insertTransition({});
         expect(() => lane(1, 1, 2, null)).toThrow(/E-LN1/);
         lane(1, 1, 1, null);
-        db.exec(
-            "UPDATE timeline_transitions SET dest_shape_id = NULL WHERE id = 1",
-        );
         expect(() =>
             db.exec(
                 "UPDATE timeline_transitions SET slot_count = 1 WHERE id = 1",
@@ -409,7 +407,7 @@ describe("routes and lanes storage (QA-DB-R1, QA-DB-R2, QA-DB-L1 to QA-DB-L3)", 
         );
         expect(violations()).toEqual([]);
         db.exec(
-            `UPDATE timeline_transitions SET path_style = 'follow_the_leader', path_params = '{"waypoints":[]}' WHERE id = 1`,
+            `UPDATE timeline_transitions SET path_style = 'follow_the_leader', path_params = '{"waypoints":[]}', route_id = 1 WHERE id = 1`,
         );
         expect(violations()).toEqual(["E-LN2", "E-LN2"]);
     });

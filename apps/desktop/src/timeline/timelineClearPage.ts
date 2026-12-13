@@ -139,8 +139,7 @@ export function clearFollowingPages({
             // It starts from where a move of the marcher's own after the page leaves it, so
             // clearing the page doesn't change it
             !spans.some((s) => s.end > box.end && s.end <= across[0]!.start) &&
-            transitionOf(across[0]!)?.style !== "follow_the_leader" &&
-            (transitionOf(across[0]!)?.dest ?? null) === null
+            transitionOf(across[0]!)?.style !== "follow_the_leader"
         );
     });
     return cut ? [next.name] : null;

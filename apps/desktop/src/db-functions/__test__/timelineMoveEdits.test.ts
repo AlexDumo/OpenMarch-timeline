@@ -18,7 +18,6 @@ import {
     transactionWithHistory,
 } from "../history";
 import { createTimelinesInTransaction } from "../timelines";
-import { createTimelineShapesInTransaction } from "../timelineShapes";
 import { createTimelineTransitionsInTransaction } from "../timelineTransitions";
 import { TimelineWriteError } from "../timelineErrors";
 import {
@@ -33,6 +32,7 @@ import {
 } from "../timelineCommands";
 import { updateTimelineTransition } from "../timelineTransitions";
 import { moveMarchersInTarget } from "../timelineMoves";
+import { followTrailRouteInTransaction, lineSpots } from "./storedShapeSpots";
 
 keepFixturesInPageMode("its tests convert the show themselves");
 
@@ -355,43 +355,38 @@ describeDbTests("a move's path (UI-14 Move card)", (it) => {
         });
     });
 
-    it("all following the leader is that path, not Mixed, and Direct changes them all as one edit", async ({
+    it("all following the leader is that path, not Mixed, and Direct asks to remove the trail first", async ({
         db,
         marchersAndPages: _,
     }) => {
-        // Two one-slot transitions following the leader onto a line (follow the leader needs a
-        // shape), of one timeline, as the shape editor can leave a move
+        // Two one-slot transitions following the leader along a trail each (follow the leader
+        // needs a trail), of one timeline
         const id = await transactionWithHistory(db, "setUp", async (tx) => {
-            const [line] = await createTimelineShapesInTransaction({
-                tx,
-                newShapes: [
-                    {
-                        kind: "line",
-                        geometry: {
-                            points: [
-                                [0, 0],
-                                [60, 0],
-                            ],
-                        },
-                    },
-                ],
-            });
             const [timeline] = await createTimelinesInTransaction({
                 tx,
                 newTimelines: [{ startBeat: 0, endBeat: 8 }],
             });
-            await createTimelineTransitionsInTransaction({
+            const made = await createTimelineTransitionsInTransaction({
                 tx,
-                newTransitions: [0, 1].map(() => ({
+                newTransitions: lineSpots(
+                    [
+                        [0, 0],
+                        [60, 0],
+                    ],
+                    2,
+                ).map((spot) => ({
                     timelineId: timeline!.id,
                     startBeat: 0,
                     endBeat: 8,
                     slotCount: 1,
-                    destination: { kind: "shape" as const, shapeId: line!.id },
-                    pathStyle: "follow_the_leader" as const,
-                    pathParams: { waypoints: [] },
+                    destination: {
+                        kind: "individual" as const,
+                        points: [spot],
+                    },
                 })),
             });
+            for (const t of made)
+                await followTrailRouteInTransaction(tx, t.id, [0, 0], [60, 0]);
             return timeline!.id;
         });
         expect(await readMovePath(db, id)).toEqual({
@@ -399,12 +394,18 @@ describeDbTests("a move's path (UI-14 Move card)", (it) => {
             bulge: null,
             transitions: 2,
         });
+        // A follow-the-leader move always walks a trail now (#505), and a move with a trail
+        // changes its path only once the trail is removed
         const before = await undoSteps(db);
-        expect(await setMovePath({ db, timelineId: id, style: "direct" })).toBe(
-            2,
-        );
-        expect(await undoSteps(db)).toBe(before + 1);
-        expect((await readMovePath(db, id)).style).toBe("direct");
+        const error = await setMovePath({
+            db,
+            timelineId: id,
+            style: "direct",
+        }).catch((e: unknown) => e);
+        expect(error).toBeInstanceOf(TimelineWriteError);
+        expect(String((error as Error).message)).toMatch(/removeTrailFirst/);
+        expect(await undoSteps(db)).toBe(before);
+        expect((await readMovePath(db, id)).style).toBe("follow_the_leader");
     });
 
     it("judges what changes on the committed paths: the same path sent twice is one edit", async ({

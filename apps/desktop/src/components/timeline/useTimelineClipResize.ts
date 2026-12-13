@@ -68,13 +68,8 @@ export function resizeBoundReason(
 }
 
 /** Why an edge can't land where another move has exactly the range it would give */
-const takenReason = (name: string, pageTakeover: boolean | undefined) =>
-    tolgee.t(
-        pageTakeover
-            ? "timeline.clipResize.takenMerge"
-            : "timeline.clipResize.taken",
-        { name },
-    );
+const takenReason = (name: string) =>
+    tolgee.t("timeline.clipResize.taken", { name });
 
 /** A commit that threw: its refusal is a toast, and nothing was written. */
 const refused = (error: unknown) => {
@@ -128,10 +123,7 @@ export function useTimelineClipResize({
                     taken: limits.taken.map((t) => ({
                         startBeatIndex: t.start,
                         endBeatIndex: t.end,
-                        reason: takenReason(
-                            nameOf(t, t.timelineId),
-                            t.pageTakeover,
-                        ),
+                        reason: takenReason(nameOf(t, t.timelineId)),
                     })),
                 };
                 return result;

@@ -67,7 +67,8 @@ const timelineRows = (db: DatabaseSync) =>
             db
                 .prepare(`SELECT * FROM ${t} ORDER BY id`)
                 .all()
-                .map((r) => ({ ...r })),
+                // 0033 drops `dest_shape_id` after this migration (#505)
+                .map(({ dest_shape_id: _, ...r }) => ({ ...r })),
         ]),
     );
 

@@ -80,7 +80,6 @@ interface BatchScan {
     transitionEnd: Map<number, number>;
     /** Assignment images before and after the action */
     assignments: RowImage[];
-    shapeIds: Set<number>;
     /** Every transition the batch touches, directly or through its rows */
     transitionIds: Set<number>;
     /** Transitions whose assignments or destinations changed: those name the marchers */
@@ -111,7 +110,6 @@ const scanBatch = (batch: ChangeBatch, beatsChanged: boolean): BatchScan => {
         beatsChanged,
         transitionEnd: new Map(),
         assignments: [],
-        shapeIds: new Set(),
         transitionIds: new Set(),
         transitionsWithSlotChanges: new Set(),
         addedOrRemovedMarchers: new Set(),
@@ -143,8 +141,6 @@ const scanBatch = (batch: ChangeBatch, beatsChanged: boolean): BatchScan => {
         } else if (change.table === "slot_destinations") {
             scan.transitionIds.add(change.rowId);
             scan.transitionsWithSlotChanges.add(change.rowId);
-        } else if (change.table === "shapes") {
-            scan.shapeIds.add(change.rowId);
         } else if (
             change.table === "marchers" &&
             (change.before === null || change.after === null)
@@ -155,23 +151,12 @@ const scanBatch = (batch: ChangeBatch, beatsChanged: boolean): BatchScan => {
     return scan;
 };
 
-/** The rows as they are now: transitions into changed shapes, and the touched transitions' rows. */
+/** The rows as they are now: the touched transitions' rows. */
 const readLiveRows = async (reader: DbTransaction, scan: BatchScan) => {
     const t = schema.timeline_transitions;
     const a = schema.timeline_assignments;
-    const shapeTransitions =
-        scan.shapeIds.size > 0
-            ? await reader
-                  .select({ id: t.id })
-                  .from(t)
-                  .where(inArray(t.dest_shape_id, [...scan.shapeIds]))
-                  .all()
-            : [];
-    for (const { id } of shapeTransitions) scan.transitionIds.add(id);
-
     const ids = [...scan.transitionIds];
-    if (ids.length === 0)
-        return { shapeTransitions, assignments: [], destinations: [] };
+    if (ids.length === 0) return { assignments: [], destinations: [] };
     const transitions = await reader
         .select({ id: t.id, end: t.end_beat })
         .from(t)
@@ -198,7 +183,7 @@ const readLiveRows = async (reader: DbTransaction, scan: BatchScan) => {
         .from(d)
         .where(inArray(d.transition_id, ids))
         .all();
-    return { shapeTransitions, assignments, destinations };
+    return { assignments, destinations };
 };
 
 /**
@@ -349,10 +334,6 @@ const changedPages = (
                 );
                 break;
             }
-            case "shapes":
-                for (const { id } of live.shapeTransitions)
-                    addForTransition(id, marchersIn(id));
-                break;
         }
     }
     return byPage;

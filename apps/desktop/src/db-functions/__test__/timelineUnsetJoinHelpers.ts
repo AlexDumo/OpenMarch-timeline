@@ -15,7 +15,6 @@ export const PAGE2 = { start: 9, end: 17 };
 
 const TABLES = [
     schema.timelines,
-    schema.timeline_shapes,
     schema.timeline_transitions,
     schema.timeline_assignments,
     schema.timeline_slot_destinations,

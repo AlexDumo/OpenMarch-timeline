@@ -31,6 +31,11 @@ export interface SpanInfo {
     slot: number | null;
 }
 
+/**
+ * Where a follow-the-leader entry's order came from. Inheriting an order (R-12) needed a stored
+ * destination shape, which is gone (ADR 0012 §8.8, R-13′): the resolver now always gives
+ * `{ kind: "slot", fallback: false }`. The other forms stay for readers of older results.
+ */
 export type OrderSource =
     | { kind: "inherit"; fromTransitionId: number }
     /** `fallback` true means D-ORDER-FALLBACK was raised */
@@ -57,6 +62,7 @@ export type DiagnosticCode =
     | "D-REBASE"
     | "D-FTL-NONFOUNDING"
     | "D-FTL-EMPTY"
+    /** No longer raised: follow-the-leader always takes slot order (R-13′, ADR 0012 §8.8) */
     | "D-ORDER-FALLBACK"
     | "D-ANCHOR"
     | "D-ADJUST-CLAMP"
@@ -89,7 +95,6 @@ export interface ChangeBatch {
     changes: Array<{
         table:
             | "marchers"
-            | "shapes"
             | "transitions"
             | "assignments"
             | "slot_destinations"
@@ -151,46 +156,16 @@ export interface Resolver {
 // Input show shape (ref/README.md)
 // ---------------------------------------------------------------------------
 
-export type ShapeKind = "line" | "freehand" | "box" | "circle" | "block";
-/** Shape kinds that have a parameterized path (everything except `block`). */
-export type PathShapeKind = Exclude<ShapeKind, "block">;
 /**
  * A transition's path style. v0.10 (ADR 0017) retires `route`: a slot walks a route through a
  * lane (`LaneRow`), whatever its transition's style.
  */
 export type PathStyle = "direct" | "arc" | "follow_the_leader";
+/**
+ * A transition's stored `order_mode`. Follow-the-leader always takes slot order (R-13′): with no
+ * stored destination shape (ADR 0012 §8.8) `inherit` reads as `slot`.
+ */
 export type OrderMode = "inherit" | "slot";
-
-export interface PolylineGeometry {
-    points: XY[];
-}
-export interface BoxGeometry {
-    origin: XY;
-    width: number;
-    height: number;
-}
-export interface CircleGeometry {
-    center: XY;
-    radius: number;
-    /** Radians, normalized to [0, 2*PI) */
-    start_angle: number;
-    clockwise: boolean;
-}
-export interface BlockGeometry {
-    origin: XY;
-    rows: number;
-    cols: number;
-    spacing: XY;
-}
-
-export type ShapeRow =
-    | { kind: "line"; geometry: PolylineGeometry }
-    | { kind: "freehand"; geometry: PolylineGeometry }
-    | { kind: "box"; geometry: BoxGeometry }
-    | { kind: "circle"; geometry: CircleGeometry }
-    | { kind: "block"; geometry: BlockGeometry };
-
-export type ShapeGeometry = ShapeRow["geometry"];
 
 export interface PathParams {
     /** Signed sagitta / chord, |bulge| <= 1/2 (arc style) */
@@ -204,7 +179,7 @@ export interface PathParams {
      */
     reverse?: boolean;
     /**
-     * Follow-the-leader with no shape only (R-13″, pathways step 4b): `"along"` ends each member
+     * Follow-the-leader only (R-13″, pathways step 4b): `"along"` ends each member
      * on the way (line-up, then the trail's drawn part) at its spot's projection, then straight
      * to the spot. Absent for R-13′.
      */
@@ -254,9 +229,7 @@ export interface TransitionRow {
     id: number;
     start: Beat;
     end: Beat;
-    /** Shape id, or null for individually placed destinations in `points` */
-    dest: number | null;
-    /** One point per slot, when `dest` is null (D-16) */
+    /** One point per slot, its individually placed destination (D-16) */
     points?: XY[];
     slots: number;
     style: PathStyle;
@@ -322,7 +295,6 @@ export interface AssignmentRow {
 /** The post-commit state the resolver reads. */
 export interface TimelineSnapshot {
     marchers: Array<{ id: number; home: XY }>;
-    shapes: Record<number, ShapeRow>;
     transitions: Record<number, TransitionRow>;
     assignments: AssignmentRow[];
     /** Routes by id (v0.9, D-19); absent when the show has none */
@@ -340,7 +312,7 @@ export interface FlatSpan<
     end: Beat;
 }
 
-/** The exact destination path of a path-kind shape (R-13). */
+/** A follow-the-leader transition's destination path (R-9, R-13′). */
 export interface DestPath {
     closed: boolean;
     /** Total length */
@@ -348,9 +320,8 @@ export interface DestPath {
     /** Point at arc length s, clamped to [0, L] */
     at(s: number): XY;
     /**
-     * R-13′ (pathways step 4): for a follow-the-leader transition with no shape, the arc length
-     * of each slot's destination along the line through them. Absent for a shape, whose samples
-     * are at `paramT`.
+     * R-13′ (pathways step 4): the arc length of each slot's destination along the line through
+     * them. Absent on a path as walked from its far end (R-12′).
      */
     stops?: number[];
 }

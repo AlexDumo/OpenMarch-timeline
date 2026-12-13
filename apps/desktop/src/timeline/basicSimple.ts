@@ -6,7 +6,7 @@
  *
  * A marcher is simple on a page box `[start, end)` when every one of its rows overlapping the box
  * lies inside it, no two of them overlap in time (whatever their layers), and each is a one-slot
- * transition with no shape and a `direct` path, on a slot with no drawn path (no lane, spec v0.10).
+ * transition with a `direct` path, on a slot with no drawn path (no lane, spec v0.10).
  * A marcher with no row over the box is simple.
  *
  * A marcher Held over a box (a stored Held mark, holds decision 4) is locked there too when its
@@ -39,7 +39,6 @@ export interface BasicRow {
     end: number;
     layer: number;
     slotCount: number;
-    shapeId: number | null;
     pathStyle: string;
     /** Its slot walks a drawn path (a lane, spec v0.10 D-20), so Basic leaves it alone */
     laned?: boolean;
@@ -49,7 +48,7 @@ export type SimpleVerdict =
     | { simple: true }
     | {
           simple: false;
-          reason: "crossesFlag" | "overlaps" | "shape" | "path";
+          reason: "crossesFlag" | "overlaps" | "path";
       };
 
 type Box = { start: number; end: number };
@@ -65,7 +64,7 @@ export const overlapsBox = (row: Pick<BasicRow, "start" | "end">, box: Box) =>
 
 /**
  * The verdict for rows that all overlap the box, sorted by start. Reasons are checked in the
- * order crossesFlag, overlaps, shape, path; the first that applies is returned.
+ * order crossesFlag, overlaps, path; the first that applies is returned.
  */
 const verdictOfSorted = (
     rows: readonly BasicRow[],
@@ -73,7 +72,7 @@ const verdictOfSorted = (
 ): SimpleVerdict => {
     let reason: Reason | null = null;
     const better = (r: Reason) => {
-        const order: Reason[] = ["crossesFlag", "overlaps", "shape", "path"];
+        const order: Reason[] = ["crossesFlag", "overlaps", "path"];
         if (reason === null || order.indexOf(r) < order.indexOf(reason))
             reason = r;
     };
@@ -85,10 +84,9 @@ const verdictOfSorted = (
         }
         if (row.start < reach) better("overlaps");
         reach = Math.max(reach, row.end);
-        // A shared shapeless transition is fine: a converted show writes one per page, and Basic
-        // edits its marchers' slots one by one (UI-19, "Simple")
-        if (row.shapeId !== null) better("shape");
-        else if (row.pathStyle !== "direct" || row.laned) better("path");
+        // A shared transition is fine: a converted show writes one per page, and Basic edits its
+        // marchers' slots one by one (UI-19, "Simple")
+        if (row.pathStyle !== "direct" || row.laned) better("path");
     }
     return reason === null ? SIMPLE : { simple: false, reason };
 };

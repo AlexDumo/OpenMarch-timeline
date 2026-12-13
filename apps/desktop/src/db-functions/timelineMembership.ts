@@ -18,13 +18,16 @@ import {
     createTimelineAssignmentsInTransaction,
     type DatabaseTimelineAssignment,
 } from "./timelineAssignments";
-import { stealLayer } from "./timelineCommands";
+import { placeholderLayer } from "./timelineLayers";
 import { ensureCountsInTransaction } from "./endlessCounts";
 import {
     createRangeTimelineInTransaction,
     marcherLabels,
+    pageMoveOver,
+    pageMoveTimelineInTransaction,
     readMoveWords,
 } from "./timelineMoveNames";
+import { pageOfBox, readPageGrid } from "./timelinePageMoves";
 import {
     beatWhere,
     countsText,
@@ -275,12 +278,18 @@ export const addMarchersToTimelineInTransaction = async ({
     // Past the show's end, the counts the move lands on are stored first (endless counts)
     await ensureCountsInTransaction({ tx, through: end });
 
+    // On a page box the marchers join the page's own move (ADR 0012 §8.2), made if it has none,
+    // unless `into` names another move there
+    const boxPage = pageOfBox(await readPageGrid(tx), range);
     const existing =
         (into === undefined
             ? undefined
             : (await timelinesWithRange(tx, range)).find(
                   (t) => t.id === into,
-              )) ?? (await findTimelineByRange(tx, range));
+              )) ??
+        (boxPage === undefined
+            ? await findTimelineByRange(tx, range)
+            : await pageMoveOver(tx, range));
     const timelinesOf = await timelinesOfMarchers(tx, ids);
     // In any timeline over exactly this range: a file from before C-12 may hold two, and a
     // marcher in the newer one is in this timeline too (one transition per marcher per range)
@@ -376,7 +385,7 @@ export const addMarchersToTimelineInTransaction = async ({
         members.push({
             marcherId,
             point,
-            layer: await stealLayer(
+            layer: await placeholderLayer(
                 tx,
                 [marcherId],
                 start,
@@ -389,10 +398,12 @@ export const addMarchersToTimelineInTransaction = async ({
     // UI-14 review: a new move gets its number for good
     const timeline =
         existing ??
-        (await createRangeTimelineInTransaction(tx, {
-            startBeat: start,
-            endBeat: end,
-        }));
+        (boxPage === undefined
+            ? await createRangeTimelineInTransaction(tx, {
+                  startBeat: start,
+                  endBeat: end,
+              })
+            : await pageMoveTimelineInTransaction(tx, range, boxPage));
     const added = await createOwnTransitionsInTransaction(
         tx,
         timeline,
@@ -550,7 +561,6 @@ export const removeAssignmentRowsInTransaction = async ({
         if (
             !compact ||
             trail ||
-            tr.dest_shape_id !== null ||
             remaining.some((r) => ftlMarchers.has(r.marcher_id))
         ) {
             leaveAll();

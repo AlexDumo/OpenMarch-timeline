@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { createResolver, type Resolver } from "@openmarch/core";
 import FieldPropertiesTemplates from "@/global/classes/FieldProperties.templates";
-import { GOLDEN_FIXTURES } from "@/timeline/fixtures/goldenFixtures";
+import {
+    GOLDEN_FIXTURES,
+    followTheLeaderShow,
+} from "@/timeline/fixtures/goldenFixtures";
 import { marcherKeyframes } from "@/timeline/marcherState";
 import { resolverSpans } from "@/timeline/timelineStore";
 import type { StartFlagLevels } from "@/timeline/startFlagLevels";
@@ -171,9 +174,9 @@ describe("route squares", () => {
     });
 
     it("squares only the selected marchers' routes", () => {
-        // G6: four marchers follow the leader, each move ending on 12. Marcher 2 also has a move
+        // The follow-the-leader show: four marchers follow the leader, each move ending on 12. Marcher 2 also has a move
         // over 0-4 that stays put: a keyframe on 4 (#468), so set on the start flag's count
-        const g6 = resolverFor("G6");
+        const g6 = createResolver(followTheLeaderShow());
         const window = { fromBeat: 4, toBeat: 12 };
         const one = planStartFlagOverlay(
             input(g6, { ...window, selectedIds: new Set([2]) }),

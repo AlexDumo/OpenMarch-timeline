@@ -51,8 +51,7 @@ import { showStartBeat, type PageGrid } from "./timelinePageGrid";
  * - **Reaching back** over Not defined pages: the hold starts at the latest of the marcher's last
  *   row end before the page, the end of its own earlier hold (touching holds are one hold), or the
  *   start of the show for a marcher who never moved. The move it then grows out of is checked as
- *   an arrival is: a stored shape's or follow-the-leader move is skipped (`arrivalShape`,
- *   `arrivalFollowLeader`).
+ *   an arrival is: a follow-the-leader move is skipped (`arrivalFollowLeader`).
  * - **Shape members hold like anyone** (owner, 2026-11-15, reversing 2026-11-01): a placed
  *   shape's move is an arrival like any other. Holds are per marcher (owner, 2026-12-01): only the
  *   marchers asked for are Held, so holding some of a shape leaves the rest as they are (select
@@ -66,12 +65,9 @@ import { showStartBeat, type PageGrid } from "./timelinePageGrid";
  * - `crossesFlag`: a move of its runs over one of the box's flags (taking it out of part of a move
  *   is #469's cut in time);
  * - `expertMoves`: its moves in the box overlap, or use a path Basic doesn't edit;
- * - `shape`: a transition into a stored shape holds it on this page (fork #436 decisions 6–14:
- *   skipped and named until #504);
  * - `followLeader`: it follows the leader on this page;
- * - `arrivalShape`, `arrivalFollowLeader`: the arrival is a transition into a stored shape or a
- *   follow-the-leader move, which a drag inside the hold would rewrite (skipped and named,
- *   #434 / #436).
+ * - `arrivalFollowLeader`: the arrival is a follow-the-leader move, which a drag inside the hold
+ *   would rewrite (skipped and named, #434 / #436).
  *
  * One undo step; a run that holds nobody opens no edit.
  */
@@ -82,9 +78,7 @@ export type HoldFromPreviousSkipReason =
     | "held"
     | "crossesFlag"
     | "expertMoves"
-    | "shape"
     | "followLeader"
-    | "arrivalShape"
     | "arrivalFollowLeader";
 
 /** A marcher Hold from last keyframe left alone, with why. */
@@ -347,13 +341,11 @@ function skipReason({
         if (verdict.reason === "crossesFlag") return "crossesFlag";
         if (inBox.some((r) => r.pathStyle === "follow_the_leader"))
             return "followLeader";
-        if (verdict.reason === "shape") return "shape";
         return "expertMoves";
     }
     if (arrival === null) return "noArrival";
     if (arrival === "joined" || arrival === "home") return null;
     const arrivalReason = arrivalSkipReason(arrival);
     if (arrivalReason === "followTheLeader") return "arrivalFollowLeader";
-    if (arrivalReason === "shape") return "arrivalShape";
     return null;
 }

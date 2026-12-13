@@ -47,9 +47,11 @@ import type { DbConnection, DbTransaction } from "./types";
 import { transactionWithHistory } from "./history";
 import { assertValid, mapDbErrors, refuse } from "./timelineErrors";
 import { readMoveWords } from "./timelineMoveNames";
-import { sampleShape } from "./timelineMoveHelpers";
 import { createTimelineTransitionsInTransaction } from "./timelineTransitionsInTransaction";
-import { createTimelineAssignmentsInTransaction } from "./timelineAssignments";
+import {
+    createTimelineAssignmentsInTransaction,
+    rankOfPart,
+} from "./timelineAssignments";
 import {
     exactRouteGeometry,
     markArcsInTransaction,
@@ -571,21 +573,12 @@ export async function drawRouteInTransaction({
     });
 }
 
-/** Where slot `slot` of `transition` ends (R-13): its shape's sample or its placed point. */
+/** Where slot `slot` of `transition` ends: its placed point (D-16). */
 export async function destinationOf(
     tx: DbConnection | DbTransaction,
     transition: typeof schema.timeline_transitions.$inferSelect,
     slot: number,
 ): Promise<XY> {
-    if (transition.dest_shape_id !== null) {
-        const shape = await tx
-            .select()
-            .from(schema.timeline_shapes)
-            .where(eq(schema.timeline_shapes.id, transition.dest_shape_id))
-            .get();
-        if (!shape) refuse(`shape ${transition.dest_shape_id} does not exist`);
-        return sampleShape(shape, transition.slot_count)[slot]!;
-    }
     const D = schema.timeline_slot_destinations;
     const point = await tx
         .select()
@@ -1010,6 +1003,7 @@ export async function writeRouteCutBeforeInTransaction(
                 startBeat: row.start_beat,
                 endBeat: end,
                 layer: row.layer,
+                ...rankOfPart(row, row.start_beat, end),
             },
         ],
     });

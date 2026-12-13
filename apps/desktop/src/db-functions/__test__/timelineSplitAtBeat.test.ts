@@ -9,12 +9,11 @@ import { readTimelineTables } from "@/timeline/timelineRows";
 import { performRedo, performUndo, transactionWithHistory } from "../history";
 import { TimelineWriteError } from "../timelineErrors";
 import { createTimelinesInTransaction } from "../timelines";
-import { createTimelineShapesInTransaction } from "../timelineShapes";
 import {
     createTimelineTransitionsInTransaction,
-    setTimelineTransitionDestinationInTransaction,
     updateTimelineTransitionsInTransaction,
 } from "../timelineTransitionsInTransaction";
+import { followTrailRouteInTransaction } from "./storedShapeSpots";
 import { createTimelineAssignmentsInTransaction } from "../timelineAssignments";
 import { splitTimelineAtBeat } from "../timelineSplitAtBeat";
 import { splitMarchersIntoNewMove } from "../timelineSplitMoves";
@@ -29,7 +28,6 @@ keepFixturesInPageMode("its tests convert the show themselves");
 
 const TABLES = [
     schema.timelines,
-    schema.timeline_shapes,
     schema.timeline_transitions,
     schema.timeline_assignments,
     schema.timeline_slot_destinations,
@@ -198,7 +196,6 @@ describeDbTests("Split at playhead (UI-27)", (it) => {
         const [made] = await transitionsOf(db, result.before.id);
         expect(made).toMatchObject({
             path_style: "direct",
-            dest_shape_id: null,
             start_beat: 9,
             end_beat: 13,
         });
@@ -364,82 +361,30 @@ describeDbTests("Split at playhead (UI-27)", (it) => {
         );
     });
 
-    it("follow the leader goes straight before the beat and says who changed", async ({
+    it("follow the leader, which walks a trail, refuses the split (AP-T5)", async ({
         db,
         marchersAndPages: _,
     }) => {
         await convertPagesToTimeline(db);
         const { timeline, transition } = await page2(db);
         await transactionWithHistory(db, "ftl", async (tx) => {
-            const [shape] = await createTimelineShapesInTransaction({
+            // Follow the leader walks a trail (I-T5′)
+            await followTrailRouteInTransaction(
                 tx,
-                newShapes: [
-                    {
-                        kind: "line",
-                        geometry: {
-                            points: [
-                                [100, 300],
-                                [900, 340],
-                            ],
-                        },
-                    },
-                ],
-            });
-            await setTimelineTransitionDestinationInTransaction({
-                tx,
-                transitionId: transition.id,
-                destination: { kind: "shape", shapeId: shape!.id },
-            });
-            await updateTimelineTransitionsInTransaction({
-                tx,
-                modifiedTransitions: [
-                    {
-                        id: transition.id,
-                        pathStyle: "follow_the_leader",
-                        pathParams: { waypoints: [] },
-                    },
-                ],
-            });
+                transition.id,
+                [0, 0],
+                [500, 0],
+                "inherit",
+            );
         });
-        const r0 = await resolverOf(db);
-        const members = (await rowsOf(db, transition.id)).map(
-            (r) => r.marcher_id,
-        );
-
-        const result = await splitTimelineAtBeat({
+        // A follow-the-leader move always walks a trail now (#505), and a trail isn't cut yet
+        // (AP-T5): the split is refused and writes nothing
+        await expectRefused(
             db,
-            timelineId: timeline.id,
-            beat: 13,
-        });
-        const r1 = await resolverOf(db);
-        // Everyone is where they were at the beat and at the end
-        for (const id of members) {
-            for (const beat of [9, 13, 17]) {
-                const [x0, y0] = r0.positionAt(id, beat);
-                const [x1, y1] = r1.positionAt(id, beat);
-                expect(x1).toBeCloseTo(x0, 6);
-                expect(y1).toBeCloseTo(y0, 6);
-            }
-        }
-        // Founding members followed a trail before; now they go straight, which is a change
-        expect(result.motionChanged.map((c) => c.marcherId)).toEqual(
-            [...members].sort((a, b) => a - b),
+            () =>
+                splitTimelineAtBeat({ db, timelineId: timeline.id, beat: 13 }),
+            /trail/i,
         );
-        expect(result.motionChanged.every((c) => c.fromBeat === 9)).toBe(true);
-        const moved = members.filter((id) => {
-            const [x0, y0] = r0.positionAt(id, 11);
-            const [x1, y1] = r1.positionAt(id, 11);
-            return Math.hypot(x1 - x0, y1 - y0) > 1e-6;
-        });
-        expect(moved.length).toBeGreaterThan(0);
-        const [made] = await transitionsOf(db, result.before.id);
-        expect(made!.path_style).toBe("direct");
-        const [kept] = await transitionsOf(db, timeline.id);
-        expect(kept).toMatchObject({
-            id: transition.id,
-            path_style: "follow_the_leader",
-            start_beat: 13,
-        });
     });
 
     it("an arc keeps every count before the beat, pieces and short rows too; the curves across the beat are said to change from it (#591)", async ({

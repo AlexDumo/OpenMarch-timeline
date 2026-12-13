@@ -29,6 +29,8 @@ export interface NamedMove {
     readonly start: number;
     readonly end: number;
     readonly name?: string | null;
+    /** A page's own move (`timeline_page_moves`), which a page box stands for */
+    readonly page: boolean;
 }
 
 /** A `[start, end)` range of spec beats. */

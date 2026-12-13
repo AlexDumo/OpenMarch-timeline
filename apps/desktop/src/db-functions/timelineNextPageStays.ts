@@ -145,7 +145,6 @@ async function keepThroughMovesAcrossInTransaction(
     );
     const once = crossing.filter(
         (r) =>
-            r.shapeId === null &&
             crossing.filter((o) => o.row.marcher_id === r.row.marcher_id)
                 .length === 1,
     );
@@ -174,7 +173,7 @@ async function keepThroughMovesAcrossInTransaction(
         ).filter((r) => r.row.end_beat === beat);
         for (const r of ending) {
             const point = at.get(r.row.marcher_id);
-            if (!point || r.shapeId !== null) continue;
+            if (!point) continue;
             await updateTimelineSlotDestinationInTransaction({
                 tx,
                 transitionId: r.row.transition_id,

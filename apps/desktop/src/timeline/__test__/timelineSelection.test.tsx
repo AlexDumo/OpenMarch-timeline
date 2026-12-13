@@ -52,6 +52,8 @@ const membership = (
     end,
     marcherIds: new Set(marcherIds),
     name: null,
+    // No page made these moves (ADR 0012 §8.2)
+    page: false,
 });
 
 /** Marchers 1 and 2 move over [1, 9) on timeline 1; marcher 3 is in no timeline. */
@@ -72,7 +74,6 @@ const seedShow = (db: DbConnection) =>
             [1, 2].map((id) => ({
                 id,
                 timeline_id: 1,
-                dest_shape_id: null,
                 path_style: "direct" as const,
                 slot_count: 1,
                 start_beat: 1,

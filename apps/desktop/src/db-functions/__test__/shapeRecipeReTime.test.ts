@@ -506,7 +506,8 @@ describeDbTests("Shapes follow re-timed moves", (it) => {
             expect(await rowsOf(db, marcher)).toEqual([
                 { start: 1, end: 9, layer: 0, timelineId: expect.any(Number) },
                 { start: 9, end: 17, layer: 0, timelineId: expect.any(Number) },
-                { start: 17, end: 21, layer: 1, timelineId: group },
+                // It overlaps nothing now, so its level is 0 (ADR 0012 §8.2)
+                { start: 17, end: 21, layer: 0, timelineId: group },
             ]);
             expect(await topMoveArriving(db, marcher, PAGE2.end)).not.toBe(
                 group,

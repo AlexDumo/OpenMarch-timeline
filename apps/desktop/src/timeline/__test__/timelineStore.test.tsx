@@ -16,7 +16,7 @@ import {
     transactionWithHistory,
 } from "@/db-functions/history";
 import { timelineChangeListenerCount } from "@/db-functions/timelineChanges";
-import { setTimelineTransitionDestinationInTransaction } from "@/db-functions/timelineTransitions";
+import { lineSpots } from "@/db-functions/__test__/storedShapeSpots";
 import { createTimelineHost } from "../timelineHost";
 import { readTimelineTables } from "../timelineRows";
 import {
@@ -40,7 +40,6 @@ import { useTimelineResolverSession } from "../TimelineResolverHost";
 const tablesToCheck = [
     schema.marchers,
     schema.timelines,
-    schema.timeline_shapes,
     schema.timeline_transitions,
     schema.timeline_assignments,
     schema.timeline_slot_destinations,
@@ -57,10 +56,10 @@ const SAMPLE_BEATS = [
 
 /**
  * Four marchers and four timelines, one per transition, each spanned by it (C-11):
- * - transition 1: a line, direct, beats [1, 17)
- * - transition 2: a circle, arc, beats [17, 33)
- * - transition 3: a line, follow-the-leader, beats [33, 49)
- * - transition 4: shapeless (two placed destinations), beats [49, 65), marchers 1 and 2 only
+ * - transition 1: four spots along a line, direct, beats [1, 17)
+ * - transition 2: four spots round a circle, arc, beats [17, 33)
+ * - transition 3: four spots along a line, follow-the-leader on a trail, beats [33, 49)
+ * - transition 4: two spots, beats [49, 65), marchers 1 and 2 only
  */
 const seedShow = (db: DbConnection) =>
     transactionWithHistory(db, "seedShow", async (tx) => {
@@ -81,34 +80,29 @@ const seedShow = (db: DbConnection) =>
             { id: 3, start_beat: 33, end_beat: 49 },
             { id: 4, start_beat: 49, end_beat: 65 },
         ]);
-        await tx.insert(schema.timeline_shapes).values([
-            { id: 1, kind: "line", geometry: '{"points":[[0,10],[30,10]]}' },
-            {
-                id: 2,
-                kind: "circle",
-                geometry:
-                    '{"center":[20,20],"radius":5,"start_angle":0,"clockwise":false}',
-            },
-            {
-                id: 3,
-                kind: "line",
-                geometry: '{"points":[[0,30],[15,30],[30,40]]}',
-            },
-        ]);
+        await tx.insert(schema.timeline_routes).values({
+            id: 1,
+            geometry: JSON.stringify({
+                v: 1,
+                from: [0, 30],
+                to: [30, 40],
+                points: [{ id: "a", at: [15, 30] }],
+            }),
+        });
         const transition = (
             id: number,
-            dest_shape_id: number | null,
             path_style: string,
             start_beat: number,
             end_beat: number,
             slot_count = 4,
             path_params: string | null = null,
+            route_id: number | null = null,
         ) => ({
             id,
             timeline_id: id,
-            dest_shape_id,
             path_style,
             path_params,
+            route_id,
             slot_count,
             start_beat,
             end_beat,
@@ -116,14 +110,55 @@ const seedShow = (db: DbConnection) =>
         await tx
             .insert(schema.timeline_transitions)
             .values([
-                transition(1, 1, "direct", 1, 17),
-                transition(2, 2, "arc", 17, 33, 4, '{"bulge":0.25}'),
-                transition(3, 3, "follow_the_leader", 33, 49),
-                transition(4, null, "direct", 49, 65, 2),
+                transition(1, "direct", 1, 17),
+                transition(2, "arc", 17, 33, 4, '{"bulge":0.25}'),
+                transition(3, "follow_the_leader", 33, 49, 4, null, 1),
+                transition(4, "direct", 49, 65, 2),
             ]);
+        const spots: [number, XY[]][] = [
+            [
+                1,
+                lineSpots(
+                    [
+                        [0, 10],
+                        [30, 10],
+                    ],
+                    4,
+                ),
+            ],
+            [
+                2,
+                [
+                    [25, 20],
+                    [20, 25],
+                    [15, 20],
+                    [20, 15],
+                ],
+            ],
+            [
+                3,
+                lineSpots(
+                    [
+                        [0, 30],
+                        [15, 30],
+                        [30, 40],
+                    ],
+                    4,
+                ),
+            ],
+        ];
         await tx.insert(schema.timeline_slot_destinations).values([
             { id: 1, transition_id: 4, slot_index: 0, x: 5, y: 5 },
             { id: 2, transition_id: 4, slot_index: 1, x: 7, y: 5 },
+            ...spots.flatMap(([transition_id, points]) =>
+                points.map(([x, y], slot_index) => ({
+                    id: 100 + 10 * transition_id + slot_index,
+                    transition_id,
+                    slot_index,
+                    x,
+                    y,
+                })),
+            ),
         ]);
         let id = 1;
         const assign = (
@@ -191,7 +226,6 @@ const expectStoreMatchesTables = async (db: DbConnection) => {
 
     const fresh = await readTimelineTables(db);
     expect(snapshot.marchers).toEqual(fresh.snapshot.marchers);
-    expect(snapshot.shapes).toEqual(fresh.snapshot.shapes);
     expect(snapshot.transitions).toEqual(fresh.snapshot.transitions);
 
     const cold = createResolver(fresh.snapshot);
@@ -239,7 +273,7 @@ describeDbTests("timeline resolver store", (it) => {
                 [5, 5],
                 [7, 5],
             ]);
-            expect(tables.snapshot.transitions[1]).not.toHaveProperty("points");
+            expect(tables.snapshot.transitions[1]!.points).toHaveLength(4);
 
             const host = createTimelineHost(tables);
             const oracle = createTimelineOracleForTesting(
@@ -290,14 +324,13 @@ describeDbTests("timeline resolver store", (it) => {
             });
             await expectStoreMatchesTables(db);
 
-            await edit(db, "growCircle", async (tx) => {
+            await edit(db, "moveCircleSpots", async (tx) => {
                 await tx
-                    .update(schema.timeline_shapes)
-                    .set({
-                        geometry:
-                            '{"center":[20,22],"radius":8,"start_angle":1,"clockwise":true}',
-                    })
-                    .where(eq(schema.timeline_shapes.id, 2));
+                    .update(schema.timeline_slot_destinations)
+                    .set({ y: sql`${schema.timeline_slot_destinations.y} + 2` })
+                    .where(
+                        eq(schema.timeline_slot_destinations.transition_id, 2),
+                    );
             });
             await expectStoreMatchesTables(db);
 
@@ -428,56 +461,6 @@ describeDbTests("timeline resolver store", (it) => {
             }
         });
 
-        it("a transition switches between a shape and individual destinations", async ({
-            db,
-        }) => {
-            await seedShow(db);
-            await startTimelineResolver(db);
-            const firstResolver = useTimelineResolverStore.getState().resolver;
-
-            // Shapeless → shape
-            await edit(db, "toShape", (tx) =>
-                setTimelineTransitionDestinationInTransaction({
-                    tx,
-                    transitionId: 4,
-                    destination: { kind: "shape", shapeId: 1 },
-                }),
-            );
-            await expectStoreMatchesTables(db);
-            expect(
-                getTimelineHost()!.snapshot.transitions[4],
-            ).not.toHaveProperty("points");
-            expect(getTimelineHost()!.destinations.has(4)).toBe(false);
-
-            // Shape → individual destinations
-            await edit(db, "toPoints", (tx) =>
-                setTimelineTransitionDestinationInTransaction({
-                    tx,
-                    transitionId: 1,
-                    destination: {
-                        kind: "individual",
-                        points: [
-                            [1, 1],
-                            [3, 1],
-                            [5, 1],
-                            [7, 1],
-                        ],
-                    },
-                }),
-            );
-            await expectStoreMatchesTables(db);
-            expect(getTimelineHost()!.snapshot.transitions[1]!.dest).toBeNull();
-            expect(getTimelineHost()!.snapshot.transitions[1]!.points).toEqual([
-                [1, 1],
-                [3, 1],
-                [5, 1],
-                [7, 1],
-            ]);
-            expect(useTimelineResolverStore.getState().resolver).toBe(
-                firstResolver,
-            );
-        });
-
         it("a destination update that changes slot_index", async ({ db }) => {
             await seedShow(db);
             await startTimelineResolver(db);
@@ -571,7 +554,7 @@ describeDbTests("timeline resolver store", (it) => {
             // A write outside the wrapper, like a migration or repair: no batch
             await db.run(sql`UPDATE marchers SET home_x = 9 WHERE id = 2`);
             await db.run(
-                sql`UPDATE timeline_shapes SET geometry = '{"points":[[0,12],[30,12]]}' WHERE id = 1`,
+                sql`UPDATE timeline_slot_destinations SET y = 12 WHERE transition_id = 1`,
             );
 
             await resetTimelineChangeLog(db);
@@ -591,14 +574,22 @@ describeDbTests("timeline resolver store", (it) => {
             await startTimelineResolver(db);
             const first = useTimelineResolverStore.getState().resolver;
 
-            // Corrupt the mirror so that the next batch touching the shapes fails
+            // Break the host's resolver so that the next batch fails (a stored shape the mirror
+            // lost did this until stored shapes went, #505)
             const host = getTimelineHost()!;
-            delete host.snapshot.shapes[1];
+            host.resolver.notify = () => {
+                throw new Error("the batch can't be applied");
+            };
             await edit(db, "shrinkTransition", async (tx) => {
                 await tx
                     .delete(schema.timeline_assignments)
                     .where(
                         sql`${schema.timeline_assignments.transition_id} = 1 AND ${schema.timeline_assignments.slot_index} = 3`,
+                    );
+                await tx
+                    .delete(schema.timeline_slot_destinations)
+                    .where(
+                        sql`${schema.timeline_slot_destinations.transition_id} = 1 AND ${schema.timeline_slot_destinations.slot_index} = 3`,
                     );
                 await tx
                     .update(schema.timeline_transitions)

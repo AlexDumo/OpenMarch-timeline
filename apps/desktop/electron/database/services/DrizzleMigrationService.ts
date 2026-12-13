@@ -3,6 +3,7 @@
 import { readMigrationFiles, type MigrationMeta } from "drizzle-orm/migrator";
 import { movePropTurnsToFacing } from "../propTurnsToFacing";
 import { moveHiddenAppearancesToVisible } from "../hiddenAppearancesToVisible";
+import { convertStoredShapesToSpots } from "../storedShapesToSpots";
 import * as schema from "../migrations/schema";
 import path from "path";
 import fs from "fs";
@@ -31,6 +32,7 @@ import {
     markOrderModelIfOrdered,
     markShapeAtCountModel,
 } from "../fileVersion";
+import { labelPageMovesOnOpen } from "../pageMovesOnOpen";
 
 /**
  * The first migration that only runs on a timeline file (ADR 0012 §6): it drops the page-era
@@ -51,6 +53,9 @@ export const FIRST_TIMELINE_MIGRATION_TAG = "0018_drop_page_era";
  * Each must be safe to run twice on a file being converted: `IF NOT EXISTS` for new tables, and a
  * table rebuild that copies every row (a converting file has no rows that use what it adds).
  */
+/** Which moves a page made, and no stored shapes (ADR 0012 §8.2 and §8.8; #1458, #505). */
+const PAGE_MOVES_MIGRATION_TAG = "0033_page_moves_no_stored_shapes";
+
 export const CONVERTER_SCHEMA_MIGRATION_TAGS = [
     "0024_timeline_routes",
     "0025_timeline_lanes",
@@ -61,6 +66,11 @@ export const CONVERTER_SCHEMA_MIGRATION_TAGS = [
     // Exact paths (ADR 0018 step 3): a column on `timeline_routes`, which the resolver's cold
     // build selects with the rest of the table. Safe twice (`addColumnGuard.ts`)
     "0029_timeline_exact_paths",
+    // Which moves a page made (#1458): the converter labels each page's move in
+    // `timeline_page_moves`. Only 0033's new tables are made here (`IF NOT EXISTS`, so safe twice):
+    // its rebuild of `timeline_transitions` drops `dest_shape_id`, which 0024 and 0027 still copy
+    // when the timeline stage runs them, so it runs with that stage, after them
+    PAGE_MOVES_MIGRATION_TAG,
 ];
 
 /** The migrations folder, also found from a built `dist-electron/main`. */
@@ -200,7 +210,13 @@ export function applyTimelineMigrationsInTransaction(
     if (queries.length === 0) return;
     rawDb.exec("PRAGMA defer_foreign_keys = ON");
     dropAllTriggers(rawDb);
+    // 0033 drops stored shapes: their spots are written first (#505)
+    const shapes = convertStoredShapesToSpots(rawDb);
     for (const query of queries) runMigrationQuery(rawDb, query);
+    noteChangedMarchers(
+        rawDb,
+        marchersOfTransitions(rawDb, shapes.followToDirect),
+    );
     createAllTriggers(rawDb);
 }
 
@@ -232,11 +248,18 @@ export function applyPageMigrationsInTransaction(
         repairLegacyForkFileInTransaction(rawDb, migrations);
     const queries = pendingMigrationQueries(rawDb, folder, "page");
     dropAllTriggers(rawDb);
+    // A page-era file a fork build opened may hold stored shapes: 0033 drops them (#505)
+    const shapes = convertStoredShapesToSpots(rawDb);
     for (const query of queries) runMigrationQuery(rawDb, query);
     for (const query of converterSchemaQueries(
+        rawDb,
         resolveMigrationsFolder(migrationsFolder),
     ))
         runMigrationQuery(rawDb, query);
+    noteChangedMarchers(
+        rawDb,
+        marchersOfTransitions(rawDb, shapes.followToDirect),
+    );
     createAllTriggers(rawDb);
     recreateChangeLogTriggers(rawDb);
 }
@@ -260,11 +283,95 @@ function inOneTransaction(db: DatabaseSync, work: () => void): void {
     }
 }
 
-/** The statements of `CONVERTER_SCHEMA_MIGRATION_TAGS`, without the rows that record them. */
-function converterSchemaQueries(folder: string): string[] {
+/**
+ * The statements of `CONVERTER_SCHEMA_MIGRATION_TAGS`, without the rows that record them. Of 0033,
+ * only the statements that make its new tables and their index (see the list).
+ *
+ * A page-era file a fork build opened may already have run 0033 (#505), which dropped
+ * `dest_shape_id`; the earlier rebuilds of `timeline_transitions` copy that column, so they can't
+ * run again. They ran before 0033 did, so such a file only gets 0033's tables.
+ */
+function converterSchemaQueries(rawDb: DatabaseSync, folder: string): string[] {
+    const transitionColumns = columnsOf(rawDb)("timeline_transitions");
+    const storedShapesGone =
+        transitionColumns.length > 0 &&
+        !transitionColumns.includes("dest_shape_id");
+    const tags = storedShapesGone
+        ? [PAGE_MOVES_MIGRATION_TAG]
+        : CONVERTER_SCHEMA_MIGRATION_TAGS;
     return readTaggedMigrations(folder)
-        .filter((m) => CONVERTER_SCHEMA_MIGRATION_TAGS.includes(m.tag))
-        .flatMap((m) => m.sql);
+        .filter((m) => tags.includes(m.tag))
+        .flatMap((m) =>
+            m.tag === PAGE_MOVES_MIGRATION_TAG
+                ? m.sql.filter(makesPageMovesTable)
+                : m.sql,
+        );
+}
+
+/**
+ * A statement of 0033 that a converting file needs before its rows are written: one that makes
+ * `timeline_page_moves`, its index or `timeline_stacking_notice`, or adds an assignment's rank
+ * column (`runMigrationQuery` skips one that exists).
+ */
+const makesPageMovesTable = (statement: string) =>
+    /^\s*CREATE (TABLE|INDEX) IF NOT EXISTS `(timeline_page_moves|timeline_stacking_notice|timeline_page_moves_page)`/.test(
+        statement,
+    ) ||
+    /^\s*ALTER TABLE `timeline_assignments` ADD `rank_(start|end)_beat`/.test(
+        statement,
+    );
+
+/** Whether migration `tag` hasn't run on the file open on `rawDb` (its journal row is missing). */
+function migrationPending(
+    rawDb: DatabaseSync,
+    migrations: TaggedMigration[],
+    tag: string,
+): boolean {
+    const migration = migrations.find((m) => m.tag === tag);
+    if (!migration) return false;
+    const last = rawDb
+        .prepare(
+            `SELECT max(CAST(created_at AS INTEGER)) AS last FROM ${MIGRATIONS_TABLE}`,
+        )
+        .get() as { last: number | null } | undefined;
+    return last?.last == null || Number(last.last) < migration.folderMillis;
+}
+
+/**
+ * Adds `marcherIds` to the open's notice (`timeline_stacking_notice`, ADR 0012 §8.2), when the file
+ * has the list.
+ */
+export function noteChangedMarchers(
+    rawDb: DatabaseSync,
+    marcherIds: readonly number[],
+): void {
+    if (marcherIds.length === 0) return;
+    const has = rawDb
+        .prepare(
+            "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'timeline_stacking_notice'",
+        )
+        .get();
+    if (!has) return;
+    const note = rawDb.prepare(
+        "INSERT OR IGNORE INTO timeline_stacking_notice (marcher_id) VALUES (?)",
+    );
+    for (const id of marcherIds) note.run(id);
+}
+
+/** The marchers with a row in any of `transitionIds`, sorted. */
+export function marchersOfTransitions(
+    rawDb: DatabaseSync,
+    transitionIds: readonly number[],
+): number[] {
+    if (transitionIds.length === 0) return [];
+    const rows = rawDb
+        .prepare(
+            `SELECT DISTINCT marcher_id AS id FROM timeline_assignments
+              WHERE transition_id IN (${transitionIds.map(() => "?").join(", ")})
+              ORDER BY marcher_id`,
+        )
+        .all(...transitionIds) as { id: number }[];
+    return rows.map((r) => Number(r.id));
 }
 
 /**
@@ -333,20 +440,58 @@ export class DrizzleMigrationService {
                 folder,
                 userVersion === PAGE_MODEL_USER_VERSION ? "page" : "all",
             );
+            // 0033 labels page moves (#1458): a file it is about to run on has them labelled
+            // below, in the same transaction. Its journal row says whether it ran, never the
+            // table: a page-era file's conversion makes the table and writes its own labels
+            const labelsPageMoves =
+                userVersion !== PAGE_MODEL_USER_VERSION &&
+                migrationPending(
+                    this.rawDb,
+                    migrations,
+                    PAGE_MOVES_MIGRATION_TAG,
+                );
             // Like drizzle's own migrator, rebuild the triggers on every open, even with nothing
             // pending, so they always match this build. The drop and the rebuild each commit
             // once: one statement at a time they were about 100 commits, each syncing the file
             // and its journal, which took 12-15 s per open on a spinning disk or a Windows VM.
             inOneTransaction(this.rawDb, () => dropAllTriggers(this.rawDb));
             if (userVersion === PAGE_MODEL_USER_VERSION)
-                queries.push(...converterSchemaQueries(folder));
-            for (const query of queries) {
+                queries.push(...converterSchemaQueries(this.rawDb, folder));
+            if (queries.length > 0) {
+                // One transaction for the whole run, so a crash or a failure part way leaves the
+                // file as it was and the next open runs it all again (a table rebuild stopped
+                // between its copy and its rename could never run again). Foreign keys can't be
+                // turned off inside a transaction, so they go off before it; each migration's own
+                // `PRAGMA foreign_keys` is then a no-op, as the old per-statement OFF made it
                 this.rawDb.exec("PRAGMA foreign_keys = OFF");
-                runMigrationQuery(this.rawDb, query);
+                this.rawDb.exec("BEGIN IMMEDIATE");
+                try {
+                    // 0033 drops stored shapes: their spots are written first, with the
+                    // triggers dropped above, so it is no undo step (#505)
+                    const shapes = convertStoredShapesToSpots(this.rawDb);
+                    for (const query of queries)
+                        runMigrationQuery(this.rawDb, query);
+                    // ADR 0012 §8.2 (#1458): a file 0033 has just run on has its page moves
+                    // labelled once and every layer worked out, as no undo step; the marchers
+                    // whose playback that or the shape conversion changes are kept for the
+                    // open's notice
+                    if (labelsPageMoves)
+                        await labelPageMovesOnOpen(this.db, this.rawDb, {
+                            alsoChanged: marchersOfTransitions(
+                                this.rawDb,
+                                shapes.followToDirect,
+                            ),
+                        });
+                    this.rawDb.exec("COMMIT");
+                } catch (error) {
+                    if (this.rawDb.isTransaction) this.rawDb.exec("ROLLBACK");
+                    throw error;
+                }
             }
             // A prop's turn is its Facing (ADR 0015, 2026-12-05): turns stored the old way move
             // into Facing cues, with the history triggers dropped so the move is no undo step. A
-            // page-model file has no props until its conversion.
+            // page-model file has no props until its conversion. Each runs in a transaction of
+            // its own and finds nothing to do a second time.
             if (userVersion !== PAGE_MODEL_USER_VERSION) {
                 movePropTurnsToFacing(this.rawDb);
                 // Visible replaces the appearance eye (fork #1245): hidden section styles and tag

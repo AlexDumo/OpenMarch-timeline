@@ -44,13 +44,14 @@ export const initializeAndMigrateDatabase = async (
 /**
  * Tables that must be copied in this order, after every other table. Foreign keys are off during
  * the copy, but the timeline invariant triggers still run on each insert and read the parent rows:
- * a transition must lie inside its timeline and use an existing shape, and destinations and
+ * a transition must lie inside its timeline, and destinations and
  * assignments must fit their transition. Marchers come before the assignments that name them.
  */
 const DEPENDENT_TABLE_COPY_ORDER = [
     "marchers",
     "timelines",
-    "timeline_shapes",
+    // Page labels after the timelines and pages they name (ADR 0012 §8.2)
+    "timeline_page_moves",
     "timeline_transitions",
     "timeline_slot_destinations",
     "timeline_assignments",

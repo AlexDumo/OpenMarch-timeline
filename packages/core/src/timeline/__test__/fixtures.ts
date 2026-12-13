@@ -1,40 +1,40 @@
 /**
- * Golden vectors G1-G13 and G8b (spec 12.4, ported from ref/golden.mjs) as
+ * Golden vectors G1-G13 (but G6) and G8b (spec 12.4, ported from ref/golden.mjs) as
  * data, shared by the oracle and resolver tests so both run the same shows
  * against the same expected values.
+ *
+ * The reference vectors place destinations with stored shapes. Those are gone
+ * (ADR 0012 §8.8), so each transition here stores the spots its shape gave
+ * (R-13) as individual points (D-16). Direct and arc moves land where they
+ * did. Follow-the-leader now takes slot order into the line through its spots
+ * (R-13′), so G7 and G9 to G12 have their own expected values, no longer the
+ * reference's, and G6 (an inherited order) is gone.
  */
 import type {
     AssignmentRow,
     OrderSource,
     PathParams,
-    ShapeRow,
     TimelineSnapshot,
     TransitionRow,
     XY,
 } from "../types";
+import { lineSpots } from "./shapeSpots";
 
 let RID = 1;
-/** `P(x, y)`: a line shape whose only slot (slot_count 1) is at (x, y). */
-export const P = (x: number, y: number): ShapeRow => ({
-    kind: "line",
-    geometry: {
-        points: [
-            [x, y],
-            [x + 1, y],
-        ],
-    },
-});
+/** `P(x, y)`: the spots of a one-slot move to (x, y). */
+export const P = (x: number, y: number): XY[] => [[x, y]];
+/** A transition with one slot, to `points` (one per slot, D-16). */
 export const tr = (
     id: number,
     start: number,
     end: number,
-    dest: number | null,
+    points: XY[] | null,
     extra: Partial<TransitionRow> = {},
 ): TransitionRow => ({
     id,
     start,
     end,
-    dest,
+    ...(points ? { points } : {}),
     slots: 1,
     style: "direct",
     order: "inherit",
@@ -81,37 +81,26 @@ export interface GoldenCase {
 }
 
 export const oneMarcher = (
-    shapes: TimelineSnapshot["shapes"],
     transitions: TimelineSnapshot["transitions"],
     assignments: AssignmentRow[],
 ): TimelineSnapshot => ({
     marchers: [{ id: 1, home: [0, 0] }],
-    shapes,
     transitions,
     assignments,
 });
 
-/** G6's show: box (T1) then FTL (T2) with slots deliberately reversed. */
-export const g6 = (up: XY[]): TimelineSnapshot => ({
+/**
+ * G6's show: a line (T1, the 4 spots along `up`) then FTL (T2) into the 4
+ * spots from (6, 2) to (6, 8), with slots deliberately reversed.
+ */
+export const g6 = (up: [XY, XY]): TimelineSnapshot => ({
     marchers: [1, 2, 3, 4].map((id, i) => ({
         id,
         home: [2 * i, 0] as XY,
     })),
-    shapes: {
-        1: { kind: "line", geometry: { points: up } },
-        2: {
-            kind: "line",
-            geometry: {
-                points: [
-                    [6, 2],
-                    [6, 8],
-                ],
-            },
-        },
-    },
     transitions: {
-        1: tr(1, 0, 4, 1, { slots: 4 }),
-        2: tr(2, 4, 12, 2, {
+        1: tr(1, 0, 4, lineSpots(up[0], up[1], 4), { slots: 4 }),
+        2: tr(2, 4, 12, lineSpots([6, 2], [6, 8], 4), {
             slots: 4,
             style: "follow_the_leader",
             params: { waypoints: [] },
@@ -130,8 +119,7 @@ const g6Flat = () =>
 
 const arc = (bulge: number) =>
     oneMarcher(
-        { 1: P(8, 0) },
-        { 1: tr(1, 0, 8, 1, { style: "arc", params: { bulge } }) },
+        { 1: tr(1, 0, 8, P(8, 0), { style: "arc", params: { bulge } }) },
         [row(1, 1, 0, 0, 8)],
     );
 
@@ -139,17 +127,6 @@ const g13 = (): TimelineSnapshot => {
     const params: PathParams = { bulge: 0.5 };
     return {
         marchers: [1, 2, 3].map((id) => ({ id, home: [0, 0] as XY })),
-        shapes: {
-            1: {
-                kind: "line",
-                geometry: {
-                    points: [
-                        [0, 10],
-                        [8, 10],
-                    ],
-                },
-            },
-        },
         transitions: {
             1: tr(1, 0, 8, null, {
                 points: [
@@ -159,7 +136,7 @@ const g13 = (): TimelineSnapshot => {
                 ],
                 slots: 3,
             }),
-            2: tr(2, 8, 16, 1, { slots: 3 }),
+            2: tr(2, 8, 16, lineSpots([0, 10], [8, 10], 3), { slots: 3 }),
             3: tr(3, 16, 24, null, {
                 points: [[8, 18]],
                 style: "arc",
@@ -184,9 +161,7 @@ export const GOLDEN: GoldenCase[] = [
     {
         name: "G1: one direct move, clamped outside",
         db: () =>
-            oneMarcher({ 1: P(16, 0) }, { 1: tr(1, 0, 16, 1) }, [
-                row(1, 1, 0, 0, 16),
-            ]),
+            oneMarcher({ 1: tr(1, 0, 16, P(16, 0)) }, [row(1, 1, 0, 0, 16)]),
         expected: [
             [1, -1, 0, 0],
             [1, 0, 0, 0],
@@ -200,8 +175,7 @@ export const GOLDEN: GoldenCase[] = [
         name: "G2: a higher layer takes over and rebases",
         db: () =>
             oneMarcher(
-                { 1: P(16, 0), 2: P(8, 8) },
-                { 1: tr(1, 0, 16, 1), 2: tr(2, 8, 16, 2) },
+                { 1: tr(1, 0, 16, P(16, 0)), 2: tr(2, 8, 16, P(8, 8)) },
                 [row(1, 1, 0, 0, 16, 0), row(1, 2, 0, 8, 16, 1)],
             ),
         expected: [
@@ -216,11 +190,10 @@ export const GOLDEN: GoldenCase[] = [
         name: "G3: three layers",
         db: () =>
             oneMarcher(
-                { 1: P(16, 0), 2: P(4, 8), 3: P(10, 10) },
                 {
-                    1: tr(1, 0, 16, 1),
-                    2: tr(2, 4, 12, 2),
-                    3: tr(3, 6, 10, 3),
+                    1: tr(1, 0, 16, P(16, 0)),
+                    2: tr(2, 4, 12, P(4, 8)),
+                    3: tr(3, 6, 10, P(10, 10)),
                 },
                 [
                     row(1, 1, 0, 0, 16, 0),
@@ -243,11 +216,10 @@ export const GOLDEN: GoldenCase[] = [
     {
         name: "G4: a gap holds",
         db: () =>
-            oneMarcher(
-                { 1: P(8, 0), 2: P(8, 8) },
-                { 1: tr(1, 0, 8, 1), 2: tr(2, 12, 20, 2) },
-                [row(1, 1, 0, 0, 8), row(1, 2, 0, 12, 20)],
-            ),
+            oneMarcher({ 1: tr(1, 0, 8, P(8, 0)), 2: tr(2, 12, 20, P(8, 8)) }, [
+                row(1, 1, 0, 0, 8),
+                row(1, 2, 0, 12, 20),
+            ]),
         expected: [
             [1, 4, 4, 0],
             [1, 8, 8, 0],
@@ -261,8 +233,7 @@ export const GOLDEN: GoldenCase[] = [
         name: "G5: a join rebases from home",
         db: () => ({
             marchers: [{ id: 2, home: [0, 0] }],
-            shapes: { 1: P(0, 16) },
-            transitions: { 1: tr(1, 0, 16, 1) },
+            transitions: { 1: tr(1, 0, 16, P(0, 16)) },
             assignments: [row(2, 1, 0, 8, 16)],
         }),
         expected: [
@@ -273,47 +244,30 @@ export const GOLDEN: GoldenCase[] = [
         ],
     },
     {
-        name: "G6: FTL inherits its order",
-        db: g6Flat,
-        expected: [
-            [1, 8, 4, 0],
-            [2, 8, 6, 0],
-            [3, 8, 6, 2],
-            [4, 8, 6, 4],
-            [1, 12, 6, 2],
-            [2, 12, 6, 4],
-            [3, 12, 6, 6],
-            [4, 12, 6, 8],
-        ],
-        entry: {
-            transitionId: 2,
-            members: [1, 2, 3, 4],
-            source: "inherit",
-            endDist: [8, 10, 12, 14],
-        },
-    },
-    {
-        name: "G7: FTL with a longer lead-in",
+        name: "G7: FTL with a longer lead-in (table rounded to 4 decimals)",
         db: () =>
             g6([
                 [0, -4],
                 [6, -4],
             ]),
+        // slot order (R-13′): M4 (slot 0) is the tail, M1 (slot 3) leads from (0, -4) into
+        // (6, 2), 6√2 away, then up the spots; everyone ends on their own slot's spot
         expected: [
-            [1, 8, 6, -4],
-            [2, 8, 6, -2],
-            [3, 8, 6, 0],
-            [4, 8, 6, 2],
-            [1, 12, 6, 2],
-            [2, 12, 6, 4],
-            [3, 12, 6, 6],
-            [4, 12, 6, 8],
+            [1, 8, 5.1213, 1.1213],
+            [2, 8, 3.7071, -0.2929],
+            [3, 8, 2.2929, -1.7071],
+            [4, 8, 0.8787, -3.1213],
+            [1, 12, 6, 8],
+            [2, 12, 6, 6],
+            [3, 12, 6, 4],
+            [4, 12, 6, 2],
         ],
+        eps: 1e-4,
         entry: {
             transitionId: 2,
-            members: [1, 2, 3, 4],
-            source: "inherit",
-            endDist: [12, 14, 16, 18],
+            members: [4, 3, 2, 1],
+            source: "slot",
+            endDist: [14.4853, 16.4853, 18.4853, 20.4853],
         },
     },
     {
@@ -344,23 +298,24 @@ export const GOLDEN: GoldenCase[] = [
             return db;
         },
         expected: [
-            [2, 12, 6, 4],
-            [3, 12, 6, 6],
-            [4, 12, 6, 8],
+            [2, 12, 6, 6],
+            [3, 12, 6, 4],
+            [4, 12, 6, 2],
         ],
         entry: {
             transitionId: 2,
-            members: [2, 3, 4],
-            source: "inherit",
-            endDist: [8, 10, 12],
+            members: [4, 3, 2],
+            source: "slot",
+            endDist: [8.4721, 10.4721, 12.4721],
         },
     },
     {
-        name: "G10: FTL falls back to slot order",
+        name: "G10: FTL takes slot order, whatever order_mode says (R-13′)",
         db: () => {
             const db = g6Flat();
-            db.transitions[3] = tr(3, 0, 4, 3);
-            db.shapes[3] = P(0, 0);
+            // M1 arrives from another move, so there is no single order to inherit; T2's
+            // order_mode is "inherit" all the same, and the order is the slots'
+            db.transitions[3] = tr(3, 0, 4, P(0, 0));
             db.assignments = db.assignments.filter(
                 (r) => !(r.marcher === 1 && r.transition === 1),
             );
@@ -378,7 +333,7 @@ export const GOLDEN: GoldenCase[] = [
             members: [4, 3, 2, 1],
             source: "slot",
             endDist: [12.3246, 14.3246, 16.3246, 18.3246],
-            orderSource: { kind: "slot", fallback: true },
+            orderSource: { kind: "slot", fallback: false },
         },
     },
     {
@@ -390,39 +345,42 @@ export const GOLDEN: GoldenCase[] = [
             );
             return db;
         },
+        // the joiner M1 walks straight to its own slot's spot (R-11)
         expected: [
             [1, 8, 0, 0],
-            [1, 10, 3, 1],
-            [1, 12, 6, 2],
-            [4, 12, 6, 8],
+            [1, 10, 3, 4],
+            [1, 12, 6, 8],
+            [4, 12, 6, 2],
         ],
         entry: {
             transitionId: 2,
-            members: [2, 3, 4],
-            source: "inherit",
-            endDist: [8, 10, 12],
+            members: [4, 3, 2],
+            source: "slot",
+            endDist: [8.4721, 10.4721, 12.4721],
         },
     },
     {
-        name: "G12: FTL resume",
+        name: "G12: FTL resume (table rounded to 4 decimals)",
         db: () => {
             const db = g6Flat();
-            db.shapes[5] = P(10, 10);
-            db.transitions[5] = tr(5, 6, 8, 5);
+            db.transitions[5] = tr(5, 6, 8, P(10, 10));
             db.assignments.push(row(4, 5, 0, 6, 8, 1));
             return db;
         },
+        // M4, the tail, is stolen at beat 6 on its way along the line-up, then resumes
+        // straight to its own slot's spot (R-11)
         expected: [
-            [4, 6, 6, 2],
+            [4, 6, 2.9189, 0],
             [4, 8, 10, 10],
-            [4, 10, 8, 9],
-            [4, 12, 6, 8],
-            [3, 8, 6, 2],
-            [3, 12, 6, 6],
+            [4, 10, 8, 6],
+            [4, 12, 6, 2],
+            [3, 8, 2.0513, 0.6838],
+            [3, 12, 6, 4],
         ],
+        eps: 1e-4,
     },
     {
-        name: "G13 (D-16): individual moves mixed with a shape",
+        name: "G13 (D-16): individual moves",
         db: g13,
         expected: [
             [1, 4, 2, 2],
@@ -444,18 +402,16 @@ export const GOLDEN: GoldenCase[] = [
 // QA-FL (spec 12.3): shows over G3's three transitions, one marcher
 // ---------------------------------------------------------------------------
 
-export const FL_SHAPES = { 1: P(16, 0), 2: P(4, 8), 3: P(10, 10) };
 export const FL_TRANSITIONS = {
-    1: tr(1, 0, 16, 1),
-    2: tr(2, 4, 12, 2),
-    3: tr(3, 6, 10, 3),
+    1: tr(1, 0, 16, P(16, 0)),
+    2: tr(2, 4, 12, P(4, 8)),
+    3: tr(3, 6, 10, P(10, 10)),
 };
 export const flShow = (
     assignments: AssignmentRow[],
     transitions: TimelineSnapshot["transitions"] = FL_TRANSITIONS,
 ): TimelineSnapshot => ({
     marchers: [{ id: 1, home: [0, 0] }],
-    shapes: FL_SHAPES,
     transitions,
     assignments,
 });

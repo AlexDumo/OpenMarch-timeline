@@ -30,7 +30,6 @@ type ChangeTable = ChangeBatch["changes"][number]["table"];
 
 const CHANGE_TABLES: ReadonlySet<string> = new Set<ChangeTable>([
     "marchers",
-    "shapes",
     "transitions",
     "assignments",
     "slot_destinations",

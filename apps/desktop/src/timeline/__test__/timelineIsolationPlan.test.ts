@@ -16,13 +16,11 @@ const snapshot = (): TimelineSnapshot => ({
         { id: 1, home: [0, 0] },
         { id: 2, home: [50, 50] },
     ],
-    shapes: {},
     transitions: {
         1: {
             id: 1,
             start: 0,
             end: 16,
-            dest: null,
             points: [[0, 160]],
             slots: 1,
             style: "direct",

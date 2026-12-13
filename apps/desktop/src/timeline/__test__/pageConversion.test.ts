@@ -53,7 +53,6 @@ afterEach(() => stopTimelineResolver());
 
 const TIMELINE_TABLES = [
     schema.timelines,
-    schema.timeline_shapes,
     schema.timeline_transitions,
     schema.timeline_assignments,
     schema.timeline_slot_destinations,
@@ -132,7 +131,6 @@ describeDbTests("page → timeline converter", (it) => {
         expect(result.homeCount).toBe(marcherCount);
         expect(await timelineCounts(db)).toEqual([
             6,
-            0,
             6,
             6 * marcherCount,
             6 * marcherCount,
@@ -165,7 +163,6 @@ describeDbTests("page → timeline converter", (it) => {
                 t.start_beat,
                 t.end_beat,
                 t.path_style,
-                t.dest_shape_id,
                 t.slot_count,
             ]),
         ).toEqual(
@@ -176,7 +173,6 @@ describeDbTests("page → timeline converter", (it) => {
                     p.beats[0]!.index,
                     pageEndBeat(p),
                     "direct",
-                    null,
                     marcherCount,
                 ]),
         );
@@ -243,7 +239,7 @@ describeDbTests("page → timeline converter", (it) => {
 
         const undo = await performUndo(db);
         expect(undo.success, undo.error?.message).toBe(true);
-        expect(await timelineCounts(db)).toEqual([0, 0, 0, 0, 0]);
+        expect(await timelineCounts(db)).toEqual([0, 0, 0, 0]);
         expect(await homes(db)).toEqual(before);
         await timelineResolverSettled();
         expect(resolver().positionAt(1, 9)).toEqual([0, 0]);
@@ -269,10 +265,9 @@ describeDbTests("page → timeline converter", (it) => {
         expect(await timelineCounts(db)).toEqual(counts);
 
         // Replace: the old rows go and the result is the same as one conversion
-        await db.insert(schema.timeline_shapes).values({
-            kind: "line",
-            geometry: JSON.stringify({ a: [0, 0], b: [1, 0] }),
-        });
+        await db
+            .insert(schema.timelines)
+            .values({ name: "Extra", start_beat: 1000, end_beat: 1008 });
         await convert(db, { replace: true });
         expect(await timelineCounts(db)).toEqual(counts);
         await startTimelineResolver(db);
@@ -281,8 +276,7 @@ describeDbTests("page → timeline converter", (it) => {
         // Undoing the replace brings the earlier rows back
         const undo = await performUndo(db);
         expect(undo.success, undo.error?.message).toBe(true);
-        expect(await tableCount(db, schema.timeline_shapes)).toBe(1);
-        expect(await tableCount(db, schema.timelines)).toBe(6);
+        expect(await tableCount(db, schema.timelines)).toBe(7);
     });
 
     it("reports pathways, midsets and curved shapes, and still lands on their page ends", async ({
@@ -513,7 +507,7 @@ describeDbTests("page → timeline converter", (it) => {
         const result = await convert(db);
         expect(result.transitionIds.size).toBe(0);
         expect(result.timelineIds.size).toBe(0);
-        expect(await timelineCounts(db)).toEqual([0, 0, 0, 0, 0]);
+        expect(await timelineCounts(db)).toEqual([0, 0, 0, 0]);
         expect(await homes(db)).toEqual(
             page0
                 .sort((a, b) => a.marcher_id - b.marcher_id)
@@ -523,6 +517,6 @@ describeDbTests("page → timeline converter", (it) => {
         expect(await expectPageEndsExact(db)).toBe(6);
         // No timeline rows were written, so a second run isn't refused, and writes the same homes
         await convert(db);
-        expect(await timelineCounts(db)).toEqual([0, 0, 0, 0, 0]);
+        expect(await timelineCounts(db)).toEqual([0, 0, 0, 0]);
     });
 });
