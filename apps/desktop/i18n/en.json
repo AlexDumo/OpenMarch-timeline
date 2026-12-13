@@ -726,6 +726,67 @@
             "summaryDryRun": "{only, select, yes {Would set measure {measure} to {meter}.} other {Would set {meter} from measure {measure}.}}",
             "title": "Set the time signature"
         },
+        "countEdits": {
+            "warningCouldNotKeep": "{count, plural, one {# move couldn't keep its counts and changed length instead.} other {# moves couldn't keep their counts and changed length instead.}}"
+        },
+        "insertCounts": {
+            "countsDone": "{position, select, after {Added {count, plural, one {# count} other {# counts}} after measure {measure} count {beat}.} other {Added {count, plural, one {# count} other {# counts}} before measure {measure} count {beat}.}}",
+            "countsDryRun": "{position, select, after {Would add {count, plural, one {# count} other {# counts}} after measure {measure} count {beat}.} other {Would add {count, plural, one {# count} other {# counts}} before measure {measure} count {beat}.}}",
+            "description": "Adds counts before or after a count, or adds whole measures before or after a measure, as one undo step, matching Edit music's count and measure menus. Measures and counts use the 1-based numbers get_music returns. Choose `drill`: `keep` re-spaces the measure so later music stays on the same seconds (single count only) and keeps moves' count lengths by holding; `shift` shifts later music later while keeping moves' count lengths by holding; `adjust` shifts later music later and stretches moves over the spot.",
+            "measuresDone": "{position, select, after {Added {count, plural, one {# measure} other {# measures}} after measure {measure}.} other {Added {count, plural, one {# measure} other {# measures}} before measure {measure}.}}",
+            "measuresDryRun": "{position, select, after {Would add {count, plural, one {# measure} other {# measures}} after measure {measure}.} other {Would add {count, plural, one {# measure} other {# measures}} before measure {measure}.}}",
+            "stepCounts": "{count, plural, one {Add # count} other {Add # counts}}",
+            "stepMeasures": "{count, plural, one {Add # measure} other {Add # measures}}",
+            "title": "Add counts or measures"
+        },
+        "deleteCounts": {
+            "description": "Removes a count, a range of counts, or whole measures, as one undo step, matching Edit music's remove menus. Measures and counts use the 1-based numbers get_music returns. Refuses if the removal would delete a whole page or all counts of a move, or if it would leave an inner move (keyframe) ending on the same count as a move under it (hiding that set) unless `end_hidden_moves_early` is true and the inner move has at least two counts left. Choose `drill`: `keep` re-spaces the measure (single count from a multi-count measure only) and keeps moves' counts where free; `shift` shifts later music earlier while keeping moves' counts where free; `adjust` shifts later music earlier and shortens moves over the spot.",
+            "endedEarlyDone": "Ended hidden inner moves one count earlier so the set under them still shows.",
+            "endedEarlyDryRun": "Would end hidden inner moves one count earlier so the set under them still shows.",
+            "refusedEmptyMove": "Removing those counts would leave a move with no counts. Remove fewer counts or edit the move first.",
+            "refusedHidden": "Removing those counts would leave a keyframe ending on the same count as the move under it, hiding that set. Pass end_hidden_moves_early: true to end the keyframe one count earlier, or remove fewer counts.",
+            "refusedHiddenTooShort": "Removing those counts would hide a set, and the keyframe would have fewer than two counts left so it can't end one count earlier. Remove fewer counts or edit the move first.",
+            "step": "Remove counts",
+            "summaryDone": "Removed {count, plural, one {# count} other {# counts}}.",
+            "summaryDryRun": "Would remove {count, plural, one {# count} other {# counts}}.",
+            "title": "Remove counts or measures",
+            "warningMarksLost": "{count, plural, one {# rehearsal mark couldn't move to the next measure and was removed.} other {# rehearsal marks couldn't move to the next measure and were removed.}}"
+        },
+        "editMeasure": {
+            "clearMarkDone": "Cleared the rehearsal mark on measure {measure}.",
+            "clearMarkDryRun": "Would clear the rehearsal mark on measure {measure}.",
+            "clearNumberDone": "Cleared the manual number on measure {measure}.",
+            "clearNumberDryRun": "Would clear the manual number on measure {measure}.",
+            "description": "Edits a measure's rehearsal mark or numbering in Edit music, as one undo step: add, rename or clear a rehearsal mark (`rehearsal_mark`), move a measure's rehearsal mark to another measure (`move_mark_to`), or renumber measures starting here (`number`, or null to clear a manual number override). Measures are named by the numbers get_music returns.",
+            "moveDone": "Moved the rehearsal mark from measure {from} to measure {to}.",
+            "moveDryRun": "Would move the rehearsal mark from measure {from} to measure {to}.",
+            "noMarkToMove": "Measure {measure} has no rehearsal mark to move.",
+            "setMarkDone": "Set the rehearsal mark on measure {measure}.",
+            "setMarkDryRun": "Would set the rehearsal mark on measure {measure}.",
+            "setNumberDone": "Renumbered from measure {measure} as {number}.",
+            "setNumberDryRun": "Would renumber from measure {measure} as {number}.",
+            "step": "Edit measure",
+            "title": "Edit measure",
+            "warningDuplicateMark": "Measure {measure} already uses that rehearsal mark."
+        },
+        "setHeldCounts": {
+            "clearDone": "Removed the hold on {count, plural, one {# count} other {# counts}}.",
+            "clearDryRun": "Would remove the hold on {count, plural, one {# count} other {# counts}}.",
+            "description": "Marks or clears held counts (fermatas) in Edit music, and optionally sets their length in seconds, as one undo step. Counts use `{ measure, count }` matching get_music's fermatas. Held counts keep their length when tempos or time signatures change.",
+            "setDone": "Marked {count, plural, one {# count} other {# counts}} as held.",
+            "setDryRun": "Would mark {count, plural, one {# count} other {# counts}} as held.",
+            "setWithSecondsDone": "Marked {count, plural, one {# count} other {# counts}} as held for {seconds} s.",
+            "setWithSecondsDryRun": "Would mark {count, plural, one {# count} other {# counts}} as held for {seconds} s.",
+            "step": "Set held counts",
+            "title": "Set held counts"
+        },
+        "setAudioOffset": {
+            "description": "Sets the show's music offset in seconds (how long after count 1 the audio starts; negative skips into the audio), as one undo step, matching Edit music's Music offset dialog.",
+            "step": "Set music offset",
+            "summary": "Set the music offset to {seconds} s.",
+            "summaryDryRun": "Would set the music offset to {seconds} s.",
+            "title": "Set music offset"
+        },
         "arrangePerformers": {
             "description": "Lines up, spaces out, mirrors or rounds marchers and props, as one undo step: the same as the app's Align, Distribute, Flip and Round tools. Say where with `when`. Locked items are refused; leave them out. Read the positions first with get_page_positions if the result depends on where they stand.",
             "needTwo": "Lining up or spacing out needs at least two marchers or props.",
@@ -6876,7 +6937,7 @@
                 "title": "Read motion at a count"
             },
             "music": {
-                "description": "Reads the show's music as Edit music shows it. `measures`: every measure by the number Edit music shows (the numbers set_tempo and set_time_signature take), with its counts and the page and count it starts on (`page_id`, `page_count`); the `time_signature` where one is written, and its `grouping` where it is counted unusually, as set_time_signature takes them; `short` for a measure shorter than its time signature; and its `rehearsal_mark`. `tempos`: the tempo in quarter notes per minute, as the tempo lane's stretches from one tempo change to the next: `steady`, a gradual `ramp` to `to_bpm`, or `uneven` where it was tapped or fitted to a recording (from `bpm` to `to_bpm`). `fermatas`: held counts and their length in seconds. A count in the music is a measure and the count in it, both from 1. Give `when` to read only some pages or counts; left out, the whole show.",
+                "description": "Reads the show's music as Edit music shows it. `measures`: every measure by the number Edit music shows (the numbers set_tempo and set_time_signature take), with its counts and the page and count it starts on (`page_id`, `page_count`); the `time_signature` where one is written, and its `grouping` where it is counted unusually, as set_time_signature takes them; `short` for a measure shorter than its time signature; and its `rehearsal_mark`. `tempos`: the tempo in quarter notes per minute, as the tempo lane's stretches from one tempo change to the next: `steady`, a gradual `ramp` to `to_bpm`, or `uneven` where it was tapped or fitted to a recording (from `bpm` to `to_bpm`). `fermatas`: held counts and their length in seconds. `audio_offset_seconds`: seconds after count 1 that the audio starts (negative skips into the audio). A count in the music is a measure and the count in it, both from 1. Give `when` to read only some pages or counts; left out, the whole show.",
                 "summary": "{measures, plural, one {# measure.} other {# measures.}}",
                 "title": "Read the music"
             },

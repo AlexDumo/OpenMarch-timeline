@@ -268,6 +268,24 @@ export async function writeMarks(marks: TempoMarks): Promise<void> {
     });
 }
 
+/** Set (or clear, with null) the number a measure gets by hand, inside an open transaction */
+export async function setMeasureNumberInTransaction(
+    tx: DbTransaction,
+    {
+        measure,
+        number,
+    }: {
+        measure: MeasureRef;
+        number: number | null;
+    },
+): Promise<void> {
+    const id = await measureIdInTransaction(tx, measure);
+    await updateMeasuresInTransaction({
+        tx,
+        modifiedItems: [{ id, number_override: number }],
+    });
+}
+
 /** Set (or clear, with null) the number a measure gets by hand: one undo step */
 export async function setMeasureNumber({
     measure,
@@ -276,13 +294,9 @@ export async function setMeasureNumber({
     measure: MeasureRef;
     number: number | null;
 }): Promise<void> {
-    await transactionWithHistory(db, "tempoMeasureNumber", async (tx) => {
-        const id = await measureIdInTransaction(tx, measure);
-        await updateMeasuresInTransaction({
-            tx,
-            modifiedItems: [{ id, number_override: number }],
-        });
-    });
+    await transactionWithHistory(db, "tempoMeasureNumber", (tx) =>
+        setMeasureNumberInTransaction(tx, { measure, number }),
+    );
 }
 
 /** Write count lengths for ordinals `from`.. inside an edit (after counts were added or removed) */
@@ -467,16 +481,47 @@ export interface MoveSpan {
     end: number;
 }
 
-/** Every move's range, for saying what a count edit does to the drill */
-export async function readMoves(): Promise<MoveSpan[]> {
-    const rows = await db
+/** Every move's range in `conn`, for saying what a count edit does to the drill */
+export async function readMovesIn(
+    conn: DbConnection | DbTransaction,
+): Promise<MoveSpan[]> {
+    return await conn
         .select({
             id: schema.timelines.id,
             start: schema.timelines.start_beat,
             end: schema.timelines.end_beat,
         })
         .from(schema.timelines);
-    return rows;
+}
+
+/** Every move's range, for saying what a count edit does to the drill */
+export async function readMoves(): Promise<MoveSpan[]> {
+    return await readMovesIn(db);
+}
+
+/**
+ * A breath in the drill, not the music: each of the moves ends one count early, so its marchers
+ * hold there for that count. No count is added. Inside an open transaction.
+ */
+export async function endMovesEarlyInTransaction(
+    tx: DbTransaction,
+    { timelineIds }: { timelineIds: readonly number[] },
+): Promise<void> {
+    for (const id of timelineIds) {
+        const move = await tx
+            .select()
+            .from(schema.timelines)
+            .where(eq(schema.timelines.id, id))
+            .get();
+        if (!move || move.end_beat - move.start_beat < 2)
+            throw new Error(tolgee.t("tempoMode.errors.moveOneCountLong"));
+        await resizeTimelineInTransaction({
+            tx,
+            timelineId: id,
+            start: move.start_beat,
+            end: move.end_beat - 1,
+        });
+    }
 }
 
 /**
@@ -488,37 +533,13 @@ export async function endMovesEarly({
 }: {
     timelineIds: readonly number[];
 }): Promise<void> {
-    await transactionWithHistory(db, "tempoHoldDrill", async (tx) => {
-        for (const id of timelineIds) {
-            const move = await tx
-                .select()
-                .from(schema.timelines)
-                .where(eq(schema.timelines.id, id))
-                .get();
-            if (!move || move.end_beat - move.start_beat < 2)
-                throw new Error(tolgee.t("tempoMode.errors.moveOneCountLong"));
-            await resizeTimelineInTransaction({
-                tx,
-                timelineId: id,
-                start: move.start_beat,
-                end: move.end_beat - 1,
-            });
-        }
-    });
+    await transactionWithHistory(db, "tempoHoldDrill", (tx) =>
+        endMovesEarlyInTransaction(tx, { timelineIds }),
+    );
 }
 
-/**
- * Add `count` counts before spec beat `at`, each `duration` long. The moves after shift with the
- * music (the ripple); the move over the spot stretches (`adjust`) or holds (`keep`).
- */
-export async function insertCounts({
-    at,
-    count,
-    duration,
-    drill,
-    respaced,
-    measure = false,
-}: {
+/** Arguments for adding counts or whole measures (`insertCounts` / `insertCountsInTransaction`) */
+export interface InsertCountsArgs {
     at: number;
     count: number;
     duration: number;
@@ -526,97 +547,139 @@ export async function insertCounts({
     /** Lengths to give the counts from `from` on afterwards (keep everything else in place) */
     respaced?: { from: number; lengths: readonly number[] };
     /**
-     * Add a measure before measure `at` (`at` starts one): the new counts are a measure of their
-     * own, in the time signature of the measure after them, rather than more counts of the
-     * measure before
+     * Add whole measure(s) at `at`: the new counts become measure(s) of their own rather than more
+     * counts of the measure before
      */
     measure?: boolean;
-}): Promise<CountEditResult> {
-    return await transactionWithHistory(db, "tempoInsertCounts", async (tx) => {
-        await ensureCountsInTransaction({ tx, through: at });
-        await ensureMeasuresInTransaction(tx);
-        // A count added right after a move's last count lengthens it too (the page before a page
-        // boundary takes the count), so with `keep` that move holds as well
-        const around = await movesAround(tx, at, { orEnding: true });
-        // The last page has no flag after it to move: counts added inside it (or right after it,
-        // as at any page boundary) make it longer, so its move stretches like any page's
-        const last = await lastPageInTransaction(tx);
-        // `at` is a count number (an ordinal); beats are placed by position, which may have gaps
-        const before = await tx
-            .select({ position: schema.beats.position })
-            .from(schema.beats)
-            .orderBy(asc(schema.beats.position))
-            .limit(1)
-            .offset(at - 1)
-            .get();
-        await withTimelinePageRipple(tx, async () => {
-            await createBeatsInTransaction({
-                tx,
-                newBeats: Array.from({ length: count }, () => ({
-                    duration,
-                    include_in_measure: true,
-                })),
-                startingPosition: before?.position ?? at - 1,
-            });
-            if (last && last.start < at && at <= last.end)
-                await updateLastPageCounts({
-                    tx,
-                    lastPageCounts: last.end - last.start + count,
-                });
+    /** How many equal measures the inserted `count` counts split into (default 1 when `measure` is true) */
+    measureCount?: number;
+    /**
+     * When `measure` is true: whether the new measure(s) take the time signature of the measure
+     * after `at` ("Add a measure before", default true) or inherit the measure before `at` (false,
+     * for adding after a measure)
+     */
+    copyFollowingMeter?: boolean;
+}
+
+/** `insertCounts`' body, inside an edit the caller opened */
+export async function insertCountsInTransaction(
+    tx: DbTransaction,
+    {
+        at,
+        count,
+        duration,
+        drill,
+        respaced,
+        measure = false,
+        measureCount = 1,
+        copyFollowingMeter = true,
+    }: InsertCountsArgs,
+): Promise<CountEditResult> {
+    await ensureCountsInTransaction({ tx, through: at });
+    await ensureMeasuresInTransaction(tx);
+    // A count added right after a move's last count lengthens it too (the page before a page
+    // boundary takes the count), so with `keep` that move holds as well
+    const around = await movesAround(tx, at, { orEnding: true });
+    // The last page has no flag after it to move: counts added inside it (or right after it,
+    // as at any page boundary) make it longer, so its move stretches like any page's
+    const last = await lastPageInTransaction(tx);
+    // `at` is a count number (an ordinal); beats are placed by position, which may have gaps
+    const before = await tx
+        .select({ position: schema.beats.position })
+        .from(schema.beats)
+        .orderBy(asc(schema.beats.position))
+        .limit(1)
+        .offset(at - 1)
+        .get();
+    await withTimelinePageRipple(tx, async () => {
+        await createBeatsInTransaction({
+            tx,
+            newBeats: Array.from({ length: count }, () => ({
+                duration,
+                include_in_measure: true,
+            })),
+            startingPosition: before?.position ?? at - 1,
         });
-        if (measure) await addMeasureBeforeInTransaction(tx, at, count);
-        await writeLengthsInTransaction(tx, respaced);
-        const result: CountEditResult = { kept: 0, couldNotKeep: 0 };
-        if (drill === "keep")
-            for (const move of around) {
-                const now = await tx
-                    .select()
-                    .from(schema.timelines)
-                    .where(eq(schema.timelines.id, move.id))
-                    .get();
-                if (!now) continue;
-                const grew =
-                    now.end_beat -
-                    now.start_beat -
-                    (move.end_beat - move.start_beat);
-                if (grew <= 0) continue;
-                if (
-                    await keepIsBlocked(tx, now, {
-                        shrink: {
-                            from: now.end_beat - grew,
-                            to: now.end_beat,
-                        },
-                    })
-                ) {
-                    result.couldNotKeep++;
-                    continue;
-                }
-                try {
-                    await resizeTimelineInTransaction({
-                        tx,
-                        timelineId: move.id,
-                        start: now.start_beat,
-                        end: now.end_beat - grew,
-                    });
-                    result.kept++;
-                } catch {
-                    result.couldNotKeep++;
-                }
-            }
-        return result;
+        if (last && last.start < at && at <= last.end)
+            await updateLastPageCounts({
+                tx,
+                lastPageCounts: last.end - last.start + count,
+            });
     });
+    if (measure)
+        await addMeasuresInTransaction(
+            tx,
+            at,
+            count,
+            measureCount,
+            copyFollowingMeter,
+        );
+    await writeLengthsInTransaction(tx, respaced);
+    const result: CountEditResult = { kept: 0, couldNotKeep: 0 };
+    if (drill === "keep")
+        for (const move of around) {
+            const now = await tx
+                .select()
+                .from(schema.timelines)
+                .where(eq(schema.timelines.id, move.id))
+                .get();
+            if (!now) continue;
+            const grew =
+                now.end_beat -
+                now.start_beat -
+                (move.end_beat - move.start_beat);
+            if (grew <= 0) continue;
+            if (
+                await keepIsBlocked(tx, now, {
+                    shrink: {
+                        from: now.end_beat - grew,
+                        to: now.end_beat,
+                    },
+                })
+            ) {
+                result.couldNotKeep++;
+                continue;
+            }
+            try {
+                await resizeTimelineInTransaction({
+                    tx,
+                    timelineId: move.id,
+                    start: now.start_beat,
+                    end: now.end_beat - grew,
+                });
+                result.kept++;
+            } catch {
+                result.couldNotKeep++;
+            }
+        }
+    return result;
 }
 
 /**
- * After `count` counts were added at `at` before the measure that started there: a measure starts
- * on the first new count. In a show with time signatures written, it gets the one in effect at the
- * measure after it, written only where it changes (ADR 0007), so the measure after keeps reading
- * as before. Does nothing when no measure started at `at`.
+ * Add `count` counts before spec beat `at`, each `duration` long. The moves after shift with the
+ * music (the ripple); the move over the spot stretches (`adjust`) or holds (`keep`).
  */
-async function addMeasureBeforeInTransaction(
+export async function insertCounts(
+    args: InsertCountsArgs,
+): Promise<CountEditResult> {
+    return await transactionWithHistory(db, "tempoInsertCounts", (tx) =>
+        insertCountsInTransaction(tx, args),
+    );
+}
+
+/**
+ * After `count` counts were added at `at` as `measureCount` whole measures: each gets a measure
+ * row. When `copyFollowingMeter` is true (inserting before a measure), the first new measure gets
+ * the time signature in effect at the measure after them, written only where it changes (ADR 0007),
+ * so the measure after keeps reading as before; when false (inserting after a measure), the new
+ * measures inherit the meter in effect before `at`.
+ */
+async function addMeasuresInTransaction(
     tx: DbTransaction,
     at: number,
     count: number,
+    measureCount: number,
+    copyFollowingMeter: boolean,
 ): Promise<void> {
     const ids = await beatIdsInTransaction(tx);
     const ordinalOf = new Map(ids.map((id, i) => [id, i]));
@@ -626,28 +689,33 @@ async function addMeasureBeforeInTransaction(
             return start === undefined ? [] : [{ ...m, start }];
         })
         .sort((a, b) => a.start - b.start);
+    const step = Math.max(1, Math.floor(count / Math.max(1, measureCount)));
     const after = rows.find((m) => m.start === at + count);
-    if (!after || ids[at] === undefined) return;
+    if (copyFollowingMeter && (!after || ids[at] === undefined)) return;
+    if (ids[at] === undefined) return;
     const written = rows.some((m) => m.meter);
-    const inEffect = [...rows]
-        .reverse()
-        .find((m) => m.start <= after.start && m.meter);
-    const [created] = await createMeasuresInTransaction({
-        tx,
-        newItems: [
-            {
-                start_beat: ids[at]!,
-                rehearsal_mark: null,
-                notes: null,
-                ...(written && inEffect
-                    ? { meter: inEffect.meter, grouping: inEffect.grouping }
-                    : {}),
-            },
-        ],
-    });
-    if (!written || !created) return;
-    await clearRepeatedMeterInTransaction(tx, after.id);
-    await clearRepeatedMeterInTransaction(tx, created.id);
+    const inEffect =
+        copyFollowingMeter && after
+            ? [...rows].reverse().find((m) => m.start <= after.start && m.meter)
+            : undefined;
+    const newItems = Array.from({ length: measureCount }, (_, i) => {
+        const beatId = ids[at + i * step];
+        return beatId === undefined
+            ? null
+            : {
+                  start_beat: beatId,
+                  rehearsal_mark: null,
+                  notes: null,
+                  ...(i === 0 && copyFollowingMeter && written && inEffect
+                      ? { meter: inEffect.meter, grouping: inEffect.grouping }
+                      : {}),
+              };
+    }).filter((item): item is NonNullable<typeof item> => item !== null);
+    if (newItems.length === 0) return;
+    const created = await createMeasuresInTransaction({ tx, newItems });
+    if (!copyFollowingMeter || !written || !created[0]) return;
+    if (after) await clearRepeatedMeterInTransaction(tx, after.id);
+    await clearRepeatedMeterInTransaction(tx, created[0].id);
 }
 
 type MeasureRow = typeof schema.measures.$inferSelect;
@@ -853,6 +921,15 @@ async function hiddenSetsIn(
     return out;
 }
 
+/** The sets removing counts `from`..`to - 1` would hide (see {@link HiddenSet}), read in `conn` */
+export async function readHiddenSetsIn(
+    conn: DbConnection | DbTransaction,
+    from: number,
+    to: number,
+): Promise<HiddenSet[]> {
+    return await hiddenSetsIn(conn as unknown as DbTransaction, from, to);
+}
+
 /** The sets removing counts `from`..`to - 1` would hide (see {@link HiddenSet}), for the box */
 export async function readHiddenSets({
     from,
@@ -861,8 +938,7 @@ export async function readHiddenSets({
     from: number;
     to: number;
 }): Promise<HiddenSet[]> {
-    // a plain read, outside any edit: the connection reads like a transaction does
-    return await hiddenSetsIn(db as unknown as DbTransaction, from, to);
+    return await readHiddenSetsIn(db, from, to);
 }
 
 /** Refused: removing the counts would hide a set (the box offers the ways out) */
@@ -933,18 +1009,8 @@ async function carryCountFactsInTransaction(
         await tx.update(b).set(update).where(eq(b.id, survivor)).run();
 }
 
-/**
- * Remove spec beats `from`..`to - 1`. A measure or page starting on a removed count starts on the
- * next one left (or goes, when that one already starts one). With `keep`, a move that lost counts
- * takes them back from a hold after it where it can.
- */
-export async function deleteCounts({
-    from,
-    to,
-    drill,
-    respaced,
-    endEarly = false,
-}: {
+/** Arguments for removing counts (`deleteCounts` / `deleteCountsInTransaction`) */
+export interface DeleteCountsArgs {
     from: number;
     to: number;
     drill: DrillChoice;
@@ -955,116 +1021,150 @@ export async function deleteCounts({
      * ({@link HiddenSetError}), writing nothing.
      */
     endEarly?: boolean;
-}): Promise<CountEditResult> {
-    return await transactionWithHistory(db, "tempoDeleteCounts", async (tx) => {
-        await ensureCountsInTransaction({ tx, through: to + 1 });
-        await ensureMeasuresInTransaction(tx);
-        const hidden = await hiddenSetsIn(tx, from, to);
-        if (hidden.length && (!endEarly || hidden.some((h) => h.counts < 2)))
-            throw new HiddenSetError(hidden);
-        const ids = await beatIdsInTransaction(tx);
-        const doomed = ids.slice(Math.max(1, from), to);
-        const survivor = ids[to];
-        if (doomed.length === 0 || survivor === undefined)
-            throw new Error(tolgee.t("tempoMode.errors.cantRemoveLastCount"));
-        // Every move that loses counts, its first count included (as the dialog lists them)
-        const around = new Map<number, typeof schema.timelines.$inferSelect>();
-        for (const m of await tx
+}
+
+/** `deleteCounts`' body, inside an edit the caller opened */
+export async function deleteCountsInTransaction(
+    tx: DbTransaction,
+    { from, to, drill, respaced, endEarly = false }: DeleteCountsArgs,
+): Promise<CountEditResult> {
+    await ensureCountsInTransaction({ tx, through: to + 1 });
+    await ensureMeasuresInTransaction(tx);
+    const hidden = await hiddenSetsIn(tx, from, to);
+    if (hidden.length && (!endEarly || hidden.some((h) => h.counts < 2)))
+        throw new HiddenSetError(hidden);
+    const ids = await beatIdsInTransaction(tx);
+    const doomed = ids.slice(Math.max(1, from), to);
+    const survivor = ids[to];
+    if (doomed.length === 0 || survivor === undefined)
+        throw new Error(tolgee.t("tempoMode.errors.cantRemoveLastCount"));
+    // Every move that loses counts, its first count included (as the dialog lists them)
+    const around = new Map<number, typeof schema.timelines.$inferSelect>();
+    for (const m of await tx
+        .select()
+        .from(schema.timelines)
+        .where(
+            and(
+                lt(schema.timelines.start_beat, to),
+                gt(schema.timelines.end_beat, from),
+            ),
+        ))
+        around.set(m.id, m);
+    let holderId: number | undefined;
+    await carryCountFactsInTransaction(tx, doomed, survivor);
+    // The last page gets shorter by the counts removed from it (see insertCounts)
+    const last = await lastPageInTransaction(tx);
+    const removed = to - from;
+    const mapped = (o: number) => (o <= from ? o : Math.max(from, o - removed));
+    const lastLength = last ? mapped(last.end) - mapped(last.start) : undefined;
+    if (last && lastLength! < 1)
+        throw new Error(tolgee.t("tempoMode.errors.wouldRemovePage"));
+    await withTimelinePageRipple(tx, async () => {
+        // Measures and pages on the removed counts move to the next count left
+        holderId = await moveMeasuresOffInTransaction(
+            tx,
+            ids,
+            doomed,
+            survivor,
+        );
+        const pages = await tx
             .select()
-            .from(schema.timelines)
-            .where(
-                and(
-                    lt(schema.timelines.start_beat, to),
-                    gt(schema.timelines.end_beat, from),
-                ),
-            ))
-            around.set(m.id, m);
-        let holderId: number | undefined;
-        await carryCountFactsInTransaction(tx, doomed, survivor);
-        // The last page gets shorter by the counts removed from it (see insertCounts)
-        const last = await lastPageInTransaction(tx);
-        const removed = to - from;
-        const mapped = (o: number) =>
-            o <= from ? o : Math.max(from, o - removed);
-        const lastLength = last
-            ? mapped(last.end) - mapped(last.start)
-            : undefined;
-        if (last && lastLength! < 1)
+            .from(schema.pages)
+            .where(inArray(schema.pages.start_beat, [...doomed, survivor]));
+        const pageOnSurvivor = pages.some((p) => p.start_beat === survivor);
+        const movingPages = pages.filter((p) => p.start_beat !== survivor);
+        if (movingPages.length > 1 || (movingPages.length && pageOnSurvivor))
             throw new Error(tolgee.t("tempoMode.errors.wouldRemovePage"));
-        await withTimelinePageRipple(tx, async () => {
-            // Measures and pages on the removed counts move to the next count left
-            holderId = await moveMeasuresOffInTransaction(
-                tx,
-                ids,
-                doomed,
-                survivor,
-            );
-            const pages = await tx
-                .select()
-                .from(schema.pages)
-                .where(inArray(schema.pages.start_beat, [...doomed, survivor]));
-            const pageOnSurvivor = pages.some((p) => p.start_beat === survivor);
-            const movingPages = pages.filter((p) => p.start_beat !== survivor);
-            if (
-                movingPages.length > 1 ||
-                (movingPages.length && pageOnSurvivor)
-            )
-                throw new Error(tolgee.t("tempoMode.errors.wouldRemovePage"));
-            for (const p of movingPages)
-                await tx
-                    .update(schema.pages)
-                    .set({ start_beat: survivor })
-                    .where(eq(schema.pages.id, p.id));
-            await deleteBeatsCarryingItemChangesInTransaction({
-                tx,
-                beatIds: new Set(doomed),
-            });
-            if (last && lastLength !== last.end - last.start)
-                await updateLastPageCounts({ tx, lastPageCounts: lastLength! });
+        for (const p of movingPages)
+            await tx
+                .update(schema.pages)
+                .set({ start_beat: survivor })
+                .where(eq(schema.pages.id, p.id));
+        await deleteBeatsCarryingItemChangesInTransaction({
+            tx,
+            beatIds: new Set(doomed),
         });
-        if (holderId !== undefined)
-            await clearRepeatedMeterInTransaction(tx, holderId);
-        await writeLengthsInTransaction(tx, respaced);
-        const result: CountEditResult = {
-            kept: 0,
-            couldNotKeep: 0,
-            removedCounts: true,
-        };
-        if (drill === "keep")
-            for (const move of around.values()) {
-                const now = await tx
-                    .select()
-                    .from(schema.timelines)
-                    .where(eq(schema.timelines.id, move.id))
-                    .get();
-                if (!now) continue;
-                const lost =
-                    move.end_beat -
-                    move.start_beat -
-                    (now.end_beat - now.start_beat);
-                if (lost <= 0) continue;
-                if (
-                    await keepIsBlocked(tx, now, {
-                        grow: { from: now.end_beat, to: now.end_beat + lost },
-                    })
-                ) {
-                    result.couldNotKeep++;
-                    continue;
-                }
-                try {
-                    await resizeTimelineInTransaction({
-                        tx,
-                        timelineId: move.id,
-                        start: now.start_beat,
-                        end: now.end_beat + lost,
-                    });
-                    result.kept++;
-                } catch {
-                    result.couldNotKeep++;
-                }
+        if (last && lastLength !== last.end - last.start)
+            await updateLastPageCounts({ tx, lastPageCounts: lastLength! });
+    });
+    if (holderId !== undefined)
+        await clearRepeatedMeterInTransaction(tx, holderId);
+    await writeLengthsInTransaction(tx, respaced);
+    const result: CountEditResult = {
+        kept: 0,
+        couldNotKeep: 0,
+        removedCounts: true,
+    };
+    if (drill === "keep")
+        for (const move of around.values()) {
+            const now = await tx
+                .select()
+                .from(schema.timelines)
+                .where(eq(schema.timelines.id, move.id))
+                .get();
+            if (!now) continue;
+            const lost =
+                move.end_beat -
+                move.start_beat -
+                (now.end_beat - now.start_beat);
+            if (lost <= 0) continue;
+            if (
+                await keepIsBlocked(tx, now, {
+                    grow: { from: now.end_beat, to: now.end_beat + lost },
+                })
+            ) {
+                result.couldNotKeep++;
+                continue;
             }
-        await endHiddenMovesEarlyInTransaction(tx, hidden);
-        return result;
+            try {
+                await resizeTimelineInTransaction({
+                    tx,
+                    timelineId: move.id,
+                    start: now.start_beat,
+                    end: now.end_beat + lost,
+                });
+                result.kept++;
+            } catch {
+                result.couldNotKeep++;
+            }
+        }
+    await endHiddenMovesEarlyInTransaction(tx, hidden);
+    return result;
+}
+
+/**
+ * Remove spec beats `from`..`to - 1`. A measure or page starting on a removed count starts on the
+ * next one left (or goes, when that one already starts one). With `keep`, a move that lost counts
+ * takes them back from a hold after it where it can.
+ */
+export async function deleteCounts(
+    args: DeleteCountsArgs,
+): Promise<CountEditResult> {
+    return await transactionWithHistory(db, "tempoDeleteCounts", (tx) =>
+        deleteCountsInTransaction(tx, args),
+    );
+}
+
+/** Move a rehearsal mark from one measure to another, inside an open transaction */
+export async function moveRehearsalMarkInTransaction(
+    tx: DbTransaction,
+    {
+        fromId,
+        to,
+        mark,
+    }: {
+        fromId: number;
+        to: MeasureRef;
+        mark: string;
+    },
+): Promise<void> {
+    const toId = await measureIdInTransaction(tx, to);
+    await updateMeasuresInTransaction({
+        tx,
+        modifiedItems: [
+            { id: fromId, rehearsal_mark: null },
+            { id: toId, rehearsal_mark: mark },
+        ],
     });
 }
 
@@ -1078,15 +1178,26 @@ export async function moveRehearsalMark({
     to: MeasureRef;
     mark: string;
 }): Promise<void> {
-    await transactionWithHistory(db, "tempoMoveRehearsalMark", async (tx) => {
-        const toId = await measureIdInTransaction(tx, to);
-        await updateMeasuresInTransaction({
-            tx,
-            modifiedItems: [
-                { id: fromId, rehearsal_mark: null },
-                { id: toId, rehearsal_mark: mark },
-            ],
-        });
+    await transactionWithHistory(db, "tempoMoveRehearsalMark", (tx) =>
+        moveRehearsalMarkInTransaction(tx, { fromId, to, mark }),
+    );
+}
+
+/** Set (or clear, with null) a measure's rehearsal mark, inside an open transaction */
+export async function setRehearsalMarkInTransaction(
+    tx: DbTransaction,
+    {
+        measure,
+        mark,
+    }: {
+        measure: MeasureRef;
+        mark: string | null;
+    },
+): Promise<void> {
+    const id = await measureIdInTransaction(tx, measure);
+    await updateMeasuresInTransaction({
+        tx,
+        modifiedItems: [{ id, rehearsal_mark: mark }],
     });
 }
 
@@ -1098,11 +1209,7 @@ export async function setRehearsalMark({
     measure: MeasureRef;
     mark: string | null;
 }): Promise<void> {
-    await transactionWithHistory(db, "tempoRehearsalMark", async (tx) => {
-        const id = await measureIdInTransaction(tx, measure);
-        await updateMeasuresInTransaction({
-            tx,
-            modifiedItems: [{ id, rehearsal_mark: mark }],
-        });
-    });
+    await transactionWithHistory(db, "tempoRehearsalMark", (tx) =>
+        setRehearsalMarkInTransaction(tx, { measure, mark }),
+    );
 }
