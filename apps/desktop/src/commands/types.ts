@@ -31,6 +31,12 @@ export interface CommandContext {
     readonly agent?: string;
     /** Whether this run's write has committed */
     committed(): boolean;
+    /**
+     * The show's revision when the call arrived, before the command read anything (ADR 0022
+     * amendment 2026-12-10): an agent's write checks it again inside the write, so nothing that
+     * changed while the command was reading or computing goes unseen
+     */
+    readonly revisionAtStart?: number;
 }
 
 /** What a command's agent tool looks like (ADR 0022 §3, Implementation notes > Tools and results) */
@@ -45,6 +51,16 @@ export interface ForAgents {
     readonly destructive: boolean;
     /** True where running it again with the same parameters changes nothing */
     readonly idempotent: boolean;
+    /**
+     * Parameters an agent must give that the person's surfaces may leave out (they fill them
+     * from the timeline): listed as required in the agent's schema
+     */
+    readonly required?: readonly string[];
+    /**
+     * Asks the person before anything happens (ADR 0022, 2026-12-11 amendment, decision 11): the
+     * tool returns `status: "waiting_for_person"` with a `request_id`
+     */
+    readonly requiresPerson?: boolean;
 }
 
 /**
@@ -64,8 +80,11 @@ export interface CommandDefinition<P extends Record<string, unknown>> {
     readonly params: z.ZodType<P>;
     /** The registry action whose key and palette entry run this command, if any */
     readonly actionId?: ActionId;
-    /** Refused in Basic with `expert_only` (agents); the person's surfaces don't offer it there */
-    readonly expertOnly?: boolean;
+    /**
+     * Refused in Basic with `expert_only` (agents); the person's surfaces don't offer it there. A
+     * function when only some parameters need Expert (beats across a page edge, say)
+     */
+    readonly expertOnly?: boolean | ((params: P) => boolean);
     /** The agent tool, when it is one. Only commands with this are listed to agents */
     readonly forAgents?: ForAgents;
     /** Whether it writes. Read-only commands skip the playing and Preview checks */
