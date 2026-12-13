@@ -3,8 +3,9 @@
  * edit saved, moved, re-dealt or deleted, per transaction, so the turn upkeep after the edit
  * (`shapeTurnUpkeep.ts`) lays the turning moves of exactly those shapes again. Every function that
  * writes `timeline_shape_recipes` or `timeline_shape_recipe_marchers` notes the keys it touched
- * here (a test lists them: `shapeTurnWriters.test.ts`). Marks inserted between two of a shape's
- * marks are noted too, so the upkeep can give them their share of the turn.
+ * here (a test lists them: `shapeTurnLists.test.ts`), and so does every delete of a turning shape's
+ * rider link (`deleteRouteSourcesInTransaction`), so a rider an edit rebuilt is laid again. Marks
+ * inserted between two of a shape's marks are noted too, so the upkeep can split the turn there.
  *
  * Standalone on purpose (no imports), so the recipe, lane and route modules can all note into it,
  * and the main process may load it.

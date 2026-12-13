@@ -168,12 +168,27 @@ describe("who rides", () => {
             transitionId: null,
             slot: null,
         });
+    /** Where the member stands at a count: on the turn's walk, from [10, 0] a quarter round */
+    const onWalk = (spans: SpanInfo[]) => {
+        const moving = spans.filter((x) => x.kind !== "hold");
+        const s = Math.min(...moving.map((x) => x.start));
+        const e = Math.max(...moving.map((x) => x.end));
+        return (beat: number): [number, number] =>
+            frameMotion(frame).push((beat - s) / (e - s), [10, 0]);
+    };
     const run = (
         spans: SpanInfo[],
         {
             followsLeader = false,
             blocked = false,
-        }: { followsLeader?: boolean; blocked?: boolean } = {},
+            at = onWalk(spans),
+            linked,
+        }: {
+            followsLeader?: boolean;
+            blocked?: boolean;
+            at?: (beat: number) => [number, number];
+            linked?: () => boolean;
+        } = {},
     ) =>
         riderRun({
             marcherId: 1,
@@ -186,6 +201,8 @@ describe("who rides", () => {
                 return { start: s.start, end: s.end, followsLeader };
             },
             blocked: () => blocked,
+            at,
+            linked,
         });
 
     it("a member listed at the same slot in both marks", () => {
@@ -232,6 +249,19 @@ describe("who rides", () => {
         expect(run([span(8, 16)], { followsLeader: true })).toBeNull();
         expect(run([span(8, 16)], { blocked: true })).toBeNull();
         expect(run([hold(8, 16)])).toBeNull();
+    });
+
+    it("a stop of its own inside the turn walks straight; one on the turn's walk rides on", () => {
+        const spans = [span(8, 12), span(12, 16)];
+        const walk = onWalk(spans);
+        // Where a cut at a count or a page split leaves it: on the walk
+        expect(run(spans)).toHaveLength(2);
+        // Set somewhere of its own
+        const own = (beat: number): [number, number] =>
+            beat === 12 ? [walk(12)[0] + 2, walk(12)[1]] : walk(beat);
+        expect(run(spans, { at: own })).toBeNull();
+        // Unless both moves are already the shape's rides: the halves Split at a count made
+        expect(run(spans, { at: own, linked: () => true })).toHaveLength(2);
     });
 });
 
@@ -280,16 +310,26 @@ describe("a frame's parts", () => {
 });
 
 describe("a mark put in between two", () => {
-    it("takes the whole turns of its share by counts; the later mark keeps the rest", () => {
+    it("keeps the turn its own edit drew; the later mark keeps the rest", () => {
         const spun = withDrawnTurn(turned(box, QUARTER), 2 * Math.PI + QUARTER);
-        // Halfway, as the box stood: its share of 450° is 225°, nearest a whole turn
+        // Halfway, as the box stood (a nudge on a held page): no turn, and the spin stays after
         const shares = shareOfTurn(
             mark(8, box),
             mark(12, box),
             mark(16, spun),
         )!;
-        expect(shares.mid).toBeCloseTo(2 * Math.PI, 12);
-        expect(shares.after).toBeCloseTo(QUARTER, 12);
+        expect(shares.mid).toBe(0);
+        expect(shares.after).toBeCloseTo(2 * Math.PI + QUARTER, 12);
+        // A whole turn clockwise after it doesn't move onto it either way round
+        for (const whole of [2 * Math.PI, -2 * Math.PI]) {
+            const one = shareOfTurn(
+                mark(8, box),
+                mark(12, box),
+                mark(16, withDrawnTurn(box, whole)),
+            )!;
+            expect(one.mid).toBe(0);
+            expect(one.after).toBeCloseTo(whole, 12);
+        }
         // Turned a quarter itself, a quarter of the way: its own quarter, and the rest after
         const early = shareOfTurn(
             mark(8, box),

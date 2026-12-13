@@ -1,4 +1,6 @@
 import {
+    frameMotion,
+    MAX_FRAME_TURN,
     splitFrame,
     type RouteFrame,
     type SpanInfo,
@@ -30,6 +32,10 @@ import { placedOf } from "./placedBox";
  *   later one it walks one unbroken run of founding moves (holds before or after are fine), each
  *   over its whole transition, none follow-the-leader, none on a slot with another lane. Each move
  *   of the run takes its share of the turn by counts (`framePart`). Everyone else walks straight.
+ * - **A stop of its own** inside the run (D5, "no other lane") means it walks straight: where one
+ *   move of the run ends and the next starts, it must stand on the turn's walk, as a cut at a count
+ *   or a page split leaves it. Two moves that are both already the shape's rides (the halves Split
+ *   at a count made, which carry the link from the cut) ride on through their stop.
  */
 
 /** Below this a turn is no turn (radians), so float noise never writes a frame */
@@ -40,6 +46,9 @@ const SAME_PIVOT = 1e-6;
 
 /** How close two counts must be to be one */
 const SAME_COUNT = 1e-9;
+
+/** How near the turn's walk a stop inside it must stand to be on it (field units) */
+const ON_WALK = 1e-6;
 
 /** A mark as the planner reads it */
 export interface TurnMark {
@@ -80,10 +89,18 @@ export function turnFrameBetween(a: TurnMark, b: TurnMark): RouteFrame | null {
         layoutOf(kind, pb.params, pb.spots)
     )
         return null;
-    const turn = turnBetween(
-        shapeTurn(kind, pa.params, pa.spots),
-        shapeTurn(kind, pb.params, pb.spots),
-        drawnTurnOf(b.params),
+    // A turn as drawn may sit a hair past two whole turns (it's kept within a millionth of a
+    // radian); a frame may not (E-R1), so it stops at two
+    const turn = Math.max(
+        -MAX_FRAME_TURN,
+        Math.min(
+            MAX_FRAME_TURN,
+            turnBetween(
+                shapeTurn(kind, pa.params, pa.spots),
+                shapeTurn(kind, pb.params, pb.spots),
+                drawnTurnOf(b.params),
+            ),
+        ),
     );
     if (!(Math.abs(turn) >= NO_TURN)) return null;
     const pivot = pivotOf(pb.params);
@@ -141,7 +158,8 @@ export interface TurnTransition {
 /**
  * The moves member `marcherId` rides from count `from` to count `to` (see the module comment), each
  * with its part of `frame`, or null when it walks straight. `spans` are its spans as the resolver
- * plays them (R-2, R-3); `blocked` says whether a move's slot has a lane that isn't this pair's.
+ * plays them (R-2, R-3); `blocked` says whether a move's slot has a lane that isn't this pair's,
+ * `linked` whether it is already this pair's ride, and `at` where the member stands at a count.
  */
 // One walk over the spans, rule by rule
 // eslint-disable-next-line max-lines-per-function
@@ -153,6 +171,8 @@ export function riderRun({
     spans,
     transition,
     blocked,
+    at,
+    linked = () => false,
 }: {
     marcherId: number;
     from: number;
@@ -161,6 +181,8 @@ export function riderRun({
     spans: readonly SpanInfo[];
     transition: (id: number) => TurnTransition | undefined;
     blocked: (transitionId: number, slot: number) => boolean;
+    at: (beat: number) => FieldXY;
+    linked?: (transitionId: number, slot: number) => boolean;
 }): RiderPart[] | null {
     const moving = spans
         .filter(
@@ -214,6 +236,7 @@ export function riderRun({
     const e = run.at(-1)!.span.end;
     const length = e - s;
     if (!(length > 0)) return null;
+    if (!stopsOnWalk(run, frame, s, length, at, linked)) return null;
     return run.map(({ span, transitionId, slot, assignmentId }) => ({
         marcherId,
         assignmentId,
@@ -229,6 +252,43 @@ export function riderRun({
     }));
 }
 
+/**
+ * Whether every stop between two moves of `run` (from count `s`, `length` counts long) is on the
+ * turn's walk from where the member stands at `s` to where it stands at the end, or is between two
+ * moves that are both already this pair's rides (see the module comment)
+ */
+function stopsOnWalk(
+    run: readonly { span: SpanInfo; transitionId: number; slot: number }[],
+    frame: RouteFrame,
+    s: number,
+    length: number,
+    at: (beat: number) => FieldXY,
+    linked: (transitionId: number, slot: number) => boolean,
+): boolean {
+    if (run.length < 2) return true;
+    const motion = frameMotion(frame);
+    const A = at(s);
+    const end = motion.pull(at(s + length));
+    for (let i = 0; i + 1 < run.length; i++) {
+        const here = run[i]!;
+        const next = run[i + 1]!;
+        if (
+            linked(here.transitionId, here.slot) &&
+            linked(next.transitionId, next.slot)
+        )
+            continue;
+        const u = (here.span.end - s) / length;
+        const on = motion.push(u, [
+            A[0] + (end[0] - A[0]) * u,
+            A[1] + (end[1] - A[1]) * u,
+        ]);
+        const stop = at(here.span.end);
+        if (Math.hypot(on[0] - stop[0], on[1] - stop[1]) > ON_WALK)
+            return false;
+    }
+    return true;
+}
+
 /** The members both marks list at the same slot: the candidates to ride (D5) */
 export function sameSlotMembers(a: TurnMark, b: TurnMark): number[] {
     const slotIn = new Map(a.members.map((m) => [m.marcherId, m.slot]));
@@ -238,11 +298,11 @@ export function sameSlotMembers(a: TurnMark, b: TurnMark): number[] {
 }
 
 /**
- * D5, a mark inserted between two: mark `mid`, new between `before` and `after` of one shape, takes
- * its share of the turn between them by counts, and `after` keeps the rest. Returns the turns as
- * drawn to save on `mid` and `after`, or null when the move between `before` and `after` didn't
- * turn. `mid`'s own turn as drawn (what the edit that made it turned it) stays as drawn, give or
- * take the whole turns its share holds; with none, it takes the whole turns of its share.
+ * D5, a mark inserted between two: mark `mid`, new between `before` and `after` of one shape, keeps
+ * the turn its own edit drew (none for a nudge, as on a held page before the turn), and `after`
+ * keeps the rest of the turn between `before` and `after`, so the turn stays on the page that
+ * turned. Returns the turns as drawn to save on `mid` and `after`, or null when the move between
+ * `before` and `after` didn't turn.
  */
 export function shareOfTurn(
     before: TurnMark,
@@ -255,17 +315,12 @@ export function shareOfTurn(
     if (r0 === null || r1 === null || r2 === null) return null;
     const whole = turnBetween(r0, r2, drawnTurnOf(after.params));
     if (!(Math.abs(whole) >= NO_TURN)) return null;
-    const length = after.beat - before.beat;
-    if (!(length > 0)) return null;
-    const share = (whole * (mid.beat - before.beat)) / length;
     const drawn = drawnTurnOf(mid.params);
-    const base =
+    const own =
         drawn !== undefined && Math.abs(drawn) >= NO_TURN
             ? drawn
             : shortestTurn(r0, r1);
-    const TAU = 2 * Math.PI;
-    const turn = base + TAU * Math.round((share - base) / TAU);
-    return { mid: turn, after: whole - turn };
+    return { mid: own, after: whole - own };
 }
 
 /** Whether two counts are one */

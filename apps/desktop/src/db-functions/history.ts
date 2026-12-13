@@ -23,7 +23,11 @@ import {
     readHeldUpkeepBefore,
 } from "./timelineHeldUpkeep";
 import { keepShapeRecipesTrueInTransaction } from "./shapeRecipeUpkeep";
-import { keepShapeTurnsTrueInTransaction } from "./shapeTurnUpkeep";
+import {
+    keepShapeTurnsTrueInTransaction,
+    notifyShapeTurnReport,
+    type ShapeTurnReport,
+} from "./shapeTurnUpkeep";
 import {
     bumpTimelineDisplayVersion,
     historyStatementTable,
@@ -281,6 +285,8 @@ export const transactionWithHistory = async <T>(
         // This edit's undo group and the history left once it is in, read before the commit
         let stepGroup = 0;
         let bounds: HistoryBounds | undefined;
+        // What the turn upkeep did, handed to its listeners once the edit commits
+        let turns: ShapeTurnReport | null = null;
         // eslint-disable-next-line max-lines-per-function
         const output = await db.transaction(async (tx) => {
             const startMessage = `=========== start ${funcName} ============`;
@@ -345,7 +351,7 @@ export const transactionWithHistory = async <T>(
                 // Turning shapes (#355): each member that rides a turned move between two marks
                 // of its shape walks its own lane in the turn, laid from the marks as they now
                 // stand, in the edit's undo step. Never in undo or redo replay
-                await keepShapeTurnsTrueInTransaction(tx);
+                turns = await keepShapeTurnsTrueInTransaction(tx);
                 // And again for any row the upkeep wrote (nothing to do when it wrote none)
                 await keepLayersTrueInTransaction(tx, groupBefore);
 
@@ -446,6 +452,7 @@ export const transactionWithHistory = async <T>(
                 }
         }
         notifyTimelineBatch(drained);
+        notifyShapeTurnReport(turns);
         if (touchedDisplayTables) bumpTimelineDisplayVersion();
         notifyHistoryChange();
         // Last, so a throwing caller can't stop the drained batch reaching its listeners. Same

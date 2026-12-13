@@ -2,7 +2,7 @@ import { asc, eq, inArray, sql } from "drizzle-orm";
 import { schema } from "@/global/database/db";
 import type { BasicRow } from "@/timeline/basicSimple";
 import type { DbConnection, DbTransaction } from "./types";
-import { isRiderRouteSql } from "./timelineLanes";
+import { isRiderRouteSql, isTurnOnlyRouteSql } from "./timelineLanes";
 
 /**
  * Every stored assignment with what Basic mode's simple predicate needs from its transition
@@ -27,8 +27,9 @@ export async function readBasicRows(
             slotCount: t.slot_count,
             pathStyle: t.path_style,
             // v0.10: the row's slot walks a drawn path (a lane), whatever the style. A turning
-            // shape's rider lane is the shape's, not a path, so Basic edits it as usual (#355, D1)
-            laned: sql<boolean>`EXISTS (SELECT 1 FROM timeline_lanes l WHERE l.transition_id = ${a.transition_id} AND l.slot_index = ${a.slot_index} AND NOT ${isRiderRouteSql(sql`l.route_id`)})`.mapWith(
+            // shape's rider lane is the shape's, not a path, so Basic edits it as usual (#355, D1),
+            // and so is a turn left by Ungroup: an edit there rebuilds the row, walking straight
+            laned: sql<boolean>`EXISTS (SELECT 1 FROM timeline_lanes l WHERE l.transition_id = ${a.transition_id} AND l.slot_index = ${a.slot_index} AND NOT ${isRiderRouteSql(sql`l.route_id`)} AND NOT ${isTurnOnlyRouteSql(sql`l.route_id`)})`.mapWith(
                 Boolean,
             ),
         })

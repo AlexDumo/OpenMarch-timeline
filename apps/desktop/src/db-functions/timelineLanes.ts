@@ -153,6 +153,14 @@ export async function riderRoutesOf(
 export const isRiderLinkSql = (data: SQLWrapper) =>
     sql`json_extract(${data}, '$.role') = 'blend'`;
 
+/**
+ * SQL: whether the route `routeId` names is only a turn (R-21): a frame and nothing drawn, linked
+ * to a shape or not (an Ungroup keeps the turn and drops the link). Basic never locks a row for
+ * one: an edit there rebuilds the row, and the member walks straight.
+ */
+export const isTurnOnlyRouteSql = (routeId: SQLWrapper) =>
+    sql`EXISTS (SELECT 1 FROM timeline_routes r WHERE r.id = ${routeId} AND r.exact_path IS NULL AND json_extract(r.geometry, '$.frame') IS NOT NULL AND json_array_length(r.geometry, '$.points') = 0 AND json_extract(r.geometry, '$.toBulge') IS NULL)`;
+
 /** SQL: whether the route `routeId` names is a turning shape's rider's (see `riderRoutesOf`) */
 export const isRiderRouteSql = (routeId: SQLWrapper) =>
     sql`EXISTS (SELECT 1 FROM timeline_route_sources s WHERE s.route_id = ${routeId} AND s.kind = 'recipe' AND ${isRiderLinkSql(sql`s.data`)})`;
@@ -344,7 +352,7 @@ export async function detachedSourceOf(
 
 /**
  * AP-H3 step 3 and AP-R2: deletes the K6 links naming any of `routeIds` (as the route or as its
- * source), before the routes go. The columns cascade too, but a delete written here is in the
+ * source), before the routes go, noting the shapes of any turning shape's riders among them. The columns cascade too, but a delete written here is in the
  * edit's undo step by the history triggers, whatever the foreign-key setting.
  */
 export async function deleteRouteSourcesInTransaction(
@@ -352,6 +360,10 @@ export async function deleteRouteSourcesInTransaction(
     routeIds: readonly number[],
 ): Promise<void> {
     if (routeIds.length === 0) return;
+    // A turning shape's rider going with its route (a Basic edit rebuilding the row, say): the
+    // turn upkeep lays the shape's turns again after the edit (#355), wherever they still ride
+    const riders = await riderRoutesOf(tx, routeIds);
+    if (riders.size > 0) noteShapeMarksEdited(tx, riders.values());
     const S = schema.timeline_route_sources;
     await tx
         .delete(S)

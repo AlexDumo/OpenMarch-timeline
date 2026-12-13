@@ -72,6 +72,7 @@ import {
     lanesOfRoute,
     lanesOfTransitions,
     markLaneModelInTransaction,
+    riderRoutesOf,
     sweepOrphanRoutesInTransaction,
     type DatabaseTimelineLane,
 } from "./timelineLanes";
@@ -280,7 +281,7 @@ export async function refuseLanedRows(
 
 /**
  * AP-R2: the Move card's Straight and Arc refuse a move with a path; the path stays. A turning
- * shape's riders don't refuse: they walk their lanes whatever the style (R-14′).
+ * shape's riders don't refuse: Straight and Arc replace them (`ridersAsPathsInTransaction`).
  */
 export async function refuseMoveRoutesForPath(
     tx: DbTransaction,
@@ -288,6 +289,58 @@ export async function refuseMoveRoutesForPath(
 ): Promise<void> {
     if ((await firstMoveWithLanes(tx, [timelineId])) !== undefined)
         refuse(routeRefusal.removePathFirst(await moveNameOf(tx, timelineId)));
+}
+
+/**
+ * The Move card's Straight and Arc on a move a turning shape's riders walk (#355, departure 3):
+ * each rider's route loses its turn and becomes a path as drawn, straight or one arc of `bulge`
+ * (null for straight), walked as that style walks (R-8), so the click does what it says. Its lane
+ * stays, a path like any drawn one, and the turn upkeep ends its link. Returns how many it
+ * replaced.
+ */
+export async function ridersAsPathsInTransaction(
+    tx: DbTransaction,
+    timelineId: number,
+    bulge: number | null,
+): Promise<number> {
+    const T = schema.timeline_transitions;
+    const transitions = await tx
+        .select({ id: T.id })
+        .from(T)
+        .where(eq(T.timeline_id, timelineId))
+        .all();
+    const lanes = await lanesOfTransitions(
+        tx,
+        transitions.map((t) => t.id),
+    );
+    const riders = await riderRoutesOf(
+        tx,
+        lanes.map((l) => l.route_id),
+    );
+    const R = schema.timeline_routes;
+    let replaced = 0;
+    for (const routeId of new Set(lanes.map((l) => l.route_id))) {
+        if (!riders.has(routeId)) continue;
+        const route = (await tx
+            .select({ geometry: R.geometry })
+            .from(R)
+            .where(eq(R.id, routeId))
+            .get())!;
+        const {
+            frame: _turn,
+            toBulge: _bulge,
+            ...ends
+        } = JSON.parse(route.geometry) as RouteGeometry;
+        void _turn;
+        void _bulge;
+        await writeRouteGeometryInTransaction(tx, routeId, {
+            ...ends,
+            points: [],
+            ...(bulge === null ? {} : { toBulge: bulge }),
+        });
+        replaced++;
+    }
+    return replaced;
 }
 
 // ---------------------------------------------------------------------------

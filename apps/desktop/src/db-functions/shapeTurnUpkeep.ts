@@ -1,6 +1,7 @@
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import {
     createResolver,
+    validateRouteGeometry,
     type RouteFrame,
     type RouteGeometry,
     type XY,
@@ -58,11 +59,32 @@ import { writeRouteGeometryInTransaction } from "./timelineRouteGeometry";
  * ungrouped mark of the shape loses only its link, and plays on as it did. A link whose route a
  * path tool has since redrawn (no frame) is only dropped.
  *
- * **A mark inserted between two** of a shape's marks takes its share of the turn between them by
- * counts, and the later mark keeps the rest (`shareOfTurn`), before the pairs are read.
+ * **A mark inserted between two** of a shape's marks keeps the turn its own edit drew (none for a
+ * nudge on a held page), and the later mark keeps the rest of the turn between them
+ * (`shareOfTurn`), before the pairs are read.
  */
 
-/** What the upkeep did, for tests */
+/** Why the upkeep ended a rider's link */
+export type EndedTurnReason =
+    /** Its lane stays and plays on as it did: ungrouped (taste call 4), or a path replaced the turn */
+    | "unlinked"
+    /** Its lane, route and link went: the member walks straight */
+    | "removed"
+    /** Its turn can't be stored (E-R1): its lane, route and link went, and the member walks straight */
+    | "invalid";
+
+/** A rider's link the upkeep ended */
+export interface EndedTurnLink {
+    readonly shapeKey: number;
+    /** Who walked the link's lane, or null when its lane was already gone */
+    readonly marcherId: number | null;
+    readonly reason: EndedTurnReason;
+}
+
+/**
+ * What the upkeep did. `transactionWithHistory` hands it to every `onShapeTurnReport` listener
+ * once the edit commits.
+ */
 export interface ShapeTurnReport {
     /** The shape keys it laid out again */
     readonly shapes: readonly number[];
@@ -72,6 +94,27 @@ export interface ShapeTurnReport {
     readonly removed: number;
     /** Links it ended while keeping the lane (ungrouped) or because a path replaced the frame */
     readonly unlinked: number;
+    /** Every link it ended, with whose it was and why */
+    readonly ended: readonly EndedTurnLink[];
+}
+
+const reportListeners = new Set<(report: ShapeTurnReport) => void>();
+
+/**
+ * Calls `listener` with the upkeep's report after each edit that commits with one (an edit that
+ * laid or ended a turn). Returns the unsubscribe.
+ */
+export function onShapeTurnReport(
+    listener: (report: ShapeTurnReport) => void,
+): () => void {
+    reportListeners.add(listener);
+    return () => reportListeners.delete(listener);
+}
+
+/** Hands `report` to the listeners: `transactionWithHistory` calls it after the commit */
+export function notifyShapeTurnReport(report: ShapeTurnReport | null): void {
+    if (!report || (report.written === 0 && report.ended.length === 0)) return;
+    for (const listener of reportListeners) listener(report);
 }
 
 /** The link's `data` (spec J.1 `recipe`) */
@@ -284,8 +327,8 @@ function turningPairs(marks: ReadonlyMap<number, TurnMark[]>): TurnPair[] {
 }
 
 /**
- * D5: each mark the edit inserted between two marks of its shape takes its share of the turn
- * between them, and the mark after keeps the rest. Updates `marks` to match what it writes.
+ * D5: each mark the edit inserted between two marks of its shape keeps the turn its edit drew, and
+ * the mark after keeps the rest of the turn between them. Updates `marks` to match what it writes.
  */
 async function shareTurnsWithInsertedMarks(
     tx: DbTransaction,
@@ -338,8 +381,9 @@ interface TurnPlan {
     }[];
     readonly end: readonly {
         readonly link: BlendLink;
-        /** Unlink only: ungrouped (taste call 4), or a path tool drew over it */
-        readonly laneStays: boolean;
+        /** `unlinked` ends the link only (ungrouped, taste call 4, or a path tool drew over it) */
+        readonly reason: EndedTurnReason;
+        readonly marcherId: number | null;
     }[];
 }
 
@@ -409,20 +453,55 @@ async function planTurns(
                         !isRiderRoute(link.geometry, link.exact)
                     );
                 },
+                at: (beat) => resolver.positionAt(marcherId, beat),
+                linked: (transitionId, slot) =>
+                    ours.get(slotKey(transitionId, slot))?.shapeKey ===
+                    pair.key,
             });
             for (const part of run ?? []) {
                 const k = slotKey(part.transitionId, part.slot);
                 if (!want.has(k)) want.set(k, { key: pair.key, part });
             }
         }
+    const walker = new Map(
+        snapshot.assignments.map((a) => [
+            slotKey(a.transition, a.slot),
+            a.marcher,
+        ]),
+    );
+    return {
+        keys,
+        ...layAndEnd(want, links, ours, marks, walker, (id, beat) =>
+            resolver.positionAt(id, beat),
+        ),
+    };
+}
 
+/**
+ * The routes to lay for the rides `want` (by slot), and the links of `links` that no longer ride,
+ * with why. A ride whose route wouldn't be valid (E-R1) isn't laid, and its link ends as
+ * `invalid`.
+ */
+function layAndEnd(
+    want: ReadonlyMap<string, { key: number; part: RiderPart }>,
+    links: readonly BlendLink[],
+    ours: ReadonlyMap<string, BlendLink>,
+    marks: ReadonlyMap<number, TurnMark[]>,
+    walker: ReadonlyMap<string, number>,
+    positionAt: (marcherId: number, beat: number) => XY,
+): Pick<TurnPlan, "lay" | "end"> {
     const lay: TurnPlan["lay"][number][] = [];
+    const invalid = new Set<string>();
     for (const [k, { key, part }] of want) {
         const geometry = riderGeometry(
-            resolver.positionAt(part.marcherId, part.start),
-            resolver.positionAt(part.marcherId, part.end),
+            positionAt(part.marcherId, part.start),
+            positionAt(part.marcherId, part.end),
             part.frame,
         );
+        if (!validateRouteGeometry(geometry).ok) {
+            invalid.add(k);
+            continue;
+        }
         const link = ours.get(k);
         const mine = link && link.shapeKey === key ? link : undefined;
         if (mine && mine.geometry === JSON.stringify(geometry)) continue;
@@ -435,16 +514,19 @@ async function planTurns(
                 ? slotKey(link.transitionId, link.slot)
                 : null;
         const still = k !== null ? want.get(k) : undefined;
-        if (still && still.key === link.shapeKey) continue;
+        const rides = still !== undefined && still.key === link.shapeKey;
+        if (rides && !invalid.has(k!)) continue;
+        const stays =
+            link.laneId !== null &&
+            (!isRiderRoute(link.geometry, link.exact) ||
+                ungroupedAround(link, marks));
         end.push({
             link,
-            laneStays:
-                link.laneId !== null &&
-                (!isRiderRoute(link.geometry, link.exact) ||
-                    ungroupedAround(link, marks)),
+            reason: rides ? "invalid" : stays ? "unlinked" : "removed",
+            marcherId: k !== null ? (walker.get(k) ?? null) : null,
         });
     }
-    return { keys, lay, end };
+    return { lay, end };
 }
 
 /** Writes plan `plan` */
@@ -483,8 +565,8 @@ async function applyTurns(
     if (added) await markLaneModelInTransaction(tx);
     let removed = 0;
     let unlinked = 0;
-    for (const { link, laneStays } of plan.end) {
-        if (laneStays) {
+    for (const { link, reason } of plan.end) {
+        if (reason === "unlinked") {
             await tx.delete(S).where(eq(S.id, link.linkId));
             unlinked++;
             continue;
@@ -499,6 +581,11 @@ async function applyTurns(
         written: plan.lay.length,
         removed,
         unlinked,
+        ended: plan.end.map(({ link, reason, marcherId }) => ({
+            shapeKey: link.shapeKey,
+            marcherId,
+            reason,
+        })),
     };
 }
 

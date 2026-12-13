@@ -3,17 +3,33 @@ import { afterEach, expect } from "vitest";
 import { QueryClient } from "@tanstack/react-query";
 import { eq } from "drizzle-orm";
 import { describeDbTests, schema, type DbConnection } from "@/test/base";
-import { performRedo, performUndo } from "@/db-functions/history";
+import {
+    performRedo,
+    performUndo,
+    transactionWithHistory,
+} from "@/db-functions/history";
+import { setPositionsAtBeatInTransaction } from "@/db-functions/timelinePointMoves";
+import { setMovePath } from "@/db-functions/timelineCommands";
 import { readAllShapeRecipes } from "@/db-functions/shapeRecipes";
 import { readBasicRows } from "@/db-functions/basicRows";
 import { splitTimelineAtBeat } from "@/db-functions/timelineSplitAtBeat";
-import { shapeTurnsOutOfTrue } from "@/db-functions/shapeTurnUpkeep";
+import {
+    onShapeTurnReport,
+    shapeTurnsOutOfTrue,
+    type ShapeTurnReport,
+} from "@/db-functions/shapeTurnUpkeep";
 import {
     drawnLanesOfTransitions,
     dropRiderLanesInTransaction,
     riderRoutesOf,
 } from "@/db-functions/timelineLanes";
-import { TICKS_PER_BEAT } from "@openmarch/core";
+import {
+    arcPoint,
+    MAX_FRAME_TURN,
+    TICKS_PER_BEAT,
+    validateRouteGeometry,
+    type RouteGeometry,
+} from "@openmarch/core";
 import { getMarcherRowsIncludingItems } from "@/db-functions/marcher";
 import { dbMarcherToMarcher } from "@/global/classes/Marcher";
 import { queryClient } from "@/global/queryClient";
@@ -37,7 +53,7 @@ import { setShapeField } from "@/shapes/field/shapeField";
 import { pivotPoint } from "@/shapes/frame/frame";
 import { scrubTurn, turnShape } from "@/shapes/frame/gestures";
 import { pivotOf, withPivot } from "@/shapes/frame/pivot";
-import { drawnTurnOf } from "@/shapes/frame/drawnTurn";
+import { drawnTurnOf, withDrawnTurn } from "@/shapes/frame/drawnTurn";
 import { commitBox } from "@/shapes/placed/commitBox";
 import { writeMatchPreviousPage } from "@/shapes/placed/matchPreviousPage";
 import {
@@ -219,8 +235,82 @@ async function registerField(db: DbConnection, beat: number) {
     return field;
 }
 
+/**
+ * The knob on the shape shown at `beat` (`turned` is its turn so far, in pixels: 2 px is a degree)
+ * dragged `px` pixels round, with the move from `from` selected, as the field's rotate gesture
+ * commits it
+ */
+async function knobTurn(
+    db: DbConnection,
+    from: number,
+    beat: number,
+    px: number,
+    /** The turn as drawn the gesture ends with, when it isn't what the scrub adds up to */
+    drawn?: number,
+) {
+    const field = await registerField(db, beat);
+    invalidatePlacedBoxes();
+    await placedBoxesRead();
+    const [box] = await readPlacedShapesAt(
+        db,
+        beat,
+        useTimelineResolverStore.getState().resolver!,
+    );
+    useTimelineSelectionStore.getState().selectRange(from, beat);
+    const turned = scrubTurn(
+        box!.kind,
+        box!.params,
+        box!.spots,
+        px,
+        pivotOf(box!.params),
+        exactToolEnv(field),
+    );
+    await commitBox(
+        box!,
+        drawn === undefined ? turned : withDrawnTurn(turned, drawn),
+        new QueryClient(),
+    );
+    await timelineResolverSettled();
+    useTimelineSelectionStore.getState().reset();
+}
+
 const markAt = async (db: DbConnection, beat: number) =>
     (await readAllShapeRecipes(db)).find((r) => r.beat === beat)!;
+
+/** Each of `ids` set at count `beat` of page 3 by Basic's edit, where `at` puts it */
+async function setOnPage3(
+    db: DbConnection,
+    beat: number,
+    ids: readonly number[],
+    at: (id: number) => readonly [number, number] = (id) =>
+        positionAt(id, beat),
+) {
+    await transactionWithHistory(db, "setPositionsAtBeat", (tx) =>
+        setPositionsAtBeatInTransaction({
+            tx,
+            beat,
+            box: { start: 17, end: 25 },
+            // Set even where it stands, as a shape's edit sets every member
+            keepUnchanged: true,
+            moves: ids.map((marcherId) => {
+                const [x, y] = at(marcherId);
+                return { marcherId, x, y };
+            }),
+        }),
+    );
+    await timelineResolverSettled();
+}
+
+/** The move (timeline) the turned box's riders walk on page 3 */
+async function riddenMove(db: DbConnection) {
+    const { lanes } = await blends(db);
+    const T = schema.timeline_transitions;
+    return (await db
+        .select({ id: T.timeline_id })
+        .from(T)
+        .where(eq(T.id, lanes[0]!.transition_id))
+        .get())!.id;
+}
 
 describeDbTests("turning shapes", (it) => {
     it("a box turned a quarter on page 3 wheels about its center, in one undo step", async ({
@@ -304,6 +394,197 @@ describeDbTests("turning shapes", (it) => {
         expectRigid(IDS, 17, 21, Math.PI / 4);
         expectRigid(IDS, 17, 25, Math.PI / 2);
         expect(await shapeTurnsOutOfTrue(db)).toEqual({ lay: 0, end: 0 });
+    });
+
+    it("Basic: splitting the turned page keeps the turn on both halves", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        useEditorModeStore.setState({ mode: "basic" });
+        const { page3 } = await turnedBox(db);
+        const at21 = IDS.map((id) => positionAt(id, 21));
+        const split = await callAgent("split_page", {
+            page: `pg_${page3}`,
+            at_count: 4,
+        });
+        expect(split).toMatchObject({ ok: true });
+        await timelineResolverSettled();
+        expect((await blends(db)).links).toHaveLength(2 * IDS.length);
+        IDS.forEach((id, i) => {
+            expect(positionAt(id, 21)[0]).toBeCloseTo(at21[i]![0], 6);
+            expect(positionAt(id, 21)[1]).toBeCloseTo(at21[i]![1], 6);
+        });
+        expectRigid(IDS, 17, 19, Math.PI / 8);
+        expectRigid(IDS, 17, 23, (3 * Math.PI) / 8);
+        expect(await shapeTurnsOutOfTrue(db)).toEqual({ lay: 0, end: 0 });
+    });
+
+    it("Basic: every rider set where it stands at a count inside the turn keeps turning", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        useEditorModeStore.setState({ mode: "basic" });
+        await turnedBox(db);
+        await setOnPage3(db, 21, IDS);
+        expect((await blends(db)).links).toHaveLength(2 * IDS.length);
+        expectRigid(IDS, 17, 19, Math.PI / 8);
+        expectRigid(IDS, 17, 23, (3 * Math.PI) / 8);
+    });
+
+    it("a member given a stop of its own inside the turn walks straight to it and on; the rest turn", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        useEditorModeStore.setState({ mode: "basic" });
+        await turnedBox(db);
+        const [own, ...rest] = IDS;
+        const [x, y] = positionAt(own!, 21);
+        await setOnPage3(db, 21, [own!], () => [x + 20, y]);
+        const { links, lanes } = await blends(db);
+        expect(links).toHaveLength(rest.length);
+        const walkers = (await readBasicRows(db, { marcherIds: [own!] }))
+            .filter((r) => r.start >= 17 && r.end <= 25)
+            .map((r) => `${r.transitionId}:${r.slotIndex}`);
+        expect(walkers).toHaveLength(2);
+        for (const lane of lanes)
+            expect(walkers).not.toContain(
+                `${lane.transition_id}:${lane.slot_index}`,
+            );
+        expectStraight([own!], 17, 21, 19);
+        expectStraight([own!], 21, 25, 23);
+        expectRigid(rest, 17, 21, Math.PI / 4);
+    });
+
+    it("Basic: a turn kept by Ungroup doesn't lock the rows; editing a member walks it straight", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        useEditorModeStore.setState({ mode: "basic" });
+        const { page3, onPage3 } = await turnedBox(db);
+        await callAgent("ungroup_shape", {
+            shape: onPage3,
+            when: { page: `pg_${page3}` },
+        });
+        await timelineResolverSettled();
+        expect((await blends(db)).lanes).toHaveLength(IDS.length);
+        const rows = (await readBasicRows(db, { marcherIds: IDS })).filter(
+            (r) => r.start === 17 && r.end === 25,
+        );
+        expect(rows.filter((r) => r.laned)).toEqual([]);
+        const [one, ...rest] = IDS;
+        // Not locked: a move at the page's end goes through, and the turn takes it to its new spot
+        const moved = await callAgent("move_performers", {
+            performers: [`m_${one}`],
+            toward: "side_2",
+            steps: 2,
+            when: { page: `pg_${page3}` },
+        });
+        expect(moved).toMatchObject({ ok: true });
+        await timelineResolverSettled();
+        // An edit that rebuilds its row drops the turn: it walks straight
+        const [x, y] = positionAt(one!, 21);
+        await setOnPage3(db, 21, [one!], () => [x + 20, y]);
+        expect((await blends(db)).lanes).toHaveLength(rest.length);
+        expectStraight([one!], 17, 21, 19);
+        expectStraight([one!], 21, 25, 23);
+        expectRigid(rest, 17, 21, Math.PI / 4);
+    });
+
+    it("Straight on the Move card replaces the riders: they walk straight and the turn's links end", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        await turnedBox(db);
+        expect(
+            await setMovePath({
+                db,
+                timelineId: await riddenMove(db),
+                style: "direct",
+            }),
+        ).toBeGreaterThan(0);
+        await timelineResolverSettled();
+        const { links, lanes, routes } = await blends(db);
+        expect(links).toEqual([]);
+        expect(lanes).toHaveLength(IDS.length);
+        for (const route of routes)
+            expect(
+                (JSON.parse(route.geometry) as RouteGeometry).frame,
+            ).toBeUndefined();
+        expectStraight(IDS, 17, 25, 21);
+        expect(await shapeTurnsOutOfTrue(db)).toEqual({ lay: 0, end: 0 });
+    });
+
+    it("Arc on the Move card replaces the riders, even on a move already that arc", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        await turnedBox(db);
+        // The move was an arc of this bulge before the shape turned: the riders walk the turn
+        const timelineId = await riddenMove(db);
+        const T = schema.timeline_transitions;
+        await db
+            .update(T)
+            .set({
+                path_style: "arc",
+                path_params: JSON.stringify({ bulge: 0.25 }),
+            })
+            .where(eq(T.timeline_id, timelineId));
+        expect((await blends(db)).links).toHaveLength(IDS.length);
+        expect(
+            await setMovePath({
+                db,
+                timelineId,
+                style: "arc",
+                bulge: 0.25,
+            }),
+        ).toBeGreaterThan(0);
+        await timelineResolverSettled();
+        expect((await blends(db)).links).toEqual([]);
+        for (const id of IDS) {
+            const arc = arcPoint(
+                positionAt(id, 17),
+                positionAt(id, 25),
+                0.25,
+                0.5,
+            );
+            expect(positionAt(id, 21)[0]).toBeCloseTo(arc[0], 6);
+            expect(positionAt(id, 21)[1]).toBeCloseTo(arc[1], 6);
+        }
+    });
+
+    it("the upkeep's report lists every link it ended, whose and why, once the edit commits", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const reports: ShapeTurnReport[] = [];
+        const off = onShapeTurnReport((report) => reports.push(report));
+        try {
+            const { page3, onPage3 } = await turnedBox(db);
+            expect(reports.at(-1)).toMatchObject({
+                written: IDS.length,
+                ended: [],
+            });
+            const key = (await markAt(db, 25)).shapeKey;
+            reports.length = 0;
+            await callAgent("ungroup_shape", {
+                shape: onPage3,
+                when: { page: `pg_${page3}` },
+            });
+            expect(reports).toHaveLength(1);
+            expect(
+                [...reports[0]!.ended].sort(
+                    (a, b) => a.marcherId! - b.marcherId!,
+                ),
+            ).toEqual(
+                IDS.map((marcherId) => ({
+                    shapeKey: key,
+                    marcherId,
+                    reason: "unlinked",
+                })),
+            );
+        } finally {
+            off();
+        }
     });
 
     it("a member that leaves the later mark walks straight; the others keep turning", async ({
@@ -631,37 +912,15 @@ describeDbTests("turning shapes", (it) => {
         await timelineResolverSettled();
 
         // Page 4: the knob taken round a turn and a quarter clockwise (900 px is 450°)
-        const field = await registerField(db, 33);
-        invalidatePlacedBoxes();
-        await placedBoxesRead();
-        const [box] = await readPlacedShapesAt(
-            db,
-            33,
-            useTimelineResolverStore.getState().resolver!,
-        );
-        useTimelineSelectionStore.getState().selectRange(25, 33);
-        await commitBox(
-            box!,
-            scrubTurn(
-                box!.kind,
-                box!.params,
-                box!.spots,
-                900,
-                pivotOf(box!.params),
-                exactToolEnv(field),
-            ),
-            new QueryClient(),
-        );
-        await timelineResolverSettled();
+        await knobTurn(db, 25, 33, 900);
         expect(drawnTurnOf((await markAt(db, 33)).params) ?? 0).toBeCloseTo(
             2.5 * Math.PI,
             9,
         );
         expect((await blends(db)).links).toHaveLength(IDS.length);
 
-        // A mark on page 3, halfway, the box only moved over: its share of 450° is 225°, which it
-        // takes as the whole turn nearest it, and page 4 keeps the quarter left
-        useTimelineSelectionStore.getState().reset();
+        // A mark on page 3, the box only moved over: it keeps the turn its own edit drew, none,
+        // so page 3 walks straight and page 4 keeps the whole turn and a quarter
         const moved = await callAgent("edit_shape", {
             shape,
             when: { page: `pg_${page3}` },
@@ -673,11 +932,84 @@ describeDbTests("turning shapes", (it) => {
             .map((m) => [m.beat, drawnTurnOf(m.params) ?? 0] as const)
             .sort((a, b) => a[0] - b[0]);
         expect(turns.map(([b]) => b)).toEqual([17, 25, 33]);
-        expect(turns[1]![1]).toBeCloseTo(2 * Math.PI, 9);
-        expect(turns[2]![1]).toBeCloseTo(Math.PI / 2, 9);
-        // Page 3 is a whole turn: halfway, everyone is half round; page 4 a quarter
-        expectRigid(IDS, 17, 21, Math.PI);
-        expectRigid(IDS, 25, 29, Math.PI / 4);
+        expect(turns[1]![1]).toBe(0);
+        expect(turns[2]![1]).toBeCloseTo(2.5 * Math.PI, 9);
+        expectStraight(IDS, 17, 25, 21);
+        expectRigid(IDS, 25, 29, 1.25 * Math.PI);
         expect(await shapeTurnsOutOfTrue(db)).toEqual({ lay: 0, end: 0 });
+    });
+
+    it("a nudge on a held page before a turn keeps the turn on the page that turned", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        // A whole turn clockwise on page 4, page 3 held: nudging page 3 must not pull the spin onto it
+        await startTimelineResolver(db);
+        const page2 = await pageAt(db, 9);
+        const page3 = await pageAt(db, 17);
+        const placed = await callAgent("place_shape", {
+            performers,
+            when: { page: `pg_${page2}` },
+            shape: {
+                kind: "box",
+                center: { x_steps: 0, y_steps: 30 },
+                columns: 3,
+            },
+        });
+        const shape = (placed.changed as { shapes: string[] }).shapes[0]!;
+        for (const start of [17, 25])
+            await callAgent("clear_positions", {
+                performers,
+                page: `pg_${await pageAt(db, start)}`,
+            });
+        await timelineResolverSettled();
+        await knobTurn(db, 25, 33, 720);
+        expect(drawnTurnOf((await markAt(db, 33)).params) ?? 0).toBeCloseTo(
+            2 * Math.PI,
+            9,
+        );
+        await callAgent("edit_shape", {
+            shape,
+            when: { page: `pg_${page3}` },
+            center: { x_steps: 1, y_steps: 30 },
+        });
+        await timelineResolverSettled();
+        expect(drawnTurnOf((await markAt(db, 25)).params) ?? 0).toBe(0);
+        expect(drawnTurnOf((await markAt(db, 33)).params) ?? 0).toBeCloseTo(
+            2 * Math.PI,
+            9,
+        );
+        expectStraight(IDS, 17, 25, 21);
+        expectRigid(IDS, 25, 29, Math.PI);
+    });
+
+    it("two whole turns by the knob store a frame within two turns, and the earlier page still edits", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { page2, shape } = await boxOnPage2(db);
+        // Sixteen 45° steps of the knob add up to a hair over 720°, which the mark keeps (a turn as
+        // drawn is good within a millionth of a radian)
+        await knobTurn(db, 17, 25, 1440, 4 * Math.PI + 3.552713678800501e-15);
+        expect(drawnTurnOf((await markAt(db, 25)).params)).toBeGreaterThan(
+            4 * Math.PI,
+        );
+        const { links, routes } = await blends(db);
+        expect(links).toHaveLength(IDS.length);
+        for (const link of links) {
+            const route = routes.find((r) => r.id === link.route_id)!;
+            const geometry = JSON.parse(route.geometry) as RouteGeometry;
+            expect(Math.abs(geometry.frame!.turn)).toBeLessThanOrEqual(
+                MAX_FRAME_TURN,
+            );
+            expect(validateRouteGeometry(geometry).ok).toBe(true);
+        }
+        expectRigid(IDS, 17, 21, 2 * Math.PI);
+        const edited = await callAgent("edit_shape", {
+            shape,
+            when: { page: `pg_${page2}` },
+            center: { x_steps: 1, y_steps: 30 },
+        });
+        expect(edited).toMatchObject({ ok: true });
     });
 });
