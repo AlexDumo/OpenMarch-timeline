@@ -444,6 +444,8 @@
             "followKeywords": "follow leader trail line snake file ftl reverse path",
             "reverse": "Reverse leader",
             "removeTrail": "Remove trail",
+            "unlinkFromShape": "Unlink from shape",
+            "unlinkFromShapeKeywords": "walk round shape link follow detach circle",
             "followPreview": "Preview the follow walk",
             "followEndsTrail": "Follow: ends from the trail",
             "followEndsKeep": "Follow: keep end spots",
@@ -6411,6 +6413,15 @@
             "alone": "This marcher is alone on its path: Edit path changes it",
             "severalSelected": "Click one of them again to pick just that marcher, then edit their line",
             "noneSelected": "Select a marcher on the group path to edit their line"
+        },
+        "walk": {
+            "followsPage": "Follows {shape, select, block {Box} circle {Circle} arc {Arc} line {Line} group {Group} other {Shape}} (page {page})",
+            "followsCount": "Follows {shape, select, block {Box} circle {Circle} arc {Arc} line {Line} group {Group} other {Shape}} (count {count})",
+            "followsTip": "This path walks round the shape. Change the shape there and the walk follows it",
+            "unlinkPlaying": "Pause to unlink from the shape",
+            "unlinkDrawing": "Finish or cancel the path first",
+            "unlinkNoWalk": "Select a marcher walking round a shape",
+            "unlinkError": "Couldn't unlink from the shape"
         }
     },
     "help": {

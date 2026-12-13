@@ -283,6 +283,11 @@ export interface MoveRoute {
     detachedFrom: number | null;
     /** The route walks an exact path (ADR 0018), not `geometry`, whose ends are all it holds */
     exact?: boolean;
+    /**
+     * The `data` of the route's link to a shape it walks round (`role: "walk"`, #1208,
+     * `walkLinkOf`); absent for any other route
+     */
+    walkLink?: string;
 }
 
 /**
@@ -316,6 +321,9 @@ export async function readRoutes(
             detachedFrom: sql<
                 number | null
             >`(SELECT s.source_route_id FROM timeline_route_sources s WHERE s.route_id = ${R.id} AND s.kind = 'detached_from' ORDER BY s.id LIMIT 1)`,
+            walkLink: sql<
+                string | null
+            >`(SELECT s.data FROM timeline_route_sources s WHERE s.route_id = ${R.id} AND s.kind = 'recipe' AND json_extract(s.data, '$.role') = 'walk' ORDER BY s.id LIMIT 1)`,
         })
         .from(L)
         .innerJoin(R, eq(R.id, L.route_id))
@@ -334,16 +342,24 @@ export async function readRoutes(
         )
         .orderBy(asc(R.id), asc(A.marcher_id), asc(A.start_beat))
         .all();
-    return rows.map(({ offsetX, offsetY, geometry, adjust, exact, ...r }) => ({
-        ...r,
-        exact: Boolean(Number(exact)),
-        laneCount: Number(r.laneCount),
-        detachedFrom: r.detachedFrom === null ? null : Number(r.detachedFrom),
-        offset:
-            offsetX === null || offsetY === null ? null : [offsetX, offsetY],
-        adjust: adjust === null ? null : (JSON.parse(adjust) as AdjustProfile),
-        geometry: JSON.parse(geometry) as RouteGeometry,
-    }));
+    return rows.map(
+        ({ offsetX, offsetY, geometry, adjust, exact, walkLink, ...r }) => ({
+            ...r,
+            // Only on a walk's route, so every other reads as before
+            ...(walkLink === null ? {} : { walkLink }),
+            exact: Boolean(Number(exact)),
+            laneCount: Number(r.laneCount),
+            detachedFrom:
+                r.detachedFrom === null ? null : Number(r.detachedFrom),
+            offset:
+                offsetX === null || offsetY === null
+                    ? null
+                    : [offsetX, offsetY],
+            adjust:
+                adjust === null ? null : (JSON.parse(adjust) as AdjustProfile),
+            geometry: JSON.parse(geometry) as RouteGeometry,
+        }),
+    );
 }
 
 // ---------------------------------------------------------------------------

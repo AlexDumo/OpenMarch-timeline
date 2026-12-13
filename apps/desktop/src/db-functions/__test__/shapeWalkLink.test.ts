@@ -19,6 +19,9 @@ import {
 import { holdFromPreviousPage } from "../timelineHoldFromPrevious";
 import { moveMarchersInTarget } from "../timelineMoves";
 import { resizeTimeline } from "../timelineResize";
+import { readRoutes } from "../timelineRoutes";
+import { walkFollowOf } from "@/pathways/pathTarget";
+import { splitTimelineAtBeat } from "../timelineSplitAtBeat";
 import { unlinkShapeWalks, walkShapeRound } from "../timelineShapeWalk";
 import {
     circle,
@@ -563,5 +566,55 @@ describeDbTests("Walk round a shape: the link", (it) => {
             ),
         );
         expect(await walksAreTrue(db)).toEqual([]);
+    });
+    it("Unlink on one part of a walk cut in two unlinks the whole walk, and playback stays", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { shapeKey, members } = await placeCircle(db);
+        await walk(db, shapeKey, 3);
+        const { b } = await moves(db);
+        await splitTimelineAtBeat({
+            db,
+            timelineId: b.id,
+            beat: b.start_beat + 2,
+        });
+        expect(await links(db)).toHaveLength(2 * N);
+        const played = await playback(db, members);
+        const second = (await links(db)).find(
+            (l) => JSON.parse(l.data!).part.from > 0,
+        )!;
+
+        const ended = await unlinkShapeWalks({
+            db,
+            routeIds: [second.route_id],
+        });
+        expect(ended).toHaveLength(2);
+        expect(new Set(ended.map((e) => e.marcherId)).size).toBe(1);
+        expect(await links(db)).toHaveLength(2 * N - 2);
+        expect(await playback(db, members)).toEqual(played);
+        expect(await walksAreTrue(db)).toEqual([]);
+    });
+    it("the path bar's label reads the walk off its route: the shape and where the walk starts, gone once unlinked", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { shapeKey } = await placeCircle(db);
+        const done = await walk(db, shapeKey, 3);
+        const { b } = await moves(db);
+        const routes = await readRoutes(db);
+        const mine = routes.find(
+            (r) => r.routeId === done.walking[0]!.routeId,
+        )!;
+        expect(walkFollowOf(mine, routes)).toEqual({
+            shapeKey,
+            start: b.start_beat,
+        });
+
+        await unlinkShapeWalks({ db, routeIds: [mine.routeId] });
+        const after = await readRoutes(db);
+        const unlinked = after.find((r) => r.routeId === mine.routeId)!;
+        expect(unlinked.walkLink).toBeUndefined();
+        expect(walkFollowOf(unlinked, after)).toBeNull();
     });
 });
