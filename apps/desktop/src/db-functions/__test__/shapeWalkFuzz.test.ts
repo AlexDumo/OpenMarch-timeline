@@ -32,9 +32,10 @@ import {
  * whole sequence then undoes back to the show it started from and redoes back to where it ended.
  *
  * The edits are the ones a walk reads: a member dragged at the shape's mark, the mark's circle
- * made wider or narrower (with and without its members moving onto it), the walk's move made
- * longer or shorter, a path drawn over a member's walk, a cut in the walk, the mark deleted, and
- * the walk done again from the mark or from the next page's carried shape.
+ * made wider or narrower (with and without its members moving onto it), the walk's move or the
+ * next made longer or shorter, a path drawn over a member's walk, cuts in the walk (and in its
+ * parts), the mark deleted, and the walk done again from the mark or from the next page's carried
+ * shape.
  *
  * Runs `SHAPE_WALK_FUZZ_RUNS` sequences (default 8, a few seconds) from the seed
  * `SHAPE_WALK_FUZZ_SEED` (default a fixed one; `random` for a new one each run). A failure prints
@@ -50,9 +51,9 @@ const SEED =
 type Step =
     | { kind: "drag"; member: number; dx: number; dy: number }
     | { kind: "reshape"; interval: number; move: boolean }
-    | { kind: "retime"; by: number }
-    | { kind: "draw"; member: number }
-    | { kind: "cut"; at: number }
+    | { kind: "retime"; by: number; next: boolean }
+    | { kind: "draw"; member: number; next: boolean }
+    | { kind: "cut"; at: number; next: boolean }
     | { kind: "deleteMark" }
     | { kind: "walk"; spots: number; next: boolean }
     | { kind: "undo" }
@@ -82,17 +83,23 @@ const step: fc.Arbitrary<Step> = fc.oneof(
         arbitrary: fc.record({
             kind: fc.constant("retime" as const),
             by: fc.constantFrom(-3, -1, 1, 2),
+            next: fc.boolean(),
         }),
     },
     {
         weight: 1,
-        arbitrary: fc.record({ kind: fc.constant("draw" as const), member }),
+        arbitrary: fc.record({
+            kind: fc.constant("draw" as const),
+            member,
+            next: fc.boolean(),
+        }),
     },
     {
         weight: 1,
         arbitrary: fc.record({
             kind: fc.constant("cut" as const),
             at: fc.integer({ min: 1, max: 3 }),
+            next: fc.boolean(),
         }),
     },
     { weight: 1, arbitrary: fc.constant({ kind: "deleteMark" as const }) },
@@ -211,31 +218,36 @@ async function run(
                     );
                 return said;
             }
-            case "retime":
+            case "retime": {
+                const move = s.next ? c : b;
                 await resizeTimeline({
                     db,
-                    timelineId: b.id,
-                    start: b.start_beat,
-                    end: b.end_beat + s.by,
+                    timelineId: move.id,
+                    start: move.start_beat,
+                    end: move.end_beat + s.by,
                 });
                 return said;
+            }
             case "draw":
                 await drawRoute({
                     db,
-                    timelineId: b.id,
+                    timelineId: (s.next ? c : b).id,
                     marcherId: members[s.member]!,
                     points: [{ at: [CENTER.x + 5, CENTER.y - 5] }],
                 });
                 return said;
-            case "cut":
-                if (b.end_beat - b.start_beat <= s.at)
+            case "cut": {
+                // the walk's move, or the next: its second part once the walk is cut
+                const move = s.next ? c : b;
+                if (move.end_beat - move.start_beat <= s.at)
                     return `${said} (too short)`;
                 await splitTimelineAtBeat({
                     db,
-                    timelineId: b.id,
-                    beat: b.start_beat + s.at,
+                    timelineId: move.id,
+                    beat: move.start_beat + s.at,
                 });
                 return said;
+            }
             case "deleteMark":
                 if (!(await markOf(db, shapeKey))) return `${said} (no mark)`;
                 await transactionWithHistory(db, "deleteShape", (tx) =>

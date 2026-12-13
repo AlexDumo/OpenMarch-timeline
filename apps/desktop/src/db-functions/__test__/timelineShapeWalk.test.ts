@@ -1,5 +1,5 @@
 import { expect } from "vitest";
-import { asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { exactPieces, type ExactPath, type XY } from "@openmarch/core";
 import { DbConnection, describeDbTests, schema } from "@/test/base";
 import {
@@ -18,6 +18,7 @@ import {
     saveShapeRecipeInTransaction,
 } from "../shapeRecipes";
 import { drawRoute } from "../timelineRoutes";
+import { resizeTimeline } from "../timelineResize";
 import { splitTimelineAtBeat } from "../timelineSplitAtBeat";
 import { walksAreTrue, SHAPE_WALK_ROLE } from "../shapeWalkUpkeep";
 import { walkShapeRound } from "../timelineShapeWalk";
@@ -318,7 +319,7 @@ describeDbTests("Walk round a shape: the data", (it) => {
         expect(await walksAreTrue(db)).toEqual([]);
     });
 
-    it("a path drawn over a walk, a cut, and the shape's mark going end the links and keep the routes as they play", async ({
+    it("a path drawn over a walk and the shape's mark going end the links and keep the routes as they play", async ({
         db,
         marchersAndPages: _,
     }) => {
@@ -349,15 +350,115 @@ describeDbTests("Walk round a shape: the data", (it) => {
         await performUndo(db);
         expect(await links(db)).toHaveLength(N);
         expect(await walksAreTrue(db)).toEqual([]);
+    });
 
-        // Split at a count inside the walk: both halves play as before, unlinked
+    it("a cut keeps the walk: both halves stay linked, each playing its stretch, and follow the shape", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { shapeKey, members } = await placeCircle(db);
+        const { b } = await moves(db);
+        const before = await tables(db);
+        await walk(db, shapeKey, 3);
+        const span = { start: b.start_beat, end: b.end_beat };
+        const whole = (span.end - span.start) * 480;
+        const played = await playedOver(db, members, span);
+
+        // Split two counts in: each member's walk is in two parts, linked, playing as before
         await splitTimelineAtBeat({
             db,
             timelineId: b.id,
-            beat: b.start_beat + 2,
+            beat: span.start + 2,
         });
-        expect(await links(db)).toEqual([]);
+        const at = 2 * 480;
+        let parts = (await links(db)).map((l) => JSON.parse(l.data!).part);
+        expect(parts).toHaveLength(2 * N);
+        expect(
+            parts.filter((p) => p.from === 0 && p.to === at && p.of === whole),
+        ).toHaveLength(N);
+        expect(
+            parts.filter(
+                (p) => p.from === at && p.to === whole && p.of === whole,
+            ),
+        ).toHaveLength(N);
+        expectSamePlay(await playedOver(db, members, span), played);
         expect(await walksAreTrue(db)).toEqual([]);
+
+        // A cut of a cut: three parts, still the same walk
+        await splitTimelineAtBeat({
+            db,
+            timelineId: (await moveAt(db, span.start + 2)).id,
+            beat: span.start + 5,
+        });
+        parts = (await links(db)).map((l) => JSON.parse(l.data!).part);
+        expect(parts).toHaveLength(3 * N);
+        expect(
+            parts.filter((p) => p.from === at && p.to === 5 * 480),
+        ).toHaveLength(N);
+        expectSamePlay(await playedOver(db, members, span), played);
+        expect(await walksAreTrue(db)).toEqual([]);
+
+        // The shape twice as wide on its own page: every part is worked out again from it, and
+        // the parts still meet where the cuts are
+        await transactionWithHistory(db, "editShape", (tx) =>
+            saveShapeRecipeInTransaction({
+                tx,
+                beat: span.start,
+                recipe: {
+                    kind: "circle",
+                    kindVersion: 2,
+                    params: { ...outlineCircle(CENTER, 48, 0), spots: N },
+                    orderMode: "keep",
+                    reverse: false,
+                },
+                members: members.map((marcherId, i) => ({
+                    marcherId,
+                    slot: i,
+                    x: spots[i]!.x,
+                    y: spots[i]!.y,
+                })),
+                replaces: shapeKey,
+            }),
+        );
+        expect(await walksAreTrue(db)).toEqual([]);
+        const byMember = await partsByMember(db);
+        for (const chain of byMember.values()) {
+            expect(chain).toHaveLength(3);
+            for (let k = 1; k < chain.length; k++) {
+                const end = pathEnd(chain[k - 1]!);
+                expect(
+                    Math.hypot(
+                        end[0] - chain[k]!.from[0],
+                        end[1] - chain[k]!.from[1],
+                    ),
+                ).toBeLessThan(1e-9);
+            }
+        }
+
+        // The last part made shorter: it plays its stretch over its new length
+        const last = await moveAt(db, span.start + 5);
+        await resizeTimeline({
+            db,
+            timelineId: last.id,
+            start: last.start_beat,
+            end: last.end_beat - 1,
+        });
+        expect(await walksAreTrue(db)).toEqual([]);
+
+        // A path drawn over the first part ends the walk: every part's link goes, the routes stay
+        const first = (await moves(db)).b;
+        await drawRoute({
+            db,
+            timelineId: first.id,
+            marcherId: members[0]!,
+            points: [{ at: [CENTER.x, CENTER.y] }],
+        });
+        expect(await links(db)).toHaveLength(3 * N - 3);
+        expect(await walksAreTrue(db)).toEqual([]);
+
+        // All of it undone: the show before the walk
+        for (let i = 0; i < 6; i++) await performUndo(db);
+        expect(await tables(db)).toEqual(before);
     });
 });
 
@@ -365,4 +466,93 @@ describeDbTests("Walk round a shape: the data", (it) => {
 async function moveTicks(db: DbConnection): Promise<number> {
     const { b } = await moves(db);
     return (b.end_beat - b.start_beat) * 480;
+}
+
+/** Where each member is at every half count of `span` */
+async function playedOver(
+    db: DbConnection,
+    members: readonly number[],
+    span: { start: number; end: number },
+): Promise<XY[]> {
+    const r = await resolverOf(db);
+    const out: XY[] = [];
+    for (const m of members)
+        for (let beat = span.start; beat <= span.end; beat += 0.5)
+            out.push(r.positionAt(m, beat));
+    return out;
+}
+
+function expectSamePlay(now: readonly XY[], was: readonly XY[]) {
+    expect(now).toHaveLength(was.length);
+    now.forEach((p, i) =>
+        expect(Math.hypot(p[0] - was[i]![0], p[1] - was[i]![1])).toBeLessThan(
+            1e-6,
+        ),
+    );
+}
+
+/** Each member's walk parts' paths, in count order */
+async function partsByMember(db: DbConnection) {
+    const rows = await db
+        .select({
+            exact: schema.timeline_routes.exact_path,
+            start: schema.timeline_transitions.start_beat,
+            marcherId: schema.timeline_assignments.marcher_id,
+        })
+        .from(schema.timeline_route_sources)
+        .innerJoin(
+            schema.timeline_routes,
+            eq(
+                schema.timeline_routes.id,
+                schema.timeline_route_sources.route_id,
+            ),
+        )
+        .innerJoin(
+            schema.timeline_lanes,
+            eq(schema.timeline_lanes.route_id, schema.timeline_routes.id),
+        )
+        .innerJoin(
+            schema.timeline_transitions,
+            eq(
+                schema.timeline_transitions.id,
+                schema.timeline_lanes.transition_id,
+            ),
+        )
+        .innerJoin(
+            schema.timeline_assignments,
+            and(
+                eq(
+                    schema.timeline_assignments.transition_id,
+                    schema.timeline_lanes.transition_id,
+                ),
+                eq(
+                    schema.timeline_assignments.slot_index,
+                    schema.timeline_lanes.slot_index,
+                ),
+            ),
+        )
+        .orderBy(asc(schema.timeline_transitions.start_beat))
+        .all();
+    const out = new Map<number, ExactPath[]>();
+    for (const r of rows) {
+        const list = out.get(r.marcherId) ?? [];
+        list.push(JSON.parse(r.exact!) as ExactPath);
+        out.set(r.marcherId, list);
+    }
+    return out;
+}
+
+/** Where an exact path ends */
+const pathEnd = (path: ExactPath): XY => {
+    const last = path.shapes.at(-1)!;
+    return last.kind === "points" ? last.points.at(-1)! : last.to;
+};
+
+/** The move starting at `beat` */
+async function moveAt(db: DbConnection, beat: number) {
+    return (await db
+        .select()
+        .from(schema.timelines)
+        .where(eq(schema.timelines.start_beat, beat))
+        .get())!;
 }

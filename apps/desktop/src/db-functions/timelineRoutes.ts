@@ -61,7 +61,6 @@ import {
     type RehomeReport,
 } from "./timelineRouteGeometry";
 import {
-    deleteRecipeLinksInTransaction,
     deleteRouteSourcesInTransaction,
     firstLanedRow,
     laneOn,
@@ -71,6 +70,7 @@ import {
     sweepOrphanRoutesInTransaction,
     type DatabaseTimelineLane,
 } from "./timelineLanes";
+import { cutWalkLinkInTransaction } from "./shapeWalkUpkeep";
 
 // ---------------------------------------------------------------------------
 // Refusals (E-ARGS with the spec's reasons)
@@ -713,6 +713,8 @@ export interface RouteCut {
      * plain geometry; a null half only stands still and gets no path. Absent for a drawn path.
      */
     exact?: { before: ExactPath | null; after: ExactPath | null };
+    /** Each half's length in ticks, for an exact path's cut (a walk round a shape's link follows) */
+    ticks?: { before: number; after: number };
 }
 
 /**
@@ -820,7 +822,7 @@ export function cutExactPath(
     B: XY,
     beforeTicks: number,
     afterTicks: number,
-): Pick<RouteCut, "before" | "after" | "C" | "exact"> {
+): Pick<RouteCut, "before" | "after" | "C" | "exact" | "ticks"> {
     const plain = (from: XY, to: XY): RouteGeometry => ({
         v: 1,
         from: [from[0], from[1]],
@@ -828,6 +830,7 @@ export function cutExactPath(
         points: [],
     });
     const whole = beforeTicks + afterTicks;
+    const ticks = { before: beforeTicks, after: afterTicks };
     const path = exactPathOnSpots(stored, A, B);
     const pathTicks = path.keys[path.keys.length - 1]!.tick;
     const tick = Math.round((beforeTicks / whole) * pathTicks);
@@ -839,6 +842,7 @@ export function cutExactPath(
             before: plain(A, C),
             after: plain(C, B),
             exact: { before: null, after: null },
+            ticks,
         };
     }
     const C = exactPointAt(path, tick);
@@ -861,6 +865,7 @@ export function cutExactPath(
         before: before ? exactRouteGeometry(before) : plain(A, C),
         after: after ? exactRouteGeometry(after) : plain(C, B),
         exact: { before, after },
+        ticks,
     };
 }
 
@@ -1009,7 +1014,15 @@ export async function writeRouteCutBeforeInTransaction(
         ],
     });
     // An exact path's half that only stands still gets no path: it stays where it is
-    if (cut.exact && cut.exact.before === null) return;
+    if (cut.exact && cut.exact.before === null) {
+        if (cut.ticks)
+            await cutWalkLinkInTransaction(tx, {
+                routeId: cut.routeId,
+                beforeRouteId: null,
+                ticks: cut.ticks,
+            });
+        return;
+    }
     const route = (await tx
         .insert(schema.timeline_routes)
         .values({
@@ -1026,6 +1039,13 @@ export async function writeRouteCutBeforeInTransaction(
         offset_x: null,
         offset_y: null,
     });
+    // A walk round a shape stays one walk, its halves both linked
+    if (cut.ticks)
+        await cutWalkLinkInTransaction(tx, {
+            routeId: cut.routeId,
+            beforeRouteId: route.id,
+            ticks: cut.ticks,
+        });
 }
 
 /**
@@ -1049,7 +1069,5 @@ export async function writeRouteCutAfterInTransaction(
             .where(eq(schema.timeline_routes.id, cut.routeId));
         return;
     }
-    // A walk round a shape is one walk from its start: cut, its halves are the marcher's own
-    await deleteRecipeLinksInTransaction(tx, [cut.routeId]);
     await writeExactPathInTransaction(tx, cut.routeId, cut.exact.after);
 }

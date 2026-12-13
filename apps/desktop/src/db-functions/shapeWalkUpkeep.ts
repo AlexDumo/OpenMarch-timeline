@@ -24,15 +24,22 @@
  * member's rows, lane, route or move it changed; the history fuzzer checks that every link's
  * stored path is what it says (`walksAreTrue`).
  *
+ * **A cut** (Split at a count inside a walk) keeps the walk: each half is linked as the stretch of
+ * the whole walk it plays (`part`, in the whole walk's ticks), worked out as that stretch of the
+ * walk from the first part's start (`cutWalkLinkInTransaction`, `walkStartOfSite`). A half made
+ * longer or shorter later plays its stretch over its new length.
+ *
  * A link whose walk can't be worked out any more ends: the link row goes and the route stays as it
  * is, so playback doesn't change (D4). The shape's mark gone, ungrouped or no loop any more, the
- * member not in it or taken by another shape, a path drawn or written over it, a cut. Nothing is
- * shown; the upkeep returns `linksEnded`. Moving end spots with the start shape, members joining
+ * member not in it or taken by another shape, a path drawn or written over it, the part before it
+ * unlinked. Nothing is shown; the upkeep returns `linksEnded`. Moving end spots with the start shape, members joining
  * and leaving, and the label are the link's next step (P6).
  */
 import { and, eq, inArray, lte, notInArray, sql } from "drizzle-orm";
 import {
     createResolver,
+    retimeExactPath,
+    splitExactPath,
     TICKS_PER_BEAT,
     type ExactPath,
     type Resolver,
@@ -71,6 +78,18 @@ export interface ShapeWalkLink {
      * loop's spot count (`MAX_WALK_LAPS` at most)
      */
     readonly spots: number;
+    /**
+     * A walk cut in two (Split at a count inside it) is one walk in parts, each linked: the
+     * stretch of the whole walk this route plays, in the whole walk's ticks. Absent: the whole walk.
+     */
+    readonly part?: WalkPart;
+}
+
+/** The stretch `[from, to]` of a walk `of` ticks long that one of its parts plays (whole ticks) */
+export interface WalkPart {
+    readonly from: number;
+    readonly to: number;
+    readonly of: number;
 }
 
 /** A link's data read as a walk's, or null when it's another link (a turning shape's) or unreadable */
@@ -83,24 +102,47 @@ export function walkLinkOf(data: string | null): ShapeWalkLink | null {
         return null;
     }
     if (!parsed || typeof parsed !== "object") return null;
-    const { v, shapeKey, role, spots } = parsed as Record<string, unknown>;
+    const { v, shapeKey, role, spots, part } = parsed as Record<
+        string,
+        unknown
+    >;
     if (v !== 1 || role !== SHAPE_WALK_ROLE) return null;
     if (!Number.isInteger(shapeKey) || !Number.isInteger(spots)) return null;
     if (spots === 0) return null;
-    return {
+    const link: ShapeWalkLink = {
         v: 1,
         shapeKey: shapeKey as number,
         role: SHAPE_WALK_ROLE,
         spots: spots as number,
     };
+    if (part === undefined) return link;
+    const { from, to, of } = (part ?? {}) as Record<string, unknown>;
+    if (
+        !Number.isInteger(from) ||
+        !Number.isInteger(to) ||
+        !Number.isInteger(of) ||
+        !((from as number) >= 0) ||
+        !((to as number) > (from as number)) ||
+        !((of as number) >= (to as number))
+    )
+        return null;
+    return {
+        ...link,
+        part: { from: from as number, to: to as number, of: of as number },
+    };
 }
 
-export const linkData = (shapeKey: number, spots: number): string =>
+export const linkData = (
+    shapeKey: number,
+    spots: number,
+    part?: WalkPart,
+): string =>
     JSON.stringify({
         v: 1,
         shapeKey,
         role: SHAPE_WALK_ROLE,
         spots,
+        ...(part ? { part } : {}),
     } satisfies ShapeWalkLink);
 
 /**
@@ -122,7 +164,9 @@ export type WalkEndReason =
     /** The member isn't in the shape there, or another shape has taken it since */
     | "notMember"
     /** The shape there has no loop (a filled form, an open line) or no such walk */
-    | "noLoop";
+    | "noLoop"
+    /** A later part of a walk cut in two whose part before isn't linked any more */
+    | "partBeforeGone";
 
 /** A link that ended, for tests (nothing is shown, D4) */
 export interface WalkLinkEnded {
@@ -217,11 +261,13 @@ export function deriveWalk(
     marks: MarksByShape,
     claimed: (marcherId: number, after: number, upTo: number) => boolean,
     positionAt: PositionAt,
+    walkStart: number | null = site.lane?.start ?? null,
 ): Derived {
     const { link, lane, marcherId } = site;
     if (!lane) return { ended: "notOwnPath" };
     if (marcherId === null || lane.ftl) return { ended: "noWalker" };
-    const mark = markInForce(marks.get(link.shapeKey) ?? [], lane.start);
+    if (walkStart === null) return { ended: "partBeforeGone" };
+    const mark = markInForce(marks.get(link.shapeKey) ?? [], walkStart);
     if (!mark) return { ended: "noShape" };
     if (isUngrouped(mark)) return { ended: "ungrouped" };
     if (!mark.members.some((m) => m.marcherId === marcherId))
@@ -234,15 +280,93 @@ export function deriveWalk(
     const loop = loopOf(mark);
     if (!loop || !isWalkCount(loopSpots(loop), link.spots))
         return { ended: "noLoop" };
-    const slot = startSlot(mark, loop, marcherId, lane.start, positionAt);
+    const slot = startSlot(mark, loop, marcherId, walkStart, positionAt);
     if (slot === null) return { ended: "notMember" };
     const ticks = Math.round((lane.end - lane.start) * TICKS_PER_BEAT);
-    const path = loopWalkPath(loop, slot, link.spots, ticks);
+    const whole = loopWalkPath(loop, slot, link.spots, link.part?.of ?? ticks);
+    const path = whole && (link.part ? partOf(whole, link.part, ticks) : whole);
     if (!path) return { ended: "noLoop" };
     const endSlot = walkEndSlot(loopSpots(loop), slot, link.spots);
     const end = loopSpot(loop, endSlot)!;
     return { path, endSlot, endAt: [end.x, end.y] };
 }
+
+/**
+ * The stretch `part` of the whole walk `whole` (`part.of` ticks long), played over `ticks`: cut
+ * where the split cut it (`splitExactPath`, so arcs stay arcs), its keys stretched to its own move
+ */
+function partOf(
+    whole: ExactPath,
+    part: WalkPart,
+    ticks: number,
+): ExactPath | null {
+    const last = whole.keys[whole.keys.length - 1]!.tick;
+    if (part.of !== last || part.to > last) return null;
+    let path: ExactPath | null = whole;
+    if (part.to < last) path = splitExactPath(path, part.to).before;
+    if (path && part.from > 0) path = splitExactPath(path, part.from).after;
+    if (!path || !(ticks >= 1)) return null;
+    return path.keys[path.keys.length - 1]!.tick === ticks
+        ? path
+        : retimeExactPath(path, ticks);
+}
+
+/**
+ * Where the walk `site` is a part of starts: its own move's start, or for a later part of a walk
+ * cut in two the start of its first part, found back through the parts before it (each linked on
+ * the move ending where the next starts, the same walk and the stretch just before). Null when a
+ * part before isn't linked any more.
+ */
+export function walkStartOfSite<
+    S extends Pick<WalkSite, "link" | "lane" | "marcherId">,
+>(site: S, everyone: readonly S[]): number | null {
+    let at = site;
+    for (let i = 0; i <= everyone.length; i++) {
+        if (!at.lane) return null;
+        const part = at.link.part;
+        if (!part || part.from === 0) return at.lane.start;
+        const before = partBefore(at, everyone);
+        if (!before) return null;
+        at = before;
+    }
+    return null;
+}
+
+/**
+ * The part of a walk cut in two just before `site` (see `walkStartOfSite`), or undefined for a
+ * whole walk, a first part, or one whose part before isn't linked any more
+ */
+function partBefore<S extends Pick<WalkSite, "link" | "lane" | "marcherId">>(
+    site: S,
+    everyone: readonly S[],
+): S | undefined {
+    const part = site.link.part;
+    const lane = site.lane;
+    if (!part || part.from === 0 || !lane) return undefined;
+    return everyone.find(
+        (o) =>
+            o !== site &&
+            o.lane !== null &&
+            o.marcherId === site.marcherId &&
+            o.link.shapeKey === site.link.shapeKey &&
+            o.link.spots === site.link.spots &&
+            o.link.part?.of === part.of &&
+            o.link.part.to === part.from &&
+            sameBeat(o.lane.end, lane.start),
+    );
+}
+
+/** Whether `a` and `b` may be parts of one walk cut in two: the same member, walk and length */
+const sameCutWalk = (
+    a: Pick<WalkSite, "link" | "marcherId">,
+    b: Pick<WalkSite, "link" | "marcherId">,
+): boolean =>
+    a.link.part !== undefined &&
+    b.link.part !== undefined &&
+    a.marcherId === b.marcherId &&
+    a.link.shapeKey === b.link.shapeKey &&
+    a.link.spots === b.link.spots &&
+    a.link.part.of === b.link.part.of;
 
 // ---------------------------------------------------------------------------
 // Reading
@@ -268,6 +392,31 @@ export async function hasShapeWalks(
     return row !== undefined;
 }
 
+/** Who starts each slot of `transitionIds`: the rows starting with their move */
+async function foundersOf(
+    db: DbConnection | DbTransaction,
+    transitionIds: readonly number[],
+) {
+    const A = schema.timeline_assignments;
+    const T = schema.timeline_transitions;
+    const ids = [...new Set(transitionIds)];
+    if (ids.length === 0) return [];
+    return await db
+        .select({
+            transitionId: A.transition_id,
+            slot: A.slot_index,
+            marcherId: A.marcher_id,
+            start: A.start_beat,
+        })
+        .from(A)
+        .innerJoin(T, eq(T.id, A.transition_id))
+        .where(
+            and(inArray(A.transition_id, ids), eq(A.start_beat, T.start_beat)),
+        )
+        .orderBy(A.id)
+        .all();
+}
+
 /** Every walk link, with its route, lane and who walks it (`WalkSite`) */
 async function readWalkSites(
     db: DbConnection | DbTransaction,
@@ -276,7 +425,6 @@ async function readWalkSites(
     const R = schema.timeline_routes;
     const L = schema.timeline_lanes;
     const T = schema.timeline_transitions;
-    const A = schema.timeline_assignments;
     const rows = await db
         .select({
             linkId: S.id,
@@ -297,33 +445,10 @@ async function readWalkSites(
         .where(isWalkLink())
         .orderBy(S.id)
         .all();
-    const transitionIds = [
-        ...new Set(
-            rows.flatMap((r) =>
-                r.transitionId === null ? [] : [r.transitionId],
-            ),
-        ),
-    ];
-    const founders =
-        transitionIds.length === 0
-            ? []
-            : await db
-                  .select({
-                      transitionId: A.transition_id,
-                      slot: A.slot_index,
-                      marcherId: A.marcher_id,
-                      start: A.start_beat,
-                  })
-                  .from(A)
-                  .innerJoin(T, eq(T.id, A.transition_id))
-                  .where(
-                      and(
-                          inArray(A.transition_id, transitionIds),
-                          eq(A.start_beat, T.start_beat),
-                      ),
-                  )
-                  .orderBy(A.id)
-                  .all();
+    const founders = await foundersOf(
+        db,
+        rows.flatMap((r) => (r.transitionId === null ? [] : [r.transitionId])),
+    );
     const sites: WalkSite[] = [];
     const seen = new Set<number>();
     for (const row of rows) {
@@ -424,21 +549,22 @@ export function claimedBy(
 export async function deriveSites(
     db: DbConnection | DbTransaction,
     sites: readonly Pick<WalkSite, "link" | "lane" | "marcherId">[],
+    everyone: readonly Pick<WalkSite, "link" | "lane" | "marcherId">[] = sites,
 ): Promise<Derived[]> {
     if (sites.length === 0) return [];
     const marks = await marksOf(
         db,
         sites.map((s) => s.link.shapeKey),
     );
+    // Where each walk starts: a later part of a cut walk, at its first part's start
+    const starts = sites.map((site) => walkStartOfSite(site, everyone));
     // Who another shape took, asked ahead (deriveWalk is synchronous)
     const takenKeys = new Set<string>();
     const ask = claimedBy(db);
-    for (const site of sites) {
-        if (!site.lane || site.marcherId === null) continue;
-        const mark = markInForce(
-            marks.get(site.link.shapeKey) ?? [],
-            site.lane.start,
-        );
+    for (const [i, site] of sites.entries()) {
+        const start = starts[i];
+        if (!site.lane || site.marcherId === null || start == null) continue;
+        const mark = markInForce(marks.get(site.link.shapeKey) ?? [], start);
         if (!mark || sameBeat(mark.beat, site.lane.start)) continue;
         if (
             await ask(site.link.shapeKey)(
@@ -452,14 +578,12 @@ export async function deriveSites(
     let resolver: Resolver | undefined;
     const positions = new Map<string, [number, number]>();
     const needed: { marcherId: number; beat: number }[] = [];
-    for (const site of sites) {
-        if (!site.lane || site.marcherId === null) continue;
-        const mark = markInForce(
-            marks.get(site.link.shapeKey) ?? [],
-            site.lane.start,
-        );
-        if (mark && !sameBeat(mark.beat, site.lane.start))
-            needed.push({ marcherId: site.marcherId, beat: site.lane.start });
+    for (const [i, site] of sites.entries()) {
+        const start = starts[i];
+        if (!site.lane || site.marcherId === null || start == null) continue;
+        const mark = markInForce(marks.get(site.link.shapeKey) ?? [], start);
+        if (mark && !sameBeat(mark.beat, start))
+            needed.push({ marcherId: site.marcherId, beat: start });
     }
     if (needed.length > 0) {
         resolver = createResolver((await readTimelineTables(db)).snapshot);
@@ -472,14 +596,82 @@ export async function deriveSites(
     const positionAt: PositionAt = (marcherId, beat) =>
         positions.get(`${marcherId}:${beat}`) ??
         (resolver!.positionAt(marcherId, beat) as [number, number]);
-    return sites.map((site) =>
+    const derived = sites.map((site, i) =>
         deriveWalk(
             site,
             marks,
             (m, after, upTo) => takenKeys.has(`${m}:${after}:${upTo}`),
             positionAt,
+            starts[i] ?? null,
         ),
     );
+    // A part whose part before ends ends with it, in order along each cut walk
+    const order = sites
+        .map((site, i) => ({ site, i }))
+        .filter(({ site }) => (site.link.part?.from ?? 0) > 0)
+        .sort((a, b) => a.site.link.part!.from - b.site.link.part!.from);
+    for (const { site, i } of order) {
+        const before = partBefore(site, sites);
+        if (before && "ended" in derived[sites.indexOf(before)]!)
+            derived[i] = { ended: "partBeforeGone" };
+    }
+    return derived;
+}
+
+/**
+ * **A walk cut in two** (Split at a count inside it): the walk link on `routeId` (the route the
+ * half from the count keeps) becomes two, one per half, each the stretch of the whole walk it
+ * plays (`WalkPart`), split where the count falls in it (`ticks`, each half's length). Both stay
+ * linked, so the walk still follows its shape, and each half plays what it did. The half before is
+ * on `beforeRouteId`; with none (that half only stands still), or a cut that leaves a stretch
+ * empty, the link ends. Any other link on the route is left to its own writer.
+ */
+export async function cutWalkLinkInTransaction(
+    tx: DbTransaction,
+    {
+        routeId,
+        beforeRouteId,
+        ticks,
+    }: {
+        routeId: number;
+        beforeRouteId: number | null;
+        ticks: { readonly before: number; readonly after: number };
+    },
+): Promise<void> {
+    const S = schema.timeline_route_sources;
+    const rows = await tx
+        .select({ id: S.id, data: S.data })
+        .from(S)
+        .where(and(eq(S.route_id, routeId), isWalkLink()))
+        .all();
+    const whole = ticks.before + ticks.after;
+    for (const row of rows) {
+        const link = walkLinkOf(row.data);
+        if (!link) continue;
+        const part = link.part ?? { from: 0, to: whole, of: whole };
+        const at =
+            part.from +
+            Math.round(((part.to - part.from) * ticks.before) / whole);
+        if (beforeRouteId === null || !(at > part.from && at < part.to)) {
+            await tx.delete(S).where(eq(S.id, row.id));
+            continue;
+        }
+        await tx.insert(S).values({
+            route_id: beforeRouteId,
+            kind: "recipe",
+            source_route_id: null,
+            data: linkData(link.shapeKey, link.spots, { ...part, to: at }),
+        });
+        await tx
+            .update(S)
+            .set({
+                data: linkData(link.shapeKey, link.spots, {
+                    ...part,
+                    from: at,
+                }),
+            })
+            .where(eq(S.id, row.id));
+    }
 }
 
 const samePath = (a: ExactPath | null, b: ExactPath): boolean =>
@@ -687,13 +879,25 @@ export async function keepLinkedWalksTrueInTransaction(
                                   listed.has(s.marcherId))),
                   );
               })();
-    if (affected.length === 0) return NOTHING_KEPT;
-    const derived = await deriveSites(tx, affected);
+    // A walk cut in two is worked out whole: every part of one with a part affected, and a part
+    // whose part before the edit unlinked (a path drawn over it) ends
+    const broken = sites.filter(
+        (s) =>
+            (s.link.part?.from ?? 0) > 0 && walkStartOfSite(s, sites) === null,
+    );
+    const whole = sites.filter(
+        (s) =>
+            affected.includes(s) ||
+            broken.includes(s) ||
+            affected.some((a) => sameCutWalk(a, s)),
+    );
+    if (whole.length === 0) return NOTHING_KEPT;
+    const derived = await deriveSites(tx, whole, sites);
     const rewritten: number[] = [];
     const linksEnded: WalkLinkEnded[] = [];
     const S = schema.timeline_route_sources;
-    for (let i = 0; i < affected.length; i++) {
-        const site = affected[i]!;
+    for (let i = 0; i < whole.length; i++) {
+        const site = whole[i]!;
         const d = derived[i]!;
         if ("ended" in d) {
             await tx.delete(S).where(eq(S.id, site.linkId));
