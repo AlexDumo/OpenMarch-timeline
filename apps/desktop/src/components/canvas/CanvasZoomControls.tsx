@@ -6,6 +6,7 @@ import { useTranslate } from "@tolgee/react";
 import { MAX_ZOOM, MIN_ZOOM } from "@/field/editor/view";
 import { useIsTouchMode } from "@/stores/InputModeStore";
 import ActionButton from "@/shortcuts/ActionButton";
+import RotateViewButton from "./RotateViewButton";
 import {
     fieldLayersIn,
     LAYER_GAP,
@@ -247,18 +248,26 @@ export default function CanvasZoomControls({
             )}
             style={lift ? { bottom: 6 + lift } : undefined}
         >
-            <div className="border-stroke flex items-center gap-6 border-b py-2 pr-2 pl-12">
-                <Slider
-                    aria-label={t("canvas.zoom.group")}
-                    data-testid="canvas-zoom-slider"
-                    className="h-12 w-full"
-                    thumbClassName="size-10"
-                    min={Math.log(MIN_ZOOM)}
-                    max={Math.log(MAX_ZOOM)}
-                    step={0.01}
-                    value={[Math.log(rawZoom)]}
-                    onValueChange={handleSliderChange}
+            <div className="border-stroke flex items-stretch border-b">
+                <div className="flex flex-1 items-center px-12 py-2">
+                    <Slider
+                        aria-label={t("canvas.zoom.group")}
+                        data-testid="canvas-zoom-slider"
+                        className="h-12 w-full"
+                        thumbClassName="size-10"
+                        min={Math.log(MIN_ZOOM)}
+                        max={Math.log(MAX_ZOOM)}
+                        step={0.01}
+                        value={[Math.log(rawZoom)]}
+                        onValueChange={handleSliderChange}
+                        disabled={!canvas}
+                    />
+                </div>
+                {/* Rotate field view: a quarter turn, twice the performers' view. Beside the slider,
+                    so the box is no wider and leaves the field's corner free */}
+                <RotateViewButton
                     disabled={!canvas}
+                    className="border-stroke touch:min-h-48 touch:min-w-48 flex items-center justify-center border-l px-6 transition-colors duration-150 hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-50"
                 />
                 {/* #443: frame the selected marchers, or fit the field with none. Its negative margin
                     keeps the row (and the box) as tall as the slider alone: the shape editor and the
