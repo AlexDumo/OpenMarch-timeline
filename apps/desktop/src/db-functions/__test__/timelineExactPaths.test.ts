@@ -24,7 +24,10 @@ import {
 import { splitTimelineAtBeat } from "../timelineSplitAtBeat";
 import { drawRoute, removeRoute } from "../timelineRoutes";
 import { editPathPoints } from "../timelinePathEdits";
-import { setExactPath } from "../timelineExactPaths";
+import {
+    setExactPath,
+    setExactPathsInTransaction,
+} from "../timelineExactPaths";
 
 keepFixturesInPageMode("its tests convert the show themselves");
 
@@ -462,5 +465,73 @@ describeDbTests("Exact paths: store and play (ADR 0018 step 3)", (it) => {
                 }),
             /EP-5/,
         );
+    });
+
+    it("writes many paths in one edit: a bad path refuses them all; a marcher who can't take one is skipped when asked", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { timeline, m, path } = await setUp(db);
+        const ids = (await resolverOf(db)).marcherIds();
+        const n = ids[1]!;
+        const other = await pathFor(db, n);
+        const bad: ExactPath = {
+            ...path,
+            keys: [
+                { tick: 0, u: 0 },
+                { tick: 3000, u: 2 },
+            ],
+        };
+        // One bad path refuses them all, writing nothing
+        await expectRefused(
+            db,
+            () =>
+                transactionWithHistory(db, "setExactPaths", (tx) =>
+                    setExactPathsInTransaction({
+                        tx,
+                        paths: [
+                            {
+                                timelineId: timeline.id,
+                                marcherId: n,
+                                path: other,
+                            },
+                            {
+                                timelineId: timeline.id,
+                                marcherId: m,
+                                path: bad,
+                            },
+                        ],
+                    }),
+                ),
+            /3000 ticks long but its move is 3840/,
+        );
+        // A marcher not in the move: skipped with its reason when asked, the rest written
+        const paths = [
+            { timelineId: timeline.id, marcherId: -1, path },
+            { timelineId: timeline.id, marcherId: m, path },
+            { timelineId: timeline.id, marcherId: n, path: other },
+        ];
+        await expectRefused(
+            db,
+            () =>
+                transactionWithHistory(db, "setExactPaths", (tx) =>
+                    setExactPathsInTransaction({ tx, paths }),
+                ),
+            /./,
+        );
+        const before = await dataOf(db);
+        const written = await transactionWithHistory(
+            db,
+            "setExactPaths",
+            (tx) =>
+                setExactPathsInTransaction({ tx, paths, skipRefused: true }),
+        );
+        expect(written.map((w) => w.written)).toEqual([false, true, true]);
+        const r = await resolverOf(db);
+        expectPlays(r, m, 9, path);
+        expectPlays(r, n, 9, other);
+        // One undo step for the batch
+        await performUndo(db);
+        expect(await dataOf(db)).toEqual(before);
     });
 });
