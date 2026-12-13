@@ -614,22 +614,43 @@ async function readWalkChanges(tx: DbTransaction): Promise<{
 }
 
 /**
- * Whether the edit in undo group `group` wrote a shape's marks (`timeline_shape_recipes` or who
- * they list). Until the turning shapes' tx-scoped "marks edited" set lands (P4's
- * `shapeMarksEditedIn`), this stands in for it: coarser (any mark counts as every walked shape's),
- * never missing a writer.
+ * The shapes whose marks the edit in undo group `group` wrote (`timeline_shape_recipes` or who
+ * they list), or `"all"` when it can't say which. Until the turning shapes' tx-scoped set lands
+ * (P4's `shapeMarksEditedIn(tx)` in `shapeMarksEdited.ts`, which this becomes), it reads the
+ * edit's undo statements: any mark written counts as every shape's, coarser but never missing a
+ * writer.
  */
-async function marksWrittenIn(
+async function shapesEditedIn(
     tx: DbTransaction,
     group: number,
-): Promise<boolean> {
+): Promise<ReadonlySet<number> | "all"> {
     const rows = (await tx.all(
         sql`SELECT 1 AS hit FROM history_undo WHERE history_group = ${group} AND (
             "sql" LIKE 'UPDATE "timeline_shape_recipe%' OR
             "sql" LIKE 'INSERT INTO "timeline_shape_recipe%' OR
             "sql" LIKE 'DELETE FROM "timeline_shape_recipe%') LIMIT 1`,
     )) as unknown[];
-    return rows.length > 0;
+    return rows.length > 0 ? "all" : new Set();
+}
+
+/**
+ * The marchers the marks of `shapeKeys` list: a shape placed or changed elsewhere may take a walk's
+ * member (`claimedBy`) without moving it
+ */
+async function membersOf(
+    tx: DbTransaction,
+    shapeKeys: ReadonlySet<number>,
+): Promise<Set<number>> {
+    if (shapeKeys.size === 0) return new Set();
+    const M = schema.timeline_shape_recipe_marchers;
+    const R = schema.timeline_shape_recipes;
+    const rows = await tx
+        .selectDistinct({ marcherId: M.marcher_id })
+        .from(M)
+        .innerJoin(R, eq(R.id, M.recipe_id))
+        .where(inArray(R.shape_key, [...shapeKeys]))
+        .all();
+    return new Set(rows.map((r) => r.marcherId));
 }
 
 /**
@@ -640,7 +661,7 @@ async function marksWrittenIn(
  * upkeep, so what it writes is in the edit's undo step; never in undo or redo replay. A show with
  * no walks pays one read.
  *
- * @param group the edit's undo group, to read whether it wrote any shape's marks
+ * @param group the edit's undo group, to read which shapes' marks it wrote
  */
 export async function keepLinkedWalksTrueInTransaction(
     tx: DbTransaction,
@@ -648,15 +669,24 @@ export async function keepLinkedWalksTrueInTransaction(
 ): Promise<WalkUpkeep> {
     if (!(await hasShapeWalks(tx))) return NOTHING_KEPT;
     const sites = await readWalkSites(tx);
-    const marksChanged = await marksWrittenIn(tx, group);
-    const changed = marksChanged ? null : await readWalkChanges(tx);
-    const affected = sites.filter(
-        (s) =>
-            changed === null ||
-            changed.routes.has(s.routeId) ||
-            (s.lane !== null && changed.transitions.has(s.lane.transitionId)) ||
-            (s.marcherId !== null && changed.marchers.has(s.marcherId)),
-    );
+    const shapes = await shapesEditedIn(tx, group);
+    const affected =
+        shapes === "all"
+            ? sites
+            : await (async () => {
+                  const changed = await readWalkChanges(tx);
+                  const listed = await membersOf(tx, shapes);
+                  return sites.filter(
+                      (s) =>
+                          shapes.has(s.link.shapeKey) ||
+                          changed.routes.has(s.routeId) ||
+                          (s.lane !== null &&
+                              changed.transitions.has(s.lane.transitionId)) ||
+                          (s.marcherId !== null &&
+                              (changed.marchers.has(s.marcherId) ||
+                                  listed.has(s.marcherId))),
+                  );
+              })();
     if (affected.length === 0) return NOTHING_KEPT;
     const derived = await deriveSites(tx, affected);
     const rewritten: number[] = [];
