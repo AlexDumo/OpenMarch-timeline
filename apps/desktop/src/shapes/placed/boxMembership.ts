@@ -11,10 +11,23 @@ import {
     membershipAfter,
     movedBox,
     withoutMembers,
+    type MembershipChange,
     type PlacedBox,
     type StoredParams,
 } from "./placedBox";
 import { recipeCount, sameCount } from "./recipeCount";
+
+/** `box`'s recipe without the members leaving it, the others where `change` lists them */
+const keptAfter = (
+    box: PlacedBox,
+    change: MembershipChange & { type: "leave" },
+) =>
+    withoutMembers(
+        change.relisted
+            ? { ...box.recipe, members: change.relisted }
+            : box.recipe,
+        change.left,
+    );
 
 /** Marchers that left a box in an edit, and the box as it was saved without them */
 export interface BoxLeave {
@@ -36,7 +49,8 @@ export interface BoxLeave {
  * - Every member of a box moved the same way: the box moves.
  * - Some members moved off their spots: they leave, and their spots stay as holes, with no toast
  *   (ADR 0006 §4); the shape's bar fills them (Close up). `leaves` lists them after the
- *   edit.
+ *   edit. On a page the shape is only carried onto, a member moved onto another member's spot
+ *   fills it and stays (§9.3): members swapped there by hand write nothing.
  *
  * A box placed at an earlier count and held to this moment is saved as a copy at this edit's
  * count, a mark of the same shape (its `shapeKey`); the earlier one stays as it was.
@@ -87,9 +101,11 @@ export function boxMembershipEdit({
             // A member dragged by hand keeps an order set by hand (pathways step 4g)
             const into = { tx, beat: at, keepOrderMarks: true };
             for (const box of boxes) {
-                const change = membershipAfter(box, moved);
-                if (change.type === "none") continue;
                 const own = sameCount(recipeCount(box.recipe), at);
+                // Members swapped by hand on a page the shape is carried onto stay in it (§9.3)
+                const carried = !own && at > box.endBeat;
+                const change = membershipAfter(box, moved, carried);
+                if (change.type === "none") continue;
                 const save = (
                     params: StoredParams,
                     members: readonly ShapeRecipeMember[],
@@ -106,7 +122,7 @@ export function boxMembershipEdit({
                     const out = movedBox(box, change.delta);
                     await save(out.params, out.members);
                 } else {
-                    const kept = withoutMembers(box.recipe, change.left);
+                    const kept = keptAfter(box, change);
                     const recipeId = await save(
                         kept.params as StoredParams,
                         kept.members,

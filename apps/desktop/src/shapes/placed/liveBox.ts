@@ -270,6 +270,10 @@ export const liveFiles = (
  * so the fewest marchers move: any holes close up (a slot number means another place in a
  * different grid). A Line is laid out again in its recipe's order (#528), on its own spots: Keep
  * order and Reverse follow the members' order along it as saved, and any holes stay.
+ *
+ * A member's spot is the one `box` lists it on: at a count the shape is only carried onto, the
+ * spot it stands on (`boxesAt`, ADR 0006 §9.3), so the first edit there keeps members swapped by
+ * hand, or slid round the shape, where they stand rather than sending them back.
  */
 export function liveTargets(
     box: PlacedBox,
