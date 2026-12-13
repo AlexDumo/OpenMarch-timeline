@@ -15,6 +15,21 @@ import {
     type StoredParams,
 } from "./placedBox";
 import { recipeCount, sameCount } from "./recipeCount";
+import { withDrawnTurn } from "../frame/drawnTurn";
+
+/**
+ * `box`'s recipe with `params`, as a member drag saves it: at its own count (`own`) as it is, or
+ * as a new mark with no turn since the mark before, as a drag of members turns nothing (a turn
+ * copied on would wheel a whole turn nobody drew)
+ */
+const draggedRecipe = (
+    box: PlacedBox,
+    params: StoredParams,
+    own: boolean,
+): PlacedBox["recipe"] => ({
+    ...box.recipe,
+    params: own ? params : withDrawnTurn(params, undefined),
+});
 
 /** Marchers that left a box in an edit, and the box as it was saved without them */
 export interface BoxLeave {
@@ -96,7 +111,7 @@ export function boxMembershipEdit({
                 ) =>
                     saveShapeRecipeInTransaction({
                         ...into,
-                        recipe: { ...box.recipe, params },
+                        recipe: draggedRecipe(box, params, own),
                         members,
                         ...(own
                             ? { replaces: box.recipe.id }
