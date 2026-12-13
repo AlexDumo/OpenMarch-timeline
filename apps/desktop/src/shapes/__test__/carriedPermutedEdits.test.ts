@@ -1,0 +1,403 @@
+import { afterEach, expect } from "vitest";
+import { QueryClient } from "@tanstack/react-query";
+import { type DbConnection, describeDbTests } from "@/test/base";
+import { readShowTiming } from "@/timeline/showTiming";
+import {
+    startTimelineResolver,
+    stopTimelineResolver,
+    timelineResolverSettled,
+    useTimelineResolverStore,
+} from "@/timeline/timelineStore";
+import type { CanvasEditPlan } from "@/timeline/timelineCoordinateWrites";
+import { performRedo, performUndo } from "@/db-functions/history";
+import { createLastPage, deletePages } from "@/db-functions/page";
+import { moveMarchersInTarget } from "@/db-functions/timelineMoves";
+import {
+    readAllShapeRecipes,
+    type StoredShapeRecipe,
+} from "@/db-functions/shapeRecipes";
+import { circleTool } from "../circle/circleTool";
+import { boxMembershipEdit } from "../placed/boxMembership";
+import { recipeOrderFields } from "../placed/commitBox";
+import { liveTargets } from "../placed/liveBox";
+import { writeMatchPreviousPage } from "../placed/matchPreviousPage";
+import { boxesAt, type PlacedBox } from "../placed/placedBox";
+import { placedOrderChoice } from "../placed/placedOrder";
+import { writeRemoveFromShape } from "../placed/removeFromShape";
+import { previousShapeMark } from "../placed/shapeMarks";
+import { placementOf, writePlacement } from "../tool/shapePlacement";
+import type { ToolEnv } from "../tool/toolKind";
+import { openTool, pointerMove, press, release } from "../tool/toolMachine";
+import type { ShapeContext, XY } from "../types";
+
+/**
+ * The owner's try for carried shapes that keep permuted members (ADR 0006 §9.3): a circle placed
+ * on page 2; on page 3 two members swap spots by hand. The circle stays whole on page 3 with no
+ * mark of its own there, it can be edited, and its first edit keeps everyone where they stand.
+ * Make shape match previous page and Remove from shape work as before. Pages 1–4 are empty pages of
+ * 8 counts, so page N's box is `[8N − 7, 8N + 1)`.
+ */
+
+afterEach(() => stopTimelineResolver());
+
+const STEP = 10;
+const env: ToolEnv = {
+    stepPx: STEP,
+    snap: false,
+    constrain: false,
+    gridSnap: (p) => p,
+    hitRadius: 3,
+};
+const ctx: ShapeContext = { stepPx: STEP, snapPoint: (p) => p };
+const N = 8;
+const FAR = { x: 600, y: 600 };
+
+const range = (start: number, end: number): CanvasEditPlan => ({
+    ok: true,
+    target: { kind: "range", start, end },
+    beat: end,
+});
+const point = (start: number, end: number): CanvasEditPlan => ({
+    ok: true,
+    target: { kind: "point", beat: end, box: { start, end } },
+    beat: end,
+});
+
+const resolver = () => useTimelineResolverStore.getState().resolver!;
+const at = (id: number, beat: number): XY => {
+    const [x, y] = resolver().positionAt(id, beat);
+    return { x, y };
+};
+const close = (a: XY, b: XY) =>
+    Math.abs(a.x - b.x) < 1e-6 && Math.abs(a.y - b.y) < 1e-6;
+
+/** The shapes shown at `beat`, from the stored recipes and the resolver */
+const shownAt = async (db: DbConnection, beat: number) =>
+    boxesAt({
+        recipes: await readAllShapeRecipes(db),
+        beat,
+        positionOf: (id) => at(id, beat),
+    });
+
+for (const [mode, plan] of [
+    ["Expert", range],
+    ["Basic", point],
+] as const)
+    describeDbTests(
+        `A carried circle with swapped members, in ${mode}`,
+        (it) => {
+            const PAGE2 = plan(9, 17);
+            const PAGE3 = plan(17, 25);
+
+            /** Pages 1–4, nobody moved; a circle of 8 placed on page 2; members 1 and 2 swapped on page 3 */
+            const setup = async (db: DbConnection) => {
+                const pages = [...(await readShowTiming(db)).pages].sort(
+                    (a, b) => a.order - b.order,
+                );
+                await deletePages({
+                    db,
+                    pageIds: new Set(
+                        pages.filter((p) => p.order >= 2).map((p) => p.id),
+                    ),
+                });
+                for (let i = 0; i < 3; i++)
+                    await createLastPage({ db, newPageCounts: 8 });
+                await startTimelineResolver(db);
+                const ids = resolver().marcherIds().slice(0, N);
+                expect(ids).toHaveLength(N);
+
+                let tool = openTool(
+                    circleTool,
+                    ids.map((id, i) => ({ id, at: at(id, 9), drillRank: i })),
+                );
+                tool = press(tool, { x: 100, y: 100 }, env);
+                tool = pointerMove(tool, { x: 140, y: 100 }, env);
+                tool = release(tool, ctx);
+                expect(
+                    await writePlacement(
+                        placementOf(tool, ctx)!,
+                        new QueryClient(),
+                        "err",
+                        PAGE2,
+                    ),
+                ).toBe(true);
+                await timelineResolverSettled();
+                const [placed] = await readAllShapeRecipes(db);
+                const spot = (id: number) => {
+                    const m = placed!.members.find((x) => x.marcherId === id)!;
+                    return { x: m.x, y: m.y };
+                };
+
+                // Page 3: members 1 and 2 swap spots by hand, as a drag on the field does
+                const [a, b] = [ids[0]!, ids[1]!];
+                const moves = [
+                    { marcherId: a, ...spot(b) },
+                    { marcherId: b, ...spot(a) },
+                ];
+                const membership = boxMembershipEdit({
+                    moves,
+                    beat: 25,
+                    positionOf: (id) => at(id, 25),
+                });
+                await moveMarchersInTarget({
+                    db,
+                    target: PAGE3.ok ? PAGE3.target : (undefined as never),
+                    moves,
+                    afterWrite: membership.afterWrite,
+                });
+                await timelineResolverSettled();
+                expect(membership.leaves).toEqual([]);
+                return { ids, placed: placed!, spot, a, b };
+            };
+
+            it("stays whole on page 3, with no mark of its own there", async ({
+                db,
+                marchersAndPages: _,
+            }) => {
+                const { placed, spot, a, b } = await setup(db);
+                // The swap wrote no mark: page 3 carries page 2's
+                const recipes = await readAllShapeRecipes(db);
+                expect(recipes).toEqual([placed]);
+                expect(at(a, 25)).toEqual(spot(b));
+                expect(at(b, 25)).toEqual(spot(a));
+
+                const [box, ...rest] = await shownAt(db, 25);
+                expect(rest).toEqual([]);
+                expect(box!.recipe.id).toBe(placed.id);
+                expect(box!.open).toEqual([]);
+                for (const m of box!.recipe.members)
+                    expect(close(m, at(m.marcherId, 25))).toBe(true);
+                // Page 2 is as it was
+                const [own] = await shownAt(db, 17);
+                expect(own!.recipe).toEqual(placed);
+                expect(own!.open).toEqual([]);
+            });
+
+            it("its first edit keeps everyone where they stand, as page 3's own mark, one undo step", async ({
+                db,
+                marchersAndPages: _,
+            }) => {
+                const { ids, placed, a, b, spot } = await setup(db);
+                const [box] = await shownAt(db, 25);
+                // The floating editor's save (`saveBox`): the circle moved 20 to the right
+                const frame = box!.kind.frameOf(box!.params, box!.spots);
+                const params = box!.kind.withFrame(box!.params, box!.spots, {
+                    ...frame,
+                    center: { x: frame.center.x + 20, y: frame.center.y },
+                });
+                const { members, spots } = liveTargets(box!, params, ctx);
+                const before = {
+                    recipes: await readAllShapeRecipes(db),
+                    at25: ids.map((id) => at(id, 25)),
+                };
+                expect(
+                    await writePlacement(
+                        {
+                            recipe: {
+                                ...box!.recipe,
+                                params: { ...(params as object), spots },
+                                ...recipeOrderFields(
+                                    box!,
+                                    placedOrderChoice(box!),
+                                ),
+                            },
+                            members,
+                            replaces: box!.recipe,
+                            setAll: true,
+                        },
+                        new QueryClient(),
+                        "err",
+                        PAGE3,
+                    ),
+                ).toBe(true);
+                await timelineResolverSettled();
+
+                const recipes = await readAllShapeRecipes(db);
+                expect(recipes.map((r) => r.beat)).toEqual([17, 25]);
+                expect(recipes[0]).toEqual(placed);
+                const mark = recipes[1]!;
+                expect(mark.shapeKey).toBe(placed.shapeKey);
+                // Everyone moved 20 right from where they stood: 1 and 2 still swapped
+                for (const id of ids) {
+                    const was = before.at25[ids.indexOf(id)]!;
+                    expect(close(at(id, 25), { x: was.x + 20, y: was.y })).toBe(
+                        true,
+                    );
+                    const listed = mark.members.find(
+                        (m) => m.marcherId === id,
+                    )!;
+                    expect(close(listed, at(id, 25))).toBe(true);
+                }
+                expect(
+                    close(at(a, 25), { x: spot(b).x + 20, y: spot(b).y }),
+                ).toBe(true);
+                const slotOf = (r: StoredShapeRecipe, id: number) =>
+                    r.members.find((m) => m.marcherId === id)!.slot;
+                expect(slotOf(mark, a)).toBe(slotOf(placed, b));
+                expect(slotOf(mark, b)).toBe(slotOf(placed, a));
+                // Page 3 shows its own mark, whole
+                const [own] = await shownAt(db, 25);
+                expect(own!.recipe.id).toBe(mark.id);
+                expect(own!.open).toEqual([]);
+                const after = recipes;
+                const after25 = ids.map((id) => at(id, 25));
+
+                // One undo: back to page 2's mark carried, members swapped
+                const undo = await performUndo(db);
+                expect(undo.success, undo.error?.message).toBe(true);
+                await timelineResolverSettled();
+                expect(await readAllShapeRecipes(db)).toEqual(before.recipes);
+                expect(ids.map((id) => at(id, 25))).toEqual(before.at25);
+
+                const redo = await performRedo(db);
+                expect(redo.success, redo.error?.message).toBe(true);
+                await timelineResolverSettled();
+                expect(await readAllShapeRecipes(db)).toEqual(after);
+                expect(ids.map((id) => at(id, 25))).toEqual(after25);
+            });
+
+            it("Make shape match previous page on page 3's mark puts everyone back on page 2's spots", async ({
+                db,
+                marchersAndPages: _,
+            }) => {
+                const { ids, placed } = await setup(db);
+                // A pivot-free edit at page 3 gives it a mark: the circle nudged 10 down
+                const [box] = await shownAt(db, 25);
+                const frame = box!.kind.frameOf(box!.params, box!.spots);
+                const params = box!.kind.withFrame(box!.params, box!.spots, {
+                    ...frame,
+                    center: { x: frame.center.x, y: frame.center.y + 10 },
+                });
+                const { members, spots } = liveTargets(box!, params, ctx);
+                await writePlacement(
+                    {
+                        recipe: {
+                            ...box!.recipe,
+                            params: { ...(params as object), spots },
+                        },
+                        members,
+                        replaces: box!.recipe,
+                        setAll: true,
+                    },
+                    new QueryClient(),
+                    "err",
+                    PAGE3,
+                );
+                await timelineResolverSettled();
+                const recipes = await readAllShapeRecipes(db);
+                expect(recipes).toHaveLength(2);
+
+                const mark = recipes.find((r) => r.beat === 25)!;
+                expect(
+                    await writeMatchPreviousPage({
+                        mark,
+                        previous: previousShapeMark(
+                            recipes,
+                            mark.shapeKey,
+                            25,
+                        )!,
+                        plan: PAGE3,
+                        queryClient: new QueryClient(),
+                        failure: "Couldn't match",
+                    }),
+                ).toBe(true);
+                await timelineResolverSettled();
+                expect(await readAllShapeRecipes(db)).toEqual([placed]);
+                // As before: the members both marks list go back to where page 2 leaves them
+                expect(ids.map((id) => at(id, 25))).toEqual(
+                    ids.map((id) => at(id, 17)),
+                );
+                const [shown] = await shownAt(db, 25);
+                expect(shown!.open).toEqual([]);
+                expect(shown!.recipe).toEqual(placed);
+            });
+
+            it("Remove from shape on page 3 takes the away member out and keeps the swapped ones near where they stand", async ({
+                db,
+                marchersAndPages: _,
+            }) => {
+                const { ids, placed, a, b, spot } = await setup(db);
+                // Member 3 goes elsewhere on page 3 by a move that keeps no membership (a path
+                // pasted, a clip moved): its spot is open, it's still listed
+                const away = ids[2]!;
+                await moveMarchersInTarget({
+                    db,
+                    target: PAGE3.ok ? PAGE3.target : (undefined as never),
+                    moves: [{ marcherId: away, ...FAR }],
+                });
+                await timelineResolverSettled();
+                const [box] = await shownAt(db, 25);
+                expect(box!.open.map((o) => o.marcherId)).toEqual([away]);
+                expect(box!.open[0]).toMatchObject(spot(away));
+
+                expect(
+                    await writeRemoveFromShape({
+                        box: box as PlacedBox,
+                        marcherIds: [away],
+                        env,
+                        ctx,
+                        queryClient: new QueryClient(),
+                        plan: PAGE3,
+                    }),
+                ).toBe(true);
+                await timelineResolverSettled();
+
+                const recipes = await readAllShapeRecipes(db);
+                expect(recipes[0]).toEqual(placed);
+                const mark = recipes.find((r) => r.beat === 25)!;
+                expect(mark.members.map((m) => m.marcherId).sort()).toEqual(
+                    ids.filter((id) => id !== away).sort(),
+                );
+                expect((mark.params as { spots: number }).spots).toBe(N - 1);
+                for (const m of mark.members)
+                    expect(close(at(m.marcherId, 25), m)).toBe(true);
+                expect(at(away, 25)).toEqual(FAR);
+                // Dealt again from where they stood on page 3, not from page 2's listing
+                const d = (p: XY, q: XY) => Math.hypot(p.x - q.x, p.y - q.y);
+                expect(d(at(a, 25), spot(b))).toBeLessThan(
+                    d(at(a, 25), spot(a)),
+                );
+                expect(d(at(b, 25), spot(a))).toBeLessThan(
+                    d(at(b, 25), spot(b)),
+                );
+                const [shown] = await shownAt(db, 25);
+                expect(shown!.open).toEqual([]);
+            });
+
+            it("a member dragged off every spot on page 3 leaves, and the swapped ones are listed where they stand", async ({
+                db,
+                marchersAndPages: _,
+            }) => {
+                const { ids, placed, a, b, spot } = await setup(db);
+                const gone = ids[3]!;
+                const moves = [{ marcherId: gone, ...FAR }];
+                const membership = boxMembershipEdit({
+                    moves,
+                    beat: 25,
+                    positionOf: (id) => at(id, 25),
+                });
+                await moveMarchersInTarget({
+                    db,
+                    target: PAGE3.ok ? PAGE3.target : (undefined as never),
+                    moves,
+                    afterWrite: membership.afterWrite,
+                });
+                await timelineResolverSettled();
+                expect(membership.leaves.map((l) => l.left)).toEqual([[gone]]);
+                const recipes = await readAllShapeRecipes(db);
+                expect(recipes[0]).toEqual(placed);
+                const mark = recipes.find((r) => r.beat === 25)!;
+                expect(mark.members.map((m) => m.marcherId)).not.toContain(
+                    gone,
+                );
+                expect((mark.params as { spots: number }).spots).toBe(N);
+                const listed = (id: number) =>
+                    mark.members.find((m) => m.marcherId === id)!;
+                expect(close(listed(a), spot(b))).toBe(true);
+                expect(close(listed(b), spot(a))).toBe(true);
+                const [shown] = await shownAt(db, 25);
+                expect(shown!.recipe.id).toBe(mark.id);
+                expect(shown!.open).toEqual([]);
+            });
+        },
+    );
