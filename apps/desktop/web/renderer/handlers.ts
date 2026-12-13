@@ -23,6 +23,11 @@ import { registerReportHandlers, rememberWebDrillFile } from "./report";
 import { webChannel, webExampleShows } from "../../src/utilities/webBuild";
 import { isStandalone } from "../../src/utilities/homeScreen";
 import { GPU_CRASHED_CHANNEL } from "../../electron/main/gpu";
+import {
+    AGENTS_TURN_OFF_CHANNEL,
+    ANALYTICS_SET_CONSENT_CHANNEL,
+    SETTINGS_SET_FROM_AGENT_CHANNEL,
+} from "../../src/settings/settingsChannels";
 import { checkAudioBytes } from "../../electron/main/audioBytes";
 import { useWebLibraryStore } from "../../src/stores/WebLibraryStore";
 import { requestOpenSettings } from "../../src/utilities/settingsSheet";
@@ -483,6 +488,13 @@ export function registerPageHandlers({ isSettingsTab = false } = {}) {
     listenInPage("settings:set", (values: Record<string, unknown>) =>
         setSettings(values),
     );
+    listenInPage(AGENTS_TURN_OFF_CHANNEL, () => {});
+    listenInPage(ANALYTICS_SET_CONSENT_CHANNEL, () => {});
+    handleInPage(SETTINGS_SET_FROM_AGENT_CHANNEL, () => ({
+        ok: false,
+        code: "setting_protected",
+        rejectedKeys: [],
+    }));
     handleInPage("get-theme", () => settings.get("theme") ?? "light");
     handleInPage("set-theme", (theme: string) => setSettings({ theme }));
     handleInPage("get-language", () => settings.get("language") ?? "en");

@@ -91,6 +91,17 @@ export function setStepDefaults(
     stepDefaults.set(db, defaults);
 }
 
+/**
+ * Renames the step the next `transactionWithHistory` on `db` makes, keeping who makes it: for a
+ * command whose name depends on what it reads (a context token's time selection, say). Does
+ * nothing on a connection without step defaults.
+ */
+export function setStepLabel(db: DbConnection, label: string): void {
+    const defaults = stepDefaults.get(db);
+    if (!defaults?.step) return;
+    stepDefaults.set(db, { ...defaults, step: { ...defaults.step, label } });
+}
+
 function withStepDefaults<T>(
     db: DbConnection,
     options: TransactionWithHistoryOptions<T>,

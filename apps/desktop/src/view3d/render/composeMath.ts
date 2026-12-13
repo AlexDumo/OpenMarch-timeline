@@ -26,13 +26,15 @@
  * (LEG TURN in `instanced-marchers.js`). Pure: no three.js.
  */
 import { STATE_TEXELS } from "./channelState";
+import {
+    boneElement,
+    lerpBone,
+    readTurnData,
+    type BakeSource,
+} from "./bakeFormat";
 
-/** The bake's matrices: a column of four texels per bone, rows wrapping into columns. */
-export interface AnimSource {
-    data: Float32Array;
-    width: number;
-    rowsPerColumn: number;
-}
+/** The bake's matrices on the CPU, all or an excerpt, read through `bakeFormat.ts`. */
+export type AnimSource = BakeSource;
 
 export const CHANNEL_FEET = 0;
 export const CHANNEL_BODY = 1;
@@ -263,22 +265,6 @@ function setYaw(out: Float32Array, t: number) {
     out[15] = 1;
 }
 
-/** Bone `bone` of bake row `row`, `bones` to a row, as an offset into `anim.data`. */
-function boneOffset(
-    anim: AnimSource,
-    bones: number,
-    row: number,
-    bone: number,
-): number {
-    const col = Math.floor(row / anim.rowsPerColumn);
-    return (
-        ((row - col * anim.rowsPerColumn) * anim.width +
-            col * bones * 4 +
-            bone * 4) *
-        4
-    );
-}
-
 /**
  * Where in its row a Feet clip of `frames` samples over `counts` counts is
  * at count clock `count`, as a fractional sample: clip time
@@ -331,11 +317,10 @@ export function feetBoneOrigin(
     const r0 = Math.floor(u),
         fr = u - r0;
     const w = play.row2 === null ? 0 : Math.min(Math.max(play.weight, 0), 1);
-    const read = (row: number, k: number) => {
-        const a = boneOffset(anim, bones, row + r0, bone) + 12 + k;
-        const b = boneOffset(anim, bones, row + r0 + 1, bone) + 12 + k;
-        return (1 - fr) * anim.data[a] + fr * anim.data[b];
-    };
+    // the origin is the matrix's fourth column: entries 12 to 14
+    const read = (row: number, k: number) =>
+        (1 - fr) * boneElement(anim, bones, row + r0, bone, 12 + k) +
+        fr * boneElement(anim, bones, row + r0 + 1, bone, 12 + k);
     for (let k = 0; k < 3; k++) {
         const first = read(w >= 1 ? play.row2! : play.row, k);
         out[k] =
@@ -370,6 +355,9 @@ const S = {
 /**
  * Composes slot `slot`'s bones at count clock `count` into `out` from
  * `outOffset`: `setup.bones` column-major matrices, one after another.
+ * With `only`, just those bones are written (each where it goes), and only
+ * what they need is read: an excerpt holding {@link excerptBones} composes
+ * the neck and head.
  */
 // eslint-disable-next-line max-lines-per-function -- mirrors the GPU pass's one function
 export function composeSlot(
@@ -380,19 +368,11 @@ export function composeSlot(
     count: number,
     out: Float32Array,
     outOffset: number,
+    only?: readonly number[],
 ): void {
-    const { data } = anim;
     const nb = setup.bones;
-    /** Bone `bone` of row `row`, as an offset into `data`. */
-    const at = (row: number, bone: number) => boneOffset(anim, nb, row, bone);
-    const sample = (bone: number, p: At, into: Float32Array) => {
-        const oa = at(p.a, bone),
-            ob = at(p.b, bone),
-            g = 1 - p.f;
-        for (let k = 0; k < 16; k++)
-            into[k] = g * data[oa + k] + p.f * data[ob + k];
-        return into;
-    };
+    const sample = (bone: number, p: At, into: Float32Array) =>
+        lerpBone(anim, nb, p.a, p.b, p.f, bone, into);
     const st = state;
     const o = slot * STATE_TEXELS * 4;
 
@@ -511,8 +491,8 @@ export function composeSlot(
     if (turned) {
         const td = (k: number) => {
             const v = (p: At) =>
-                (1 - p.f) * data[at(p.a, turn.root) + k * 4 + 3] +
-                p.f * data[at(p.b, turn.root) + k * 4 + 3];
+                (1 - p.f) * readTurnData(anim, nb, p.a, turn.root, k) +
+                p.f * readTurnData(anim, nb, p.b, turn.root, k);
             const x = v(feetAt);
             return blend ? (1 - bw) * x + bw * v(blendAt) : x;
         };
@@ -531,7 +511,8 @@ export function composeSlot(
         setYaw(S.tw, waistT);
     }
 
-    for (let bone = 0; bone < nb; bone++) {
+    for (let i = 0, n = only ? only.length : nb; i < n; i++) {
+        const bone = only ? only[i] : i;
         let res: Float32Array = channelBone(bone, S.m);
         if (
             head &&
@@ -564,6 +545,27 @@ export function composeSlot(
         }
         out.set(res, outOffset + bone * 16);
     }
+}
+
+/**
+ * The bones a bake keeps on the CPU when the GPU composes (`bakeExcerpt`),
+ * from its bone names (dots dropped): all {@link composeSlot} reads to
+ * compose the neck and head (the performer's-eye camera, `eyeInto`), which
+ * are the neck and head themselves, the chest (also the upper body's sway,
+ * `feetBoneOrigin`), the waist when the bake has Body rows, and the bone
+ * carrying the leg turn's data. Names a skeleton lacks are skipped.
+ */
+export function excerptBones(
+    boneNames: readonly string[],
+    turnRoot: number | null,
+    withBody: boolean,
+): number[] {
+    const names = [...HEAD_BONES, "DEF-spine003"];
+    if (withBody) names.push("DEF-spine002");
+    const keep = new Set(names.map((n) => boneNames.indexOf(n)));
+    if (turnRoot !== null) keep.add(turnRoot);
+    keep.delete(-1);
+    return [...keep].sort((a, b) => a - b);
 }
 
 /**

@@ -36,7 +36,7 @@ Use this template:
 - [0012: Timelines replace pages as the motion model](0012-timeline-motion-model.md)
 - [0013: Remove the plugin system](0013-remove-plugin-system.md)
 - [0014: The desktop app updates itself through electron-updater, shown in the title bar](0014-desktop-updates.md)
-- [0015: Cue model: one parameter per cue type](0015-cue-model.md)
+- [0015: Cue model: one parameter per cue type](0015-cue-model.md) (amended 2026-12-08: cues follow a tag or section; Dot style cue)
 - [0016: A move can follow a drawn path](0016-moves-follow-drawn-paths.md) (amended by 0017)
 - [0017: A group path is one route; lanes bind slots to it](0017-lanes-on-slots.md)
 - [0019: Performer figures are baked by the app and kept in the show file](0019-performer-figures-in-show-file.md)

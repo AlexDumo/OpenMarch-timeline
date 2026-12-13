@@ -3,6 +3,7 @@ title: See where marchers go
 description: Show where marchers were at the start flag and the paths they walk to the playhead, and the paths into the next page.
 type: how-to
 covers:
+  - apps/desktop/src/components/canvas/display/StartFlagPositionsButton.tsx
   - apps/desktop/src/timeline/startFlagLevels.ts
   - apps/desktop/src/stores/StartFlagKeyStore.ts
   - apps/desktop/src/field/startFlagOverlay.ts
@@ -46,6 +47,8 @@ By default the field shows dots for the selected marchers only, and no paths. To
 1. Select <Ui k="timeline.startFlagPositions.label" />, the first button in the small bar at the field's top right, under the <Ui k="fieldSelectTool.box" plain /> and <Ui k="fieldSelectTool.lasso" plain /> buttons.
 2. Under <Ui k="timeline.startFlagPositions.always" />, choose who gets <Ui k="timeline.startFlagPositions.dots" /> and <Ui k="timeline.startFlagPositions.paths" />: <Ui k="timeline.startFlagPositions.level.off" />, <Ui k="timeline.startFlagPositions.level.selected" /> marchers, or <Ui k="timeline.startFlagPositions.level.all" />.
 3. Under <Ui k="timeline.startFlagPositions.hold" values={{ key: "N" }} /> (named for the key), choose what the field shows while you hold <Kbd action="toggleStartFlagPositions" />.
+
+On a tablet, the second section is labeled <Ui k="timeline.startFlagPositions.toggledHeading" /> until you use a hardware keyboard. To turn those settings on or off by touch, select the magnifying glass in the title bar and choose <Ui k="actions.ui.toggleStartFlagPositions" />.
 
 <Media
   id="timeline-start-flag-positions"

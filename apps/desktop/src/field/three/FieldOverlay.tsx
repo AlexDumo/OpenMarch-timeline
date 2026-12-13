@@ -65,6 +65,10 @@ import {
     placeGroupLabels,
 } from "@/shapes/field/groupDrawing";
 import { PivotHint } from "./PivotHint";
+import {
+    AgentHighlightBadge,
+    AgentHighlightRings,
+} from "./AgentHighlightOverlay";
 import HeldRolesChip, { HeldRolesChipBelowTip } from "./HeldRolesChip";
 import { useFieldUnderlayStore } from "@/field/editor/fieldUnderlayStore";
 import { useSelectionCoverStore } from "@/field/editor/selectionCoverStore";
@@ -336,8 +340,10 @@ export default function FieldOverlay({
                     />
                 )}
                 {propTool && <PropToolPreview tool={propTool} theme={theme} />}
+                <AgentHighlightRings marchers={marchers} items={items} />
                 <SplitMark />
             </svg>
+            <AgentHighlightBadge marchers={marchers} items={items} />
             {modeDrawing?.tip && (
                 <ModeTip tip={modeDrawing.tip} touch={touch} />
             )}

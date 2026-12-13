@@ -35,6 +35,14 @@ export default defineConfig(({ command }) => {
             ],
             extensions: [".js", ".ts", ".jsx", ".tsx", ".json"],
         },
+        build: {
+            rollupOptions: {
+                input: {
+                    main: path.join(__dirname, "index.html"),
+                    view3d: path.join(__dirname, "view3d.html"),
+                },
+            },
+        },
         // The model import worker's Draco decoder (fork #998)
         worker: { plugins: () => [modelImportWorker()] },
         plugins: [

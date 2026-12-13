@@ -268,6 +268,59 @@ const shots = [
             await film.hold(1.8);
         },
     },
+    {
+        id: "workspace-agent-request-card",
+        kind: "still",
+        // Title bar agent pill with a pending person-confirm request card underneath
+        async setup({ app, page, around, union, wait }) {
+            await toPage1(page, wait);
+            const showId = await app.evaluate(
+                ({ BrowserWindow, ipcMain }) =>
+                    new Promise((resolve, reject) => {
+                        const win = BrowserWindow.getAllWindows()[0];
+                        if (!win) {
+                            reject(new Error("no editor window"));
+                            return;
+                        }
+                        const callId = "docs_media_summary";
+                        const onResult = (_e, payload) => {
+                            if (payload?.callId !== callId) return;
+                            ipcMain.removeListener("agents:result", onResult);
+                            resolve(payload.result?.show?.id ?? null);
+                        };
+                        ipcMain.on("agents:result", onResult);
+                        win.webContents.send("agents:call", {
+                            callId,
+                            tool: "get_show_summary",
+                            args: {},
+                            client: "Claude Desktop",
+                            requester: "socket:docs-media",
+                        });
+                    }),
+            );
+            await app.evaluate(({ BrowserWindow }, id) => {
+                const win = BrowserWindow.getAllWindows()[0];
+                win?.webContents.send("agents:call", {
+                    callId: "docs_media_request_card",
+                    tool: "export_drill_charts",
+                    args: {
+                        show: id,
+                        individual_charts: true,
+                        view_from: "audience",
+                    },
+                    client: "Claude Desktop",
+                    requester: "socket:docs-media",
+                });
+            }, showId);
+            const pill = page.getByTestId("agent-indicator");
+            const card = page.getByTestId("agent-request-popover");
+            await card.waitFor({ timeout: 10000 });
+            await wait(600);
+            return {
+                box: union(await around(pill, 24), await around(card, 28)),
+            };
+        },
+    },
 ];
 
 export default shots;

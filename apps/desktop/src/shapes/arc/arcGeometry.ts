@@ -528,7 +528,7 @@ const degreesFrom = (a: XY, b: XY): number =>
  * The arc with its ends at `a` and `b`, its degrees and stretch kept: its ellipse turns with its
  * ends' line, so the arc looks the same, turned and sized to its new ends
  */
-function withEndsAt(p: LineParams, a: XY, b: XY): LineParams {
+export function withEndsAt(p: LineParams, a: XY, b: XY): LineParams {
     const [p0, p1] = p.points as [LinePoint, LinePoint];
     const turn = degreesFrom(a, b) - degreesFrom(p0, p1);
     const { ellipse, ...first } = p0;
@@ -774,6 +774,15 @@ export function withStretch(p: LineParams, stretch: number): LineParams {
     const k = stretch / now;
     // On a circle exactly, the arc drops its ellipse (onGuide)
     return rescaled(p, g, 1, k, 0, backOf(g, box));
+}
+
+/** The arc scaled about its guide's center so its width radius is `radius` (its stretch and sweep kept) */
+export function withArcRadius(p: LineParams, radius: number): LineParams {
+    const g = arcGuide(p);
+    if (!g || !(radius > 0) || !(g.rx > 0)) return p;
+    const scale = radius / g.rx;
+    if (Math.abs(scale - 1) < 1e-12) return p;
+    return onGuide(p, { ...g, rx: g.rx * scale, ry: g.ry * scale });
 }
 
 /** An arc drawn from `from` to `to`: its ends landed as a Line's, bowing a quarter turn left */
