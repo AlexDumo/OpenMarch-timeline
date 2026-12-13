@@ -1151,20 +1151,28 @@ Members who swap spots by hand on a later page, or slide round the shape, stand 
 spots there. As first written, a member was **here** only on its own listed spot, so the shape
 showed rings for them, or vanished when nobody was on their own spot (`boxesAt`, `here === 0`).
 
-- **Who fills a spot:** at a count the shape is only carried onto, a spot is filled by any
-  listed member standing on it. A spot is filled once; a second member on it is away. A spot whose
+- **Who fills a spot:** at a count the shape is only carried onto, a spot of the shape's mark
+  **in force** there (the latest mark of its `shape_key` at or before the count) is filled by any
+  listed member standing on it. An earlier mark replaced by a later mark of the same shape keeps
+  the own-spot rule, so members who left the later mark never bring the earlier one back as a
+  second shape. A spot is filled once; a second member on it is away. A spot whose
   marcher a later shape took stays **empty** and isn't filled. At the shape's own count nothing
   changes: only the member listed on a spot fills it, and anyone else is an open spot there.
 - **How it reads back:** the carried shape lists each member on the spot it stands on. The members
   on no spot are listed on the spots left open: their own spot first, then the open spots in
-  order, so a ring names who is missing. The stored mark is unchanged; this is how the shape is
-  read at that count.
+  order, so a ring names who is missing. A ring's status (§9.1) is still worked out against its
+  member's own spot in the mark, so a member who walked off a spot someone else then took still
+  says **left**. The stored mark is unchanged; this is how the shape is read at that count.
 - **Drags:** on a page the shape is only carried onto, a member dragged onto another member's spot
-  fills it and stays in the shape. Members swapped there by hand write nothing; only a member left
-  on no spot leaves, and the copy that saves lists the others where they landed.
+  fills it and stays in the shape. An edit that only moves members onto each other's spots there
+  writes nothing; only a member left on no spot leaves, and the copy that saves lists the others
+  where they landed. (One drag moves every selected marcher the same way, so swapping two members
+  by hand takes two drags: the first leaves a member on a filled spot, and it leaves.)
 - **The first edit** at a carried count (the floating editor, Remove from shape, a drag that
   moves the shape) saves the page's own mark with each member on the spot it stands on, so nobody
-  is sent back to the earlier mark's spot.
+  is sent back to the earlier mark's spot. When the save falls back onto the earlier mark itself
+  (a Held shape, #485, or Basic locking members), that mark keeps its own listing and only its
+  shape changes.
 - **Unchanged:** when every member stands on its own spot or on none, the shape reads back exactly
   as before. Statuses (§9.1) are worked out as before for each open spot's member. Make shape match
   previous page deletes the page's mark and puts its members back where the previous mark carries
