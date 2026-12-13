@@ -5,7 +5,7 @@
  * palette's "Walk round shape" runs it until the slide gesture (P7) does.
  */
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { createResolver, type ExactPath } from "@openmarch/core";
+import { createResolver, type ExactPath, type Resolver } from "@openmarch/core";
 import * as schema from "@om-electron/database/migrations/schema";
 import { readTimelineTables } from "@/timeline/timelineRows";
 import { isUngrouped } from "@/shapes/placed/placedBox";
@@ -31,6 +31,7 @@ import {
     type ShapeWalkLink,
     type WalkEndReason,
     type WalkSite,
+    walkLinkOf,
 } from "./shapeWalkUpkeep";
 import { setExactPathsInTransaction } from "./timelineExactPaths";
 import {
@@ -39,6 +40,10 @@ import {
     type TimelineMoveResult,
 } from "./timelineMoves";
 import { refuse } from "./timelineErrors";
+import { transactionWithHistory } from "./history";
+import { removeRouteInTransaction } from "./timelineRoutes";
+import type { KindLoop } from "@/shapes/geometry/loop";
+import type { XY } from "@/shapes/types";
 
 /** What writing a walk did */
 export interface ShapeWalkWritten {
@@ -208,47 +213,17 @@ export async function walkShapeRound({
     shapeKey: number;
     spots: number;
 }): Promise<ShapeWalkResult> {
-    const start = walkStartOf(target);
-    if (start === null) refuse("a walk round a shape needs a window or a page");
-    const end =
-        target.kind === "range"
-            ? target.end
-            : target.kind === "point" || target.kind === "count"
-              ? target.beat
-              : start;
-    const marks = (await marksOf(db, [shapeKey])).get(shapeKey) ?? [];
-    const mark = markInForce(marks, start);
-    if (!mark || isUngrouped(mark))
-        refuse("the shape isn't placed where the walk starts");
-    if (marks.some((m) => m.beat > start + 1e-9 && m.beat <= end + 1e-9))
-        refuse("the shape changes inside the walk");
-    const loop = loopOf(mark);
-    if (!loop) refuse("the shape has no loop to walk round");
-    const n = loopSpots(loop);
+    const { loop, n, members } = await shapeWalkStart({
+        db,
+        target,
+        shapeKey,
+    });
     if (!isWalkCount(n, spots))
         refuse(`a walk goes 1 to ${n * MAX_WALK_LAPS} spots round either way`);
-    // Each member's start spot, as the upkeep works it out (one resolver, only when carried)
-    const carried = !sameBeat(mark.beat, start);
-    const resolver = carried
-        ? createResolver((await readTimelineTables(db)).snapshot)
-        : null;
-    const positionAt: PositionAt = (m, beat) =>
-        resolver!.positionAt(m, beat) as [number, number];
-    const taken = claimedBy(db)(shapeKey);
-    const moves: { marcherId: number; x: number; y: number }[] = [];
-    for (const member of mark.members) {
-        if (carried && (await taken(member.marcherId, mark.beat, start)))
-            continue;
-        const slot = startSlot(
-            mark,
-            loop,
-            member.marcherId,
-            start,
-            positionAt,
-        )!;
+    const moves = members.map(({ marcherId, slot }) => {
         const at = loopSpot(loop, walkEndSlot(n, slot, spots))!;
-        moves.push({ marcherId: member.marcherId, x: at.x, y: at.y });
-    }
+        return { marcherId, x: at.x, y: at.y };
+    });
     let written: ShapeWalkWritten = { walking: [], straight: [] };
     const memberIds = new Set(moves.map((m) => m.marcherId));
     const result = await moveMarchersInTarget({
@@ -272,4 +247,275 @@ export async function walkShapeRound({
         },
     });
     return { ...written, moves: result };
+}
+
+/** Where a walk round a shape over a window starts (`shapeWalkStart`) */
+export interface ShapeWalkStart {
+    /** The window's start and end */
+    readonly start: number;
+    readonly end: number;
+    /** The shape's loop as it stands where the window starts, and its spots round */
+    readonly loop: KindLoop;
+    readonly n: number;
+    /**
+     * Each member walking from there, in the mark's listing: the slot it starts on (on a count the
+     * shape only carries, the spot it stands on) and where that is
+     */
+    readonly members: readonly {
+        readonly marcherId: number;
+        readonly slot: number;
+        readonly at: XY;
+    }[];
+}
+
+/**
+ * Where a walk of shape `shapeKey` over the edit window `target` starts: the shape as it stands
+ * where the window starts (its mark in force there), its loop, and each member's start spot, as
+ * the upkeep works them out. `positionAt` reads where a member stands on a count the shape only
+ * carries; without it one resolver is built from the rows, only when needed. Refused (`E-ARGS`)
+ * as `walkShapeRound` is: no window or page, the shape not placed there, a mark of it inside the
+ * window, or no loop.
+ */
+export async function shapeWalkStart({
+    db,
+    target,
+    shapeKey,
+    positionAt,
+}: {
+    db: DbConnection;
+    target: TimelineEditTarget;
+    shapeKey: number;
+    positionAt?: PositionAt;
+}): Promise<ShapeWalkStart> {
+    const start = walkStartOf(target);
+    if (start === null) refuse("a walk round a shape needs a window or a page");
+    const end =
+        target.kind === "range"
+            ? target.end
+            : target.kind === "point" || target.kind === "count"
+              ? target.beat
+              : start;
+    const marks = (await marksOf(db, [shapeKey])).get(shapeKey) ?? [];
+    const mark = markInForce(marks, start);
+    if (!mark || isUngrouped(mark))
+        refuse("the shape isn't placed where the walk starts");
+    if (marks.some((m) => m.beat > start + 1e-9 && m.beat <= end + 1e-9))
+        refuse("the shape changes inside the walk");
+    const loop = loopOf(mark);
+    if (!loop) refuse("the shape has no loop to walk round");
+    const n = loopSpots(loop);
+    // Each member's start spot, as the upkeep works it out (one resolver, only when carried)
+    const carried = !sameBeat(mark.beat, start);
+    const snapshot =
+        carried && !positionAt ? (await readTimelineTables(db)).snapshot : null;
+    let resolver: Pick<Resolver, "positionAt"> | null = null;
+    const at: PositionAt =
+        positionAt ??
+        ((m, beat) => {
+            resolver ??= createResolver(snapshot!);
+            return resolver.positionAt(m, beat) as [number, number];
+        });
+    const taken = claimedBy(db)(shapeKey);
+    const members: { marcherId: number; slot: number; at: XY }[] = [];
+    for (const member of mark.members) {
+        if (carried && (await taken(member.marcherId, mark.beat, start)))
+            continue;
+        const slot = startSlot(mark, loop, member.marcherId, start, at)!;
+        const spot = loopSpot(loop, slot)!;
+        members.push({
+            marcherId: member.marcherId,
+            slot,
+            at: { x: spot.x, y: spot.y },
+        });
+    }
+    return { start, end, loop, n, members };
+}
+
+/** The walk round shape `shapeKey` ending at `end`: its routes, walkers and spots (`walkAt`) */
+export interface ShapeWalkHere {
+    readonly spots: number;
+    readonly routeIds: readonly number[];
+    readonly marcherIds: readonly number[];
+}
+
+/**
+ * The walk round shape `shapeKey` over the moves ending at count `end`: its links' spots and
+ * routes, and who walks them (the founders of their lanes), or null when there's none. Only
+ * whole walks count: a part of one cut in two is left alone.
+ */
+export async function shapeWalkAt(
+    db: DbConnection | DbTransaction,
+    shapeKey: number,
+    end: number,
+): Promise<ShapeWalkHere | null> {
+    const S = schema.timeline_route_sources;
+    const L = schema.timeline_lanes;
+    const T = schema.timeline_transitions;
+    const A = schema.timeline_assignments;
+    const rows = await db
+        .select({ routeId: S.route_id, data: S.data, marcherId: A.marcher_id })
+        .from(S)
+        .innerJoin(L, eq(L.route_id, S.route_id))
+        .innerJoin(T, eq(T.id, L.transition_id))
+        .innerJoin(
+            A,
+            and(
+                eq(A.transition_id, T.id),
+                eq(A.slot_index, L.slot_index),
+                eq(A.start_beat, T.start_beat),
+            ),
+        )
+        .where(
+            and(
+                eq(S.kind, "recipe"),
+                sql`json_extract(${S.data}, '$.role') = ${SHAPE_WALK_ROLE}`,
+                sql`json_extract(${S.data}, '$.shapeKey') = ${shapeKey}`,
+                sql`abs(${T.end_beat} - ${end}) < 1e-9`,
+            ),
+        )
+        .orderBy(S.id)
+        .all();
+    const whole = rows.flatMap((r) => {
+        const link = walkLinkOf(r.data);
+        return link && !link.part ? [{ ...r, spots: link.spots }] : [];
+    });
+    if (whole.length === 0) return null;
+    return {
+        spots: whole[0]!.spots,
+        routeIds: [...new Set(whole.map((r) => r.routeId))],
+        marcherIds: [...new Set(whole.map((r) => r.marcherId))],
+    };
+}
+
+/**
+ * What the Follow tool's slide starts from (bean council D7, P7): where the walk starts
+ * (`shapeWalkStart`) and the walk there now, in spots (0 for none)
+ */
+export interface ShapeSlideBase extends ShapeWalkStart {
+    readonly shapeKey: number;
+    readonly stored: number;
+}
+
+/** What a slide of shape `shapeKey` over `target` starts from (`ShapeSlideBase`); refused as `shapeWalkStart` */
+export async function readShapeSlide(args: {
+    db: DbConnection;
+    target: TimelineEditTarget;
+    shapeKey: number;
+    positionAt?: PositionAt;
+}): Promise<ShapeSlideBase> {
+    const start = await shapeWalkStart(args);
+    const here = await shapeWalkAt(args.db, args.shapeKey, start.end);
+    return { ...start, shapeKey: args.shapeKey, stored: here?.spots ?? 0 };
+}
+
+/**
+ * **The slide** (bean council D7, P7), written: shape `shapeKey`'s members each go `spots` spots
+ * round it over the window `target`, as one undo step (`walkShapeRound`). A slide of 0 puts them
+ * back on their own spots: the walk there goes, and each walks to the spot it started on (one undo
+ * step; nothing when there was no walk).
+ */
+export async function slideShapeRound({
+    db,
+    target,
+    shapeKey,
+    spots,
+}: {
+    db: DbConnection;
+    target: TimelineEditTarget;
+    shapeKey: number;
+    spots: number;
+}): Promise<ShapeWalkResult> {
+    if (spots !== 0)
+        return await walkShapeRound({ db, target, shapeKey, spots });
+    const { end, members } = await shapeWalkStart({ db, target, shapeKey });
+    const here = await shapeWalkAt(db, shapeKey, end);
+    if (!here)
+        return {
+            walking: [],
+            straight: [],
+            moves: await moveMarchersInTarget({ db, target, moves: [] }),
+        };
+    const moves = await moveMarchersInTarget({
+        db,
+        target,
+        moves: members.map(({ marcherId, at }) => ({
+            marcherId,
+            x: at.x,
+            y: at.y,
+        })),
+        keepUnchanged: true,
+        // The walk there goes with it: each member walks straight back to its own spot
+        afterWrite: async (tx, beat) => {
+            const now = await shapeWalkAt(tx, shapeKey, beat);
+            for (const routeId of now?.routeIds ?? [])
+                await removeRouteInTransaction({ tx, routeId });
+            return (now?.routeIds.length ?? 0) > 0;
+        },
+    });
+    return { walking: [], straight: [], moves };
+}
+
+/**
+ * **Remove trail** on a walk round a shape (bean council D7, P7): its routes go, so each member
+ * walks straight to the same end spot, one undo step. `routeIds` are the walk's (`shapeWalkAt`,
+ * `shownWalkOf`). Resolves to who walks straight now.
+ */
+export async function removeShapeWalk({
+    db,
+    routeIds,
+}: {
+    db: DbConnection;
+    routeIds: readonly number[];
+}): Promise<{ marcherIds: number[] }> {
+    return await transactionWithHistory(db, "removeTrail", async (tx) => {
+        const marcherIds = new Set<number>();
+        for (const routeId of new Set(routeIds))
+            for (const m of (await removeRouteInTransaction({ tx, routeId }))
+                .marcherIds)
+                marcherIds.add(m);
+        return { marcherIds: [...marcherIds].sort((a, b) => a - b) };
+    });
+}
+
+/** A walk round a shape shown for the selected marchers' own paths (`shownWalkOf`) */
+export interface ShownWalk {
+    readonly shapeKey: number;
+    readonly spots: number;
+    readonly routeIds: readonly number[];
+}
+
+/**
+ * The walk round a shape that the routes `routeIds` are (the selected marchers' own paths), or null
+ * when they aren't all linked to one shape's walk: then they're own paths like any other
+ */
+export async function shownWalkOf(
+    db: DbConnection | DbTransaction,
+    routeIds: readonly number[],
+): Promise<ShownWalk | null> {
+    const ids = [...new Set(routeIds)];
+    if (ids.length === 0) return null;
+    const S = schema.timeline_route_sources;
+    const rows = await db
+        .select({ routeId: S.route_id, data: S.data })
+        .from(S)
+        .where(
+            and(
+                inArray(S.route_id, ids),
+                eq(S.kind, "recipe"),
+                sql`json_extract(${S.data}, '$.role') = ${SHAPE_WALK_ROLE}`,
+            ),
+        )
+        .all();
+    const links = new Map<number, { shapeKey: number; spots: number }>();
+    for (const r of rows) {
+        const link = walkLinkOf(r.data);
+        if (link) links.set(r.routeId, link);
+    }
+    const first = links.get(ids[0]!);
+    if (
+        !first ||
+        !ids.every((id) => links.get(id)?.shapeKey === first.shapeKey)
+    )
+        return null;
+    return { shapeKey: first.shapeKey, spots: first.spots, routeIds: ids };
 }
