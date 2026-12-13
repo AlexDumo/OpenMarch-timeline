@@ -100,7 +100,7 @@ function invalid(param: string, expected: string) {
 }
 
 /** Page and count metadata for `beat`, matching `list_cues` / `get_context` */
-export function momentForBeat(
+function momentForBeat(
     beat: number,
     flags: readonly PageFlag<{
         readonly id: number;

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
     createResolver,
+    type LaneRow,
     type SpanInfo,
     type TimelineSnapshot,
 } from "@openmarch/core";
@@ -8,16 +9,22 @@ import tolgee from "@/global/singletons/Tolgee";
 import { db } from "@/global/database/db";
 import { ReadableCoords } from "@/global/classes/ReadableCoords";
 import { refuse } from "@/commands/runCommand";
-import { atSchema, playheadOfAt } from "@/commands/cueAt";
+import { atSchema, momentOfIndex, playheadOfAt } from "@/commands/cueAt";
 import { AGENT_HOLD_STYLES } from "@/commands/holds";
 import { performerIds } from "@/commands/paths";
-import { readPlacedShapesAt } from "@/commands/shapeHelpers";
+import { placedShapesFromSnapshot } from "@/commands/shapeHelpers";
 import { withTimelineWriteLock } from "@/db-functions/history";
+import { readAllShapeRecipes } from "@/db-functions/shapeRecipes";
+import { readTimelineEndBeats } from "@/db-functions/timelines";
 import {
     isInsideHeldMark,
     readHeldMarks,
 } from "@/db-functions/timelineHeldArrival";
-import { marcherStateAt, readMarcherState } from "@/timeline/marcherState";
+import {
+    marcherStateAt,
+    marksByMarcher,
+    readMarcherState,
+} from "@/timeline/marcherState";
 import { readShowTiming } from "@/timeline/showTiming";
 import { resolverSpans } from "@/timeline/timelineStore";
 import { timelineStepSize } from "@/timeline/timelinePaths";
@@ -33,7 +40,6 @@ import {
     type AgentToolSpec,
 } from "../agentTool";
 import { fieldProperties, spotOf } from "./readTools";
-import { momentForBeat } from "./shapeTools";
 
 /**
  * `get_motion` (agent gap audit R2): where performers stand at any count, and what the timeline
@@ -44,7 +50,10 @@ import { momentForBeat } from "./shapeTools";
  * (`timelineStepSize`, the Inspector's). Opens no history step.
  */
 
-/** Rows one call returns when `performers` is left out; name performers to read the rest */
+/**
+ * Rows one call returns when `performers` is left out (the first ones by id); name performers to
+ * read the rest. A list the agent names is read whole.
+ */
 export const MOTION_ROW_CAP = 300;
 
 const params = z
@@ -108,28 +117,61 @@ const output = readResultSchema({
     more: z.number().int().optional(),
 });
 
-/** The move a span belongs to (its transition) and how it walks: its style, or its lane's path */
-function moveOf(host: TimelineSnapshot, s: SpanInfo) {
+/** The show's lanes by (transition, slot), and how many lanes each route has: read once a call */
+export function laneIndex(host: TimelineSnapshot) {
+    const bySlot = new Map<string, LaneRow>();
+    const perRoute = new Map<number, number>();
+    for (const lane of Object.values(host.lanes ?? {})) {
+        bySlot.set(`${lane.transition}:${lane.slot}`, lane);
+        perRoute.set(lane.route, (perRoute.get(lane.route) ?? 0) + 1);
+    }
+    return { bySlot, perRoute };
+}
+
+/**
+ * The move a span belongs to (its transition) and how it walks, as the resolver walks it
+ * (`walkedPoint`, R-10, R-11): a lane first, whatever the style; a performer joining or resuming
+ * partway walks straight along a follow-the-leader trail or a lane; a lane is a `group` path
+ * only while its route has other lanes (a one-lane route is a Detached or loose copy, the
+ * performer's own path, as the path editor shows it).
+ */
+export function moveOf(
+    host: TimelineSnapshot,
+    lanes: ReturnType<typeof laneIndex>,
+    s: SpanInfo,
+) {
     const transition =
         s.transitionId === null ? undefined : host.transitions[s.transitionId];
     if (!transition) return undefined;
-    const lane = Object.values(host.lanes ?? {}).find(
-        (l) => l.transition === transition.id && l.slot === s.slot,
-    );
+    const lane = lanes.bySlot.get(`${transition.id}:${s.slot}`);
+    const founding = s.kind === "founding";
     const path: (typeof PATHS)[number] =
-        transition.style === "follow_the_leader"
-            ? "follow"
+        lane && founding
+            ? host.routes?.[lane.route]?.exact
+                ? "exact"
+                : lane.offset !== null &&
+                    (lanes.perRoute.get(lane.route) ?? 0) >= 2
+                  ? "group"
+                  : "drawn"
             : lane
-              ? host.routes?.[lane.route]?.exact
-                  ? "exact"
-                  : lane.offset !== null
-                    ? "group"
-                    : "drawn"
-              : transition.style === "arc"
-                ? "arc"
-                : "straight";
+              ? "straight"
+              : transition.style === "follow_the_leader"
+                ? founding
+                    ? "follow"
+                    : "straight"
+                : transition.style === "arc"
+                  ? "arc"
+                  : "straight";
     return { start_beat: transition.start, end_beat: transition.end, path };
 }
+
+/** A moment as `at` reads back: the page and count `get_motion` takes again */
+const atOf = (moment: ReturnType<typeof momentOfIndex>) => ({
+    beat: moment.beat,
+    page_id: moment.pageId === null ? null : encodeId("pg", moment.pageId),
+    page_name: moment.pageName,
+    count: moment.count,
+});
 
 const styleName = (style: unknown) =>
     (Object.keys(AGENT_HOLD_STYLES) as (keyof typeof AGENT_HOLD_STYLES)[]).find(
@@ -141,31 +183,43 @@ async function runGetMotion(args: Record<string, unknown>) {
     const parsed = checkAgentParams(params, args);
     if ("refusal" in parsed) return { result: parsed.refusal };
     const field = await fieldProperties();
-    // One moment: every write started before this has committed
-    const read = await withTimelineWriteLock(async () => {
-        const { pages } = await readShowTiming(db);
-        const flags = pageFlags(pages);
-        const head = playheadOfAt(parsed.data.at, flags);
-        if ("refusal" in head) return head;
-        const { snapshot: host } = await readTimelineTablesSnapshot(db);
-        const resolver = createResolver(host);
-        const [marks, shapes] = await Promise.all([
-            readHeldMarks(db, parsed.data.performers),
-            readPlacedShapesAt(db, head.playhead, resolver),
-        ]);
-        return {
-            pages,
-            flags,
-            beat: head.playhead,
-            host,
-            resolver,
-            marks,
-            shapes,
-        };
-    });
-    if ("refusal" in read)
-        return { result: agentRefusal(read.refusal, params) };
-    const { pages, flags, beat, host, resolver, marks, shapes } = read;
+    // One moment: every write started before this has committed. Only the reads hold the lock;
+    // the resolver and the shapes are worked out after, so the person's writes wait less.
+    const { pages, host, marks, recipes, ends } = await withTimelineWriteLock(
+        async () => {
+            const [{ pages }, { snapshot: host }, marks, recipes] =
+                await Promise.all([
+                    readShowTiming(db),
+                    readTimelineTablesSnapshot(db),
+                    readHeldMarks(db, parsed.data.performers),
+                    readAllShapeRecipes(db),
+                ]);
+            const ends =
+                recipes.length === 0
+                    ? new Map<number, number>()
+                    : await readTimelineEndBeats(
+                          db,
+                          recipes.flatMap((r) =>
+                              r.timelineId === null ? [] : [r.timelineId],
+                          ),
+                      );
+            return { pages, host, marks, recipes, ends };
+        },
+    );
+    const flags = pageFlags(pages);
+    const head = playheadOfAt(parsed.data.at, flags);
+    if ("refusal" in head)
+        return { result: agentRefusal(head.refusal, params) };
+    const beat = head.playhead;
+    const resolver = createResolver(host);
+    // The saved show, as every other field here reads it (not an isolated move's plan)
+    const shapes = placedShapesFromSnapshot(
+        recipes,
+        ends,
+        beat,
+        resolver,
+        null,
+    );
 
     const everyone = resolver.marcherIds();
     const known = new Set(everyone);
@@ -186,7 +240,7 @@ async function runGetMotion(args: Record<string, unknown>) {
             ),
         };
     const asked = parsed.data.performers ?? everyone;
-    const ids = asked.slice(0, MOTION_ROW_CAP);
+    const ids = parsed.data.performers ?? everyone.slice(0, MOTION_ROW_CAP);
     const shapeOf = new Map(
         shapes.flatMap((box) =>
             box.recipe.members.map(
@@ -199,9 +253,11 @@ async function runGetMotion(args: Record<string, unknown>) {
         (f) => f.range && f.range.start < beat && beat <= f.range.end,
     );
     ReadableCoords.setFieldProperties(field);
+    const lanes = laneIndex(host);
+    const marksOf = marksByMarcher(marks);
     const performers = ids.map((id) => {
         const spans = resolverSpans(resolver, id);
-        const own = marks.filter((m) => m.marcherId === id);
+        const own = marksOf.get(id) ?? [];
         const state =
             index < 0 && beat <= 1
                 ? "defined" // the starting spots: everyone is Defined there, always
@@ -216,7 +272,7 @@ async function runGetMotion(args: Record<string, unknown>) {
         );
         const move =
             (state === "defined" || state === "moving") && moving
-                ? moveOf(host, moving)
+                ? moveOf(host, lanes, moving)
                 : undefined;
         const mark =
             state === "held"
@@ -264,7 +320,7 @@ async function runGetMotion(args: Record<string, unknown>) {
                     : "agents.tools.motion.summary",
                 { count: performers.length, more },
             ),
-            at: momentForBeat(beat, flags),
+            at: atOf(momentOfIndex(beat, flags)),
             performers,
             ...(more > 0 ? { more } : {}),
         },

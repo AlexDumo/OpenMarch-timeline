@@ -1,6 +1,7 @@
 import { z } from "zod";
 import tolgee from "@/global/singletons/Tolgee";
 import { db } from "@/global/database/db";
+import { withTimelineWriteLock } from "@/db-functions/history";
 import { readTempo } from "@/commands/setTempo";
 import { resolveSpan, spanWhen } from "@/commands/whenSpan";
 import { meterLabel, readMeters } from "@/tempo/meters";
@@ -74,28 +75,29 @@ const round = (value: number, places = 1) =>
 async function runGetMusic(args: Record<string, unknown>) {
     const parsed = checkAgentParams(params, args);
     if ("refusal" in parsed) return { result: parsed.refusal };
-    const { data, flags } = await readTempo(db);
-    // The spec beats `[from, to)` asked about: count k of a page is its box's start + k - 1
-    let from = 1;
-    let to = data.durations.length;
-    if (parsed.data.when) {
-        const span = await resolveSpan(parsed.data.when, db);
-        if ("refusal" in span)
-            return { result: agentRefusal(span.refusal, params) };
-        if (span.kind === "pages") {
-            from = span.pages[0]!.start;
-            to = span.pages.at(-1)!.end;
-        } else if (span.kind === "window") {
-            from = span.start;
-            to = span.end;
-        }
-    }
+    const { when } = parsed.data;
+    // One moment: every write started before this has committed
+    const read = await withTimelineWriteLock(async () => ({
+        tempo: await readTempo(db),
+        span: when && (await resolveSpan(when, db, { readOnly: true })),
+    }));
+    const { data, flags } = read.tempo;
+    if (read.span && "refusal" in read.span)
+        return { result: agentRefusal(read.span.refusal, params) };
+    // The spec beats `[start, end)` asked about, each page's own (count k of a page is its box's
+    // start + k - 1): pages not asked for between them are left out
+    const ranges: readonly { start: number; end: number }[] =
+        read.span?.kind === "pages"
+            ? read.span.pages
+            : read.span?.kind === "window"
+              ? [read.span]
+              : [{ start: 1, end: data.durations.length }];
     // The measures set_tempo can name: those starting on a count of the show
     const all = data.measures.filter(
         (m) => m.start >= 1 && m.start < data.durations.length,
     );
     const meters = readMeters(data.measures);
-    const meterOf = new Map(data.measures.map((m, i) => [m, meters[i]!]));
+    const indexOf = new Map(data.measures.map((m, i) => [m, i]));
     /** Spec beat `b` as a measure and count */
     const inMusic = (b: number) => {
         const m =
@@ -107,11 +109,13 @@ async function runGetMusic(args: Record<string, unknown>) {
         laneTempos(data.durations, units, data.holds, data.durations.length),
         laneChangesOf(data, units),
     );
-    const overlaps = (start: number, end: number) => start < to && from < end;
+    const overlaps = (start: number, end: number) =>
+        ranges.some((r) => start < r.end && r.start < end);
     const measures = all
         .filter((m) => overlaps(m.start, m.start + m.counts))
         .map((m) => {
-            const meter = meterOf.get(m)!;
+            const i = indexOf.get(m)!;
+            const meter = meters[i]!;
             const flag = flags.find(
                 (f) =>
                     f.range &&
@@ -133,7 +137,10 @@ async function runGetMusic(args: Record<string, unknown>) {
                               : { grouping: meter.meter.grouping.join("+") }),
                       }
                     : {}),
-                ...(meter.short ? { short: true as const } : {}),
+                // As Edit music marks it: the show's last measure runs on, so it never is
+                ...(meter.short && data.measures[i + 1]
+                    ? { short: true as const }
+                    : {}),
                 ...(m.mark ? { rehearsal_mark: m.mark } : {}),
             };
         });
@@ -151,7 +158,7 @@ async function runGetMusic(args: Record<string, unknown>) {
                   : ("steady" as const),
         }));
     const fermatas = [...data.holds]
-        .filter((b) => b >= from && b < to)
+        .filter((b) => ranges.some((r) => b >= r.start && b < r.end))
         .sort((a, b) => a - b)
         .map((b) => ({ ...inMusic(b), seconds: round(data.durations[b]!, 2) }));
     return {
