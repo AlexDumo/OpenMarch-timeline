@@ -57,9 +57,17 @@ import {
 import type { BlobLight } from "@/view3d/core/environment";
 import { BlobShadows } from "./blobShadows";
 import { STAND_Y } from "../performerData";
-import { holdId } from "@/view3d/core/instruments/holds";
+import { PIT_PLAYING, holdId } from "@/view3d/core/instruments/holds";
+import { pitMallets } from "@/view3d/core/pit/mallets";
+import { hairColor, hairPiece, wearsHair } from "@/view3d/core/marchers/hair";
 import type { LoadedBody } from "./marcherAssets";
-import { instrumentMaterial } from "./instrumentGeometry";
+import {
+    bodyFrames,
+    instrumentMaterial,
+    piecesGeometry,
+} from "./instrumentGeometry";
+import { poseArms } from "./armPose";
+import { WornSet, hairMaterial } from "./wornSet";
 import { HornSet, heldLooks } from "./hornSet";
 import { SilkSet, silkMaterial, type SilkMotionFrame } from "./silkSet";
 import { NO_FLAG_TILES, type FlagTiles } from "./flagDesigns";
@@ -78,6 +86,9 @@ import {
     platformWeight,
     type PlatformRig,
 } from "./platformClip";
+
+/** Where pieces built in the body's frame ride (`bodyFrames`). */
+type BodyFrames = ReturnType<typeof bodyFrames>;
 
 /** The neck and head bones, as the bake names them (`HEAD_BONES` in `composeMath.ts`). */
 const NECK_BONE = "DEF-spine004";
@@ -348,6 +359,12 @@ export class MarcherBodies {
     private readonly silks: SilkSet | null;
     /** The shakos' plumes, one mesh for the band (`plumeSet.ts`). */
     private readonly plumes: PlumeSet | null = null;
+    /** The pit's mallets, in the hands of the slots playing (`setPlaying`). */
+    private readonly mallets: WornSet;
+    /** Short hair on the bare heads, at high quality (`core/marchers/hair.ts`). */
+    private readonly hair: WornSet | null;
+    /** Per slot: 1 while it plays a pit instrument (`setPlaying`). */
+    private readonly playingOf: Uint8Array;
     private readonly blockSource: THREE.BufferGeometry | null = null;
     /** Blob shadows at the feet (`blobShadows.ts`). */
     private readonly contact: BlobShadows;
@@ -482,6 +499,48 @@ export class MarcherBodies {
             quality,
             flagTiles,
         );
+        this.playingOf = new Uint8Array(looks.length);
+        // pieces built in the body's frame at the playing pose: the mallets in its hands, hair at bind
+        const skeleton = anyBody.mesh.skeleton;
+        const onBody = bodyFrames(skeleton, poseArms(skeleton, PIT_PLAYING));
+        this.mallets = this.buildMallets(onBody, looks.length);
+        this.hair = quality === "high" ? this.buildHair(onBody, looks) : null;
+    }
+
+    /** The mallets, one per hand, for any slot that may play: drawn only while it does. */
+    private buildMallets(onBody: BodyFrames, count: number): WornSet {
+        const material = instrumentMaterial(this.composer);
+        this.materials.push(material);
+        const source = piecesGeometry(pitMallets(), onBody);
+        const slots = Array.from({ length: count }, (_, i) => i);
+        const set = new WornSet(source, slots, material, "view3d-mallets");
+        this.group.add(set.mesh);
+        return set;
+    }
+
+    /**
+     * Short hair on every slot whose look wears no hat (`wearsHair`), each
+     * in its own color; null when every head is covered. Not on the block
+     * bodies, whose head is a box.
+     */
+    private buildHair(
+        onBody: BodyFrames,
+        looks: readonly MarcherSlotLook[],
+    ): WornSet | null {
+        const slots: number[] = [];
+        const colors: number[] = [];
+        looks.forEach((l, slot) => {
+            if (!wearsHair(l.uniform)) return;
+            slots.push(slot);
+            colors.push(hairColor(l.body.skinTone, slot));
+        });
+        if (slots.length === 0) return null;
+        const material = hairMaterial(this.composer);
+        this.materials.push(material);
+        const source = piecesGeometry([hairPiece()], onBody);
+        const set = new WornSet(source, slots, material, "view3d-hair", colors);
+        this.group.add(set.mesh);
+        return set;
     }
 
     /**
@@ -592,11 +651,13 @@ export class MarcherBodies {
         return row;
     }
 
-    /** Draw calls this set issues per frame: a body mesh per group, plus the plumes, instruments and silks. */
+    /** Draw calls this set issues per frame: a body mesh per group, plus the plumes, hair, mallets in use, instruments and silks. */
     get drawCalls(): number {
         return (
             this.entries.length +
             (this.plumes?.drawCalls ?? 0) +
+            (this.hair ? 1 : 0) +
+            (this.mallets.mesh.count > 0 ? 1 : 0) +
             (this.horns?.drawCalls ?? 0) +
             (this.silks?.drawCalls ?? 0)
         );
@@ -610,6 +671,11 @@ export class MarcherBodies {
     /** Sets what slot `slot`'s Feet play; call when its clip changes. */
     setClip(slot: number, clip: FeetPlay): void {
         this.composer.writeFeet(slot, clip);
+    }
+
+    /** Whether slot `slot` plays a pit instrument now: its hands hold the mallets. */
+    setPlaying(slot: number, playing: boolean): void {
+        this.playingOf[slot] = playing ? 1 : 0;
     }
 
     /** Sets what slot `slot`'s Horn/Equipment channel plays; null follows the Feet. */
@@ -738,6 +804,15 @@ export class MarcherBodies {
             mesh.instanceMatrix.needsUpdate = true;
         }
         this.plumes?.writeFrame(xz, heading, placed, this.scaleOf, lift);
+        this.hair?.writeFrame(xz, heading, placed, this.scaleOf, lift, null);
+        this.mallets.writeFrame(
+            xz,
+            heading,
+            placed,
+            this.scaleOf,
+            lift,
+            this.playingOf,
+        );
         this.horns?.writeFrame(
             xz,
             heading,
@@ -767,6 +842,8 @@ export class MarcherBodies {
             mesh.dispose();
         }
         this.plumes?.dispose();
+        this.hair?.dispose();
+        this.mallets.dispose();
         this.horns?.dispose();
         this.silks?.dispose();
         for (const m of this.materials) m.dispose();
