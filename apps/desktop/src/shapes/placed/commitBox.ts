@@ -27,6 +27,7 @@ import type { PlacedBox } from "./placedBox";
 import { placedOrderChoice } from "./placedOrder";
 import { useSavingBoxStore } from "./boxSelectionStore";
 import { placedBoxesAt, placedBoxesRead } from "./placedBoxStore";
+import { drawnTurnOf, turnSwept, withDrawnTurn } from "../frame/drawnTurn";
 import { shapeEditPlan } from "./shapeEditPlan";
 import { recipeCount } from "./recipeCount";
 import {
@@ -115,6 +116,8 @@ export function commitBox(
 ): Promise<void> {
     const field = currentShapeField();
     if (!field) return Promise.resolve();
+    // How far this edit turned the shape as drawn, from the shape it started from
+    const swept = turnSwept(box.params, params);
     // Laid out again from where they come from (an order picked, Recalculate): read as the open
     // shape reads them, the Line each stood on at the start flag included (09-who-goes-where.md)
     const sources =
@@ -153,9 +156,15 @@ export function commitBox(
             await placedBoxesRead();
             // Ungrouped meanwhile (or every member taken by another shape): nothing to edit
             if (!shownStill(box, at.beat)) return;
+            const stored = withSlots(storedBox(box, at.beat), slots);
             await saveBox(
-                withSlots(storedBox(box, at.beat), slots),
-                params,
+                stored,
+                // The turn this edit drew, onto the shape as stored now: a save before this one
+                // may have given this page its own mark (`drawnTurn.ts`)
+                withDrawnTurn(
+                    params,
+                    (drawnTurnOf(stored.params) ?? 0) + swept,
+                ),
                 at,
                 queryClient,
                 layOutAgain,

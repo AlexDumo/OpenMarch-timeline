@@ -4101,3 +4101,54 @@ open its own lab number.
 | EP-S2 | **Write.** `setExactPath` stores a path for one marcher's move on its own lane: a new route, the own lane's route in place (keeping its id), or a group path's lane re-pointed at a new route. It is refused as drawing a path is (not in the move, following the leader, taken over at the start, a shared spot), and when the path breaks EP-1 to EP-6 or its last key isn't the move's length (EP-5). One undo step. |
 | EP-S3 | **Ends.** The stored path never changes when a spot moves: EP-F applies at play time, so its keys stay as written (QA-EP-5). |
 | EP-S4 | **Edits.** A rewrite of the route's drawn geometry (point drag, Corner/Smooth, Re-fit) is refused: "Exact paths are fixed. Redraw the path to change it." Drawing the marcher's path again replaces it with a drawn one. Remove path and deleting the move remove it. Split at the playhead cuts it by EP-T; each half is retimed to its move if the path's length wasn't the move's, and a half that only stands still gets no path. A range edit (resize, the page ripple) retimes it by EP-T; shifting a move in time changes no key. |
+
+## Appendix N: Design change: frames (R-21, bean council D1)
+
+**Change (bean council D1, 2026-12-13; [ADR 0016](../adr/0016-moves-follow-drawn-paths.md)
+amendment of the same day):** a route may carry a **frame**, saved motion that the walk on the
+route rides, so a shape can turn, drift and scale while its members walk. This appendix is the
+resolver's part (plan P1): reading, checking, playing and exporting a frame. No app procedure
+writes one yet; that is P4.
+
+### N.1 The frame
+
+```ts
+interface RouteFrame {
+    at: XY;        // the pivot at the move's start
+    to: XY;        // the pivot at the move's end
+    turn: number;  // radians turned over the move, not wrapped: 2π + π/2 is 450°
+    scale?: XY;    // [kx, ky] reached at the move's end, along `axis` and across it; default [1, 1]
+    axis?: number; // radians: the direction kx stretches along, at the start; default 0
+}
+```
+
+A positive `turn` turns +x toward +y: clockwise on screen, since y points down.
+
+| ID | Rule |
+| --- | --- |
+| R-21.1 | **Push.** `push(p, x) = at + (to − at)·p + R(turn·p)·R(axis)·diag(1 + (kx − 1)·p, 1 + (ky − 1)·p)·R(−axis)·(x − at)`, with `R(θ)` the turn by `θ`. `push(0, x)` is `x`. |
+| R-21.2 | **Pull.** `pull(y)` is the inverse of `push(1, ·)`: where a point that ends at `y` sat at the start. |
+| R-21.3 | **Play.** A founding span on a slot whose lane's route has a frame plays `push(p, walk(A, pull(B), p))`, with `walk` the lane's own walk (own path, group path, exact path by EP-S1, straight) worked out in the start pose. `p ≤ 0` gives `A` and `p ≥ 1` gives `B` exactly. A join or resume walks straight, as on any lane. |
+| R-21.4 | **Follow the leader.** When a follow move's trail route has a frame, the trail runs to the members' end spots pulled into the start pose (R-21.2), and each member's point on it is pushed. The members' targets stay their field spots. |
+| R-21.5 | **Checks** (`E-R1`, path `frame.<key>`). `at` and `to` are points within bounds; `turn` is finite with `abs(turn) ≤ 4π`; each scale factor is between 1/64 and 64, so a flip is refused; `axis` is finite with `abs(axis) ≤ 2π`; no other key. |
+| R-21.6 | **Split.** `splitFrame(f, s)`, `0 < s < 1`, with `c = at + (to − at)·s` and `k₁ = 1 + (k − 1)·s` per factor: the first half is `{at, to: c, turn: turn·s, scale: k₁, axis}`, the second `{at: c, to, turn: turn·(1 − s), scale: k / k₁, axis: axis + turn·s}` (the axis wrapped to `(−π, π]`). The first half's `push(u, ·)` is the whole's `push(s·u, ·)`, and a straight walk in the halves replays the whole move. |
+| R-21.7 | **Exports (R-20).** A rider whose own walk has no length walks a straight line when the frame doesn't turn or the rider is the pivot (nothing, when it doesn't move), and a circle round the pivot when `to = at` and nothing stretches: R-20 writes that as arcs of at most a quarter turn, so the exact-path export (EP-C) writes true arcs (EP-3). Any other framed walk is one sampled piece within `WALKED_SAMPLE_TOLERANCE`. |
+| R-21.8 | **Parity.** A route without a frame resolves, walks and exports bit for bit as before, and the frame code is never reached. |
+
+### N.2 Tests
+
+- A quarter turn about a fixed pivot equals R-8's arc with `k = −tan(turn/4)/2`, within 10⁻⁹; a
+  gate turn leaves the pivot member exactly still; drift and scale with no turn walk a straight
+  line; 450° comes back to the start at `p = 0.8`; the ends are exact.
+- `splitFrame`'s halves replay the whole move (resolver and oracle).
+- The oracle (`oracle.ts`) has its own matrix form of R-21.1 and R-21.2 and agrees with the
+  resolver within 10⁻⁹ on random framed shows; invalidation (`notify`) of added, changed and
+  removed frames matches a fresh build bit for bit.
+- R-20 and the exact-path export: a fixed-pivot rider's export is one arc per quarter turn; every
+  framed show stays within the tolerances.
+- Parity: the golden, property, fuzz and export suites pass unchanged, and a spy shows the frame
+  code is never called without a frame. A one-off digest of every position, entry, diagnostic,
+  walked path and exact path over the existing shows was compared before and after when frames
+  were added (and again in review); it isn't kept as a test.
+
+The reference implementation in `docs/timeline/ref/` does not have frames yet.

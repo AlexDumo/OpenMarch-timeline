@@ -14,10 +14,12 @@ import {
 } from "../distribute/region";
 import type { ToolEnv } from "../tool/toolKind";
 import type { Slot } from "../types";
+import { pathLoop, type KindLoop } from "../geometry/loop";
 import {
     closedOutline,
     isClosed,
     lineFrame,
+    lineSegments,
     lineSpots,
     scaled,
     withGroups,
@@ -120,6 +122,16 @@ export function withFillInterval(
     const was = fillInterval(p, n);
     if (!(was > 0) || !(interval > 0)) return null;
     return scaled(p, interval / was, env);
+}
+
+/**
+ * A closed line's loop (`ToolKind.loop`), and so an Arc's and a Curve's: in Outline, along the line
+ * as drawn from slot 0's spot round through the rest, its corners kept, its arcs exact and its
+ * ellipses and smooth curves followed by the nearest arcs. Null for an open line and a filled one.
+ */
+export function lineLoop(p: LineParams, n: number): KindLoop | null {
+    if (n < 1 || !isClosed(p) || isFilled(p)) return null;
+    return pathLoop(lineSegments(p), lineFillSpots(p, n));
 }
 
 /** What a closed Line declares so the host can fill it (spec #385) */

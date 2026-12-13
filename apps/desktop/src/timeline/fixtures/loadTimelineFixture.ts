@@ -10,7 +10,18 @@ import {
     type TimelinePathParams,
 } from "@/db-functions/timelineTransitions";
 import { createTimelineAssignmentsInTransaction } from "@/db-functions/timelineAssignments";
-import type { PathParams, TransitionRow } from "@openmarch/core";
+import { assertValid } from "@/db-functions/timelineErrors";
+import {
+    markExactPathModelInTransaction,
+    markLaneModelInTransaction,
+} from "@/db-functions/timelineLanes";
+import {
+    checkExactPath,
+    validateLaneOffset,
+    validateRouteGeometry,
+    type PathParams,
+    type TransitionRow,
+} from "@openmarch/core";
 import type { FixtureTimeline, TimelineFixture } from "./fixtureTypes";
 
 /**
@@ -20,7 +31,9 @@ import type { FixtureTimeline, TimelineFixture } from "./fixtureTypes";
  * spots, as migration 0033 writes one into a stored shape: a stored follow-the-leader move needs a
  * trail (I-T5′). The fixture's timelines are moves drawn by hand (no page labels them), so their
  * layers are worked out from the rule when the edit ends (ADR 0012 §8.2). Existing rows are left alone, so a fixture can be loaded into any file; its
- * marchers get a drill prefix of their own, numbered after any that already use it.
+ * marchers get a drill prefix of their own, numbered after any that already use it. A fixture's
+ * routes and the lanes on them (spec v0.10 J.1) are written too, frames and exact paths included;
+ * a follow-the-leader trail route is not.
  */
 
 /** The drill prefix of fixture marchers. */
@@ -40,6 +53,8 @@ export interface LoadedTimelineFixture {
     transitions: Map<number, number>;
     timelines: Map<number, number>;
     assignments: Map<number, number>;
+    routes: Map<number, number>;
+    lanes: Map<number, number>;
 }
 
 /** The style a transition is stored with: follow-the-leader needs a trail, else it goes direct. */
@@ -107,6 +122,8 @@ export async function writeTimelineFixtureInTransaction({
         transitions: new Map(),
         timelines: new Map(),
         assignments: new Map(),
+        routes: new Map(),
+        lanes: new Map(),
     };
     const need = (map: Map<number, number>, id: number, what: string) => {
         const mapped = map.get(id);
@@ -172,6 +189,47 @@ export async function writeTimelineFixtureInTransaction({
     transitions.forEach((t, i) =>
         loaded.transitions.set(t.id, createdTransitions[i]!.id),
     );
+
+    // Routes, then the lanes that walk them (spec v0.10 J.1)
+    for (const [id, route] of Object.entries(show.routes ?? {})) {
+        assertValid(validateRouteGeometry(route.geometry), "route");
+        if (route.exact && checkExactPath(route.exact).length > 0)
+            throw new Error(
+                `${fixture.name}: route ${id} has a broken exact path`,
+            );
+        const created = (await tx
+            .insert(schema.timeline_routes)
+            .values({
+                geometry: JSON.stringify(route.geometry),
+                exact_path: route.exact ? JSON.stringify(route.exact) : null,
+            })
+            .returning()
+            .get())!;
+        loaded.routes.set(Number(id), created.id);
+    }
+    for (const [id, lane] of Object.entries(show.lanes ?? {})) {
+        assertValid(validateLaneOffset(lane.offset), "lane");
+        const created = (await tx
+            .insert(schema.timeline_lanes)
+            .values({
+                transition_id: need(
+                    loaded.transitions,
+                    lane.transition,
+                    "transition of lane",
+                ),
+                slot_index: lane.slot,
+                route_id: need(loaded.routes, lane.route, "route of lane"),
+                offset_x: lane.offset?.[0] ?? null,
+                offset_y: lane.offset?.[1] ?? null,
+                adjust: lane.adjust ? JSON.stringify(lane.adjust) : null,
+            })
+            .returning()
+            .get())!;
+        loaded.lanes.set(Number(id), created.id);
+    }
+    if (loaded.lanes.size > 0) await markLaneModelInTransaction(tx);
+    if (Object.values(show.routes ?? {}).some((r) => r.exact))
+        await markExactPathModelInTransaction(tx);
 
     // Assignments
     const createdAssignments = await createTimelineAssignmentsInTransaction({

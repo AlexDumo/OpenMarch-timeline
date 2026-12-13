@@ -131,3 +131,29 @@ the rules are in spec Appendix K.
   file's first Follow, by §3's rule.
 - **Refused until their steps:** splits, merge and Remove keyframe's join on a follow move, and
   Straight or Arc on it (Remove trail first).
+
+## Amendment: frames (bean council D1, 2026-12-13)
+
+Decided by the bean council's synthesis (D1) on the owner's standing brief; the rules are in spec
+Appendix N. This step (P1) only reads, checks, plays and exports a frame: no app procedure writes
+one yet.
+
+- **A route may carry a frame**, `geometry.frame = {at, to, turn, scale?, axis?}`: saved motion
+  that the walk on the route rides, so a shape can turn, drift and scale while its members walk. A
+  rider's position is `push(p, walk(A, pull(B), p))`: its own walk worked out in the start pose,
+  then carried by the frame. Both ends stay the stored spots exactly.
+- **One route per rider.** Each rider has its own lane and route, `{from: A, to: B, points: [],
+  frame}`, so I-LN4 holds and a hand-drawn path simply replaces that rider's route. A frame works
+  on every lane walk (own path, group path, exact path) and on a follow-the-leader trail route.
+- **Storage:** the frame is a key in the route's `geometry` JSON. No migration, no new table and
+  no file-version change in this step. ADR 0012 §8 stands: playback reads spots and routes, never
+  shape recipes.
+- **Limits** (E-R1): `abs(turn) ≤ 4π`, each scale factor between 1/64 and 64, `abs(axis) ≤ 2π`.
+  A zero or negative factor (a flip) is refused.
+- **Split** uses `splitFrame`, which cuts a frame into two frames that replay the whole move
+  exactly. The app's Split on a framed move arrives with the writer (P4).
+- **Exports:** a rider that stands still in a frame turning about a fixed pivot walks a true arc,
+  and R-20 and the exact-path export write it as arcs. Every other framed walk is sampled within
+  R-20's tolerance.
+- **Parity:** a route without a frame resolves, walks and exports bit for bit as before, and the
+  frame code is never reached (tests prove both).
