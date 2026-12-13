@@ -419,9 +419,17 @@ describe("the pit's playing pose", () => {
             expect(
                 out.tracks.some((t) => t.name === `${bone}.quaternion`),
             ).toBe(true);
-        const leg = out.tracks.find((t) => t.name === "DEF-thighL.quaternion");
-        expect(leg).toBe(
-            attention.tracks.find((t) => t.name === "DEF-thighL.quaternion"),
-        );
+        // the legs and the head are attention's own
+        for (const bone of ["DEF-thighL", "DEF-spine006"]) {
+            const name = `${bone}.quaternion`;
+            expect(out.tracks.find((t) => t.name === name)).toBe(
+                attention.tracks.find((t) => t.name === name),
+            );
+        }
+    });
+
+    it("leaves the head to the clip", async () => {
+        const pose = poseArms(await skeleton(), PIT_PLAYING);
+        expect([...pose.local.keys()].sort()).toEqual([...ARM_BONES].sort());
     });
 });
