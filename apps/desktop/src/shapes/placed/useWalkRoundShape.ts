@@ -26,8 +26,9 @@ import type { PlacedBox, PlacedRecipe } from "./placedBox";
  * in Basic, the window in Expert) and lands back on its own spot, along the outline's corners and
  * arcs, as one undo step (`walkShapeRound`). Only for shapes whose outline is a loop: a circle, a
  * box in Outline, a closed line, arc or curve. Greyed out, with the reason, while playing, while the
- * Shape tool is open, inside isolation, with no shape selected, for a shape with no loop, and on a
- * page where the shape changes (a walk goes round the shape as it stands).
+ * Shape tool is open, inside isolation, with no shape selected, for a shape with no loop, on page 1
+ * (no move to walk in), and on a page where the shape changes (a walk goes round the shape as it
+ * stands).
  */
 
 /** Why the action can't run, or null when it can */
@@ -37,6 +38,7 @@ export type WalkRoundBlock =
     | "isolated"
     | "noShape"
     | "noLoop"
+    | "pageOne"
     | "changesHere";
 
 /** Spots once round the selected box's outline, or null when it has none */
@@ -66,8 +68,9 @@ export function walkRoundBlock(
     if (lapOf(box) === null) return "noLoop";
     if (plan.ok) {
         const start = walkStartOf(plan.target);
+        // Page 1, the starting spots: no move to walk in
+        if (start === null) return "pageOne";
         if (
-            start !== null &&
             recipes.some(
                 (r) =>
                     r.shapeKey === box.recipe.shapeKey &&
@@ -107,6 +110,11 @@ export function walkRoundReason(block: WalkRoundBlock): string {
             return tolgee.t(
                 "shapes.placed.walkRound.noLoop",
                 "Only a shape whose outline closes, like a circle or a box outline, can be walked round",
+            );
+        case "pageOne":
+            return tolgee.t(
+                "shapes.placed.walkRound.pageOne",
+                "Page 1 has no move to walk round in. Go to a later page",
             );
         case "changesHere":
             return tolgee.t(

@@ -39,6 +39,7 @@ import {
     type TimelineMoveResult,
 } from "./timelineMoves";
 import { refuse } from "./timelineErrors";
+import { text } from "@/timeline/timelineText";
 
 /** What writing a walk did */
 export interface ShapeWalkWritten {
@@ -209,7 +210,7 @@ export async function walkShapeRound({
     spots: number;
 }): Promise<ShapeWalkResult> {
     const start = walkStartOf(target);
-    if (start === null) refuse("a walk round a shape needs a window or a page");
+    if (start === null) refuse(text.t("timeline.refusals.walk.noMove"));
     const end =
         target.kind === "range"
             ? target.end
@@ -219,14 +220,18 @@ export async function walkShapeRound({
     const marks = (await marksOf(db, [shapeKey])).get(shapeKey) ?? [];
     const mark = markInForce(marks, start);
     if (!mark || isUngrouped(mark))
-        refuse("the shape isn't placed where the walk starts");
+        refuse(text.t("timeline.refusals.walk.notPlaced"));
     if (marks.some((m) => m.beat > start + 1e-9 && m.beat <= end + 1e-9))
-        refuse("the shape changes inside the walk");
+        refuse(text.t("timeline.refusals.walk.changesInside"));
     const loop = loopOf(mark);
-    if (!loop) refuse("the shape has no loop to walk round");
+    if (!loop) refuse(text.t("timeline.refusals.walk.noLoop"));
     const n = loopSpots(loop);
     if (!isWalkCount(n, spots))
-        refuse(`a walk goes 1 to ${n * MAX_WALK_LAPS} spots round either way`);
+        refuse(
+            text.t("timeline.refusals.walk.spots", {
+                most: n * MAX_WALK_LAPS,
+            }),
+        );
     // Each member's start spot, as the upkeep works it out (one resolver, only when carried)
     const carried = !sameBeat(mark.beat, start);
     const resolver = carried

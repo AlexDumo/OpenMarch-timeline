@@ -17,7 +17,12 @@ import {
     deleteShapeRecipeInTransaction,
     saveShapeRecipeInTransaction,
 } from "../shapeRecipes";
-import { moveMarchersInTarget } from "../timelineMoves";
+import {
+    moveMarchersInTarget,
+    type TimelineEditTarget,
+} from "../timelineMoves";
+import type { TimelineWriteError } from "../timelineErrors";
+import { MAX_WALK_LAPS } from "@/shapes/geometry/loopWalk";
 import { drawRoute } from "../timelineRoutes";
 import { resizeTimeline } from "../timelineResize";
 import { splitTimelineAtBeat } from "../timelineSplitAtBeat";
@@ -357,6 +362,42 @@ describeDbTests("Walk round a shape: the data", (it) => {
         await performUndo(db);
         expect(await links(db)).toHaveLength(N);
         expect(await walksAreTrue(db)).toEqual([]);
+    });
+
+    it("a walk that can't be made is refused with words for the screen", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { shapeKey } = await placeCircle(db);
+        const { a, b } = await moves(db);
+        const refusal = async (
+            target: TimelineEditTarget,
+            count = 3,
+        ): Promise<unknown> => {
+            try {
+                await walkShapeRound({ db, target, shapeKey, spots: count });
+            } catch (e) {
+                return (e as TimelineWriteError).text;
+            }
+            return undefined;
+        };
+        const window = (move: typeof b): TimelineEditTarget => ({
+            kind: "range",
+            start: move.start_beat,
+            end: move.end_beat,
+        });
+        expect(await refusal({ kind: "home" })).toEqual({
+            key: "timeline.refusals.walk.noMove",
+        });
+        // Placed at the end of a: not there where a starts
+        expect(await refusal(window(a))).toEqual({
+            key: "timeline.refusals.walk.notPlaced",
+        });
+        expect(await refusal(window(b), 0)).toEqual({
+            key: "timeline.refusals.walk.spots",
+            params: { most: N * MAX_WALK_LAPS },
+        });
+        expect(await links(db)).toEqual([]);
     });
 
     it("walksAreTrue finds a deliberately stale path", async ({
