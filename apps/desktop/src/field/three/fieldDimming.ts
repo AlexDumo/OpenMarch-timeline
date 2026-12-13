@@ -21,6 +21,8 @@ export class FieldDimming {
     private hidden: ReadonlySet<number> | null = null;
     /** Everyone, while the field itself is edited (#824): the drill steps back */
     private everyone = false;
+    /** Off the field (a Visible cue) but shown anyway, faint (fork #1245) */
+    private faint: ReadonlySet<number> | null = null;
     private readonly listeners = new Set<() => void>();
 
     /** Calls `listener` after each change (a layer asks for a frame). Returns the unsubscribe. */
@@ -71,6 +73,23 @@ export class FieldDimming {
         for (const listener of this.listeners) listener();
     }
 
+    /**
+     * Draws `ids` faint: off the field at the beat drawn, shown anyway (Show on field › Hidden, or
+     * selected). Null or empty draws nobody faint.
+     */
+    setFaint(ids: ReadonlySet<number> | null) {
+        const next = ids && ids.size > 0 ? ids : null;
+        if (sameMembers(next, this.faint)) return;
+        this.faint = next;
+        this.version++;
+        for (const listener of this.listeners) listener();
+    }
+
+    /** Whether a marcher is drawn faint by {@link setFaint} */
+    isFaint(id: number): boolean {
+        return this.faint?.has(id) ?? false;
+    }
+
     /** Dims every marcher (the Edit field mode, #824), or stops */
     setEveryoneDimmed(dimmed: boolean) {
         if (dimmed === this.everyone) return;
@@ -88,7 +107,8 @@ export class FieldDimming {
     opacityOf(id: number): number {
         if (this.isHidden(id)) return 0;
         const own = this.ownOpacity(id);
-        return this.everyone ? Math.min(DIMMED_OPACITY, own) : own;
+        const faint = this.isFaint(id) ? Math.min(OFF_FIELD_OPACITY, own) : own;
+        return this.everyone ? Math.min(DIMMED_OPACITY, faint) : faint;
     }
 
     private ownOpacity(id: number): number {
@@ -109,6 +129,7 @@ export class FieldDimming {
     isDimmed(id: number): boolean {
         return (
             this.everyone ||
+            this.isFaint(id) ||
             (this.members !== null && !this.members.has(id)) ||
             (this.focus !== null && !this.focus.has(id))
         );
@@ -125,6 +146,9 @@ export const sameMembers = (
         b !== null &&
         a.size === b.size &&
         [...a].every((id) => b.has(id)));
+
+/** How opaque a marcher or prop off the field is drawn, when it's shown anyway (fork #1245). */
+export const OFF_FIELD_OPACITY = 0.35;
 
 /** How opaque a dimmed marcher and its label are. */
 export const DIMMED_OPACITY = 0.25;

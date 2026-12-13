@@ -34,7 +34,7 @@ import Term from "@/components/docs/Term.astro";
 import InShort from "@/components/docs/InShort.astro";
 import { Steps } from "@astrojs/starlight/components";
 
-<InShort>Put the playhead where the prop first appears, select <Ui k="props.title" /> (the cube) in the sidebar, choose an outline such as <Ui k="props.outline.rectangle" plain />, and draw it on the field.</InShort>
+<InShort>Put the playhead where you want to place the prop, select <Ui k="props.title" /> (the cube) in the sidebar, choose an outline such as <Ui k="props.outline.rectangle" plain />, and draw it on the field.</InShort>
 
 A prop is a set piece on the field: a riser, a platform, a floor tarp, a wall or a backdrop. You draw its outline on the field and give it a height, or [import a 3D model](#import-a-3d-model) of it, and move it during the show the way you move marchers. The 3D View draws a drawn prop as a plain block, and an imported one as its model.
 
@@ -44,7 +44,7 @@ The pit's instruments, speakers and podiums aren't props: see [Set up the front 
 
 <Steps>
 
-1. Move the playhead to the count where the prop first appears on the field.
+1. Move the playhead to the count where you want to place the prop.
 
 2. Select <Ui k="props.title" /> (the cube) in the sidebar.
 
@@ -73,7 +73,7 @@ The prop appears as soon as you finish, and the drawing tool turns off. To stop 
 
 Corners and ends snap to the coordinate rounding grid, as dragged marchers do ([Snap to a grid of steps](/guides/marchers/move-marchers/#snap-to-a-grid-of-steps)). Freehand outlines don't snap.
 
-A new prop is on the field from the playhead's count, not before. It starts as a <Ui k="props.surface.floor" plain /> prop with no height, like a tarp; give it a height (below) to make it a riser or a wall.
+A new prop is on the field for the whole show, like a marcher: before the playhead's count it stands where and as you placed it. To keep it off the field until a later count, hide it ([Take marchers and props off the field](/guides/marchers/on-and-off-the-field/)). It starts as a <Ui k="props.surface.floor" plain /> prop with no height, like a tarp; give it a height (below) to make it a riser or a wall.
 
 On a tablet, tap the corners of an arc or a polygon. The note's <Ui k="props.draw.undoPoint" /> takes the last one back, and for a polygon <Ui k="props.draw.finish" /> ends it once it has three corners.
 
@@ -126,7 +126,7 @@ If a file can't be imported, the review says why under <Ui k="props.import.group
 
 <Steps>
 
-1. Move the playhead to the count where the prop first appears on the field.
+1. Move the playhead to the count where you want to place the prop.
 
 2. In the Props panel, under <Ui k="props.imported.title" plain />, select the model. The panel closes.
 
@@ -227,8 +227,6 @@ A prop's turn is a facing change, the same as a marcher's. Select the prop and i
 
 </Steps>
 
-Before the prop's first count, the panel says the prop is off the field, and you can't change its size there.
-
 ## Resize and turn a prop on the field
 
 A selected prop shows no handles, so a drag anywhere on it moves it. To resize or turn it, right-click it and choose <Ui k="actions.items.resize" />: its handles appear until you select something else.
@@ -268,7 +266,7 @@ To change it again, right-click it and choose <Ui k="actions.items.unlockNamed" 
 
 The Props panel lists every prop:
 
-- The eye next to a prop hides it on the field and in the 3D View, or shows it again. Hiding is a view setting on your computer; it doesn't change the show.
+- The eye next to a prop hides it on the field, in the 3D View and in exported videos and drill charts, or shows it again. Hiding is a view setting on your computer; it doesn't change the show.
 - <Ui k="props.showNames" /> shows or hides every prop's name on the field.
 - Select a prop's row to select the prop on the field.
 - <Ui k="props.delete" /> (the trash can) deletes the prop. Undo (<Kbd action="performUndo" />) brings it back.
@@ -281,7 +279,7 @@ The Props panel lists every prop:
 
 ## Props in the 3D View
 
-In the 3D View each drawn prop is a solid block: its outline raised to its height, in its color or plain gray. A prop with no height is a thin slab on the field. Blocks move, turn and resize with the timeline, and have no pictures or textures. An imported prop is drawn as its model, with its own colors and textures, and moves, turns and resizes the same way. Props aren't in exports: not on coordinate sheets, drill charts or videos, and not sent to On the Move.
+In the 3D View each drawn prop is a solid block: its outline raised to its height, in its color or plain gray. A prop with no height is a thin slab on the field. Blocks move, turn and resize with the timeline, and have no pictures or textures. An imported prop is drawn as its model, with its own colors and textures, and moves, turns and resizes the same way. Videos and drill charts draw props as the field does, at their size and turn ([Export a video](/guides/files/export-video/), [Print coordinate sheets and drill charts](/guides/files/print-charts/)). Props aren't on coordinate sheets, and aren't sent to On the Move.
 
 <Media
   id="3d-props-block"

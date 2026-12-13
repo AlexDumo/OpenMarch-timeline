@@ -53,7 +53,7 @@ export interface NewItemArgs {
     fromPreset?: boolean;
     /** Where it was drawn: its home, `[x, y]` in canvas coordinates like a marcher's */
     home: XY;
-    /** The beat it was created on: Off field before it, on field from it */
+    /** The beat its first Outline change goes on; it stands so from the start of the show (#1242) */
     beatId: number;
     geometry: ItemGeometryArgs;
 }

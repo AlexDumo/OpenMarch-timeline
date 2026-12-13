@@ -14,6 +14,10 @@ import {
     SHORTCUT_OVERRIDES_STORAGE_KEY,
     useShortcutOverridesStore,
 } from "@/stores/ShortcutOverridesStore";
+import {
+    SHORTCUT_TO_RECORD_STORAGE_KEY,
+    openShortcutSettingsAt,
+} from "@/settings/openSettingsAt";
 
 const Providers = ({ children }: { children: React.ReactNode }) => (
     <TolgeeProvider tolgee={tolgee} fallback="Loading...">
@@ -39,7 +43,88 @@ function press(init: KeyboardEventInit) {
 
 describe("ShortcutSettings", () => {
     beforeAll(async () => {
+        // jsdom has no layout, so it doesn't implement scrollIntoView.
+        Element.prototype.scrollIntoView = () => {};
         await tolgee.run();
+    });
+
+    describe("Change shortcut… (#1496)", () => {
+        it("opens on the asked row, already recording, and saves the key", () => {
+            openShortcutSettingsAt("nextPage");
+            render(<ShortcutSettings />, { wrapper: Providers });
+            const row = rowFor(/^Next page$/);
+            expect(within(row).getByRole("status")).toBeInTheDocument();
+            expect(screen.getAllByRole("status")).toHaveLength(1);
+            // Taken once: it doesn't start recording again next time
+            expect(localStorage.getItem(SHORTCUT_TO_RECORD_STORAGE_KEY)).toBe(
+                null,
+            );
+
+            press({ key: "j", code: "KeyJ" });
+            expect(
+                JSON.parse(
+                    localStorage.getItem(SHORTCUT_OVERRIDES_STORAGE_KEY)!,
+                ),
+            ).toEqual({ nextPage: ["E", "J"] });
+        });
+
+        it("Escape leaves the row unchanged", () => {
+            openShortcutSettingsAt("nextPage");
+            render(<ShortcutSettings />, { wrapper: Providers });
+            const row = rowFor(/^Next page$/);
+            press({ key: "Escape", code: "Escape" });
+            expect(within(row).queryByRole("status")).toBeNull();
+            expect(within(row).getByText("E")).toBeInTheDocument();
+            expect(
+                localStorage.getItem(SHORTCUT_OVERRIDES_STORAGE_KEY),
+            ).toBeNull();
+        });
+
+        it("switches to a row asked for while it's showing, clearing the search", () => {
+            render(<ShortcutSettings />, { wrapper: Providers });
+            search("undo");
+            act(() => {
+                openShortcutSettingsAt("nextPage");
+            });
+            expect(screen.getByRole("searchbox")).toHaveValue("");
+            const row = rowFor(/^Next page$/);
+            expect(within(row).getByRole("status")).toBeInTheDocument();
+        });
+
+        it("takes a request another window made, through the storage event", () => {
+            render(<ShortcutSettings />, { wrapper: Providers });
+            const request = JSON.stringify({
+                action: "nextPage",
+                at: Date.now(),
+            });
+            localStorage.setItem(SHORTCUT_TO_RECORD_STORAGE_KEY, request);
+            act(() => {
+                window.dispatchEvent(
+                    new StorageEvent("storage", {
+                        key: SHORTCUT_TO_RECORD_STORAGE_KEY,
+                        newValue: request,
+                    }),
+                );
+            });
+            const row = rowFor(/^Next page$/);
+            expect(within(row).getByRole("status")).toBeInTheDocument();
+        });
+
+        it("ignores an old or unknown request", () => {
+            localStorage.setItem(
+                SHORTCUT_TO_RECORD_STORAGE_KEY,
+                JSON.stringify({ action: "nextPage", at: Date.now() - 60_000 }),
+            );
+            render(<ShortcutSettings />, { wrapper: Providers });
+            expect(screen.queryByRole("status")).toBeNull();
+            cleanup();
+            localStorage.setItem(
+                SHORTCUT_TO_RECORD_STORAGE_KEY,
+                JSON.stringify({ action: "notAnAction", at: Date.now() }),
+            );
+            render(<ShortcutSettings />, { wrapper: Providers });
+            expect(screen.queryByRole("status")).toBeNull();
+        });
     });
 
     afterEach(() => {

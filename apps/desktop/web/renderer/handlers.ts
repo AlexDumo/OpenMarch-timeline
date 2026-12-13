@@ -19,10 +19,15 @@ import {
     isSignInEnabled,
 } from "../../src/global/auth/constants";
 import { handOffShow } from "./handoff";
-import { registerReportHandlers } from "./report";
+import { registerReportHandlers, rememberWebDrillFile } from "./report";
 import { webChannel, webExampleShows } from "../../src/utilities/webBuild";
 import { isStandalone } from "../../src/utilities/homeScreen";
 import { GPU_CRASHED_CHANNEL } from "../../electron/main/gpu";
+import {
+    AGENTS_TURN_OFF_CHANNEL,
+    ANALYTICS_SET_CONSENT_CHANNEL,
+    SETTINGS_SET_FROM_AGENT_CHANNEL,
+} from "../../src/settings/settingsChannels";
 import { checkAudioBytes } from "../../electron/main/audioBytes";
 import { useWebLibraryStore } from "../../src/stores/WebLibraryStore";
 import { requestOpenSettings } from "../../src/utilities/settingsSheet";
@@ -483,6 +488,13 @@ export function registerPageHandlers({ isSettingsTab = false } = {}) {
     listenInPage("settings:set", (values: Record<string, unknown>) =>
         setSettings(values),
     );
+    listenInPage(AGENTS_TURN_OFF_CHANNEL, () => {});
+    listenInPage(ANALYTICS_SET_CONSENT_CHANNEL, () => {});
+    handleInPage(SETTINGS_SET_FROM_AGENT_CHANNEL, () => ({
+        ok: false,
+        code: "setting_protected",
+        rejectedKeys: [],
+    }));
     handleInPage("get-theme", () => settings.get("theme") ?? "light");
     handleInPage("set-theme", (theme: string) => setSettings({ theme }));
     handleInPage("get-language", () => settings.get("language") ?? "en");
@@ -589,10 +601,10 @@ export function registerPageHandlers({ isSettingsTab = false } = {}) {
     handleInPage("newShow:chooseDrillFile", async () => {
         const file = await pickFile(".drl,.3dz");
         if (!file) return null;
-        return {
-            path: file.name,
-            bytes: new Uint8Array(await file.arrayBuffer()),
-        };
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        // A drill import report can send it later
+        rememberWebDrillFile({ name: file.name, bytes });
+        return { path: file.name, bytes };
     });
     // The wizard needs a location to be valid; the worker names the show
     // from its title, so any will do, and the wizard doesn't show it.
