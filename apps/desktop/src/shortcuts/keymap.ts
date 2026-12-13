@@ -3,7 +3,12 @@ import {
     parseKeybinding,
     type KeybindingPress,
 } from "tinykeys";
-import { canonicalBinding, platformBinding, toTinykeys } from "./bindings";
+import {
+    canonicalBinding,
+    parseBinding,
+    platformBinding,
+    toTinykeys,
+} from "./bindings";
 import {
     ACTIONS,
     type ActionDefinition,
@@ -74,18 +79,25 @@ export function buildKeymap(
 }
 
 /**
- * Whether two scopes' keys can collide: `global` collides with everything, the others only with
- * themselves (a `fieldEdit` key only works while its mode is on, and wins there)
+ * Whether two scopes' keys can collide: a `cueLane` key only with another (it works only on a
+ * focused cue, and wins there), `global` with everything else, the others only with themselves
+ * (a `fieldEdit` or `tempo` key only works while its mode is on, and wins there)
  */
 function scopesOverlap(a: ActionScope, b: ActionScope): boolean {
+    if (a === "cueLane" || b === "cueLane") return a === b;
     return a === b || a === "global" || b === "global";
 }
 
-/** Which of several actions on one key runs: the Edit field mode's, then the canvas's, then global */
+/**
+ * Which of several actions on one key runs: a focused cue's, then the Edit field mode's or Edit
+ * music's, then the canvas's, then global
+ */
 const SCOPE_RANK: Record<ActionScope, number> = {
-    fieldEdit: 0,
-    canvas: 1,
-    global: 2,
+    cueLane: 0,
+    fieldEdit: 1,
+    tempo: 1,
+    canvas: 2,
+    global: 3,
 };
 
 export function findConflicts(
@@ -202,6 +214,30 @@ export function getDisplayBindings(
     });
 }
 
+/**
+ * An action's keys as a list of shortcuts shows them: `getDisplayBindings`, less the legacy
+ * "Control+…" twin of a "$mod+…" key, which on a Mac is a second key only so Ctrl keeps working
+ */
+export function getListedBindings(
+    id: ActionId,
+    overrides: ShortcutOverrides,
+    isMac: boolean,
+    actions: Record<string, ActionDefinition> = ACTIONS,
+): string[] {
+    const bindings = getDisplayBindings(id, overrides, isMac, actions);
+    const listed = new Set(bindings.map((b) => canonicalBinding(b)));
+    return bindings.filter((binding) => {
+        const { modifiers, key } = parseBinding(binding);
+        if (!modifiers.includes("Control") || modifiers.includes("$mod"))
+            return true;
+        const twin = [
+            ...modifiers.map((m) => (m === "Control" ? "$mod" : m)),
+            key,
+        ].join("+");
+        return !listed.has(canonicalBinding(twin));
+    });
+}
+
 /** Other actions in an overlapping scope that already use `binding`. */
 export function findBindingOwners(
     id: ActionId,
@@ -260,6 +296,32 @@ export function withBinding(
     return normalizeOverrides(
         { ...next, [id]: [...current, canonicalBinding(binding)] },
         actions,
+    );
+}
+
+/**
+ * Whether a key press is one of `ids`' keys as the user bound them: for a control with keys of its
+ * own (a cue lane's diamond) to leave an action's key to the app's shortcuts
+ */
+export function isActionKey(
+    event: KeyboardEvent,
+    ids: readonly ActionId[],
+    overrides: ShortcutOverrides = {},
+    isMac: boolean = isMacPlatform(),
+): boolean {
+    return ids.some((id) =>
+        getEffectiveBindings(id, overrides).some((binding) => {
+            try {
+                const [press] = parseKeybinding(
+                    toTinykeys(platformBinding(binding, isMac)),
+                );
+                return (
+                    press !== undefined && matchKeybindingPress(event, press)
+                );
+            } catch {
+                return false;
+            }
+        }),
     );
 }
 

@@ -4,6 +4,7 @@ import {
     undoOpenShape,
 } from "./shapeLeave";
 import { NUDGE_ACTION_IDS, type NudgeArgs } from "@/shortcuts/definitions";
+import { nudgeOnScreen } from "@/shortcuts/nudge";
 import { useUiSettingsStore } from "@/stores/UiSettingsStore";
 import {
     useActionHandler,
@@ -95,7 +96,7 @@ export function ShapeToolKeys(): null {
     useActionHandlerGroup(NUDGE_ACTION_IDS, (_id, args) => {
         const field = currentShapeField();
         if (!field) return;
-        const nudge = args as unknown as NudgeArgs;
+        const nudge = nudgeOnScreen(args as unknown as NudgeArgs);
         updateTool((tool) => {
             if (tool.params === null || tool.gesture) return tool;
             const n = tool.marchers.length;

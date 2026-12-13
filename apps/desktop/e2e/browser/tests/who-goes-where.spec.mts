@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { test, expect } from "../fixtures.mjs";
 import {
     drawnMarchers,
@@ -579,3 +579,57 @@ test.describe("with a finger", () => {
         await expect(marks).toHaveText(["1", "1", "2", "2"]);
     });
 });
+
+test("change: Recalculate's word appearing leaves Place where it is (#1350)", async ({
+    show,
+}) => {
+    const { page } = show;
+    // Narrow enough that the shape's row folds, so the move's row, Place at its end, is the
+    // editor's widest
+    await page.setViewportSize({ width: 880, height: 900 });
+    await page.keyboard.press("ControlOrMeta+a");
+    await expect
+        .poll(async () => (await readField(page)).selection)
+        .toEqual(ALL);
+    await page.keyboard.press("l");
+    // Beside the column, in view in the narrow window
+    await drag(
+        page,
+        await toScreen(page, { x: 400, y: 300 }),
+        await toScreen(page, { x: 560, y: 300 }),
+    );
+    const recalculate = page.getByTestId("shape-editor-recalculate");
+    const place = page.getByTestId("shape-editor-place");
+    // A flip keeps who goes where, so Recalculate can act; Recalculate then can't, and undo
+    // brings it back with the shape itself unchanged
+    await page.keyboard.press("Alt+F");
+    await expect(recalculate).toBeEnabled();
+    await recalculate.click();
+    await expect(recalculate).toBeDisabled();
+    await expect(recalculate).toHaveText("");
+    const before = await settled(place);
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect(recalculate).toBeEnabled();
+    await expect(recalculate).toHaveText("Recalculate");
+    // The word has sprung all the way open
+    await expect(recalculate.locator("[data-flashing]")).toHaveCount(0, {
+        timeout: 3000,
+    });
+    const after = await settled(place);
+    expect(Math.abs(after.x - before.x)).toBeLessThan(1);
+    expect(Math.abs(after.y - before.y)).toBeLessThan(1);
+});
+
+/** Where `el` is once the floating editor has stopped springing to its place */
+async function settled(el: Locator) {
+    let last = "";
+    await expect
+        .poll(async () => {
+            const now = JSON.stringify(await el.boundingBox());
+            const still = now === last;
+            last = now;
+            return still;
+        })
+        .toBe(true);
+    return JSON.parse(last) as { x: number; y: number };
+}

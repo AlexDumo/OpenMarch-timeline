@@ -36,6 +36,13 @@ export const PERFORMER_TRIANGLES = 4_000;
 export const TEXTURE_CAP = 1024;
 
 /**
+ * Longest texture edge of the export copy kept beside an Original-detail model (fork #1522): a
+ * Full-quality video export draws it instead, so a close-up of the model stays sharp. The 3D
+ * View itself keeps drawing the model at {@link TEXTURE_CAP}.
+ */
+export const EXPORT_TEXTURE_CAP = 4096;
+
+/**
  * The distant version, drawn beyond about 30 m (farther for a larger model, #1180): simplified
  * toward this many triangles…
  */
