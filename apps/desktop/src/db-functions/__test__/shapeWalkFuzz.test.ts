@@ -13,9 +13,11 @@ import { moveMarchersInTarget } from "../timelineMoves";
 import { resizeTimeline } from "../timelineResize";
 import { drawRoute } from "../timelineRoutes";
 import { splitTimelineAtBeat } from "../timelineSplitAtBeat";
-import { walkShapeRound } from "../timelineShapeWalk";
+import { unlinkShapeWalks, walkShapeRound } from "../timelineShapeWalk";
 import {
     CENTER,
+    editCircle,
+    links,
     moves,
     N,
     placeCircle,
@@ -32,10 +34,11 @@ import {
  * whole sequence then undoes back to the show it started from and redoes back to where it ended.
  *
  * The edits are the ones a walk reads: a member dragged at the shape's mark, the mark's circle
- * made wider or narrower (with and without its members moving onto it), the walk's move or the
- * next made longer or shorter, a path drawn over a member's walk, cuts in the walk (and in its
- * parts), the mark deleted, and the walk done again from the mark or from the next page's carried
- * shape.
+ * made wider or narrower (with and without its members moving onto it), a member added to it or
+ * taken out (P6), a member's end spot dragged where the walk ends, the walk's move or the next
+ * made longer or shorter, a path drawn over a member's walk, cuts in the walk (and in its parts),
+ * Unlink from shape, the mark deleted, and the walk done again from the mark or from the next
+ * page's carried shape.
  *
  * Runs `SHAPE_WALK_FUZZ_RUNS` sequences (default 8, a few seconds) from the seed
  * `SHAPE_WALK_FUZZ_SEED` (default a fixed one; `random` for a new one each run). A failure prints
@@ -51,6 +54,9 @@ const SEED =
 type Step =
     | { kind: "drag"; member: number; dx: number; dy: number }
     | { kind: "reshape"; interval: number; move: boolean }
+    | { kind: "members"; more: boolean; interval: number }
+    | { kind: "dragEnd"; member: number; dx: number }
+    | { kind: "unlink"; link: number }
     | { kind: "retime"; by: number; next: boolean }
     | { kind: "draw"; member: number; next: boolean }
     | { kind: "cut"; at: number; next: boolean }
@@ -76,6 +82,29 @@ const step: fc.Arbitrary<Step> = fc.oneof(
             kind: fc.constant("reshape" as const),
             interval: fc.constantFrom(12, 16, 32, 48),
             move: fc.boolean(),
+        }),
+    },
+    {
+        weight: 2,
+        arbitrary: fc.record({
+            kind: fc.constant("members" as const),
+            more: fc.boolean(),
+            interval: fc.constantFrom(16, 24, 40),
+        }),
+    },
+    {
+        weight: 1,
+        arbitrary: fc.record({
+            kind: fc.constant("dragEnd" as const),
+            member,
+            dx: fc.constantFrom(0, 0.004, 3),
+        }),
+    },
+    {
+        weight: 1,
+        arbitrary: fc.record({
+            kind: fc.constant("unlink" as const),
+            link: fc.integer({ min: 0, max: 2 * N }),
         }),
     },
     {
@@ -147,6 +176,7 @@ async function run(
     s: Step,
     shapeKey: number,
     members: readonly number[],
+    extra: number,
     floor: number,
 ): Promise<string> {
     const { a, b, c } = await moves(db);
@@ -216,6 +246,39 @@ async function run(
                     await transactionWithHistory(db, "editShape", (tx) =>
                         save(tx),
                     );
+                return said;
+            }
+            case "members": {
+                // The circle edited where it's placed with one more member, or one fewer
+                if (!(await markOf(db, shapeKey))) return `${said} (no mark)`;
+                await editCircle(
+                    db,
+                    shapeKey,
+                    s.more ? [...members, extra] : members.slice(1),
+                    outlineCircle(CENTER, s.interval, 0),
+                );
+                return said;
+            }
+            case "dragEnd": {
+                const m = members[s.member]!;
+                const [x, y] = (await resolverOf(db)).positionAt(m, b.end_beat);
+                await moveMarchersInTarget({
+                    db,
+                    target: {
+                        kind: "range",
+                        start: b.start_beat,
+                        end: b.end_beat,
+                    },
+                    moves: [{ marcherId: m, x: x + s.dx, y: y + 1 }],
+                    keepUnchanged: true,
+                });
+                return said;
+            }
+            case "unlink": {
+                const rows = await links(db);
+                if (rows.length === 0) return `${said} (no links)`;
+                const routeId = rows[s.link % rows.length]!.route_id;
+                await unlinkShapeWalks({ db, routeIds: [routeId] });
                 return said;
             }
             case "retime": {
@@ -288,6 +351,7 @@ describeDbTests("Walks are true (property)", (it) => {
         { timeout: Math.max(60_000, RUNS * 20_000) },
         async ({ db, marchersAndPages: _ }) => {
             const { shapeKey, members } = await placeCircle(db);
+            const extra = (await resolverOf(db)).marcherIds()[N]!;
             const walked = await walk(db, shapeKey, 3);
             expect(walked.walking).toHaveLength(N);
             expect(await walksAreTrue(db)).toEqual([]);
@@ -306,6 +370,7 @@ describeDbTests("Walks are true (property)", (it) => {
                                         s,
                                         shapeKey,
                                         members,
+                                        extra,
                                         startGroups,
                                     ),
                                 );
