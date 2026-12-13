@@ -17,6 +17,8 @@
 import { type GeometryChange } from "@openmarch/core";
 import {
     itemGeometryWithTurn,
+    type PropShown,
+    type PropShownAt,
     type PropTurnAt,
     type PropTurns,
 } from "@/items/propTurns";
@@ -43,6 +45,8 @@ export interface PropTrack {
     color: BlockRgb | null;
     /** A prop's turn, its Facing (`propTurns`); unset keeps the stored rotation */
     turnAt?: PropTurnAt;
+    /** Whether it's on the field (its Visible cues, `propShown`); unset is always */
+    shownAt?: PropShownAt;
 }
 
 /**
@@ -57,10 +61,13 @@ export function propTracks(
         hidden,
         colorOf,
         turns,
+        shown,
     }: {
         hidden?: ReadonlySet<number>;
         /** The props' turns by marcher id (`propTurns`) */
         turns?: PropTurns;
+        /** Whether each prop is on the field, by marcher id (`propShown`) */
+        shown?: PropShown;
         /** The prop's own color by marcher id, or null for none */
         colorOf?: (marcherId: number) => BlockRgb | null;
     } = {},
@@ -72,6 +79,7 @@ export function propTracks(
             changes: [...list].sort((a, b) => a.beat - b.beat),
             color: colorOf?.(marcherId) ?? null,
             turnAt: turns?.get(marcherId),
+            shownAt: shown?.get(marcherId),
         }))
         .sort((a, b) => a.marcherId - b.marcherId);
 }
@@ -218,6 +226,8 @@ export function placePropBlocks(
 ): void {
     frame.counts.fill(0);
     for (const track of tracks) {
+        // Off the field (a Visible cue, fork #1245): no block
+        if (track.shownAt && !track.shownAt(beat)) continue;
         const geometry = itemGeometryWithTurn(
             track.changes,
             beat,

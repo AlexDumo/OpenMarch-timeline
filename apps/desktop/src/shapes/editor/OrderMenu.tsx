@@ -99,11 +99,6 @@ export function orderWhyText(why: OrderWhy): string {
                 "shapes.edit.order.why.oneSection",
                 "Everyone here is in one section.",
             );
-        case "placed":
-            return tolgee.t(
-                "shapes.edit.order.why.placed",
-                "Choose this while drawing the shape, before you place it.",
-            );
     }
 }
 

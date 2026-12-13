@@ -19,6 +19,7 @@ import {
     type ActionId,
 } from "./definitions";
 import { fieldEditMode } from "@/field/editMode/fieldEditModeStore";
+import { CLICK_FOCUS_ATTRIBUTE } from "@/utilities/clickFocus";
 import { useTempoModeStore } from "@/tempo/tempoModeStore";
 import {
     actionDisabledReason,
@@ -64,28 +65,48 @@ export default function ShortcutDispatcher({
         // and by the time the press reaches this dispatcher the layer may be gone, so the same
         // Escape would also cancel the shape tool (sims, round 7)
         let layerOpenAtPress = false;
+        // Whether a pointer pressed since the last key: focus a menu hands back after a click
+        // can still match :focus-visible, but that control wasn't reached by keyboard
+        let pointerSinceKey = false;
+        let pointerBeforePress = false;
+        const onPointerDownCapture = () => {
+            pointerSinceKey = true;
+        };
         const onKeyDownCapture = (event: KeyboardEvent) => {
             layerOpenAtPress = event.key === "Escape" && layerIsOpen();
+            pointerBeforePress = pointerSinceKey;
+            pointerSinceKey = false;
         };
         const onKeyDown = (event: KeyboardEvent) => {
             if (event.key === "Escape" && layerOpenAtPress) return;
-            // Space on a Shape tool control reached by keyboard presses that control, not Play
-            // (sims, draw round 1: Shift+Tab to Natural, Space, and the show played). A clicked
-            // control keeps Space for Play.
-            const active = document.activeElement;
+            const focused = document.activeElement;
             if (
-                event.key === " " &&
-                active instanceof HTMLElement &&
-                active.matches(":focus-visible") &&
-                active.closest("[data-shape-ui]")
-            )
-                return;
+                (event.key === " " || event.key === "Enter") &&
+                focused instanceof HTMLElement &&
+                focused.matches(":focus-visible")
+            ) {
+                // Keep Space on the keyboard-focused shape tool controls.
+                if (event.key === " " && focused.closest("[data-shape-ui]"))
+                    return;
+                // A keyboard-focused floating editor control owns plain Space and Enter, unless
+                // it hands the key back (Enter on the interval group button places the shape)
+                if (
+                    !shortcutStillRuns(event) &&
+                    !event.altKey &&
+                    !event.ctrlKey &&
+                    !event.metaKey &&
+                    !event.shiftKey &&
+                    !pointerBeforePress &&
+                    !focused.hasAttribute(CLICK_FOCUS_ATTRIBUTE) &&
+                    focused.closest("[data-shape-editor]")
+                )
+                    return;
+            }
             if (
                 (event.defaultPrevented && !shortcutStillRuns(event)) ||
                 event.isComposing
             )
                 return;
-            const focused = document.activeElement;
             const context = readShortcutContext();
             // A focused cue in a cue lane (#1493): a key of the `cueLane` scope is the cue's,
             // run or refused, and never falls through to the field's action on the same key
@@ -159,11 +180,17 @@ export default function ShortcutDispatcher({
             const release = pressAction(entry.id, "key", event.timeStamp);
             if (release) held.set(event.code, release);
         };
+        window.addEventListener("pointerdown", onPointerDownCapture, true);
         window.addEventListener("keydown", onKeyDownCapture, true);
         window.addEventListener("keydown", onKeyDown);
         window.addEventListener("keyup", onKeyUp);
         window.addEventListener("blur", releaseAll);
         return () => {
+            window.removeEventListener(
+                "pointerdown",
+                onPointerDownCapture,
+                true,
+            );
             window.removeEventListener("keydown", onKeyDownCapture, true);
             window.removeEventListener("keydown", onKeyDown);
             window.removeEventListener("keyup", onKeyUp);

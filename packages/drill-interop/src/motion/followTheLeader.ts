@@ -228,19 +228,26 @@ function linkAhead(
         for (let k = 0; k + 1 < a.steps.length; k++) {
             const p = a.steps[k]!;
             const q = a.steps[k + 1]!;
+            const consider = (b: Walker) => {
+                if (b === a || passed.has(b)) return;
+                const spot = b.steps[0]!;
+                if (dist(spot, a.steps[0]!) <= tol) return;
+                const { u, d } = onSegment(spot, p, q);
+                if (d <= tol) passed.set(b, k + u);
+            };
             const x0 = Math.floor((Math.min(p.x, q.x) - tol) / CELL_STEPS);
             const x1 = Math.floor((Math.max(p.x, q.x) + tol) / CELL_STEPS);
             const y0 = Math.floor((Math.min(p.y, q.y) - tol) / CELL_STEPS);
             const y1 = Math.floor((Math.max(p.y, q.y) + tol) / CELL_STEPS);
+            // A segment covering more cells than there are walkers (a long jump, or a damaged
+            // file's huge coordinates) checks every walker instead: never more work than that.
+            if ((x1 - x0 + 1) * (y1 - y0 + 1) > walkers.size) {
+                for (const b of walkers.values()) consider(b);
+                continue;
+            }
             for (let cx = x0; cx <= x1; cx++) {
                 for (let cy = y0; cy <= y1; cy++) {
-                    for (const b of cells.get(`${cx},${cy}`) ?? []) {
-                        if (b === a || passed.has(b)) continue;
-                        const spot = b.steps[0]!;
-                        if (dist(spot, a.steps[0]!) <= tol) continue;
-                        const { u, d } = onSegment(spot, p, q);
-                        if (d <= tol) passed.set(b, k + u);
-                    }
+                    for (const b of cells.get(`${cx},${cy}`) ?? []) consider(b);
                 }
             }
         }

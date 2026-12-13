@@ -22,6 +22,7 @@ import {
 import { DEFAULT_STALE_TIME } from "./constants";
 import { itemGeometryKeys } from "./useItems";
 import { cueKeys } from "./useCues";
+import { cameraCutKeys } from "@/hooks/queries/useCameraCuts";
 
 /**
  * Arguments for shifting beats
@@ -117,6 +118,7 @@ export const deleteBeatsMutationOptions = (qc: QueryClient) => {
             // Item Outline changes and cues on the deleted beats were carried to other beats
             void qc.invalidateQueries({ queryKey: itemGeometryKeys.all() });
             void qc.invalidateQueries({ queryKey: cueKeys.all() });
+            void qc.invalidateQueries({ queryKey: cameraCutKeys.all() });
         },
         onError: (e, variables) => {
             conToastError(tolgee.t("audio.beats.delete.error"), e, variables);

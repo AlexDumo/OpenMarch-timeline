@@ -136,6 +136,11 @@
             }
         ]
     },
+    "showRecentChanges": {
+        "label": "Recent changes",
+        "category": "edit",
+        "bindings": []
+    },
     "nextPage": {
         "label": "Next page",
         "category": "navigation",
@@ -600,6 +605,16 @@
         "category": "batchEdit",
         "bindings": []
     },
+    "hideFromPlayhead": {
+        "label": "Hide from playhead",
+        "category": "batchEdit",
+        "bindings": []
+    },
+    "showFromPlayhead": {
+        "label": "Show from playhead",
+        "category": "batchEdit",
+        "bindings": []
+    },
     "cueDelete": {
         "label": "Delete cue",
         "category": "batchEdit",
@@ -657,6 +672,11 @@
     },
     "toggleFacingLane": {
         "label": "Show or hide the Facing lane",
+        "category": "timeline",
+        "bindings": []
+    },
+    "toggleVisibleLane": {
+        "label": "Show or hide the Visible lane",
         "category": "timeline",
         "bindings": []
     },
@@ -1179,8 +1199,28 @@
         "category": "ui",
         "bindings": []
     },
+    "toggleHiddenOnField": {
+        "label": "Show or hide marchers and props off the field",
+        "category": "ui",
+        "bindings": []
+    },
     "toggleFieldVenue": {
         "label": "Show or hide venue on field",
+        "category": "ui",
+        "bindings": []
+    },
+    "toggleFieldViewFrom": {
+        "label": "View field from audience or performers",
+        "category": "ui",
+        "bindings": []
+    },
+    "rotateFieldViewClockwise": {
+        "label": "Rotate field view clockwise",
+        "category": "ui",
+        "bindings": []
+    },
+    "rotateFieldViewCounterclockwise": {
+        "label": "Rotate field view counterclockwise",
         "category": "ui",
         "bindings": []
     },
