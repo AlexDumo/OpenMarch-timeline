@@ -1,7 +1,8 @@
-import { ReactNode, useLayoutEffect, useRef } from "react";
+import { ReactNode, useEffect, useLayoutEffect, useRef } from "react";
 import NewShowProgressIndicator from "./components/NewShowProgressIndicator";
 import NewShowNavigationButtons from "./components/NewShowNavigationButtons";
 import { NewShowStepId } from "../newShowTypes";
+import { WIZARD_AUTOFOCUS } from "./wizardKeys";
 
 interface NewShowModalLayoutProps {
     currentStepIndex: number;
@@ -20,6 +21,10 @@ interface NewShowModalLayoutProps {
     canSkip?: boolean;
     isCompleting?: boolean;
     completedSteps: ReadonlySet<number>;
+    /** Why Next can't go on yet, already translated */
+    blockedReason?: string;
+    /** Goes up each time Enter is refused, so Next shows its reason */
+    refusedEnterCount?: number;
 }
 
 export default function NewShowModalLayout({
@@ -39,11 +44,28 @@ export default function NewShowModalLayout({
     canSkip,
     isCompleting,
     completedSteps,
+    blockedReason,
+    refusedEnterCount,
 }: NewShowModalLayoutProps) {
     const scrollRef = useRef<HTMLDivElement>(null);
     // Each step starts at its top
     useLayoutEffect(() => {
         if (scrollRef.current) scrollRef.current.scrollTop = 0;
+    }, [currentStepIndex]);
+    // Focus moves into each new step, so the keys go on working there: the field the step
+    // focuses itself (the show's name), else its marked control, else the step, where Tab
+    // starts at its first control and Enter goes on. Left alone, focus fell out of the dialog
+    // with the last step's field when Enter took it to this one.
+    const isFirstRender = useRef(true);
+    useEffect(() => {
+        if (isFirstRender.current) {
+            isFirstRender.current = false;
+            return;
+        }
+        const step = scrollRef.current;
+        if (!step || step.contains(document.activeElement)) return;
+        const marked = step.querySelector<HTMLElement>(`[${WIZARD_AUTOFOCUS}]`);
+        (marked ?? step).focus({ preventScroll: true });
     }, [currentStepIndex]);
     return (
         // flex-1: on a tablet the dialog has a fixed height, so the buttons stay put between steps
@@ -61,7 +83,8 @@ export default function NewShowModalLayout({
             </div>
             <div
                 ref={scrollRef}
-                className="min-h-0 flex-1 overflow-y-auto px-4"
+                tabIndex={-1}
+                className="min-h-0 flex-1 overflow-y-auto px-4 outline-none"
             >
                 {children}
             </div>
@@ -72,6 +95,8 @@ export default function NewShowModalLayout({
                 canGoBack={canGoBack}
                 canSkip={canSkip}
                 isCompleting={isCompleting}
+                blockedReason={blockedReason}
+                refusedEnterCount={refusedEnterCount}
                 onBack={onBack}
                 onNext={onNext}
                 onComplete={onComplete}

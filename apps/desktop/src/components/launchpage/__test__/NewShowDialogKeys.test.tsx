@@ -1,0 +1,141 @@
+import {
+    afterEach,
+    beforeAll,
+    beforeEach,
+    describe,
+    expect,
+    it,
+    vi,
+} from "vitest";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { TolgeeProvider } from "@tolgee/react";
+import tolgee from "@/global/singletons/Tolgee";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import NewShowDialog from "../NewShowDialog";
+
+// The Field step draws the field; these tests are about getting there
+vi.mock("../newShow/steps/FieldStep", () => ({
+    default: () => <div data-testid="field-step" />,
+}));
+
+const Providers = ({ children }: { children: React.ReactNode }) => (
+    <QueryClientProvider
+        client={
+            new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+    >
+        <TolgeeProvider tolgee={tolgee} fallback="Loading...">
+            {children}
+        </TolgeeProvider>
+    </QueryClientProvider>
+);
+
+const electron = {
+    createNewShowDraft: vi.fn(async () => ({ path: "/shows/draft.dots" })),
+    discardNewShowDraft: vi.fn(async () => undefined),
+    databaseGetPath: vi.fn(async () => ""),
+    getDefaultDocumentsPath: vi.fn(async () => "/shows"),
+    fileExists: vi.fn(async () => false),
+    choosePreviousDotsFile: vi.fn(async () => null),
+    chooseDrillFile: vi.fn(async () => null),
+};
+
+const heading = (name: string) =>
+    screen.findByRole("heading", { name, level: 2 });
+/** The step's own title (the dialog's title is a heading too) */
+const stepTitle = () =>
+    screen
+        .getAllByRole("heading", { level: 2 })
+        .map((h) => h.textContent)
+        .filter((text) => text !== "New show")
+        .join();
+
+describe("New show dialog keys", () => {
+    beforeAll(async () => {
+        await tolgee.run();
+    });
+    beforeEach(() => {
+        vi.clearAllMocks();
+        (window as unknown as { electron: unknown }).electron = electron;
+    });
+    afterEach(cleanup);
+
+    it("goes from the Start step to the field with the keyboard alone", async () => {
+        const user = userEvent.setup();
+        render(
+            <NewShowDialog open onOpenChange={vi.fn()} onCreated={vi.fn()} />,
+            { wrapper: Providers },
+        );
+
+        // The dialog opens on the first card; Enter chooses a blank show and goes on
+        const blank = await screen.findByRole("button", {
+            name: /Start blank show/,
+        });
+        await waitFor(() => expect(blank).toHaveFocus());
+        await user.keyboard("{Enter}");
+        await heading("Project details");
+
+        // The name field has focus; Enter with no name says why instead of going on
+        const name = screen.getByPlaceholderText("Show name");
+        await waitFor(() => expect(name).toHaveFocus());
+        await user.keyboard("{Enter}");
+        expect(
+            await screen.findByRole("tooltip", { name: "Name the show first" }),
+        ).toBeTruthy();
+        expect(stepTitle()).toBe("Project details");
+        // ...and the field keeps focus, to type the name
+        expect(name).toHaveFocus();
+
+        await user.keyboard("Fall Show");
+        await waitFor(() =>
+            expect(
+                screen.getByRole("button", { name: "Next", exact: true }),
+            ).not.toHaveAttribute("aria-disabled"),
+        );
+        await user.keyboard("{Enter}");
+        await heading("Activity and field");
+        expect(electron.createNewShowDraft).toHaveBeenCalledTimes(1);
+        expect(screen.getByTestId("field-step")).toBeTruthy();
+        // Focus came along to the new step, so Enter goes on from here too
+        expect(document.activeElement).not.toBe(document.body);
+    });
+
+    it("a held Enter goes on one step, not through the whole dialog", async () => {
+        const user = userEvent.setup();
+        render(
+            <NewShowDialog open onOpenChange={vi.fn()} onCreated={vi.fn()} />,
+            { wrapper: Providers },
+        );
+        const blank = await screen.findByRole("button", {
+            name: /Start blank show/,
+        });
+        await waitFor(() => expect(blank).toHaveFocus());
+        // One press, then the key repeating while held
+        await user.keyboard("{Enter>3/}");
+        await heading("Project details");
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(stepTitle()).toBe("Project details");
+    });
+
+    it("greyed-out Next says why when pressed", async () => {
+        const user = userEvent.setup();
+        render(
+            <NewShowDialog open onOpenChange={vi.fn()} onCreated={vi.fn()} />,
+            { wrapper: Providers },
+        );
+        const next = await screen.findByRole("button", {
+            name: "Next",
+            exact: true,
+        });
+        expect(next).toHaveAttribute("aria-disabled", "true");
+        expect(next).toHaveAccessibleDescription("Choose how to start first");
+        await user.click(next);
+        expect(
+            await screen.findByRole("tooltip", {
+                name: "Choose how to start first",
+            }),
+        ).toBeTruthy();
+        expect(stepTitle()).toBe("Start setup");
+    });
+});
