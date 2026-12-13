@@ -16,7 +16,6 @@ import type Store from "electron-store";
 import { basename, extname } from "node:path";
 import * as DatabaseServices from "../database/database.services";
 import { isReadOnlySql, isView3dSqlReadMethod } from "./view3dSql";
-import { closeOnCloseShortcut } from "./close-window-shortcut";
 import { t } from "./i18n";
 import type { WindowDefaults } from "./window-placement";
 import {
@@ -333,8 +332,6 @@ export function openView3dWindow({
         return { action: "deny" };
     });
     created.webContents.on("will-navigate", (event) => event.preventDefault());
-
-    closeOnCloseShortcut(created, isMacOS);
 
     const url = new URL(
         "view3d.html",

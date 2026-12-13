@@ -1,7 +1,7 @@
 import * as mainProcess from "./index";
 import { openView3dWindow } from "./view3dWindow";
 import { t } from "./i18n";
-import { app, dialog, Menu, shell } from "electron";
+import { app, BaseWindow, dialog, Menu, shell } from "electron";
 import type { MenuItemConstructorOptions } from "electron";
 import {
     CHECK_FOR_UPDATES_MENU_ACTION,
@@ -89,11 +89,13 @@ export function buildApplicationMenu({
     saveNow = false,
     checked = {},
     history = { undo: null, redo: null },
+    recentFiles = [],
 }: {
     basic?: boolean;
     saveNow?: boolean;
     checked?: Readonly<Record<string, boolean>>;
     history?: MenuHistoryLabels;
+    recentFiles?: readonly MenuRecentFile[];
 } = {}): Menu {
     return Menu.buildFromTemplate(
         applicationMenuTemplate({
@@ -101,10 +103,44 @@ export function buildApplicationMenu({
             saveNow,
             checked,
             history,
+            recentFiles,
+            developer: !app.isPackaged,
             isMacOS: process.platform === "darwin",
         }),
     );
 }
+
+/** A show in File ▸ Open Recent */
+export interface MenuRecentFile {
+    path: string;
+    name: string;
+    /** Moved or deleted since: listed, but can't be opened */
+    isMissing?: boolean;
+}
+
+/** File ▸ Open Recent: the launch page's recent shows, newest first */
+const openRecentItem = (
+    recentFiles: readonly MenuRecentFile[],
+): MenuItemConstructorOptions => ({
+    label: t("menu.file.openRecent"),
+    enabled: recentFiles.length > 0,
+    submenu: recentFiles.map((file) => ({
+        label: file.name,
+        enabled: !file.isMissing,
+        click() {
+            void mainProcess.openRecentFromMenu(file.path);
+        },
+    })),
+});
+
+/** Settings…: Cmd+, opens it from any window, as in other apps */
+const settingsItem = (): MenuItemConstructorOptions => ({
+    label: t("menu.settings"),
+    accelerator: "CommandOrControl+,",
+    click() {
+        mainProcess.openSettings();
+    },
+});
 
 /**
  * A ticked item for a renderer action that switches something on or off (Show on field). The
@@ -130,9 +166,15 @@ export function applicationMenuTemplate({
     saveNow = false,
     checked = {},
     history = { undo: null, redo: null },
+    recentFiles = [],
+    developer = false,
     isMacOS,
 }: {
     basic: boolean;
+    /** File ▸ Open Recent's shows */
+    recentFiles?: readonly MenuRecentFile[];
+    /** Show View ▸ Reload, Force Reload and Toggle Developer Tools: development builds only */
+    developer?: boolean;
     /** What Undo and Redo would do now, named (`MENU_HISTORY_CHANNEL`) */
     history?: MenuHistoryLabels;
     /** Show File ▸ Save Now (the open show saves through a working copy). */
@@ -150,6 +192,8 @@ export function applicationMenuTemplate({
             submenu: [
                 { role: "about", label: t("menu.app.about", { appName }) },
                 checkForUpdatesItem(),
+                { type: "separator" },
+                settingsItem(),
                 { type: "separator" },
                 { role: "services", label: t("menu.app.services") },
                 { type: "separator" },
@@ -173,6 +217,7 @@ export function applicationMenuTemplate({
                         void mainProcess.loadDatabaseFile();
                     },
                 },
+                openRecentItem(recentFiles),
                 { type: "separator" },
                 {
                     label: t("menu.file.createNew"),
@@ -211,12 +256,36 @@ export function applicationMenuTemplate({
                         void mainProcess.saveFile();
                     },
                 },
+                { type: "separator" },
+                {
+                    // The window in front; in the editor, the show (closing the editor quits)
+                    label: t("menu.file.close"),
+                    accelerator: "CommandOrControl+W",
+                    click(_item, focusedWindow) {
+                        mainProcess.closeFromMenu(focusedWindow);
+                    },
+                },
                 {
                     label: t("menu.file.closeFile"),
                     click() {
                         void mainProcess.closeCurrentFile();
                     },
                 },
+                // macOS has these in the app menu
+                ...(isMacOS
+                    ? []
+                    : ([
+                          { type: "separator" },
+                          settingsItem(),
+                          { type: "separator" },
+                          {
+                              // Alt+F4 quits on Windows; no key of the menu's own
+                              label: t("menu.file.exit"),
+                              click() {
+                                  app.quit();
+                              },
+                          },
+                      ] satisfies MenuItemConstructorOptions[])),
             ],
         },
         {
@@ -295,13 +364,21 @@ export function applicationMenuTemplate({
                 ...VIEW_MENU_ACTIONS.filter(
                     (item) => !(basic && item.expertOnly),
                 ).map(rendererActionItem(isMacOS)),
-                { type: "separator" },
-                { role: "reload", label: t("menu.view.reload") },
-                { role: "forceReload", label: t("menu.view.forceReload") },
-                {
-                    role: "toggleDevTools",
-                    label: t("menu.view.toggleDevTools"),
-                },
+                // Developer items stay out of release builds: Reload restarts the editor
+                ...(developer
+                    ? ([
+                          { type: "separator" },
+                          { role: "reload", label: t("menu.view.reload") },
+                          {
+                              role: "forceReload",
+                              label: t("menu.view.forceReload"),
+                          },
+                          {
+                              role: "toggleDevTools",
+                              label: t("menu.view.toggleDevTools"),
+                          },
+                      ] satisfies MenuItemConstructorOptions[])
+                    : []),
                 { type: "separator" },
                 { role: "resetZoom", label: t("menu.view.resetZoom") },
                 { role: "zoomIn", label: t("menu.view.zoomIn") },
@@ -321,22 +398,31 @@ export function applicationMenuTemplate({
         },
         isMacOS
             ? {
+                  // The window role makes this the Window menu: macOS lists the open windows in it
+                  role: "window",
                   label: t("menu.window.title"),
                   submenu: [
                       { role: "minimize", label: t("menu.window.minimize") },
                       { role: "zoom", label: t("menu.window.zoom") },
                       { type: "separator" },
                       { role: "front", label: t("menu.window.front") },
-                      { type: "separator" },
-                      { role: "window", label: t("menu.window.title") },
                   ],
               }
             : {
                   label: t("menu.window.title"),
                   submenu: [
                       { role: "minimize", label: t("menu.window.minimize") },
-                      { role: "zoom", label: t("menu.window.zoom") },
-                      { role: "close", label: t("menu.window.close") },
+                      {
+                          // Zoom is a macOS role, so Windows and Linux maximize by hand
+                          label: t("menu.window.maximize"),
+                          click(_item, focusedWindow) {
+                              if (!(focusedWindow instanceof BaseWindow))
+                                  return;
+                              if (focusedWindow.isMaximized())
+                                  focusedWindow.unmaximize();
+                              else focusedWindow.maximize();
+                          },
+                      },
                   ],
               },
         {
