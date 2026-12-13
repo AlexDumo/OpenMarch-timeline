@@ -48,6 +48,21 @@ import {
     type TimelinePathParams,
 } from "../index";
 import type { DbTransaction } from "../types";
+import {
+    saveShapeRecipeInTransaction,
+    type ShapeRecipeRecord,
+} from "../shapeRecipes";
+import { shapeTurnsOutOfTrue } from "../shapeTurnUpkeep";
+import { boxTool } from "@/shapes/box/boxTool";
+import { DEFAULT_PIVOT } from "@/shapes/frame/frame";
+import { turnShape } from "@/shapes/frame/gestures";
+import {
+    openTool,
+    pointerMove,
+    press,
+    release,
+} from "@/shapes/tool/toolMachine";
+import type { ToolEnv } from "@/shapes/tool/toolKind";
 
 /**
  * End-to-end fuzz with the app's real write wrapper and real undo/redo (docs/timeline/phases/
@@ -63,7 +78,10 @@ import type { DbTransaction } from "../types";
  *   delivered to `subscribeTimelineChanges`. Every committed edit, undo and redo must deliver
  *   exactly one batch if it changed data and none if it did not. After each, the host's mirror
  *   must equal a fresh read of the tables, its resolver must match a fresh cold build and the
- *   oracle at sampled beats, and its caches must be closed.
+ *   oracle at sampled beats, and its caches must be closed. Turns are true (#355): each show
+ *   starts with a box turned a quarter between two marks over a move of its own, and after every
+ *   commit, undo and redo each turning move's riders, routes and links are as its marks and
+ *   moves say (`shapeTurnsOutOfTrue`).
  * - After every undo and redo, the data must equal the snapshot recorded at that point in
  *   history, and the undo and redo stacks must hold the expected number of groups. No undo or
  *   redo may be rejected. A rejected edit must change nothing (data and history tables) and
@@ -149,6 +167,8 @@ const newStats = () => ({
     /** Commits that changed no data and delivered a batch of no-op changes */
     noOpBatches: 0,
     verifications: 0,
+    /** Verifications with a turning shape's rider in the show */
+    turningVerifications: 0,
     positionsCompared: 0,
     maxAssignments: 0,
     maxTransitions: 0,
@@ -175,7 +195,8 @@ class FuzzFailure extends Error {
             | "mirror"
             | "divergence"
             | "closure"
-            | "listener",
+            | "listener"
+            | "turns",
         message: string,
     ) {
         super(`${kind}: ${message}`);
@@ -943,6 +964,53 @@ function makeGenerators(rand: Rand, v06: boolean, tags: EditTags) {
     return { ops, invalid, addIndividual, addAssignment };
 }
 
+/** A box's recipe with `params` (#355) */
+const boxRecipe = (params: unknown): ShapeRecipeRecord => ({
+    kind: boxTool.shape.id,
+    kindVersion: boxTool.shape.version,
+    params,
+    orderMode: "nearest",
+    reverse: false,
+});
+
+/** A box of `n` spots as the box tool draws it, and the same box turned a quarter clockwise */
+function turningBox(n: number): [unknown, unknown] {
+    const env: ToolEnv = {
+        stepPx: 10,
+        snap: true,
+        pull: true,
+        constrain: false,
+        gridSnap: (p) => ({
+            x: Math.round(p.x / 5) * 5,
+            y: Math.round(p.y / 5) * 5,
+        }),
+        hitRadius: 3,
+    };
+    let t = openTool(
+        boxTool,
+        Array.from({ length: n }, (_, i) => ({
+            id: i + 1,
+            at: { x: 300 + i * 7, y: 300 },
+            drillRank: i,
+        })),
+    );
+    t = press(t, { x: 100, y: 100 }, env);
+    t = pointerMove(t, { x: 160, y: 140 }, env);
+    t = release(t, { stepPx: 10, snapPoint: (p) => p });
+    const quarter = turnShape(
+        boxTool,
+        t.params,
+        n,
+        Math.PI / 2,
+        DEFAULT_PIVOT,
+        env,
+    );
+    return [
+        { ...(t.params as object), spots: n },
+        { ...(quarter as object), spots: n },
+    ];
+}
+
 /** A marcher with a home (C-5), through the app's marcher write path. */
 const addMarcher = async (tx: DbTransaction, home: XY) => {
     const max = (await tx.get(
@@ -1043,6 +1111,61 @@ async function runSeed(
     });
     for (let i = ri(6, 10); i > 0; i--) await tryEdit([gen.addIndividual]);
     for (let i = 0; i < 50; i++) await tryEdit([gen.addAssignment()]);
+    // A turning shape (#355): a box of a few marchers marked at two counts and turned a quarter
+    // between them, over a move of their own on top, so the upkeep lays riders the steps then edit
+    await transactionWithHistory(db, "setup shape", async (tx) => {
+        const marchers = (await idsOf(tx, schema.marchers)).slice(0, ri(2, 4));
+        const from = ri(2, 14);
+        const to = ri(from + 6, SHOW_END - 6);
+        const [timeline] = await createTimelinesInTransaction({
+            newTimelines: [{ name: "turn", startBeat: from, endBeat: to }],
+            tx,
+        });
+        const [t] = await createTimelineTransitionsInTransaction({
+            newTransitions: [
+                {
+                    timelineId: timeline!.id,
+                    slotCount: marchers.length,
+                    destination: {
+                        kind: "individual",
+                        points: marchers.map(() => pt()),
+                    },
+                },
+            ],
+            tx,
+        });
+        await createTimelineAssignmentsInTransaction({
+            newAssignments: marchers.map((marcherId, i) => ({
+                marcherId,
+                transitionId: t!.id,
+                slotIndex: i,
+                startBeat: from,
+                endBeat: to,
+                layer: 3,
+            })),
+            tx,
+        });
+        const [start, end] = turningBox(marchers.length);
+        const members = marchers.map((marcherId, slot) => ({
+            marcherId,
+            slot,
+            x: 0,
+            y: 0,
+        }));
+        const shapeKey = await saveShapeRecipeInTransaction({
+            tx,
+            beat: from,
+            recipe: boxRecipe(start),
+            members,
+        });
+        await saveShapeRecipeInTransaction({
+            tx,
+            beat: to,
+            recipe: boxRecipe(end),
+            members,
+            shapeKey,
+        });
+    });
     await db.run(sql.raw("DELETE FROM history_undo"));
     await db.run(sql.raw("DELETE FROM history_redo"));
     await db
@@ -1107,6 +1230,24 @@ async function runSeed(
         loggedBefore: string,
     ) => {
         stats.verifications++;
+        // Turns are true (#355): a pass over every turning shape would change nothing
+        const outOfTrue = await shapeTurnsOutOfTrue(db);
+        if (outOfTrue.lay !== 0 || outOfTrue.end !== 0)
+            throw new FuzzFailure(
+                "turns",
+                where(
+                    `${what}: a turning shape's riders aren't as its marks and moves say (${outOfTrue.lay} to lay, ${outOfTrue.end} to end)`,
+                ),
+            );
+        if (
+            (await db
+                .select({ id: schema.timeline_route_sources.id })
+                .from(schema.timeline_route_sources)
+                .where(eq(schema.timeline_route_sources.kind, "recipe"))
+                .limit(1)
+                .get()) !== undefined
+        )
+            stats.turningVerifications++;
         // Exactly one batch when the commit changed logged data. A commit that changed none (a
         // timeline edit, or one that wrote the values already there, such as the path style a
         // transition has) may still deliver one, as its UPDATE fired the log triggers, but then
@@ -1436,6 +1577,7 @@ describeDbTests(
                 rangeEditCommits: stats.rangeEditCommits,
                 individualCommits: stats.individualCommits,
                 commitsAtLimit: stats.commitsAtLimit,
+                turningVerifications: stats.turningVerifications,
             };
             const missing = [
                 ...Object.entries(counts)
