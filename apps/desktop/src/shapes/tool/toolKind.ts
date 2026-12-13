@@ -6,6 +6,7 @@ import type { ClosedShape } from "../distribute/region";
 import type { LayoutFamily } from "../distribute/distribution";
 import type { AnyShapeKind, Slot, XY } from "../types";
 import type { ShapeGuide } from "../field/shapeGuides";
+import type { KindLoop } from "../geometry/loop";
 
 /** The roles a kind's own drag reads beyond fine, which every shape drag reads */
 export type KindHonors = Pick<HonoredRoles, "constrain" | "fromCenter">;
@@ -757,6 +758,13 @@ export interface ToolKind<P> {
     outline?(params: P, n: number): readonly XY[];
     /** Whether the outline is open, drawn without joining its last point to its first (a line) */
     outlineOpen?(params: P, n: number): boolean;
+    /**
+     * The shape's loop (bean council D3, `geometry/loop.ts`): its closed outline as corners and
+     * arcs, from slot 0's spot through every other spot in slot order and back, the form a walk
+     * round the shape is written in. Null for a shape with no loop through its spots (a filled
+     * one, an open line), as when absent.
+     */
+    loop?(params: P, n: number): KindLoop | null;
     /**
      * Circles or ellipses the shape is drawn on, shown as quiet solid lines while it's edited: an
      * Arc's whole circle (owner on #634). None when absent.
