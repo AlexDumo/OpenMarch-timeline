@@ -205,6 +205,9 @@ export const CUE_VALUE_ALIASES: Readonly<Record<string, string>> = {
     "builtin:rifle.toss1": "builtin:rifle.toss",
     "builtin:rifle.toss2": "builtin:rifle.toss",
     "builtin:sabre.toss1": "builtin:sabre.toss",
+    // the flag's modern names: carry is the default "set" was, and "port" is right shoulder (2026-12-12)
+    "builtin:flag.set": "builtin:flag.carry",
+    "builtin:flag.port": "builtin:flag.rightShoulder",
 };
 
 /**
@@ -300,7 +303,7 @@ export function cueSettings(
 const DEFAULT_POSITION: Record<PerformerCarry, string | null> = {
     winds: "builtin:horn.up",
     battery: "builtin:battery.playing",
-    flag: "builtin:flag.set",
+    flag: "builtin:flag.carry",
     rifle: "builtin:rifle.rightFlat",
     sabre: "builtin:sabre.set",
     none: null,

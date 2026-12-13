@@ -55,7 +55,8 @@ describe("the rifle's renamed values", () => {
     });
 
     it("still resolve from a show that stored the old ids", () => {
-        expect(CUE_VALUE_ALIASES).toEqual({
+        // the other families' renames are theirs to pin
+        expect(CUE_VALUE_ALIASES).toMatchObject({
             "builtin:rifle.portArms": "builtin:rifle.rightFlat",
             "builtin:rifle.present": "builtin:rifle.vertical",
             "builtin:rifle.toss1": "builtin:rifle.toss",

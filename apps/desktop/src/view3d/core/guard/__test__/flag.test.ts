@@ -1,38 +1,229 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { add, dot, mul, sub } from "../../instruments/arm";
-import { SHOULDER_L, type Hold } from "../../instruments/holds";
+import { hold, type Hold } from "../../instruments/holds";
 import type { Vec3 } from "../../instruments/mesh";
-import { guardMoveOf, holdOf } from "../index";
+import {
+    GUARD_FAMILIES,
+    guardMoveOf,
+    guardPositionOf,
+    holdOf,
+    type HoldRef,
+} from "../index";
+import { poseOfHold } from "../pose";
 import { sampleMove, type MoveContext } from "../sample";
 import { checkMove } from "./checkMove";
 
+const POSITIONS = GUARD_FAMILIES.flag.positions;
+/** Every hold a flag performer can be in: the default and each position. */
+const REFS: HoldRef[] = ["up", ...(Object.keys(POSITIONS) as HoldRef[])];
+const position = (id: string): Hold => holdOf("flag", `flag.${id}`);
 const UP = holdOf("flag", "up");
+const RIGHT_SHOULDER = position("rightShoulder");
 const SPIN = guardMoveOf("builtin:flag.dropSpin")!;
-const BELLY: Vec3 = [0, 1.1, 0.2];
-/** Along the pole from the right hand's grip (guard.ts): the bottom cap and the tip. */
+/** How high the tab is while the pole spins about it. */
+const SPIN_HEIGHT = 1.1;
+/** Along the pole from the model's origin (guard.ts): the bottom cap and the tip. */
 const BOTTOM_CAP = -0.6;
 const TIP = 1.23;
 /** The tape where the silk starts. */
 const TAB = 0.345;
+const DEG = 180 / Math.PI;
 
-const ctx = (length: number): MoveContext => ({
-    length,
-    from: UP,
-    to: UP,
-});
-const sample = (t: number, length = 4) => sampleMove(SPIN, ctx(length), t);
-const at = (t: number, length = 4): Hold => sample(t, length).hold;
-const pole = (t: number, length = 4): Vec3 => at(t, length).instrument.bellAxis;
 const dist = (a: Vec3, b: Vec3) => Math.hypot(...sub(a, b));
+/** The point `on` meters up `h`'s pole from its origin. */
+const along = (h: Hold, on: number): Vec3 =>
+    add(h.instrument.origin, mul(h.instrument.bellAxis, on));
+/** How far from upright `h`'s pole leans, degrees. */
+const lean = (h: Hold) => Math.acos(h.instrument.bellAxis[1]) * DEG;
+/** How far up the pole from its origin a hand's wrist is. */
+const station = (h: Hold, arm: Hold["right"]) =>
+    dot(sub(arm.wrist, h.instrument.origin), h.instrument.bellAxis);
 /** How far a wrist is from the pole, end to end. */
 function offPole(h: Hold, wrist: Vec3): number {
     const d = sub(wrist, h.instrument.origin);
     const z = h.instrument.bellAxis;
-    const along = dot(d, z);
-    const past = Math.max(BOTTOM_CAP - along, 0, along - TIP);
-    return Math.hypot(...sub(d, mul(z, along)), past);
+    const on = dot(d, z);
+    const past = Math.max(BOTTOM_CAP - on, 0, on - TIP);
+    return Math.hypot(...sub(d, mul(z, on)), past);
 }
+
+describe("the flag's positions", () => {
+    it("are the ten of the first move set", () => {
+        expect(Object.keys(POSITIONS)).toEqual([
+            "flag.carry",
+            "flag.rightShoulder",
+            "flag.leftShoulder",
+            "flag.frontAngle",
+            "flag.backAngle",
+            "flag.rightAngle",
+            "flag.leftAngle",
+            "flag.flatRight",
+            "flag.flatLeft",
+            "flag.slam",
+        ]);
+    });
+
+    it("carry is the default: a flag performer with no Position cue stands in it, in every horn state", () => {
+        expect(GUARD_FAMILIES.flag.defaultPosition).toBe("flag.carry");
+        expect(UP).toBe(POSITIONS["flag.carry"]);
+        for (const state of ["carry", "trail"] as const) {
+            const { state: own, ...rest } = hold("flag", state);
+            const { state: _up, ...same } = UP;
+            expect(own).toBe(state);
+            expect(rest).toEqual(same);
+        }
+    });
+
+    it("carry: the pole upright at the right side, its cap just off the ground, the right hand at the tab by the hip, the left arm down", () => {
+        expect(lean(UP)).toBeLessThan(1);
+        expect(UP.instrument.origin[0]).toBeLessThan(-0.25); // -X is the performer's right
+        const cap = along(UP, BOTTOM_CAP);
+        expect(cap[1]).toBeGreaterThan(0.03);
+        expect(cap[1]).toBeLessThan(0.2);
+        expect(UP.right.wrist[1]).toBeGreaterThan(0.9);
+        expect(UP.right.wrist[1]).toBeLessThan(1.1);
+        expect(Math.abs(station(UP, UP.right) - TAB)).toBeLessThan(0.1);
+        expect(poseOfHold(UP).on).toEqual({ right: true, left: false });
+        expect(UP.left.wrist[0]).toBeGreaterThan(0.15);
+        expect(UP.left.wrist[1]).toBeLessThan(1.1);
+    });
+
+    it("the ids a show stored still name them: set is carry, port is right shoulder", () => {
+        expect(guardPositionOf("builtin:flag.set")).toBe("flag.carry");
+        expect(guardPositionOf("builtin:flag.port")).toBe("flag.rightShoulder");
+        expect(guardPositionOf("builtin:flag.carry")).toBe("flag.carry");
+    });
+
+    it("right shoulder: upright on the center line, the left hand on the cap at the belly button, the right at mouth height; left shoulder trades the hands", () => {
+        const [r, l] = [RIGHT_SHOULDER, position("leftShoulder")];
+        for (const h of [r, l]) {
+            expect(lean(h)).toBeLessThan(1);
+            expect(Math.abs(h.instrument.origin[0])).toBeLessThan(0.02);
+            expect(poseOfHold(h).on).toEqual({ right: true, left: true });
+            const cap = along(h, BOTTOM_CAP);
+            expect(cap[1]).toBeGreaterThan(1.0);
+            expect(cap[1]).toBeLessThan(1.2);
+        }
+        expect(station(r, r.left)).toBeLessThan(BOTTOM_CAP + 0.1);
+        expect(r.right.wrist[1]).toBeGreaterThan(1.5);
+        expect(r.right.wrist[1]).toBeLessThan(1.62);
+        // both hands come to the pole from straight behind it, on the center line
+        expect(l.left.wrist).toEqual(r.right.wrist);
+        expect(l.right.wrist).toEqual(r.left.wrist);
+        expect(station(l, l.right)).toBeLessThan(BOTTOM_CAP + 0.1);
+    });
+
+    it("the four angles tip the pole 45 degrees: forward, back over the right shoulder, and to the performer's right and left", () => {
+        const tip = (id: string) => position(id).instrument.bellAxis;
+        for (const id of [
+            "frontAngle",
+            "backAngle",
+            "rightAngle",
+            "leftAngle",
+        ]) {
+            expect(lean(position(id))).toBeGreaterThan(44);
+            expect(lean(position(id))).toBeLessThan(46);
+            expect(poseOfHold(position(id)).on).toEqual({
+                right: true,
+                left: true,
+            });
+        }
+        expect(tip("frontAngle")[2]).toBeGreaterThan(0.7);
+        expect(Math.abs(tip("frontAngle")[0])).toBeLessThan(0.01);
+        expect(tip("backAngle")[2]).toBeLessThan(-0.45);
+        expect(tip("backAngle")[0]).toBeLessThan(-0.45);
+        expect(tip("rightAngle")[0]).toBeLessThan(-0.7);
+        expect(tip("leftAngle")[0]).toBeGreaterThan(0.7);
+        // right and left angle lie in the plane across the body, mirror images
+        expect(tip("rightAngle")[2]).toBeCloseTo(0, 6);
+        expect(tip("leftAngle")).toEqual([
+            -tip("rightAngle")[0],
+            tip("rightAngle")[1],
+            tip("rightAngle")[2],
+        ]);
+    });
+
+    it("the flats hold the pole across the body at the waist, the tip to the performer's right and left, a few degrees above level so they are not half a turn apart", () => {
+        const [r, l] = [position("flatRight"), position("flatLeft")];
+        expect(r.instrument.bellAxis[0]).toBeLessThan(-0.99);
+        expect(l.instrument.bellAxis[0]).toBeGreaterThan(0.99);
+        for (const h of [r, l]) {
+            expect(90 - lean(h)).toBeGreaterThan(2);
+            expect(90 - lean(h)).toBeLessThan(6);
+            expect(h.instrument.bellAxis[2]).toBeCloseTo(0, 6);
+            expect(along(h, TAB)[1]).toBeGreaterThan(1.05);
+            expect(along(h, TAB)[1]).toBeLessThan(1.25);
+            expect(poseOfHold(h).on).toEqual({ right: true, left: true });
+        }
+        // the hand at the tab is the one on the tip's side
+        expect(station(r, r.right)).toBeGreaterThan(station(r, r.left));
+        expect(station(l, l.left)).toBeGreaterThan(station(l, l.right));
+        const apart =
+            Math.acos(dot(r.instrument.bellAxis, l.instrument.bellAxis)) * DEG;
+        expect(apart).toBeLessThan(175);
+    });
+
+    it("slam: the tip driven down to the performer's right, the right hand at the tab by the hip and the left higher, in front of the chest", () => {
+        const h = position("slam");
+        expect(h.instrument.bellAxis[0]).toBeLessThan(-0.7);
+        expect(h.instrument.bellAxis[1]).toBeLessThan(-0.5);
+        expect(h.instrument.bellAxis[2]).toBeCloseTo(0, 6);
+        expect(poseOfHold(h).on).toEqual({ right: true, left: true });
+        expect(h.left.wrist[1]).toBeGreaterThan(h.right.wrist[1] + 0.1);
+        expect(Math.abs(station(h, h.right) - TAB)).toBeLessThan(0.1);
+    });
+
+    it("every position keeps both ends of the pole off the ground and each hand it uses on the pole", () => {
+        for (const ref of REFS) {
+            const h = holdOf("flag", ref);
+            expect(along(h, TIP)[1], `${ref} tip`).toBeGreaterThan(0.03);
+            expect(along(h, BOTTOM_CAP)[1], `${ref} cap`).toBeGreaterThan(0.03);
+            const { on } = poseOfHold(h);
+            for (const side of ["right", "left"] as const)
+                if (on[side])
+                    expect(
+                        offPole(h, h[side].wrist),
+                        `${ref} ${side}`,
+                    ).toBeLessThan(0.08);
+        }
+    });
+
+    it("every position wraps its hands round the pole from the same side, so none turns over in a change", () => {
+        for (const ref of REFS) {
+            const h = holdOf("flag", ref);
+            const { on } = poseOfHold(h);
+            for (const side of ["right", "left"] as const)
+                if (on[side])
+                    expect(
+                        dot(h[side].fingers, h.instrument.capsAxis),
+                        `${ref} ${side}`,
+                    ).toBeGreaterThan(0.999);
+        }
+    });
+
+    it("swing flags keep down 45 whatever flag position is asked for", () => {
+        for (const family of ["swingFlag", "doubleSwingFlag"] as const) {
+            const down45 = hold(family, "up");
+            expect(down45.right.wrist).toEqual([-0.5, 1.082, 0.086]);
+            for (const id of Object.keys(POSITIONS))
+                expect(holdOf(family, id as HoldRef)).toBe(down45);
+        }
+    });
+});
+
+const ctx = (
+    length: number,
+    from = RIGHT_SHOULDER,
+    to = from,
+): MoveContext => ({
+    length,
+    from,
+    to,
+});
+const sample = (t: number, length = 4) => sampleMove(SPIN, ctx(length), t);
+const at = (t: number, length = 4): Hold => sample(t, length).hold;
+const pole = (t: number, length = 4): Vec3 => at(t, length).instrument.bellAxis;
 
 describe("the flag drop spin", () => {
     it("is a two-count loop in the toaster plane with no prep", () => {
@@ -46,14 +237,18 @@ describe("the flag drop spin", () => {
         expect(SPIN.plane ?? "toaster").toBe("toaster");
     });
 
-    it("passes the move checks from the flag's up hold", () =>
-        checkMove(SPIN, { from: UP, to: UP, lengths: [1, 2, 3, 4, 6] }));
+    it("passes the move checks over carry and right shoulder at every length a cue is likely to have", () => {
+        for (const h of [UP, RIGHT_SHOULDER])
+            checkMove(SPIN, { from: h, to: h, lengths: [1, 2, 3, 4, 6] });
+    });
 
-    it("passes the move checks from and to the flag at the side", () => {
-        const CARRY = holdOf("flag", "carry");
-        checkMove(SPIN, { from: CARRY, to: CARRY });
-        checkMove(SPIN, { from: UP, to: CARRY });
-        checkMove(SPIN, { from: CARRY, to: UP });
+    it("passes the move checks from every position into every other", () => {
+        for (const from of REFS)
+            for (const to of REFS)
+                checkMove(SPIN, {
+                    from: holdOf("flag", from),
+                    to: holdOf("flag", to),
+                });
     });
 
     it("is silk-down on count 1 and upright on count 2", () => {
@@ -79,14 +274,14 @@ describe("the flag drop spin", () => {
             expect(sample(t, 3).turnRate).toBe(0);
             expect(at(t, 3).instrument).toEqual(standing.instrument);
         }
-        expect(at(3, 3)).toEqual(UP);
+        expect(at(3, 3)).toEqual(RIGHT_SHOULDER);
     });
 
     it("turns about the tab at the belly button for the whole spin", () => {
         for (let t = 0.25; t <= 3.75; t += 1 / 60) {
             const { origin } = at(t).instrument;
             const tab = add(origin, mul(pole(t), TAB));
-            expect(Math.hypot(tab[0], tab[1] - BELLY[1])).toBeLessThan(0.03);
+            expect(Math.hypot(tab[0], tab[1] - SPIN_HEIGHT)).toBeLessThan(0.03);
         }
         // upright the bottom cap is near the ground, silk-down it is overhead
         const cap = (t: number) =>
@@ -95,10 +290,30 @@ describe("the flag drop spin", () => {
         expect(cap(1)).toBeGreaterThan(1.9);
     });
 
-    it("keeps both hands within 0.15 m of the belly button all the way round", () => {
+    it("keeps both hands within 0.17 m of the tab's place in front of the belly all the way round", () => {
+        const BELLY: Vec3 = [0, SPIN_HEIGHT, 0.2];
         for (let t = 0.25; t <= 3.75; t += 1 / 60) {
-            expect(dist(at(t).left.wrist, BELLY)).toBeLessThan(0.15);
-            expect(dist(at(t).right.wrist, BELLY)).toBeLessThan(0.15);
+            expect(dist(at(t).left.wrist, BELLY)).toBeLessThan(0.17);
+            expect(dist(at(t).right.wrist, BELLY)).toBeLessThan(0.17);
+        }
+    });
+
+    it("chokes the pole when both hands hold it: the left on the tab, the right touching it on the bare pole below (written technique)", () => {
+        /** How far up the pole a hand's middle is. */
+        const middle = (h: Hold, arm: Hold["right"]) =>
+            dot(
+                sub(
+                    add(arm.wrist, mul(arm.fingers, 0.075)),
+                    h.instrument.origin,
+                ),
+                h.instrument.bellAxis,
+            );
+        for (const t of [1, 2, 3]) {
+            const h = at(t);
+            expect(sample(t).on).toEqual({ right: true, left: true });
+            expect(middle(h, h.left)).toBeCloseTo(TAB, 2);
+            expect(TAB - middle(h, h.right)).toBeGreaterThan(0.07);
+            expect(TAB - middle(h, h.right)).toBeLessThan(0.11);
         }
     });
 
@@ -121,35 +336,22 @@ describe("the flag drop spin", () => {
         expect(held).toBeGreaterThan(28); // a hand holds it across every eighth of a count
     });
 
-    it("in the blend from the up hold the left hand lets go and goes straight to the tab, and the right stays on the pole", () => {
-        // length 1 has no spin: the pole only drops to upright at the belly, so the left hand's target stands still
-        expect(sample(0, 1).on).toEqual({ right: true, left: true });
-        const target = at(0.5, 1).left.wrist;
-        const far = Math.max(
-            dist(UP.left.wrist, SHOULDER_L),
-            dist(target, SHOULDER_L),
-        );
-        for (const t of [0.05, 0.1, 0.125, 0.2]) {
-            const s = sample(t, 1);
-            expect(s.on).toEqual({ right: true, left: false });
-            const u = t / 0.25;
-            const w = u * u * (3 - 2 * u);
-            s.hold.left.wrist.forEach((v, i) =>
-                expect(v).toBeCloseTo(
-                    UP.left.wrist[i] + (target[i] - UP.left.wrist[i]) * w,
-                    6,
-                ),
-            );
-            expect(dist(s.hold.left.wrist, SHOULDER_L)).toBeLessThan(
-                far + 1e-9,
-            );
-            expect(offPole(s.hold, s.hold.right.wrist)).toBeLessThan(0.08);
+    it("out of a position the right hand brings the pole down to the spin and the left lets go, in the first quarter count", () => {
+        for (const from of REFS) {
+            const h = holdOf("flag", from);
+            const s = (t: number) => sampleMove(SPIN, ctx(2, h), t);
+            for (const t of [0.05, 0.125, 0.2]) {
+                expect(s(t).on, `${from} at ${t}`).toEqual({
+                    right: true,
+                    left: false,
+                });
+                expect(offPole(s(t).hold, s(t).hold.right.wrist)).toBeLessThan(
+                    0.08,
+                );
+            }
+            // level on the way down, the right hand alone has it at the tab
+            expect(s(0.5).on).toEqual({ right: true, left: false });
         }
-        expect(sample(0.25, 1).on).toEqual({ right: true, left: true });
-        expect(offPole(at(0.25, 1), at(0.25, 1).left.wrist)).toBeLessThan(0.08);
-        // the same in a spinning cue, and on the way back out to the hold
-        expect(sample(0.125, 2).on).toEqual({ right: true, left: false });
-        expect(sample(1.9, 2).on.right).toBe(true);
     });
 
     it("says which hands hold the pole through the hand pass", () => {
