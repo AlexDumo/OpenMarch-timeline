@@ -9,6 +9,7 @@ import {
     boxesAt,
     membersHere,
     membershipAfter,
+    ontoOwnListing,
     placedOf,
     UNGROUPED_KIND,
     withoutMembers,
@@ -163,8 +164,14 @@ describe("a carried shape with members swapped by hand", () => {
         const r = circle(4);
         // 1 stands on 2's spot, 2 is away: 1's spot is open, and it's 2 who is missing
         const [box] = read([r], 16, standing(r, { 1: spotOf(r, 2), 2: FAR }));
+        // Its status is worked out from 2's own spot (did 2 leave it? is it on its way?)
         expect(box!.open).toEqual([
-            { ...r.members[0]!, marcherId: 2, taken: false },
+            {
+                ...r.members[0]!,
+                marcherId: 2,
+                taken: false,
+                own: spotOf(r, 2),
+            },
         ]);
         expect(listedAt(box!, 1)).toEqual(spotOf(r, 2));
         expect(listedAt(box!, 2)).toEqual(spotOf(r, 1));
@@ -462,6 +469,149 @@ describe("the isolation lock with members swapped by hand", () => {
     });
 });
 
+describe("only the mark in force fills by anyone", () => {
+    it("keeps the own-spot rule for a mark a later mark of the same shape replaced", () => {
+        const r = circle(4);
+        // Page 3's own mark lists 3 and 4 only: 1 and 2 left it, and now stand on each other's
+        // page 2 spots
+        const page3: PlacedRecipe = {
+            ...r,
+            id: 2,
+            beat: 16,
+            members: r.members.slice(2),
+        };
+        const at = swapped(r);
+        for (const beat of [16, 24]) {
+            const shown = read([r, page3], beat, at);
+            expect(shown.map((b) => b.recipe.id)).toEqual([2]);
+            expect(shown[0]!.carried).toBe(beat === 24 ? true : undefined);
+        }
+        // Without page 3's mark, page 2's is in force and fills as before
+        expect(read([r], 24, at)[0]!.carried).toBe(true);
+    });
+
+    it("isn't fooled by another shape's later mark", () => {
+        const r = circle(4);
+        const other: PlacedRecipe = {
+            ...r,
+            id: 2,
+            shapeKey: 2,
+            beat: 16,
+            members: [{ marcherId: 9, slot: 0, x: 900, y: 0 }],
+            params: { ...(r.params as object), spots: 1 },
+        };
+        const at = swapped(r);
+        at.set(9, { x: 900, y: 0 });
+        const box = read([r, other], 24, at).find((b) => b.recipe.id === 1)!;
+        expect(box.open).toEqual([]);
+    });
+});
+
+describe("statuses when someone else fills the spot", () => {
+    // 2 walked off its spot at count 10; 1 stepped onto it. The ring left open is 1's old spot,
+    // naming 2, whose status is worked out from 2's own spot
+    const r = circle(4);
+    const spot2 = spotOf(r, 2);
+    const span = (start: number, end: number): StatusSpan => ({
+        start,
+        end,
+        kind: "founding",
+        assignmentEnd: end,
+    });
+    const ring = (positionOf2: XY) => {
+        const [box] = read([r], 16, standing(r, { 1: spot2, 2: positionOf2 }));
+        expect(box!.open).toHaveLength(1);
+        expect(box!.open[0]!.marcherId).toBe(2);
+        expect(box!.open[0]!.slot).toBe(r.members[0]!.slot);
+        return box!.open[0]!;
+    };
+
+    it("says left, from its own spot", () => {
+        expect(
+            openSpotStatus({
+                spot: ring(FAR),
+                markBeat: 8,
+                beat: 16,
+                spans: [span(0, 8), span(10, 14)],
+                positionAt: (b) => (b <= 10 ? spot2 : FAR),
+            }),
+        ).toEqual({ kind: "left", at: 10 });
+    });
+
+    it("says on the way, to its own spot", () => {
+        expect(
+            openSpotStatus({
+                spot: ring(FAR),
+                markBeat: 8,
+                beat: 16,
+                spans: [span(12, 20)],
+                positionAt: (b) => (b >= 20 ? spot2 : FAR),
+            }),
+        ).toEqual({ kind: "onTheWay", at: 20 });
+    });
+});
+
+describe("a save onto the mark itself keeps its own listing", () => {
+    const own: ShapeRecipeMember[] = [
+        { marcherId: 1, slot: 0, x: 0, y: 0 },
+        { marcherId: 2, slot: 1, x: 10, y: 0 },
+        { marcherId: 3, slot: 2, x: 20, y: 0 },
+    ];
+    // The edit's targets for members read where they stand (1 and 2 swapped), moved 5 down
+    const targets = [
+        { marcherId: 1, slot: 1, x: 10, y: 5 },
+        { marcherId: 2, slot: 0, x: 0, y: 5 },
+        { marcherId: 3, slot: 2, x: 20, y: 5 },
+    ];
+
+    it("puts each member on its own slot, where the edit puts that slot", () => {
+        expect(ontoOwnListing(targets, own)).toEqual([
+            { marcherId: 1, slot: 0, x: 0, y: 5 },
+            { marcherId: 2, slot: 1, x: 10, y: 5 },
+            { marcherId: 3, slot: 2, x: 20, y: 5 },
+        ]);
+    });
+
+    it("leaves the targets as they are with no own listing, or one it can't keep", () => {
+        expect(ontoOwnListing(targets, undefined)).toBe(targets);
+        // Another set of members (one removed)
+        const fewer = targets.slice(1);
+        expect(ontoOwnListing(fewer, own)).toBe(fewer);
+        const elsewhere = targets.map((t) => ({ ...t, slot: t.slot + 5 }));
+        expect(ontoOwnListing(elsewhere, own)).toBe(elsewhere);
+    });
+});
+
+describe("cost", () => {
+    it("reads a big carried shape with everyone off their spots in about linear time", () => {
+        const n = 20000;
+        const ids = Array.from({ length: n }, (_, i) => i + 1);
+        const members = ids.map((marcherId, i) => ({
+            marcherId,
+            slot: i,
+            x: (i % 200) * 2,
+            y: Math.floor(i / 200) * 2,
+        }));
+        const r: PlacedRecipe = {
+            ...circle(4),
+            members,
+            params: { ...(circle(4).params as object), spots: n },
+        };
+        // Mid-move: everyone half a step off, except one on a spot so the shape shows
+        const at = new Map(
+            members.map((m, i) => [
+                m.marcherId,
+                i === 0 ? { x: m.x, y: m.y } : { x: m.x + 0.5, y: m.y },
+            ]),
+        );
+        const start = performance.now();
+        const [box] = read([r], 16, at);
+        const took = performance.now() - start;
+        expect(box!.open).toHaveLength(n - 1);
+        expect(took).toBeLessThan(1500);
+    });
+});
+
 // ---------------------------------------------------------------------------------------------
 // Parity: when every member stands on its own spot (or on none), `boxesAt` is what it was.
 
@@ -646,7 +796,11 @@ describe("parity: everyone on their own spot or on none", () => {
                     beat,
                     positionOf: (id: number) => at.get(id),
                 };
-                expect(boxesAt(args)).toEqual(boxesAtBefore(args));
+                // `carried` is new: whether the box is its shape's mark in force at a carried count
+                const now = boxesAt(args).map(
+                    ({ carried: _carried, ...box }) => box,
+                );
+                expect(now).toEqual(boxesAtBefore(args));
                 compared++;
             }
         }

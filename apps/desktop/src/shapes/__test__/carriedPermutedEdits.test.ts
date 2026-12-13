@@ -9,9 +9,12 @@ import {
     useTimelineResolverStore,
 } from "@/timeline/timelineStore";
 import type { CanvasEditPlan } from "@/timeline/timelineCoordinateWrites";
+import { useBasicLocksStore } from "@/timeline/basicLocks";
+import type { PageBox } from "@/stores/TimelineSelectionStore";
 import { performRedo, performUndo } from "@/db-functions/history";
 import { createLastPage, deletePages } from "@/db-functions/page";
 import { moveMarchersInTarget } from "@/db-functions/timelineMoves";
+import { holdFromPreviousPage } from "@/db-functions/timelineHoldFromPrevious";
 import {
     readAllShapeRecipes,
     type StoredShapeRecipe,
@@ -38,7 +41,10 @@ import type { ShapeContext, XY } from "../types";
  * 8 counts, so page N's box is `[8N − 7, 8N + 1)`.
  */
 
-afterEach(() => stopTimelineResolver());
+afterEach(() => {
+    stopTimelineResolver();
+    useBasicLocksStore.setState({ boxes: [], locked: new Map() });
+});
 
 const STEP = 10;
 const env: ToolEnv = {
@@ -89,8 +95,30 @@ for (const [mode, plan] of [
             const PAGE2 = plan(9, 17);
             const PAGE3 = plan(17, 25);
 
-            /** Pages 1–4, nobody moved; a circle of 8 placed on page 2; members 1 and 2 swapped on page 3 */
-            const setup = async (db: DbConnection) => {
+            const PAGE4 = plan(25, 33);
+
+            /** A drag on the field on page 3: `moves` written with placed shapes kept up to date */
+            const drag = async (
+                db: DbConnection,
+                moves: { marcherId: number; x: number; y: number }[],
+            ) => {
+                const membership = boxMembershipEdit({
+                    moves,
+                    beat: 25,
+                    positionOf: (id) => at(id, 25),
+                });
+                await moveMarchersInTarget({
+                    db,
+                    target: PAGE3.ok ? PAGE3.target : (undefined as never),
+                    moves,
+                    afterWrite: membership.afterWrite,
+                });
+                await timelineResolverSettled();
+                return membership.leaves;
+            };
+
+            /** Pages 1–4, nobody moved; a circle of 8 placed on page 2 */
+            const placeCircle = async (db: DbConnection) => {
                 const pages = [...(await readShowTiming(db)).pages].sort(
                     (a, b) => a.order - b.order,
                 );
@@ -128,26 +156,20 @@ for (const [mode, plan] of [
                     return { x: m.x, y: m.y };
                 };
 
-                // Page 3: members 1 and 2 swap spots by hand, as a drag on the field does
-                const [a, b] = [ids[0]!, ids[1]!];
-                const moves = [
-                    { marcherId: a, ...spot(b) },
-                    { marcherId: b, ...spot(a) },
-                ];
-                const membership = boxMembershipEdit({
-                    moves,
-                    beat: 25,
-                    positionOf: (id) => at(id, 25),
-                });
-                await moveMarchersInTarget({
-                    db,
-                    target: PAGE3.ok ? PAGE3.target : (undefined as never),
-                    moves,
-                    afterWrite: membership.afterWrite,
-                });
-                await timelineResolverSettled();
-                expect(membership.leaves).toEqual([]);
-                return { ids, placed: placed!, spot, a, b };
+                return { ids, placed: placed!, spot, a: ids[0]!, b: ids[1]! };
+            };
+
+            /** The circle, with members 1 and 2 swapping spots on page 3 in one edit */
+            const setup = async (db: DbConnection) => {
+                const circle = await placeCircle(db);
+                const { a, b, spot } = circle;
+                expect(
+                    await drag(db, [
+                        { marcherId: a, ...spot(b) },
+                        { marcherId: b, ...spot(a) },
+                    ]),
+                ).toEqual([]);
+                return circle;
             };
 
             it("stays whole on page 3, with no mark of its own there", async ({
@@ -399,5 +421,134 @@ for (const [mode, plan] of [
                 expect(shown!.recipe.id).toBe(mark.id);
                 expect(shown!.open).toEqual([]);
             });
+            it("a swap in two drags leaves page 3's own mark the only circle there and after (page 2's mark never comes back)", async ({
+                db,
+                marchersAndPages: _,
+            }) => {
+                const { placed, a, b, spot } = await placeCircle(db);
+                // One drag moves every selected marcher the same way, so a swap by hand is two
+                // drags: 1 onto 2's spot (2 still stands there: 1 leaves), then 2 onto 1's
+                expect(
+                    (await drag(db, [{ marcherId: a, ...spot(b) }])).map(
+                        (l) => l.left,
+                    ),
+                ).toEqual([[a]]);
+                expect(
+                    (await drag(db, [{ marcherId: b, ...spot(a) }])).map(
+                        (l) => l.left,
+                    ),
+                ).toEqual([[b]]);
+                const recipes = await readAllShapeRecipes(db);
+                expect(recipes[0]).toEqual(placed);
+                const mark = recipes.find((r) => r.beat === 25)!;
+                expect(mark.members).toHaveLength(N - 2);
+                for (const beat of [25, 33]) {
+                    const shown = await shownAt(db, beat);
+                    expect(shown.map((box) => box.recipe.id)).toEqual([
+                        mark.id,
+                    ]);
+                    expect(shown[0]!.open).toEqual([]);
+                }
+            });
+
+            it("a Held circle's pivot changed on page 4 keeps page 2's own listing", async ({
+                db,
+                marchersAndPages: _,
+            }) => {
+                const { ids, placed } = await setup(db);
+                const held = await holdFromPreviousPage({
+                    db,
+                    pageBox: { start: 25, end: 33 },
+                    marcherIds: ids,
+                });
+                expect(held.held).toEqual([...ids].sort((x, y) => x - y));
+                await timelineResolverSettled();
+                const [box] = await shownAt(db, 33);
+                expect(box!.carried).toBe(true);
+                const params = { ...(box!.params as object), pivot: "n" };
+                const { members, spots } = liveTargets(box!, params, ctx);
+                const before33 = ids.map((id) => at(id, 33));
+                expect(
+                    await writePlacement(
+                        {
+                            recipe: {
+                                ...box!.recipe,
+                                params: { ...params, spots },
+                            },
+                            members,
+                            replaces: box!.recipe,
+                            setAll: true,
+                        },
+                        new QueryClient(),
+                        "err",
+                        PAGE4,
+                    ),
+                ).toBe(true);
+                await timelineResolverSettled();
+                // Wherever the pivot was saved, nobody moved and page 2 lists who stands where there
+                expect(ids.map((id) => at(id, 33))).toEqual(before33);
+                const recipes = await readAllShapeRecipes(db);
+                const page2 = recipes.find((r) => r.beat === 17)!;
+                expect(page2.members).toEqual(placed.members);
+                expect(
+                    recipes.some(
+                        (r) => (r.params as { pivot?: string }).pivot === "n",
+                    ),
+                ).toBe(true);
+                for (const beat of [17, 25, 33]) {
+                    const shown = await shownAt(db, beat);
+                    expect(shown).toHaveLength(1);
+                    expect(shown[0]!.open).toEqual([]);
+                }
+            });
+            if (mode === "Basic")
+                it("a pivot change on page 4 with a member locked there falls back to page 2's mark, keeping its own listing", async ({
+                    db,
+                    marchersAndPages: _,
+                }) => {
+                    const { ids, placed, a } = await setup(db);
+                    // Stands in for a real Basic lock: the write only reads the store
+                    useBasicLocksStore.setState({
+                        boxes: [{ start: 25, end: 33 } as PageBox],
+                        locked: new Map([
+                            [0, new Map([[a, "crossesFlag" as const]])],
+                        ]),
+                    });
+                    const [box] = await shownAt(db, 33);
+                    expect(box!.carried).toBe(true);
+                    const params = { ...(box!.params as object), pivot: "s" };
+                    const { members, spots } = liveTargets(box!, params, ctx);
+                    const before = ids.map((id) => at(id, 33));
+                    await writePlacement(
+                        {
+                            recipe: {
+                                ...box!.recipe,
+                                params: { ...params, spots },
+                            },
+                            members,
+                            replaces: box!.recipe,
+                            setAll: true,
+                        },
+                        new QueryClient(),
+                        "err",
+                        PAGE4,
+                    );
+                    await timelineResolverSettled();
+                    expect(ids.map((id) => at(id, 33))).toEqual(before);
+                    const recipes = await readAllShapeRecipes(db);
+                    const page2 = recipes.find((r) => r.beat === 17)!;
+                    expect(page2.members).toEqual(placed.members);
+                    expect(
+                        recipes.some(
+                            (r) =>
+                                (r.params as { pivot?: string }).pivot === "s",
+                        ),
+                    ).toBe(true);
+                    for (const beat of [17, 25, 33]) {
+                        const shown = await shownAt(db, beat);
+                        expect(shown).toHaveLength(1);
+                        expect(shown[0]!.open).toEqual([]);
+                    }
+                });
         },
     );
