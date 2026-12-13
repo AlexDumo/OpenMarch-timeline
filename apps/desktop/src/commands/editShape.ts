@@ -93,6 +93,7 @@ import {
     exactToolEnv,
     partlyHeldRefusal,
     readPlacedShapesAt,
+    roundSteps,
     sameAngleDegrees,
     sameRounded,
     sameStepPoint,
@@ -100,13 +101,19 @@ import {
     shapeMemberRefusal,
     stepPointSchema,
     toFieldPoint,
+    toStepPoint,
     type AgentShapeKind,
 } from "./shapeHelpers";
 import { timelineRefusal } from "./timelineRefusals";
 import { resolveWhen, targetOf, whenSchema } from "./when";
 import { N_TO_5_HINT } from "./spacing";
 import { writeStep } from "./writeStep";
-import type { CommandRefusal, CommandResult, CommandWarning } from "./result";
+import type {
+    CommandRefusal,
+    CommandResult,
+    CommandSuccess,
+    CommandWarning,
+} from "./result";
 import type { CommandContext, CommandDefinition } from "./types";
 
 /**
@@ -259,12 +266,12 @@ const params = z
         start: stepPointSchema
             .optional()
             .describe(
-                "For a line or arc: move the first end point here using the shape's end handle drag (with locked spacing, the other end and spacing stay put; on an arc past 180°, slides round its circle/ellipse). Refused with points or center.",
+                "For a line or arc: move the first end point here using the shape's end handle drag (with locked spacing, the other end and spacing stay put; on an arc past 180°, slides round its circle/ellipse), so it can land elsewhere: the result's ends say where. Dropped on the other end of a line of three or more points, it does what the person's drag does: that point goes, and the line closes if three or more are left. Refused with points or center.",
             ),
         end: stepPointSchema
             .optional()
             .describe(
-                "For a line or arc: move the last end point here using the shape's end handle drag (with locked spacing, the other end and spacing stay put; on an arc past 180°, slides round its circle/ellipse). Refused with points or center.",
+                "For a line or arc: move the last end point here using the shape's end handle drag (with locked spacing, the other end and spacing stay put; on an arc past 180°, slides round its circle/ellipse), so it can land elsewhere: the result's ends say where. Dropped on the other end of a line of three or more points, it does what the person's drag does: that point goes, and the line closes if three or more are left. Refused with points or center.",
             ),
         points: z
             .array(lineEditPointSchema)
@@ -292,7 +299,7 @@ const params = z
             .max(MAX_BEND)
             .optional()
             .describe(
-                "For an arc: how far the arc turns in degrees (1 to 359 bows left of start to end; -359 to -1 bows right).",
+                "For an arc: how far the arc turns in degrees (1 to 359 bows left of start to end; -359 to -1 bows right). A new sweep is refused with center, radius_steps, width_steps or depth_steps: with the ends kept, the sweep sets the arc's size and center, so change it in a call of its own.",
             ),
         ends: z
             .enum(["open", "chord", "circle"])
@@ -574,14 +581,35 @@ function dragLineEnds(
             };
     }
 
-    // Never auto-close an open multi-point line while moving an end handle
+    const lastKey = `p${lastIdx}`;
+    // One end dropped on the other end of an open line of three or more points: the person's drag
+    // there drops that point and closes the line if three are left (`dragPoint`, #529), so it's
+    // dropped exactly there with the hit radius on
+    if (startChanged !== endChanged && lastIdx >= 2 && !isClosed(lp)) {
+        const other = startChanged ? curB : curA;
+        const asked = startChanged ? input.start! : input.end!;
+        if (sameStepPoint(field, other, asked))
+            return {
+                params: carryPivot(
+                    lp,
+                    kind.dragHandle(
+                        lp,
+                        spots,
+                        startChanged ? "p0" : lastKey,
+                        { x: other.x, y: other.y },
+                        env,
+                    ) as LineParams,
+                ),
+            };
+    }
+
+    // Otherwise never close the line by landing an end near the other one
     const dragEnv = { ...env, hitRadius: -1 };
     const drag = (cur: LineParams, key: string, to: XY): LineParams =>
         carryPivot(
             cur,
             kind.dragHandle(cur, spots, key, to, dragEnv) as LineParams,
         );
-    const lastKey = `p${lastIdx}`;
     const next =
         startChanged && endChanged
             ? dragTwoEnds(lp, "p0", lastKey, a, b, step, true, drag)
@@ -668,6 +696,35 @@ function dragArcEnds(
               ? drag(ap, END_KEYS[0], a)
               : drag(ap, END_KEYS[1], b);
     return { params: next };
+}
+
+/**
+ * A changed `sweep_degrees` can't come with `center`, `radius_steps`, `width_steps` or
+ * `depth_steps`: with its ends kept, an arc's sweep sets its size and center, so those passed back
+ * as they were would move or reshape the new arc (an agent echoing list_shapes with a new sweep
+ * undid it). Refused rather than guessing which was meant; the sweep goes in a call of its own.
+ * A sweep passed back unchanged is no change, so it never conflicts.
+ */
+function sweepConflict(
+    ap: LineParams,
+    input: EditShapeParams,
+): CommandRefusal | undefined {
+    if (
+        input.sweep_degrees === undefined ||
+        sameRounded(bendOf(ap), input.sweep_degrees)
+    )
+        return undefined;
+    const sized =
+        input.center !== undefined ||
+        input.radius_steps !== undefined ||
+        input.width_steps !== undefined ||
+        input.depth_steps !== undefined;
+    return sized
+        ? invalid(
+              "sweep_degrees",
+              "a new sweep_degrees in a call of its own, without center, radius_steps, width_steps or depth_steps: with the ends kept, the sweep sets the arc's size and center",
+          )
+        : undefined;
 }
 
 /** Apply Rows menu edits to an open Line or Arc */
@@ -930,6 +987,8 @@ function applyEdits(
         next = lp;
     } else if (kind === "arc") {
         let ap = next as LineParams;
+        const conflict = sweepConflict(ap, input);
+        if (conflict) return { refusal: conflict };
         if (input.start !== undefined || input.end !== undefined) {
             const dragged = dragArcEnds(ap, spots, input, field, env, box.kind);
             if ("refusal" in dragged) return dragged;
@@ -1264,6 +1323,71 @@ function applyEdits(
     return { params: next };
 }
 
+/**
+ * Where a line's or arc's ends stand after an edit that asked to move one (`ends`), with an
+ * `end_moved` warning for each asked end that landed elsewhere (kept spacing swings an end round
+ * the other one; on an arc past 180° it slides round the arc's circle). A line an end was dropped
+ * on the other end of is closed and has no ends: `line_closed` says so.
+ */
+function landedEnds(
+    box: PlacedBox,
+    input: EditShapeParams,
+    params: unknown,
+    field: FieldProperties,
+): Pick<CommandSuccess, "ends"> & { warnings: CommandWarning[] } {
+    const kind = agentKindOf(box);
+    if (
+        (kind !== "line" && kind !== "arc") ||
+        (input.start === undefined && input.end === undefined)
+    )
+        return { warnings: [] };
+    const p = params as LineParams;
+    if (isClosed(p))
+        return {
+            warnings:
+                kind === "line" && !isClosed(box.params as LineParams)
+                    ? [
+                          {
+                              code: "line_closed",
+                              message: tolgee.t(
+                                  "commands.editShape.warnings.lineClosed",
+                              ),
+                          },
+                      ]
+                    : [],
+        };
+    const first = p.points[0]!;
+    const last = p.points[p.points.length - 1]!;
+    const warnings = (["start", "end"] as const).flatMap(
+        (which): CommandWarning[] => {
+            const asked = input[which];
+            const at = which === "start" ? first : last;
+            if (asked === undefined || sameStepPoint(field, at, asked))
+                return [];
+            const want = toFieldPoint(field, asked);
+            const distance = roundSteps(
+                Math.hypot(at.x - want.x, at.y - want.y) / field.pixelsPerStep,
+            );
+            return [
+                {
+                    code: "end_moved",
+                    message: tolgee.t("commands.editShape.warnings.endMoved", {
+                        end: which,
+                        distance,
+                    }),
+                },
+            ];
+        },
+    );
+    return {
+        ends: {
+            start: toStepPoint(field, first),
+            end: toStepPoint(field, last),
+        },
+        warnings,
+    };
+}
+
 /** Builds the edited shape, checks it, and writes it as one undo step */
 // eslint-disable-next-line max-lines-per-function, complexity
 async function runEditShape(
@@ -1293,6 +1417,12 @@ async function runEditShape(
     const field = await queryClient.fetchQuery(fieldPropertiesQueryOptions());
     const edited = applyEdits(box, input, field);
     if ("refusal" in edited) return edited.refusal;
+    const { ends, warnings: endWarnings } = landedEnds(
+        box,
+        input,
+        edited.params,
+        field,
+    );
 
     const { selection } = resolved.state;
     const counts =
@@ -1340,6 +1470,8 @@ async function runEditShape(
         return succeed(tolgee.t("commands.editShape.unchanged"), {
             target,
             changed: { marchers: [], shapes: [] },
+            ends,
+            ...(endWarnings.length > 0 ? { warnings: endWarnings } : {}),
             ...(ctx.dryRun ? { dryRun: true } : {}),
         });
 
@@ -1422,6 +1554,7 @@ async function runEditShape(
     );
 
     const planWarnings: CommandWarning[] = [
+        ...endWarnings,
         ...warningFor(
             "expert_moves_here",
             "commands.warnings.expertMovesHere",
@@ -1458,6 +1591,7 @@ async function runEditShape(
                         ? {}
                         : { shapes: [box.recipe.id] }),
                 },
+                ends,
                 dryRun: true,
                 ...withWarnings(planWarnings),
             },
@@ -1485,6 +1619,7 @@ async function runEditShape(
             {
                 target,
                 changed: { marchers: [], shapes: [outcome.result] },
+                ends,
                 ...withWarnings(planWarnings),
             },
         );
@@ -1540,6 +1675,7 @@ async function runEditShape(
                     ? { shapes: [written.recipeId] }
                     : {}),
             },
+            ends,
             ...withWarnings(warnings),
         },
     );
