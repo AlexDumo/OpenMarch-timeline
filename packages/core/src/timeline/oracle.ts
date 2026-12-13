@@ -1,4 +1,4 @@
-// cspell:ignore lerp prevs NONFOUNDING
+// cspell:ignore lerp NONFOUNDING
 /**
  * Reference oracle: an uncached, spec-literal implementation of section 8
  * (R-1 to R-14) with the section 8.9 diagnostics. Ported from
@@ -152,7 +152,7 @@ export function createOracle(db: TimelineSnapshot): Oracle {
             // R-11
             return lerp(o, ftlEntryRaw(t.id).target.get(sp.m)!, p);
         }
-        const dst = destinationsOf(t, db.shapes)[sp.row.slot]!;
+        const dst = destinationsOf(t)[sp.row.slot]!;
         // R-7, R-8, R-14′ (lane first)
         return walkedPoint(
             t,
@@ -194,12 +194,6 @@ export function createOracle(db: TimelineSnapshot): Oracle {
         return undefined;
     }
 
-    function prevNonHold(sp: OracleSpan): OracleSpan | null {
-        const s = spans(sp.m);
-        for (let j = sp.k - 1; j >= 0; j--) if (s[j]!.row) return s[j]!;
-        return null;
-    }
-
     const eMemo = new Map<number, OracleFtlEntry>();
     function ftlEntryRaw(tid: number): OracleFtlEntry {
         let e = eMemo.get(tid);
@@ -223,53 +217,32 @@ export function createOracle(db: TimelineSnapshot): Oracle {
                 ),
             )
             .filter((s): s is OracleSpan => s !== undefined);
-        let keyed: Array<[number, OracleSpan]> | null = null;
-        let source: OrderSource = { kind: "slot", fallback: false };
-        // R-13′: with no shape the order is the slots', whatever `order_mode` says
-        if (t.order === "inherit" && t.dest != null && founding.length) {
-            const prevs = founding.map(prevNonHold);
-            const U = prevs[0]?.row!.transition;
-            if (
-                U !== undefined &&
-                prevs.every((p) => p && p.row!.transition === U)
-            ) {
-                if (T(U).style === "follow_the_leader") {
-                    if (prevs.every((p) => kind(p!) === "founding")) {
-                        const eu = ftlEntryRaw(U);
-                        keyed = founding.map((s) => [
-                            eu.members.indexOf(s.m),
-                            s,
-                        ]);
-                    }
-                } else {
-                    keyed = founding.map((s, i) => [prevs[i]!.row!.slot, s]);
-                }
-                if (keyed) source = { kind: "inherit", fromTransitionId: U };
-            }
-            if (!keyed) source = { kind: "slot", fallback: true };
-        }
-        if (!keyed) keyed = founding.map((s) => [s.row!.slot, s]);
+        // R-13′: the order is the slots', whatever `order_mode` says
+        const keyed: Array<[number, OracleSpan]> = founding.map((s) => [
+            s.row!.slot,
+            s,
+        ]);
+        const source: OrderSource = { kind: "slot", fallback: false };
         // R-12′: `reverse` turns the order around
         const sign = t.params?.reverse === true ? -1 : 1;
         keyed.sort((a, b) => sign * (a[0] - b[0]) || a[1].m - b[1].m);
         const members = keyed.map(([, s]) => s.m);
         const origins = keyed.map(([, s]) => origin(s));
-        // R-13′: with no shape, the line through the slots' destinations; R-12′: Reverse enters
-        // it from its far end
-        const n = t.slots;
-        const m = members.length;
-        const dest = ftlDestination(ftlDestPath(t, db.shapes), n, sign < 0);
+        // R-13′: the line through the slots' destinations; R-12′: Reverse enters it from its
+        // far end
+        const dest = ftlDestination(ftlDestPath(t), sign < 0);
         const wps = t.params?.waypoints ?? [];
         // R-9′: a trail route's drawn part in place of the waypoints
         const route = t.route == null ? null : db.routes?.[t.route]?.geometry;
         // R-13″: ends along the way (line-up, then the drawn part), no destination path
-        const along = t.dest == null && t.params?.ends === "along";
+        const along = t.params?.ends === "along";
         const trail = along
             ? makeAlongTrail(origins, route)
             : makeTrail(origins, wps, dest.walked, route);
-        const pointOf = keyed.map(([, s], q) => dest.member(q, m, s.row!.slot));
+        // every row takes its own slot's destination (R-13′)
+        const pointOf = keyed.map(([, s]) => s.row!.slot);
         const startDist = origins.map((_, q) => trail.cum[q]!);
-        const pts = destinationsOf(t, db.shapes);
+        const pts = destinationsOf(t);
         const ends = along
             ? alongEnds(
                   trail,
@@ -286,9 +259,7 @@ export function createOracle(db: TimelineSnapshot): Oracle {
         db.assignments
             .filter((r) => r.transition === tid && !target.has(r.marcher))
             .sort((a, b) => a.slot - b.slot || a.marcher - b.marcher)
-            .forEach((r, k) =>
-                target.set(r.marcher, pts[dest.other(k, m, r.slot)]!),
-            );
+            .forEach((r) => target.set(r.marcher, pts[r.slot]!));
         return {
             members,
             source,
@@ -356,18 +327,6 @@ export function createOracle(db: TimelineSnapshot): Oracle {
                         slot: null,
                         message: `Follow-the-leader transition ${t.id} has no founding spans`,
                     });
-                else {
-                    const src = ftlEntryRaw(t.id).source;
-                    if (src.kind === "slot" && src.fallback)
-                        out.push({
-                            code: "D-ORDER-FALLBACK",
-                            level: "info",
-                            transitionId: t.id,
-                            marcherId: null,
-                            slot: null,
-                            message: `Transition ${t.id} could not inherit its order, so slot order was used`,
-                        });
-                }
             }
         }
         for (const mm of db.marchers)

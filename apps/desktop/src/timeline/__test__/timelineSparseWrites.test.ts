@@ -1472,18 +1472,25 @@ describeDbTests(
                         l.end_beat === page3.end,
                 )
                 .sort((x, y) => x.id - y.id);
-            // The page's own move (the oldest over its box) is still C's
-            expect(overPage3[0]!.id).toBe(page3Move.id);
-            expect(overPage3).toHaveLength(2);
-            // The window move's original id (and name) stays with its part over page 2
+            expect(overPage3.map((l) => l.id).sort()).toEqual(
+                [page3Move.id, window.id].sort(),
+            );
+            // The page's own move is still C's: it is the one labelled (ADR 0012 §8.2), and the
+            // window's part over the page is a move drawn by hand, as before
+            const labelled = (
+                await db.select().from(schema.timeline_page_moves).all()
+            ).map((l) => l.timeline_id);
+            expect(labelled).toContain(page3Move.id);
+            expect(labelled).not.toContain(window.id);
+            // The window move's original id (and name) stays with its part after the cut
             const kept = (await db
                 .select()
                 .from(schema.timelines)
                 .where(eq(schema.timelines.id, window.id))
                 .get())!;
             expect([kept.start_beat, kept.end_beat]).toEqual([
-                page2.start,
-                page2.end,
+                page3.start,
+                page3.end,
             ]);
             expect(kept.name).toBe(window.name);
             expect(await rowsOf(db, 1)).toEqual([[page3.start, page3.end, 0]]);

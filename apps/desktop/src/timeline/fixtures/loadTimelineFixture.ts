@@ -5,7 +5,6 @@ import { transactionWithHistory } from "@/db-functions/history";
 import { createMarchersInTransaction } from "@/db-functions/marcher";
 import { updateMarcherHomesInTransaction } from "@/db-functions/marcherHome";
 import { createTimelinesInTransaction } from "@/db-functions/timelines";
-import { createTimelineShapesInTransaction } from "@/db-functions/timelineShapes";
 import {
     createTimelineTransitionsInTransaction,
     type TimelinePathParams,
@@ -16,8 +15,11 @@ import type { FixtureTimeline, TimelineFixture } from "./fixtureTypes";
 
 /**
  * Writes a fixture into the open file (docs/timeline/phases/05-rendering.md P5.7): new marchers,
- * timelines, shapes, transitions and assignments, through the timeline db-functions, as ONE
- * undoable edit. Existing rows are left alone, so a fixture can be loaded into any file; its
+ * timelines, transitions and assignments, through the timeline db-functions, as ONE
+ * undoable edit. A follow-the-leader move with no trail is written as a direct move to the same
+ * spots, as migration 0033 writes one into a stored shape: a stored follow-the-leader move needs a
+ * trail (I-T5′). The fixture's timelines are moves drawn by hand (no page labels them), so their
+ * layers are worked out from the rule when the edit ends (ADR 0012 §8.2). Existing rows are left alone, so a fixture can be loaded into any file; its
  * marchers get a drill prefix of their own, numbered after any that already use it.
  */
 
@@ -35,17 +37,21 @@ export interface LoadTimelineFixtureOptions {
 /** The database id of each fixture id, by table. */
 export interface LoadedTimelineFixture {
     marchers: Map<number, number>;
-    shapes: Map<number, number>;
     transitions: Map<number, number>;
     timelines: Map<number, number>;
     assignments: Map<number, number>;
 }
 
+/** The style a transition is stored with: follow-the-leader needs a trail, else it goes direct. */
+const storedStyle = (t: TransitionRow): TransitionRow["style"] =>
+    t.style === "follow_the_leader" && t.route == null ? "direct" : t.style;
+
 /** Path params in the db-functions' shape: one of `{bulge}`, `{waypoints}` or null, by style. */
 const pathParamsFor = (t: TransitionRow): TimelinePathParams => {
     const params: PathParams | null = t.params;
-    if (t.style === "arc") return { bulge: params?.bulge ?? 0 };
-    if (t.style === "follow_the_leader")
+    const style = storedStyle(t);
+    if (style === "arc") return { bulge: params?.bulge ?? 0 };
+    if (style === "follow_the_leader")
         return { waypoints: params?.waypoints ?? [] };
     return null;
 };
@@ -98,7 +104,6 @@ export async function writeTimelineFixtureInTransaction({
     const { show } = fixture;
     const loaded: LoadedTimelineFixture = {
         marchers: new Map(),
-        shapes: new Map(),
         transitions: new Map(),
         timelines: new Map(),
         assignments: new Map(),
@@ -149,19 +154,7 @@ export async function writeTimelineFixtureInTransaction({
             timelineOf.set(t, createdTimelines[i]!.id);
     });
 
-    // Shapes
-    const shapeIds = Object.keys(show.shapes).map(Number);
-    const createdShapes = await createTimelineShapesInTransaction({
-        tx,
-        newShapes: shapeIds.map((id) => ({
-            name: `${fixture.name} S${id}`,
-            kind: show.shapes[id]!.kind,
-            geometry: show.shapes[id]!.geometry,
-        })),
-    });
-    shapeIds.forEach((id, i) => loaded.shapes.set(id, createdShapes[i]!.id));
-
-    // Transitions, each with its shape or its individual destinations
+    // Transitions, each with its individual destinations
     const transitions = Object.values(show.transitions);
     const createdTransitions = await createTimelineTransitionsInTransaction({
         tx,
@@ -170,14 +163,8 @@ export async function writeTimelineFixtureInTransaction({
             startBeat: t.start + beatOffset,
             endBeat: t.end + beatOffset,
             slotCount: t.slots,
-            destination:
-                t.dest === null
-                    ? { kind: "individual", points: t.points ?? [] }
-                    : {
-                          kind: "shape",
-                          shapeId: need(loaded.shapes, t.dest, "shape"),
-                      },
-            pathStyle: t.style,
+            destination: { kind: "individual", points: t.points ?? [] },
+            pathStyle: storedStyle(t),
             pathParams: pathParamsFor(t),
             orderMode: t.order,
         })),

@@ -40,7 +40,7 @@ const params = z
         moves: z
             .enum(["keep", "delete"])
             .describe(
-                '"keep" is the person\'s Delete page: only the page goes, the page after it takes its counts, and motion doesn\'t change (this is how to merge a page into the next one). "delete" is Delete page and its moves: the page\'s own moves go with it, the page before takes its counts, and later pages can look different (the result lists them).',
+                "\"keep\" is the person's Delete page: only the page goes, the page after it takes its counts, and motion doesn't change (this is how to merge a page into the next one). \"delete\" is Delete page and its moves: every move inside the page's counts goes with it, moves drawn by hand included, a move crossing the page's edge is cut there, and the page before takes its counts, and later pages can look different (the result lists them).",
             ),
     })
     .strict();

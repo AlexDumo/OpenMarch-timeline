@@ -12,13 +12,11 @@ const stealOut = (): TimelineSnapshot => ({
         { id: 1, home: [0, 0] },
         { id: 2, home: [10, 0] },
     ],
-    shapes: {},
     transitions: {
         1: {
             id: 1,
             start: 0,
             end: 16,
-            dest: null,
             points: [
                 [0, 160],
                 [10, 160],
@@ -32,7 +30,6 @@ const stealOut = (): TimelineSnapshot => ({
             id: 2,
             start: 8,
             end: 24,
-            dest: null,
             points: [[100, 80]],
             slots: 1,
             style: "direct",
@@ -174,13 +171,11 @@ describe("buildFocusScene (docs/timeline/research/ownership/09-isolation.md)", (
     it("a member with two rows in the timeline keeps both as its path (code review 6)", () => {
         const snapshot: TimelineSnapshot = {
             marchers: [{ id: 1, home: [0, 0] }],
-            shapes: {},
             transitions: {
                 1: {
                     id: 1,
                     start: 0,
                     end: 16,
-                    dest: null,
                     points: [[0, 80]],
                     slots: 1,
                     style: "direct",
@@ -191,7 +186,6 @@ describe("buildFocusScene (docs/timeline/research/ownership/09-isolation.md)", (
                     id: 2,
                     start: 0,
                     end: 16,
-                    dest: null,
                     points: [[0, 160]],
                     slots: 1,
                     style: "direct",

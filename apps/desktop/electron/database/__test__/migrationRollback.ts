@@ -14,6 +14,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { migrationsFolder, withDb } from "./convertOnOpenFixtures";
 import { readTaggedMigrations } from "../services/DrizzleMigrationService";
+import { skipsExistingColumn } from "../migrations/addColumnGuard";
 
 type Journal = { entries: { idx: number; tag: string; when: number }[] };
 export const journal: Journal = JSON.parse(
@@ -34,19 +35,27 @@ export const SHAPE_AT_COUNT_MIGRATION = migrationTagged(
     "0032_shape_recipes_at_count",
 );
 
+/** Page moves and no stored shapes (ADR 0012 §8.2, §8.8), migration 0033. Found by its tag. */
+export const PAGE_MOVES_MIGRATION = migrationTagged(
+    "0033_page_moves_no_stored_shapes",
+);
+
 /** The tables and indexes of a file at upstream's 0016, by name. */
-function upstream0016Schema(): Map<
-    string,
-    { type: string; tbl: string; sql: string }
-> {
+const upstream0016Schema = () => schemaThrough(migrationAt(16).when);
+
+/** The tables and indexes of a file that has taken every migration up to `last` (a `when`). */
+function schemaThrough(
+    last: number,
+): Map<string, { type: string; tbl: string; sql: string }> {
     const db = new DatabaseSync(":memory:");
     try {
-        const last = migrationAt(16).when;
         for (const m of readTaggedMigrations(migrationsFolder))
             if (m.folderMillis <= last)
                 for (const statement of m.sql) {
-                    // As the migration service runs them: a table rebuild would cascade
+                    // As the migration service runs them: a table rebuild would cascade, and an
+                    // `ADD COLUMN` a migration under another date already made is skipped
                     db.exec("PRAGMA foreign_keys = OFF");
+                    if (skipsExistingColumn(statement, columnsOf(db))) continue;
                     db.exec(statement);
                 }
         return new Map(
@@ -67,6 +76,14 @@ function upstream0016Schema(): Map<
         db.close();
     }
 }
+
+/** A table's columns now, or none for a missing table. */
+const columnsOf = (db: DatabaseSync) => (table: string) =>
+    (
+        db.prepare("SELECT name FROM pragma_table_info(?)").all(table) as {
+            name: string;
+        }[]
+    ).map((c) => c.name);
 
 const dropTables = (db: DatabaseSync, tables: readonly string[]) => {
     for (const table of tables) db.exec(`DROP TABLE ${table}`);
@@ -292,6 +309,55 @@ const ROLLBACKS: Record<number, (db: DatabaseSync) => void> = {
 // Shapes at a count (ADR 0006 revision of 2026-11-22, §1.7): `timeline_shape_recipes` as 0017
 // made it. Registered by tag, so it follows the migration wherever the journal puts it
 ROLLBACKS[SHAPE_AT_COUNT_MIGRATION.idx] = rollBackShapeRecipesAtCount;
+// Page moves and no stored shapes (ADR 0012 §8.2, §8.8; #1458, #505)
+ROLLBACKS[PAGE_MOVES_MIGRATION.idx] = rollBackPageMoves;
+
+/**
+ * Undoes 0033: the two new tables go, and `timeline_transitions` and an empty `timeline_shapes`
+ * come back as the migrations before it left them, every transition with no shape (the spots
+ * 0033's runner wrote stay, as a file whose shapes were never used). Undo and redo, which 0033
+ * cleared, stay empty. Opening the file runs 0033 again, which labels its page moves once more.
+ */
+function rollBackPageMoves(db: DatabaseSync) {
+    dropTriggers(db);
+    dropTables(db, ["timeline_stacking_notice", "timeline_page_moves"]);
+    const before = schemaThrough(
+        migrationAt(PAGE_MOVES_MIGRATION.idx - 1).when,
+    );
+    db.exec(before.get("timeline_shapes")!.sql);
+    const create = before
+        .get("timeline_transitions")!
+        .sql.replace(
+            /CREATE TABLE [`"]timeline_transitions[`"]/,
+            "CREATE TABLE `timeline_transitions`",
+        );
+    db.exec("PRAGMA legacy_alter_table = ON");
+    db.exec(
+        "ALTER TABLE timeline_transitions RENAME TO timeline_transitions_rollback",
+    );
+    db.exec("PRAGMA legacy_alter_table = OFF");
+    db.exec(create);
+    const columns = (
+        db
+            .prepare(
+                "SELECT name FROM pragma_table_info('timeline_transitions_rollback')",
+            )
+            .all() as { name: string }[]
+    )
+        .map((c) => `\`${c.name}\``)
+        .join(", ");
+    db.exec(
+        `INSERT INTO timeline_transitions (${columns}) SELECT ${columns} FROM timeline_transitions_rollback`,
+    );
+    db.exec("DROP TABLE timeline_transitions_rollback");
+    for (const object of before.values())
+        if (
+            object.type === "index" &&
+            (object.tbl === "timeline_transitions" ||
+                object.tbl === "timeline_shapes")
+        )
+            db.exec(object.sql);
+}
 
 /**
  * Rebuilds `timeline_shape_recipes` as 0017 made it, keeping its ids and so its members. A shape

@@ -327,7 +327,6 @@ export interface ShowState {
 
 export const UNTOUCHED_TABLES = [
     "marchers",
-    "timeline_shapes",
     "timeline_slot_destinations",
     "timeline_shape_recipe_marchers",
     "items",

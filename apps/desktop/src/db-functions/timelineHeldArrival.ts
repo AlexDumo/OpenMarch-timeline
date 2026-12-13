@@ -147,8 +147,6 @@ export async function readHeldMarkArrivals(
 export interface HeldArrival {
     readonly timelineId: number;
     readonly transitionId: number;
-    /** Its transition's destination shape, if any (a shape or follow-the-leader move) */
-    readonly shapeId: number | null;
     readonly pathStyle: string;
 }
 
@@ -169,7 +167,7 @@ export async function readArrival(
     beat: number,
 ): Promise<HeldArrival | typeof HOME_ARRIVAL | null> {
     const [row] = (await db.all(sql`
-        SELECT t.timeline_id, t.id, t.dest_shape_id, t.path_style
+        SELECT t.timeline_id, t.id, t.path_style
           FROM timeline_assignments a
           JOIN timeline_transitions t ON t.id = a.transition_id
          WHERE a.id = ${arrivalRowSql(sql`${marcherId}`, sql`${beat}`)}`)) as unknown[];
@@ -182,7 +180,6 @@ export async function readArrival(
     return {
         timelineId: Number(rowValue(row, 0, "timeline_id")),
         transitionId: Number(rowValue(row, 1, "id")),
-        shapeId: numberOrNull(rowValue(row, 2, "dest_shape_id")),
-        pathStyle: String(rowValue(row, 3, "path_style")),
+        pathStyle: String(rowValue(row, 2, "path_style")),
     };
 }

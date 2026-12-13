@@ -164,8 +164,8 @@ describe("sampleTimelinePath", () => {
     });
 
     it("follows a follow-the-leader move", () => {
-        // G6's T2 (beats 4 to 12) is follow-the-leader along a bent trail
-        const resolver = resolverFor("G6");
+        // G7's T2 (beats 4 to 12) follows the leader along a bent trail
+        const resolver = resolverFor("G7");
         for (const marcherId of resolver.marcherIds()) {
             const path = sampleTimelinePath(resolver, marcherId, 4, 12)!;
             expect(
@@ -243,7 +243,7 @@ describe("paths between page end beats", () => {
     });
 
     it("leaves out marchers the resolver doesn't know", () => {
-        const resolver = resolverFor("G6");
+        const resolver = resolverFor("G7");
         const paths = pathsIntoPage(resolver, [1, 2, 99], page(12), page(4));
         expect([...paths.keys()]).toEqual([1, 2]);
     });
@@ -328,7 +328,7 @@ describe("step sizes from the resolver", () => {
     });
 
     it("finds the smallest and largest step among several marchers", () => {
-        const resolver = resolverFor("G6");
+        const resolver = resolverFor("G7");
         const ids = [...resolver.marcherIds()];
         const all = ids.map(
             (marcherId) =>

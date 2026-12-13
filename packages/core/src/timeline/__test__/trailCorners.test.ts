@@ -60,13 +60,11 @@ function show(
     };
     return {
         marchers: homes.map((home, i) => ({ id: i + 1, home })),
-        shapes: {},
         transitions: {
             1: {
                 id: 1,
                 start: 0,
                 end: counts,
-                dest: null,
                 points: spots,
                 slots: homes.length,
                 style: "follow_the_leader",

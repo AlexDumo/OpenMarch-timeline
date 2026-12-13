@@ -27,6 +27,11 @@ import {
 } from "@/db-functions/sectionAppearance";
 import { parsePropColor } from "@/items/propColor";
 import { createTimelinesInTransaction } from "@/db-functions/timelines";
+import {
+    labelPageMoveInTransaction,
+    pageOfBox,
+    readPageGrid,
+} from "@/db-functions/timelinePageMoves";
 import { createTimelineTransitionsInTransaction } from "@/db-functions/timelineTransitionsInTransaction";
 import { insertTimelineAssignmentsBulkInTransaction } from "@/db-functions/timelineAssignments";
 import { drawRouteInTransaction } from "@/db-functions/timelineRoutes";
@@ -358,6 +363,8 @@ export async function writeMovesInTransaction(
         drawn.set(t.pageIndex, set);
     }
     const timelineIds = new Map<number, number>();
+    // Each page's move is that page's own (ADR 0012 §8.2)
+    const grid = await readPageGrid(tx);
     let previous = start;
     for (const [pageIndex, page] of plan.pages.entries()) {
         const moving: { key: string; to: XY }[] = [];
@@ -404,6 +411,12 @@ export async function writeMovesInTransaction(
                 layer: 0,
             })),
         });
+        await labelPageMoveInTransaction(
+            tx,
+            timeline!.id,
+            pageOfBox(grid, { start: page.startBeat, end: page.endBeat }) ??
+                null,
+        );
         timelineIds.set(pageIndex, timeline!.id);
     }
 

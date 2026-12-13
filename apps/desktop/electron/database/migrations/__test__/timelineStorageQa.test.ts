@@ -103,16 +103,15 @@ const INSERT_ASSIGNMENT = (
 
 const INSERT_TRANSITION = (
     id: number,
-    shape: number | null,
     slots: number,
     start: number,
     end: number,
     style = "direct",
 ) =>
-    `INSERT INTO timeline_transitions (id, timeline_id, dest_shape_id, path_style, slot_count, start_beat, end_beat)
-        VALUES (${id}, 1, ${shape ?? "NULL"}, '${style}', ${slots}, ${start}, ${end})`;
+    `INSERT INTO timeline_transitions (id, timeline_id, path_style, slot_count, start_beat, end_beat)
+        VALUES (${id}, 1, '${style}', ${slots}, ${start}, ${end})`;
 
-/** The reference suite's `fresh()` database: marchers M1 and M2, a line and a 2x2 block, one timeline over [0, 32), a 2-slot transition [0, 16) on the line and marcher 1 in slot 0. */
+/** The reference suite's `fresh()` database: marchers M1 and M2, one timeline over [0, 32), a 2-slot transition [0, 16) to two spots and marcher 1 in slot 0. */
 const seed = async (db: DbConnection) => {
     await exec(
         db,
@@ -121,15 +120,13 @@ const seed = async (db: DbConnection) => {
     );
     await exec(
         db,
-        `INSERT INTO timeline_shapes (id, name, kind, geometry) VALUES
-            (1, 'pt', 'line', '{"points":[[16,0],[17,0]]}'),
-            (2, 'blk', 'block', '{"origin":[0,0],"rows":2,"cols":2,"spacing":[2,2]}')`,
-    );
-    await exec(
-        db,
         `INSERT INTO timelines (id, name, start_beat, end_beat) VALUES (1, 'tl', 0, 32)`,
     );
-    await exec(db, INSERT_TRANSITION(1, 1, 2, 0, 16));
+    await exec(db, INSERT_TRANSITION(1, 2, 0, 16));
+    await exec(
+        db,
+        `INSERT INTO timeline_slot_destinations (transition_id, slot_index, x, y) VALUES (1, 0, 16, 0), (1, 1, 17, 0)`,
+    );
     await exec(db, INSERT_ASSIGNMENT(1, 1, 0, 0, 16));
     await exec(db, `DELETE FROM timeline_change_log`);
 };
@@ -149,8 +146,8 @@ const seedSpanning = async (db: DbConnection) => {
     );
 };
 
-const SHAPELESS = `INSERT INTO timeline_transitions (id, timeline_id, dest_shape_id, path_style, path_params, slot_count, start_beat, end_beat)
-    VALUES (5, 5, NULL, 'direct', NULL, 2, 0, 8)`;
+const SHAPELESS = `INSERT INTO timeline_transitions (id, timeline_id, path_style, path_params, slot_count, start_beat, end_beat)
+    VALUES (5, 5, 'direct', NULL, 2, 0, 8)`;
 const POINTS = [
     `INSERT INTO timeline_slot_destinations (transition_id, slot_index, x, y) VALUES (5, 0, 3.5, -2)`,
     `INSERT INTO timeline_slot_destinations (transition_id, slot_index, x, y) VALUES (5, 1, 7, 4)`,
@@ -162,7 +159,6 @@ const E_A1 = /E-A1/;
 const E_A2 = /E-A2/;
 const E_A3 = /E-A3/;
 const E_T1 = /E-T1/;
-const E_T3_T4 = /E-T3\/E-T4/;
 const E_T6 = /E-T6/;
 const CHECK = /CHECK constraint failed/;
 const CHECK_OR_NOT_NULL = /CHECK constraint failed|NOT NULL constraint failed/;
@@ -213,7 +209,7 @@ describeDbTests("QA-DB storage suite", (it) => {
             db,
         }) => {
             await seed(db);
-            await exec(db, INSERT_TRANSITION(2, 1, 1, 8, 24));
+            await exec(db, INSERT_TRANSITION(2, 1, 8, 24));
             await expectError(
                 exec(db, INSERT_ASSIGNMENT(1, 2, 0, 8, 24, 0)),
                 E_A3,
@@ -224,7 +220,7 @@ describeDbTests("QA-DB storage suite", (it) => {
             db,
         }) => {
             await seed(db);
-            await exec(db, INSERT_TRANSITION(2, 1, 1, 8, 16));
+            await exec(db, INSERT_TRANSITION(2, 1, 8, 16));
             await exec(db, INSERT_ASSIGNMENT(1, 2, 0, 8, 16, 1));
             expect(await count(db, "timeline_assignments")).toBe(2);
         });
@@ -233,7 +229,7 @@ describeDbTests("QA-DB storage suite", (it) => {
             db,
         }) => {
             await seed(db);
-            await exec(db, INSERT_TRANSITION(2, 1, 1, 16, 24));
+            await exec(db, INSERT_TRANSITION(2, 1, 16, 24));
             await exec(db, INSERT_ASSIGNMENT(1, 2, 0, 16, 24, 0));
             expect(await count(db, "timeline_assignments")).toBe(2);
         });
@@ -242,10 +238,7 @@ describeDbTests("QA-DB storage suite", (it) => {
             db,
         }) => {
             await seed(db);
-            await expectError(
-                exec(db, INSERT_TRANSITION(3, 1, 1, 30, 40)),
-                E_T1,
-            );
+            await expectError(exec(db, INSERT_TRANSITION(3, 1, 30, 40)), E_T1);
         });
 
         it("QA-DB-09: shrinking a timeline below one of its transitions is rejected (E-T1)", async ({
@@ -263,6 +256,11 @@ describeDbTests("QA-DB storage suite", (it) => {
         }) => {
             await seed(db);
             await exec(db, INSERT_ASSIGNMENT(2, 1, 1, 0, 16));
+            // Slot 1's spot goes first, or its own trigger (E-T6) refuses the shrink
+            await exec(
+                db,
+                `DELETE FROM timeline_slot_destinations WHERE transition_id = 1 AND slot_index = 1`,
+            );
             await expectError(
                 exec(
                     db,
@@ -301,7 +299,7 @@ describeDbTests("QA-DB storage suite", (it) => {
             await seed(db);
             // The reference suite's transition 2 is [16, 32), where moving the start to 12 would fail
             // the bounds check first (E-A1). Widening it to [8, 32) makes E-A3 the failure under test.
-            await exec(db, INSERT_TRANSITION(2, 1, 1, 8, 32));
+            await exec(db, INSERT_TRANSITION(2, 1, 8, 32));
             await exec(db, INSERT_ASSIGNMENT(1, 2, 0, 16, 32, 0));
             await expectError(
                 exec(
@@ -313,45 +311,7 @@ describeDbTests("QA-DB storage suite", (it) => {
         });
     });
 
-    describe("destinations, shapes and path styles", () => {
-        it("QA-DB-14: a follow-the-leader transition into a block is rejected (E-T3)", async ({
-            db,
-        }) => {
-            await seed(db);
-            await expectError(
-                exec(db, INSERT_TRANSITION(3, 2, 4, 0, 8, "follow_the_leader")),
-                E_T3_T4,
-            );
-        });
-
-        it("QA-DB-15: a block destination with too many slots is rejected (E-T4)", async ({
-            db,
-        }) => {
-            await seed(db);
-            await expectError(
-                exec(db, INSERT_TRANSITION(3, 2, 5, 0, 8)),
-                E_T3_T4,
-            );
-        });
-
-        it("QA-DB-16: a block destination exactly at capacity is accepted", async ({
-            db,
-        }) => {
-            await seed(db);
-            await exec(db, INSERT_TRANSITION(3, 2, 4, 0, 8));
-            expect(await count(db, "timeline_transitions")).toBe(2);
-        });
-
-        it("QA-DB-17: deleting a shape that a transition uses is rejected (FK)", async ({
-            db,
-        }) => {
-            await seed(db);
-            await expectError(
-                exec(db, `DELETE FROM timeline_shapes WHERE id = 1`),
-                /FOREIGN KEY constraint failed/,
-            );
-        });
-
+    describe("destinations and path styles", () => {
         it("QA-DB-18: deleting a transition with assignments is rejected (RESTRICT, C-1); deleting the children first succeeds", async ({
             db,
         }) => {
@@ -364,6 +324,10 @@ describeDbTests("QA-DB storage suite", (it) => {
             await exec(
                 db,
                 `DELETE FROM timeline_assignments WHERE transition_id = 1`,
+            );
+            await exec(
+                db,
+                `DELETE FROM timeline_slot_destinations WHERE transition_id = 1`,
             );
             await exec(db, `DELETE FROM timeline_transitions WHERE id = 1`);
             expect(await count(db, "timeline_transitions")).toBe(0);
@@ -380,33 +344,6 @@ describeDbTests("QA-DB storage suite", (it) => {
                     `UPDATE timeline_transitions SET path_style = 'spiral' WHERE id = 1`,
                 ),
                 CHECK,
-            );
-        });
-
-        it("QA-DB-20: geometry that is not valid JSON is rejected (CHECK)", async ({
-            db,
-        }) => {
-            await seed(db);
-            await expectError(
-                exec(
-                    db,
-                    `INSERT INTO timeline_shapes (id, kind, geometry) VALUES (9, 'line', 'not json')`,
-                ),
-                CHECK,
-            );
-        });
-
-        it("QA-DB-21: reshaping a block too small for a transition using it is rejected (E-T4)", async ({
-            db,
-        }) => {
-            await seed(db);
-            await exec(db, INSERT_TRANSITION(3, 2, 4, 0, 8));
-            await expectError(
-                exec(
-                    db,
-                    `UPDATE timeline_shapes SET geometry = '{"origin":[0,0],"rows":1,"cols":2,"spacing":[2,2]}' WHERE id = 2`,
-                ),
-                E_T3_T4,
             );
         });
     });
@@ -537,27 +474,6 @@ describeDbTests("QA-DB storage suite", (it) => {
             ).toEqual([[0, 1]]);
         });
 
-        it("QA-DB-32: a circle radius must be numeric, > 0 and <= 1e6", async ({
-            db,
-        }) => {
-            await seedSpanning(db);
-            const circle = (radius: string | null) =>
-                `INSERT INTO timeline_shapes (id, kind, geometry) VALUES (9, 'circle',
-                    '{"center":[0,0],${radius === null ? "" : `"radius":${radius},`}"start_angle":0,"clockwise":false}')`;
-            for (const [radius, accepted] of [
-                ["10000", true],
-                ["0", false],
-                ["2e6", false],
-                ['"5"', false],
-                [null, false],
-            ] as const) {
-                const error = await firstError(db, [circle(radius)]);
-                expect(error === null, `radius ${radius}`).toBe(accepted);
-                if (!accepted) expect(error).toMatch(CHECK);
-                await exec(db, `DELETE FROM timeline_shapes WHERE id = 9`);
-            }
-        });
-
         it("QA-DB-33: an arc bulge must be numeric with |bulge| <= 0.5; a direct transition needs no params", async ({
             db,
         }) => {
@@ -580,35 +496,17 @@ describeDbTests("QA-DB storage suite", (it) => {
             }
         });
 
-        it("QA-DB-34: a circle start_angle must be numeric in [0, 2pi)", async ({
-            db,
-        }) => {
-            await seedSpanning(db);
-            for (const [angle, accepted] of [
-                ["0", true],
-                ["6.28", true],
-                ["6.3", false],
-                ["-0.1", false],
-                ["1e20", false],
-                ['"1"', false],
-                [null, false],
-            ] as const) {
-                const geometry = `{"center":[0,0],"radius":1,${angle === null ? "" : `"start_angle":${angle},`}"clockwise":false}`;
-                const error = await firstError(db, [
-                    `INSERT INTO timeline_shapes (id, kind, geometry) VALUES (9, 'circle', '${geometry}')`,
-                ]);
-                expect(error === null, `start_angle ${angle}`).toBe(accepted);
-                if (!accepted) expect(error).toMatch(CHECK);
-                await exec(db, `DELETE FROM timeline_shapes WHERE id = 9`);
-            }
-        });
-
         it("QA-DB-35: a shapeless direct transition with a point for each slot is accepted in one edit", async ({
             db,
         }) => {
             await seedSpanning(db);
             expect(await attempt(db, [SHAPELESS, ...POINTS])).toBeNull();
-            expect(await count(db, "timeline_slot_destinations")).toBe(2);
+            expect(
+                await count(
+                    db,
+                    "timeline_slot_destinations WHERE transition_id = 5",
+                ),
+            ).toBe(2);
         });
 
         it("QA-DB-36: a shapeless transition with an unplaced slot is reported at commit (E-T6) and the whole edit rolls back", async ({
@@ -622,9 +520,7 @@ describeDbTests("QA-DB storage suite", (it) => {
             await exec(db, POINTS[0]);
             expect(
                 await all(db, `SELECT * FROM timeline_commit_violations`),
-            ).toEqual([
-                ["E-T6", 5, "shapeless transition has 1 of 2 destinations"],
-            ]);
+            ).toEqual([["E-T6", 5, "transition has 1 of 2 destinations"]]);
             await exec(db, "ROLLBACK");
             expect(
                 await all(db, `SELECT name FROM marchers WHERE id = 1`),
@@ -632,7 +528,12 @@ describeDbTests("QA-DB storage suite", (it) => {
             expect(await count(db, "timeline_transitions WHERE id = 5")).toBe(
                 0,
             );
-            expect(await count(db, "timeline_slot_destinations")).toBe(0);
+            expect(
+                await count(
+                    db,
+                    "timeline_slot_destinations WHERE transition_id = 5",
+                ),
+            ).toBe(0);
             expect(await count(db, "timeline_change_log")).toBe(0);
 
             // Through the commit check
@@ -650,61 +551,15 @@ describeDbTests("QA-DB storage suite", (it) => {
             );
         });
 
-        it("QA-DB-37: follow-the-leader without a shape is rejected (I-T5)", async ({
+        it("QA-DB-37: follow-the-leader without a trail route is rejected (I-T5)", async ({
             db,
         }) => {
             await seedSpanning(db);
             const error = await attempt(db, [
-                `INSERT INTO timeline_transitions (id, timeline_id, dest_shape_id, path_style, path_params, slot_count, start_beat, end_beat)
-                    VALUES (6, 1, NULL, 'follow_the_leader', '{"waypoints":[]}', 1, 0, 8)`,
+                `INSERT INTO timeline_transitions (id, timeline_id, path_style, path_params, slot_count, start_beat, end_beat)
+                    VALUES (6, 1, 'follow_the_leader', '{"waypoints":[]}', 1, 0, 8)`,
             ]);
             expect(error).toMatch(CHECK);
-        });
-
-        it("QA-DB-38: a shape and individual destinations are exclusive, and converting either way works in one edit", async ({
-            db,
-        }) => {
-            await seedSpanning(db);
-            // A point on a shaped transition
-            expect(
-                await attempt(db, [
-                    `INSERT INTO timeline_slot_destinations (transition_id, slot_index, x, y) VALUES (1, 0, 1, 1)`,
-                ]),
-            ).toMatch(E_T6);
-            // Setting a shape while points exist
-            expect(
-                await attempt(db, [
-                    SHAPELESS,
-                    ...POINTS,
-                    `UPDATE timeline_transitions SET dest_shape_id = 1 WHERE id = 5`,
-                ]),
-            ).toMatch(E_T6);
-            expect(await count(db, "timeline_transitions WHERE id = 5")).toBe(
-                0,
-            );
-            // Individual -> shape
-            expect(
-                await attempt(db, [
-                    SHAPELESS,
-                    ...POINTS,
-                    `DELETE FROM timeline_slot_destinations WHERE transition_id = 5`,
-                    `UPDATE timeline_transitions SET dest_shape_id = 1 WHERE id = 5`,
-                ]),
-            ).toBeNull();
-            // Shape -> individual
-            expect(
-                await attempt(db, [
-                    `UPDATE timeline_transitions SET dest_shape_id = NULL WHERE id = 1`,
-                    `INSERT INTO timeline_slot_destinations (transition_id, slot_index, x, y) VALUES (1, 0, 0, 0)`,
-                    `INSERT INTO timeline_slot_destinations (transition_id, slot_index, x, y) VALUES (1, 1, 2, 0)`,
-                ]),
-            ).toBeNull();
-            expect(
-                await count(
-                    db,
-                    "timeline_slot_destinations WHERE transition_id = 1",
-                ),
-            ).toBe(2);
         });
 
         it("QA-DB-39: destination rows stay consistent with slot_count", async ({
@@ -741,7 +596,12 @@ describeDbTests("QA-DB storage suite", (it) => {
                     `INSERT INTO timeline_slot_destinations (transition_id, slot_index, x, y) VALUES (5, 2, 1, 1)`,
                 ]),
             ).toBeNull();
-            expect(await count(db, "timeline_slot_destinations")).toBe(3);
+            expect(
+                await count(
+                    db,
+                    "timeline_slot_destinations WHERE transition_id = 5",
+                ),
+            ).toBe(3);
         });
 
         it("QA-DB-40: a point with an out-of-range, infinite, NaN or text coordinate is rejected (I-D2)", async ({
@@ -756,7 +616,12 @@ describeDbTests("QA-DB storage suite", (it) => {
                 ]);
                 expect(error, `x = ${x}`).toMatch(CHECK_OR_NOT_NULL);
             }
-            expect(await count(db, "timeline_slot_destinations")).toBe(0);
+            expect(
+                await count(
+                    db,
+                    "timeline_slot_destinations WHERE transition_id = 5",
+                ),
+            ).toBe(0);
         });
 
         it("QA-DB-41: the change log records destination edits under the transition's id, including the explicit child-first deletes", async ({
@@ -827,8 +692,10 @@ describeDbTests("QA-DB storage suite", (it) => {
             await seedSpanning(db);
             // A second transition over part of timeline 1: inside it, so the row trigger accepts
             // it, but it doesn't span it
+            const SPOT_2 = `INSERT INTO timeline_slot_destinations (transition_id, slot_index, x, y) VALUES (2, 0, 4, 4)`;
             await exec(db, "BEGIN");
-            await exec(db, INSERT_TRANSITION(2, 1, 1, 8, 16));
+            await exec(db, INSERT_TRANSITION(2, 1, 8, 16));
+            await exec(db, SPOT_2);
             expect(
                 await all(db, `SELECT * FROM timeline_commit_violations`),
             ).toEqual([
@@ -840,7 +707,7 @@ describeDbTests("QA-DB storage suite", (it) => {
             ]);
             await exec(db, "ROLLBACK");
             expect(
-                await attempt(db, [INSERT_TRANSITION(2, 1, 1, 8, 16)]),
+                await attempt(db, [INSERT_TRANSITION(2, 1, 8, 16), SPOT_2]),
             ).toMatch(E_T1);
             expect(await count(db, "timeline_transitions WHERE id = 2")).toBe(
                 0,

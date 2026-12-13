@@ -8,10 +8,7 @@ import { transactionWithHistory } from "./history";
 import { ensureCountsInTransaction } from "./endlessCounts";
 import { withoutLockedMovesInTransaction } from "./lockedItems";
 import { updateMarcherHomesInTransaction } from "./marcherHome";
-import {
-    setTimelineTransitionDestinationInTransaction,
-    updateTimelineSlotDestinationInTransaction,
-} from "./timelineTransitions";
+import { updateTimelineSlotDestinationInTransaction } from "./timelineTransitions";
 import { assertValid, refuse, TimelineWriteError } from "./timelineErrors";
 import {
     addMarchersToTimelineInTransaction,
@@ -61,8 +58,8 @@ import {
     skippedRefusal,
     takeMarchersOutOfRangeInTransaction,
 } from "./timelineMoveCuts";
-import { sampleShape } from "./timelineMoveHelpers";
 import { leaveShapesOnPageInTransaction, sameBeat } from "./shapeRecipes";
+import { readPageMoveIds } from "./timelinePageMoves";
 import {
     keepNextPageInTransaction,
     readNextPageSpots,
@@ -72,7 +69,6 @@ import {
 const emptyMoveResult = (): TimelineMoveResult => ({
     homes: [],
     slots: [],
-    convertedTransitionIds: [],
 });
 
 /**
@@ -89,17 +85,12 @@ const emptyMoveResult = (): TimelineMoveResult => ({
  *
  * Decisions, recorded in the Phase 7 log:
  *
- * - **A shape-backed transition** is switched to individual destinations in the same edit, copying
- *   every slot's point from the shape's samples, and then the moved slots are updated (the Q-14
- *   workaround). The copies stop following later edits to the shape; the shape row itself is
- *   untouched. A follow-the-leader transition needs its shape (I-T5), so it is refused (`E-T5`).
  * - **No assignment ending at B** (the marcher holds through B, is in the middle of a longer move at
  *   B, or its move's transition doesn't end at B) is refused (`E-ARGS`) with a message naming the
  *   marcher by its drill number. Creating a transition or assignment for it is left to the timeline UI
  *   (P8.9).
  *
- * Every refusal is decided before the first write: the rows, shapes and shape samples are all read
- * and checked first, so a refused move writes nothing. A database rejection during the writes
+ * Every refusal is decided before the first write: the rows are all read and checked first, so a refused move writes nothing. A database rejection during the writes
  * (not expected once those checks pass) rolls back the whole edit.
  */
 
@@ -123,8 +114,6 @@ export interface TimelineMoveResult {
     homes: number[];
     /** Slot destinations set, one per moved marcher on page N ≥ 1 */
     slots: { marcherId: number; transitionId: number; slotIndex: number }[];
-    /** Shape-backed transitions switched to individual destinations first */
-    convertedTransitionIds: number[];
     /** A range move that passed through or ran into other moves (`TimelinePassThrough`) */
     passThrough?: TimelinePassThrough;
     /**
@@ -247,7 +236,6 @@ export const moveMarchersOnPageInTransaction = async ({
     const result: TimelineMoveResult = {
         homes: [],
         slots: [],
-        convertedTransitionIds: [],
     };
     if (moves.length === 0) return result;
     refuseDuplicateMarchers(moves);
@@ -284,7 +272,6 @@ export const moveMarchersOnPageInTransaction = async ({
             end: a.end_beat,
             layer: a.layer,
             transitionEnd: t.end_beat,
-            shapeId: t.dest_shape_id,
             pathStyle: t.path_style,
             slotCount: t.slot_count,
         })
@@ -331,17 +318,12 @@ interface SlotMovePlan {
     row: {
         transitionId: number;
         slotIndex: number;
-        shapeId: number | null;
         pathStyle: string;
         slotCount: number;
     };
 }
 
-/**
- * Sets each planned slot's destination. Refuses follow-the-leader into a shape (`E-T5`), and
- * switches a shape-backed transition to individual points first (Q-14), reading and sampling
- * every shape before the first write, so a refusal writes nothing.
- */
+/** Sets each planned slot's destination. */
 const writeSlotMoves = async ({
     tx,
     plans,
@@ -354,37 +336,6 @@ const writeSlotMoves = async ({
     where: TimelineTextArg | (() => Promise<TimelineTextArg>);
     result: TimelineMoveResult;
 }): Promise<void> => {
-    for (const { move, row } of plans)
-        if (row.shapeId !== null && row.pathStyle === "follow_the_leader")
-            throw new TimelineWriteError(
-                "E-T5",
-                `marcher ${await marcherLabel(tx, move.marcherId)} follows the leader into a shape on ${timelineTextForLog(typeof where === "function" ? await where() : where)}; move the shape instead`,
-            );
-
-    // Shape-backed transitions switch to individual points (Q-14), copying the shape's samples.
-    // Read and sample every shape before the first write.
-    const toConvert = new Map<number, XY[]>();
-    for (const { row } of plans) {
-        if (row.shapeId === null || toConvert.has(row.transitionId)) continue;
-        const shape = await tx
-            .select()
-            .from(schema.timeline_shapes)
-            .where(eq(schema.timeline_shapes.id, row.shapeId))
-            .get();
-        if (!shape) refuse(`shape ${row.shapeId} does not exist`);
-        toConvert.set(row.transitionId, sampleShape(shape, row.slotCount));
-    }
-
-    // Writes
-    for (const [transitionId, points] of toConvert) {
-        await setTimelineTransitionDestinationInTransaction({
-            tx,
-            transitionId,
-            destination: { kind: "individual", points },
-        });
-        result.convertedTransitionIds.push(transitionId);
-    }
-
     for (const { move, row } of plans) {
         await updateTimelineSlotDestinationInTransaction({
             tx,
@@ -519,7 +470,6 @@ export const moveMarchersInTimelineInTransaction = async ({
     const result: TimelineMoveResult = {
         homes: [],
         slots: [],
-        convertedTransitionIds: [],
     };
     if (moves.length === 0) return result;
     refuseDuplicateMarchers(moves);
@@ -544,7 +494,6 @@ export const moveMarchersInTimelineInTransaction = async ({
             slotIndex: a.slot_index,
             end: a.end_beat,
             layer: a.layer,
-            shapeId: t.dest_shape_id,
             pathStyle: t.path_style,
             slotCount: t.slot_count,
         })
@@ -653,7 +602,7 @@ export const moveMarchersInTimelineInTransaction = async ({
 };
 
 /**
- * `plans` without the ones that would leave a shapeless slot where it is (within
+ * `plans` without the ones that would leave a slot where it is (within
  * `SAME_POSITION_TOLERANCE`), so an align or distribute that keeps a marcher still writes nothing
  * for it.
  */
@@ -661,15 +610,14 @@ const changedPlans = async (
     tx: DbTransaction,
     plans: readonly SlotMovePlan[],
 ): Promise<SlotMovePlan[]> => {
-    const shapeless = plans.filter((p) => p.row.shapeId === null);
-    if (shapeless.length === 0) return [...plans];
+    if (plans.length === 0) return [];
     const d = schema.timeline_slot_destinations;
     const points = await tx
         .select()
         .from(d)
         .where(
             inArray(d.transition_id, [
-                ...new Set(shapeless.map((p) => p.row.transitionId)),
+                ...new Set(plans.map((p) => p.row.transitionId)),
             ]),
         )
         .all();
@@ -677,7 +625,6 @@ const changedPlans = async (
         points.map((r) => [`${r.transition_id}:${r.slot_index}`, r]),
     );
     return plans.filter(({ move, row }) => {
-        if (row.shapeId !== null) return true;
         const stored = pointOf.get(`${row.transitionId}:${row.slotIndex}`);
         return !stored || !samePosition([stored.x, stored.y], [move.x, move.y]);
     });
@@ -724,7 +671,7 @@ export const isPageBox = (grid: PageGrid, range: BeatRange): boolean =>
 
 /**
  * Each of `marcherIds`' **own move over the page box** `range`, where it has one: its one-slot
- * shapeless transition (C-11) in the page's own timeline (the oldest over exactly the box, UI-25),
+ * transition (C-11) in the page's own move over exactly the box (`timeline_page_moves`),
  * assigned over the whole box, and
  * the marcher's only row over any of the box's beats. Deleting that row changes nothing before the
  * box, and leaves the marcher holding through the box where the box starts. Empty when `range`
@@ -738,11 +685,14 @@ export const ownPageMoves = async (
 ): Promise<Map<number, DatabaseTimelineAssignment>> => {
     const out = new Map<number, DatabaseTimelineAssignment>();
     if (marcherIds.length === 0 || !isPageBox(grid, range)) return out;
-    // UI-25: only the page's own timeline (the oldest over the box); a move split off it keeps
-    // the range but is a move of its own. A drag back or Clear this page takes the marchers out
+    // Only the page's own move (labelled, ADR 0012 §8.2); a move split off it keeps the range but
+    // is a move of its own. A drag back or Clear this page takes the marchers out
     // of it too (`takeMarchersOutOfRangeInTransaction`), deleting it when that leaves it empty
     // (holds decision 16, owner 2026-10-30)
-    const pageTimeline = (await timelinesWithRange(tx, range))[0];
+    const pageMoves = await readPageMoveIds(tx);
+    const pageTimeline = (await timelinesWithRange(tx, range)).find((l) =>
+        pageMoves.has(l.id),
+    );
     if (!pageTimeline) return out;
     const a = schema.timeline_assignments;
     const t = schema.timeline_transitions;
@@ -751,7 +701,6 @@ export const ownPageMoves = async (
         .select({
             row: a,
             slotCount: t.slot_count,
-            shapeId: t.dest_shape_id,
             transitionStart: t.start_beat,
             transitionEnd: t.end_beat,
             timelineId: l.id,
@@ -783,7 +732,6 @@ export const ownPageMoves = async (
         if (
             r.timelineId === pageTimeline.id &&
             r.slotCount === 1 &&
-            r.shapeId === null &&
             exact(r.row.start_beat, r.row.end_beat) &&
             exact(r.transitionStart, r.transitionEnd) &&
             exact(r.timelineStart, r.timelineEnd)
@@ -860,7 +808,6 @@ export const moveMarchersInRangeInTransaction = async ({
     const result: TimelineMoveResult = {
         homes: [],
         slots: [],
-        convertedTransitionIds: [],
     };
     if (moves.length === 0) return result;
     refuseDuplicateMarchers(moves);
@@ -1013,7 +960,6 @@ export const moveMarchersInRangeInTransaction = async ({
             skipUnchanged: true,
         });
         result.slots.push(...part.slots);
-        result.convertedTransitionIds.push(...part.convertedTransitionIds);
     }
     if (passThrough) result.passThrough = passThrough;
     return result;
@@ -1280,7 +1226,6 @@ async function arrivalRowsAt(
             marcherId: a.marcher_id,
             transitionId: a.transition_id,
             slotIndex: a.slot_index,
-            shapeId: t.dest_shape_id,
             pathStyle: t.path_style,
             slotCount: t.slot_count,
         })
@@ -1323,7 +1268,6 @@ async function moveHeldArrivalsInTransaction(
             skipUnchanged: !keepUnchanged,
         });
         result.slots.push(...written.slots);
-        result.convertedTransitionIds.push(...written.convertedTransitionIds);
     }
 }
 
@@ -1381,10 +1325,7 @@ async function refuseLockedArrivals(
 }
 
 const wroteSomething = (r: TimelineMoveResult): boolean =>
-    r.homes.length > 0 ||
-    r.slots.length > 0 ||
-    r.convertedTransitionIds.length > 0 ||
-    (r.cleared?.length ?? 0) > 0;
+    r.homes.length > 0 || r.slots.length > 0 || (r.cleared?.length ?? 0) > 0;
 
 /**
  * App data written inside a coordinate edit, after its positions (a shape recipe, which stands at
@@ -1683,7 +1624,6 @@ export const moveMarchersInTarget = async ({
         return {
             homes: moves.map((m) => m.marcherId),
             slots: [],
-            convertedTransitionIds: [],
         };
     }
 };
@@ -1696,24 +1636,6 @@ export interface SlotShift {
     dx: number;
     dy: number;
 }
-
-/** The transitions among `transitionIds` whose destination is a shape. */
-export const shapeBackedTransitionIds = async ({
-    db,
-    transitionIds,
-}: {
-    db: DbConnection;
-    transitionIds: readonly number[];
-}): Promise<Set<number>> => {
-    if (transitionIds.length === 0) return new Set();
-    const t = schema.timeline_transitions;
-    const rows = await db
-        .select({ id: t.id, shapeId: t.dest_shape_id })
-        .from(t)
-        .where(inArray(t.id, [...new Set(transitionIds)]))
-        .all();
-    return new Set(rows.filter((r) => r.shapeId !== null).map((r) => r.id));
-};
 
 /** Whether `shift`'s marcher still holds its slot (a compaction may have moved another in). */
 const holdsSlot = async (tx: DbTransaction, shift: SlotShift) => {
@@ -1740,8 +1662,7 @@ class NothingShifted extends Error {
 
 /**
  * **Move them too** (timeline mode, defined-coordinates 09): moves each slot's destination by its
- * offset, as one undoable edit. Shape-backed transitions are skipped (their slots have no point of
- * their own), as are slots that are gone and slots no longer held by the shift's marcher (a shared
+ * offset, as one undoable edit. Slots that are gone are skipped, as are slots no longer held by the shift's marcher (a shared
  * transition compacted since the shift was planned moves another marcher into it). Later pages that
  * hold from the moved destinations follow.
  *
@@ -1760,27 +1681,9 @@ export const shiftSlotDestinations = async ({
             db,
             "shiftSlotDestinations",
             async (tx) => {
-                const t = schema.timeline_transitions;
                 const d = schema.timeline_slot_destinations;
-                const shapeless = new Set(
-                    (
-                        await tx
-                            .select({ id: t.id, shapeId: t.dest_shape_id })
-                            .from(t)
-                            .where(
-                                inArray(
-                                    t.id,
-                                    shifts.map((s) => s.transitionId),
-                                ),
-                            )
-                            .all()
-                    )
-                        .filter((r) => r.shapeId === null)
-                        .map((r) => r.id),
-                );
                 const written: SlotShift[] = [];
                 for (const shift of shifts) {
-                    if (!shapeless.has(shift.transitionId)) continue;
                     if (!(await holdsSlot(tx, shift))) continue;
                     const point = await tx
                         .select({ x: d.x, y: d.y })

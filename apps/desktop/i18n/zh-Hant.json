@@ -2344,7 +2344,6 @@
         },
         "holdFromPrevious": {
             "arrivalFollowLeader": "{names}：{page}之前的動作為跟隨領隊",
-            "arrivalShape": "{names}：{page}之前的動作結束於形狀",
             "count": "{count, plural, other {#位隊員}}",
             "crossesFlag": "{names}：有動作跨越此頁的頁面標記",
             "done": "{names}在{page}{held}",
@@ -2355,7 +2354,6 @@
             "homeShape": "{names}：起始位置由形狀決定。請在表演開頭將其取消群組，才能逐一設為停留",
             "none": "{page}沒有任何隊員{held}",
             "notHeldReasons": "未{heldLower}：{reasons}",
-            "shape": "{names}：在此頁位於形狀中",
             "holdError": "無法讓隊員停留",
             "paused": "暫停播放後才能變更停留",
             "styleNoneHeld": "所選隊員在播放指示器處都不是「停留」",
@@ -2732,7 +2730,6 @@
             "member": "有隊員在此加入或離開",
             "stopsAt": "停在{name}",
             "taken": "{name}已佔用這些拍",
-            "takenMerge": "{name}已佔用這些拍；請改為合併到它",
             "change": "{before} → {after, plural, other {#拍}}",
             "changeNamed": "{label}：{before} → {after, plural, other {#拍}}",
             "throughFlags": "{count, plural, other {經過#個頁面標記}}",
@@ -2743,7 +2740,6 @@
             "range": "第{first}–{last}頁"
         },
         "refusals": {
-            "pageTakeover": "若剛好落在此頁的拍數上，這個動作就會成為該頁本身的動作。請改為將它合併到該頁。",
             "resize": {
                 "memberChange": "有隊員在此動作中途加入或離開；邊緣無法越過該拍。",
                 "minimum": "動作至少需要1拍。",
@@ -2756,7 +2752,6 @@
                 "allSelected": "{move}中的所有隊員都已選取。請只選取要分出的隊員。",
                 "noneSelected": "請選取{move}中的隊員，將他們分到新的動作。",
                 "selectToSplit": "請選取要分出的隊員",
-                "sharedShape": "{count, plural, other {{marchers}與{others}一起移入同一個形狀，因此無法分開。請全部選取，或全部不選。}}",
                 "followTogether": "{count, plural, other {{marchers}與{others}一起跟隨領頭者行進，因此無法分開。請全部選取，或全部不選。}}"
             },
             "members": {
@@ -2816,9 +2811,6 @@
                 "tooEarly": "時間軸從第{start}個節拍開始，因此無法提早{count, plural, other {#個節拍}}",
                 "tooLate": "時間軸無法移到第{max}個節拍之後"
             },
-            "shapes": {
-                "selectToMove": "請選取要移入形狀的隊員"
-            },
             "ripple": {
                 "noCounts": "此變更會使{what}沒有任何拍；請先刪除或縮短它",
                 "outsideShow": "此變更會將{what}移到表演範圍之外"
@@ -2830,10 +2822,8 @@
         },
         "expertHolds": {
             "held": "{names}：從起始標記到播放指示器已{heldLower}",
-            "shape": "{names}：在起始標記與播放指示器之間位於形狀中",
             "followLeader": "{names}：在起始標記與播放指示器之間跟隨領隊",
             "followLeaderOrder": "{names}：與跟隨領隊的順序共用曲線動作",
-            "arrivalShape": "{names}：停留會從形狀結束之處開始",
             "arrivalFollowLeader": "{names}：停留會從跟隨領隊動作結束之處開始",
             "homeShape": "{names}：起始位置由形狀決定。請在表演開頭將其取消群組，才能逐一設為停留",
             "endsWithoutArriving": "{names}：起始標記前的最後一個動作結束時並未抵達該處",

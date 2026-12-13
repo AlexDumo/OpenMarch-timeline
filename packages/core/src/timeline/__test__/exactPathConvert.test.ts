@@ -23,6 +23,7 @@ import type {
     TransitionRow,
     XY,
 } from "../types";
+import { shapeSpots } from "./shapeSpots";
 import { walkedPathShow } from "./walkedPathShows";
 
 const SHOWS = Number(process.env.EXACT_PATH_SHOWS ?? 300);
@@ -58,7 +59,6 @@ const move = (
     id,
     start,
     end,
-    dest: null,
     points,
     slots: points.length,
     style: "direct",
@@ -91,7 +91,6 @@ const show = (
     extra: Partial<TimelineSnapshot> = {},
 ): TimelineSnapshot => ({
     marchers: homes.map((home, i) => ({ id: i + 1, home })),
-    shapes: {},
     transitions: Object.fromEntries(transitions.map((t) => [t.id, t])),
     assignments,
     ...extra,
@@ -182,12 +181,25 @@ describe("exact-path converter (EP-C)", () => {
         expect(worstGapOf(moves[0]!, resolver)).toBeLessThan(TOL);
     });
 
-    it("QA-EP-6: follow the leader round a circle, and a move cut short by a higher layer", () => {
+    it("QA-EP-6: follow the leader into spots round a circle, and a move cut short by a higher layer", () => {
         const ftl: TransitionRow = {
             id: 1,
             start: 0,
             end: 16,
-            dest: 1,
+            // the spots a circle of radius 40 round (200, 100) gave three slots (R-13′ walks the
+            // line through them)
+            points: shapeSpots(
+                {
+                    kind: "circle",
+                    geometry: {
+                        center: [200, 100],
+                        radius: 40,
+                        start_angle: Math.PI,
+                        clockwise: true,
+                    },
+                },
+                3,
+            ),
             slots: 3,
             style: "follow_the_leader",
             order: "slot",
@@ -201,19 +213,6 @@ describe("exact-path converter (EP-C)", () => {
             ],
             [ftl],
             [row(1, ftl, 0), row(2, ftl, 1), row(3, ftl, 2)],
-            {
-                shapes: {
-                    1: {
-                        kind: "circle",
-                        geometry: {
-                            center: [200, 100],
-                            radius: 40,
-                            start_angle: Math.PI,
-                            clockwise: true,
-                        },
-                    },
-                },
-            },
         );
         const r1 = convert(circle);
         expect(r1.moves).toHaveLength(3);

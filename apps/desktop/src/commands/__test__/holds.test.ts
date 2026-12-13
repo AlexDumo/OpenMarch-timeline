@@ -25,11 +25,7 @@ import {
 import { createItems } from "@/db-functions/items";
 import { readHeldMarks } from "@/db-functions/timelineHeldMarks";
 import { setHoldStyle } from "@/db-functions/timelineHoldStyle";
-import { createTimelineShapesInTransaction } from "@/db-functions/timelineShapes";
-import {
-    setTimelineTransitionDestinationInTransaction,
-    updateTimelineTransitionsInTransaction,
-} from "@/db-functions/timelineTransitions";
+import { followTrailRouteInTransaction } from "@/db-functions/__test__/storedShapeSpots";
 import { useEditorModeStore } from "@/stores/EditorModeStore";
 import { useTimelineSelectionStore } from "@/stores/TimelineSelectionStore";
 import { useBasicLocksStore } from "@/timeline/basicLocks";
@@ -527,39 +523,11 @@ const transitionOf = async (
         )
         .get())!.id;
 
-/** Makes a move a follow-the-leader move along a line, as the person's tools can */
+/** Makes a move a follow-the-leader move along a trail, as the person's tools can */
 const followTheLeader = async (db: DbConnection, transitionId: number) => {
-    await transactionWithHistory(db, "ftl", async (tx) => {
-        const [shape] = await createTimelineShapesInTransaction({
-            tx,
-            newShapes: [
-                {
-                    kind: "line",
-                    geometry: {
-                        points: [
-                            [0, 0],
-                            [500, 0],
-                        ],
-                    },
-                },
-            ],
-        });
-        await setTimelineTransitionDestinationInTransaction({
-            tx,
-            transitionId,
-            destination: { kind: "shape", shapeId: shape!.id },
-        });
-        await updateTimelineTransitionsInTransaction({
-            tx,
-            modifiedTransitions: [
-                {
-                    id: transitionId,
-                    pathStyle: "follow_the_leader",
-                    pathParams: { waypoints: [] },
-                },
-            ],
-        });
-    });
+    await transactionWithHistory(db, "ftl", (tx) =>
+        followTrailRouteInTransaction(tx, transitionId, [0, 0], [500, 0]),
+    );
     await timelineResolverSettled();
 };
 

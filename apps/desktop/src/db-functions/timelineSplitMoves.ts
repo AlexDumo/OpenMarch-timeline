@@ -52,8 +52,8 @@ import { lanesOfTransitions } from "./timelineLanes";
  * edit, and every refusal is decided before the first write.
  *
  * - A transition whose marchers are all being split moves whole (its row changes timeline), so
- *   its assignments, destinations and shape stay the same rows.
- * - A shared shapeless `direct` or `arc` transition (a converted page's, P9.10) that also holds
+ *   its assignments and destinations stay the same rows.
+ * - A shared `direct` or `arc` transition (a converted page's, P9.10) that also holds
  *   marchers who stay is split slot by slot: each leaving marcher gets its own one-slot transition
  *   with its slot's destination and the same path, and the old transition is compacted, so it
  *   makes no vacant slot. Each slot's path only depends on its own origin and destination, so the
@@ -63,7 +63,7 @@ import { lanesOfTransitions } from "./timelineLanes";
  *   (no compaction), so the others' order, slots and end spots stay; each leaving marcher gets a
  *   one-slot `direct` transition to its own end spot, the ordinary walk. The whole line chosen
  *   moves whole, trail and all.
- * - A shared transition into a shape, a follow-the-leader one without a trail, or one whose
+ * - A shared follow-the-leader transition without a trail, or one whose
  *   marchers are in an inheriting follow-the-leader transition (R-12 reads slot order) can't be
  *   split that way: refused, naming the marchers it would take with it.
  */
@@ -120,7 +120,7 @@ const timelineWords = async (
     };
 };
 
-/** A shared transition's path that a slot keeps on its own (shapeless `direct` or `arc`). */
+/** A shared transition's path that a slot keeps on its own (`direct` or `arc`). */
 const canPeelSlot = (style: string): style is "direct" | "arc" =>
     style === "direct" || style === "arc";
 
@@ -209,8 +209,8 @@ export function splitMembershipBlocker(
 
 /** Why split by marcher can't break up a shared transition (`splitRefusal`). */
 export interface SplitRefusal {
-    /** Into a shape, or follow the leader (its own path, or an inheriting order elsewhere, R-12) */
-    reason: "shape" | "followTheLeader";
+    /** Follow the leader (its own path, or an inheriting order elsewhere, R-12) */
+    reason: "followTheLeader";
     /** The transition's marchers that would leave, ascending */
     leaving: number[];
     /** Its marchers that would stay, ascending */
@@ -220,17 +220,14 @@ export interface SplitRefusal {
 /**
  * **Preview** (changes nothing): why splitting `marcherIds` out of move `timelineId`
  * (`splitMarchersIntoNewMoveInTransaction`) is refused for a transition they share with a marcher
- * who stays, or `null` when it isn't: the transition goes into a shape, or follows the leader, or
- * one of its marchers (who stay too) is in an inheriting follow-the-leader transition anywhere in
- * the show, whose order R-12 reads from these slots. The first such transition, in row order. With
- * `storedShapesSwitched`, a shared transition into a stored shape isn't refused, since the caller
- * switches it to individual points first (`takeMarchersIntoOwnMoveInTransaction`).
+ * who stays, or `null` when it isn't: the transition follows the leader, or one of its marchers
+ * (who stay too) is in an inheriting follow-the-leader transition anywhere in the show, whose
+ * order R-12 reads from these slots. The first such transition, in row order.
  */
 export async function splitRefusal(
     tx: DbTransaction,
     timelineId: number,
     marcherIds: readonly number[],
-    { storedShapesSwitched = false }: { storedShapesSwitched?: boolean } = {},
 ): Promise<SplitRefusal | null> {
     const chosen = new Set(marcherIds);
     const byTransition = new Map<number, MemberRow[]>();
@@ -261,12 +258,10 @@ export async function splitRefusal(
     for (const list of shared) {
         const tr = list[0]!.transition;
         const reason =
-            tr.dest_shape_id !== null && !storedShapesSwitched
-                ? "shape"
-                : (tr.path_style === "follow_the_leader" && !isTrail(tr)) ||
-                    list.some((r) => ftl.has(r.assignment.marcher_id))
-                  ? "followTheLeader"
-                  : null;
+            (tr.path_style === "follow_the_leader" && !isTrail(tr)) ||
+            list.some((r) => ftl.has(r.assignment.marcher_id))
+                ? "followTheLeader"
+                : null;
         if (reason)
             return {
                 reason,
@@ -291,8 +286,7 @@ export async function splitRefusal(
  * Refused (E-ARGS) before anything is written: a missing timeline, no marchers, none of them in
  * the move, every member of a move that isn't a page's chosen (that would only rename it), and a
  * marcher whose transition is shared with a marcher who stays and can't be split slot by slot
- * (into a shape, follow the leader without a trail, or in an inheriting follow-the-leader
- * order). Marchers split off a follow move's line leave its trail with a gap (AP-T6).
+ * (follow the leader without a trail, or in an inheriting follow-the-leader order). Marchers split off a follow move's line leave its trail with a gap (AP-T6).
  */
 // eslint-disable-next-line max-lines-per-function
 export const splitMarchersIntoNewMoveInTransaction = async ({
@@ -347,11 +341,7 @@ export const splitMarchersIntoNewMoveInTransaction = async ({
             marchers: labelList(labels, refusal.leaving),
             others: labelList(labels, refusal.staying),
         };
-        refuse(
-            refusal.reason === "shape"
-                ? text.t("timeline.refusals.split.sharedShape", params)
-                : text.t("timeline.refusals.split.followTogether", params),
-        );
+        refuse(text.t("timeline.refusals.split.followTogether", params));
     }
     for (const [transitionId, list] of byTransition) {
         const leaving = list.filter((r) => chosen.has(r.assignment.marcher_id));

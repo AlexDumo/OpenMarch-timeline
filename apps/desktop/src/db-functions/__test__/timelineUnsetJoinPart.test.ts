@@ -4,12 +4,8 @@ import { DbConnection, describeDbTests, schema } from "@/test/base";
 import { keepFixturesInPageMode } from "@/test/timelineMode";
 import { convertPagesToTimeline } from "@/test/convertPages";
 import { performRedo, performUndo, transactionWithHistory } from "../history";
-import { createTimelineShapesInTransaction } from "../timelineShapes";
-import {
-    createTimelineTransitionsInTransaction,
-    setTimelineTransitionDestinationInTransaction,
-    updateTimelineTransitionsInTransaction,
-} from "../timelineTransitionsInTransaction";
+import { createTimelineTransitionsInTransaction } from "../timelineTransitionsInTransaction";
+import { followTrailRouteInTransaction } from "./storedShapeSpots";
 import { saveShapeRecipeInTransaction } from "../shapeRecipes";
 import { splitTimelineAtBeat } from "../timelineSplitAtBeat";
 import { splitMarchersIntoNewMove } from "../timelineSplitMoves";
@@ -201,35 +197,14 @@ describeDbTests(
             const one = members[0]!;
             // The half after the split (its transition stayed with it) walks follow-the-leader
             await transactionWithHistory(db, "ftl", async (tx) => {
-                const [shape] = await createTimelineShapesInTransaction({
+                // Follow the leader walks a trail (I-T5′)
+                await followTrailRouteInTransaction(
                     tx,
-                    newShapes: [
-                        {
-                            kind: "line",
-                            geometry: {
-                                points: [
-                                    [100, 300],
-                                    [900, 340],
-                                ],
-                            },
-                        },
-                    ],
-                });
-                await setTimelineTransitionDestinationInTransaction({
-                    tx,
-                    transitionId: transition.id,
-                    destination: { kind: "shape", shapeId: shape!.id },
-                });
-                await updateTimelineTransitionsInTransaction({
-                    tx,
-                    modifiedTransitions: [
-                        {
-                            id: transition.id,
-                            pathStyle: "follow_the_leader",
-                            pathParams: { waypoints: [] },
-                        },
-                    ],
-                });
+                    transition.id,
+                    [0, 0],
+                    [500, 0],
+                    "inherit",
+                );
             });
 
             const result = await unsetMarchersAt({
@@ -266,36 +241,14 @@ describeDbTests(
                 .where(eq(schema.timelines.start_beat, PAGE2.end))
                 .get())!.timeline_transitions;
             await transactionWithHistory(db, "ftl", async (tx) => {
-                const [shape] = await createTimelineShapesInTransaction({
+                // Follow the leader walks a trail (I-T5′)
+                await followTrailRouteInTransaction(
                     tx,
-                    newShapes: [
-                        {
-                            kind: "line",
-                            geometry: {
-                                points: [
-                                    [100, 300],
-                                    [900, 340],
-                                ],
-                            },
-                        },
-                    ],
-                });
-                await setTimelineTransitionDestinationInTransaction({
-                    tx,
-                    transitionId: page3.id,
-                    destination: { kind: "shape", shapeId: shape!.id },
-                });
-                await updateTimelineTransitionsInTransaction({
-                    tx,
-                    modifiedTransitions: [
-                        {
-                            id: page3.id,
-                            pathStyle: "follow_the_leader",
-                            pathParams: { waypoints: [] },
-                            orderMode: "inherit",
-                        },
-                    ],
-                });
+                    page3.id,
+                    [0, 0],
+                    [500, 0],
+                    "inherit",
+                );
             });
 
             const result = await unsetMarchersAt({

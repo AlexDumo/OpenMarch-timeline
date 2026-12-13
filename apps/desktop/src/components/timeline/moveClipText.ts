@@ -8,6 +8,8 @@ type StoredRange = {
     readonly id: number;
     readonly start: number;
     readonly end: number;
+    /** A page's own move (ADR 0012 §8.2) */
+    readonly page: boolean;
     readonly name?: string | null;
 };
 

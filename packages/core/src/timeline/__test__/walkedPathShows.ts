@@ -2,15 +2,15 @@
 /**
  * Random shows for the walked-path property test (R-20, QA-WP-15): every path style the resolver
  * walks, at field scale. `walkedPathShow(seed, S)` is deterministic per seed; coordinates run
- * from 0 to `S`. Arc moves (with bulges at and around the limits), follow the leader onto lines,
- * boxes and circles with waypoints, trails (no shape, a
- * trail route, Reverse, ends along the way), own paths with corners and smooth points of many tensions,
+ * from 0 to `S`. Arc moves (with bulges at and around the limits), follow the leader through
+ * spots with waypoints, trails (a trail route, Reverse, ends along the way), own paths with corners and smooth points of many tensions,
  * group paths with offsets and Adjust profiles, coincident points, higher layers and partial
  * rows (so joins, resumes and cut spans).
  *
  * Some seeds build a show the resolver rejects; the test skips those.
  */
 import type { TimelineSnapshot } from "../types";
+import { shapeSpots } from "./shapeSpots";
 
 type XY = readonly [number, number];
 
@@ -37,6 +37,7 @@ export function walkedPathShow(seed: number, S: number): TimelineSnapshot {
         pool.push(p);
         return p;
     };
+    // Spot patterns drawn as shapes once were (R-13 sampling), so each seed's draws stay as they were
     const shapes: Record<number, any> = {};
     const shape = () => {
         const k = pick(["line", "freehand", "circle", "box", "block"] as const);
@@ -134,18 +135,18 @@ export function walkedPathShow(seed: number, S: number): TimelineSnapshot {
             "arc",
             "follow_the_leader",
         ] as const);
-        let dest: number | null = ri(1, 6);
+        let pattern = ri(1, 6);
         if (style === "follow_the_leader")
-            while (shapes[dest]!.kind === "block") dest = ri(1, 6);
+            while (shapes[pattern]!.kind === "block") pattern = ri(1, 6);
         let slots = ri(1, 6);
-        const sh = shapes[dest]!;
+        const sh = shapes[pattern]!;
         if (sh.kind === "block")
             slots = Math.min(slots, sh.geometry.rows * sh.geometry.cols);
         const t: any = {
             id,
             start,
             end,
-            dest,
+            points: shapeSpots(sh, slots),
             slots,
             style,
             order: R() < 0.7 ? "inherit" : "slot",
@@ -161,18 +162,16 @@ export function walkedPathShow(seed: number, S: number): TimelineSnapshot {
                       : null,
         };
         if (style !== "follow_the_leader" && R() < 0.4) {
-            t.dest = null;
             t.points = Array.from({ length: slots }, () => pt());
         }
         if (style === "follow_the_leader") {
             // Trails (pathways steps 4 and 4b) from their own stream, so the draws above stay
-            // what they were: Reverse, no shape (R-13′), a trail route (R-9′), ends along the
+            // what they were: Reverse, random spots (R-13′), a trail route (R-9′), ends along the
             // way (R-13″)
             const T2 = mulberry32(seed * 104729 + id);
             const c2 = () => Math.round(T2() * S * 1e3) / 1e3;
             if (T2() < 0.3) t.params.reverse = true;
             if (T2() < 0.4) {
-                t.dest = null;
                 t.points = Array.from(
                     { length: slots },
                     (): XY => [c2(), c2()],
@@ -302,7 +301,6 @@ export function walkedPathShow(seed: number, S: number): TimelineSnapshot {
     }
     return {
         marchers,
-        shapes,
         transitions,
         assignments,
         routes,

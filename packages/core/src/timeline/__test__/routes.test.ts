@@ -42,13 +42,11 @@ function oneRoute(
     const { home = [0, 0], dest = [9, 10], start = 0, end = 8 } = opts;
     return {
         marchers: [{ id: 1, home }],
-        shapes: {},
         transitions: {
             1: {
                 id: 1,
                 start,
                 end,
-                dest: null,
                 points: [dest],
                 slots: 1,
                 style: "direct",
@@ -197,7 +195,6 @@ describe("routes (spec R-14, v0.9 step 1)", () => {
                 id: 2,
                 start: end,
                 end: end + 4,
-                dest: null,
                 points: [pt()],
                 slots: 1,
                 style: "direct",
@@ -257,7 +254,6 @@ describe("routes (spec R-14, v0.9 step 1)", () => {
             id: 2,
             start: 4,
             end: 6,
-            dest: null,
             points: [[20, 0]],
             slots: 1,
             style: "direct",
@@ -370,7 +366,6 @@ describe("routes (spec R-14, v0.9 step 1)", () => {
 type Change = ChangeBatch["changes"][number];
 const tImg = (t: TransitionRow): RowImage => ({
     id: t.id,
-    dest: t.dest,
     style: t.style,
     params: t.params ? clone(t.params) : null,
     order: t.order,
@@ -402,7 +397,6 @@ function routeWorld(seed: number) {
     const pt = (): XY => [ri(-20, 20), ri(-20, 20)];
     const db: TimelineSnapshot = {
         marchers: [1, 2, 3].map((id) => ({ id, home: pt() })),
-        shapes: {},
         transitions: {},
         assignments: [],
         routes: {},
@@ -424,7 +418,6 @@ function routeWorld(seed: number) {
                 id,
                 start,
                 end: start + 8,
-                dest: null,
                 points: [pt()],
                 slots: 1,
                 style: R() < 0.2 ? "arc" : "direct",
@@ -569,7 +562,6 @@ function routeWorld(seed: number) {
                 id,
                 start,
                 end,
-                dest: null,
                 points: [pt()],
                 slots: 1,
                 style: "direct",

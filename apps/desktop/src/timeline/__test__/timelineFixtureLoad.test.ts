@@ -35,15 +35,32 @@ const tableCount = async (
     table:
         | typeof schema.marchers
         | typeof schema.timelines
-        | typeof schema.timeline_shapes
         | typeof schema.timeline_transitions
         | typeof schema.timeline_assignments
         | typeof schema.timeline_slot_destinations,
 ) => (await db.select({ n: count() }).from(table).get())!.n;
 
 /**
- * The store's resolver, over the loaded rows, against the oracle over the fixture's rows: at every
- * half beat from before the show to after it, for every marcher.
+ * The fixture's show as the loader stores it: a follow-the-leader move with no trail goes direct
+ * (I-T5′, `loadTimelineFixture`).
+ */
+const storedShow = (
+    show: TimelineFixture["show"],
+): TimelineFixture["show"] => ({
+    ...show,
+    transitions: Object.fromEntries(
+        Object.entries(show.transitions).map(([id, t]) => [
+            id,
+            t.style === "follow_the_leader" && t.route == null
+                ? { ...t, style: "direct", params: null }
+                : t,
+        ]),
+    ),
+});
+
+/**
+ * The store's resolver, over the loaded rows, against the oracle over the fixture's rows as
+ * stored: at every half beat from before the show to after it, for every marcher.
  */
 const expectStoreMatchesFixture = (
     fixture: TimelineFixture,
@@ -52,7 +69,7 @@ const expectStoreMatchesFixture = (
 ) => {
     const resolver = useTimelineResolverStore.getState().resolver;
     expect(resolver, "the store is ready").not.toBeNull();
-    const oracle = createTimelineOracleForTesting(fixture.show);
+    const oracle = createTimelineOracleForTesting(storedShow(fixture.show));
     const last = Math.max(
         1,
         ...Object.values(fixture.show.transitions).map((t) => t.end),
@@ -122,7 +139,13 @@ describeDbTests("timeline fixture loader", (it) => {
         const loaded = await loadTimelineFixture(db, fixture);
         await timelineResolverSettled();
         expectStoreMatchesFixture(fixture, loaded);
-        expect(await tableCount(db, schema.timeline_slot_destinations)).toBe(5);
+        // Every slot of every move has its spot (no stored shapes, ADR 0012 §8.8)
+        expect(await tableCount(db, schema.timeline_slot_destinations)).toBe(
+            Object.values(fixture.show.transitions).reduce(
+                (n, t) => n + t.slots,
+                0,
+            ),
+        );
 
         const undo = await performUndo(db);
         expect(undo.success, undo.error?.message).toBe(true);
@@ -130,7 +153,6 @@ describeDbTests("timeline fixture loader", (it) => {
         for (const table of [
             schema.marchers,
             schema.timelines,
-            schema.timeline_shapes,
             schema.timeline_transitions,
             schema.timeline_assignments,
             schema.timeline_slot_destinations,
@@ -149,7 +171,7 @@ describeDbTests("timeline fixture loader", (it) => {
     it("shifts every beat by the offset, and loads beside earlier fixtures", async ({
         db,
     }) => {
-        const first = buildTimelineFixture("G6");
+        const first = buildTimelineFixture("G7");
         const loadedFirst = await loadTimelineFixture(db, first);
         const second = buildTimelineFixture("G1");
         const loadedSecond = await loadTimelineFixture(db, second, {

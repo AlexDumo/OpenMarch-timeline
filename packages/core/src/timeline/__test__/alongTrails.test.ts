@@ -57,8 +57,8 @@ const corners = (pts: XY[]): RoutePoint[] =>
     pts.map((at, i) => ({ id: `p${i}`, at }));
 
 /**
- * `n` marchers on a line 2 apart from (0,0), slot order (the right end leads), over [0, 16), no
- * shape, ends along the way, spots `spots`, and a trail route through `points` (last = the end).
+ * `n` marchers on a line 2 apart from (0,0), slot order (the right end leads), over [0, 16),
+ * ends along the way, spots `spots`, and a trail route through `points` (last = the end).
  */
 function alongShow(
     n: number,
@@ -73,13 +73,11 @@ function alongShow(
         : null;
     return {
         marchers: homes.map((home, i) => ({ id: i + 1, home })),
-        shapes: {},
         transitions: {
             1: {
                 id: 1,
                 start: 0,
                 end: 16,
-                dest: null,
                 points: spots,
                 slots: n,
                 style: "follow_the_leader",
@@ -319,18 +317,6 @@ describe("ends along the way (spec R-13″, pathways step 4b)", () => {
             expect(r.ok).toBe(false);
             if (!r.ok) expect(r.errors[0]!.code).toBe("E-P1");
         }
-    });
-
-    it("ends with a shape is not read: the move is R-9's, bit for bit", () => {
-        const db = alongShow(3, null, [], { dest: 1, points: undefined });
-        db.shapes[1] = { kind: "line", geometry: { points: [[20, 10], [20, 22]] } }; // prettier-ignore
-        const plain = clone(db);
-        plain.transitions[1]!.params = { waypoints: [] };
-        const a = createCachedResolver(db);
-        const b = createCachedResolver(plain);
-        for (const m of [1, 2, 3])
-            for (let t = 0; t <= 16; t += 0.25)
-                expect(same(a.positionAt(m, t), b.positionAt(m, t))).toBe(true);
     });
 
     it("cache: ends turned on and off, and a route edit, each dirty the entry once; cached = fresh bit for bit", () => {

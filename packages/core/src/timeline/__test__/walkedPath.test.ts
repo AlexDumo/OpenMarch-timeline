@@ -27,6 +27,7 @@ import {
     type WalkedPath,
     type WalkedSegment,
 } from "../walkedPath";
+import { lineSpots } from "./shapeSpots";
 
 const d2 = (a: XY, b: XY) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
@@ -40,7 +41,6 @@ const move = (
     id,
     start,
     end,
-    dest: null,
     points,
     slots: points.length,
     style: "direct",
@@ -73,7 +73,6 @@ const show = (
     extra: Partial<TimelineSnapshot> = {},
 ): TimelineSnapshot => ({
     marchers: homes.map((home, i) => ({ id: i + 1, home })),
-    shapes: {},
     transitions: Object.fromEntries(transitions.map((t) => [t.id, t])),
     assignments,
     ...extra,
@@ -362,12 +361,13 @@ describe("drawable walked paths (R-20)", () => {
         expect(walkedPathToSvg(path)).not.toContain("NaN");
     });
 
-    const ftlShow = (shape: TimelineSnapshot["shapes"][number]) => {
+    /** Three marchers follow the leader into the spots of the line (150, 60)–(150, 160). */
+    const ftlShow = () => {
         const t: TransitionRow = {
             id: 1,
             start: 0,
             end: 16,
-            dest: 1,
+            points: lineSpots([150, 60], [150, 160], 3),
             slots: 3,
             style: "follow_the_leader",
             order: "slot",
@@ -381,46 +381,16 @@ describe("drawable walked paths (R-20)", () => {
             ],
             [t],
             [row(1, t, 0), row(2, t, 1), row(3, t, 2)],
-            { shapes: { 1: shape } },
         );
     };
 
-    it("QA-WP-7: follow the leader walks the trail: lines, and arcs round a circle", () => {
-        const onLine = ftlShow({
-            kind: "line",
-            geometry: {
-                points: [
-                    [150, 60],
-                    [150, 160],
-                ],
-            },
-        });
+    it("QA-WP-7: follow the leader walks the trail in lines", () => {
+        const onLine = ftlShow();
         for (const m of [1, 2, 3]) {
             const { path, gap } = paths(onLine, m, 0, 16);
             expect(new Set(kinds(path))).toEqual(new Set(["line"]));
             expect(gap).toBeLessThan(1e-9);
         }
-        const onCircle = ftlShow({
-            kind: "circle",
-            geometry: {
-                center: [200, 100],
-                radius: 40,
-                start_angle: Math.PI,
-                clockwise: true,
-            },
-        });
-        let arcs = 0;
-        for (const m of [1, 2, 3]) {
-            const { path, gap } = paths(onCircle, m, 0, 16);
-            arcs += path.segments.filter((s) => s.kind === "arc").length;
-            for (const s of path.segments)
-                if (s.kind === "arc")
-                    expect(Math.abs(s.sweep)).toBeLessThanOrEqual(
-                        Math.PI / 2 + 1e-9,
-                    );
-            expect(gap).toBeLessThan(1e-6);
-        }
-        expect(arcs).toBeGreaterThan(0);
     });
 
     it("QA-WP-8: standing still draws nothing", () => {
@@ -677,15 +647,7 @@ describe("drawable walked paths (R-20)", () => {
     });
 
     it("QA-WP-19: a batch works a follow-the-leader trail out once for all its marchers", () => {
-        const host = ftlShow({
-            kind: "circle",
-            geometry: {
-                center: [200, 100],
-                radius: 40,
-                start_angle: Math.PI,
-                clockwise: true,
-            },
-        });
+        const host = ftlShow();
         const resolver = createResolver(host);
         let entries = 0;
         let positions = 0;

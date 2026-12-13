@@ -170,7 +170,6 @@ describeDbTests("Ripple into the next form (AP-T12)", (it) => {
         expect(t).toMatchObject({
             path_style: "follow_the_leader",
             order_mode: "slot",
-            dest_shape_id: null,
         });
         expect(JSON.parse(t.path_params!)).toEqual({ waypoints: [] });
         const route = (await db

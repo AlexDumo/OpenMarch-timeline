@@ -25,7 +25,7 @@ keepFixturesInPageMode(
 
 /**
  * The display signal (docs/timeline/phases/07-page-parity.md P7.15): edits to `timelines` rows
- * alone and shape renames give an empty change batch, so the resolver version stays put, but the
+ * alone and page labels give an empty change batch, so the resolver version stays put, but the
  * display version moves on the commit, the undo and the redo.
  */
 
@@ -112,23 +112,28 @@ describeDbTests("timeline display version", (it) => {
         expect(versions().resolver).toBe(start.resolver);
     });
 
-    it("a shape rename bumps the display version through undo and redo", async ({
+    it("a page move's label bumps the display version through undo and redo", async ({
         db,
         marchersAndPages: _,
     }) => {
         await setUp(db);
-        await db.insert(schema.timeline_shapes).values({
-            kind: "line",
-            geometry: '{"points":[[0,0],[10,0]]}',
-        });
-        await timelineResolverSettled();
-        const [shape] = await db.select().from(schema.timeline_shapes).all();
+        const [label] = await db
+            .select()
+            .from(schema.timeline_page_moves)
+            .all();
+        expect(label, "the converted show labels its page moves").toBeDefined();
         const start = versions();
-        await transactionWithHistory(db, "renameShape", (tx) =>
+        // Which page made the move shows as the page's box (ADR 0012 §8.2)
+        await transactionWithHistory(db, "dropPageMoveLabel", (tx) =>
             tx
-                .update(schema.timeline_shapes)
-                .set({ name: "Front line" })
-                .where(eq(schema.timeline_shapes.id, shape!.id)),
+                .update(schema.timeline_page_moves)
+                .set({ page_id: null })
+                .where(
+                    eq(
+                        schema.timeline_page_moves.timeline_id,
+                        label!.timeline_id,
+                    ),
+                ),
         );
         expect(versions().display).toBe(start.display + 1);
         await performUndo(db);
@@ -227,7 +232,6 @@ describeDbTests("timeline display version", (it) => {
                     .where(eq(schema.timelines.id, timeline!.id));
                 await tx.insert(schema.timeline_transitions).values({
                     timeline_id: timeline!.id,
-                    dest_shape_id: null,
                     slot_count: 2,
                     start_beat: timeline!.end_beat + 10,
                     end_beat: timeline!.end_beat + 20,
@@ -319,13 +323,15 @@ describe("history statement tables", () => {
             "timelines",
         );
         expect(
-            historyStatementTable('DELETE FROM "timeline_shapes" WHERE'),
-        ).toBe("timeline_shapes");
+            historyStatementTable('DELETE FROM "timeline_page_moves" WHERE'),
+        ).toBe("timeline_page_moves");
         expect(historyStatementTable("nothing")).toBeUndefined();
     });
-    plainIt("follows timelines, timeline_shapes and marchers", () => {
+    plainIt("follows timelines, timeline_page_moves and marchers", () => {
         expect(touchesTimelineDisplayTables(["pages", "timelines"])).toBe(true);
-        expect(touchesTimelineDisplayTables(["timeline_shapes"])).toBe(true);
+        expect(touchesTimelineDisplayTables(["timeline_page_moves"])).toBe(
+            true,
+        );
         expect(touchesTimelineDisplayTables(["marchers"])).toBe(true);
         expect(
             touchesTimelineDisplayTables(["pages", "timeline_transitions"]),

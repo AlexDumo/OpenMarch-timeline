@@ -2510,7 +2510,6 @@
         },
         "holdFromPrevious": {
             "arrivalFollowLeader": "{names}：{page}の前の動きがフォロー・ザ・リーダーです",
-            "arrivalShape": "{names}：{page}の前の動きが図形で終わっています",
             "count": "{count, plural, other {#人のメンバー}}",
             "crossesFlag": "{names}：動きがこのページのフラグをまたいでいます",
             "done": "{names}は{page}で{held}になりました",
@@ -2521,7 +2520,6 @@
             "homeShape": "{names}：図形が開始位置を決めています。1人ずつホールドするには、ショーの先頭でその図形のグループを解除してください",
             "none": "{page}で{held}になったメンバーはいません",
             "notHeldReasons": "{heldLower}にならなかったメンバー：{reasons}",
-            "shape": "{names}：このページで図形に入っています",
             "holdError": "メンバーをホールドできませんでした",
             "paused": "ホールドを変更するには一時停止してください",
             "styleNoneHeld": "選択したメンバーの中に、再生ヘッドの位置でホールド中のメンバーがいません",
@@ -2898,7 +2896,6 @@
             "member": "ここでメンバーが加入または離脱",
             "stopsAt": "{name}で停止",
             "taken": "このカウントには{name}がすでにあります",
-            "takenMerge": "このカウントには{name}がすでにあります。代わりにそちらに統合してください",
             "change": "{before} → {after, plural, other {#カウント}}",
             "changeNamed": "{label}：{before} → {after, plural, other {#カウント}}",
             "throughFlags": "{count, plural, other {#個のページフラグを通過}}",
@@ -2909,7 +2906,6 @@
             "range": "ページ{first}～{last}"
         },
         "refusals": {
-            "pageTakeover": "このページのカウントとぴったり重なると、この動きがページ自体の動きになってしまいます。代わりにページに統合してください。",
             "resize": {
                 "memberChange": "この動きの途中でメンバーが加入または離脱するため、端をそのカウントより先に動かせません。",
                 "minimum": "動きの長さは最低1カウントです。",
@@ -2922,7 +2918,6 @@
                 "allSelected": "{move}のメンバーが全員選択されています。分割するメンバーだけを選択してください。",
                 "noneSelected": "新しい動きに分割するには、{move}のメンバーを選択してください。",
                 "selectToSplit": "分割するメンバーを選択してください",
-                "sharedShape": "{count, plural, other {{marchers}は{others}と一緒に1つの形に入るため、分割できません。全員を選択するか、誰も選択しないでください。}}",
                 "followTogether": "{count, plural, other {{marchers}は{others}と一緒にフォロー・ザ・リーダーで動くため、分割できません。全員を選択するか、誰も選択しないでください。}}"
             },
             "members": {
@@ -2982,9 +2977,6 @@
                 "tooEarly": "タイムラインは{start}拍目から始まるため、{count, plural, other {#拍}}前に移動できません",
                 "tooLate": "タイムラインを{max}拍目より後に移動することはできません"
             },
-            "shapes": {
-                "selectToMove": "形に移動するメンバーを選択してください"
-            },
             "ripple": {
                 "noCounts": "この変更で{what}のカウントがなくなってしまいます。先に削除するか短くしてください",
                 "outsideShow": "この変更で{what}がショーの範囲外に移動してしまいます"
@@ -2996,10 +2988,8 @@
         },
         "expertHolds": {
             "held": "{names}：開始フラグから再生ヘッドまですでに{heldLower}です",
-            "shape": "{names}：開始フラグと再生ヘッドの間で図形に入っています",
             "followLeader": "{names}：開始フラグと再生ヘッドの間でフォロー・ザ・リーダーで動いています",
             "followLeaderOrder": "{names}：フォロー・ザ・リーダーの順番と曲線の動きを共有しています",
-            "arrivalShape": "{names}：ホールドの開始位置が図形の終わりになってしまいます",
             "arrivalFollowLeader": "{names}：ホールドの開始位置がフォロー・ザ・リーダーの動きの終わりになってしまいます",
             "homeShape": "{names}：図形が開始位置を決めています。1人ずつホールドするには、ショーの先頭でその図形のグループを解除してください",
             "endsWithoutArriving": "{names}：開始フラグの前の最後の動きが、そこに到達せずに終わっています",

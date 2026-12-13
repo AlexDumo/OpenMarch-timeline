@@ -2344,7 +2344,6 @@
         },
         "holdFromPrevious": {
             "arrivalFollowLeader": "{names}：{page}之前的动作为跟随领队",
-            "arrivalShape": "{names}：{page}之前的动作以图形结束",
             "count": "{count, plural, other {#名队员}}",
             "crossesFlag": "{names}：有动作跨过该页的某个页面标记",
             "done": "{names}在{page}{held}",
@@ -2355,7 +2354,6 @@
             "homeShape": "{names}：起始位置由图形决定。在表演开头取消其编组，即可逐个设为保持不动",
             "none": "{page}无人{held}",
             "notHeldReasons": "未{heldLower}：{reasons}",
-            "shape": "{names}：在此页处于图形中",
             "holdError": "无法让队员保持不动",
             "paused": "暂停后才能更改保持段",
             "styleNoneHeld": "播放头处没有所选队员处于保持不动状态",
@@ -2732,7 +2730,6 @@
             "member": "有队员在此加入或离开",
             "stopsAt": "停在{name}处",
             "taken": "{name}已占用这些拍",
-            "takenMerge": "{name}已占用这些拍；请改为合并到其中",
             "change": "{before} → {after, plural, other {#拍}}",
             "changeNamed": "{label}：{before} → {after, plural, other {#拍}}",
             "throughFlags": "{count, plural, other {经过#个页面标记}}",
@@ -2743,7 +2740,6 @@
             "range": "第{first}–{last}页"
         },
         "refusals": {
-            "pageTakeover": "若恰好落在此页的拍上，此动作将成为该页自身的动作。请改为将其合并到该页。",
             "resize": {
                 "memberChange": "有队员在此动作中途加入或离开；边缘无法越过该拍。",
                 "minimum": "动作至少为1拍。",
@@ -2756,7 +2752,6 @@
                 "allSelected": "{move}中的所有队员都已选中。请只选择要拆分出去的队员。",
                 "noneSelected": "请选择{move}中的队员，以将其拆分为新动作。",
                 "selectToSplit": "请选择要拆分出去的队员",
-                "sharedShape": "{count, plural, other {{marchers}与{others}共同组成一个图形，无法拆开。请全部选中，或全部不选。}}",
                 "followTogether": "{count, plural, other {{marchers}与{others}一起跟随领队行进，无法拆开。请全部选中，或全部不选。}}"
             },
             "members": {
@@ -2816,9 +2811,6 @@
                 "tooEarly": "该动作从第{start}个节拍开始，无法提前{count, plural, other {#个节拍}}",
                 "tooLate": "该动作不能移到第{max}个节拍之后"
             },
-            "shapes": {
-                "selectToMove": "请选择要移入图形的队员"
-            },
             "ripple": {
                 "noCounts": "此更改将使{what}没有任何拍；请先删除或缩短它",
                 "outsideShow": "此更改将使{what}移出表演范围"
@@ -2830,10 +2822,8 @@
         },
         "expertHolds": {
             "held": "{names}：从起始标记到播放头已{heldLower}",
-            "shape": "{names}：在起始标记与播放头之间处于图形中",
             "followLeader": "{names}：在起始标记与播放头之间跟随领队",
             "followLeaderOrder": "{names}：与跟随领队的顺序共用一个曲线动作",
-            "arrivalShape": "{names}：保持段会从图形结束处开始",
             "arrivalFollowLeader": "{names}：保持段会从跟随领队动作结束处开始",
             "homeShape": "{names}：起始位置由图形决定。在表演开头取消其编组，即可逐个设为保持不动",
             "endsWithoutArriving": "{names}：起始标记前的最后一个动作结束时并未到达那里",

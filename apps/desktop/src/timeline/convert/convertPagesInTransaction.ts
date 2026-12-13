@@ -8,8 +8,8 @@ import {
     createTimelinesInTransaction,
     deleteTimelinesInTransaction,
 } from "@/db-functions/timelines";
-import { deleteTimelineShapesInTransaction } from "@/db-functions/timelineShapesInTransaction";
 import { createTimelineTransitionsInTransaction } from "@/db-functions/timelineTransitionsInTransaction";
+import { labelPageMoveInTransaction } from "@/db-functions/timelinePageMoves";
 import { insertTimelineAssignmentsBulkInTransaction } from "@/db-functions/timelineAssignments";
 import { refuse } from "@/db-functions/timelineErrors";
 import type Page from "@/global/classes/Page";
@@ -127,7 +127,7 @@ export async function readPageConversionInput(
     };
 }
 
-/** True when the file has any timeline or timeline shape (transitions live under timelines). */
+/** True when the file has any timeline (transitions live under timelines). */
 export async function hasTimelineRows(
     tx: DbTransaction | DbConnection,
 ): Promise<boolean> {
@@ -135,14 +135,10 @@ export async function hasTimelineRows(
         .select({ n: count() })
         .from(schema.timelines)
         .get();
-    const shapes = await tx
-        .select({ n: count() })
-        .from(schema.timeline_shapes)
-        .get();
-    return (timelines?.n ?? 0) + (shapes?.n ?? 0) > 0;
+    return (timelines?.n ?? 0) > 0;
 }
 
-/** Deletes every timeline (with its transitions, assignments and destinations) and shape. */
+/** Deletes every timeline (with its transitions, assignments, destinations and labels). */
 async function deleteAllTimelineRows(tx: DbTransaction): Promise<void> {
     const timelines = await tx
         .select({ id: schema.timelines.id })
@@ -151,14 +147,6 @@ async function deleteAllTimelineRows(tx: DbTransaction): Promise<void> {
     await deleteTimelinesInTransaction({
         tx,
         timelineIds: new Set(timelines.map((t) => t.id)),
-    });
-    const shapes = await tx
-        .select({ id: schema.timeline_shapes.id })
-        .from(schema.timeline_shapes)
-        .all();
-    await deleteTimelineShapesInTransaction({
-        tx,
-        shapeIds: new Set(shapes.map((s) => s.id)),
     });
 }
 
@@ -200,6 +188,8 @@ export async function writePageConversionPlanInTransaction(
                 },
             ],
         });
+        // The page made this move (ADR 0012 §8.2): its label, so nothing guesses it later
+        await labelPageMoveInTransaction(tx, timeline!.id, t.pageId);
         timelineIds.set(t.pageId, timeline!.id);
         transitionIds.set(t.pageId, transition!.id);
         assignmentCount += await insertTimelineAssignmentsBulkInTransaction({

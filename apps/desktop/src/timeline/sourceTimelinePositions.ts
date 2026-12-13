@@ -2,6 +2,7 @@ import { createResolver } from "@openmarch/core";
 import { asc, sql } from "drizzle-orm";
 import * as schema from "@om-electron/database/migrations/schema";
 import type { DbConnection } from "@/db-functions/types";
+import { sampleStoredShape } from "@om-electron/database/storedShapesToSpots";
 import { readTimelineTables } from "./timelineRows";
 
 /**
@@ -16,7 +17,7 @@ import { readTimelineTables } from "./timelineRows";
 
 /** The tables `readTimelineTables` reads, added together by migration 0017 with marcher homes. */
 const TIMELINE_TABLES = [
-    "timeline_shapes",
+    "timelines",
     "timeline_transitions",
     "timeline_assignments",
     "timeline_slot_destinations",
@@ -52,6 +53,35 @@ export async function hasTimelineTables(db: DbConnection): Promise<boolean> {
         )})`,
     );
     return rows.length === TIMELINE_TABLES.length;
+}
+
+/**
+ * The spots of each transition into a stored shape, by transition id, in a source from before
+ * migration 0033 (none in a newer one): what `convertStoredShapesToSpots` writes when it opens.
+ */
+async function storedShapeSpots(
+    db: DbConnection,
+): Promise<Map<number, [number, number][]>> {
+    if (!(await hasColumn(db, "timeline_transitions", "dest_shape_id")))
+        return new Map();
+    const rows = await db.all<{
+        id: number;
+        slots: number;
+        kind: string;
+        geometry: string;
+    }>(
+        sql`SELECT t.id AS id, t.slot_count AS slots, s.kind AS kind, s.geometry AS geometry
+              FROM timeline_transitions t JOIN timeline_shapes s ON s.id = t.dest_shape_id`,
+    );
+    return new Map(
+        rows.map((r) => [
+            Number(r.id),
+            sampleStoredShape(
+                { kind: r.kind, geometry: JSON.parse(r.geometry) },
+                Number(r.slots),
+            ).map(([x, y]): [number, number] => [x, y]),
+        ]),
+    );
 }
 
 /** Whether `table` has `column`; a source from before the migration that added it hasn't. */
@@ -142,6 +172,19 @@ export async function readSourceTimelinePositions({
         const { snapshot } = await readTimelineTables(db, {
             exactPaths: await hasColumn(db, "timeline_routes", "exact_path"),
         });
+        // A source from before 0033 may move into stored shapes, which the resolver no longer
+        // reads: their spots are sampled as the migration samples them (#505)
+        for (const [id, points] of await storedShapeSpots(db))
+            if (snapshot.transitions[id])
+                snapshot.transitions[id] = {
+                    ...snapshot.transitions[id],
+                    points,
+                    ...(snapshot.transitions[id].style ===
+                        "follow_the_leader" &&
+                    snapshot.transitions[id].route == null
+                        ? { style: "direct" as const }
+                        : {}),
+                };
         const resolver = createResolver(snapshot);
         const marcherIds = resolver.marcherIds();
         const buffer = new Float64Array(2 * marcherIds.length);

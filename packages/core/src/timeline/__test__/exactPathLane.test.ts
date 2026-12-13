@@ -46,7 +46,6 @@ function show(path: ExactPath = PATH): TimelineSnapshot {
         id,
         start,
         end,
-        dest: null,
         points: [to],
         slots: 1,
         style: "direct" as const,
@@ -55,7 +54,6 @@ function show(path: ExactPath = PATH): TimelineSnapshot {
     });
     return {
         marchers: [{ id: 1, home: path.from }],
-        shapes: {},
         transitions: { 1: move(1, 0, 8, END), 2: move(2, 8, 12, [30, 30]) },
         assignments: [
             {

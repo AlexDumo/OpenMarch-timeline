@@ -1,6 +1,6 @@
 import { afterEach, describe, expect } from "vitest";
 import { refusalText } from "@/test/refusalText";
-import { asc, eq, getTableName } from "drizzle-orm";
+import { and, asc, eq, getTableName } from "drizzle-orm";
 import { createResolver, type Resolver } from "@openmarch/core";
 import { DbConnection, describeDbTests, schema } from "@/test/base";
 import { getTestWithHistory } from "@/test/history";
@@ -18,10 +18,6 @@ import {
     createTimelinesInTransaction,
     deleteTimelinesInTransaction,
 } from "../timelines";
-import {
-    createTimelineShapesInTransaction,
-    type NewTimelineShapeArgs,
-} from "../timelineShapes";
 import { createTimelineTransitionsInTransaction } from "../timelineTransitions";
 import { createTimelineAssignmentsInTransaction } from "../timelineAssignments";
 import { createTrack, shiftTimeline } from "../timelineCommands";
@@ -35,7 +31,7 @@ keepFixturesInPageMode(
 /**
  * The timeline's commands (docs/timeline/phases/08-authoring-ui.md P8.9) on a converted
  * `marchersAndPages` show cut down to its first page move: one timeline from beat 1 with one
- * shapeless transition spanning it, and nothing after it.
+ * transition spanning it, and nothing after it.
  */
 
 afterEach(() => stopTimelineResolver());
@@ -43,7 +39,6 @@ afterEach(() => stopTimelineResolver());
 const TABLES = [
     schema.marchers,
     schema.timelines,
-    schema.timeline_shapes,
     schema.timeline_transitions,
     schema.timeline_assignments,
     schema.timeline_slot_destinations,
@@ -170,15 +165,6 @@ const addTimeline = (
             ],
         });
         return timeline!.id;
-    });
-
-const addShape = (db: DbConnection, shape: NewTimelineShapeArgs) =>
-    transactionWithHistory(db, "addShape", async (tx) => {
-        const [row] = await createTimelineShapesInTransaction({
-            tx,
-            newShapes: [shape],
-        });
-        return row!.id;
     });
 
 describeDbTests("timeline commands", (it) => {
@@ -318,7 +304,7 @@ describeDbTests("timeline commands", (it) => {
             );
         });
 
-        it("refuses an overlap with the same marcher's row at the same layer in another timeline (E-A3)", async ({
+        it("an overlap with the same marcher's row in another timeline is stacked by the rule, not refused (ADR 0012 §8.2)", async ({
             db,
             marchersAndPages: _,
         }) => {
@@ -326,27 +312,42 @@ describeDbTests("timeline commands", (it) => {
             const marcherId = (await db.select().from(schema.marchers).get())!
                 .id;
             const end = timeline.end_beat;
-            await addTimeline(db, {
+            const drawn = await addTimeline(db, {
                 marcherId,
                 start: end + 2,
                 end: end + 6,
                 layer: 0,
             });
-            const error = await expectRefused(db, "E-A3", () =>
-                shiftTimeline({ db, timelineId: timeline.id, delta: 3 }),
-            );
-            expect(error.message).toContain(`marcher ${marcherId}`);
-            // Up to the other timeline is fine
-            await shiftTimeline({ db, timelineId: timeline.id, delta: 2 });
-            expect(
+            await shiftTimeline({ db, timelineId: timeline.id, delta: 3 });
+            const layerIn = async (timelineId: number) =>
                 (
                     await db
-                        .select()
-                        .from(schema.timelines)
-                        .where(eq(schema.timelines.id, timeline.id))
+                        .select({ layer: schema.timeline_assignments.layer })
+                        .from(schema.timeline_assignments)
+                        .innerJoin(
+                            schema.timeline_transitions,
+                            eq(
+                                schema.timeline_transitions.id,
+                                schema.timeline_assignments.transition_id,
+                            ),
+                        )
+                        .where(
+                            and(
+                                eq(
+                                    schema.timeline_transitions.timeline_id,
+                                    timelineId,
+                                ),
+                                eq(
+                                    schema.timeline_assignments.marcher_id,
+                                    marcherId,
+                                ),
+                            ),
+                        )
                         .get()
-                )?.end_beat,
-            ).toBe(end + 2);
+                )?.layer;
+            // The page's own move sits under the move drawn by hand
+            expect(await layerIn(timeline.id)).toBe(0);
+            expect(await layerIn(drawn)).toBe(1);
         });
 
         it("writes nothing for a zero shift (a clip dropped where it started)", async ({
@@ -385,7 +386,7 @@ describeDbTests("timeline commands", (it) => {
     });
 
     describe("Create Track", () => {
-        it("for a marcher: a shapeless one-slot transition at its position at the range start, stealing the range", async ({
+        it("for a marcher: a one-slot transition at its position at the range start, stealing the range", async ({
             db,
             marchersAndPages: _,
         }) => {
@@ -424,7 +425,6 @@ describeDbTests("timeline commands", (it) => {
                 .get();
             expect(transition).toMatchObject({
                 timeline_id: result.timelineId,
-                dest_shape_id: null,
                 path_style: "direct",
                 slot_count: 1,
                 start_beat: start,
@@ -515,181 +515,16 @@ describeDbTests("timeline commands", (it) => {
             expect(second.layer).toBe(1);
         });
 
-        it("for a shape: the selected marchers fill its slots, nearest first", async ({
-            db,
-            marchersAndPages: _,
-        }) => {
-            const timeline = await converted(db);
-            const shapeId = await addShape(db, {
-                kind: "line",
-                geometry: {
-                    points: [
-                        [0, 0],
-                        [40, 0],
-                    ],
-                },
-            });
-            const ids = (
-                await db
-                    .select({ id: schema.marchers.id })
-                    .from(schema.marchers)
-                    .orderBy(asc(schema.marchers.id))
-                    .all()
-            )
-                .map((m) => m.id)
-                .slice(0, 3);
-            const before = await dataOf(db);
-            const start = 2;
-            const end = timeline.end_beat + 2;
-            const result = await createTrack({
-                db,
-                target: {
-                    kind: "shape",
-                    shapeId,
-                    marcherIds: [ids[2]!, ids[0]!, ids[1]!],
-                },
-                startBeat: start,
-                endBeat: end,
-            });
-            expect(result.layer).toBe(1);
-            expect(
-                await db
-                    .select()
-                    .from(schema.timeline_transitions)
-                    .where(
-                        eq(schema.timeline_transitions.id, result.transitionId),
-                    )
-                    .get(),
-            ).toMatchObject({
-                timeline_id: result.timelineId,
-                dest_shape_id: shapeId,
-                path_style: "direct",
-                slot_count: 3,
-                start_beat: start,
-                end_beat: end,
-            });
-            const assigned = await db
-                .select()
-                .from(schema.timeline_assignments)
-                .where(
-                    eq(
-                        schema.timeline_assignments.transition_id,
-                        result.transitionId,
-                    ),
-                )
-                .orderBy(asc(schema.timeline_assignments.slot_index))
-                .all();
-            expect(assigned.map((a) => [a.marcher_id, a.slot_index])).toEqual([
-                [ids[0], 0],
-                [ids[1], 1],
-                [ids[2], 2],
-            ]);
-            // They arrive on the line, in slot order
-            const r = await resolverOf(db);
-            expect(r.positionAt(ids[0]!, end)).toEqual([0, 0]);
-            expect(r.positionAt(ids[2]!, end)).toEqual([40, 0]);
-
-            const after = await dataOf(db);
-            expect((await performUndo(db)).success).toBe(true);
-            expect(await dataOf(db)).toEqual(before);
-            expect((await performRedo(db)).success).toBe(true);
-            expect(await dataOf(db)).toEqual(after);
-        });
-
-        it("for a shape: casts by nearest slot, not by id (P8.4)", async ({
-            db,
-            marchersAndPages: _,
-        }) => {
-            const timeline = await converted(db);
-            const ids = (
-                await db
-                    .select({ id: schema.marchers.id })
-                    .from(schema.marchers)
-                    .orderBy(asc(schema.marchers.id))
-                    .all()
-            )
-                .map((m) => m.id)
-                .slice(0, 2);
-            const start = 2;
-            const end = timeline.end_beat + 2;
-            const r = await resolverOf(db);
-            const [a, b] = ids.map((id) => r.positionAt(id, start));
-            expect(a).not.toEqual(b);
-            // A line from the second marcher to the first: slot 0 is where the second one stands
-            const shapeId = await addShape(db, {
-                kind: "line",
-                geometry: { points: [b!, a!] },
-            });
-            const result = await createTrack({
-                db,
-                target: { kind: "shape", shapeId, marcherIds: ids },
-                startBeat: start,
-                endBeat: end,
-            });
-            const assigned = await db
-                .select()
-                .from(schema.timeline_assignments)
-                .where(
-                    eq(
-                        schema.timeline_assignments.transition_id,
-                        result.transitionId,
-                    ),
-                )
-                .orderBy(asc(schema.timeline_assignments.slot_index))
-                .all();
-            expect(assigned.map((x) => [x.marcher_id, x.slot_index])).toEqual([
-                [ids[1], 0],
-                [ids[0], 1],
-            ]);
-            // Nobody moves: each slot is where its marcher already stands
-            const after = await resolverOf(db);
-            for (const [i, id] of ids.entries()) {
-                const [x, y] = after.positionAt(id, end);
-                expect(x).toBeCloseTo([a, b][i]![0]);
-                expect(y).toBeCloseTo([a, b][i]![1]);
-            }
-        });
-
-        it("refuses more marchers than a block holds (E-T4), a bad range, and an empty shape selection", async ({
+        it("refuses a bad range and an unknown marcher", async ({
             db,
             marchersAndPages: _,
         }) => {
             await converted(db);
-            const shapeId = await addShape(db, {
-                kind: "block",
-                geometry: {
-                    origin: [0, 0],
-                    rows: 1,
-                    cols: 2,
-                    spacing: [2, 2],
-                },
-            });
             const ids = (
                 await db
                     .select({ id: schema.marchers.id })
                     .from(schema.marchers)
             ).map((m) => m.id);
-            const error = await expectRefused(db, "E-T4", () =>
-                createTrack({
-                    db,
-                    target: {
-                        kind: "shape",
-                        shapeId,
-                        marcherIds: ids.slice(0, 3),
-                    },
-                    startBeat: 1,
-                    endBeat: 5,
-                }),
-            );
-            expect(refusalText(error)).toContain("room for 2");
-            await expectRefused(db, "E-ARGS", () =>
-                createTrack({
-                    db,
-                    target: { kind: "shape", shapeId, marcherIds: [] },
-                    startBeat: 1,
-                    endBeat: 5,
-                }),
-            );
             await expectRefused(db, "E-ARGS", () =>
                 createTrack({
                     db,
@@ -706,13 +541,6 @@ describeDbTests("timeline commands", (it) => {
                     endBeat: 5,
                 }),
             );
-            // Two fit
-            await createTrack({
-                db,
-                target: { kind: "shape", shapeId, marcherIds: ids.slice(0, 2) },
-                startBeat: 1,
-                endBeat: 5,
-            });
         });
     });
 

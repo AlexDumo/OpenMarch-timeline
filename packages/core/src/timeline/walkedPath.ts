@@ -37,7 +37,6 @@ import type {
     FtlEntryInfo,
     LaneRow,
     Resolver,
-    ShapeRow,
     SpanInfo,
     TimelineSnapshot,
     TransitionRow,
@@ -688,24 +687,6 @@ function routePieces(path: RoutePath): Piece[] {
     );
 }
 
-/** The corners of a polyline destination path (R-13), or null for a circle. */
-function destCorners(shape: ShapeRow): XY[] | null {
-    if (shape.kind === "line" || shape.kind === "freehand")
-        return shape.geometry.points;
-    if (shape.kind === "box") {
-        const g = shape.geometry;
-        const [x, y] = g.origin;
-        return [
-            [x, y],
-            [x + g.width, y],
-            [x + g.width, y + g.height],
-            [x, y + g.height],
-            [x, y],
-        ];
-    }
-    return null;
-}
-
 /** The stretch `[d0, d1]` of a polyline with cumulative lengths `cum`, mapped onto `[pa, pb]`. */
 function polylinePieces(
     pts: readonly XY[],
@@ -755,17 +736,8 @@ interface FtlTrail {
     destOffset: number;
     /** R-9′: the trail route's drawn part and the distance it starts at */
     drawn: { start: number; path: RoutePath } | null;
-    /** The destination as walked: a polyline, a circle's arc, or none (R-13″) */
-    dest:
-        | { kind: "polyline"; corners: XY[]; cum: number[] }
-        | {
-              kind: "circle";
-              center: XY;
-              radius: number;
-              startAngle: number;
-              dir: number;
-          }
-        | null;
+    /** The destination as walked, the line through the spots (R-13′), or none (R-13″) */
+    dest: { corners: XY[]; cum: number[] } | null;
 }
 
 /**
@@ -809,7 +781,7 @@ export function createWalkedPaths(
     };
     const spotsOf = (t: TransitionRow): XY[] => {
         let pts = spots.get(t.id);
-        if (!pts) spots.set(t.id, (pts = destinationsOf(t, host.shapes)));
+        if (!pts) spots.set(t.id, (pts = destinationsOf(t)));
         return pts;
     };
     const laneOf = (transition: number, slot: number): LaneRow | undefined => {
@@ -859,50 +831,19 @@ export function createWalkedPaths(
         let trail = trails.get(t.id);
         if (trail) return trail;
         const reverse = t.params?.reverse === true;
-        const along = t.dest == null && t.params?.ends === "along";
-        const shape = t.dest == null ? undefined : host.shapes[t.dest];
-        if (t.dest != null && !shape)
-            throw new Error(
-                `follow-the-leader transition ${t.id} has no destination path`,
-            );
-        // the destination as walked (R-13, R-13′), entered from its far end when reversed (R-12′)
+        const along = t.params?.ends === "along";
+        // the destination as walked (R-13′), entered from its far end when reversed (R-12′)
         let dest: FtlTrail["dest"] = null;
         let L = 0;
         if (!along) {
-            const corners = shape ? destCorners(shape) : spotsOf(t);
-            if (corners) {
-                const line = corners.length ? [...corners] : [[0, 0] as XY];
-                if (reverse) line.reverse();
-                const cum = cumOf(line);
-                L = cum[cum.length - 1]!;
-                dest = { kind: "polyline", corners: line, cum };
-            } else if (shape?.kind === "circle") {
-                const g = shape.geometry;
-                const dir = g.clockwise ? -1 : 1;
-                L = 2 * Math.PI * g.radius;
-                dest = reverse
-                    ? {
-                          kind: "circle",
-                          center: g.center,
-                          radius: g.radius,
-                          startAngle: g.start_angle + dir * (L / g.radius),
-                          dir: -dir,
-                      }
-                    : {
-                          kind: "circle",
-                          center: g.center,
-                          radius: g.radius,
-                          startAngle: g.start_angle,
-                          dir,
-                      };
-            }
+            const spots = spotsOf(t);
+            const line = spots.length ? [...spots] : [[0, 0] as XY];
+            if (reverse) line.reverse();
+            const cum = cumOf(line);
+            L = cum[cum.length - 1]!;
+            dest = { corners: line, cum };
         }
-        const entrance: XY =
-            dest?.kind === "polyline"
-                ? dest.corners[0]!
-                : dest?.kind === "circle"
-                  ? onCircle(dest.center, dest.radius, dest.startAngle)
-                  : [0, 0];
+        const entrance: XY = dest ? dest.corners[0]! : [0, 0];
         // A founding span's origin is where the resolver has its marcher as the move starts
         const origins = entry.members.map((id) =>
             resolver.positionAt(id, t.start),
@@ -1034,24 +975,11 @@ export function createWalkedPaths(
         if (d1 <= destOffset || !dest) return out;
         const s0 = Math.max(0, d0 - destOffset);
         const s1 = d1 - destOffset;
-        if (dest.kind === "polyline") {
-            out.push(
-                ...polylinePieces(dest.corners, dest.cum, s0, s1, (s) =>
-                    progressOf(s + destOffset),
-                ),
-            );
-        } else {
-            out.push(
-                ...arcPieces(
-                    progressOf(s0 + destOffset),
-                    1,
-                    dest.center,
-                    dest.radius,
-                    dest.startAngle + dest.dir * (s0 / dest.radius),
-                    dest.dir * ((s1 - s0) / dest.radius),
-                ),
-            );
-        }
+        out.push(
+            ...polylinePieces(dest.corners, dest.cum, s0, s1, (s) =>
+                progressOf(s + destOffset),
+            ),
+        );
         return out;
     }
 

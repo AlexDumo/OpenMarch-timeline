@@ -34,7 +34,6 @@ const C: XY = [200, 260];
 
 const TIMELINE_TABLES = [
     schema.timelines,
-    schema.timeline_shapes,
     schema.timeline_transitions,
     schema.timeline_assignments,
     schema.timeline_slot_destinations,
@@ -79,7 +78,6 @@ const madeInTimelineMode = async (db: DbConnection) => {
         "timeline_slot_destinations",
         "timeline_assignments",
         "timeline_transitions",
-        "timeline_shapes",
         "timelines",
     ])
         await db.run(sql.raw(`DELETE FROM ${table}`));

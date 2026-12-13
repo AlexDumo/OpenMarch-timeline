@@ -24,7 +24,7 @@ import { holdFromPreviousPage } from "../timelineHoldFromPrevious";
 import { setAsShownOnPage } from "../timelineSetAsShown";
 import { unsetMarchersAt } from "../timelineUnset";
 import { createTimelinesInTransaction } from "../timelines";
-import { createTimelineShapesInTransaction } from "../timelineShapes";
+import { followTrailRouteInTransaction } from "./storedShapeSpots";
 import { createTimelineTransitionsInTransaction } from "../timelineTransitions";
 import { createTimelineAssignmentsInTransaction } from "../timelineAssignments";
 
@@ -223,7 +223,7 @@ const shapeRecipeIn = (
         });
     });
 
-/** A follow-the-leader move of `marcherId` alone over `[start, end)`, onto a one-slot line. */
+/** A follow-the-leader move of `marcherId` alone over `[start, end)`, along a trail to `FAR`. */
 const followTheLeader = (
     db: DbConnection,
     marcherId: number,
@@ -231,15 +231,6 @@ const followTheLeader = (
     end: number,
 ) =>
     transactionWithHistory(db, "test", async (tx) => {
-        const [line] = await createTimelineShapesInTransaction({
-            tx,
-            newShapes: [
-                {
-                    kind: "line",
-                    geometry: { points: [FAR, AWAY] },
-                },
-            ],
-        });
         const [timeline] = await createTimelinesInTransaction({
             tx,
             newTimelines: [{ startBeat: start, endBeat: end }],
@@ -252,13 +243,11 @@ const followTheLeader = (
                     startBeat: start,
                     endBeat: end,
                     slotCount: 1,
-                    destination: { kind: "shape", shapeId: line!.id },
-                    pathStyle: "follow_the_leader",
-                    pathParams: { waypoints: [] },
-                    orderMode: "inherit",
+                    destination: { kind: "individual", points: [FAR] },
                 },
             ],
         });
+        await followTrailRouteInTransaction(tx, transition!.id, AWAY, FAR);
         await createTimelineAssignmentsInTransaction({
             tx,
             newAssignments: [

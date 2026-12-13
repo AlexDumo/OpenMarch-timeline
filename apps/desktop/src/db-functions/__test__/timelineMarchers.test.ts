@@ -14,14 +14,14 @@ import {
 import { performRedo, performUndo, transactionWithHistory } from "../history";
 import { createMarchers, deleteMarchers, NewMarcherArgs } from "../marcher";
 import { moveMarchersInTarget } from "../timelineMoves";
-import { createTimelineShapesInTransaction } from "../timelineShapes";
 import { createTimelinesInTransaction } from "../timelines";
 import { createTimelineAssignmentsInTransaction } from "../timelineAssignments";
-import {
-    createTimelineTransitionsInTransaction,
-    setTimelineTransitionDestinationInTransaction,
-} from "../timelineTransitions";
+import { createTimelineTransitionsInTransaction } from "../timelineTransitions";
 import { keepFixturesInPageMode } from "@/test/timelineMode";
+import {
+    createTransitionsFollowingTrailsInTransaction,
+    lineSpots,
+} from "./storedShapeSpots";
 
 // P7.17: these tests set up timeline mode themselves
 keepFixturesInPageMode(
@@ -40,7 +40,6 @@ afterEach(() => stopTimelineResolver());
 const TABLES = [
     schema.marchers,
     schema.timelines,
-    schema.timeline_shapes,
     schema.timeline_transitions,
     schema.timeline_assignments,
     schema.timeline_slot_destinations,
@@ -192,7 +191,6 @@ describeDbTests("marcher add and delete in timeline mode", (it) => {
             const after = await snapshot(db);
             for (const table of [
                 schema.timelines,
-                schema.timeline_shapes,
                 schema.timeline_transitions,
                 schema.timeline_assignments,
                 schema.timeline_slot_destinations,
@@ -604,55 +602,6 @@ describeDbTests("marcher add and delete in timeline mode", (it) => {
             expect(pages.length).toBeGreaterThan(1);
         });
 
-        it("leaves vacant slots in shape-backed transitions (D-13)", async ({
-            db,
-            marchersAndPages,
-        }) => {
-            const pages = await setUp(db);
-            const shaped = (await transitions(db))[1]!;
-            await transactionWithHistory(db, "toShape", async (tx) => {
-                const [shape] = await createTimelineShapesInTransaction({
-                    tx,
-                    newShapes: [
-                        {
-                            kind: "line",
-                            geometry: {
-                                points: [
-                                    [0, 0],
-                                    [500, 0],
-                                ],
-                            },
-                        },
-                    ],
-                });
-                await setTimelineTransitionDestinationInTransaction({
-                    tx,
-                    transitionId: shaped.id,
-                    destination: { kind: "shape", shapeId: shape!.id },
-                });
-            });
-            await timelineResolverSettled();
-            const endsBefore = pageEnds(pages);
-            const before = await snapshot(db);
-            const victim = marchersAndPages.expectedMarchers[0]!.id;
-
-            await deleteMarchers({
-                db,
-                marcherIds: new Set([victim]),
-            });
-            const after = (await transitions(db)).find(
-                (t) => t.id === shaped.id,
-            )!;
-            expect(after.slot_count).toBe(shaped.slot_count);
-            await timelineResolverSettled();
-            expectSamePositions(endsBefore, pageEnds(pages), new Set([victim]));
-            const vacant = vacancies();
-            expect(vacant.length).toBe(1);
-            expect(vacant[0]!.transitionId).toBe(shaped.id);
-            expect(await violations(db)).toEqual([]);
-            await roundTrip(db, before, await snapshot(db));
-        });
-
         it("leaves slots vacant where a follow-the-leader transition may inherit their order", async ({
             db,
             marchersAndPages,
@@ -662,36 +611,42 @@ describeDbTests("marcher add and delete in timeline mode", (it) => {
             const last = ts[ts.length - 1]!;
             const [m0, m1, m2] = marchersAndPages.expectedMarchers;
             await transactionWithHistory(db, "addFtl", async (tx) => {
-                // It shares the last page move's timeline (C-11; one timeline per range, C-12)
-                const timeline = { id: last.timeline_id };
-                const [shape] = await createTimelineShapesInTransaction({
+                // A move of its own a count shorter than the last page move: two rows of one
+                // marcher can't share both start and end (I-L2)
+                const [timeline] = await createTimelinesInTransaction({
                     tx,
-                    newShapes: [
+                    newTimelines: [
                         {
-                            kind: "line",
-                            geometry: {
-                                points: [
-                                    [0, 0],
-                                    [500, 0],
-                                ],
-                            },
-                        },
-                    ],
-                });
-                const [ftl] = await createTimelineTransitionsInTransaction({
-                    tx,
-                    newTransitions: [
-                        {
-                            timelineId: timeline!.id,
                             startBeat: last.start_beat,
-                            endBeat: last.end_beat,
-                            slotCount: 2,
-                            destination: { kind: "shape", shapeId: shape!.id },
-                            pathStyle: "follow_the_leader",
-                            pathParams: { waypoints: [] },
+                            endBeat: last.end_beat - 1,
                         },
                     ],
                 });
+                const [ftl] =
+                    await createTransitionsFollowingTrailsInTransaction({
+                        tx,
+                        newTransitions: [
+                            {
+                                timelineId: timeline!.id,
+                                startBeat: last.start_beat,
+                                endBeat: last.end_beat - 1,
+                                slotCount: 2,
+                                destination: {
+                                    kind: "individual",
+                                    points: lineSpots(
+                                        [
+                                            [0, 0],
+                                            [500, 0],
+                                        ],
+                                        2,
+                                    ),
+                                },
+                                pathStyle: "follow_the_leader",
+                                pathParams: { waypoints: [] },
+                                orderMode: "inherit",
+                            },
+                        ],
+                    });
                 await createTimelineAssignmentsInTransaction({
                     tx,
                     newAssignments: [m1!, m2!].map((m, slot) => ({
@@ -699,7 +654,7 @@ describeDbTests("marcher add and delete in timeline mode", (it) => {
                         transitionId: ftl!.id,
                         slotIndex: slot,
                         startBeat: last.start_beat,
-                        endBeat: last.end_beat,
+                        endBeat: last.end_beat - 1,
                         layer: 1,
                     })),
                 });

@@ -21,17 +21,16 @@ import {
 const tablesToCheck = [
     schema.marchers,
     schema.timelines,
-    schema.timeline_shapes,
     schema.timeline_transitions,
     schema.timeline_assignments,
     schema.timeline_slot_destinations,
 ];
 
 /**
- * One edit: two marchers, timelines over [0, 16), [16, 32) and [32, 48) (ids 1 to 3), a line shape,
- * a 2-slot transition on the line spanning timeline 1 (id 1), and a shapeless 2-slot transition
- * spanning timeline 2 (id 2) with its two destinations (ids 1 and 2). Timeline 3 is empty, for the
- * tests' own transition 3 (a transition spans its timeline, C-11).
+ * One edit: two marchers, timelines over [0, 16), [16, 32) and [32, 48) (ids 1 to 3), a 2-slot
+ * transition spanning timeline 1 (id 1) with its destinations (ids 3 and 4), and a 2-slot
+ * transition spanning timeline 2 (id 2) with its two destinations (ids 1 and 2). Timeline 3 is
+ * empty, for the tests' own transition 3 (a transition spans its timeline, C-11).
  */
 const seed = (db: DbConnection) =>
     transactionWithHistory(db, "seedTimeline", async (tx) => {
@@ -44,16 +43,10 @@ const seed = (db: DbConnection) =>
             { id: 2, start_beat: 16, end_beat: 32 },
             { id: 3, start_beat: 32, end_beat: 48 },
         ]);
-        await tx.insert(schema.timeline_shapes).values({
-            id: 1,
-            kind: "line",
-            geometry: '{"points":[[0,0],[10,0]]}',
-        });
         await tx.insert(schema.timeline_transitions).values([
             {
                 id: 1,
                 timeline_id: 1,
-                dest_shape_id: 1,
                 slot_count: 2,
                 start_beat: 0,
                 end_beat: 16,
@@ -61,16 +54,17 @@ const seed = (db: DbConnection) =>
             {
                 id: 2,
                 timeline_id: 2,
-                dest_shape_id: null,
                 slot_count: 2,
                 start_beat: 16,
                 end_beat: 32,
             },
         ]);
-        // A shapeless transition needs every destination by commit (I-T6)
+        // A transition needs every destination by commit (I-T6)
         await tx.insert(schema.timeline_slot_destinations).values([
             { id: 1, transition_id: 2, slot_index: 0, x: 0, y: 0 },
             { id: 2, transition_id: 2, slot_index: 1, x: 2, y: 0 },
+            { id: 3, transition_id: 1, slot_index: 0, x: 0, y: 0 },
+            { id: 4, transition_id: 1, slot_index: 1, x: 10, y: 0 },
         ]);
     });
 
@@ -154,41 +148,29 @@ describeDbTests("timeline history", (it) => {
         });
 
         testWithHistory(
-            "timeline_shapes",
+            "timeline_page_moves",
             async ({ db, expectNumberOfChanges }) => {
                 await seed(db);
                 const state = await expectNumberOfChanges.getDatabaseState(db);
 
-                await transactionWithHistory(db, "insert", async (tx) => {
-                    await tx.insert(schema.timeline_shapes).values({
-                        id: 2,
-                        name: "Ring",
-                        kind: "circle",
-                        geometry: '{"center":[0,0],"radius":5,"start_angle":0}',
-                    });
-                });
-                await transactionWithHistory(db, "update", async (tx) => {
+                // Which moves a page made (ADR 0012 §8.2)
+                await transactionWithHistory(db, "label", async (tx) => {
                     await tx
-                        .update(schema.timeline_shapes)
-                        .set({
-                            geometry:
-                                '{"center":[1,1],"radius":8,"start_angle":1.5}',
-                        })
-                        .where(eq(schema.timeline_shapes.id, 2));
+                        .insert(schema.timeline_page_moves)
+                        .values({ timeline_id: 2, page_id: null });
                 });
-                await transactionWithHistory(db, "delete", async (tx) => {
+                await transactionWithHistory(db, "labelAnother", async (tx) => {
                     await tx
-                        .delete(schema.timeline_shapes)
-                        .where(eq(schema.timeline_shapes.id, 2));
+                        .insert(schema.timeline_page_moves)
+                        .values({ timeline_id: 1, page_id: null });
                 });
-                await transactionWithHistory(db, "rename", async (tx) => {
+                await transactionWithHistory(db, "removeLabel", async (tx) => {
                     await tx
-                        .update(schema.timeline_shapes)
-                        .set({ name: "Front line" })
-                        .where(eq(schema.timeline_shapes.id, 1));
+                        .delete(schema.timeline_page_moves)
+                        .where(eq(schema.timeline_page_moves.timeline_id, 2));
                 });
 
-                await expectNumberOfChanges.test(db, 4, state);
+                await expectNumberOfChanges.test(db, 3, state);
             },
         );
 
@@ -202,11 +184,14 @@ describeDbTests("timeline history", (it) => {
                     await tx.insert(schema.timeline_transitions).values({
                         id: 3,
                         timeline_id: 3,
-                        dest_shape_id: 1,
                         slot_count: 2,
                         start_beat: 32,
                         end_beat: 48,
                     });
+                    await tx.insert(schema.timeline_slot_destinations).values([
+                        { transition_id: 3, slot_index: 0, x: 0, y: 0 },
+                        { transition_id: 3, slot_index: 1, x: 2, y: 0 },
+                    ]);
                 });
                 await transactionWithHistory(db, "update", async (tx) => {
                     // The timeline grows first, so the transition stays inside it (E-T1)
@@ -223,8 +208,20 @@ describeDbTests("timeline history", (it) => {
                             end_beat: 56,
                         })
                         .where(eq(schema.timeline_transitions.id, 3));
+                    await tx.insert(schema.timeline_slot_destinations).values([
+                        { transition_id: 3, slot_index: 2, x: 4, y: 0 },
+                        { transition_id: 3, slot_index: 3, x: 6, y: 0 },
+                    ]);
                 });
                 await transactionWithHistory(db, "delete", async (tx) => {
+                    await tx
+                        .delete(schema.timeline_slot_destinations)
+                        .where(
+                            eq(
+                                schema.timeline_slot_destinations.transition_id,
+                                3,
+                            ),
+                        );
                     await tx
                         .delete(schema.timeline_transitions)
                         .where(eq(schema.timeline_transitions.id, 3));
@@ -288,12 +285,11 @@ describeDbTests("timeline history", (it) => {
                 await seed(db);
                 const state = await expectNumberOfChanges.getDatabaseState(db);
 
-                // Every edit leaves each shapeless transition with all its destinations (I-T6)
+                // Every edit leaves each transition with all its destinations (I-T6)
                 await transactionWithHistory(db, "insert", async (tx) => {
                     await tx.insert(schema.timeline_transitions).values({
                         id: 3,
                         timeline_id: 3,
-                        dest_shape_id: null,
                         slot_count: 3,
                         start_beat: 32,
                         end_beat: 48,
@@ -447,12 +443,11 @@ describeDbTests("timeline history", (it) => {
 
                 const seeded = await destinations();
 
-                // A new shapeless transition with its destinations (ids 3 and 4)
+                // A new transition with its destinations (ids 5 and 6)
                 await transactionWithHistory(db, "place", async (tx) => {
                     await tx.insert(schema.timeline_transitions).values({
                         id: 3,
                         timeline_id: 3,
-                        dest_shape_id: null,
                         slot_count: 2,
                         start_beat: 32,
                         end_beat: 48,
@@ -463,9 +458,9 @@ describeDbTests("timeline history", (it) => {
                     ]);
                 });
                 const placed = await destinations();
-                expect(placed).toHaveLength(4);
+                expect(placed).toHaveLength(seeded.length + 2);
 
-                // Switch it to the shape: its destinations must go in the same edit (I-T6)
+                // Delete it: its destinations go first, in the same edit (C-1)
                 await transactionWithHistory(db, "remove", async (tx) => {
                     await tx
                         .delete(schema.timeline_slot_destinations)
@@ -476,8 +471,7 @@ describeDbTests("timeline history", (it) => {
                             ),
                         );
                     await tx
-                        .update(schema.timeline_transitions)
-                        .set({ dest_shape_id: 1 })
+                        .delete(schema.timeline_transitions)
                         .where(eq(schema.timeline_transitions.id, 3));
                 });
                 expect(await destinations()).toEqual(seeded);

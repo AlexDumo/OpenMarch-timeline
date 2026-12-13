@@ -3,16 +3,11 @@ import os from "node:os";
 import v8 from "node:v8";
 import vm from "node:vm";
 import { writeFileSync } from "node:fs";
-import {
-    createResolver,
-    type ChangeBatch,
-    type ShapeRow,
-    type XY,
-} from "@openmarch/core";
+import { createResolver, type ChangeBatch, type XY } from "@openmarch/core";
 import { describeDbTests } from "@/test/base";
 import { transactionWithHistory } from "@/db-functions/history";
 import { subscribeTimelineChanges } from "@/db-functions/timelineChanges";
-import { updateTimelineShapesInTransaction } from "@/db-functions/timelineShapes";
+import { setTimelineSlotDestinationsInTransaction } from "@/db-functions/timelineTransitionsInTransaction";
 import { loadTimelineFixture } from "../fixtures/loadTimelineFixture";
 import { sc11 } from "../fixtures/scenarioFixtures";
 import { applyBatchToMirror, createTimelineHost } from "../timelineHost";
@@ -40,36 +35,6 @@ const median = (xs: number[]) => percentile(xs, 0.5);
 const collectGarbage = (): (() => void) => {
     v8.setFlagsFromString("--expose-gc");
     return vm.runInNewContext("gc") as () => void;
-};
-
-/** `shape` moved by (dx, dy), whatever its kind. */
-const translated = (shape: ShapeRow, dx: number, dy: number): ShapeRow => {
-    const move = ([x, y]: XY): XY => [x + dx, y + dy];
-    switch (shape.kind) {
-        case "line":
-        case "freehand":
-            return {
-                kind: shape.kind,
-                geometry: { points: shape.geometry.points.map(move) },
-            };
-        case "box":
-        case "block":
-            return {
-                ...shape,
-                geometry: {
-                    ...shape.geometry,
-                    origin: move(shape.geometry.origin),
-                },
-            } as ShapeRow;
-        case "circle":
-            return {
-                kind: "circle",
-                geometry: {
-                    ...shape.geometry,
-                    center: move(shape.geometry.center),
-                },
-            };
-    }
 };
 
 describeDbTests("QA-SC-11 scale and the QA-PF budgets", (it) => {
@@ -158,25 +123,23 @@ describeDbTests("QA-SC-11 scale and the QA-PF budgets", (it) => {
             frameTimes.push(now() - t);
         }
 
-        // QA-PF-03: the worst-case edit, the first shape of the deepest chain (group 0's first
-        // transition, fixture transition 1), committed through the db-functions
+        // QA-PF-03: the worst-case edit, moving the spots of the deepest chain's first move (group
+        // 0's first transition, fixture transition 1), committed through the db-functions
         const chain = show.assignments
             .filter((a) => a.marcher === 1 && a.layer === 0)
             .sort((a, b) => a.start - b.start);
         const playBeat = chain[chain.length - 1]!.end - 0.5;
-        const firstShape = show.transitions[chain[0]!.transition]!.dest!;
-        const shapeId = loaded.shapes.get(firstShape)!;
+        const first = show.transitions[chain[0]!.transition]!;
+        const firstId = loaded.transitions.get(first.id)!;
         let batch: ChangeBatch | null = null;
         const unsubscribe = subscribeTimelineChanges((event) => {
             if (event.kind === "batch") batch = event.batch;
         });
-        const moved = translated(show.shapes[firstShape]!, 0, 4);
-        await transactionWithHistory(db, "moveFirstShape", (tx) =>
-            updateTimelineShapesInTransaction({
+        await transactionWithHistory(db, "moveFirstSpots", (tx) =>
+            setTimelineSlotDestinationsInTransaction({
                 tx,
-                modifiedShapes: [
-                    { id: shapeId, kind: moved.kind, geometry: moved.geometry },
-                ],
+                transitionId: firstId,
+                points: first.points!.map(([x, y]): XY => [x, y + 4]),
             }),
         );
         unsubscribe();
@@ -235,7 +198,6 @@ describeDbTests("QA-SC-11 scale and the QA-PF budgets", (it) => {
             show: {
                 marchers: show.marchers.length,
                 transitions: Object.keys(show.transitions).length,
-                shapes: Object.keys(show.shapes).length,
                 timelines: fixture.timelines!.length,
                 assignments: show.assignments.length,
                 stealRows: show.assignments.filter((a) => a.layer === 1).length,

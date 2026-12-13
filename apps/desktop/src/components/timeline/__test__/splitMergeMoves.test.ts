@@ -33,6 +33,8 @@ const timeline = (
     end,
     marcherIds: new Set(marcherIds),
     name,
+    // The pages' own moves here are the unnamed ones (`timeline_page_moves`, ADR 0012 §8.2)
+    page: name === null,
 });
 
 const BOXES = [

@@ -9,12 +9,13 @@
  * Expected values come from `./independentGeometry`, which shares no code
  * with `../geom`. The only model geometry imported here is the subject of a
  * check: `arcPoint` for the R-8 cross-check, and `destinationsOf` for the
- * bit-exact half of P-7 (spec 8.10: arrival equals the model's own sample
- * point, with no interpolation residue).
+ * bit-exact half of P-7 (spec 8.10: arrival equals the model's own slot
+ * destination, with no interpolation residue).
  *
  * Shows come from `./showGenerators`: ordinary shows, boundary-valued shows
- * (coordinates, radii, bulges and beats at their bounds) and adversarial arc
- * chains, with individually placed destinations (D-16) mixed in. fast-check
+ * (coordinates, bulges and beats at their bounds) and adversarial arc chains.
+ * Every destination is individually placed (D-16); most are the spots a random
+ * shape gives its slots. fast-check
  * draws the show seeds with a fixed `seed`, so every run is deterministic, and
  * a failure reports the show seed (the same seed builds the same show in
  * props.mjs).
@@ -35,14 +36,7 @@ import { createTimelineOracleForTesting } from "../index";
 import { arcPoint, destinationsOf } from "../geom";
 import type { Oracle } from "../oracle";
 import type { TimelineSnapshot, XY } from "../types";
-import {
-    arcCentreForm,
-    betaOf,
-    d2,
-    distToPoly,
-    distToShape,
-    exactSamples,
-} from "./independentGeometry";
+import { arcCentreForm, betaOf, d2, distToPoly } from "./independentGeometry";
 import { chainWorld, makeWorld, type World } from "./showGenerators";
 
 const DEFAULT_SHOWS = 300;
@@ -66,8 +60,8 @@ function check(prop: string, ok: boolean, why: () => string): void {
     if (!ok) throw new Error(`${prop}: ${why()}`);
 }
 const total = () => [...counts.values()].reduce((a, b) => a + b, 0);
-/** How many P-7 arrivals were at individually placed destinations (D-16). */
-let individualArrivals = 0;
+/** How many P-7 arrivals were at follow-the-leader destinations (R-13′). */
+let ftlArrivals = 0;
 
 const finite = (p: XY) => Number.isFinite(p[0]) && Number.isFinite(p[1]);
 const fmt = (p: XY) => `(${p.map((v) => +v.toPrecision(10)).join(", ")})`;
@@ -152,50 +146,20 @@ function checkShow({ db, S, R }: World, chain: boolean): void {
             if (!s.row) continue;
             const t = db.transitions[s.row.transition]!;
 
-            // P-7 arrival, against independently computed destinations
+            // P-7 arrival at the row's own slot destination, whatever the style (R-13′)
             if (s.end === t.end) {
-                const pts =
-                    t.dest == null
-                        ? t.points!.slice(0, t.slots)
-                        : exactSamples(db.shapes[t.dest]!, t.slots);
-                let idx: number;
-                if (t.style !== "follow_the_leader") idx = s.row.slot;
-                else {
-                    const e = o.ftlEntry(t.id);
-                    const n = t.slots;
-                    const mm = e.members.length;
-                    const q = e.members.indexOf(m.id);
-                    if (q >= 0) idx = n - mm + q;
-                    else {
-                        const others = db.assignments
-                            .filter(
-                                (r) =>
-                                    r.transition === t.id &&
-                                    !e.members.includes(r.marcher),
-                            )
-                            .sort(
-                                (a, b) =>
-                                    a.slot - b.slot || a.marcher - b.marcher,
-                            );
-                        idx =
-                            n -
-                            mm -
-                            1 -
-                            others.findIndex((r) => r.marcher === m.id);
-                    }
-                }
-                const want = pts[idx]!;
+                const idx = s.row.slot;
+                const want = t.points![idx]!;
                 const got = o.evalSpan(s, t.end);
-                const where = () =>
-                    `M${m.id} T${t.id} (${t.style}, ${t.dest == null ? "individual" : db.shapes[t.dest]!.kind})`;
+                const where = () => `M${m.id} T${t.id} (${t.style})`;
                 check(
                     "P-7 arrival",
                     d2(got, want) <= eps,
                     () => `${where()}: ${fmt(got)} vs exact ${fmt(want)}`,
                 );
-                if (t.dest == null) individualArrivals++;
-                // 8.10: arrival is bit-exact, identical to the model's own sample point
-                const own = destinationsOf(t, db.shapes)[idx]!;
+                if (t.style === "follow_the_leader") ftlArrivals++;
+                // 8.10: arrival is bit-exact, identical to the model's own slot destination
+                const own = destinationsOf(t)[idx]!;
                 check(
                     "P-7 bit-exact arrival",
                     got[0] === own[0] && got[1] === own[1],
@@ -222,14 +186,14 @@ function checkShow({ db, S, R }: World, chain: boolean): void {
                     ),
                     ...(t.params?.waypoints ?? []),
                 ];
-                const shape = db.shapes[t.dest!]!;
-                const entrance = exactSamples(shape, 1)[0]!;
+                // R-13′: the destination is the line through the spots, entered at slot 0
+                const spots = t.points!.slice(0, t.slots);
                 for (const f of [0, 0.25, 0.5, 0.75, 1]) {
                     const b = s.start + f * (s.end - s.start);
                     const p = o.evalSpan(s, b);
                     const dist = Math.min(
-                        distToShape(p, shape),
-                        distToPoly(p, [...pre, entrance]),
+                        distToPoly(p, spots),
+                        distToPoly(p, [...pre, spots[0]!]),
                     );
                     check(
                         "P-6 trail",
@@ -362,7 +326,7 @@ describe("timeline properties (spec 12.5) against the oracle", () => {
             .map(([k, v]) => `  ${k}: ${v}`);
         // eslint-disable-next-line no-console -- the per-property check counts (hidden by --silent)
         console.info(
-            `timeline properties: ${SHOWS} ordinary, ${SHOWS} boundary-valued, ${CHAINS} chain shows; ${total()} checks (${individualArrivals} arrivals at D-16 destinations)\n${lines.join("\n")}`,
+            `timeline properties: ${SHOWS} ordinary, ${SHOWS} boundary-valued, ${CHAINS} chain shows; ${total()} checks (${ftlArrivals} follow-the-leader arrivals)\n${lines.join("\n")}`,
         );
     });
 
@@ -465,7 +429,7 @@ describe("timeline properties (spec 12.5) against the oracle", () => {
 
     it("exercised every property", () => {
         // Guards against a generator change that silently stops producing,
-        // say, FTL entries or individual destinations.
+        // say, FTL entries or arrivals at their spots.
         for (const prop of [
             "P-1 continuity",
             "P-2 determinism",
@@ -481,6 +445,6 @@ describe("timeline properties (spec 12.5) against the oracle", () => {
             "R-8 endpoints/finite",
         ])
             expect(counts.get(prop) ?? 0, prop).toBeGreaterThan(0);
-        expect(individualArrivals, "D-16 arrivals").toBeGreaterThan(0);
+        expect(ftlArrivals, "FTL arrivals").toBeGreaterThan(0);
     });
 });

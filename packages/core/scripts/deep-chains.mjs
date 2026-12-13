@@ -21,26 +21,15 @@ const close = (a, b) =>
 export function directChain(n) {
     const db = {
         marchers: [{ id: 1, home: [0, 0] }],
-        shapes: {},
         transitions: {},
         assignments: [],
     };
     for (let i = 0; i < n; i++) {
-        const [x, y] = dest(i);
-        db.shapes[i + 1] = {
-            kind: "line",
-            geometry: {
-                points: [
-                    [x, y],
-                    [x + 1, y],
-                ],
-            },
-        };
         db.transitions[i + 1] = {
             id: i + 1,
             start: 2 * i,
             end: 2 * i + 2,
-            dest: i + 1,
+            points: [dest(i)],
             slots: 1,
             style: "direct",
             order: "inherit",
@@ -66,25 +55,18 @@ export function ftlChain(k) {
             { id: 1, home: [0, 0] },
             { id: 2, home: [1, 0] },
         ],
-        shapes: {},
         transitions: {},
         assignments: [],
     };
     for (let i = 1; i <= k; i++) {
-        f.shapes[i] = {
-            kind: "line",
-            geometry: {
-                points: [
-                    [i % 9, i % 4],
-                    [(i % 9) + 1, (i % 4) + 1],
-                ],
-            },
-        };
         f.transitions[i] = {
             id: i,
             start: 2 * (i - 1),
             end: 2 * i,
-            dest: i,
+            points: [
+                [i % 9, i % 4],
+                [(i % 9) + 1, (i % 4) + 1],
+            ],
             slots: 2,
             style: "follow_the_leader",
             order: "inherit",
@@ -129,7 +111,7 @@ export function runDeepChains(createResolver, N = 20000) {
     const reference = () => {
         let p = [0, 0];
         for (let i = 0; i < N; i++) {
-            const [x, y] = db.shapes[i + 1].geometry.points[0];
+            const [x, y] = db.transitions[i + 1].points[0];
             p = [p[0] + (x - p[0]) * 0.5, p[1] + (y - p[1]) * 0.5];
         }
         return p;
@@ -147,22 +129,19 @@ export function runDeepChains(createResolver, N = 20000) {
         `cold query at the end of ${N} half-completed direct transitions ${err ? "-> " + err : "matches an independent loop"}`,
     );
 
-    // edit the FIRST shape: the whole chain must be dirtied. Log the before-image the app's
-    // change-log trigger would (id, kind, geometry), taken before the edit.
-    const shapeBefore = { id: 1, ...structuredClone(db.shapes[1]) };
-    db.shapes[1].geometry.points = [
-        [40, 40],
-        [41, 40],
-    ];
+    // move the FIRST destination: the whole chain must be dirtied. Log the slot_destinations
+    // images the app's change-log trigger would, under the transition id (spec 10.2).
+    const [bx, by] = db.transitions[1].points[0];
+    db.transitions[1].points = [[40, 40]];
     err = null;
     try {
         res.notify({
             changes: [
                 {
-                    table: "shapes",
+                    table: "slot_destinations",
                     rowId: 1,
-                    before: shapeBefore,
-                    after: { id: 1, ...db.shapes[1] },
+                    before: { transition: 1, slot: 0, x: bx, y: by },
+                    after: { transition: 1, slot: 0, x: 40, y: 40 },
                 },
             ],
         });
@@ -172,7 +151,7 @@ export function runDeepChains(createResolver, N = 20000) {
     }
     report(
         !err && close(got, reference()),
-        `editing the first shape re-resolves the end correctly ${err ? "-> " + err : `(dirty walk visited ${res.counters().dirtyVisits} nodes)`}`,
+        `moving the first destination re-resolves the end correctly ${err ? "-> " + err : `(dirty walk visited ${res.counters().dirtyVisits} nodes)`}`,
     );
 
     // (b) follow-the-leader chain: 2 marchers through N/4 FTL transitions
@@ -182,12 +161,12 @@ export function runDeepChains(createResolver, N = 20000) {
         const r = createResolver(f);
         const a = r.positionAt(1, 2 * K);
         const b = r.positionAt(2, 2 * K);
-        const last = f.shapes[K].geometry.points;
+        const last = f.transitions[K].points;
         const ends = [a, b].map((p) => JSON.stringify(p)).sort();
         const want = last.map((p) => JSON.stringify(p)).sort();
         report(
             JSON.stringify(ends) === JSON.stringify(want),
-            `cold query at the end of ${K} chained FTL transitions lands on the last shape's two points`,
+            `cold query at the end of ${K} chained FTL transitions lands on the last transition's two spots`,
         );
     } catch (e) {
         report(false, `FTL chain of ${K}: ${errText(e)}`);

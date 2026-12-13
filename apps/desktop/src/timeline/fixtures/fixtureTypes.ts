@@ -1,10 +1,10 @@
 import type {
     AssignmentRow,
-    ShapeRow,
     TimelineSnapshot,
     TransitionRow,
     XY,
 } from "@openmarch/core";
+import { sampleStoredShape } from "@om-electron/database/storedShapesToSpots";
 
 /**
  * A show to load into a file for development and tests (docs/timeline/phases/05-rendering.md
@@ -17,7 +17,7 @@ export interface TimelineFixture {
     name: string;
     /** What the fixture shows, for the dev console */
     description: string;
-    /** Marchers, shapes, transitions and assignments, in the core model's shape */
+    /** Marchers, transitions and assignments, in the core model's shape */
     show: TimelineSnapshot;
     /**
      * The timelines (tracks) and which one holds each transition. Without it, the loader makes one
@@ -39,35 +39,41 @@ export interface FixtureTimeline {
 // Builders, in the shape of the core golden tests (packages/core/src/timeline/__test__/fixtures.ts)
 // ---------------------------------------------------------------------------
 
-/** `P(x, y)`: a line shape whose first slot (of a one-slot transition) is at (x, y). */
-export const P = (x: number, y: number): ShapeRow => ({
-    kind: "line",
-    geometry: {
-        points: [
-            [x, y],
-            [x + 1, y],
-        ],
-    },
-});
+/**
+ * A shape a fixture samples its spots from: stored shapes are gone (ADR 0012 §8.8), so a fixture
+ * keeps the shape it was written with and stores the spots it gives each slot (`spots`), as the
+ * migration does with a file's shapes.
+ */
+export interface FixtureShape {
+    kind: "line" | "freehand" | "box" | "circle" | "block";
+    geometry: Record<string, unknown>;
+}
+
+/** The spots `shape` gives `n` slots, as the resolver sampled stored shapes (R-13). */
+export const spots = (shape: FixtureShape, n: number): XY[] =>
+    sampleStoredShape(shape, n).map(([x, y]): XY => [x, y]);
+
+/** `P(x, y)`: the spot of a one-slot move to (x, y). */
+export const P = (x: number, y: number): XY[] => [[x, y]];
 
 /** A line or freehand shape through `points`. */
 export const line = (
     points: XY[],
     kind: "line" | "freehand" = "line",
-): ShapeRow => ({ kind, geometry: { points } });
+): FixtureShape => ({ kind, geometry: { points } });
 
 /** A transition; one slot, direct, `inherit` order and no params unless `extra` says otherwise. */
 export const tr = (
     id: number,
     start: number,
     end: number,
-    dest: number | null,
+    points: XY[] | null,
     extra: Partial<TransitionRow> = {},
 ): TransitionRow => ({
     id,
     start,
     end,
-    dest,
+    ...(points ? { points } : {}),
     slots: 1,
     style: "direct",
     order: "inherit",

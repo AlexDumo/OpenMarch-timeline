@@ -68,11 +68,12 @@ const tableSql = (db: DatabaseSync) =>
             .get() as { sql: string }
     ).sql;
 
+/** A table's rows, without `dest_shape_id`, which 0033 drops after this migration (#505) */
 const rowsOf = (db: DatabaseSync, table: string) =>
     db
         .prepare(`SELECT * FROM ${table} ORDER BY 1, 2`)
         .all()
-        .map((r) => ({ ...r }));
+        .map(({ dest_shape_id: _, ...r }) => ({ ...r }));
 
 const TABLES = [
     "timeline_transitions",
@@ -181,7 +182,10 @@ describe(`Migration ${TRAIL_MIGRATION.tag}`, () => {
         });
         await open(file);
         withDb(file, (db) => {
-            expect(tableSql(db)).toContain(NEW_CHECK);
+            // 0033, which runs after it, keeps only the trail half of the CHECK (#505)
+            expect(tableSql(db)).toContain(
+                "CHECK(route_id IS NOT NULL OR path_style <> 'follow_the_leader')",
+            );
             expect(TABLES.map((t) => rowsOf(db, t))).toEqual(before);
             expect(before[0]).toHaveLength(2);
             expect(before[1]).toHaveLength(2);
@@ -209,7 +213,7 @@ describe(`Migration ${TRAIL_MIGRATION.tag}`, () => {
         );
     });
 
-    it("I-T5′: follow the leader needs a shape or a trail route", async () => {
+    it("I-T5′: follow the leader needs a trail route", async () => {
         await createNewTimelineShow(file);
         withDb(file, (db) => {
             db.exec(`

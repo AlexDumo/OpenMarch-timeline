@@ -80,8 +80,6 @@ export const trailRefusal = {
     alreadyFollows: (marcher: string) =>
         text.t("timeline.refusals.trail.alreadyFollows", { marcher }),
     /** AP-T1: a move into a stored shape, shared with marchers who stay */
-    sharedShape: (move: TimelineTextArg) =>
-        text.t("timeline.refusals.trail.sharedShape", { move }),
     /** AP-T5: an edit that can't keep a follow move exact */
     notYet: (move: TimelineTextArg) =>
         text.t("timeline.refusals.trail.notYet", { move }),
@@ -529,17 +527,6 @@ async function planFollow(
         const name = () => marcherName(tx, r.assignment.marcher_id);
         if (r.transition.path_style === FTL)
             refuse(trailRefusal.alreadyFollows(await name()));
-        if (r.transition.dest_shape_id !== null) {
-            const staying = rows.some(
-                (o) =>
-                    o.transition.id === r.transition.id &&
-                    !ids.includes(o.assignment.marcher_id),
-            );
-            if (staying)
-                refuse(
-                    trailRefusal.sharedShape(await moveNameOf(tx, timelineId)),
-                );
-        }
     }
     const laned = await firstLanedRow(
         tx,
@@ -717,7 +704,6 @@ export async function followTrailInTransaction({
             .insert(schema.timeline_transitions)
             .values({
                 timeline_id: timeline.id,
-                dest_shape_id: null,
                 path_style: FTL,
                 path_params: JSON.stringify(
                     along

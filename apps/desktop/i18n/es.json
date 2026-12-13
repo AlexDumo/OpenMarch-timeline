@@ -2510,7 +2510,6 @@
         },
         "holdFromPrevious": {
             "arrivalFollowLeader": "{names}: el movimiento antes de {page} sigue al líder",
-            "arrivalShape": "{names}: el movimiento antes de {page} termina en una forma",
             "count": "{count, plural, one {# integrante} other {# integrantes}}",
             "crossesFlag": "{names}: un movimiento cruza uno de los marcadores de la página",
             "done": "{names}: {held} en {page}",
@@ -2521,7 +2520,6 @@
             "homeShape": "{names}: una forma define el punto de partida. Desagrúpala al inicio del show para mantenerlos uno por uno",
             "none": "Nadie quedó {held} en {page}",
             "notHeldReasons": "No quedaron {heldLower}: {reasons}",
-            "shape": "{names}: en una forma en esta página",
             "holdError": "No se pudo mantener a los integrantes",
             "paused": "Pausa la reproducción para cambiar las paradas",
             "styleNoneHeld": "Ningún integrante seleccionado está En su lugar en el cabezal de reproducción",
@@ -2898,7 +2896,6 @@
             "member": "aquí entra o sale un integrante",
             "stopsAt": "se detiene en {name}",
             "taken": "{name} ya ocupa estos tiempos",
-            "takenMerge": "{name} ya ocupa estos tiempos; mejor combina este movimiento con él",
             "change": "{before} → {after, plural, one {# tiempo} other {# tiempos}}",
             "changeNamed": "{label}: {before} → {after, plural, one {# tiempo} other {# tiempos}}",
             "throughFlags": "{count, plural, one {cruza # marcador de página} other {cruza # marcadores de página}}",
@@ -2909,7 +2906,6 @@
             "range": "Páginas {first}–{last}"
         },
         "refusals": {
-            "pageTakeover": "Si el movimiento ocupa exactamente los tiempos de esta página, se convertirá en el movimiento propio de la página. Mejor combínalo con la página.",
             "resize": {
                 "memberChange": "Un integrante entra o sale a mitad de este movimiento; el borde no puede pasar de ese tiempo.",
                 "minimum": "Un movimiento dura al menos 1 tiempo.",
@@ -2922,7 +2918,6 @@
                 "allSelected": "Todos los integrantes de {move} están seleccionados. Selecciona solo los que quieres separar.",
                 "noneSelected": "Selecciona integrantes de {move} para separarlos en un movimiento nuevo.",
                 "selectToSplit": "selecciona los integrantes que quieres separar",
-                "sharedShape": "{count, plural, =1 {{marchers} se coloca en una misma figura junto con {others}, así que no se pueden separar. Selecciónalos a todos o a ninguno.} other {{marchers} se colocan en una misma figura junto con {others}, así que no se pueden separar. Selecciónalos a todos o a ninguno.}}",
                 "followTogether": "{count, plural, =1 {{marchers} sigue al líder junto con {others}, así que no se pueden separar. Selecciónalos a todos o a ninguno.} other {{marchers} siguen al líder junto con {others}, así que no se pueden separar. Selecciónalos a todos o a ninguno.}}"
             },
             "members": {
@@ -2982,9 +2977,6 @@
                 "tooEarly": "la línea de tiempo empieza en el pulso {start}, así que no puede moverse {count, plural, one {# pulso} other {# pulsos}} antes",
                 "tooLate": "la línea de tiempo no puede moverse más allá del pulso {max}"
             },
-            "shapes": {
-                "selectToMove": "selecciona los integrantes que quieres mover a la figura"
-            },
             "ripple": {
                 "noCounts": "este cambio dejaría {what} sin tiempos; primero elimínalo o acórtalo",
                 "outsideShow": "este cambio movería {what} fuera del show"
@@ -2996,10 +2988,8 @@
         },
         "expertHolds": {
             "held": "{names}: ya está {heldLower} del marcador de inicio al cabezal de reproducción",
-            "shape": "{names}: en una forma entre el marcador de inicio y el cabezal de reproducción",
             "followLeader": "{names}: sigue al líder entre el marcador de inicio y el cabezal de reproducción",
             "followLeaderOrder": "{names}: comparte un movimiento curvo con un orden de seguir al líder",
-            "arrivalShape": "{names}: la parada empezaría donde termina una forma",
             "arrivalFollowLeader": "{names}: la parada empezaría donde termina un movimiento de seguir al líder",
             "homeShape": "{names}: una forma define el punto de partida. Desagrúpala al inicio del show para mantenerlos uno por uno",
             "endsWithoutArriving": "{names}: el último movimiento antes del marcador de inicio termina sin llegar allí",

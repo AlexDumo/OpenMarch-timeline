@@ -41,14 +41,12 @@ const seed = async (db: DbConnection) => {
     );
     await exec(
         db,
-        `INSERT INTO timeline_shapes (id, kind, geometry) VALUES
-            (1, 'line', '{"points":[[0,0],[10,0]]}'),
-            (2, 'block', '{"origin":[0,0],"rows":1,"cols":2,"spacing":[1,1]}')`,
+        `INSERT INTO timeline_transitions (id, timeline_id, slot_count, start_beat, end_beat)
+            VALUES (1, 1, 2, 0, 16)`,
     );
     await exec(
         db,
-        `INSERT INTO timeline_transitions (id, timeline_id, dest_shape_id, slot_count, start_beat, end_beat)
-            VALUES (1, 1, 1, 2, 0, 16)`,
+        `INSERT INTO timeline_slot_destinations (transition_id, slot_index, x, y) VALUES (1, 0, 0, 0), (1, 1, 10, 0)`,
     );
     await exec(db, `DELETE FROM timeline_change_log`);
 };
@@ -129,7 +127,7 @@ describeDbTests("timeline schema and triggers", (it) => {
     });
 
     describe("foreign keys (C-1)", () => {
-        it("RESTRICTs deleting a timeline, transition or shape that has children", async ({
+        it("RESTRICTs deleting a timeline or transition that has children", async ({
             db,
         }) => {
             await seed(db);
@@ -146,19 +144,18 @@ describeDbTests("timeline schema and triggers", (it) => {
                 exec(db, `DELETE FROM timeline_transitions WHERE id = 1`),
                 /FOREIGN KEY constraint failed/,
             );
-            await expectError(
-                exec(db, `DELETE FROM timeline_shapes WHERE id = 1`),
-                /FOREIGN KEY constraint failed/,
-            );
 
             // Child-first deletes succeed
             await exec(
                 db,
                 `DELETE FROM timeline_assignments WHERE transition_id = 1`,
             );
+            await exec(
+                db,
+                `DELETE FROM timeline_slot_destinations WHERE transition_id = 1`,
+            );
             await exec(db, `DELETE FROM timeline_transitions WHERE id = 1`);
             await exec(db, `DELETE FROM timelines WHERE id = 1`);
-            await exec(db, `DELETE FROM timeline_shapes WHERE id = 1`);
         });
 
         it("cascades a marcher delete to its assignments", async ({ db }) => {
@@ -218,8 +215,8 @@ describeDbTests("timeline schema and triggers", (it) => {
             await seed(db);
             await exec(
                 db,
-                `INSERT INTO timeline_transitions (id, timeline_id, dest_shape_id, slot_count, start_beat, end_beat)
-                    VALUES (2, 1, 1, 2, 8, 32)`,
+                `INSERT INTO timeline_transitions (id, timeline_id, slot_count, start_beat, end_beat)
+                    VALUES (2, 1, 2, 8, 32)`,
             );
             await exec(
                 db,
@@ -261,8 +258,8 @@ describeDbTests("timeline schema and triggers", (it) => {
             await expectError(
                 exec(
                     db,
-                    `INSERT INTO timeline_transitions (timeline_id, dest_shape_id, slot_count, start_beat, end_beat)
-                        VALUES (1, 1, 1, 60, 70)`,
+                    `INSERT INTO timeline_transitions (timeline_id, slot_count, start_beat, end_beat)
+                        VALUES (1, 1, 60, 70)`,
                 ),
                 /E-T1/,
             );
@@ -295,6 +292,11 @@ describeDbTests("timeline schema and triggers", (it) => {
                 ),
                 /E-A1/,
             );
+            // Slot 1's spot goes first, or its own trigger (E-T6) refuses the shrink
+            await exec(
+                db,
+                `DELETE FROM timeline_slot_destinations WHERE transition_id = 1 AND slot_index = 1`,
+            );
             await expectError(
                 exec(
                     db,
@@ -314,7 +316,7 @@ describeDbTests("timeline schema and triggers", (it) => {
             expect(rows).toEqual([[16]]);
         });
 
-        it("sd_*, tr_shape_set, tr_slots_dest_upd: shapes and destinations are exclusive (E-T6)", async ({
+        it("sd_* and tr_slots_dest_upd: a destination row stays inside its transition's slots (E-T6)", async ({
             db,
         }) => {
             await seed(db);
@@ -323,7 +325,7 @@ describeDbTests("timeline schema and triggers", (it) => {
                     db,
                     `INSERT INTO timeline_slot_destinations (transition_id, slot_index, x, y) VALUES (1, 0, 1, 1)`,
                 ),
-                /E-T6/,
+                /UNIQUE constraint failed/,
             );
 
             await exec(
@@ -340,19 +342,12 @@ describeDbTests("timeline schema and triggers", (it) => {
             );
             await exec(
                 db,
-                `INSERT INTO timeline_slot_destinations (id, transition_id, slot_index, x, y) VALUES (1, 2, 1, 1, 1)`,
+                `INSERT INTO timeline_slot_destinations (id, transition_id, slot_index, x, y) VALUES (10, 2, 1, 1, 1)`,
             );
             await expectError(
                 exec(
                     db,
-                    `UPDATE timeline_slot_destinations SET slot_index = 5 WHERE id = 1`,
-                ),
-                /E-T6/,
-            );
-            await expectError(
-                exec(
-                    db,
-                    `UPDATE timeline_transitions SET dest_shape_id = 1 WHERE id = 2`,
+                    `UPDATE timeline_slot_destinations SET slot_index = 5 WHERE id = 10`,
                 ),
                 /E-T6/,
             );
@@ -362,47 +357,6 @@ describeDbTests("timeline schema and triggers", (it) => {
                     `UPDATE timeline_transitions SET slot_count = 1 WHERE id = 2`,
                 ),
                 /E-T6/,
-            );
-        });
-
-        it("tr_dest_* and shape_dest_upd: a block suits the path style and slot_count (E-T3, E-T4)", async ({
-            db,
-        }) => {
-            await seed(db);
-            await expectError(
-                exec(
-                    db,
-                    `INSERT INTO timeline_transitions (timeline_id, dest_shape_id, slot_count, start_beat, end_beat)
-                        VALUES (1, 2, 3, 16, 32)`,
-                ),
-                /E-T3\/E-T4/,
-            );
-            await expectError(
-                exec(
-                    db,
-                    `INSERT INTO timeline_transitions (timeline_id, dest_shape_id, path_style, path_params, slot_count, start_beat, end_beat)
-                        VALUES (1, 2, 'follow_the_leader', '{"waypoints":[]}', 1, 16, 32)`,
-                ),
-                /E-T3\/E-T4/,
-            );
-            await exec(
-                db,
-                `INSERT INTO timeline_transitions (id, timeline_id, dest_shape_id, slot_count, start_beat, end_beat)
-                    VALUES (2, 1, 2, 2, 16, 32)`,
-            );
-            await expectError(
-                exec(
-                    db,
-                    `UPDATE timeline_transitions SET slot_count = 3 WHERE id = 2`,
-                ),
-                /E-T3\/E-T4/,
-            );
-            await expectError(
-                exec(
-                    db,
-                    `UPDATE timeline_shapes SET geometry = '{"origin":[0,0],"rows":1,"cols":1,"spacing":[1,1]}' WHERE id = 2`,
-                ),
-                /E-T3\/E-T4/,
             );
         });
 
@@ -416,6 +370,7 @@ describeDbTests("timeline schema and triggers", (it) => {
             // The app's undo/redo triggers (`<table>_it/_ut/_dt`, P3.5) write only to the
             // history bookkeeping tables, which U-1 allows. (`timelines_*` doesn't match the
             // `timeline_` prefix, so ten tables' worth, with the two shape recipe tables, ADR 0006,
+            // `timeline_page_moves` (#1458, which took the place of `timeline_shapes`),
             // `timeline_held_marks`, `timeline_routes`, `timeline_lanes` and
             // `timeline_route_sources`.)
             const isHistoryTrigger = (name: string) =>
@@ -446,8 +401,9 @@ describeDbTests("timeline schema and triggers", (it) => {
             const triggers = allTriggers.filter(
                 ([name]) => !isHistoryTrigger(name),
             );
-            // + 3 lane change-log and 3 I-LN1 triggers (v0.10)
-            expect(triggers.length).toBe(40);
+            // + 3 lane change-log and 3 I-LN1 triggers (v0.10); - the 7 that watched stored
+            // shapes (#505)
+            expect(triggers.length).toBe(33);
             for (const [name, triggerSql] of triggers) {
                 const body = triggerSql
                     .slice(triggerSql.search(/\bBEGIN\b/))
@@ -468,7 +424,7 @@ describeDbTests("timeline schema and triggers", (it) => {
     });
 
     describe("timeline_commit_violations", () => {
-        it("reports a shapeless transition until every slot has a destination", async ({
+        it("reports a transition until every slot has a destination", async ({
             db,
         }) => {
             await seed(db);
@@ -493,7 +449,7 @@ describeDbTests("timeline schema and triggers", (it) => {
                 )) as unknown[][];
             // The seed's transition 1 doesn't span timeline 1 ([0, 16) of [0, 64))
             expect(await violations()).toEqual([
-                ["E-T6", 2, "shapeless transition has 1 of 2 destinations"],
+                ["E-T6", 2, "transition has 1 of 2 destinations"],
                 [
                     "E-T1",
                     1,
@@ -561,17 +517,13 @@ describeDbTests("timeline schema and triggers", (it) => {
             ]);
         });
 
-        it("logs shapes, transitions, assignments and destinations with the spec's images, but not timelines", async ({
+        it("logs transitions, assignments and destinations with the spec's images, but not timelines", async ({
             db,
         }) => {
             await seed(db);
             await exec(
                 db,
                 `INSERT INTO timelines (id, start_beat, end_beat) VALUES (2, 0, 8)`,
-            );
-            await exec(
-                db,
-                `INSERT INTO timeline_shapes (id, kind, geometry) VALUES (3, 'line', '{"points":[[0,0],[1,0]]}')`,
             );
             await exec(
                 db,
@@ -594,27 +546,11 @@ describeDbTests("timeline schema and triggers", (it) => {
             await exec(db, `DELETE FROM timeline_assignments WHERE id = 7`);
             expect(await readLog(db)).toEqual([
                 {
-                    tbl: "shapes",
-                    row_id: 3,
-                    before: null,
-                    after: {
-                        id: 3,
-                        kind: "line",
-                        geometry: {
-                            points: [
-                                [0, 0],
-                                [1, 0],
-                            ],
-                        },
-                    },
-                },
-                {
                     tbl: "transitions",
                     row_id: 2,
                     before: null,
                     after: {
                         id: 2,
-                        dest: null,
                         style: "arc",
                         params: { bulge: 0.25 },
                         route: null,

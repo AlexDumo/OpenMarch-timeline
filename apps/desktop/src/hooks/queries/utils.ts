@@ -44,7 +44,7 @@ const singleTableNameToQueryKey = (tableName: string): string[][] => {
         // never exist. A query added over these tables must add its keys here. The Held marks
         // aren't in the change log: their views follow the display version (`timelineDisplay.ts`).
         case "timelines":
-        case "timeline_shapes":
+        case "timeline_page_moves":
         case "timeline_transitions":
         case "timeline_assignments":
         case "timeline_slot_destinations":

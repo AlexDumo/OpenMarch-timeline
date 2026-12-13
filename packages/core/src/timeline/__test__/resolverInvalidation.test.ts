@@ -15,7 +15,6 @@ import type {
     Counters,
     DestPath,
     InvalidationReport,
-    ShapeRow,
     TimelineSnapshot,
     TransitionRow,
     XY,
@@ -26,32 +25,31 @@ import {
     Editor,
     NOTIFY_CASES,
     beatsOf,
+    circleSpots,
     clone,
     expectAgrees,
     expectClosed,
     richShow,
     tImg,
 } from "./resolverHarness";
+import { lineSpots } from "./shapeSpots";
 
 const FTL = "follow_the_leader" as const;
 const ftl = (
     id: number,
     start: number,
     end: number,
-    dest: number,
+    points: XY[],
     extra: Partial<TransitionRow> = {},
 ): TransitionRow =>
-    tr(id, start, end, dest, {
+    tr(id, start, end, points, {
         style: FTL,
         params: { waypoints: [] },
+        slots: points.length,
         ...extra,
     });
-const line = (a: XY, b: XY): ShapeRow => ({
-    kind: "line",
-    geometry: { points: [a, b] },
-});
-/** The destination line that QA-REG-1 to -4 share: p0 = (6,2) … p_{n-1} = (6,8). */
-const REG_LINE = line([6, 2], [6, 8]);
+/** The `n` spots that QA-REG-1 to -4 share: p0 = (6,2) … p_{n-1} = (6,8). */
+const regSpots = (n: number) => lineSpots([6, 2], [6, 8], n);
 
 const g6Flat = () =>
     g6([
@@ -113,8 +111,10 @@ function notifyMeasured(r: CachedResolver, e: Editor) {
 
 /**
  * QA-CX-05's ladder: 2 marchers through `K` consecutive 2-slot FTL
- * transitions (ref/cx.mjs). Each FTL inherits its order from the previous
- * one, so the dependency graph has about 2^K paths.
+ * transitions (ref/cx.mjs). Each FTL's origins are where the previous FTL's
+ * entry ends its members, so an edit to the first reaches every later node.
+ * (The reference ladder also inherited each FTL's order from the one before;
+ * with no stored shapes the order is the slots', R-13′.)
  */
 function ladder(K: number): TimelineSnapshot {
     const host: TimelineSnapshot = {
@@ -122,13 +122,16 @@ function ladder(K: number): TimelineSnapshot {
             { id: 1, home: [0, 0] },
             { id: 2, home: [1, 0] },
         ],
-        shapes: {},
         transitions: {},
         assignments: [],
     };
     for (let i = 1; i <= K; i++) {
-        host.shapes[i] = line([i * 3, 0], [i * 3 + 1, 1]);
-        host.transitions[i] = ftl(i, (i - 1) * 4, i * 4, i, { slots: 2 });
+        host.transitions[i] = ftl(
+            i,
+            (i - 1) * 4,
+            i * 4,
+            lineSpots([i * 3, 0], [i * 3 + 1, 1], 2),
+        );
         host.assignments.push(
             row(1, i, 0, (i - 1) * 4, i * 4),
             row(2, i, 1, (i - 1) * 4, i * 4),
@@ -139,7 +142,7 @@ function ladder(K: number): TimelineSnapshot {
 
 /**
  * QA-CX-04: the show followed by `copies - 1` copies of itself, each shifted
- * later in time, with fresh transition, shape and row ids. The marchers stay
+ * later in time, with fresh transition and row ids. The marchers stay
  * the same, so the chain gets longer.
  */
 function repeated(
@@ -155,13 +158,10 @@ function repeated(
     for (let k = 1; k < copies; k++) {
         const dt = k * period;
         const id = (x: number) => x + 1000 * k;
-        for (const [sid, s] of Object.entries(base.shapes))
-            out.shapes[id(Number(sid))] = clone(s);
         for (const t of Object.values(base.transitions))
             out.transitions[id(t.id)] = {
                 ...clone(t),
                 id: id(t.id),
-                dest: t.dest == null ? null : id(t.dest),
                 start: t.start + dt,
                 end: t.end + dt,
             };
@@ -177,39 +177,19 @@ function repeated(
     return out;
 }
 
-/** A shape moved by (dx, dy), whatever its kind. */
-function translated(s: ShapeRow, dx: number, dy: number): ShapeRow {
-    const mv = (p: XY): XY => [p[0] + dx, p[1] + dy];
-    switch (s.kind) {
-        case "circle":
-            return {
-                ...s,
-                geometry: { ...s.geometry, center: mv(s.geometry.center) },
-            };
-        case "box":
-            return {
-                ...s,
-                geometry: { ...s.geometry, origin: mv(s.geometry.origin) },
-            };
-        case "block":
-            return {
-                ...s,
-                geometry: { ...s.geometry, origin: mv(s.geometry.origin) },
-            };
-        default:
-            return {
-                ...s,
-                geometry: { ...s.geometry, points: s.geometry.points.map(mv) },
-            };
-    }
-}
+/** Spots moved by (dx, dy). */
+const translated = (points: readonly XY[], dx: number, dy: number): XY[] =>
+    points.map((p): XY => [p[0] + dx, p[1] + dy]);
 
 // ---------------------------------------------------------------------------
 // QA-REG-1 to -4 (spec 12.6, ref/regress.mjs), under the current (v0.2+) rules
 // ---------------------------------------------------------------------------
 
 describe("QA-REG (spec 12.6): review regressions under the current rules", () => {
-    it("QA-REG-1: inserting a lower-slot FTL joiner re-targets the existing joiner", () => {
+    // Under R-9 a joiner took the spot left after the founders, so these edits re-targeted it.
+    // With no stored shapes every row takes its own slot's spot (R-13′): the cases now check
+    // that the same edits reach the cache and leave each row on its own spot.
+    it("QA-REG-1: inserting a lower-slot FTL joiner leaves the existing joiner on its own spot", () => {
         const host: TimelineSnapshot = {
             marchers: [
                 { id: 1, home: [0, 0] },
@@ -217,8 +197,7 @@ describe("QA-REG (spec 12.6): review regressions under the current rules", () =>
                 { id: 3, home: [4, 0] },
                 { id: 4, home: [-2, 0] },
             ],
-            shapes: { 1: REG_LINE },
-            transitions: { 1: ftl(1, 4, 12, 1, { slots: 4, order: "slot" }) },
+            transitions: { 1: ftl(1, 4, 12, regSpots(4), { order: "slot" }) },
             // founders M2, M3; joiner M1 in slot 3
             assignments: [
                 row(2, 1, 0, 4, 12),
@@ -228,7 +207,7 @@ describe("QA-REG (spec 12.6): review regressions under the current rules", () =>
         };
         const r = createCachedResolver(host);
         query(r, host);
-        near(r.positionAt(1, 12), 6, 4); // M1 alone as a joiner: p1
+        near(r.positionAt(1, 12), 6, 8); // M1, a joiner in slot 3: p3
         const e = new Editor(host);
         e.insertRow({
             marcher: 4,
@@ -240,8 +219,8 @@ describe("QA-REG (spec 12.6): review regressions under the current rules", () =>
         });
         const report = r.notify(e.batch());
         expect(report.ftlEntriesDirtied).toBeGreaterThanOrEqual(1);
-        near(r.positionAt(1, 12), 6, 2); // M1 re-targets to p0
-        near(r.positionAt(4, 12), 6, 4);
+        near(r.positionAt(1, 12), 6, 8); // M1 keeps p3
+        near(r.positionAt(4, 12), 6, 6); // M4, in slot 2: p2
         expectAgrees(r, host);
     });
 
@@ -252,10 +231,9 @@ describe("QA-REG (spec 12.6): review regressions under the current rules", () =>
                 { id: 2, home: [2, 0] },
                 { id: 3, home: [4, 0] },
             ],
-            shapes: { 1: REG_LINE, 2: P(20, 20) },
             transitions: {
-                1: ftl(1, 0, 8, 1, { slots: 3, order: "slot" }),
-                2: tr(2, 0, 4, 2),
+                1: ftl(1, 0, 8, regSpots(3), { order: "slot" }),
+                2: tr(2, 0, 4, P(20, 20)),
             },
             assignments: [
                 row(1, 1, 0, 0, 8),
@@ -287,13 +265,12 @@ describe("QA-REG (spec 12.6): review regressions under the current rules", () =>
         expectAgrees(r, host);
     });
 
-    it("QA-REG-3: deleting a marcher with a fully overridden FTL row re-targets the remaining joiner", () => {
+    it("QA-REG-3: deleting a marcher with a fully overridden FTL row leaves the remaining joiner on its own spot", () => {
         const host: TimelineSnapshot = {
             marchers: [1, 2, 3, 5].map((id) => ({ id, home: [id, 0] as XY })),
-            shapes: { 1: REG_LINE, 2: P(20, 20) },
             transitions: {
-                1: ftl(1, 4, 12, 1, { slots: 4, order: "slot" }),
-                2: tr(2, 8, 12, 2),
+                1: ftl(1, 4, 12, regSpots(4), { order: "slot" }),
+                2: tr(2, 8, 12, P(20, 20)),
             },
             assignments: [
                 row(2, 1, 0, 4, 12),
@@ -305,25 +282,24 @@ describe("QA-REG (spec 12.6): review regressions under the current rules", () =>
         };
         const r = createCachedResolver(host);
         query(r, host);
-        // M5's slot-2 row produces no span but still reserves p1, so M1 gets p0
-        near(r.positionAt(1, 12), 6, 2);
+        // M5's slot-2 row produces no span; M1, in slot 3, gets p3 either way
+        near(r.positionAt(1, 12), 6, 8);
         const e = new Editor(host);
         e.deleteMarcher(5);
         r.notify(e.batch());
-        near(r.positionAt(1, 12), 6, 4);
+        near(r.positionAt(1, 12), 6, 8);
         expectAgrees(r, host);
     });
 
-    it("QA-REG-4: layering elsewhere re-allocates FTL targets though T's rows are unchanged", () => {
+    it("QA-REG-4: layering elsewhere changes the FTL's founders though T's rows are unchanged", () => {
         const host: TimelineSnapshot = {
             marchers: [
                 { id: 1, home: [0, 0] },
                 { id: 2, home: [2, 0] },
             ],
-            shapes: { 1: REG_LINE, 2: P(20, 20) },
             transitions: {
-                1: ftl(1, 0, 8, 1, { slots: 2, order: "slot" }),
-                2: tr(2, 0, 4, 2),
+                1: ftl(1, 0, 8, regSpots(2), { order: "slot" }),
+                2: tr(2, 0, 4, P(20, 20)),
             },
             assignments: [row(1, 1, 0, 0, 8), row(2, 1, 1, 0, 8)],
         };
@@ -340,7 +316,7 @@ describe("QA-REG (spec 12.6): review regressions under the current rules", () =>
             layer: 1,
         });
         r.notify(e.batch());
-        near(r.positionAt(1, 8), 6, 8); // M1 is the sole founder -> p1
+        near(r.positionAt(1, 8), 6, 2); // M1 is the sole founder, still on p0
         expect(r.ftlEntry(1).members).toEqual([1]);
         expectAgrees(r, host);
     });
@@ -351,19 +327,23 @@ describe("QA-REG (spec 12.6): review regressions under the current rules", () =>
 // ---------------------------------------------------------------------------
 
 describe("QA-INV (spec 12.6): what a batch dirties and recomputes", () => {
-    it("QA-INV-02: editing B's shape in A → B → C → D dirties C and D, not what precedes B", () => {
+    it("QA-INV-02: editing B's destinations in A → B → C → D dirties C and D, not what precedes B", () => {
         const host: TimelineSnapshot = {
             marchers: [
                 { id: 1, home: [0, 0] },
                 { id: 2, home: [0, 1] },
             ],
-            shapes: {},
             transitions: {},
             assignments: [],
         };
         for (let i = 1; i <= 4; i++) {
-            host.shapes[i] = line([4 * i, 0], [4 * i, 4]);
-            host.transitions[i] = tr(i, 4 * (i - 1), 4 * i, i, { slots: 2 });
+            host.transitions[i] = tr(
+                i,
+                4 * (i - 1),
+                4 * i,
+                lineSpots([4 * i, 0], [4 * i, 4], 2),
+                { slots: 2 },
+            );
             host.assignments.push(
                 row(1, i, 0, 4 * (i - 1), 4 * i),
                 row(2, i, 1, 4 * (i - 1), 4 * i),
@@ -371,7 +351,7 @@ describe("QA-INV (spec 12.6): what a batch dirties and recomputes", () => {
         }
         const r = warmed(host);
         const e = new Editor(host);
-        e.updateShape(2, line([5, 5], [9, 9])); // B = transition 2, [4, 8)
+        e.movePoints(2, lineSpots([5, 5], [9, 9], 2)); // B = transition 2, [4, 8)
         const { report, counters } = notifyMeasured(r, e);
         expect(report.marchersRebuilt).toEqual([]);
         expect(report.localRecomputed).toEqual({
@@ -399,14 +379,14 @@ describe("QA-INV (spec 12.6): what a batch dirties and recomputes", () => {
         expectAgrees(r, host);
     });
 
-    it("QA-INV-03: G6 → G7 recomputes ftlEntry(T2) once and neither of T2's local caches", () => {
+    it("QA-INV-03: G6's show → G7 recomputes ftlEntry(T2) once and neither of T2's local caches", () => {
         const host = g6Flat();
         const r = warmed(host);
         const before = r.testOnly.localCaches(2);
         expect(before.destinations).toBeDefined();
         expect(before.ftlGeometry).toBeDefined();
         const e = new Editor(host);
-        e.updateShape(1, line([0, -4], [6, -4])); // the upstream shape moves: G7
+        e.movePoints(1, lineSpots([0, -4], [6, -4], 4)); // the upstream spots move: G7
         const { report, counters } = notifyMeasured(r, e);
         expect(report.localRecomputed).toEqual({
             destinations: [1],
@@ -424,11 +404,11 @@ describe("QA-INV (spec 12.6): what a batch dirties and recomputes", () => {
         for (let b = -1; b <= 14; b += 0.25) r.positionsAt(b, out);
         r.warmAll();
         expect(r.counters().ftlEntriesComputed).toBe(1);
-        expectPositions(r, golden("G7").expected);
+        expectPositions(r, golden("G7").expected, golden("G7").eps);
         expectAgrees(r, host);
     });
 
-    it("QA-INV-04: deleting M1's T2 row in G6 leaves 3 members re-targeted to p1…p3", () => {
+    it("QA-INV-04: deleting M1's T2 row in G6's show leaves 3 members, each on its own spot", () => {
         const host = g6Flat();
         const r = warmed(host);
         const e = new Editor(host);
@@ -436,18 +416,18 @@ describe("QA-INV (spec 12.6): what a batch dirties and recomputes", () => {
         const report = r.notify(e.batch());
         expect(report.marchersRebuilt).toEqual([1]);
         const entry = r.ftlEntry(2);
-        expect(entry.members).toEqual([2, 3, 4]);
+        expect(entry.members).toEqual([4, 3, 2]);
         const target = new Map(entry.targets);
-        near(target.get(2)!, 6, 4);
-        near(target.get(3)!, 6, 6);
-        near(target.get(4)!, 6, 8);
-        near(r.positionAt(2, 12), 6, 4);
-        near(r.positionAt(3, 12), 6, 6);
-        near(r.positionAt(4, 12), 6, 8);
+        near(target.get(2)!, 6, 6);
+        near(target.get(3)!, 6, 4);
+        near(target.get(4)!, 6, 2);
+        near(r.positionAt(2, 12), 6, 6);
+        near(r.positionAt(3, 12), 6, 4);
+        near(r.positionAt(4, 12), 6, 2);
         expectAgrees(r, host);
     });
 
-    it("QA-INV-05: toggling T2's order_mode in G6 dirties only ftlEntry(T2) and what it reaches", () => {
+    it("QA-INV-05: toggling T2's order_mode in G6's show dirties only ftlEntry(T2) and what it reaches", () => {
         const host = g6Flat();
         const r = warmed(host);
         const e = new Editor(host);
@@ -468,14 +448,15 @@ describe("QA-INV (spec 12.6): what a batch dirties and recomputes", () => {
             r.warmAll();
             expect(r.counters().originsComputed).toBe(4);
             expect(r.counters().ftlEntriesComputed).toBe(1);
-            expect(r.ftlEntry(2).orderSource.kind).toBe(order);
+            // the order is the slots' whatever order_mode says (R-13′)
+            expect(r.ftlEntry(2).orderSource.kind).toBe("slot");
             expectAgrees(r, host);
         }
     });
 
     it("QA-INV-06: edits on G3 (a transition cycle) terminate and agree", () => {
         const edits: Array<(e: Editor) => void> = [
-            (e) => e.updateShape(2, P(5, 9)),
+            (e) => e.movePoints(2, P(5, 9)),
             (e) => e.updateRow(e.findRow(1, 2).id, { start: 5 }),
             (e) => e.updateRow(e.findRow(1, 3).id, { layer: 3 }),
             (e) => e.deleteRow(e.findRow(1, 3).id),
@@ -679,7 +660,7 @@ describe("QA-CX (spec 12.7): complexity on counters", () => {
         expect(nodes).toBe(64);
         expect(r.testOnly.cachedNodeCount()).toBe(nodes);
         const e = new Editor(host);
-        e.updateShape(1, line([3, 5], [4, 6])); // the first FTL's destination
+        e.movePoints(1, lineSpots([3, 5], [4, 6], 2)); // the first FTL's destination
         const { report, counters } = notifyMeasured(r, e);
         expect(counters.dirtyVisits).toBe(
             report.originsDirtied + report.ftlEntriesDirtied,
@@ -710,15 +691,18 @@ const pathSample = (p: DestPath | undefined) =>
         at: [0, 0.25, 0.5, 0.75, 1].map((f) => p.at(f * p.L)),
     };
 
-describe("P-8 (spec 12.5): a shape edit leaves other transitions' local caches bit-identical", () => {
+describe("P-8 (spec 12.5): a destination edit leaves other transitions' local caches bit-identical", () => {
     const shows: Array<[string, () => TimelineSnapshot]> = [
         ["richShow", richShow],
-        ["G6", g6Flat],
+        ["G6's show", g6Flat],
         ["ladder(4)", () => ladder(4)],
     ];
     for (const [name, show] of shows)
         it(name, () => {
-            for (const sid of Object.keys(show().shapes).map(Number)) {
+            const edited = Object.values(show().transitions)
+                .filter((t) => t.points?.length)
+                .map((t) => t.id);
+            for (const tid of edited) {
                 const host = show();
                 const r = warmed(host);
                 const transitionIds = Object.keys(host.transitions).map(Number);
@@ -735,17 +719,18 @@ describe("P-8 (spec 12.5): a shape edit leaves other transitions' local caches b
                         ];
                     }),
                 );
-                const users = transitionIds
-                    .filter((t) => host.transitions[t]!.dest === sid)
-                    .sort((a, b) => a - b);
+                const users = [tid];
                 const e = new Editor(host);
-                e.updateShape(sid, translated(host.shapes[sid]!, 1.5, -2.25));
+                e.movePoints(
+                    tid,
+                    translated(host.transitions[tid]!.points!, 1.5, -2.25),
+                );
                 const report = r.notify(e.batch());
                 expect(
                     [...report.localRecomputed.destinations].sort(
                         (a, b) => a - b,
                     ),
-                    `shape ${sid}`,
+                    `T${tid}'s spots`,
                 ).toEqual(users);
                 for (const t of transitionIds) {
                     const now = r.testOnly.localCaches(t);
@@ -757,7 +742,7 @@ describe("P-8 (spec 12.5): a shape edit leaves other transitions' local caches b
                     // same objects, and the same values bit for bit
                     expect(
                         now.destinations,
-                        `T${t} after editing shape ${sid}`,
+                        `T${t} after editing T${tid}'s spots`,
                     ).toBe(was.destinations);
                     expect(now.ftlGeometry).toBe(was.ftlGeometry);
                     expect(now.destinations).toEqual(was.values);
@@ -767,16 +752,34 @@ describe("P-8 (spec 12.5): a shape edit leaves other transitions' local caches b
             }
         });
 
-    it("an edit to a shape no transition uses recomputes nothing", () => {
-        const host = richShow(); // shape 8 is unused
+    it("a change to the retired shapes table recomputes nothing and does not throw", () => {
+        // Stored shapes are gone (ADR 0012 §8.8); a batch that still names their table is
+        // ignored rather than crashing playback.
+        const host = richShow();
         const r = warmed(host);
-        const e = new Editor(host);
-        e.updateShape(8, translated(host.shapes[8]!, 3, 3));
-        const { report, counters } = notifyMeasured(r, e);
+        r.resetCounters();
+        const shape = {
+            id: 8,
+            kind: "line",
+            geometry: { points: [[0, 0], [1, 0]] }, // prettier-ignore
+        };
+        const report = r.notify({
+            changes: [
+                {
+                    table: "shapes" as never,
+                    rowId: 8,
+                    before: shape,
+                    after: { ...shape, kind: "freehand" },
+                },
+            ],
+        });
         expect(report).toEqual(EMPTY_REPORT);
+        const counters = r.counters();
+        expect(counters.dirtyVisits).toBe(0);
         expect(
             counters.destinationsComputed + counters.ftlGeometryComputed,
         ).toBe(0);
+        expectAgrees(r, host);
     });
 });
 
@@ -971,16 +974,15 @@ describe("notify() edge cases", () => {
         expectAgrees(r, host);
     });
 
-    /** Two marchers join an FTL late (DG-4 shape), plus an FTL that no row uses. */
+    /** Two marchers join an FTL late (as in DG-4), plus an FTL that no row uses. */
     const noFounders = (): TimelineSnapshot => ({
         marchers: [
             { id: 1, home: [0, 0] },
             { id: 2, home: [0, 2] },
         ],
-        shapes: { 1: line([4, 0], [4, 6]), 2: line([8, 0], [8, 6]) },
         transitions: {
-            1: ftl(1, 0, 8, 1, { slots: 2, order: "slot" }),
-            2: ftl(2, 8, 12, 2, { slots: 2 }),
+            1: ftl(1, 0, 8, lineSpots([4, 0], [4, 6], 2), { order: "slot" }),
+            2: ftl(2, 8, 12, lineSpots([8, 0], [8, 6], 2)),
         },
         assignments: [row(1, 1, 0, 4, 8), row(2, 1, 1, 4, 8)],
     });
@@ -1008,8 +1010,8 @@ describe("notify() edge cases", () => {
         const r = warmed(host);
         const e = new Editor(host);
         const steps: Array<(e: Editor) => void> = [
-            (e) => e.updateShape(1, line([5, 1], [5, 9])),
-            (e) => e.updateShape(2, line([9, 1], [9, 9])),
+            (e) => e.movePoints(1, lineSpots([5, 1], [5, 9], 2)),
+            (e) => e.movePoints(2, lineSpots([9, 1], [9, 9], 2)),
             (e) => e.updateTransition(2, { params: { waypoints: [[6, 6]] } }),
             (e) => e.updateRow(e.findRow(2, 1).id, { start: 6 }),
             // a founder appears in T1, then a joiner in the unused T2
@@ -1099,8 +1101,7 @@ describe("notify() edge cases", () => {
 
     it("a range change turns founding spans into joins", () => {
         const cases: Array<[string, (e: Editor) => void, number]> = [
-            // T7's start moves before its rows: all five become joiners, and
-            // T8 (which inherits from T7) falls back to slot order
+            // T7's start moves before its rows: all five become joiners
             ["FTL T7", (e) => e.updateTransition(7, { start: 15 }), 7],
             // T5's start moves before M4's steal row
             ["direct T5", (e) => e.updateTransition(5, { start: 5 }), 5],
@@ -1130,15 +1131,6 @@ describe("notify() edge cases", () => {
                 expect(r.ftlEntry(tid).members, name).toEqual([]);
             expectAgrees(r, host);
         }
-        const host = richShow();
-        const r = warmed(host);
-        const e = new Editor(host);
-        e.updateTransition(7, { start: 15 });
-        r.notify(e.batch());
-        expect(r.ftlEntry(8).orderSource).toEqual({
-            kind: "slot",
-            fallback: true,
-        });
     });
 
     it("the spec 9.4 table: which transition fields recompute local caches", () => {
@@ -1187,9 +1179,11 @@ describe("notify() edge cases", () => {
                     [2],
                     [2],
                 ],
+                // individual destinations arrive as slot_destinations changes, not as a
+                // transition field, and recompute both
                 [
-                    "dest_shape_id",
-                    (e) => e.updateTransition(7, { dest: 8 }),
+                    "slot_destinations (FTL)",
+                    (e) => e.movePoints(7, circleSpots([1, 21], 5, 4, true)),
                     [7],
                     [7],
                 ],

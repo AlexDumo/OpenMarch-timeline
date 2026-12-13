@@ -5,7 +5,6 @@ import { db } from "@/global/database/db";
 import {
     moveMarchersInTarget,
     samePosition,
-    shapeBackedTransitionIds,
     shiftSlotDestinations,
     type SlotShift,
     type AfterWrite,
@@ -203,12 +202,7 @@ export async function findLaterOwnMoves({
         flags: flagsOf(boxes),
     });
     if (found.length === 0) return [];
-    const transitionIds = found.map((m) => m.transitionId);
-    const shaped = await shapeBackedTransitionIds({
-        db: database,
-        transitionIds,
-    });
-    return found.filter((m) => !shaped.has(m.transitionId));
+    return found;
 }
 
 /** A kept marcher's later move: the marcher, its slot and the flag it ends on */

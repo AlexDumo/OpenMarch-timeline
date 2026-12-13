@@ -24,7 +24,6 @@ export async function readBasicRows(
             end: a.end_beat,
             layer: a.layer,
             slotCount: t.slot_count,
-            shapeId: t.dest_shape_id,
             pathStyle: t.path_style,
             // v0.10: the row's slot walks a drawn path (a lane), whatever the style
             laned: sql<boolean>`EXISTS (SELECT 1 FROM timeline_lanes l WHERE l.transition_id = ${a.transition_id} AND l.slot_index = ${a.slot_index})`.mapWith(

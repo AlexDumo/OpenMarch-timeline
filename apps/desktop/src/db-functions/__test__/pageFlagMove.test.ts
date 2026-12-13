@@ -29,7 +29,6 @@ afterEach(() => stopTimelineResolver());
 
 const TIMELINE_TABLES = [
     schema.timelines,
-    schema.timeline_shapes,
     schema.timeline_transitions,
     schema.timeline_assignments,
     schema.timeline_slot_destinations,

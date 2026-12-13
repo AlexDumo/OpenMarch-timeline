@@ -1000,19 +1000,18 @@ describe("DatabaseSync Repair", () => {
                     VALUES (1, 'Brass', 'B', 1, 4, -2), (2, 'Brass', 'B', 2, 0, 0);
                 INSERT INTO timelines (id, name, start_beat, end_beat)
                     VALUES (1, 'Opener', 0, 16), (2, NULL, 16, 32);
-                INSERT INTO timeline_shapes (id, kind, geometry)
-                    VALUES (1, 'line', '{"points":[[0,0],[10,0]]}');
-                INSERT INTO timeline_transitions (id, timeline_id, dest_shape_id, slot_count, start_beat, end_beat)
-                    VALUES (1, 1, 1, 2, 0, 16), (2, 2, NULL, 2, 16, 32);
+                INSERT INTO timeline_page_moves (timeline_id, page_id) VALUES (1, NULL);
+                INSERT INTO timeline_transitions (id, timeline_id, slot_count, start_beat, end_beat)
+                    VALUES (1, 1, 2, 0, 16), (2, 2, 2, 16, 32);
                 INSERT INTO timeline_slot_destinations (id, transition_id, slot_index, x, y)
-                    VALUES (1, 2, 0, 0, 0), (2, 2, 1, 2, 0);
+                    VALUES (1, 2, 0, 0, 0), (2, 2, 1, 2, 0), (3, 1, 0, 0, 0), (4, 1, 1, 10, 0);
                 INSERT INTO timeline_assignments (id, marcher_id, transition_id, slot_index, start_beat, end_beat)
                     VALUES (1, 1, 1, 0, 0, 16), (2, 2, 1, 1, 0, 16), (3, 1, 2, 0, 16, 32);
             `);
             const timelineTables = [
                 "marchers",
                 "timelines",
-                "timeline_shapes",
+                "timeline_page_moves",
                 "timeline_transitions",
                 "timeline_slot_destinations",
                 "timeline_assignments",
@@ -1022,7 +1021,7 @@ describe("DatabaseSync Repair", () => {
                     timelineTables.map((table) => [
                         table,
                         db
-                            .prepare(`SELECT * FROM "${table}" ORDER BY id`)
+                            .prepare(`SELECT * FROM "${table}" ORDER BY rowid`)
                             .all(),
                     ]),
                 );
@@ -1284,7 +1283,7 @@ describe("DatabaseSync Repair", () => {
                 "timeline_slot_destinations",
                 "timeline_transitions",
                 "pages",
-                "timeline_shapes",
+                "timeline_page_moves",
                 "timelines",
                 "marchers",
                 "marcher_pages",
@@ -1299,7 +1298,7 @@ describe("DatabaseSync Repair", () => {
                 "marcher_pages",
                 "marchers",
                 "timelines",
-                "timeline_shapes",
+                "timeline_page_moves",
                 "timeline_transitions",
                 "timeline_slot_destinations",
                 "timeline_assignments",

@@ -24,16 +24,14 @@ const tablesToCheck = [
     schema.beats,
     schema.marchers,
     schema.timelines,
-    schema.timeline_shapes,
     schema.timeline_transitions,
     schema.timeline_assignments,
     schema.timeline_slot_destinations,
 ];
 
 /**
- * One edit: two marchers, timelines over [0, 16), [16, 32) and [32, 48), a line shape, a 2-slot
- * transition on the line spanning the first (id 1), and a shapeless 2-slot transition spanning the
- * second (id 2) with both of its destinations.
+ * One edit: two marchers, timelines over [0, 16), [16, 32) and [32, 48), and a 2-slot transition
+ * spanning each of the first two (ids 1 and 2), each with both of its destinations.
  */
 const seed = (db: DbConnection) =>
     transactionWithHistory(db, "seedTimeline", async (tx) => {
@@ -47,16 +45,10 @@ const seed = (db: DbConnection) =>
             { id: 2, start_beat: 16, end_beat: 32 },
             { id: 3, start_beat: 32, end_beat: 48 },
         ]);
-        await tx.insert(schema.timeline_shapes).values({
-            id: 1,
-            kind: "line",
-            geometry: '{"points":[[0,0],[10,0]]}',
-        });
         await tx.insert(schema.timeline_transitions).values([
             {
                 id: 1,
                 timeline_id: 1,
-                dest_shape_id: 1,
                 slot_count: 2,
                 start_beat: 0,
                 end_beat: 16,
@@ -64,7 +56,6 @@ const seed = (db: DbConnection) =>
             {
                 id: 2,
                 timeline_id: 2,
-                dest_shape_id: null,
                 slot_count: 2,
                 start_beat: 16,
                 end_beat: 32,
@@ -73,6 +64,8 @@ const seed = (db: DbConnection) =>
         await tx.insert(schema.timeline_slot_destinations).values([
             { id: 1, transition_id: 2, slot_index: 0, x: 0, y: 0 },
             { id: 2, transition_id: 2, slot_index: 1, x: 2, y: 0 },
+            { id: 3, transition_id: 1, slot_index: 0, x: 0, y: 0 },
+            { id: 4, transition_id: 1, slot_index: 1, x: 10, y: 0 },
         ]);
     });
 
@@ -150,12 +143,13 @@ describeDbTests("timeline change-log wrapper", (it) => {
             ).toEqual([
                 ["marchers", 1, null],
                 ["marchers", 2, null],
-                ["shapes", 1, null],
                 ["transitions", 1, null],
                 ["transitions", 2, null],
                 // Destinations are logged under their transition's id (spec §10.2)
                 ["slot_destinations", 2, null],
                 ["slot_destinations", 2, null],
+                ["slot_destinations", 1, null],
+                ["slot_destinations", 1, null],
             ]);
             // Timelines aren't logged (R-1); the JSON images arrive parsed
             expect(batch.changes.map((c) => c.after)).toEqual([
@@ -163,17 +157,6 @@ describeDbTests("timeline change-log wrapper", (it) => {
                 { id: 2, home: [0, 0] },
                 {
                     id: 1,
-                    kind: "line",
-                    geometry: {
-                        points: [
-                            [0, 0],
-                            [10, 0],
-                        ],
-                    },
-                },
-                {
-                    id: 1,
-                    dest: 1,
                     style: "direct",
                     params: null,
                     route: null,
@@ -182,9 +165,11 @@ describeDbTests("timeline change-log wrapper", (it) => {
                     start: 0,
                     end: 16,
                 },
-                expect.objectContaining({ id: 2, dest: null, slots: 2 }),
+                expect.objectContaining({ id: 2, slots: 2 }),
                 { transition: 2, slot: 0, x: 0, y: 0 },
                 { transition: 2, slot: 1, x: 2, y: 0 },
+                { transition: 1, slot: 0, x: 0, y: 0 },
+                { transition: 1, slot: 1, x: 10, y: 0 },
             ]);
             expect(await changeLogCount(db)).toBe(0);
         });
@@ -201,14 +186,17 @@ describeDbTests("timeline change-log wrapper", (it) => {
                             .update(schema.marchers)
                             .set({ home_x })
                             .where(eq(schema.marchers.id, 1));
-                    await tx.insert(schema.timeline_shapes).values({
-                        id: 2,
-                        kind: "line",
-                        geometry: '{"points":[[0,0],[0,10]]}',
+                    await tx.insert(schema.timeline_assignments).values({
+                        id: 10,
+                        marcher_id: 1,
+                        transition_id: 2,
+                        slot_index: 0,
+                        start_beat: 16,
+                        end_beat: 32,
                     });
                     await tx
-                        .delete(schema.timeline_shapes)
-                        .where(eq(schema.timeline_shapes.id, 2));
+                        .delete(schema.timeline_assignments)
+                        .where(eq(schema.timeline_assignments.id, 10));
                 }),
             );
 
@@ -225,8 +213,8 @@ describeDbTests("timeline change-log wrapper", (it) => {
                 [
                     ["marchers", 1, "before", "after"],
                     ["marchers", 1, "before", "after"],
-                    ["shapes", 2, null, "after"],
-                    ["shapes", 2, "before", null],
+                    ["assignments", 10, null, "after"],
+                    ["assignments", 10, "before", null],
                 ],
             ]);
             const [first, second] = batches(events)[0].changes;
@@ -287,9 +275,9 @@ describeDbTests("timeline change-log wrapper", (it) => {
             }
 
             expect(batches(received)).toHaveLength(1);
-            expect(await db.select().from(schema.timeline_shapes)).toHaveLength(
-                1,
-            );
+            expect(
+                await db.select().from(schema.timeline_transitions),
+            ).toHaveLength(2);
 
             // Unsubscribed listeners hear nothing more
             await transactionWithHistory(db, "move", async (tx) => {
@@ -312,9 +300,9 @@ describeDbTests("timeline change-log wrapper", (it) => {
             const { events, error } = await recordRejectedEdit(() =>
                 transactionWithHistory(db, "renameThenBreak", async (tx) => {
                     await tx
-                        .update(schema.timeline_shapes)
+                        .update(schema.timelines)
                         .set({ name: "Front line" })
-                        .where(eq(schema.timeline_shapes.id, 1));
+                        .where(eq(schema.timelines.id, 1));
                     // Outside its transition's range [0, 16): the trigger RAISEs E-A1
                     await tx.insert(schema.timeline_assignments).values({
                         marcher_id: 1,
@@ -331,7 +319,7 @@ describeDbTests("timeline change-log wrapper", (it) => {
             expect(await snapshot(db)).toEqual(before);
         });
 
-        it("a shapeless transition missing a destination fails at commit with E-T6", async ({
+        it("a transition missing a destination fails at commit with E-T6", async ({
             db,
         }) => {
             await seed(db);
@@ -342,7 +330,6 @@ describeDbTests("timeline change-log wrapper", (it) => {
                     await tx.insert(schema.timeline_transitions).values({
                         id: 3,
                         timeline_id: 3,
-                        dest_shape_id: null,
                         slot_count: 2,
                         start_beat: 32,
                         end_beat: 48,
@@ -363,7 +350,7 @@ describeDbTests("timeline change-log wrapper", (it) => {
                 {
                     code: "E-T6",
                     transitionId: 3,
-                    detail: "shapeless transition has 1 of 2 destinations",
+                    detail: "transition has 1 of 2 destinations",
                 },
             ]);
             expect(violation.message).toMatch(/^E-T6: transition 3: /);

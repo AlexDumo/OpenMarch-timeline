@@ -24,6 +24,8 @@ const timeline = (
     end,
     marcherIds: new Set(marcherIds),
     name,
+    // The page's own move here is the unnamed one (`timeline_page_moves`, ADR 0012 §8.2)
+    page: name === null,
 });
 
 const store = () => useTimelineSelectionStore.getState();

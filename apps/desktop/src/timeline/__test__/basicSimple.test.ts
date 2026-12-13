@@ -25,7 +25,6 @@ const row = (
         end,
         layer: 0,
         slotCount: 1,
-        shapeId: null,
         pathStyle: "direct",
         ...over,
     };
@@ -70,7 +69,7 @@ describe("marcherSimpleOnBox", () => {
         ).toEqual({ simple: false, reason: "overlaps" });
     });
 
-    it("a shared shapeless transition is simple (a converted page)", () => {
+    it("a shared transition is simple (a converted page)", () => {
         expect(
             marcherSimpleOnBox(
                 [row(1, 9, 17, { slotCount: 4, slotIndex: 2 })],
@@ -79,10 +78,7 @@ describe("marcherSimpleOnBox", () => {
         ).toEqual({ simple: true });
     });
 
-    it("a shape, and a path other than direct, aren't", () => {
-        expect(
-            marcherSimpleOnBox([row(1, 9, 17, { shapeId: 3 })], BOX),
-        ).toEqual({ simple: false, reason: "shape" });
+    it("a path other than direct isn't", () => {
         expect(
             marcherSimpleOnBox([row(1, 9, 17, { pathStyle: "arc" })], BOX),
         ).toEqual({ simple: false, reason: "path" });
@@ -136,7 +132,7 @@ describe("lockedMarchersByPage", () => {
             row(5, 17, 21),
             row(4, 3, 12),
             row(5, 20, 24),
-            row(4, 9, 12, { shapeId: 1 }),
+            row(4, 9, 12, { pathStyle: "arc" }),
         ];
         const locked = lockedMarchersByPage(rows, shuffled);
         shuffled.forEach((box, i) => {

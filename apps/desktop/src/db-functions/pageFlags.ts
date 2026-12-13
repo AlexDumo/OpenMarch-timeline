@@ -28,6 +28,10 @@ import {
     type SplitMovesResult,
 } from "./timelinePointMoves";
 import { ensureCountsInTransaction } from "./endlessCounts";
+import {
+    movePageMovesInTransaction,
+    relabelPageMovesInsideInTransaction,
+} from "./timelinePageMoves";
 
 /**
  * Page flags in timeline mode (docs/timeline/ui.md UI-9 **+** and Deleting a flag; P8.13).
@@ -207,7 +211,7 @@ export async function addPageFlagInTransaction({
     if (plan.kind === "split") {
         const { page } = plan;
         const lastPageCounts = plan.last ? await lastPageCountsIn(tx) : 0;
-        const pageTimelines = await readPageTimelinesInTransaction(tx, grid);
+        const pageTimelines = await readPageTimelinesInTransaction(tx);
         // Before the page rows change, while the split page's box is still a page's
         const split = splitMoves
             ? await splitMovesAtBeatInTransaction({
@@ -229,6 +233,11 @@ export async function addPageFlagInTransaction({
                     is_subset: subset,
                 },
             ],
+        });
+        // The split page's own moves before the new flag are the new page's now (ADR 0012 §8.2)
+        await relabelPageMovesInsideInTransaction(tx, page.id, created!.id, {
+            start: page.start,
+            end: beat,
         });
         // Keep the last flag where it was, even where the show's beats end before it
         if (plan.last)
@@ -304,7 +313,7 @@ export async function deletePageFlagsInTransaction({
     const order = new Map(initial.pages.map((p, i) => [p.id, i]));
     for (const id of ids)
         if (!order.has(id)) refuse(`page ${id} doesn't exist`);
-    const pageTimelines = await readPageTimelinesInTransaction(tx, initial);
+    const pageTimelines = await readPageTimelinesInTransaction(tx);
     // Latest first, re-reading the grid each time, so each delete sees the pages it leaves
     ids.sort((a, b) => order.get(b)! - order.get(a)!);
 
@@ -326,6 +335,9 @@ export async function deletePageFlagsInTransaction({
             tx,
             pageIds: new Set([id]),
         });
+        // Its own moves are the merged page's now, the page after it, which takes its box
+        // (ADR 0012 amendment 2026-10-16); the last page's lose their page
+        await movePageMovesInTransaction(tx, [id], next?.id ?? null);
         // The page goes before the next one takes its start: `pages.start_beat` is unique.
         await tx.delete(schema.pages).where(eq(schema.pages.id, id));
 

@@ -60,7 +60,6 @@ const TABLES = [
     schema.utility,
     schema.marchers,
     schema.timelines,
-    schema.timeline_shapes,
     schema.timeline_transitions,
     schema.timeline_assignments,
     schema.timeline_slot_destinations,
@@ -771,17 +770,19 @@ describeDbTests("page and beat ripple in timeline mode", (it) => {
             await roundTrip(db, before, await snapshot(db));
         });
 
-        it("deleting a page keeps a track over exactly its beats; only the page move goes", async ({
+        it("deleting a page keeps a track inside its beats; only the page move goes", async ({
             db,
             marchersAndPages: _,
         }) => {
             await setUp(db);
             const pageMove = (await transitions(db))[2]!;
+            // A count short of the page's box: two rows of one marcher can't share both start and
+            // end (I-L2)
             const track = await createTrack({
                 db,
                 target: { kind: "marcher", marcherId: 1 },
                 startBeat: 17,
-                endBeat: 25,
+                endBeat: 24,
             });
             expect(track.layer).toBe(1);
             const before = await snapshot(db);
@@ -792,7 +793,7 @@ describeDbTests("page and beat ripple in timeline mode", (it) => {
             expect(after.find((t) => t.id === pageMove.id)).toBeUndefined();
             expect(
                 after.find((t) => t.id === track.transitionId),
-            ).toMatchObject({ start_beat: 17, end_beat: 25 });
+            ).toMatchObject({ start_beat: 17, end_beat: 24 });
             expect(
                 await db
                     .select()

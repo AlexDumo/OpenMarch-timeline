@@ -56,7 +56,6 @@ const NAME_LABELS: Readonly<Record<string, string>> = {
     marchers: "Performer",
     tags: "Tag",
     timelines: "Timeline",
-    timeline_shapes: "Shape",
     shapes: "Shape",
 };
 

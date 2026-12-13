@@ -261,10 +261,12 @@ describeDbTests("moving marchers in the selected timeline (UI-9)", (it) => {
     }) => {
         const pages = await setUp(db);
         const timeline = await timelineOf(db, pages[2]!);
+        // Ending a count before its row there: two rows can't share both start and end (I-L2)
         await addRow(db, {
             marcherId: 4,
             start: timeline.start_beat,
             end: timeline.end_beat,
+            assignmentEnd: timeline.end_beat - 1,
             layer: 1,
             timelineId: timeline.id,
         });
@@ -472,7 +474,6 @@ describeDbTests("moving marchers in the selected timeline (UI-9)", (it) => {
         expect(result).toEqual({
             homes: [],
             slots: [],
-            convertedTransitionIds: [],
         });
         expect(await snapshot(db)).toEqual(before);
     });
@@ -635,42 +636,6 @@ describeDbTests("moving marchers in an edit window (UI-10)", (it) => {
                         { marcherId: 5, x: 230, y: 240 },
                         { marcherId: 6, x: 201, y: 211 },
                     ],
-                }),
-        );
-    });
-
-    it("names a page's move in the way by its page, never beats (wp18)", async ({
-        db,
-        marchersAndPages: _,
-    }) => {
-        const pages = await setUp(db);
-        const page3 = await timelineOf(db, pages[3]!);
-        const window = {
-            kind: "range" as const,
-            start: page3.start_beat,
-            end: page3.start_beat + 3,
-        };
-        await moveMarchersInTarget({
-            db,
-            target: window,
-            moves: [{ marcherId: 6, x: 200, y: 210 }],
-        });
-        // A higher layer over page 3's whole box, in page 3's own timeline
-        await addRow(db, {
-            marcherId: 6,
-            start: page3.start_beat,
-            end: page3.end_beat,
-            layer: 5,
-            timelineId: page3.id,
-        });
-        await expectRefused(
-            db,
-            /^E-ARGS: marcher T6's position at Page 3 count 3 comes from Page 3's move, not this move\. Put the start flag and playhead on that move's edges to edit it\.$/,
-            () =>
-                moveMarchersInTarget({
-                    db,
-                    target: window,
-                    moves: [{ marcherId: 6, x: 201, y: 211 }],
                 }),
         );
     });

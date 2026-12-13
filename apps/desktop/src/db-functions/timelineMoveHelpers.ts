@@ -1,60 +1,15 @@
 import { inArray } from "drizzle-orm";
-import {
-    createResolver,
-    type TimelineSnapshot,
-    type XY,
-} from "@openmarch/core";
 import { schema } from "@/global/database/db";
-import { shapeFromRow } from "@/timeline/timelineRows";
 import type { DbTransaction } from "./types";
 import type { DatabaseTimelineAssignment } from "./timelineAssignments";
 import { removeAssignmentRowsInTransaction } from "./timelineMembership";
-import { deleteTimelinesInTransaction, oldestOnSharedRange } from "./timelines";
+import { deleteTimelinesInTransaction } from "./timelines";
 import { dropUngroupedLeavers } from "./shapeRecipes";
 
 /**
- * Two helpers the move writers share (`timelineMoves`, `timelinePointMoves`, `timelineUnset` and
+ * A helper the move writers share (`timelineMoves`, `timelinePointMoves`, `timelineUnset` and
  * the holds cuts in `timelineMoveCuts`), kept apart so those modules don't import each other.
  */
-
-/**
- * The exact sample points of `shapeId` for `slotCount` slots (R-13), through the public resolver:
- * a throwaway show where marcher `i + 1` fills slot `i` of one direct transition. Arrivals are the
- * shape's own samples, bit for bit (spec R-13, P-7).
- */
-export const sampleShape = (
-    shape: typeof schema.timeline_shapes.$inferSelect,
-    slotCount: number,
-): XY[] => {
-    const ids = Array.from({ length: slotCount }, (_, i) => i + 1);
-    const snapshot: TimelineSnapshot = {
-        marchers: ids.map((id) => ({ id, home: [0, 0] })),
-        shapes: { [shape.id]: shapeFromRow(shape) },
-        transitions: {
-            1: {
-                id: 1,
-                start: 0,
-                end: 1,
-                dest: shape.id,
-                slots: slotCount,
-                style: "direct",
-                order: "slot",
-                params: null,
-            },
-        },
-        assignments: ids.map((id) => ({
-            id,
-            marcher: id,
-            transition: 1,
-            slot: id - 1,
-            start: 0,
-            end: 1,
-            layer: 0,
-        })),
-    };
-    const resolver = createResolver(snapshot);
-    return ids.map((id) => resolver.positionAt(id, 1));
-};
 
 /**
  * Deletes `rows` (marchers' own page moves, `ownPageMoves`) with their one-slot
@@ -65,8 +20,9 @@ export const sampleShape = (
  * deleted, so the edit makes no vacant slot (D-VACANT). A vacancy already in the last slot, or in
  * a transition sharing a marcher with an inheriting follow-the-leader one, stays (`compact`).
  *
- * An emptied page timeline that a move split off it still shares the range with is kept, empty
- * (UI-25, `oldestOnSharedRange`). Ungrouped marks at the moves' ends let go of `dropLeavers`,
+ * An emptied page move goes too, even where a move drawn by hand shares its range: that move
+ * stays a clip, and the page has no move until marchers are added (owner, 2026-10-18; ADR 0012
+ * §8.2). Ungrouped marks at the moves' ends let go of `dropLeavers`,
  * the marchers the edit clears off them (`dropUngroupedLeavers`). A shape keeps them listed here:
  * off their spots they show as open spots (ADR 0006 §9.1, ADR 0012 §8.4). Clear this page and
  * Remove keyframe take them out of a shape at its own count afterwards
@@ -119,8 +75,5 @@ export const clearOwnPageMoves = async (
     await deleteTimelinesInTransaction({
         tx,
         timelineIds: new Set(emptied),
-        // UI-25: the page's own timeline stays, empty, while a move split off it shares its
-        // range, so that move doesn't become the page's
-        keep: await oldestOnSharedRange(tx, emptied),
     });
 };

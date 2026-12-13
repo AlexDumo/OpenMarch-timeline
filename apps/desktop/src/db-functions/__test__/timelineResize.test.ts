@@ -17,7 +17,6 @@ import {
 import { createTimelineTransitionsInTransaction } from "../timelineTransitions";
 import { createTimelineAssignmentsInTransaction } from "../timelineAssignments";
 import {
-    growOverLayers,
     readTimelineResizeLimits,
     resizeTimeline,
     timelineResizeLimits,
@@ -53,7 +52,6 @@ afterEach(() => stopTimelineResolver());
 const TABLES = [
     schema.marchers,
     schema.timelines,
-    schema.timeline_shapes,
     schema.timeline_transitions,
     schema.timeline_assignments,
     schema.timeline_slot_destinations,
@@ -234,18 +232,8 @@ describe("timelineResizeLimits (pure)", () => {
             });
             expect(limits.startEdge.min.stop).toEqual({ kind: "show" });
             expect(limits.endEdge.max.stop).toEqual({ kind: "show" });
-            const own = [{ id: 7, ...row(1, 8, 16) }];
-            const from = { start: 8, end: 16 };
-            expect(
-                growOverLayers(own, others, from, { start: 8, end: 20 }),
-            ).toEqual(new Map([[7, 1]]));
-            expect(
-                growOverLayers(own, others, from, { start: 8, end: 28 }),
-            ).toEqual(new Map([[7, 3]]));
-            // Shrinking or staying inside grows over nothing
-            expect(
-                growOverLayers(own, others, from, { start: 10, end: 16 }).size,
-            ).toBe(0);
+            // Its level over them is worked out after the edit (ADR 0012 §8.2,
+            // `keepLayersTrueInTransaction`): a page's own move always sits underneath
             // A higher move of the marcher inside this one would be overridden: page moves stop
             // the edge as before
             const guarded = timelineResizeLimits({
@@ -280,14 +268,6 @@ describe("timelineResizeLimits (pure)", () => {
                 taken: [],
             });
             expect(timelineResizeRefusal(limits, 4, 14)).toBeNull();
-            expect(
-                growOverLayers(
-                    [{ id: 7, ...row(1, 4, 12) }],
-                    [pageAbove],
-                    { start: 4, end: 12 },
-                    { start: 4, end: 14 },
-                ).size,
-            ).toBe(0);
         },
     );
 
@@ -632,68 +612,6 @@ describeDbTests("resizing a timeline", (it) => {
         expect(refusalText(error)).toMatch(
             /already covers exactly these counts/,
         );
-    });
-
-    it("refuses landing an older move on a newer page move's exact counts, by resize or clip move (UI-25)", async ({
-        db,
-        marchersAndPages: _,
-    }) => {
-        await converted(db);
-        const [m1, m2, m3] = (
-            await db.select().from(schema.marchers).all()
-        ).map((m) => m.id);
-        const box = (await readPageBoxes(db))[1]!;
-        // The older move shares no marcher with the page's move, so L-4 alone would let it land
-        const older = await addTimeline(db, {
-            marcherId: m1!,
-            start: box.start - 2,
-            end: box.end - 2,
-            layer: 1,
-        });
-        const page = await addTimeline(db, {
-            marcherId: m2!,
-            start: box.start,
-            end: box.end,
-            layer: 1,
-        });
-        expect(older).toBeLessThan(page);
-        const limits = (await readTimelineResizeLimits(db, older))!;
-        expect(limits.taken).toContainEqual({
-            timelineId: page,
-            start: box.start,
-            end: box.end,
-            pageTakeover: true,
-        });
-        const resized = await expectRefused(db, () =>
-            resizeTimeline({
-                db,
-                timelineId: older,
-                start: box.start,
-                end: box.end,
-            }),
-        );
-        expect(refusalText(resized)).toMatch(
-            /make this move the page's own move/,
-        );
-        const moved = await expectRefused(db, () =>
-            shiftTimeline({ db, timelineId: older, delta: 2 }),
-        );
-        expect(refusalText(moved)).toMatch(
-            /make this move the page's own move/,
-        );
-        // A newer move may still land on the page's counts (L-4): it stays a clip
-        const newer = await addTimeline(db, {
-            marcherId: m3!,
-            start: box.end,
-            end: box.end + box.end - box.start,
-            layer: 1,
-        });
-        await shiftTimeline({
-            db,
-            timelineId: newer,
-            delta: box.start - box.end,
-        });
-        expect(await rangeOf(db, newer)).toEqual([box.start, box.end]);
     });
 
     it("writes nothing for an unchanged range (an edge dropped where it started)", async ({
