@@ -59,7 +59,8 @@ export interface ShapeWalkWritten {
  * route. The members' end spots are the caller's to write first (`walkShapeRound`). A member whose
  * walk can't be made walks straight to its spot, as before: no move of its own ending there that
  * it starts, its move not starting at or after the shape's mark, not in the shape there, or one
- * the path writer would refuse (a shared spot, follow-the-leader).
+ * the path writer would refuse on the row picked here (a shared spot, follow-the-leader, taken
+ * over at its start), which the path is written on, never another of its rows in the move.
  */
 export async function writeShapeWalksInTransaction({
     tx,
@@ -101,6 +102,7 @@ export async function writeShapeWalksInTransaction({
         .all();
     const sites: (Pick<WalkSite, "link" | "lane" | "marcherId"> & {
         timelineId: number;
+        assignmentId: number;
     })[] = [];
     for (const marcherId of ids) {
         // The row that plays at the count: the top layer's, then the latest to start
@@ -120,6 +122,7 @@ export async function writeShapeWalksInTransaction({
             link,
             marcherId,
             timelineId: mine.transition.timeline_id,
+            assignmentId: mine.row.id,
             lane: {
                 transitionId: mine.transition.id,
                 slot: mine.row.slot_index,
@@ -139,9 +142,11 @@ export async function writeShapeWalksInTransaction({
     });
     const written = await setExactPathsInTransaction({
         tx,
+        // On the row picked here, so the path and its link are on the same lane
         paths: toWrite.map(({ site, path }) => ({
             timelineId: site.timelineId,
             marcherId: site.marcherId!,
+            assignmentId: site.assignmentId,
             path,
         })),
         skipRefused: true,

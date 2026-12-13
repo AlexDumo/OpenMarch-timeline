@@ -27,7 +27,12 @@ import { drawRoute } from "../timelineRoutes";
 import { resizeTimeline } from "../timelineResize";
 import { splitTimelineAtBeat } from "../timelineSplitAtBeat";
 import { walksAreTrue, SHAPE_WALK_ROLE } from "../shapeWalkUpkeep";
-import { walkShapeRound } from "../timelineShapeWalk";
+import {
+    walkShapeRound,
+    writeShapeWalksInTransaction,
+} from "../timelineShapeWalk";
+import { createTimelineAssignmentsInTransaction } from "../timelineAssignments";
+import { createTimelineTransitionsInTransaction } from "../timelineTransitions";
 import {
     CENTER,
     circle,
@@ -398,6 +403,93 @@ describeDbTests("Walk round a shape: the data", (it) => {
             params: { most: N * MAX_WALK_LAPS },
         });
         expect(await links(db)).toEqual([]);
+    });
+
+    it("a member with two rows in the move gets its path on the row the walk picked, or none", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { shapeKey, members } = await placeCircle(db);
+        const { b } = await moves(db);
+        // A second row of the first member's in the walk's move, from its start, ending a count
+        // early and older than the row ending where the walk lands (that one written again): its
+        // first row in the move isn't the one the walk picks, and plays on top of it (L-3)
+        const m = members[0]!;
+        const A = schema.timeline_assignments;
+        const walked = (await db
+            .select()
+            .from(A)
+            .innerJoin(
+                schema.timeline_transitions,
+                eq(schema.timeline_transitions.id, A.transition_id),
+            )
+            .where(
+                and(
+                    eq(A.marcher_id, m),
+                    eq(schema.timeline_transitions.timeline_id, b.id),
+                ),
+            )
+            .get())!.timeline_assignments;
+        const other = await transactionWithHistory(db, "addRow", async (tx) => {
+            await tx.delete(A).where(eq(A.id, walked.id));
+            const [transition] = await createTimelineTransitionsInTransaction({
+                tx,
+                newTransitions: [
+                    {
+                        timelineId: b.id,
+                        startBeat: b.start_beat,
+                        endBeat: b.end_beat,
+                        slotCount: 1,
+                        destination: {
+                            kind: "individual",
+                            points: [[spots[3]!.x, spots[3]!.y]],
+                        },
+                    },
+                ],
+            });
+            await createTimelineAssignmentsInTransaction({
+                tx,
+                newAssignments: [
+                    {
+                        marcherId: m,
+                        transitionId: transition!.id,
+                        slotIndex: 0,
+                        startBeat: b.start_beat,
+                        endBeat: b.end_beat - 1,
+                        layer: 0,
+                    },
+                    {
+                        marcherId: m,
+                        transitionId: walked.transition_id,
+                        slotIndex: walked.slot_index,
+                        startBeat: walked.start_beat,
+                        endBeat: walked.end_beat,
+                        layer: 1,
+                    },
+                ],
+            });
+            return transition!.id;
+        });
+        const done = await transactionWithHistory(db, "walk", (tx) =>
+            writeShapeWalksInTransaction({
+                tx,
+                shapeKey,
+                endBeat: b.end_beat,
+                spots: 3,
+                marcherIds: members,
+            }),
+        );
+        // The row the walk picked is taken over at its start: that member walks straight, and
+        // its path isn't written on the other row, unlinked
+        expect(done.straight).toEqual([{ marcherId: m, reason: "refused" }]);
+        expect(done.walking).toHaveLength(N - 1);
+        const L = schema.timeline_lanes;
+        const lanes = await db.select().from(L).all();
+        expect(lanes).toHaveLength(N - 1);
+        expect(lanes.some((l) => l.transition_id === other)).toBe(false);
+        const linked = new Set((await links(db)).map((l) => l.route_id));
+        expect(lanes.filter((l) => !linked.has(l.route_id))).toEqual([]);
+        expect(await walksAreTrue(db)).toEqual([]);
     });
 
     it("walksAreTrue finds a deliberately stale path", async ({
