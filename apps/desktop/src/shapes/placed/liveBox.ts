@@ -9,7 +9,7 @@ import {
 import { changeFiles, type BoxParams } from "../box/boxGeometry";
 import { samePivot, type ShapeFrame } from "../frame/frame";
 import { pivotOf } from "../frame/pivot";
-import { drawnTurnOf } from "../frame/drawnTurn";
+import { sameDrawnTurn } from "../frame/drawnTurn";
 import {
     centerPivot,
     dragShape,
@@ -164,7 +164,7 @@ function sameShape(kind: AnyToolKind, spots: number, a: unknown, b: unknown) {
         sameFrame(kind.frameOf(a, spots), kind.frameOf(b, spots)) &&
         samePivot(pivotOf(a), pivotOf(b)) &&
         // Turned a whole turn round is the same frame, but a move to it wheels (#355)
-        drawnTurnOf(a) === drawnTurnOf(b) &&
+        sameDrawnTurn(a, b) &&
         layoutOf(kind, a, spots) === layoutOf(kind, b, spots) &&
         // A line's corner moves inside the same frame (#524)
         JSON.stringify(kind.outline?.(a, spots)) ===
@@ -179,10 +179,20 @@ function sameShape(kind: AnyToolKind, spots: number, a: unknown, b: unknown) {
 export const clearLiveSelection = (live: LiveBox): LiveBox =>
     live.selected ? { ...live, selected: null } : live;
 
-/** Whether `params` lays `box` out on a new lattice, so its members are laid out again */
+/** How a closed shape is filled, as text to compare; empty for an open kind */
+const fillOf = (kind: AnyToolKind, params: unknown, spots: number): string => {
+    const d = distributionOf(kind, params, spots);
+    return d ? JSON.stringify(d) : "";
+};
+
+/**
+ * Whether `params` fills `box` on a new lattice, so its members are dealt out again. Only the fill
+ * counts here, not {@link layoutOf}'s other numbers: a Line's slant or rows apart, or a group's
+ * stretch, moves members along with their spots.
+ */
 export const newLayout = (box: PlacedBox, params: unknown): boolean =>
-    layoutOf(box.kind, params, box.spots) !==
-    layoutOf(box.kind, box.params, box.spots);
+    fillOf(box.kind, params, box.spots) !==
+    fillOf(box.kind, box.params, box.spots);
 
 /**
  * A click as the field editor tells it: `double` for a double-click's second click, and `ownFirst`

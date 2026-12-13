@@ -331,6 +331,26 @@ describe("a closed line's loop", () => {
         }
     });
 
+    it.each([16, 48, 80])(
+        "follows a smooth curve %i steps across within a hundredth of a step",
+        (steps) => {
+            const k = (steps * STEP) / 80;
+            // A tight bend at the near point, where arcs a set length apart strayed most
+            const blob = closedLine(
+                [
+                    { x: 0, y: 0 },
+                    { x: 80 * k, y: 0 },
+                    { x: 40 * k, y: 10 * k },
+                ],
+                1,
+            );
+            for (const n of [4, 12]) {
+                const loop = expectLoopThrough(curveTool, blob, n);
+                expect(worstOff(loop, toLine(blob))).toBeLessThan(STEP / 100);
+            }
+        },
+    );
+
     it("has none open, or filled", () => {
         const { closed: _closed, ...open } = square;
         expect(lineTool.loop!(open, 6)).toBeNull();
@@ -377,6 +397,28 @@ describe("a closed arc's loop", () => {
             expect(worstOff(loop, toLine(p))).toBeLessThan(STEP / 100);
         }
     });
+
+    it.each([16, 48, 80])(
+        "follows an ellipse %i steps across within a hundredth of a step",
+        (steps) => {
+            const wide = withBend(
+                {
+                    points: [
+                        { x: 0, y: 0, tension: 0 },
+                        { x: steps * STEP, y: 0, tension: 0 },
+                    ],
+                    spacing: { mode: "fit" },
+                },
+                200,
+            );
+            // Stretched four times as deep as round: its ends bend sharpest
+            const p = withEnds(withStretch(wide, 4), "circle");
+            for (const n of [4, 12]) {
+                const loop = expectLoopThrough(arcTool, p, n);
+                expect(worstOff(loop, toLine(p))).toBeLessThan(STEP / 100);
+            }
+        },
+    );
 
     it("has none open", () => {
         expect(arcTool.loop!(arc(120), 6)).toBeNull();

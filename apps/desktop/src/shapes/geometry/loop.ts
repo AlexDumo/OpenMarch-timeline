@@ -40,13 +40,26 @@ const MAX_BULGE = 1 / 2;
 const NO_LENGTH = 1e-9;
 
 /**
- * How finely an ellipse is followed: an arc for at most this much of it, in radians of its angle.
- * Small enough that the arcs stay within a hair of it.
+ * How finely an ellipse is followed to begin with: an arc for at most this much of it, in radians
+ * of its angle. Each is split again until it's within {@link FIT_TOLERANCE}.
  */
 const ELLIPSE_PIECE = Math.PI / 24;
 
-/** How many arcs a smooth curve's whole segment is followed in */
+/** How many arcs a smooth curve's whole segment is followed in to begin with, split as an ellipse's */
 const CUBIC_PIECES = 24;
+
+/**
+ * How far an arc following an ellipse or a smooth curve may stray from it, in field units: a
+ * thousandth of a unit. A field unit is two inches (`FieldProperties.PIXELS_PER_INCH`), so that's
+ * under a hundredth of any step of a fifth of an inch or more: about 1/11000 of an 8-to-5 step.
+ */
+export const FIT_TOLERANCE = 1e-3;
+
+/** How many times an arc is halved at most to come within {@link FIT_TOLERANCE} */
+const MAX_SPLITS = 12;
+
+/** Where along an arc's stretch it's measured against the curve, as shares of the stretch */
+const MEASURED = [1 / 8, 1 / 4, 3 / 8, 5 / 8, 3 / 4, 7 / 8];
 
 const xyOf = ({ x, y }: XY): XY => ({ x, y });
 
@@ -72,6 +85,60 @@ export function bulgeThrough(a: XY, m: XY, b: XY): number {
     const atM = Math.atan2(Math.abs(cross(ma, mb)), dot(ma, mb));
     const k = Math.tan((Math.PI - atM) / 2) / 2;
     return Math.sign(side) * Math.min(MAX_BULGE, k);
+}
+
+/**
+ * How far `p` is from the arc from `a` through `m` to `b`: from its circle, or from the chord when
+ * the three are in line
+ */
+function offArc(a: XY, m: XY, b: XY, p: XY): number {
+    const ab = sub(b, a);
+    const am = sub(m, a);
+    const d = 2 * cross(ab, am);
+    const c2 = dot(ab, ab);
+    if (Math.abs(d) <= 1e-12 * c2) {
+        const c = Math.sqrt(c2);
+        return c < NO_LENGTH
+            ? Math.hypot(p.x - a.x, p.y - a.y)
+            : Math.abs(cross(ab, sub(p, a))) / c;
+    }
+    // The circle's center, from `a`
+    const m2 = dot(am, am);
+    const ux = (am.y * c2 - ab.y * m2) / d;
+    const uy = (ab.x * m2 - am.x * c2) / d;
+    const r = Math.hypot(ux, uy);
+    return Math.abs(Math.hypot(p.x - a.x - ux, p.y - a.y - uy) - r);
+}
+
+/**
+ * The arcs following the curve `point` from `s0` (at `from`) to `s1` (at `to`): one through its
+ * middle, halved until each is within {@link FIT_TOLERANCE} of it everywhere it's measured
+ */
+function fitted(
+    point: (s: number) => XY,
+    s0: number,
+    s1: number,
+    from: XY,
+    to: XY,
+    splits = 0,
+): { at: XY; bulge: number }[] {
+    const sm = (s0 + s1) / 2;
+    const m = point(sm);
+    const bulge = bulgeThrough(from, m, to);
+    const off =
+        Math.abs(bulge) >= MAX_BULGE
+            ? Infinity
+            : Math.max(
+                  ...MEASURED.map((f) =>
+                      offArc(from, m, to, point(s0 + (s1 - s0) * f)),
+                  ),
+              );
+    if (off <= FIT_TOLERANCE || splits >= MAX_SPLITS)
+        return [{ at: to, bulge }];
+    return [
+        ...fitted(point, s0, sm, from, m, splits + 1),
+        ...fitted(point, sm, s1, m, to, splits + 1),
+    ];
 }
 
 /** A leg to `at`, its bulge left out when it's straight */
@@ -134,7 +201,7 @@ function segmentEnd(segment: Segment): XY {
 /**
  * The legs along `segment` from `from` (`a` along it) to `to` (`b` along it), `point` giving the
  * place `s` along the whole path: straight, its own arcs (split where one turns more than a half
- * circle), or the nearest arcs along an ellipse or a curve
+ * circle), or arcs along an ellipse or a curve, each within {@link FIT_TOLERANCE} of it
  */
 function piece(
     segment: Segment,
@@ -160,20 +227,23 @@ function piece(
                     Math.ceil(Math.abs(segment.sweep * share) / ELLIPSE_PIECE),
                 )
               : Math.max(1, Math.ceil(CUBIC_PIECES * share));
-    const legs: LoopLeg[] = [];
+    const arcs: { at: XY; bulge: number }[] = [];
     let start = from;
     for (let k = 1; k <= parts; k++) {
         const s0 = a + ((b - a) * (k - 1)) / parts;
         const s1 = a + ((b - a) * k) / parts;
         const end = k === parts ? to : point(s1);
-        const bulge =
-            segment.type === "arc"
-                ? arcBulge((segment.sweep * (s1 - s0)) / length)
-                : bulgeThrough(start, point((s0 + s1) / 2), end);
-        legs.push(leg(end, bulge, k === parts ? slot : undefined));
+        if (segment.type === "arc")
+            arcs.push({
+                at: end,
+                bulge: arcBulge((segment.sweep * (s1 - s0)) / length),
+            });
+        else arcs.push(...fitted(point, s0, s1, start, end));
         start = end;
     }
-    return legs;
+    return arcs.map((arc, i) =>
+        leg(arc.at, arc.bulge, i === arcs.length - 1 ? slot : undefined),
+    );
 }
 
 /** Where a walk round a path is cut: at a spot (its slot), or where a segment ends (its index) */
