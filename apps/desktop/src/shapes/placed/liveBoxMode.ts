@@ -32,6 +32,7 @@ import { commitBox, sameParams } from "./commitBox";
 import {
     clearLiveSelection,
     liveTargets,
+    marcherOn,
     moveLive,
     openLive,
     pickLive,
@@ -1016,7 +1017,8 @@ export class LiveBoxMode implements FieldMode {
             this.scissorsTapped = true;
         }
         this.emit();
-        if (!out.changed && out.enter) this.enterAt(pointer);
+        if (!out.changed && out.enter)
+            this.enterAt(out.enterAt ?? pointer.field);
     }
 
     /**
@@ -1070,6 +1072,8 @@ export class LiveBoxMode implements FieldMode {
                 const check = splitAt(params);
                 return check ? [splitSection(check)] : [];
             },
+            // A point a marcher stands on is the marcher's to a double-click (#1700)
+            { marcherOn: (point) => marcherOn(this.live, point) },
         );
     }
 
@@ -1314,9 +1318,8 @@ export class LiveBoxMode implements FieldMode {
         return hit?.marcherId ?? null;
     }
 
-    /** Goes inside the box at the member nearest `pointer` */
-    private enterAt(pointer: FieldPointer): void {
-        const at = pointer.field;
+    /** Goes inside the box at the member nearest `at` */
+    private enterAt(at: XY): void {
         let best: { id: number; d: number } | null = null;
         for (const m of this.live.box.recipe.members) {
             const d = Math.hypot(m.x - at.x, m.y - at.y);
