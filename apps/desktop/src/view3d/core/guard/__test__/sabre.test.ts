@@ -12,7 +12,7 @@ import {
 } from "../../instruments/arm";
 import { HOLD_STATES, hold, type Hold } from "../../instruments/holds";
 import type { Vec3 } from "../../instruments/mesh";
-import { peakOf } from "../arc";
+import { TOSS_PEAK, peakOf } from "../arc";
 import { GUARD_FAMILIES, guardMoveOf, guardPositionOf, holdOf } from "../index";
 import { PALM, palmOf } from "../pose";
 import {
@@ -381,6 +381,36 @@ describe("the blade toss (first take, 2026-12-12)", () => {
             turns: "setting",
             turnSign: 1,
         });
+    });
+
+    it("takes a 1 to a 3: a number stored past that plays as the 3, and passes the move checks", () => {
+        expect(BLADE.air!.peaks).toEqual(TOSS_PEAK.slice(0, 3));
+        const c = ctx(BLADE, 2, 3);
+        // stored as a 7 (an old show, or a cue written by hand): the same samples as the 3
+        for (const stored of [4, 7, 10])
+            for (let t = -1.5; t <= 2; t += 1 / 8)
+                expect(
+                    sampleMove(BLADE, { ...c, turns: stored }, t),
+                    `stored ${stored} t=${t}`,
+                ).toEqual(sampleMove(BLADE, c, t));
+        expect(turnsSeen(BLADE, { ...c, turns: 7 }, 2)).toBeCloseTo(
+            turnsSeen(BLADE, c, 2),
+            6,
+        );
+        expect(
+            naturalCounts(
+                BLADE,
+                { from: RIGHT_FLAT, to: RIGHT_FLAT, turns: 7 },
+                0.5,
+            ),
+        ).toBe(
+            naturalCounts(
+                BLADE,
+                { from: RIGHT_FLAT, to: RIGHT_FLAT, turns: 3 },
+                0.5,
+            ),
+        );
+        checkMove(BLADE, { from: RIGHT_FLAT, to: RIGHT_FLAT, turns: [7] });
     });
 
     it("passes the move checks out of every sabre position, as a 1, a 2 and a 3, at their natural lengths and a count either side", () => {

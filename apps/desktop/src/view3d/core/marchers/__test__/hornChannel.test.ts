@@ -663,6 +663,111 @@ describe("planHornChannel: staying in the catch position (owner, 2026-12-12)", (
     });
 });
 
+describe("planHornChannel: a toss's number as its row names it", () => {
+    /** The work of `value` thrown as `turns` by a guard performer handed `piece` on count 0. */
+    const tossed = (piece: string, value: string, turns: number) =>
+        works(
+            eventsOf(
+                [
+                    {
+                        id: 9,
+                        type: "equipment",
+                        beatId: 100,
+                        value: `builtin:equipment.${piece}`,
+                        marcherIds: [1],
+                    },
+                    cue(1, 5, value, { length: 3, settings: { turns } }),
+                ],
+                "Color Guard",
+            ),
+        )[0].work;
+
+    it("is the number the toss plays: no higher than the piece's own table goes", () => {
+        // a flag toss goes to a 4, a sabre blade toss to a 3: a number stored past that plays as
+        // the last. A row is named from these fields (`workRowName`): the same work is the same row.
+        expect(tossed("flag", "builtin:flag.toss", 9)).toEqual(
+            tossed("flag", "builtin:flag.toss", 4),
+        );
+        expect(tossed("flag", "builtin:flag.toss", 9)?.turns).toBe(4);
+        expect(tossed("sabre", "builtin:sabre.bladeToss", 7)).toEqual(
+            tossed("sabre", "builtin:sabre.bladeToss", 3),
+        );
+        expect(tossed("sabre", "builtin:sabre.bladeToss", 7)?.turns).toBe(3);
+        // a piece with the whole table keeps its number
+        expect(tossed("rifle", "builtin:rifle.toss", 9)?.turns).toBe(9);
+        expect(tossed("sabre", "builtin:sabre.toss", 9)?.turns).toBe(9);
+    });
+});
+
+describe("planHornChannel: a momentary value with no move", () => {
+    /** A show's own momentary Position value: no guard move plays it. */
+    const POSE = {
+        id: "custom:rifle.pose",
+        type: "position" as const,
+        name: "Pose",
+        label: "Pose",
+        fits: ["rifle" as const],
+        natural: "momentary" as const,
+        locked: true,
+        defaultLength: 2,
+    };
+    const planned = (cues: CueInput[]) => {
+        const segments = compileCues({
+            beats: Array.from({ length: COUNTS }, (_, i) => ({
+                id: 100 + i,
+                duration: 0.5,
+            })),
+            marchers: [{ id: 1, section: "Rifle", carries: "rifle" }],
+            cues,
+            sections: [],
+            values: [POSE],
+        }).segments(1, "position");
+        return {
+            segments,
+            events: planHornChannel(segments, {
+                defaultState: "up",
+                secondsPerCount: () => 0.5,
+            }),
+        };
+    };
+
+    it("keeps the hold underneath: no move, no change, over the default and over a position", () => {
+        const { segments, events } = planned([
+            cue(1, 6, POSE.id, { length: 2 }),
+        ]);
+        // the compile does give it a momentary segment
+        expect(
+            segments.some((s) => s.kind === "momentary" && s.value === POSE.id),
+        ).toBe(true);
+        expect(works(events)).toEqual([]);
+        expect(new Set(events.map((e) => e.state))).toEqual(new Set(["up"]));
+        wellFormed(events);
+
+        const over = planned([
+            cue(1, 2, "builtin:rifle.vertical"),
+            cue(2, 6, POSE.id, { length: 2 }),
+        ]).events;
+        expect(works(over)).toEqual([]);
+        for (const c of [5, 6, 7, 8, 9, 12])
+            expect(over[hornEventAt(over, c)].state, `count ${c}`).toBe(
+                "rifle.vertical",
+            );
+        wellFormed(over);
+    });
+
+    it("stays in a catch position through it", () => {
+        const { events } = planned([
+            toss(1, 5),
+            cue(2, 9, POSE.id, { length: 2 }),
+        ]);
+        expect(works(events)).toHaveLength(1);
+        for (const c of [7, 9, 10, 11, 14])
+            expect(events[hornEventAt(events, c)].state, `count ${c}`).toBe(
+                "rifle.rightFlat",
+            );
+    });
+});
+
 describe("planHornChannel: a momentary position", () => {
     it("after a catch goes back to the catch position, not to the position the toss replaced", () => {
         // vertical from 2; a toss on 5 caught on 7; left flat on 10 for 2 counts. The compile

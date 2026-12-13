@@ -26,6 +26,7 @@ import {
     naturalSeconds,
     playedLength,
     sampleMove,
+    tossNumberOf,
     type MoveContext,
     type MoveSample,
 } from "@/view3d/core/guard/sample";
@@ -323,7 +324,8 @@ function tossFacts(
                 balance,
             )[1],
         );
-    const turns = ctx.turns ?? 1;
+    // the number it plays: no higher than the piece's own table goes
+    const turns = tossNumberOf(move, ctx.turns);
     const seconds = length * secondsPerCount;
     const natural = naturalSeconds(move, ctx);
     const share = seconds / natural;
