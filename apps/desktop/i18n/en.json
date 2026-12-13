@@ -1293,7 +1293,31 @@
             "custom": "Custom",
             "football": "Football",
             "grid": "Grid",
-            "label": "Field Template"
+            "label": "Field Template",
+            "names": {
+                "HIGH_SCHOOL_FOOTBALL_FIELD_NO_END_ZONES": "High school football field (no end zones)",
+                "COLLEGE_FOOTBALL_FIELD_NO_END_ZONES": "College football field (no end zones)",
+                "PRO_FOOTBALL_FIELD_NO_END_ZONES": "Pro football field (no end zones)",
+                "HIGH_SCHOOL_FOOTBALL_FIELD_WITH_END_ZONES": "High school football field (with end zones)",
+                "COLLEGE_FOOTBALL_FIELD_WITH_END_ZONES": "College football field (with end zones)",
+                "PRO_FOOTBALL_FIELD_WITH_END_ZONES": "Pro football field (with end zones)",
+                "INDOOR_40x60_8to5": "Indoor 40x60 - 24-inch steps",
+                "INDOOR_45x90_8to5": "Indoor 45x90 - 24-inch steps",
+                "INDOOR_50x70_8to5": "Indoor 50x70 - 24-inch steps",
+                "INDOOR_50x80_8to5": "Indoor 50x80 - 24-inch steps",
+                "INDOOR_50x90_8to5": "Indoor 50x90 - 24-inch steps",
+                "INDOOR_55x80_8to5": "Indoor 55x80 - 24-inch steps",
+                "INDOOR_60x90_8to5": "Indoor 60x90 - 24-inch steps",
+                "INDOOR_40x60_6to5": "Indoor 40x60 - 6 to 5 Steps",
+                "INDOOR_45x90_6to5": "Indoor 45x90 - 6 to 5 Steps",
+                "INDOOR_50x70_6to5": "Indoor 50x70 - 6 to 5 Steps",
+                "INDOOR_50x80_6to5": "Indoor 50x80 - 6 to 5 Steps",
+                "INDOOR_50x90_6to5": "Indoor 50x90 - 6 to 5 Steps",
+                "INDOOR_55x80_6to5": "Indoor 55x80 - 6 to 5 Steps",
+                "INDOOR_60x90_6to5": "Indoor 60x90 - 6 to 5 Steps",
+                "SOUNDSPORT_8to5": "SoundSport - 8 to 5 steps",
+                "SOUNDSPORT_6to5": "SoundSport - 6 to 5 steps"
+            }
         },
         "fieldType": {
             "label": "Field type"
@@ -1927,21 +1951,27 @@
             "audioSyncFailed": "Revision uploaded, but audio sync failed: {msg}",
             "backgroundSyncFailed": "Revision uploaded, but background image sync failed: {msg}",
             "initialTitle": "Initial revision",
+            "leftOutDismiss": "Got it",
+            "missingAndSimplifiedOnPhones": "Uploaded, but {missing} won't show on phones and {simplified} will look simpler, because part of the show couldn't be sent.",
+            "missingOnPhones": "Uploaded, but {names} won't show on phones because part of the show couldn't be sent.",
             "newTitleLabel": "New revision title",
             "noProductionLinked": "No OTM production linked. Set OTM production in workspace settings.",
+            "partSimplifiedOnPhones": "Uploaded, but part of the show couldn't be sent, so it will look simpler on phones.",
             "preparing": "Preparing...",
             "publishButton": "Publish to mobile app",
             "publishing": "Publishing to mobile app...",
             "pushButton": "Push to Mobile App",
             "pushing": "Pushing to Mobile App...",
+            "simplifiedMore": "{count, plural, one {# more} other {# more}}",
+            "simplifiedOnPhones": "Uploaded, but {names} will look simpler on phones because part of their drill couldn't be sent.",
             "titlePlaceholder": "Describe what changed...",
             "titleRequired": "Please provide a revision title",
             "uploadFailed": "Upload failed: {error}",
             "uploadFailedGeneric": "Upload failed. Check console for details.",
             "uploadFailedUnknown": "Unknown error",
+            "uploadSuccess": "Upload successful",
             "uploadingAudio": "Uploading audio...",
             "uploadingImage": "Uploading image...",
-            "uploadSuccess": "Upload successful",
             "validatingAudio": "Validating audio..."
         },
         "revisions": {
@@ -2576,6 +2606,20 @@
         "shortcuts.category.timeline": "Timeline",
         "shortcuts.category.ui": "Interface",
         "shortcuts.description": "Change the keys for any action. Changes apply right away.",
+        "shortcuts.family.nudgeSizes": "More nudge sizes ({count})",
+        "shortcuts.family.selectHolding": "Select by equipment ({count})",
+        "shortcuts.family.setEquipment": "Set equipment ({count})",
+        "shortcuts.filter.all": "All",
+        "shortcuts.filter.changed": "Changed",
+        "shortcuts.filter.label": "Shortcuts to list",
+        "shortcuts.keySearch.clear": "Clear key search",
+        "shortcuts.keySearch.listening": "Press a key, or <keys></keys> to cancel",
+        "shortcuts.keySearch.none": "Nothing is bound to <keys></keys>.",
+        "shortcuts.keySearch.noneChanged": "None of the shortcuts you changed use <keys></keys>.",
+        "shortcuts.keySearch.showing": "Shortcuts on <keys></keys>",
+        "shortcuts.keySearch.start": "Find shortcuts by pressing a key",
+        "shortcuts.noChangedResults": "None of the shortcuts you changed match your search.",
+        "shortcuts.noChanges": "No shortcuts changed yet. A shortcut you change is listed here, where you can reset it.",
         "shortcuts.noResults": "No shortcuts match your search.",
         "shortcuts.reassign": "Reassign",
         "shortcuts.remove": "Remove {binding}",
@@ -2817,7 +2861,9 @@
                 "title": "Recalculate who goes where, by least travel",
                 "titleInOrder": "Recalculate who goes where, in order along the line",
                 "alreadyInOrder": "Who goes where is already in order along the line",
-                "byHand": "Who goes where is set by hand, so Recalculate keeps it. Change it in the Who goes where menu."
+                "byHand": "Who goes where is set by hand, so Recalculate keeps it. Change it in the Who goes where menu.",
+                "titleFit": "Recalculate who goes where, by best fit",
+                "alreadyFit": "Who goes where is already the best fit"
             },
             "scrubTip": "{label}: click to type, drag to change",
             "snapTip": "Snap to the nearest half step",
@@ -2857,7 +2903,11 @@
                 "readout": "Biggest step {biggest} · {crossings, plural, =0 {no paths cross} one {# pair of paths crosses} other {# pairs of paths cross}}",
                 "readoutNoSteps": "{crossings, plural, =0 {No paths cross} one {# pair of paths crosses} other {# pairs of paths cross}}",
                 "hand": "By hand",
-                "handHint": "Manually defined: click or drag through marchers, then through their spots in the same order. Right-click a pair to take it back."
+                "handHint": "Manually defined: click or drag through marchers, then through their spots in the same order. Right-click a pair to take it back.",
+                "handSet": "By hand · {count} set",
+                "fit": "Best fit",
+                "fitHint": "Turns the form to face the new shape, then takes the shortest walks. Skips answers where marchers would walk through each other.",
+                "readoutCollisions": "{collisions, plural, =0 {Nobody passes within a step of anyone} one {# pair passes within a step of each other} other {# pairs pass within a step of each other}}"
             },
             "drawHintFor": "Drag on the field to draw {shape, select, block {a box} circle {a circle} line {a line} curve {a curve} arc {an arc} other {a shape}} · <keys></keys> to cancel",
             "drawPointsHintFor": "Drag on the field to draw {shape, select, line {a line} curve {a curve} arc {an arc} other {a shape}}, or click point after point · <keys></keys> to cancel",
@@ -2871,7 +2921,8 @@
             "drawOnHint": "Click for a point or drag to draw on · Right-click or <keys></keys> takes it back · Double-click or <enter></enter> to finish · <esc></esc> to cancel",
             "drawOnHintClick": "Click for a point or drag to draw on · Right-click takes it back · Double-click or <enter></enter> to finish · <esc></esc> to cancel",
             "pick": {
-                "done": "Done"
+                "done": "Done",
+                "undo": "Undo"
             },
             "preview": {
                 "label": "Preview",
@@ -3217,7 +3268,8 @@
             },
             "placeError": "Couldn't place the shape",
             "ring": {
-                "hint": "Click a shape, or anywhere else to close"
+                "hint": "Click a shape, or anywhere else to close",
+                "hintTouch": "Tap a shape, or anywhere else to close"
             },
             "section": {
                 "title": "Shapes"
@@ -5277,6 +5329,7 @@
             "selectPerformers": "Select its performers",
             "markLabel": "{name}: {value}, {where}",
             "menuHeading": "{value} · {name}",
+            "menuWhere": "{where} · {groups, plural, one {# group} other {# groups}}",
             "forCounts": "{count, plural, one {For # count} other {For # counts}}",
             "dragStart": "Drag to change where it starts",
             "dragEnd": "Drag to change where it ends",
