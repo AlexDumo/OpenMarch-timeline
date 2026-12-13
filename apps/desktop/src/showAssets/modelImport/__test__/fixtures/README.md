@@ -68,11 +68,14 @@ the fraction of near coverage missing from the far view.
 
 The Node fixture codec generates placeholder textures. The test checks the
 serialized primitive, material and texture sampler layouts against the Light
-copy. Rendered texture fidelity and GPU frame time are outside this measurement.
+copy, less its occlusion texture, which the far copy goes without. Rendered texture fidelity and GPU frame time are outside this measurement.
 
 At baseline `3d13d7a1b`, the far copies had 17,961 triangles for CarConcept and
 7,490 for ToyCar. The weighted permissive simplifier reduced them to 2,246 and
 1,897, respectively. Worst-view silhouette overlap went from 95.37% to 95.07%
-for CarConcept and from 93.45% to 98.45% for ToyCar. The Detailed GLBs had the
+for CarConcept and from 93.45% to 98.45% for ToyCar. Keeping texture seams more
+than a quarter of the texture apart, cutting torn shading seams again and
+dropping occlusion (#1473) left 2,290 and 1,898 triangles, with worst-view
+overlap 95.35% and 97.32%. The Detailed GLBs had the
 same SHA-256 digests before and after. A trial with the sloppy simplifier
 reduced the scaffold's poles to eight triangles each, below their floor of 12.

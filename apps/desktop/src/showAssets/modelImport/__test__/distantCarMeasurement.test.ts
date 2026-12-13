@@ -111,7 +111,8 @@ function framing(triangles: ColoredTriangle[]): ColoredTriangle[] {
     }));
 }
 
-function partLayouts(scene: Scene) {
+// The far copy goes without baked occlusion (#1473)
+function partLayouts(scene: Scene, occlusion = true) {
     return sceneNodes(scene).flatMap((node) =>
         (node.getMesh()?.listPrimitives() ?? [])
             .filter((primitive) => primitiveTriangles(primitive) > 0)
@@ -133,13 +134,19 @@ function partLayouts(scene: Scene) {
                         }),
                     textures:
                         material &&
-                        listTextureInfoByMaterial(material).map((info) => [
-                            info.getTexCoord(),
-                            info.getMagFilter(),
-                            info.getMinFilter(),
-                            info.getWrapS(),
-                            info.getWrapT(),
-                        ]),
+                        listTextureInfoByMaterial(material)
+                            .filter(
+                                (info) =>
+                                    occlusion ||
+                                    info !== material.getOcclusionTextureInfo(),
+                            )
+                            .map((info) => [
+                                info.getTexCoord(),
+                                info.getMagFilter(),
+                                info.getMinFilter(),
+                                info.getWrapS(),
+                                info.getWrapT(),
+                            ]),
                 };
             }),
     );
@@ -161,7 +168,7 @@ it.skipIf(!dir).each(["CarConcept.gltf", "ToyCar.glb"])(
         const far = sceneOf(await readGlb(parts.distant));
         expect(parts.light).toBeDefined();
         const light = sceneOf(await readGlb(parts.light!));
-        expect(partLayouts(far)).toEqual(partLayouts(light));
+        expect(partLayouts(far)).toEqual(partLayouts(light, false));
         expect(sceneTriangles(near)).toBe(sidecar.triangles);
         expect(sceneTriangles(far)).toBe(sidecar.distantTriangles);
         const nearTriangles = worldTriangles(near);
