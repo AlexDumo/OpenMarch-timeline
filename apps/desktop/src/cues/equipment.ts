@@ -154,6 +154,7 @@ export function landOn({
     length,
     value,
     matches = (c) => c.value === value,
+    sameKind = (c) => c.length === length,
     marcherIds,
     except,
     relabelFor,
@@ -164,6 +165,11 @@ export function landOn({
     type?: string;
     beatId: number;
     length: number | null;
+    /**
+     * Whether a cue there is of the kind that lands: the same length by default; for Position,
+     * lasting or momentary whatever the length (`position.ts`)
+     */
+    sameKind?: (cue: DatabaseCue) => boolean;
     value: string;
     /** Whether a cue there sets the same thing, so they join it; the same value by default */
     matches?: (cue: DatabaseCue) => boolean;
@@ -172,20 +178,20 @@ export function landOn({
     relabelFor: (marcherIds: readonly number[]) => string | null;
     plan: EquipmentSet;
 }): DatabaseCue | null {
-    const sameKind = cues.filter(
+    const there = cues.filter(
         (c) =>
             c.id !== except &&
             c.type === type &&
             c.beatId === beatId &&
-            c.length === length,
+            sameKind(c),
     );
-    const target = sameKind
+    const target = there
         .filter(matches)
         .reduce<DatabaseCue | null>(
             (newest, c) => (newest === null || c.id > newest.id ? c : newest),
             null,
         );
-    for (const cue of sameKind) {
+    for (const cue of there) {
         if (cue === target) continue;
         const rest = editedPerformers(cue, marcherIds, "remove");
         if (rest === null) continue;
@@ -318,23 +324,33 @@ export function planCueChange({
     if (
         cue.type !== "equipment" &&
         cue.type !== "facing" &&
-        cue.type !== "visible"
+        cue.type !== "visible" &&
+        cue.type !== "position"
     ) {
         plan.modifiedCues.push(fields);
         return plan;
     }
-    // A Facing cue joins one that sets the same angle and turn (#993)
+    // A Facing cue joins one that sets the same angle and turn (#993); a Position cue one that
+    // does the same for as long (#1297), and it meets every cue of its kind there, lasting or
+    // momentary, whatever their lengths
     const moved = { ...cue, transition };
+    const position = cue.type === "position";
     const target = landOn({
         cues,
         type: cue.type,
         beatId,
         length,
         value: cue.value,
+        ...(position && {
+            sameKind: (c: DatabaseCue) =>
+                (c.length === null) === (length === null),
+        }),
         matches:
             cue.type === "facing"
                 ? (c) => sameSetting(c, moved)
-                : (c) => c.value === cue.value,
+                : position
+                  ? (c) => sameSetting(c, moved) && c.length === length
+                  : (c) => c.value === cue.value,
         marcherIds: cue.marcherIds,
         except: cue.id,
         relabelFor,
@@ -526,6 +542,12 @@ function whoLeaves(
         if (other.id === cue.id || other.type !== cue.type) return false;
         if (cue.type === "equipment" || cue.type === "visible")
             return other.beatId === cue.beatId && other.length === cue.length;
+        // Position: their other cue of its kind there, lasting or momentary (#1297)
+        if (cue.type === "position")
+            return (
+                other.beatId === cue.beatId &&
+                (other.length === null) === (cue.length === null)
+            );
         if (cue.type !== "facing") return false;
         const there = countOf(other.beatId);
         return (

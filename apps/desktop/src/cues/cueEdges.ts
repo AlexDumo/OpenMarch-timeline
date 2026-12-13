@@ -81,6 +81,7 @@ export function cueEdgeDrag({
     previous = null,
     delta,
     first = 1,
+    momentaryOnly = false,
 }: {
     edge: "start" | "end";
     cue: CueSpan;
@@ -88,6 +89,11 @@ export function cueEdgeDrag({
     nextMomentary?: number | null;
     previous?: number | null;
     delta: number;
+    /**
+     * A toss or spin (fork #1297): it always has a length, so its end dragged to `until` stops
+     * there and it stays momentary
+     */
+    momentaryOnly?: boolean;
     /** The earliest beat a cue can start on (home and the first beat are one moment) */
     first?: number;
 }): CueEdgeResult {
@@ -100,7 +106,8 @@ export function cueEdgeDrag({
             nextMomentary > cue.start
         )
             next = Math.min(next, nextMomentary);
-        return next >= until
+        if (momentaryOnly) next = Math.min(next, until);
+        return next >= until && !momentaryOnly
             ? { start: cue.start, length: null, end: until }
             : { start: cue.start, length: next - cue.start, end: next };
     }
@@ -132,6 +139,7 @@ export function endAtCount({
     countOf,
     count,
     showEnd,
+    momentaryOnly = false,
 }: {
     cues: readonly DatabaseCue[];
     cue: DatabaseCue;
@@ -139,6 +147,8 @@ export function endAtCount({
     count: number;
     /** The show's last count: a lasting cue with nothing after it runs to here */
     showEnd: number;
+    /** A toss or spin: it stays momentary where another cue would last (`cueEdgeDrag`) */
+    momentaryOnly?: boolean;
 }): { readonly length: number | null } | { readonly refused: EndRefusal } {
     const start = countOf(cue.beatId);
     if (start === undefined || count <= start)
@@ -153,6 +163,7 @@ export function endAtCount({
         until,
         nextMomentary: near.nextMomentary,
         delta: count - end,
+        momentaryOnly,
     });
     if (result.end !== count) return { refused: "pastNext" };
     if (result.length === cue.length) return { refused: "endsThere" };
