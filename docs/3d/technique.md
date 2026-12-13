@@ -491,6 +491,14 @@ per height class, loaded only for a show with percussion.
   palms face in toward the body. The hand mesh can't move its fingers, so
   the 3D View shows a blade hand only as a flat hand in line with the
   forearm until the mesh has fingers ("What the models can't do yet").
+- **In a drop spin the free arm is by the performer's side** (owner,
+  2026-12-12): "the drop spin for flag and rifle, the free arm should be by
+  their side". Whenever a hand is off the piece in `flag.dropSpin` or
+  `rifle.dropSpin`, its arm hangs straight down from the shoulder outside
+  the leg, a relaxed blade hand with the palm to the thigh (`SIDE_ARMS` in
+  `core/guard/pose.ts`). It goes there as the hand lets go and comes back
+  only to take the piece again. `rifle.leftSpin` does the same with the
+  other arm; that is the builder's reading, not the owner's words.
 - While a piece is in the air the arms keep their full thickness: no part
   of an arm may wring about its length or flip half a turn on the way from
   one grip to the next (owner, 2026-12-11; checked for every move in

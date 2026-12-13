@@ -1,6 +1,15 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { add, dot, mul, sub } from "../../instruments/arm";
+import {
+    FOREARM,
+    SHOULDER_L,
+    SHOULDER_R,
+    UPPER_ARM,
+    add,
+    dot,
+    mul,
+    sub,
+} from "../../instruments/arm";
 import { hold, type Hold } from "../../instruments/holds";
 import type { Vec3 } from "../../instruments/mesh";
 import {
@@ -10,7 +19,7 @@ import {
     holdOf,
     type HoldRef,
 } from "../index";
-import { poseOfHold } from "../pose";
+import { palmOf, poseOfHold } from "../pose";
 import { naturalCounts, sampleMove, type MoveContext } from "../sample";
 import { checkMove } from "./checkMove";
 
@@ -290,11 +299,48 @@ describe("the flag drop spin", () => {
         expect(cap(1)).toBeGreaterThan(1.9);
     });
 
-    it("keeps both hands within 0.17 m of the tab's place in front of the belly all the way round", () => {
+    it("keeps a hand that holds the pole within 0.17 m of the tab's place in front of the belly all the way round", () => {
         const BELLY: Vec3 = [0, SPIN_HEIGHT, 0.2];
         for (let t = 0.25; t <= 3.75; t += 1 / 60) {
-            expect(dist(at(t).left.wrist, BELLY)).toBeLessThan(0.17);
-            expect(dist(at(t).right.wrist, BELLY)).toBeLessThan(0.17);
+            const s = sample(t);
+            for (const side of ["right", "left"] as const)
+                if (s.on[side])
+                    expect(dist(s.hold[side].wrist, BELLY)).toBeLessThan(0.17);
+        }
+    });
+
+    it("has the free arm by the performer's side while its hand is off the pole (owner, 2026-12-12)", () => {
+        const REACH = UPPER_ARM + FOREARM;
+        // the left lets go on the way down, the right on the way up: each is down three eighths
+        // of a count after it lets go, until it starts back for the pole on the half count
+        for (const [side, shoulder, from] of [
+            ["left", SHOULDER_L, 0.375],
+            ["right", SHOULDER_R, 1.375],
+            ["left", SHOULDER_L, 2.375],
+            ["right", SHOULDER_R, 3.375],
+        ] as const) {
+            const below: Vec3 = [shoulder[0], shoulder[1] - REACH, shoulder[2]];
+            for (let i = 0; i <= 15; i++) {
+                const t = from + i / 120;
+                const s = sample(t);
+                const arm = s.hold[side];
+                const where = `${side} t=${t.toFixed(3)}`;
+                expect(s.on[side], where).toBe(false);
+                expect(dist(arm.wrist, below), where).toBeLessThan(0.01);
+                // outside the leg, the hand in line with the forearm, its palm to the thigh
+                expect(Math.abs(arm.wrist[0]), where).toBeGreaterThanOrEqual(
+                    Math.abs(shoulder[0]) - 1e-9,
+                );
+                expect(arm.fingers[1], where).toBeLessThan(-0.99);
+                expect(
+                    palmOf(side, arm)[0] * Math.sign(shoulder[0]),
+                    where,
+                ).toBeLessThan(-0.9);
+            }
+            // it leaves as it lets go and is back only to take the pole again
+            expect(sample(from - 0.25).on[side]).toBe(false);
+            expect(sample(from + 0.25).on[side]).toBe(false);
+            expect(sample(from + 0.375).on[side]).toBe(true);
         }
     });
 

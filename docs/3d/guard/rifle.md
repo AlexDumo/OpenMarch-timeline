@@ -89,10 +89,16 @@ rifle spins):
   stays under the grip and the rifle rolls over it;
 - the right palm goes horizontal, vertical, horizontal: flat on the count,
   on its edge a quarter turn on, flat again as the nose comes round;
-- the elbows stay still (the right within 5 cm, the left within 8);
-- the left hand waits just outside the circle the tip goes round, lifts
-  over the tip an eighth of a turn before the count, comes in on top of it
-  and rides it down onto the count.
+- the right elbow stays still (within 5 cm);
+- the free arm is by the performer's side (owner, 2026-12-12: "the drop
+  spin for flag and rifle, the free arm should be by their side"). As the
+  left hand lets go its arm drops straight down outside the leg, a relaxed
+  blade hand, palm to the thigh. It is down by five sixteenths of the turn
+  and stays until nine sixteenths; then it comes back up beside the circle
+  the tip goes round, lifts over the tip an eighth of a turn before the
+  count, comes in on top of it and rides it down onto the count. The trips
+  are inside the limits at every tempo: the limits are per sample of a
+  count, and the arm and move checks pass with none changed.
 
 What it does not show, and why:
 
@@ -115,6 +121,10 @@ a third of its length back from the tip, clockwise as the performer sees
 it; the right hand pushes the butt down. That reading of "left spin" (the
 spin in the left hand, the other way round) is mine; the written technique
 only names it.
+
+The right arm, the free one here, is by the side as the drop spin's left
+is. The owner's ruling names the drop spin; applying it mirrored to the
+left spin is my reading.
 
 The left palm stays flat under the rifle all the way round. In left flat
 the model's left hand is already turned as far as its arm allows, and
@@ -175,7 +185,7 @@ nobody would be holding it.
 1. Right shoulder from the side: the gap between the rifle and the shoulder.
 2. The dip: the right elbow out, the forearm level but pointing forward.
 3. The drop spin: where it turns (right hip, not the center line), the
-   right hand staying on the neck, the left arm's wait out to the side.
+   right hand staying on the neck, the left arm down by the side.
 4. The left spin: whether "left spin" is this, and its flat left palm.
 5. A spin cued over another position spending half a count changing first.
 
@@ -185,10 +195,12 @@ nobody would be holding it.
 - `core/guard/sample.ts`: `sampleEnteredSpin`, used only when a spin sets
   `enters`.
 - `core/guard/pose.ts`: in `changePose`, a hand that is on the piece at one
-  end and whose wrist is more than 0.3 m from the piece's line at the other
-  goes straight through body space instead of being carried in the piece's
-  frame. Carried, an arm hanging at the side swung with the rifle through
-  the chest. No position of another family has such a hand today.
+  end and away from it at the other goes straight through body space
+  instead of being carried in the piece's frame. Carried, an arm hanging at
+  the side swung with the rifle through the chest. "Away" comes in
+  steadily between 0.2 m and 0.4 m from the piece's line, so a hand on its
+  way out to the side changes how it travels without a step. Also
+  `SIDE_ARMS`, the arm by the side that the drop spins' free arm uses.
 - `core/marchers/equipmentSpans.ts` and `window/performers/performerChannel.ts`:
   `heldHornEvents` takes the tempo and reckons a toss's height nudge again
   when a swap cuts its prep.
