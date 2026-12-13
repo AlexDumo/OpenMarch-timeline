@@ -4146,8 +4146,9 @@ A positive `turn` turns +x toward +y: clockwise on screen, since y points down.
   removed frames matches a fresh build bit for bit.
 - R-20 and the exact-path export: a fixed-pivot rider's export is one arc per quarter turn; every
   framed show stays within the tolerances.
-- Parity: the golden, property, fuzz and export suites pass unchanged, a digest of every
-  position, entry, diagnostic, walked path and exact path over the existing shows is identical
-  before and after, and a spy shows the frame code is never called without a frame.
+- Parity: the golden, property, fuzz and export suites pass unchanged, and a spy shows the frame
+  code is never called without a frame. A one-off digest of every position, entry, diagnostic,
+  walked path and exact path over the existing shows was compared before and after when frames
+  were added (and again in review); it isn't kept as a test.
 
 The reference implementation in `docs/timeline/ref/` does not have frames yet.

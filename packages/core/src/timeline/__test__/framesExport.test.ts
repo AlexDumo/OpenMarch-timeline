@@ -132,6 +132,15 @@ describe("R-21 riders as walked pieces (R-20)", () => {
         expect(worstWalkedGap(path, resolver)).toBeLessThan(1e-9);
     });
 
+    it("a turn too small to move the rider exports as standing still, not a zero arc", () => {
+        const A: XY = [110, 10];
+        const host = riders([A], [A], { at: c, to: c, turn: 1e-17 });
+        const resolver = createResolver(host);
+        const path = walkedPathOfMove(host, resolver, 1, 1);
+        expect(path.segments.every((s) => s.kind !== "arc")).toBe(true);
+        expect(() => exactPathsOf(host, resolver)).not.toThrow();
+    });
+
     it("450° draws five quarter-turn arcs, going round once and a quarter", () => {
         const A: XY = [10, 4];
         const turn = (5 * Math.PI) / 2;

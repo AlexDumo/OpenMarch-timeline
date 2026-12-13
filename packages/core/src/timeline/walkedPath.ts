@@ -566,7 +566,14 @@ function framedPieces(
         return shape.kind === "line" && dist(shape.from, shape.to) < EPS_GEOM;
     });
     if (still) {
-        if (frame.turn === 0 || dist(A, frame.at) < EPS_GEOM)
+        // No turn, the marcher is the pivot, or a turn too small to move it (its arc is shorter
+        // than the geometric scale, so R-20 item 6 would drop it and EP-3 refuse it): a line
+        const radius = dist(A, frame.at);
+        if (
+            frame.turn === 0 ||
+            radius < EPS_GEOM ||
+            radius * Math.abs(frame.turn) < EPS_GEOM
+        )
             return [linePiece(0, 1, A, B)];
         const circle = frameCircle(frame, A, EPS_GEOM);
         if (circle)
