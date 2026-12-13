@@ -1,4 +1,8 @@
 import { z } from "zod";
+import {
+    lowestUnusedDrillNumber,
+    nextDrillNumbers,
+} from "@/global/drillNumbers";
 import { inArray } from "drizzle-orm";
 import {
     FieldProperties,
@@ -255,25 +259,22 @@ function planAddEntry(
 
     const year = optionalText(entry.year);
     const notes = optionalText(entry.notes);
-    let nextOrder = entry.start_number ?? 1;
-    const items: PlannedMarcher[] = [];
-
-    for (let j = 0; j < count; j++) {
-        while (taken.has(nextOrder)) nextOrder++;
-        taken.add(nextOrder);
-        items.push({
-            args: {
-                section: sectionObj.name,
-                drill_prefix: prefix,
-                drill_order: nextOrder,
-                ...(name !== null ? { name } : {}),
-                ...(year !== null ? { year } : {}),
-                ...(notes !== null ? { notes } : {}),
-            },
-            ...(resolvedHome.home ? { explicitHome: resolvedHome.home } : {}),
-        });
-        nextOrder++;
-    }
+    const orders = nextDrillNumbers(
+        taken,
+        entry.start_number ?? lowestUnusedDrillNumber(taken),
+        count,
+    );
+    const items: PlannedMarcher[] = orders.map((drill_order) => ({
+        args: {
+            section: sectionObj.name,
+            drill_prefix: prefix,
+            drill_order,
+            ...(name !== null ? { name } : {}),
+            ...(year !== null ? { year } : {}),
+            ...(notes !== null ? { notes } : {}),
+        },
+        ...(resolvedHome.home ? { explicitHome: resolvedHome.home } : {}),
+    }));
     return { items };
 }
 
