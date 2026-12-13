@@ -23,6 +23,10 @@
     mac: {
         target: ["dmg", "zip"],
         artifactName: "${productName}-macos-${arch}.${ext}",
+        // Icon Composer file: the layered glass icon on macOS 26, with a flat .icns made from it
+        // for older macOS. Compiling it needs Xcode 26 or later (actool) on the build machine.
+        // Edit it in Icon Composer (inside Xcode); the layers are cut from the logo SVG.
+        icon: "./build/icon.icon",
         hardenedRuntime: true,
         gatekeeperAssess: true,
         darkModeSupport: true,
