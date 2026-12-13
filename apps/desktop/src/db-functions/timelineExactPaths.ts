@@ -176,15 +176,19 @@ export async function setExactPathInTransaction({
  * {@link setExactPathInTransaction} in the move marcher `marcherId` arrives in at count `beat`
  * (`arrivalRowSql`), for a writer that knows the count a coordinate edit wrote at rather than its
  * move (an `AfterWrite`, which gets the count). Refused as a marcher not in the move when nothing
- * of the marcher's arrives there.
+ * of the marcher's arrives there, or when what arrives doesn't start at `start`, the window the
+ * path was made for: an edit that kept the marcher's end spot writes it no move there, and the
+ * move it still arrives in is another length.
  */
 export async function setExactPathAtCountInTransaction({
     tx,
+    start,
     beat,
     marcherId,
     path,
 }: {
     tx: DbTransaction;
+    start: number;
     beat: number;
     marcherId: number;
     path: ExactPath;
@@ -192,12 +196,12 @@ export async function setExactPathAtCountInTransaction({
     const T = schema.timeline_transitions;
     const A = schema.timeline_assignments;
     const found = await tx
-        .select({ timelineId: T.timeline_id })
+        .select({ timelineId: T.timeline_id, start: T.start_beat })
         .from(A)
         .innerJoin(T, eq(A.transition_id, T.id))
         .where(eq(A.id, sql`${arrivalRowSql(sql`${marcherId}`, sql`${beat}`)}`))
         .get();
-    if (!found)
+    if (!found || Math.abs(found.start - start) > 1e-9)
         refuse(routeRefusal.notInMove(await marcherName(tx, marcherId)));
     return await setExactPathInTransaction({
         tx,
