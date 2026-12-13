@@ -13,14 +13,26 @@
  * - K6 links (`timeline_route_sources`, spec J.1): the group path a Detached copy came from, and
  *   deleting the links that name routes about to go (AP-H3 step 3, AP-R2);
  * - the file version (11) written with a file's first lane (ADR 0017 §9), and the later ones;
- * - EP-T retime (`retimeExactPathsInTransaction`): an exact path keeps its move's length in ticks.
+ * - EP-T retime (`retimeExactPathsInTransaction`): an exact path keeps its move's length in ticks;
+ * - turning shapes' rider lanes (#355, `riderRoutesOf`): not drawn paths, so they never refuse an
+ *   edit (`lanedSlots` leaves them out) and go first where a drawn path would refuse.
  *
  * Standalone on purpose (schema and drizzle only), so the transition and membership procedures
  * can use it without importing the route procedures. The schema comes from the migrations module,
  * not `@/global/database/db`: the in-transaction transition writes import this module, and the
  * main process and the convert-on-open worker (P9.8) must load no renderer module.
  */
-import { and, asc, eq, gte, inArray, isNotNull, or, sql } from "drizzle-orm";
+import {
+    and,
+    asc,
+    eq,
+    gte,
+    inArray,
+    isNotNull,
+    or,
+    sql,
+    type SQLWrapper,
+} from "drizzle-orm";
 import {
     retimeExactPath,
     TICKS_PER_BEAT,
@@ -40,6 +52,7 @@ import {
 } from "@om-electron/database/fileVersion";
 import * as schema from "@om-electron/database/migrations/schema";
 import type { DbConnection, DbTransaction } from "./types";
+import { noteShapeMarksEdited } from "./shapeMarksEdited";
 
 /** A row of `timeline_lanes`. */
 export type DatabaseTimelineLane = typeof schema.timeline_lanes.$inferSelect;
@@ -102,12 +115,109 @@ export async function lanesOfRoute(
 export const slotKey = (transitionId: number, slot: number) =>
     `${transitionId}:${slot}`;
 
-/** The keys of the laned slots among `rows`' transitions. */
+/**
+ * Turning shapes (#355, D1): the routes among `routeIds` that a turning shape's rider walks (a
+ * `recipe` link names them, `shapeTurnUpkeep.ts`), with the shape's key. A rider lane is the
+ * shape's, not a path anyone drew: it doesn't lock Basic and doesn't refuse an edit, which takes
+ * it off first (`dropRiderLanesInTransaction`) for the upkeep to lay again.
+ */
+export async function riderRoutesOf(
+    db: DbConnection | DbTransaction,
+    routeIds: Iterable<number>,
+): Promise<Map<number, number>> {
+    const ids = [...new Set(routeIds)];
+    if (ids.length === 0) return new Map();
+    const S = schema.timeline_route_sources;
+    const rows = await db
+        .select({
+            routeId: S.route_id,
+            shapeKey: sql<number>`json_extract(${S.data}, '$.shapeKey')`,
+        })
+        .from(S)
+        .where(and(eq(S.kind, "recipe"), inArray(S.route_id, ids)))
+        .all();
+    return new Map(rows.map((r) => [r.routeId, Number(r.shapeKey)]));
+}
+
+/** SQL: whether the route `routeId` names is a turning shape's rider's (see `riderRoutesOf`) */
+export const isRiderRouteSql = (routeId: SQLWrapper) =>
+    sql`EXISTS (SELECT 1 FROM timeline_route_sources s WHERE s.route_id = ${routeId} AND s.kind = 'recipe')`;
+
+/**
+ * Takes the rider lanes (see `riderRoutesOf`) off `transitionIds`, or only off `rows`' slots, with
+ * their routes and links, before an edit that would refuse a drawn path there, and notes their
+ * shapes so the upkeep after the edit lays them again wherever they still ride. Returns how many
+ * went.
+ */
+export async function dropRiderLanesInTransaction(
+    tx: DbTransaction,
+    {
+        transitionIds,
+        rows,
+    }: {
+        transitionIds?: Iterable<number>;
+        rows?: readonly { transition_id: number; slot_index: number }[];
+    },
+): Promise<number> {
+    const lanes = await lanesOfTransitions(tx, [
+        ...(transitionIds ?? []),
+        ...(rows ?? []).map((r) => r.transition_id),
+    ]);
+    const riders = await riderRoutesOf(
+        tx,
+        lanes.map((l) => l.route_id),
+    );
+    const only =
+        transitionIds === undefined && rows
+            ? new Set(rows.map((r) => slotKey(r.transition_id, r.slot_index)))
+            : null;
+    const gone = lanes.filter(
+        (l) =>
+            riders.has(l.route_id) &&
+            (!only || only.has(slotKey(l.transition_id, l.slot_index))),
+    );
+    if (gone.length === 0) return 0;
+    noteShapeMarksEdited(
+        tx,
+        gone.map((l) => riders.get(l.route_id)!),
+    );
+    const routeIds = gone.map((l) => l.route_id);
+    const L = schema.timeline_lanes;
+    await tx.delete(L).where(
+        inArray(
+            L.id,
+            gone.map((l) => l.id),
+        ),
+    );
+    await deleteRouteSourcesInTransaction(tx, routeIds);
+    await tx
+        .delete(schema.timeline_routes)
+        .where(inArray(schema.timeline_routes.id, routeIds));
+    return gone.length;
+}
+
+/** The lanes on `transitionIds` that are drawn paths: every lane but a turning shape's rider's */
+export async function drawnLanesOfTransitions(
+    db: DbConnection | DbTransaction,
+    transitionIds: Iterable<number>,
+): Promise<DatabaseTimelineLane[]> {
+    const lanes = await lanesOfTransitions(db, transitionIds);
+    const riders = await riderRoutesOf(
+        db,
+        lanes.map((l) => l.route_id),
+    );
+    return lanes.filter((l) => !riders.has(l.route_id));
+}
+
+/**
+ * The keys of the slots among `rows`' transitions that walk a drawn path: a lane that isn't a
+ * turning shape's rider (see `riderRoutesOf`).
+ */
 export async function lanedSlots(
     db: DbConnection | DbTransaction,
     rows: readonly { transition_id: number }[],
 ): Promise<Set<string>> {
-    const lanes = await lanesOfTransitions(
+    const lanes = await drawnLanesOfTransitions(
         db,
         rows.map((r) => r.transition_id),
     );
