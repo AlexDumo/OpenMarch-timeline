@@ -32,6 +32,7 @@ import { FOLLOW_KEY, POV_KEY, useFollowStore } from "../camera/followStore";
 import { useView3dSceneStore } from "../sceneStore";
 import { setAutoOpen, useAutoOpenSetting } from "./autoOpenSetting";
 import { QUALITY_MODES } from "../qualityPreference";
+import { extraEffectsBlock } from "../extraEffectsPreference";
 import { RESOLUTIONS } from "../renderPrefs";
 import { type ControlScheme } from "../camera/controlScheme";
 import ControlSchemePicker from "../camera/ControlSchemePicker";
@@ -230,6 +231,7 @@ export function SettingsPanel({
                     />
                     <AutoOpenRow />
                     <QualityRow />
+                    <ExtraEffectsRow />
                     <ResolutionRow />
                     <ControlsRow />
                     <FollowRows />
@@ -452,6 +454,41 @@ function QualityRow() {
                 {hint}
             </p>
         </Row>
+    );
+}
+
+/**
+ * Extra effects (`extraEffectsPreference.ts`): off unless turned on here, and
+ * disabled, with the reason under it, where they can't draw. The switch keeps
+ * showing the saved choice, which comes back with High quality.
+ */
+function ExtraEffectsRow() {
+    const { t } = useTranslate();
+    const on = useView3dSceneStore((s) => s.extraEffects);
+    const setOn = useView3dSceneStore((s) => s.setExtraEffects);
+    const block = useView3dSceneStore(extraEffectsBlock);
+    return (
+        <div className="flex flex-col gap-6">
+            <Row label={t("view3d.extraEffects.label")}>
+                <Switch
+                    checked={on}
+                    onCheckedChange={setOn}
+                    disabled={block !== null}
+                    aria-label={t("view3d.extraEffects.label")}
+                    aria-describedby="view3d-extra-effects-hint"
+                    data-testid="view3d-extra-effects"
+                />
+            </Row>
+            <p
+                id="view3d-extra-effects-hint"
+                className="text-sub text-text/60"
+                data-testid="view3d-extra-effects-hint"
+            >
+                {block
+                    ? t(`view3d.extraEffects.${block}`)
+                    : t("view3d.extraEffects.description")}
+            </p>
+        </div>
     );
 }
 

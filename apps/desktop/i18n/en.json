@@ -4341,6 +4341,13 @@
             "useHigh": "Use High",
             "keepLow": "Keep Low"
         },
+        "extraEffects": {
+            "label": "Extra effects",
+            "description": "Light beams in the air, drifting dust and soft contact shadows. For computers with a powerful graphics card.",
+            "software": "Not available because graphics run in software here.",
+            "autoLowered": "Off while Automatic quality is on Low. Choose High to use extra effects.",
+            "lowQuality": "Off at Low quality. Choose High or Automatic to use extra effects."
+        },
         "playback": {
             "label": "Playback"
         },
