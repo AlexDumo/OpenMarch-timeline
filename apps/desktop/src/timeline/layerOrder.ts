@@ -6,6 +6,9 @@
  *   every move drawn by hand where they overlap. Base rows rank among themselves by L-2 and L-3.
  * - **L-2:** between two overlapping rows of one marcher of the same kind, the later start wins.
  * - **L-3:** on the same start, the shorter wins; the longer one resumes after it.
+ * - **A cut never changes who plays** (ADR 0012 §8.2, 2026-12-13): L-2 and L-3 read a row's rank
+ *   counts, the start and end of the row it was cut from (`rankStart`, `rankEnd`), where a cut
+ *   set them, else its own.
  * - **L-4:** two rows of one marcher of the same kind over exactly the same counts can't be ranked,
  *   so an edit that would make them is refused (`E-ARGS`, `LayerClash`).
  * - **L-5:** a row's layer is 0 if it beats no row it overlaps; otherwise one more than the highest
@@ -28,7 +31,17 @@ export interface LayerRow {
     readonly base: boolean;
     /** The layer it has now: only `keepWinner` reads it, to rank two rows L-4 can't */
     readonly layer: number;
+    /** The start it ranks from (a cut's later part: the cut row's start); null or absent: `start` */
+    readonly rankStart?: number | null;
+    /** The end it ranks to (a cut's earlier part: the cut row's end); null or absent: `end` */
+    readonly rankEnd?: number | null;
 }
+
+/** The start and end `row` ranks by (L-2, L-3): the row it was cut from, or its own. */
+export const rankSpan = (row: LayerRow): [number, number] => [
+    row.rankStart ?? row.start,
+    row.rankEnd ?? row.end,
+];
 
 /** Two rows of one marcher of the same kind over the same counts (L-4). */
 export interface LayerClash {
@@ -56,8 +69,8 @@ export interface DerivedLayers {
  */
 const rankOrder = (a: LayerRow, b: LayerRow): number =>
     Number(a.base === false) - Number(b.base === false) ||
-    a.start - b.start ||
-    b.end - a.end ||
+    rankSpan(a)[0] - rankSpan(b)[0] ||
+    rankSpan(b)[1] - rankSpan(a)[1] ||
     a.layer - b.layer ||
     a.id - b.id;
 

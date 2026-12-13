@@ -9,6 +9,7 @@ import { readTimelineTables } from "@/timeline/timelineRows";
 import { DbConnection, DbTransaction } from "./types";
 import { transactionWithHistory } from "./history";
 import {
+    keepEndOnCountInTransaction,
     pageNumberOffsetInTransaction,
     readPageGrid,
     withTimelinePageRipple,
@@ -254,7 +255,8 @@ export async function deletePagesWithMoves({
 /**
  * Clears the counts of page box `box` of every move (ADR 0012 §8.2, "Delete page and its moves"):
  * each move crossing one of its edges is cut there (`cutMoveAtBeatInTransaction`, so motion
- * outside the box is unchanged on a direct or arc path), then every transition that lies wholly
+ * outside the box is unchanged on a direct or arc path, and the part before the box keeps its
+ * counts, ending on the cut count, when the page goes: `keepEndOnCountInTransaction`), then every transition that lies wholly
  * inside the box goes with its rows, and so does each timeline that leaves empty, or that was
  * empty and lies inside the box. A follow-the-leader move with a trail across an edge can't be cut
  * yet (AP-T5): its refusal stops the delete.
@@ -272,12 +274,17 @@ export async function clearPageCountsInTransaction(
             .where(and(lt(L.start_beat, edge), gt(L.end_beat, edge)))
             .orderBy(asc(L.id))
             .all();
-        for (const { id } of crossing)
-            await cutMoveAtBeatInTransaction({
+        for (const { id } of crossing) {
+            const cut = await cutMoveAtBeatInTransaction({
                 tx,
                 timelineId: id,
                 beat: edge,
             });
+            // The part before the page ends on the cut count: it doesn't stretch with the page
+            // before when the page goes (ADR 0012 §8.2)
+            if (cut && edge === box.start)
+                keepEndOnCountInTransaction(tx, cut.before.id, edge);
+        }
     }
     const inside = await tx
         .select({ id: T.id })

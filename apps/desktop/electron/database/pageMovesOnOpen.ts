@@ -14,7 +14,7 @@
  * it makes; when it next opens, the guesses find nothing new.
  */
 import type { DatabaseSync } from "node:sqlite";
-import { createResolver } from "@openmarch/core";
+import { createResolver, type Resolver } from "@openmarch/core";
 import { deriveLayers, type LayerRow } from "@/timeline/layerOrder";
 import { readTimelineTables } from "@/timeline/timelineRows";
 import { readPageGrid, type PageGrid } from "@/db-functions/timelinePageGrid";
@@ -95,23 +95,75 @@ export function guessPageMoves(
     return labels;
 }
 
-/** Every marcher's position at every beat, by marcher id. */
-async function positions(
-    db: DB,
-    beats: number,
-): Promise<Map<number, Float64Array>> {
-    const resolver = createResolver((await readTimelineTables(db)).snapshot);
-    const out = new Map<number, Float64Array>();
-    for (const id of resolver.marcherIds()) {
-        const xy = new Float64Array((beats + 1) * 2);
-        for (let beat = 0; beat <= beats; beat++) {
-            const [x, y] = resolver.positionAt(id, beat);
-            xy[beat * 2] = x;
-            xy[beat * 2 + 1] = y;
-        }
-        out.set(id, xy);
+/** Where a span's winner changed, how many points inside it are compared (ends included). */
+const SAMPLES_PER_SPAN = 8;
+
+/**
+ * The marchers whose playback changes when their rows' layers go from each row's `layer` to
+ * `newLayers`, sorted. Only layers change, so playback can differ only over a span (between two
+ * of the marcher's row edges) where a different row plays (R-2: the highest layer running); a
+ * marcher is named when its position differs somewhere in such a span, compared between the two
+ * resolvers at the span's ends and points inside it. Comparing whole counts alone would miss a
+ * change inside one count (an arc and a direct move that meet on every count).
+ *
+ * Pure.
+ */
+export function marchersWhosePlaybackChanges(
+    rows: readonly LayerRow[],
+    newLayers: ReadonlyMap<number, number>,
+    before: Pick<Resolver, "positionAt">,
+    after: Pick<Resolver, "positionAt">,
+): number[] {
+    const byMarcher = new Map<number, LayerRow[]>();
+    for (const row of rows) {
+        const list = byMarcher.get(row.marcherId);
+        if (list) list.push(row);
+        else byMarcher.set(row.marcherId, [row]);
     }
-    return out;
+    const winner = (
+        list: readonly LayerRow[],
+        at: number,
+        layerOf: (r: LayerRow) => number,
+    ) => {
+        let best: LayerRow | undefined;
+        for (const r of list)
+            if (
+                r.start <= at &&
+                at < r.end &&
+                (!best || layerOf(r) > layerOf(best))
+            )
+                best = r;
+        return best?.id;
+    };
+    const changed: number[] = [];
+    for (const [marcherId, list] of byMarcher) {
+        const edges = [...new Set(list.flatMap((r) => [r.start, r.end]))].sort(
+            (a, b) => a - b,
+        );
+        const differs = (a: number, b: number) => {
+            for (let k = 0; k <= SAMPLES_PER_SPAN; k++) {
+                const beat = a + ((b - a) * k) / SAMPLES_PER_SPAN;
+                const [x0, y0] = before.positionAt(marcherId, beat);
+                const [x1, y1] = after.positionAt(marcherId, beat);
+                if (
+                    Math.abs(x0 - x1) > SAME_POSITION ||
+                    Math.abs(y0 - y1) > SAME_POSITION
+                )
+                    return true;
+            }
+            return false;
+        };
+        for (let i = 0; i + 1 < edges.length; i++) {
+            const [a, b] = [edges[i]!, edges[i + 1]!];
+            const was = winner(list, a, (r) => r.layer);
+            const now = winner(list, a, (r) => newLayers.get(r.id) ?? r.layer);
+            if (was !== now && differs(a, b)) {
+                changed.push(marcherId);
+                break;
+            }
+        }
+    }
+    return changed.sort((a, b) => a - b);
 }
 
 /** What `labelPageMovesOnOpen` did, for its tests and the parity check. */
@@ -120,7 +172,7 @@ export interface PageMovesOnOpenReport {
     readonly labelled: ReadonlyMap<number, number>;
     /** Assignments whose layer changed */
     readonly rowsRestacked: number;
-    /** Marchers whose position changed at some beat, sorted */
+    /** Marchers named in the notice, sorted: playback changed by the layers, or `alsoChanged` */
     readonly changedMarchers: readonly number[];
 }
 
@@ -132,11 +184,18 @@ export interface PageMovesOnOpenReport {
 export async function labelPageMovesOnOpen(
     orm: DB,
     rawDb: DatabaseSync,
+    {
+        alsoChanged = [],
+    }: {
+        /** Marchers the open changed another way, named in the same notice (a follow-the-leader
+         * move into a stored shape that became direct, #505) */
+        alsoChanged?: readonly number[];
+    } = {},
 ): Promise<PageMovesOnOpenReport> {
     const begun = !rawDb.isTransaction;
     if (begun) rawDb.exec("BEGIN IMMEDIATE");
     try {
-        const report = await label(orm, rawDb);
+        const report = await label(orm, rawDb, alsoChanged);
         if (begun) rawDb.exec("COMMIT");
         return report;
     } catch (error) {
@@ -148,9 +207,9 @@ export async function labelPageMovesOnOpen(
 async function label(
     orm: DB,
     rawDb: DatabaseSync,
+    alsoChanged: readonly number[],
 ): Promise<PageMovesOnOpenReport> {
     const grid = await readPageGrid(orm);
-    const beats = grid.beatIds.length;
     const rows = {
         timelines: rawDb
             .prepare(
@@ -168,7 +227,7 @@ async function label(
             )
             .all() as unknown as GuessRows["assignments"][number][],
     };
-    const before = await positions(orm, beats);
+    const before = createResolver((await readTimelineTables(orm)).snapshot);
 
     const labelled = guessPageMoves(grid, rows);
     const insert = rawDb.prepare(
@@ -180,8 +239,8 @@ async function label(
     const layerRows = rawDb
         .prepare(
             `SELECT a.id AS id, a.marcher_id AS marcherId, a.start_beat AS start,
-                    a.end_beat AS end, a.layer AS layer,
-                    (p.timeline_id IS NOT NULL) AS base
+                    a.end_beat AS end, a.layer AS layer, a.rank_start_beat AS rankStart,
+                    a.rank_end_beat AS rankEnd, (p.timeline_id IS NOT NULL) AS base
                FROM timeline_assignments a
                JOIN timeline_transitions t ON t.id = a.transition_id
                LEFT JOIN timeline_page_moves p ON p.timeline_id = t.timeline_id`,
@@ -194,6 +253,8 @@ async function label(
                 start: Number(r.start),
                 end: Number(r.end),
                 layer: Number(r.layer),
+                rankStart: r.rankStart == null ? null : Number(r.rankStart),
+                rankEnd: r.rankEnd == null ? null : Number(r.rankEnd),
                 base: Number(r.base) === 1,
             }),
         );
@@ -209,22 +270,21 @@ async function label(
         rowsRestacked++;
     }
 
-    const changedMarchers: number[] = [];
-    if (rowsRestacked > 0) {
-        const after = await positions(orm, beats);
-        for (const [id, xy] of after) {
-            const old = before.get(id);
-            if (
-                !old ||
-                old.some((v, i) => Math.abs(v - xy[i]!) > SAME_POSITION)
-            )
-                changedMarchers.push(id);
-        }
-        changedMarchers.sort((a, b) => a - b);
-        const note = rawDb.prepare(
-            "INSERT OR IGNORE INTO timeline_stacking_notice (marcher_id) VALUES (?)",
-        );
-        for (const id of changedMarchers) note.run(id);
-    }
+    const restacked =
+        rowsRestacked > 0
+            ? marchersWhosePlaybackChanges(
+                  layerRows,
+                  layers,
+                  before,
+                  createResolver((await readTimelineTables(orm)).snapshot),
+              )
+            : [];
+    const changedMarchers = [...new Set([...restacked, ...alsoChanged])].sort(
+        (a, b) => a - b,
+    );
+    const note = rawDb.prepare(
+        "INSERT OR IGNORE INTO timeline_stacking_notice (marcher_id) VALUES (?)",
+    );
+    for (const id of changedMarchers) note.run(id);
     return { labelled, rowsRestacked, changedMarchers };
 }

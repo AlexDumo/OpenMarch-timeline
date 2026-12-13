@@ -779,6 +779,14 @@ export const timeline_assignments = sqliteTable(
         start_beat: integer().notNull(),
         end_beat: integer().notNull(),
         layer: integer().notNull().default(0),
+        /**
+         * A cut never changes who plays (ADR 0012 §8.2, 2026-12-13): the part after a cut ranks
+         * from the start of the row it was cut from (null: its own start), and the part before
+         * ranks to that row's end (null: its own end). Beat ordinals, rewritten with the counts
+         * (§8.1). No CHECK, so 0033 adds them without rebuilding the table.
+         */
+        rank_start_beat: integer(),
+        rank_end_beat: integer(),
     },
     (table) => [
         integerTypeCheck("timeline_assignments", "marcher_id"),

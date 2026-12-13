@@ -1,4 +1,4 @@
-import { and, eq, gt, gte, inArray, lt, sql } from "drizzle-orm";
+import { and, eq, gt, gte, inArray, lt, lte, sql } from "drizzle-orm";
 import { createResolver, validateDestination, type XY } from "@openmarch/core";
 import { schema } from "@/global/database/db";
 import { readTimelineTables } from "@/timeline/timelineRows";
@@ -28,7 +28,10 @@ import {
     moveInSentence,
     moveName,
 } from "@/timeline/timelineRangeWords";
-import { readMoveWords } from "./timelineMoveNames";
+import {
+    pageMoveTimelineInTransaction,
+    readMoveWords,
+} from "./timelineMoveNames";
 import {
     text,
     type TimelineTextArg,
@@ -61,7 +64,7 @@ import {
     takeMarchersOutOfRangeInTransaction,
 } from "./timelineMoveCuts";
 import { leaveShapesOnPageInTransaction, sameBeat } from "./shapeRecipes";
-import { readPageMoveIds } from "./timelinePageMoves";
+import { pageOfBox, readPageMoveIds } from "./timelinePageMoves";
 import {
     keepNextPageInTransaction,
     readNextPageSpots,
@@ -921,6 +924,16 @@ export const moveMarchersInRangeInTransaction = async ({
         for (const [id, t] of fresh) timelineOf.set(id, t);
     }
 
+    // On a page box, a marcher with the page's own moves there but none over the whole box (a
+    // merged page, or Basic's points) keeps them apart (ADR 0012 §8.2)
+    if (box && !clearPage)
+        for (const [marcherId, timelineId] of await ownMoveToFlagInTransaction(
+            tx,
+            grid,
+            range,
+            toMove.map((m) => m.marcherId).filter((id) => !timelineOf.has(id)),
+        ))
+            timelineOf.set(marcherId, timelineId);
     const toAdd = toMove
         .map((m) => m.marcherId)
         .filter((id) => !timelineOf.has(id));
@@ -982,6 +995,76 @@ export const moveMarchersInRangeInTransaction = async ({
     if (passThrough) result.passThrough = passThrough;
     return result;
 };
+
+/**
+ * Where a drag on page box `range` goes for each of `marcherIds` that has the page's own moves
+ * inside the box but none over all of it (ADR 0012 §8.2; a merged page, after its flag was
+ * deleted, or Basic's points): the page's own move that ends at the box's flag, else a new one of
+ * the page's from the marcher's last landing inside the box to the flag, which it joins here. A
+ * marcher's own moves on one page so never overlap, and the drag never runs under the page's
+ * older, shorter moves. Marchers with none of the page's own moves in the box aren't in the map.
+ */
+async function ownMoveToFlagInTransaction(
+    tx: DbTransaction,
+    grid: PageGrid,
+    range: BeatRange,
+    marcherIds: readonly number[],
+): Promise<Map<number, number>> {
+    const out = new Map<number, number>();
+    const pageId = pageOfBox(grid, range);
+    if (marcherIds.length === 0 || pageId === undefined) return out;
+    const a = schema.timeline_assignments;
+    const t = schema.timeline_transitions;
+    const l = schema.timelines;
+    const p = schema.timeline_page_moves;
+    const rows = await tx
+        .select({
+            marcherId: a.marcher_id,
+            end: a.end_beat,
+            timelineId: l.id,
+            timelineEnd: l.end_beat,
+        })
+        .from(a)
+        .innerJoin(t, eq(t.id, a.transition_id))
+        .innerJoin(l, eq(l.id, t.timeline_id))
+        .innerJoin(p, eq(p.timeline_id, l.id))
+        .where(
+            and(
+                inArray(a.marcher_id, [...marcherIds]),
+                gte(l.start_beat, range.start),
+                lte(l.end_beat, range.end),
+            ),
+        )
+        .all();
+    const landing = new Map<number, number>();
+    for (const r of rows) {
+        if (r.end === range.end && r.timelineEnd === range.end)
+            out.set(r.marcherId, r.timelineId);
+        landing.set(
+            r.marcherId,
+            Math.max(landing.get(r.marcherId) ?? 0, r.end),
+        );
+    }
+    const fromLanding = new Map<number, number[]>();
+    for (const [marcherId, from] of landing)
+        if (!out.has(marcherId) && from < range.end)
+            fromLanding.set(from, [
+                ...(fromLanding.get(from) ?? []),
+                marcherId,
+            ]);
+    for (const [from, ids] of fromLanding) {
+        const part = { start: from, end: range.end };
+        const timeline = await pageMoveTimelineInTransaction(tx, part, pageId);
+        await addMarchersToTimelineInTransaction({
+            tx,
+            range: part,
+            marcherIds: ids,
+            into: timeline.id,
+        });
+        for (const id of ids) out.set(id, timeline.id);
+    }
+    return out;
+}
 
 /**
  * **Keep Page N as a stop** (research/ownership/10-cross-page-windows.md §4.1, named "Only change

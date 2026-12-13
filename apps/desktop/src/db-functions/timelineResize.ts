@@ -11,6 +11,7 @@ import {
     liftToTemporaryLayersInTransaction,
 } from "./timelineLayers";
 import { ensureCountsInTransaction } from "./endlessCounts";
+import { clearRankEdgesInTransaction } from "./timelineAssignments";
 
 /**
  * Resizing a move: dragging a clip's start or end edge changes its timeline's range
@@ -409,6 +410,20 @@ export async function resizeTimelineInTransaction({
     // A move may run past the show's end; the counts it lands on are stored (endless counts)
     await ensureCountsInTransaction({ tx, through: end });
     await setTimelineRangeInTransaction({ tx, timelineId, start, end });
+    // A part of a cut move whose edge the designer moves ranks from that edge again (ADR 0012
+    // §8.2: a cut never changes who plays, until the designer moves the part)
+    if (start !== from.start)
+        await clearRankEdgesInTransaction(
+            tx,
+            inputs.own.filter((a) => a.start === from.start).map((a) => a.id),
+            { start: true, end: false },
+        );
+    if (end !== from.end)
+        await clearRankEdgesInTransaction(
+            tx,
+            inputs.own.filter((a) => a.end === from.end).map((a) => a.id),
+            { start: false, end: true },
+        );
     await deriveLayersInTransaction(tx, [
         ...new Set(inputs.own.map((a) => a.marcherId)),
     ]);

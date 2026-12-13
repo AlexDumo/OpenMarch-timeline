@@ -1833,6 +1833,20 @@
                     "notNull": true,
                     "autoincrement": false,
                     "default": 0
+                },
+                "rank_start_beat": {
+                    "name": "rank_start_beat",
+                    "type": "integer",
+                    "primaryKey": false,
+                    "notNull": false,
+                    "autoincrement": false
+                },
+                "rank_end_beat": {
+                    "name": "rank_end_beat",
+                    "type": "integer",
+                    "primaryKey": false,
+                    "notNull": false,
+                    "autoincrement": false
                 }
             },
             "indexes": {

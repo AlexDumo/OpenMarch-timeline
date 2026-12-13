@@ -48,7 +48,10 @@ import { transactionWithHistory } from "./history";
 import { assertValid, mapDbErrors, refuse } from "./timelineErrors";
 import { readMoveWords } from "./timelineMoveNames";
 import { createTimelineTransitionsInTransaction } from "./timelineTransitionsInTransaction";
-import { createTimelineAssignmentsInTransaction } from "./timelineAssignments";
+import {
+    createTimelineAssignmentsInTransaction,
+    rankOfPart,
+} from "./timelineAssignments";
 import {
     exactRouteGeometry,
     markArcsInTransaction,
@@ -1000,6 +1003,7 @@ export async function writeRouteCutBeforeInTransaction(
                 startBeat: row.start_beat,
                 endBeat: end,
                 layer: row.layer,
+                ...rankOfPart(row, row.start_beat, end),
             },
         ],
     });

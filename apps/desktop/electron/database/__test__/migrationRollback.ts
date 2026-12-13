@@ -138,8 +138,35 @@ const ROUTE_DDL_PIECES = [
     `,\n\tCONSTRAINT "timeline_transitions_route_id_type_check" CHECK(route_id IS NULL OR typeof(route_id) = 'integer'),\n\tCONSTRAINT "timeline_transitions_route_check" CHECK(path_style <> 'route' OR (route_id IS NOT NULL AND dest_shape_id IS NULL AND slot_count = 1))`,
 ];
 
-/** Rebuilds `timeline_transitions` as it was before 0024 (no routes), keeping its rows and ids. */
+/** Drops the rank columns 0033 adds to `timeline_assignments`, where the file has them. */
+const dropRankColumns = (db: DatabaseSync) => {
+    const columns = new Set(
+        (
+            db
+                .prepare(
+                    "SELECT name FROM pragma_table_info('timeline_assignments')",
+                )
+                .all() as { name: string }[]
+        ).map((c) => c.name),
+    );
+    // The undo triggers name every column; the open makes them again
+    for (const { name } of db
+        .prepare(
+            "SELECT name FROM sqlite_schema WHERE type = 'trigger' AND tbl_name = 'timeline_assignments' AND sql LIKE '%rank_%'",
+        )
+        .all() as { name: string }[])
+        db.exec(`DROP TRIGGER "${name}"`);
+    for (const column of ["rank_start_beat", "rank_end_beat"])
+        if (columns.has(column))
+            db.exec(`ALTER TABLE timeline_assignments DROP COLUMN ${column}`);
+};
+
+/**
+ * Rebuilds `timeline_transitions` as it was before 0024 (no routes), keeping its rows and ids, and
+ * drops the rank columns a converting open adds with the routes (`CONVERTER_SCHEMA_MIGRATION_TAGS`).
+ */
 export const rollBackRoutesSchema = (db: DatabaseSync) => {
+    dropRankColumns(db);
     let { sql } = db
         .prepare(
             "SELECT sql FROM sqlite_schema WHERE name = 'timeline_transitions'",
@@ -321,6 +348,7 @@ ROLLBACKS[PAGE_MOVES_MIGRATION.idx] = rollBackPageMoves;
 function rollBackPageMoves(db: DatabaseSync) {
     dropTriggers(db);
     dropTables(db, ["timeline_stacking_notice", "timeline_page_moves"]);
+    dropRankColumns(db);
     const before = schemaThrough(
         migrationAt(PAGE_MOVES_MIGRATION.idx - 1).when,
     );

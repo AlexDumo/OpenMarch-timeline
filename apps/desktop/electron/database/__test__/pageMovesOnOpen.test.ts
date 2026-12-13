@@ -12,9 +12,15 @@ import { getOrm } from "../db";
 import { DrizzleMigrationService } from "../services/DrizzleMigrationService";
 import { convertFileOnOpen } from "../convertOnOpen";
 import { guessPageMoves, labelPageMovesOnOpen } from "../pageMovesOnOpen";
+import { createResolver } from "@openmarch/core";
 import { readPageGrid } from "@/db-functions/timelinePageGrid";
+import { readTimelineTables } from "@/timeline/timelineRows";
 import type { DbConnection } from "@/db-functions/types";
 import { migrationsFolder } from "./convertOnOpenFixtures";
+import {
+    PAGE_MOVES_MIGRATION,
+    rollBackMigrationsFrom,
+} from "./migrationRollback";
 
 describe("guessPageMoves", () => {
     const grid = {
@@ -172,18 +178,27 @@ describe("labelPageMovesOnOpen", () => {
                 end: number,
                 to: [number, number],
                 layer: number,
+                bulge: number | null = null,
             ) => {
                 const timeline = run(
                     "INSERT INTO timelines (name, start_beat, end_beat) VALUES (NULL, ?, ?)",
                     start,
                     end,
                 );
-                const transition = run(
-                    "INSERT INTO timeline_transitions (timeline_id, path_style, order_mode, slot_count, start_beat, end_beat) VALUES (?, 'direct', 'inherit', 1, ?, ?)",
-                    timeline,
-                    start,
-                    end,
-                );
+                const transition =
+                    bulge === null
+                        ? run(
+                              "INSERT INTO timeline_transitions (timeline_id, path_style, order_mode, slot_count, start_beat, end_beat) VALUES (?, 'direct', 'inherit', 1, ?, ?)",
+                              timeline,
+                              start,
+                              end,
+                          )
+                        : run(
+                              `INSERT INTO timeline_transitions (timeline_id, path_style, path_params, order_mode, slot_count, start_beat, end_beat) VALUES (?, 'arc', '{"bulge":${bulge}}', 'inherit', 1, ?, ?)`,
+                              timeline,
+                              start,
+                              end,
+                          );
                 run(
                     "INSERT INTO timeline_slot_destinations (transition_id, slot_index, x, y) VALUES (?, 0, ?, ?)",
                     transition,
@@ -207,10 +222,38 @@ describe("labelPageMovesOnOpen", () => {
             const kept = marcher();
             move(kept, p1!.start, p2!.end, [90, 20], 1);
             move(kept, p1!.start + 2, p1!.end, [20, 70], 2);
+            // An arc over two counts on top of a direct move over its second count to the same
+            // spot: they meet on every count, but halfway through the second the arc is off the
+            // line, so playback changes between counts
+            const curved = marcher();
+            const s = p1!.start;
+            move(curved, s, s + 2, [40, 40], 2, 0.5);
+            move(curved, s + 1, s + 2, [40, 40], 1);
+            const curvedBefore = createResolver(
+                (
+                    await readTimelineTables(
+                        getOrm(db) as unknown as DbConnection,
+                    )
+                ).snapshot,
+            );
 
             const report = await labelPageMovesOnOpen(getOrm(db), db);
             expect(report.rowsRestacked).toBeGreaterThan(0);
-            expect(report.changedMarchers).toEqual([flipped]);
+            const curvedAfter = createResolver(
+                (
+                    await readTimelineTables(
+                        getOrm(db) as unknown as DbConnection,
+                    )
+                ).snapshot,
+            );
+            for (const beat of [s, s + 1, s + 2])
+                expect(curvedAfter.positionAt(curved, beat)).toEqual(
+                    curvedBefore.positionAt(curved, beat),
+                );
+            expect(curvedAfter.positionAt(curved, s + 1.5)).not.toEqual(
+                curvedBefore.positionAt(curved, s + 1.5),
+            );
+            expect(report.changedMarchers).toEqual([flipped, curved]);
             expect(
                 (
                     db
@@ -219,7 +262,7 @@ describe("labelPageMovesOnOpen", () => {
                         )
                         .all() as { marcher_id: number }[]
                 ).map((r) => Number(r.marcher_id)),
-            ).toEqual([flipped]);
+            ).toEqual([flipped, curved]);
             // The later start is on top now
             const layers = db
                 .prepare(
@@ -230,5 +273,180 @@ describe("labelPageMovesOnOpen", () => {
         } finally {
             db.close();
         }
+    });
+});
+
+/**
+ * 0033 and the labelling after it run in one transaction (review of #1739): an open stopped part
+ * way leaves the file as it was, and the next open runs it all again, labels included. Whether
+ * the labels were written is the migration's journal row, never a table's presence.
+ */
+describe("0033 is crash-safe", () => {
+    let dir: string;
+    let file: string;
+    let flipped: number;
+
+    const count = (db: DatabaseSync, sql: string, ...args: number[]) =>
+        Number((db.prepare(sql).get(...args) as { n: number }).n);
+    const hasTable = (db: DatabaseSync, name: string) =>
+        count(
+            db,
+            `SELECT count(*) AS n FROM sqlite_schema WHERE type = 'table' AND name = '${name}'`,
+        ) > 0;
+    const migrate = async (db: DatabaseSync) =>
+        await new DrizzleMigrationService(
+            getOrm(db),
+            db,
+        ).applyPendingMigrations(migrationsFolder);
+
+    /** small.dots opened as the app opens it, then put back before 0033 with two drawn moves the
+     * old layers stack against the rule. */
+    beforeEach(async () => {
+        dir = fs.mkdtempSync(path.join(os.tmpdir(), "page-moves-crash-"));
+        file = path.join(dir, "small.dots");
+        fs.copyFileSync(path.resolve(__dirname, "v017-files/small.dots"), file);
+        let db = new DatabaseSync(file);
+        const result = await convertFileOnOpen(
+            file,
+            db,
+            migrationsFolder,
+            { backupPath: "" },
+            {
+                backup: () => ({ ok: true, backupPath: "", userVersion: 7 }),
+            },
+        );
+        expect(result.status).toBe("converted");
+        db.close();
+        db = new DatabaseSync(file);
+        await migrate(db);
+        db.close();
+        rollBackMigrationsFrom(file, PAGE_MOVES_MIGRATION.idx);
+        db = new DatabaseSync(file);
+        try {
+            const grid = await readPageGrid(
+                getOrm(db) as unknown as DbConnection,
+            );
+            const box = grid.pages.slice(1).find((p) => p.end - p.start >= 4)!;
+            const run = (sql: string, ...args: number[]) =>
+                Number(db.prepare(sql).run(...args).lastInsertRowid);
+            flipped = run(
+                "INSERT INTO marchers (section, drill_prefix, drill_order) VALUES ('Brass', 'Z', 1)",
+            );
+            // The earlier start on top: the rule plays the later start
+            for (const [start, end, x, layer] of [
+                [box.start, box.end + 8, 80, 2],
+                [box.start + 2, box.end, 10, 1],
+            ] as const) {
+                const timeline = run(
+                    "INSERT INTO timelines (name, start_beat, end_beat) VALUES (NULL, ?, ?)",
+                    start,
+                    end,
+                );
+                const transition = run(
+                    "INSERT INTO timeline_transitions (timeline_id, path_style, order_mode, slot_count, start_beat, end_beat) VALUES (?, 'direct', 'inherit', 1, ?, ?)",
+                    timeline,
+                    start,
+                    end,
+                );
+                run(
+                    "INSERT INTO timeline_slot_destinations (transition_id, slot_index, x, y) VALUES (?, 0, ?, 40)",
+                    transition,
+                    x,
+                );
+                run(
+                    "INSERT INTO timeline_assignments (marcher_id, transition_id, slot_index, start_beat, end_beat, layer) VALUES (?, ?, 0, ?, ?, ?)",
+                    flipped,
+                    transition,
+                    start,
+                    end,
+                    layer,
+                );
+            }
+        } finally {
+            db.close();
+        }
+    });
+    afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+    /** The next open's outcome: labelled, the marcher named, the later start on top. */
+    const expectOpenedRight = async () => {
+        const db = new DatabaseSync(file);
+        try {
+            await migrate(db);
+            expect(hasTable(db, "__new_timeline_transitions")).toBe(false);
+            expect(
+                count(db, "SELECT count(*) AS n FROM timeline_page_moves"),
+            ).toBeGreaterThan(0);
+            expect(
+                (
+                    db
+                        .prepare(
+                            "SELECT marcher_id FROM timeline_stacking_notice",
+                        )
+                        .all() as { marcher_id: number }[]
+                ).map((r) => Number(r.marcher_id)),
+            ).toEqual([flipped]);
+            const layers = db
+                .prepare(
+                    "SELECT layer FROM timeline_assignments WHERE marcher_id = ? ORDER BY start_beat",
+                )
+                .all(flipped) as { layer: number }[];
+            expect(layers.map((r) => Number(r.layer))).toEqual([0, 1]);
+        } finally {
+            db.close();
+        }
+    };
+
+    it.each([
+        [
+            "between the rebuild's copy and its rename",
+            "RENAME TO `timeline_transitions`",
+        ],
+        [
+            "after the new tables are made, before the labels",
+            "INSERT INTO `__drizzle_migrations`",
+        ],
+    ])(
+        "an open stopped %s leaves the file before 0033, and the next open labels it",
+        async (_, stopAt) => {
+            const db = new DatabaseSync(file);
+            try {
+                const exec = db.exec.bind(db);
+                let stopped = false;
+                db.exec = (sql: string) => {
+                    if (!stopped && sql.includes(stopAt)) {
+                        stopped = true;
+                        throw new Error("the app quit here");
+                    }
+                    exec(sql);
+                };
+                await expect(migrate(db)).rejects.toThrow("the app quit here");
+                expect(stopped).toBe(true);
+                db.exec = exec;
+                // Nothing of 0033 stayed: no work table, no labels table, no journal row
+                expect(hasTable(db, "__new_timeline_transitions")).toBe(false);
+                expect(hasTable(db, "timeline_page_moves")).toBe(false);
+                expect(
+                    count(
+                        db,
+                        "SELECT count(*) AS n FROM __drizzle_migrations WHERE created_at = ?",
+                        PAGE_MOVES_MIGRATION.when,
+                    ),
+                ).toBe(0);
+            } finally {
+                db.close();
+            }
+            await expectOpenedRight();
+        },
+    );
+
+    it("a rebuild table an older build left behind doesn't stop the open", async () => {
+        const db = new DatabaseSync(file);
+        try {
+            db.exec("CREATE TABLE `__new_timeline_transitions` (id integer)");
+        } finally {
+            db.close();
+        }
+        await expectOpenedRight();
     });
 });

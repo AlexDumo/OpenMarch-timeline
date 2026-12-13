@@ -15,6 +15,12 @@ export interface NewTimelineAssignmentArgs {
     endBeat: number;
     /** Defaults to 0 */
     layer?: number;
+    /**
+     * The counts the row ranks over when they aren't its own (ADR 0012 §8.2: a cut never changes
+     * who plays). Null or left out: its own start and end.
+     */
+    rankStart?: number | null;
+    rankEnd?: number | null;
 }
 
 export interface ModifiedTimelineAssignmentArgs {
@@ -24,6 +30,26 @@ export interface ModifiedTimelineAssignmentArgs {
     startBeat?: number;
     endBeat?: number;
     layer?: number;
+}
+
+/**
+ * The counts a part `[start, end)` of `row` ranks over (ADR 0012 §8.2: a cut never changes who
+ * plays): the counts `row` ranks over, stored only where they aren't the part's own.
+ */
+export function rankOfPart(
+    row: Pick<
+        DatabaseTimelineAssignment,
+        "start_beat" | "end_beat" | "rank_start_beat" | "rank_end_beat"
+    >,
+    start: number,
+    end: number,
+): { rankStart: number | null; rankEnd: number | null } {
+    const rankStart = row.rank_start_beat ?? row.start_beat;
+    const rankEnd = row.rank_end_beat ?? row.end_beat;
+    return {
+        rankStart: rankStart === start ? null : rankStart,
+        rankEnd: rankEnd === end ? null : rankEnd,
+    };
 }
 
 /**
@@ -51,6 +77,8 @@ export const createTimelineAssignmentsInTransaction = async ({
                     start_beat: a.startBeat,
                     end_beat: a.endBeat,
                     layer: a.layer ?? 0,
+                    rank_start_beat: a.rankStart ?? null,
+                    rank_end_beat: a.rankEnd ?? null,
                 })
                 .returning()
                 .get(),
@@ -103,6 +131,8 @@ export const insertTimelineAssignmentsBulkInTransaction = async ({
                         start_beat: a.startBeat,
                         end_beat: a.endBeat,
                         layer: a.layer ?? 0,
+                        rank_start_beat: a.rankStart ?? null,
+                        rank_end_beat: a.rankEnd ?? null,
                     })),
                 )
                 .run(),
@@ -145,6 +175,26 @@ export const updateTimelineAssignmentsInTransaction = async ({
     }
     return updated;
 };
+
+/**
+ * Lets rows `ids` rank over their own start (`start`) or end (`end`) again: the designer moved
+ * that edge of a part of a cut move (ADR 0012 §8.2).
+ */
+export async function clearRankEdgesInTransaction(
+    tx: DbTransaction,
+    ids: readonly number[],
+    { start, end }: { start: boolean; end: boolean },
+): Promise<void> {
+    if (ids.length === 0 || (!start && !end)) return;
+    const A = schema.timeline_assignments;
+    await tx
+        .update(A)
+        .set({
+            ...(start ? { rank_start_beat: null } : {}),
+            ...(end ? { rank_end_beat: null } : {}),
+        })
+        .where(inArray(A.id, [...ids]));
+}
 
 export const deleteTimelineAssignmentsInTransaction = async ({
     assignmentIds,

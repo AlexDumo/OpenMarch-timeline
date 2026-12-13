@@ -10,7 +10,8 @@ const NAMED = 12;
 
 /**
  * The marchers whose playback changed when the open file's page moves were labelled
- * (`labelPageMovesOnOpen`, ADR 0012 §8.2), as drill numbers in drill order, and empties the list so
+ * (`labelPageMovesOnOpen`, ADR 0012 §8.2) or its follow-the-leader moves into a stored shape became
+ * direct (`convertStoredShapesToSpots`, §8.8), as drill numbers in drill order, and empties the list so
  * the notice shows once. Empty for a file the open didn't change, or one from before the table.
  */
 export async function takeStackingNotice(
@@ -35,8 +36,9 @@ export async function takeStackingNotice(
 }
 
 /**
- * Once a file opens (`fileOpen` becomes true): if labelling its page moves changed how anyone
- * plays (ADR 0012 §8.2, fork #1458), one notice names them.
+ * Once a file opens (`fileOpen` becomes true): if labelling its page moves (ADR 0012 §8.2, fork
+ * #1458) or dropping its stored shapes (§8.8, #505) changed how anyone plays, one notice names
+ * them, in one wording for both causes.
  */
 export function useStackingNoticeOnOpen(fileOpen: boolean) {
     useEffect(() => {

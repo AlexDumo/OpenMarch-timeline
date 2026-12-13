@@ -38,7 +38,10 @@ import {
     refuse,
     TimelineWriteError,
 } from "./timelineErrors";
-import { createTimelineAssignmentsInTransaction } from "./timelineAssignments";
+import {
+    createTimelineAssignmentsInTransaction,
+    rankOfPart,
+} from "./timelineAssignments";
 import {
     lastLegBulge,
     markArcsInTransaction,
@@ -735,6 +738,11 @@ export async function followTrailInTransaction({
                 startBeat: chosen[i]!.assignment.start_beat,
                 endBeat: chosen[i]!.assignment.end_beat,
                 layer: chosen[i]!.assignment.layer,
+                ...rankOfPart(
+                    chosen[i]!.assignment,
+                    chosen[i]!.assignment.start_beat,
+                    chosen[i]!.assignment.end_beat,
+                ),
             })),
         });
         await markTrailModelInTransaction(tx);

@@ -118,11 +118,12 @@ describeDbTests(
             });
 
             // ADR 0012 §8.2: the window crosses page 2's start, so it is cut at 9 and its part inside
-            // page 2 goes. Page 1 takes page 2's box, and the part left runs to its flag (17)
-            expect(await rowsOf(db, a)).toEqual([[1, 17, 0]]);
-            expect(await timelineRanges(db)).toEqual([[1, 17]]);
+            // page 2 goes. Page 1 takes page 2's box, but the part left keeps its counts: it ends
+            // on the cut count, and the marcher stands there
+            expect(await rowsOf(db, a)).toEqual([[1, 9, 0]]);
+            expect(await timelineRanges(db)).toEqual([[1, 9]]);
             const after = await resolverOf(db);
-            for (const beat of [17, 25, 49])
+            for (const beat of [9, 17, 25, 49])
                 expect(after.positionAt(a, beat)).toEqual(cutSpot);
             // Page 1 still shows the spot it showed at its flag (9 then); the window's end spot is
             // gone, so every later page shows something else
@@ -146,9 +147,11 @@ describeDbTests(
             await deletePagesWithMoves({ db, pageIds: new Set([3]) });
 
             // Cut at page 3's start (17), its part inside page 3 goes; page 2 takes page 3's box,
-            // so the part left runs to its flag (25)
-            expect(await rowsOf(db, a!)).toEqual([[1, 25, 0]]);
-            expect((await resolverOf(db)).positionAt(a!, 49)).toEqual(cutSpot);
+            // and the part left keeps its counts, ending on the cut count
+            expect(await rowsOf(db, a!)).toEqual([[1, 17, 0]]);
+            const after = await resolverOf(db);
+            for (const beat of [17, 25, 49])
+                expect(after.positionAt(a!, beat)).toEqual(cutSpot);
         });
 
         it("a move inside the deleted page's box still goes with it, next to a kept window", async ({
@@ -171,7 +174,7 @@ describeDbTests(
 
             await deletePagesWithMoves({ db, pageIds: new Set([2]) });
 
-            expect(await rowsOf(db, a!)).toEqual([[1, 17, 0]]);
+            expect(await rowsOf(db, a!)).toEqual([[1, 9, 0]]);
             expect(await rowsOf(db, b!)).toEqual([]);
             expect((await resolverOf(db)).positionAt(b!, 25)).toEqual(homeB);
         });
@@ -192,13 +195,15 @@ describeDbTests(
 
             await deletePagesWithMoves({ db, pageIds: new Set([2]) });
 
-            // Cut at 9 and 17, the part inside page 2 goes. Page 1 takes page 2's beats, so the
-            // first part runs to 17; the last part keeps the window's end at 25
+            // Cut at 9 and 17, the part inside page 2 goes. Page 1 takes page 2's beats, but the
+            // first part keeps its counts and ends at 9, where the marcher stands until the last
+            // part, which keeps the window's end at 25
             expect(await rowsOf(db, a!)).toEqual([
-                [1, 17, 0],
+                [1, 9, 0],
                 [17, 25, 0],
             ]);
             const after = await resolverOf(db);
+            expect(after.positionAt(a!, 9)).toEqual(cutSpot);
             expect(after.positionAt(a!, 17)).toEqual(cutSpot);
             expect(after.positionAt(a!, 25)).toEqual([300, 200]);
         });
@@ -248,12 +253,16 @@ describeDbTests(
             await deletePagesWithMoves({ db, pageIds: new Set([2]) });
 
             // Page 2's own move goes, and so does the window's part inside page 2 (cut at 9). Page 1
-            // takes page 2's box: its move and the window's first part both run to 17
+            // takes page 2's box, so its own move runs to 17; the window's first part keeps its
+            // counts and ends at 9 (ADR 0012 §8.2), and page 1's move takes the marcher on to its
+            // spot at 17
             expect(await rowsOf(db, a!)).toEqual([
                 [1, 17, 0],
-                [1, 17, 1],
+                [1, 9, 1],
             ]);
-            expect((await resolverOf(db)).positionAt(a!, 17)).toEqual(cutSpot);
+            const after = await resolverOf(db);
+            expect(after.positionAt(a!, 9)).toEqual(cutSpot);
+            expect(after.positionAt(a!, 17)).toEqual([100, 100]);
         });
 
         it("Undo brings the window move back", async ({

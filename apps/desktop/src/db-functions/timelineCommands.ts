@@ -204,6 +204,10 @@ export const shiftTimelineInTransaction = async ({
                 .set({
                     start_beat: a.start_beat + delta,
                     end_beat: a.end_beat + delta,
+                    // Dragged whole, a part of a cut move ranks over its own counts again (ADR
+                    // 0012 §8.2)
+                    rank_start_beat: null,
+                    rank_end_beat: null,
                 })
                 .where(eq(assignments.id, a.id));
 

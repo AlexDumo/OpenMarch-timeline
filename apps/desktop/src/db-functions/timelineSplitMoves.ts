@@ -11,7 +11,10 @@ import {
     type DatabaseTimeline,
 } from "./timelines";
 import { createTimelineTransitionsInTransaction } from "./timelineTransitionsInTransaction";
-import { createTimelineAssignmentsInTransaction } from "./timelineAssignments";
+import {
+    createTimelineAssignmentsInTransaction,
+    rankOfPart,
+} from "./timelineAssignments";
 import {
     marcherLabels,
     type BeatRange,
@@ -437,6 +440,11 @@ export const splitMarchersIntoNewMoveInTransaction = async ({
                 startBeat: assignment.start_beat,
                 endBeat: assignment.end_beat,
                 layer: assignment.layer,
+                ...rankOfPart(
+                    assignment,
+                    assignment.start_beat,
+                    assignment.end_beat,
+                ),
             })),
         });
     }

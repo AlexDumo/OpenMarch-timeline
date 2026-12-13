@@ -23,17 +23,25 @@
 --   `timeline_transitions` is rebuilt (drizzle-kit's rebuild, checked by hand). Every other column
 --   is copied, ids included, so every rowid is kept. I-T5′ now needs a trail route, and the
 --   retired `route` style's CHECK no longer names the column.
+-- - `timeline_assignments.rank_start_beat` and `rank_end_beat` (new, nullable): the counts a
+--   part of a cut move ranks over when they aren't its own (ADR 0012 §8.2: a cut never changes
+--   who plays). Null on every existing row, so nothing ranks differently until a cut sets them;
+--   the count rewrite moves them with the row's own edges (§8.1).
 -- - Undo and redo are cleared on every file. A stored step that updates or deletes a transition
 --   names `dest_shape_id` and would fail to replay; and steps saved before this don't know which
 --   moves are a page's or the worked-out layers, so replaying one could put back a layer the rule
 --   wouldn't give or leave a label naming a timeline that is gone.
 --
--- Its two new tables are made `IF NOT EXISTS`: a v0.1.7 file gets them before its conversion
--- writes labels (`CONVERTER_SCHEMA_MIGRATION_TAGS`), then the whole migration with the other
--- timeline migrations, after 0024 and 0027, whose rebuilds still copy `dest_shape_id`.
--- The migration runner turns foreign keys off around each statement (a converting
--- file defers them instead), so dropping the old table deletes no assignment, destination or
--- lane; the old table's history triggers go with it, and the renderer recreates them on open
+-- Its two new tables are made `IF NOT EXISTS`, and its rank columns are skipped where they
+-- exist: a v0.1.7 file gets them before its conversion writes labels and rows
+-- (`CONVERTER_SCHEMA_MIGRATION_TAGS`), then the whole migration with the other timeline
+-- migrations, after 0024 and 0027, whose rebuilds still copy `dest_shape_id`.
+-- Crash-safe: the runner applies this migration, the stored-shape conversion before it and the
+-- labelling after it in one transaction with its journal row, so a file is either wholly before
+-- it or wholly after it, and the journal row (not a table's presence) says whether the labelling
+-- ran. The rebuild's work table is dropped first anyway, in case an older build left one.
+-- Foreign keys are off for the whole run (a converting file defers them instead), so dropping
+-- the old table deletes no assignment, destination or lane; the old table's history triggers go with it, and the renderer recreates them on open
 -- (`createAllUndoTriggers`); the invariant and change-log triggers and views are rebuilt after
 -- every migration run.
 PRAGMA foreign_keys=OFF;--> statement-breakpoint
@@ -55,6 +63,7 @@ CREATE TABLE IF NOT EXISTS `timeline_stacking_notice` (
 	FOREIGN KEY (`marcher_id`) REFERENCES `marchers`(`id`) ON UPDATE no action ON DELETE cascade
 );
 --> statement-breakpoint
+DROP TABLE IF EXISTS `__new_timeline_transitions`;--> statement-breakpoint
 CREATE TABLE `__new_timeline_transitions` (
 	`id` integer PRIMARY KEY NOT NULL,
 	`timeline_id` integer NOT NULL,
@@ -90,4 +99,6 @@ ALTER TABLE `__new_timeline_transitions` RENAME TO `timeline_transitions`;--> st
 DROP TABLE IF EXISTS `timeline_shapes`;--> statement-breakpoint
 PRAGMA foreign_keys=ON;--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS `timeline_idx_tr_route` ON `timeline_transitions` (`route_id`);--> statement-breakpoint
-CREATE INDEX IF NOT EXISTS `timeline_idx_tr_timeline` ON `timeline_transitions` (`timeline_id`);
+CREATE INDEX IF NOT EXISTS `timeline_idx_tr_timeline` ON `timeline_transitions` (`timeline_id`);--> statement-breakpoint
+ALTER TABLE `timeline_assignments` ADD `rank_start_beat` integer;--> statement-breakpoint
+ALTER TABLE `timeline_assignments` ADD `rank_end_beat` integer;

@@ -466,10 +466,10 @@ describeDbTests("deleting a page with its moves after a flag delete", (it) => {
 
         await deletePagesWithMoves({ db, pageIds: new Set([added.id]) });
         // Both moves cross an edge of 13–21 (ADR 0012 §8.2): each is cut there and its part inside
-        // goes. The page before takes the box, so its part ending at 13 runs on to 21
+        // goes. The page before takes the box, but the part cut at 13 keeps its counts
         expect(await rowsOf(db, m!)).toEqual([
             [1, 9],
-            [9, 21],
+            [9, 13],
             [21, 25],
             [25, 33],
             [33, 41],
@@ -494,15 +494,15 @@ describeDbTests("deleting a page with its moves after a flag delete", (it) => {
             target: { kind: "range", start: 9, end: 25 },
             moves: [{ marcherId: m!, x: 123, y: 456 }],
         });
-        // A drag onto the page's box makes the page's move (ADR 0012 §8.2)
+        // A drag onto the merged box edits the page's own move ending at its flag (ADR 0012 §8.2)
         const labelled = await db.all<[number, number, number | null]>(
             sql`SELECT t.start_beat, t.end_beat, p.page_id FROM timelines t JOIN timeline_page_moves p ON p.timeline_id = t.id WHERE t.start_beat >= 9 AND t.end_beat <= 25 ORDER BY t.id`,
         );
         expect(labelled.map((r) => Object.values(r))).toEqual([
             [9, 17, 3],
             [17, 25, 3],
-            [9, 25, 3],
         ]);
+        expect((await resolverOf(db)).positionAt(m!, 25)).toEqual([123, 456]);
 
         await deletePagesWithMoves({ db, pageIds: new Set([3]) });
         // Every move wholly inside the page's counts goes, the drag's included

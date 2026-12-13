@@ -1,4 +1,4 @@
-import { asc, eq, inArray } from "drizzle-orm";
+import { asc, eq, inArray, sql } from "drizzle-orm";
 import { refuseTrailRows } from "./timelineTrails";
 import {
     createResolver,
@@ -27,6 +27,7 @@ import {
 } from "./timelineTransitionsInTransaction";
 import {
     createTimelineAssignmentsInTransaction,
+    rankOfPart,
     type DatabaseTimelineAssignment,
 } from "./timelineAssignments";
 import {
@@ -447,10 +448,14 @@ async function writeSplit({
     const crossing = rows
         .filter((r) => r.start_beat < beat && beat < r.end_beat)
         .map((r) => r.id);
+    // A cut never changes who plays (ADR 0012 §8.2): the part after still ranks from the start
     if (crossing.length > 0)
         await tx
             .update(A)
-            .set({ start_beat: beat })
+            .set({
+                rank_start_beat: sql`coalesce(${A.rank_start_beat}, ${A.start_beat})`,
+                start_beat: beat,
+            })
             .where(inArray(A.id, crossing));
 
     // 2. A transition nobody takes any more goes
@@ -684,6 +689,7 @@ async function writeFirstHalfTransition(
                 startBeat: f.start,
                 endBeat: f.end,
                 layer: f.row.layer,
+                ...rankOfPart(f.row, f.start, f.end),
             })),
         });
     }

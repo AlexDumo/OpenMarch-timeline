@@ -4112,7 +4112,7 @@
             "movesHidden": "Moves hidden",
             "showMoves": "Show Moves"
         },
-        "stackingNotice": "Moves now stack by one rule: a move drawn by hand plays over a page's own move, and of two moves drawn by hand, the one that starts later plays. {count, plural, one {{marchers} now moves differently in places.} other {{marchers} now move differently in places.}}"
+        "stackingNotice": "Moves now stack by one rule: a move drawn by hand plays over a page's own move, and of two moves drawn by hand, the one that starts later plays. A follow-the-leader move that ended in a shape now goes straight to its spots. {count, plural, one {{marchers} now moves differently in places.} other {{marchers} now move differently in places.}}"
     },
     "titlebar": {
         "menu": "Menu",

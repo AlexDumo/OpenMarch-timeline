@@ -45,6 +45,8 @@ export async function readLayerRows(
             start: a.start_beat,
             end: a.end_beat,
             layer: a.layer,
+            rankStart: a.rank_start_beat,
+            rankEnd: a.rank_end_beat,
             page: p.timeline_id,
         })
         .from(a)
@@ -277,6 +279,23 @@ async function groupWritesPageMoves(
 }
 
 /**
+ * Clears rank counts that say nothing (ADR 0012 §8.2): a `rank_start_beat` at or after the row's
+ * own start, or a `rank_end_beat` at or before its own end, as when parts of a cut move are joined
+ * again and the joined row starts where the original did.
+ */
+async function tidyRankCountsInTransaction(tx: DbTransaction): Promise<void> {
+    const a = schema.timeline_assignments;
+    await tx
+        .update(a)
+        .set({ rank_start_beat: null })
+        .where(sql`${a.rank_start_beat} >= ${a.start_beat}`);
+    await tx
+        .update(a)
+        .set({ rank_end_beat: null })
+        .where(sql`${a.rank_end_beat} <= ${a.end_beat}`);
+}
+
+/**
  * The end of every edit (L-6): sets the layers of every marcher the edit touched, from the rule.
  * A marcher is touched when one of its assignments was written (the change log), and every
  * marcher is when a page's label was (a move became or stopped being a page's own).
@@ -285,6 +304,7 @@ export async function keepLayersTrueInTransaction(
     tx: DbTransaction,
     undoGroup: number,
 ): Promise<void> {
+    await tidyRankCountsInTransaction(tx);
     const labels = await groupWritesPageMoves(tx, undoGroup);
     const marchers = labels ? "all" : await marchersInChangeLog(tx);
     if (marchers !== "all" && marchers.length === 0) return;

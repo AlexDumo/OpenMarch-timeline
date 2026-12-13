@@ -242,6 +242,8 @@ export class GridEdgeMap {
 // ---------------------------------------------------------------------------
 
 type Range = [number, number];
+/** A row's rank counts: `rank_start_beat` and `rank_end_beat`, null where they are its own. */
+type RankRange = [number | null, number | null];
 
 const union = (a: Range, b: Range): Range => [
     Math.min(a[0], b[0]),
@@ -288,6 +290,12 @@ export interface RippleRows {
      * gone; `timeline_page_moves`). None in a file without the table.
      */
     pageMoves?: ReadonlyMap<number, number | null>;
+    /**
+     * Timelines (by id) whose end stays on its count when it sits there, instead of following the
+     * page that ends there: the parts **Delete page and its moves** cut (ADR 0012 §8.2), which end
+     * on the cut count rather than stretch with the page before (`keepEndOnCountInTransaction`)
+     */
+    keptEnds?: ReadonlyMap<number, number>;
 }
 
 /** Reads every timeline, transition and assignment row, and the marchers' labels (`RippleRows`). */
@@ -351,9 +359,17 @@ export function planTimelineRipple(
         marcherLabels,
         marks = [],
         pageMoves = new Map<number, number | null>(),
+        keptEnds = new Map<number, number>(),
     }: RippleRows,
 ) {
     const map = new GridEdgeMap(before, after);
+    // A kept end stays on its count (`RippleRows.keptEnds`); every other edge as `map.range`
+    const rangeIn = (timelineId: number, start: number, end: number): Range => {
+        const r = map.range(start, end);
+        if (keptEnds.get(timelineId) !== end) return r;
+        const e = map.beatEnd(end);
+        return r[0] < e ? [r[0], e] : r;
+    };
 
     // Removed pages take their page moves with them, and nothing else (see `isPageMove`)
     const afterIds = new Set(after.pages.map((p) => p.id));
@@ -423,11 +439,11 @@ export function planTimelineRipple(
     // Plan every new range
     const newTimeline = new Map<number, Range>();
     for (const l of rippled)
-        newTimeline.set(l.id, map.range(l.start_beat, l.end_beat));
+        newTimeline.set(l.id, rangeIn(l.id, l.start_beat, l.end_beat));
     const newTransition = new Map<number, Range>();
     for (const t of transitions) {
         if (removed.has(t.id)) continue;
-        const r = map.range(t.start_beat, t.end_beat);
+        const r = rangeIn(t.timeline_id, t.start_beat, t.end_beat);
         checkBeats(r, moveName(t));
         const l = newTimeline.get(t.timeline_id)!;
         if (r[0] < l[0] || r[1] > l[1])
@@ -441,8 +457,10 @@ export function planTimelineRipple(
     for (const l of rippled) checkBeats(newTimeline.get(l.id)!, moveName(l));
     const kept = assignments.filter((a) => !removed.has(a.transition_id));
     const newAssignment = new Map<number, Range>();
+    const timelineOf = (a: (typeof kept)[number]) =>
+        transitionOf.get(a.transition_id)!.timeline_id;
     for (const a of kept) {
-        const r = map.range(a.start_beat, a.end_beat);
+        const r = rangeIn(timelineOf(a), a.start_beat, a.end_beat);
         checkBeats(r, partName(a));
         const t = newTransition.get(a.transition_id)!;
         if (r[0] < t[0] || r[1] > t[1])
@@ -483,6 +501,25 @@ export function planTimelineRipple(
         }
     }
 
+    // The counts a part of a cut move ranks over follow their beats as its own edges do, and
+    // never fall inside its new range (ADR 0012 §8.1, §8.2: a cut never changes who plays)
+    const newRank = new Map<number, RankRange>();
+    for (const a of kept) {
+        if (a.rank_start_beat === null && a.rank_end_beat === null) continue;
+        const own = newAssignment.get(a.id)!;
+        const [rs, re] = map.range(
+            a.rank_start_beat ?? a.start_beat,
+            a.rank_end_beat ?? a.end_beat,
+        );
+        const start =
+            a.rank_start_beat === null ? own[0] : Math.min(rs, own[0]);
+        const end = a.rank_end_beat === null ? own[1] : Math.max(re, own[1]);
+        newRank.set(a.id, [
+            start === own[0] ? null : start,
+            end === own[1] ? null : end,
+        ]);
+    }
+
     const { newMark, droppedMarks } = planHeldMarks(
         map,
         marks,
@@ -499,6 +536,7 @@ export function planTimelineRipple(
         newTimeline,
         newTransition,
         newAssignment,
+        newRank,
         chains,
         newMark,
         droppedMarks,
@@ -576,9 +614,11 @@ export async function rippleTimelineToPageGridInTransaction({
     tx: DbTransaction;
     before: PageGrid;
 }): Promise<void> {
+    const keptEnds = keptEndsOf.get(tx);
+    keptEndsOf.delete(tx);
     const after = await readPageGrid(tx);
     if (sameGrid(before, after)) return;
-    const rows = await readRippleRows(tx);
+    const rows = { ...(await readRippleRows(tx)), keptEnds };
     const { transitions, marks = [] } = rows;
     const {
         removed,
@@ -588,6 +628,7 @@ export async function rippleTimelineToPageGridInTransaction({
         newTimeline,
         newTransition,
         newAssignment,
+        newRank,
         chains,
         newMark,
         droppedMarks,
@@ -658,10 +699,22 @@ export async function rippleTimelineToPageGridInTransaction({
                     if (chain[j]!.end_beat <= next[0]) break;
                     await move(j);
                 }
-                if (next[0] === a.start_beat && next[1] === a.end_beat) return;
+                const [rankStart, rankEnd] = newRank.get(a.id) ?? [null, null];
+                if (
+                    next[0] === a.start_beat &&
+                    next[1] === a.end_beat &&
+                    rankStart === a.rank_start_beat &&
+                    rankEnd === a.rank_end_beat
+                )
+                    return;
                 await tx
                     .update(A)
-                    .set({ start_beat: next[0], end_beat: next[1] })
+                    .set({
+                        start_beat: next[0],
+                        end_beat: next[1],
+                        rank_start_beat: rankStart,
+                        rank_end_beat: rankEnd,
+                    })
                     .where(eq(A.id, a.id));
             };
             for (let i = 0; i < chain.length; i++) await move(i);
@@ -791,6 +844,25 @@ export async function deleteStrayEmptyTimelinesInTransaction(
 
 /** Transactions already inside `withTimelinePageRipple`, so nested wrappers don't ripple twice. */
 const rippling = new WeakSet<object>();
+
+/** Each transaction's kept ends (`RippleRows.keptEnds`), until its next ripple reads them. */
+const keptEndsOf = new WeakMap<object, Map<number, number>>();
+
+/**
+ * Keeps timeline `timelineId`'s end on `count` through the transaction's next ripple, when it ends
+ * there, instead of following the page that ends there (`RippleRows.keptEnds`): the part of a move
+ * that **Delete page and its moves** cut at a deleted page's flag ends on the cut count, rather
+ * than stretch with the page before (ADR 0012 §8.2).
+ */
+export function keepEndOnCountInTransaction(
+    tx: DbTransaction,
+    timelineId: number,
+    count: number,
+): void {
+    const kept = keptEndsOf.get(tx) ?? new Map<number, number>();
+    kept.set(timelineId, count);
+    keptEndsOf.set(tx, kept);
+}
 
 /**
  * Runs a page or beat edit and ripples the timeline rows to match in the same transaction (see
