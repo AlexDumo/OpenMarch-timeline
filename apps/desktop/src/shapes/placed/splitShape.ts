@@ -15,19 +15,26 @@ import {
     displayedBeat,
     useTimelineSelectionStore,
 } from "@/stores/TimelineSelectionStore";
+import { isArcParams } from "../arc/arcGeometry";
+import { arcShape } from "../arc/arcShape";
 import { arcTool } from "../arc/arcTool";
+import { circleDistribution } from "../circle/circleGeometry";
 import {
+    gapAlong,
     isClosed,
+    linePath,
     lineSpots,
     onLine,
     type LineParams,
 } from "../line/lineGeometry";
 import { splitCount, splitLine } from "../line/lineSplit";
+import { isFilled } from "../line/lineFill";
+import { lineShape } from "../line/lineShape";
 import { lineTool } from "../line/lineTool";
 import { frameControls } from "../frame/gestures";
 import { writePlacement, type ShapePlacement } from "../tool/shapePlacement";
 import type { ToolEnv, ToolMenuSection } from "../tool/toolKind";
-import type { XY } from "../types";
+import type { Slot, XY } from "../types";
 import { boxDistribution, type BoxParams } from "../box/boxGeometry";
 import {
     boxCutAt,
@@ -37,6 +44,18 @@ import {
     type BoxCut,
     type BoxPiece,
 } from "./boxSplit";
+import { isCircleBox } from "./circleSplit";
+import {
+    isRingBox,
+    ringCutAt,
+    ringCutEnds,
+    ringCutKey,
+    ringCutToward,
+    ringCutSides,
+    ringDistance,
+    ringPieces,
+    type RingCut,
+} from "./ringSplit";
 import { carriedOnto, storedBox } from "./commitBox";
 import { isPlacedBox, UNGROUPED_KIND, type PlacedBox } from "./placedBox";
 import { placedBoxesRead } from "./placedBoxStore";
@@ -44,8 +63,8 @@ import { placedBoxesRead } from "./placedBoxStore";
 /**
  * **Split here** on a placed Line, Curve or Arc (#1336, epic #1335): the shape becomes two of its
  * kind, cut in the gap between two marchers where it was right-clicked, as one undo step. Nobody
- * moves, except a hair on a cut curve (`splitLine`). A grid Box splits the same way between two
- * files or ranks, into two boxes (#1337, `boxSplit.ts`).
+ * moves, except a hair on a cut curve (`splitLine`). A Box splits the same way between two files
+ * or ranks (#1337, `boxSplit.ts`), and a Circle straight across into two Arcs (`circleSplit.ts`).
  */
 
 /** The menu entry's value, the host's rather than the kind's */
@@ -60,10 +79,13 @@ export const isBoxKind = (box: PlacedBox): box is PlacedBox<BoxParams> =>
     isPlacedBox(box);
 
 /**
- * Where a shape splits: a line after its first `k` spots along it, or a box along a cut between
- * two files or ranks
+ * Where a shape splits: a line after its first `k` spots along it, a box along a cut between two
+ * files or ranks, or a circle straight across from a gap
  */
-export type SplitCut = { readonly kind: "line"; readonly k: number } | BoxCut;
+export type SplitCut =
+    | { readonly kind: "line"; readonly k: number }
+    | BoxCut
+    | RingCut;
 
 /** A split that can be made: the shape, where it's cut, and how to show it */
 export interface SplitAt {
@@ -71,15 +93,97 @@ export interface SplitAt {
     readonly box: PlacedBox;
     readonly cut: SplitCut;
     /** The spots either side of the cut, for showing where it falls */
-    readonly gap: { readonly from: XY; readonly to: XY };
+    readonly gap: SplitGap;
     /** A box's cut drawn across it, its scissors' end last; a line's is drawn across the gap */
     readonly mark?: { readonly from: XY; readonly to: XY };
+}
+
+/**
+ * The spots either side of a cut; on a line, also where the cut crosses it and the way square to
+ * it there, which on a curve isn't the middle of the straight gap between the spots
+ */
+export interface SplitGap {
+    readonly from: XY;
+    readonly to: XY;
+    /** The middle of the gap along the line, on it (straight between the spots when they aren't on it) */
+    readonly mid?: XY;
+    /** A unit step square to the line at `mid` */
+    readonly across?: XY;
+}
+
+/**
+ * A line's gap from spot `from` to spot `to`, with where its cut crosses the line: midway between
+ * them along it, square to it there. Straight across from `from` to `to` when the spots aren't on
+ * the line where their `s` says.
+ */
+export function lineGap(p: LineParams, from: Slot, to: Slot): SplitGap {
+    const chord = Math.hypot(to.x - from.x, to.y - from.y);
+    const along = gapAlong(p, from, to);
+    if (along && from.s !== undefined) {
+        const path = linePath(p);
+        const s = from.s + along.length / 2;
+        const h = Math.max(along.length * 0.05, 1e-6);
+        const a = path.at(s - h);
+        const b = path.at(s + h);
+        const d = Math.hypot(b.x - a.x, b.y - a.y);
+        if (d > 0)
+            return {
+                from,
+                to,
+                mid: along.at,
+                across: { x: -(b.y - a.y) / d, y: (b.x - a.x) / d },
+            };
+    }
+    const mid = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
+    if (chord === 0) return { from, to, mid };
+    return {
+        from,
+        to,
+        mid,
+        across: { x: -(to.y - from.y) / chord, y: (to.x - from.x) / chord },
+    };
 }
 
 /** Where a split at a point falls, or why it can't be split there */
 export type SplitCheck =
     | SplitAt
     | { readonly ok: false; readonly reason: string };
+
+const filledReason = () =>
+    tolgee.t(
+        "shapes.placed.splitFilled",
+        "A filled closed line can't be split yet",
+    );
+const rowsReason = () =>
+    tolgee.t("shapes.placed.splitRows", "A line with rows can't be split yet");
+const spreadBoxReason = () =>
+    tolgee.t("shapes.placed.splitSpread", "A box in Spread can't be split yet");
+const spreadCircleReason = () =>
+    tolgee.t(
+        "shapes.placed.splitCircleSpread",
+        "A circle in Spread can't be split yet",
+    );
+
+/**
+ * Why placed shape `box` can't be split anywhere, whatever the place (#1358): a group, a line with
+ * rows, a filled closed line, a box or circle in Spread. Null for a shape that may split somewhere.
+ */
+export function shapeSplitRefusal(box: PlacedBox): string | null {
+    if (isBoxKind(box))
+        return boxDistribution(box.params).mode === "spread"
+            ? spreadBoxReason()
+            : null;
+    if (isCircleBox(box))
+        return circleDistribution(box.params).mode === "spread"
+            ? spreadCircleReason()
+            : null;
+    if (!isLineKind(box)) return notALineReason();
+    if (isClosed(box.params))
+        return isFilled(box.params) ? filledReason() : null;
+    if (box.params.rows !== undefined && box.params.rows.list.length > 1)
+        return rowsReason();
+    return null;
+}
 
 /** Why there's no split where the menu was opened: it wasn't between two marchers */
 const notBetween = () =>
@@ -100,23 +204,12 @@ export function splitCheck(
     reach = 0,
 ): SplitCheck | null {
     if (isBoxKind(box)) return boxSplitCheck(box, at, reach);
+    if (isRingBox(box)) return ringSplitCheck(box, at, reach);
     if (!isLineKind(box)) return null;
     const refused = (reason: string): SplitCheck => ({ ok: false, reason });
     const p = box.params;
-    if (isClosed(p))
-        return refused(
-            tolgee.t(
-                "shapes.placed.splitClosed",
-                "A closed line can't be split yet",
-            ),
-        );
     if (p.rows !== undefined && p.rows.list.length > 1)
-        return refused(
-            tolgee.t(
-                "shapes.placed.splitRows",
-                "A line with rows can't be split yet",
-            ),
-        );
+        return refused(rowsReason());
     const k = splitCount(p, box.spots, at, reach);
     if (k === null) return refused(notBetween());
     const spots = lineSpots(p, box.spots)
@@ -126,7 +219,7 @@ export function splitCheck(
         ok: true,
         box,
         cut: { kind: "line", k },
-        gap: { from: spots[k - 1]!, to: spots[k]! },
+        gap: lineGap(p, spots[k - 1]!, spots[k]!),
     };
 }
 
@@ -142,36 +235,29 @@ function boxSplitCheck(
 ): SplitCheck {
     const refused = (reason: string): SplitCheck => ({ ok: false, reason });
     const mode = boxDistribution(box.params).mode;
-    if (mode === "outline")
-        return refused(
-            tolgee.t(
-                "shapes.placed.splitOutline",
-                "A box in Outline can't be split yet",
-            ),
-        );
-    if (mode === "spread")
-        return refused(
-            tolgee.t(
-                "shapes.placed.splitSpread",
-                "A box in Spread can't be split yet",
-            ),
-        );
+    if (mode === "spread") return refused(spreadBoxReason());
+    // Every cut splits: a piece no shape fits goes loose (`boxPieces`)
     const found = boxCutAt(box, at, reach, false);
-    if (!found) return refused(notBetween());
-    if (!boxPieces(box, found.cut))
-        return refused(
-            tolgee.t(
-                "shapes.placed.splitMoves",
-                "Splitting here would move marchers",
-            ),
-        );
+    if (!found || !boxPieces(box, found.cut)) return refused(notBetween());
     return { ok: true, box, ...found };
+}
+
+/**
+ * Whether placed circle or closed line `box` can be split at field point `at` (#1337): in outline,
+ * straight across from the gap there to the one opposite
+ */
+function ringSplitCheck(box: PlacedBox, at: XY, reach: number): SplitCheck {
+    const refused = shapeSplitRefusal(box);
+    if (refused) return { ok: false, reason: refused };
+    const found = ringCutAt(box, at, reach);
+    if (!found) return { ok: false, reason: notBetween() };
+    return { ok: true, box, cut: found.cut, gap: found.gap, mark: found.mark };
 }
 
 /** A split the pointer is over on the selected line: where, and the scissors a click splits on */
 export interface Scissors {
     readonly check: SplitAt;
-    /** Just off the line, square to the gap from its middle, so it covers no dot or handle */
+    /** Just off the line, square to it in the middle of the gap, so it covers no dot or handle */
     readonly at: XY;
     /** How many spots each piece gets, and a point on its side of the cut, the first piece first */
     readonly sides?: readonly [ScissorsSide, ScissorsSide];
@@ -180,6 +266,8 @@ export interface Scissors {
 /** One piece a split makes, as the scissors label it: its spots, beside it on its side */
 export interface ScissorsSide {
     readonly count: number;
+    /** The piece goes loose: no shape fits it (a box's, #1337) */
+    readonly loose?: boolean;
     /** A point on this piece's side of the cut, for which side of the scissors its count goes */
     readonly toward: XY;
 }
@@ -219,27 +307,8 @@ export function splitMarks(
         if (Math.hypot(knob.x - at.x, knob.y - at.y) > 2 * reach) return at;
         return { x: knob.x + out.x * 2 * reach, y: knob.y + out.y * 2 * reach };
     };
-    if (isBoxKind(box))
-        return boxCutEnds(box, reach).map((end) => {
-            const pieces = boxPieces(box, end.cut)!;
-            const [a, b] = boxCutSides(box, end.cut);
-            return {
-                check: {
-                    ok: true,
-                    box,
-                    cut: end.cut,
-                    gap: end.gap,
-                    mark: end.mark,
-                },
-                at: off(end.mark.to, end.out),
-                out: end.out,
-                base: end.mark.to,
-                sides: [
-                    { count: pieces[0].spots, toward: a },
-                    { count: pieces[1].spots, toward: b },
-                ],
-            };
-        });
+    if (isBoxKind(box)) return boxMarks(box, reach, off);
+    if (isRingBox(box)) return ringMarks(box, off);
     if (!isLineKind(box)) return [];
     const p = box.params;
     if (isClosed(p) || (p.rows !== undefined && p.rows.list.length > 1))
@@ -252,18 +321,14 @@ export function splitMarks(
     for (let k = 1; k < spots.length; k++) {
         const from = spots[k - 1]!;
         const to = spots[k]!;
-        const length = Math.hypot(to.x - from.x, to.y - from.y);
-        if (length === 0) continue;
-        const mid = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
-        const across = {
-            x: -(to.y - from.y) / length,
-            y: (to.x - from.x) / length,
-        };
+        const gap = lineGap(p, from, to);
+        const { mid, across } = gap;
+        if (!mid || !across) continue;
         const check: SplitAt = {
             ok: true,
             box,
             cut: { kind: "line", k },
-            gap: { from, to },
+            gap,
         };
         for (const sign of [-1, 1]) {
             const out = { x: across.x * sign, y: across.y * sign };
@@ -280,6 +345,78 @@ export function splitMarks(
         }
     }
     return marks;
+}
+
+/** Where a mark goes: two reaches out from `p`, past the rotate knob when it would cover it */
+type MarkPlace = (p: XY, out: XY) => XY;
+
+/** A box's marks: each end of every cut between two files or ranks (#1337) */
+function boxMarks(
+    box: PlacedBox<BoxParams>,
+    reach: number,
+    off: MarkPlace,
+): SplitEdgeMark[] {
+    // What each cut makes is worked out only for the mark the pointer comes to, once for both
+    // its ends: trying every layout for every cut of a big box takes a while (review)
+    const sidesByCut = new Map<string, readonly [ScissorsSide, ScissorsSide]>();
+    const sidesOf = (cut: BoxCut) => {
+        const key = `${cut.way}:${cut.at}`;
+        let sides = sidesByCut.get(key);
+        if (!sides) {
+            const pieces = boxPieces(box, cut)!;
+            const [a, b] = boxCutSides(box, cut);
+            sides = [sideOf(pieces[0], a), sideOf(pieces[1], b)];
+            sidesByCut.set(key, sides);
+        }
+        return sides;
+    };
+    return boxCutEnds(box, reach).map((end) => ({
+        check: {
+            ok: true,
+            box,
+            cut: end.cut,
+            gap: end.gap,
+            mark: end.mark,
+        },
+        at: off(end.mark.to, end.out),
+        out: end.out,
+        base: end.mark.to,
+        get sides() {
+            return sidesOf(end.cut);
+        },
+    }));
+}
+
+/** A loop's marks (a circle, a closed line): every gap round it, each the end of its cut across (#1337) */
+function ringMarks(box: PlacedBox, off: MarkPlace): SplitEdgeMark[] {
+    // Worked out for the mark the pointer comes to, once for both ends of an even circle's cut
+    const sidesByGap = new Map<string, readonly [ScissorsSide, ScissorsSide]>();
+    const sidesOf = (cut: RingCut) => {
+        const key = ringCutKey(cut);
+        let sides = sidesByGap.get(key);
+        if (!sides) {
+            const pieces = ringPieces(box, cut)!;
+            const [a, b] = ringCutSides(box, cut);
+            sides = [sideOf(pieces[0], a), sideOf(pieces[1], b)];
+            sidesByGap.set(key, sides);
+        }
+        return sides;
+    };
+    return ringCutEnds(box).map((end) => ({
+        check: {
+            ok: true,
+            box,
+            cut: end.cut,
+            gap: end.gap,
+            mark: end.mark,
+        },
+        at: off(end.mark.to, end.out),
+        out: end.out,
+        base: end.mark.to,
+        get sides() {
+            return sidesOf(end.cut);
+        },
+    }));
 }
 
 /**
@@ -301,7 +438,8 @@ export function markNear(
         const past =
             (at.x - mark.base.x) * mark.out.x +
             (at.y - mark.base.y) * mark.out.y;
-        const clear = mark.check.cut.kind === "line" ? LINE_CLEAR_REACHES : 0;
+        // A line's or a circle's ring is a line: the pointer must be clear of it
+        const clear = mark.check.cut.kind === "box" ? 0 : LINE_CLEAR_REACHES;
         if (past <= clear * reach) continue;
         best = { mark, d };
     }
@@ -316,7 +454,7 @@ export function markNear(
  * The scissors for field point `at` on placed line `box` (#1336, owner's mockup): over the line in
  * a gap between two marchers, not on a dot. On a short gap, only the middle third of it counts as
  * the gap, so a press on a marcher stays the marcher's. They sit two reaches off the line, square
- * to the gap from its middle, on the side toward the back of the field (up the screen), so they
+ * to the line in the middle of the gap, on the side toward the back of the field (up the screen), so they
  * cover no dot or handle however short the gap. Null anywhere else, and on a shape that isn't a
  * line or can't be split.
  */
@@ -326,6 +464,7 @@ export function scissorsAt(
     env: Pick<ToolEnv, "stepPx" | "hitRadius" | "stemUnit">,
 ): Scissors | null {
     if (isBoxKind(box)) return boxScissorsAt(box, at, env);
+    if (isRingBox(box)) return ringScissorsAt(box, at, env);
     if (!isLineKind(box)) return null;
     if (!onLine(box.params, box.spots, at, env)) return null;
     const check = splitCheck(box, at);
@@ -341,9 +480,10 @@ export function scissorsAt(
         )
     )
         return null;
-    let n = { x: -(to.y - from.y) / length, y: (to.x - from.x) / length };
+    const { mid, across } = check.gap;
+    if (!mid || !across) return null;
+    let n = across;
     if (n.y > 0 || (n.y === 0 && n.x > 0)) n = { x: -n.x, y: -n.y };
-    const mid = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
     const k = check.cut.kind === "line" ? check.cut.k : 0;
     return {
         check,
@@ -387,19 +527,96 @@ function boxScissorsAt(
     return {
         check: { ok: true, box, ...found },
         at: scissors,
-        sides: [
-            { count: pieces[0].spots, toward: a },
-            { count: pieces[1].spots, toward: b },
-        ],
+        sides: [sideOf(pieces[0], a), sideOf(pieces[1], b)],
     };
 }
 
-/** Why a placed shape that isn't a line or box can't be split, until a later step of #1335 */
+/**
+ * The scissors for field point `at` on placed circle `box` (#1337): over the ring in a gap between
+ * two marchers, not on a dot (the middle third of a short gap), two reaches out from the ring
+ * there, the cut drawn across to the gap opposite. Null anywhere else.
+ */
+function ringScissorsAt(
+    box: PlacedBox,
+    at: XY,
+    env: Pick<ToolEnv, "hitRadius">,
+): Scissors | null {
+    const reach = env.hitRadius;
+    const found = ringCutAt(box, at, reach);
+    if (!found) return null;
+    const { from, to } = found.gap;
+    const onDot = Math.min(reach, Math.hypot(to.x - from.x, to.y - from.y) / 3);
+    if (
+        box.recipe.members.some(
+            (m) => Math.hypot(m.x - at.x, m.y - at.y) <= onDot,
+        )
+    )
+        return null;
+    // On the loop: no further in or out than a reach
+    if (ringDistance(box, at) > reach) return null;
+    const base = found.mark.to;
+    const pieces = ringPieces(box, found.cut);
+    if (!pieces) return null;
+    const [a, b] = ringCutSides(box, found.cut);
+    return {
+        check: {
+            ok: true,
+            box,
+            cut: found.cut,
+            gap: found.gap,
+            mark: found.mark,
+        },
+        at: {
+            x: base.x + found.out.x * 2 * reach,
+            y: base.y + found.out.y * 2 * reach,
+        },
+        sides: [sideOf(pieces[0], a), sideOf(pieces[1], b)],
+    };
+}
+
+/**
+ * The scissors pressed on a circle's mark, with the pointer at field point `at` (#1337, owner
+ * 2026-12-01: "drag from scissors"): the cut from their gap to the gap nearest the pointer round
+ * the circle, with what each piece gets. On the scissors still, the cut in halves they were pressed
+ * with. `"none"` where the pointer picks no gap (`ringCutToward`): let go there, nothing is cut.
+ * Null for scissors that aren't a circle's.
+ */
+export function draggedScissors(
+    pressed: Scissors,
+    at: XY,
+    onThem: boolean,
+    reach: number,
+): Scissors | "none" | null {
+    const { box, cut } = pressed.check;
+    if (cut.kind !== "ring" || !isRingBox(box)) return null;
+    if (onThem) return pressed;
+    const found = ringCutToward(box, cut, at, reach);
+    const pieces = found && ringPieces(box, found.cut);
+    if (!found || !pieces) return "none";
+    const [a, b] = ringCutSides(box, found.cut);
+    return {
+        check: {
+            ok: true,
+            box,
+            cut: found.cut,
+            gap: found.gap,
+            mark: found.mark,
+        },
+        at: pressed.at,
+        sides: [sideOf(pieces[0], a), sideOf(pieces[1], b)],
+    };
+}
+
+/** A box piece as the scissors label it: its spots, and whether they go loose */
+export const sideOf = (piece: BoxPiece, toward: XY): ScissorsSide =>
+    // Loose, it's the marchers who leave the shape that count, not its empty spots (review)
+    piece.loose
+        ? { count: piece.members.length, toward, loose: true }
+        : { count: piece.spots, toward };
+
+/** Why a placed shape that isn't a line, box or circle (a group) can't be split */
 export const notALineReason = (): string =>
-    tolgee.t(
-        "shapes.placed.splitKind",
-        "Only lines, curves, arcs and boxes can be split for now",
-    );
+    tolgee.t("shapes.placed.splitGroup", "A group can't be split");
 
 /** The entry the menus on a placed line show: Split here, greyed with its reason when it can't */
 export function splitSection(check: SplitCheck): ToolMenuSection {
@@ -442,22 +659,49 @@ export function splitPlacement(
 ): SplitPlacement | null {
     if (cut.kind === "line")
         return isLineKind(box) ? linePlacement(box, cut.k) : null;
+    if (cut.kind === "ring") {
+        const pieces = isRingBox(box) ? ringPieces(box, cut) : null;
+        return pieces && piecesPlacement(box, pieces);
+    }
     if (!isBoxKind(box)) return null;
     const pieces = boxPieces(box, cut);
-    if (!pieces) return null;
+    // An Outline box's pieces are Lines
+    return pieces && piecesPlacement(box, pieces);
+}
+
+/** The kind a piece's line saves as: an Arc where it is one (a circle's pieces), else a Line */
+const lineKindOf = (line: LineParams) =>
+    isArcParams(line) ? arcShape : lineShape;
+
+/** What `box`'s two pieces save: a shape of its kind, a Line or Arc, or loose marchers */
+function piecesPlacement(
+    box: PlacedBox,
+    pieces: readonly [BoxPiece, BoxPiece],
+): SplitPlacement {
     const recipeOf = (piece: BoxPiece): SplitPiece =>
-        piece.params
+        piece.line
             ? {
                   recipe: {
-                      kind: box.recipe.kind,
-                      kindVersion: box.recipe.kindVersion,
-                      params: { ...piece.params, spots: piece.spots },
+                      kind: lineKindOf(piece.line).id,
+                      kindVersion: lineKindOf(piece.line).version,
+                      params: { ...piece.line, spots: piece.spots },
                       orderMode: box.recipe.orderMode,
                       reverse: box.recipe.reverse,
                   },
                   members: [...piece.members],
               }
-            : { recipe: LOOSE, members: [...piece.members] };
+            : piece.params
+              ? {
+                    recipe: {
+                        kind: box.recipe.kind,
+                        kindVersion: box.recipe.kindVersion,
+                        params: { ...piece.params, spots: piece.spots },
+                        orderMode: box.recipe.orderMode,
+                        reverse: box.recipe.reverse,
+                    },
+                    members: [...piece.members],
+                }
+              : { recipe: LOOSE, members: [...piece.members] };
     const first = recipeOf(pieces[0]);
     const second = recipeOf(pieces[1]);
     return { first, alongside: [second] };

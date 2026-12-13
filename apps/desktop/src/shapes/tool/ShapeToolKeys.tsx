@@ -4,14 +4,14 @@ import {
     undoOpenShape,
 } from "./shapeLeave";
 import { NUDGE_ACTION_IDS, type NudgeArgs } from "@/shortcuts/definitions";
-import { resolveNudgeDistance } from "@/shortcuts/nudge";
+import { nudgeOnScreen } from "@/shortcuts/nudge";
 import { useUiSettingsStore } from "@/stores/UiSettingsStore";
 import {
     useActionHandler,
     useActionHandlerGroup,
 } from "@/shortcuts/useActionHandler";
 import { currentShapeField, shapeContextFor } from "../field/shapeFieldContext";
-import { nudgeEnvFor } from "./toolEnv";
+import { shapeNudge } from "./toolEnv";
 import {
     clearSelection,
     edit,
@@ -21,13 +21,13 @@ import {
 } from "./toolMachine";
 import { updateTool, useShapeToolStore } from "./shapeToolStore";
 import { cancelShapeGesture, removeLastShapePoint } from "./shapeToolMode";
-
-const NUDGE_DIRECTIONS = {
-    up: { x: 0, y: -1 },
-    down: { x: 0, y: 1 },
-    left: { x: -1, y: 0 },
-    right: { x: 1, y: 0 },
-} as const;
+import { toggleMovePreview } from "./movePreview";
+import {
+    stopPicking,
+    togglePicking,
+    undoPick,
+    undoPickOrShape,
+} from "./pickByHand";
 
 /**
  * The keys the open shape tool takes over. Mounted only while it's open, after the editor's own
@@ -89,33 +89,52 @@ export function ShapeToolKeys(): null {
         if (!removeLastShapePoint()) undoOpenShape();
     });
     useActionHandler("performRedo", () => updateTool(redo));
+    useActionHandler("shapePickByHand", togglePicking);
+    useActionHandler("shapePreviewMove", toggleMovePreview, {
+        enabled: () => useShapeToolStore.getState().tool?.params != null,
+    });
     useActionHandlerGroup(NUDGE_ACTION_IDS, (_id, args) => {
         const field = currentShapeField();
         if (!field) return;
-        const nudge = args as unknown as NudgeArgs;
-        const d = NUDGE_DIRECTIONS[nudge.direction];
-        const px =
-            resolveNudgeDistance(nudge, rounding) *
-            field.fieldProperties.pixelsPerStep;
-        const env = nudgeEnvFor(field, nudge);
+        const nudge = nudgeOnScreen(args as unknown as NudgeArgs);
         updateTool((tool) => {
             if (tool.params === null || tool.gesture) return tool;
+            const n = tool.marchers.length;
             // A mirrored paste's arrow keys move its mirror point, as they'd move a marcher
-            if (tool.mirror)
-                return nudgeMirrorPoint(
-                    tool,
-                    { x: d.x * px, y: d.y * px },
-                    env,
-                );
-            const params = tool.kind.move(
-                tool.params,
-                tool.marchers.length,
-                { x: d.x * px, y: d.y * px },
-                env,
+            if (tool.mirror) {
+                const { delta, env } = shapeNudge(field, nudge, rounding, [
+                    tool.mirror.point,
+                ]);
+                return nudgeMirrorPoint(tool, delta, env);
+            }
+            const { delta, env } = shapeNudge(
+                field,
+                nudge,
+                rounding,
+                tool.kind.snapPoints?.(tool.params, n) ?? [],
             );
+            const params = tool.kind.move(tool.params, n, delta, env);
             return edit(tool, params, shapeContextFor(field));
         });
     });
+    return null;
+}
+
+/**
+ * The keys while picking who goes where by hand is on (09-who-goes-where.md), instead of
+ * the open shape's: Escape and Enter are Done (the pairs made stay), Backspace or Delete and undo take back the last pick (or, with none waiting, the last
+ * pair), redo puts a pair back, W ends picking,
+ * and Space plays or pauses the move's preview instead of the show.
+ */
+export function ShapePickKeys(): null {
+    useActionHandler("cancelAlignmentUpdates", stopPicking);
+    useActionHandler("applyShape", stopPicking);
+    useActionHandler("shapeRemoveLastPoint", undoPick);
+    useActionHandler("performUndo", undoPickOrShape);
+    useActionHandler("performRedo", () => updateTool(redo));
+    // Space plays the move's preview, or pauses it, instead of the show
+    useActionHandler("playPause", toggleMovePreview);
+    useActionHandler("shapePickByHand", togglePicking);
     return null;
 }
 

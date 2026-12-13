@@ -1,3 +1,4 @@
+// cspell:ignore fract
 import { useEffect, useMemo, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import {
@@ -18,6 +19,7 @@ import {
 } from "../fieldNotDefined";
 import type { FieldDimming } from "../fieldDimming";
 import { useFieldDraw } from "../fieldDrawContext";
+import { uprightAngle } from "../fieldView";
 import { MARCHER_SHAPE, writeMarcherLooks } from "../marcherLooks";
 import { dotSizes, SELECTION_RGBA01 } from "../selectionRing";
 import type { LabelIcons } from "@/cues/useEquipmentIcons";
@@ -48,6 +50,8 @@ attribute float aOpacity;
 attribute float aNotDefined;
 attribute float aSelected;
 uniform float uScale;
+uniform vec2 uUpright; // cos and sin of the turn that keeps the marker shape upright (uprightAngle)
+vec2 upright(vec2 v) { return vec2(v.x * uUpright.x - v.y * uUpright.y, v.x * uUpright.y + v.y * uUpright.x); }
 uniform float uMargin;
 uniform float uRingOuter;
 varying vec2 vLocal;
@@ -71,7 +75,7 @@ void main() {
     }
     // The largest shape (the X's line ends) and its ring, plus a margin for the antialiased edge
     vLocal = position.xy * (7.0 + aSelected * uRingOuter + uMargin);
-    gl_Position = projectionMatrix * viewMatrix * vec4(aPos + vLocal * uScale, 0.0, 1.0);
+    gl_Position = projectionMatrix * viewMatrix * vec4(aPos + upright(vLocal * uScale), 0.0, 1.0);
 }`;
 
 const L = NOT_DEFINED_LOOK;
@@ -159,8 +163,11 @@ float dashed(vec2 p, float shape, float amount) {
     float k = dashPosition(p, shape, small ? SMALL_CIRCLE_DASHES : CIRCLE_DASHES, side);
     float center = shape < 0.5 ? floor(k + 0.5) : clamp(floor(k + 0.5), 1.0, side - 1.0);
     float off = abs(k - center);
-    // fwidth(k) is a pixel, in dashes
-    float fw = fwidth(k);
+    // fwidth(k) is a pixel, in dashes. A circle's k wraps from 'circle' to 0 at
+    // the left (atan's seam), where fwidth(k) jumps to the whole count and smears a
+    // half-drawn line across that gap; fract(k + 0.5) wraps mid-dash instead, so
+    // the smaller of the two is a pixel everywhere
+    float fw = min(fwidth(k), fwidth(fract(k + 0.5)));
     float gapHalf = amount * min(max(0.5 * GAP, 0.5 * MIN_GAP_PX * fw), 0.35);
     return smoothstep(gapHalf - 0.5 * fw, gapHalf + 0.5 * fw, off);
 }
@@ -296,6 +303,7 @@ export default function MarchersLayer({
                 fragmentShader: FRAGMENT,
                 uniforms: {
                     uScale: { value: 1 },
+                    uUpright: { value: [1, 0] },
                     uMargin: { value: 1 },
                     uRing: { value: SELECTION_RGBA01 },
                     uRingInner: { value: 1 },
@@ -330,12 +338,18 @@ export default function MarchersLayer({
     );
 
     useFrame(() => {
-        const { zoom } = draw.view.getState();
+        const view = draw.view.getState();
+        const { zoom } = view;
         const sizes = dotSizes(zoom);
         const { ringGap, ringWidth } = sizes;
         const scale = figuresUnder ? sizes.scale * DOT_ON_FIGURE : sizes.scale;
         const { uniforms } = mesh.material;
         uniforms.uScale.value = scale;
+        const angle = uprightAngle(view);
+        uniforms.uUpright.value = [
+            Math.round(Math.cos(angle) * 1e9) / 1e9,
+            Math.round(Math.sin(angle) * 1e9) / 1e9,
+        ];
         // In the shape's own units, as the edge distance `d`
         uniforms.uRingInner.value = ringGap / scale;
         uniforms.uRingOuter.value = (ringGap + ringWidth) / scale;
@@ -411,6 +425,10 @@ export default function MarchersLayer({
             const shapes = shape.array as Float32Array;
             marchers.isItem.forEach((item, i) => {
                 if (item) shapes[i] = MARCHER_SHAPE.hidden;
+            });
+            // Off the field (a Visible cue) and not shown anyway: no dot (fork #1245)
+            marchers.hidden.forEach((hidden, i) => {
+                if (hidden) shapes[i] = MARCHER_SHAPE.hidden;
             });
             // An icon stands in for the dot: the shape stays, so its selection ring still draws
             if (iconDots) {

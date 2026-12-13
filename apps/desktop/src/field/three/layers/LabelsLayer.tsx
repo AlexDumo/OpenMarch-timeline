@@ -10,6 +10,14 @@ import {
     type FieldNotDefined,
 } from "../fieldNotDefined";
 import { useFieldDraw } from "../fieldDrawContext";
+import {
+    fieldPointAt,
+    shownDirection,
+    shownPoint,
+    viewAngle,
+    uprightAngle,
+    type MaybeTurnedView,
+} from "../fieldView";
 import { labelsShown, writeMarcherLooks } from "../marcherLooks";
 import { dotSizes } from "../selectionRing";
 import { TextBatch, type GlyphAtlas } from "../sdfText";
@@ -32,6 +40,11 @@ import {
     ICON_DOT_REACH,
     type CaretSizes,
 } from "../facingCaret";
+import {
+    anchorsClearOfFigures,
+    type FigurePictures,
+    type LabelFigures,
+} from "../labelsClearOfFigures";
 
 /**
  * A marcher label: 14 field units, its center 2.2 dot radii above the dot,
@@ -152,6 +165,46 @@ export function autoLabelSizeOf(
  * rewrites the colors, the keyframe look only the weights, and a frame only
  * the anchors.
  */
+/**
+ * `points` (x, y pairs) moved by `move` (`shownPoint` to where the turned view draws them,
+ * `fieldPointAt` back), into the scratch buffer `key`, which grows to fit and is reused frame to
+ * frame.
+ */
+function movedInto<K extends "shownSpots" | "fieldAnchors">(
+    buffers: Record<K, Float64Array>,
+    key: K,
+    points: Float64Array,
+    view: MaybeTurnedView,
+    move: typeof shownPoint,
+): Float64Array {
+    if (buffers[key].length !== points.length)
+        buffers[key] = new Float64Array(points.length);
+    const out = buffers[key];
+    for (let i = 0; i + 1 < points.length; i += 2) {
+        const p = move(view, points[i]!, points[i + 1]!);
+        out[i] = p.x;
+        out[i + 1] = p.y;
+    }
+    return out;
+}
+
+/** Directions (x, y pairs) as the turned view draws them, into a reused buffer. */
+function shownDirections(
+    buffers: { directions: Float32Array },
+    directions: Float32Array,
+    view: MaybeTurnedView,
+): Float32Array {
+    if (buffers.directions.length !== directions.length)
+        buffers.directions = new Float32Array(directions.length);
+    const out = buffers.directions;
+    for (let i = 0; i + 1 < directions.length; i += 2) {
+        const d = shownDirection(view, directions[i]!, directions[i + 1]!);
+        out[i] = d.x;
+        out[i + 1] = d.y;
+    }
+    return out;
+}
+
 export default function LabelsLayer({
     marchers,
     dimming,
@@ -166,6 +219,7 @@ export default function LabelsLayer({
     iconPlace = "beside",
     hovered = null,
     facing = null,
+    figures = null,
     placed = null,
 }: {
     marchers: FieldMarchers;
@@ -204,6 +258,11 @@ export default function LabelsLayer({
      * label moves to the other side of its dot when the caret points through it
      */
     facing?: FieldFacing | null;
+    /**
+     * The performer figures the field draws, while Figures is on (fork #1319): a label moves out
+     * past its performer's figure (#1369)
+     */
+    figures?: LabelFigures | null;
     /**
      * Where each label is anchored as drawn (x, y per marcher, field units): the marcher's spot,
      * or moved off its facing caret. Read by the field test API; don't write it.
@@ -260,6 +319,12 @@ export default function LabelsLayer({
         /** The zoom and selection they were moved off at (carets change with both) */
         caretZoom: 0,
         caretSelection: -1,
+        /** The figures' pictures the labels were moved past */
+        figurePictures: null as FigurePictures | null,
+        /** The beat they were moved past turned figures at */
+        turnBeat: null as number | null,
+        /** The quarter turns of the camera they were placed for (`fieldViewTurns.ts`) */
+        turn: 0,
     });
     // The labels' widths, how far each caret starts in dot radii, and the anchors moved off the
     // carets, reused frame to frame
@@ -267,6 +332,11 @@ export default function LabelsLayer({
         widths: new Float64Array(0),
         reach: new Float32Array(0),
         anchors: new Float64Array(0),
+        clear: new Float64Array(0),
+        /** Turned: the spots, and the anchors placed for them, as drawn */
+        shownSpots: new Float64Array(0),
+        fieldAnchors: new Float64Array(0),
+        directions: new Float32Array(0),
     });
 
     useEffect(() => {
@@ -277,7 +347,7 @@ export default function LabelsLayer({
     // New labels, a new theme or style lay the text out again on the next frame
     useEffect(
         () => invalidate(),
-        [labels, theme, style, icons, iconPlace, facing, invalidate],
+        [labels, theme, style, icons, iconPlace, facing, figures, invalidate],
     );
     useEffect(() => hovered?.subscribe(invalidate), [hovered, invalidate]);
     // The icons carry the label's offset themselves: one in place of a dot has none
@@ -290,7 +360,15 @@ export default function LabelsLayer({
     useEffect(() => look.subscribe(invalidate), [look, invalidate]);
 
     useFrame(() => {
-        const { zoom } = draw.view.getState();
+        const view = draw.view.getState();
+        const { zoom } = view;
+        // With the camera turned (`aimFieldCamera`) the labels are placed round the spots as drawn,
+        // then turned back onto the field, and read upright
+        // While the field turns the angle moves every frame: the labels are placed again each one
+        const turn = viewAngle(view);
+        const turned = turn !== 0;
+        text.upright = uprightAngle(view);
+        if (iconBatch) iconBatch.upright = uprightAngle(view);
         // Labels scale with the field and fade out when they'd be too small to read
         // (`QUALITY_SETTINGS`: low-quality mode hides them sooner)
         const { labelFadeFrom, labelFadeTo } = draw.quality();
@@ -325,6 +403,11 @@ export default function LabelsLayer({
             theme !== last.theme
         ) {
             const now = labelsShown(marchers.stacks, theme);
+            // Nobody not drawn has a label or an icon: off the field (a Visible cue, fork
+            // #1245), an item before it's drawn. `hidden` changes bump the appearance version.
+            const hidden = marchers.hidden;
+            if (hidden.length === now.length)
+                for (let i = 0; i < now.length; i++) if (hidden[i]) now[i] = 0;
             if (!sameBytes(now, shown)) shown = now;
         }
         const newLayout =
@@ -338,6 +421,7 @@ export default function LabelsLayer({
             // The dots' colors
             (onDots && marchers.appearanceVersion !== last.appearanceVersion) ||
             marchers.idsVersion !== last.idsVersion ||
+            turn !== last.turn ||
             labels !== last.labels ||
             theme !== last.theme ||
             shown !== last.shown ||
@@ -414,6 +498,7 @@ export default function LabelsLayer({
         }
         // Labels move off facing carets only while something is drawn there: the labels, or icons
         // with them
+        const figurePictures = figures?.at(marchers.drawnBeat) ?? null;
         const offCarets =
             facing !== null &&
             opacity > 0 &&
@@ -425,11 +510,37 @@ export default function LabelsLayer({
             // The carets' sizes change with zoom, and a selected marcher's starts past its ring
             (offCarets &&
                 (zoom !== last.caretZoom ||
-                    marchers.selectionVersion !== last.caretSelection))
+                    marchers.selectionVersion !== last.caretSelection)) ||
+            figurePictures !== last.figurePictures ||
+            // Turning figures (#1371) reach further or less as they turn
+            (figurePictures !== null &&
+                figures?.turns !== undefined &&
+                marchers.drawnBeat !== last.turnBeat)
         ) {
-            const anchors = offCarets
-                ? anchorsOffCarets(caretSizes(zoom), size)
+            const spots = turned
+                ? movedInto(
+                      scratch.current,
+                      "shownSpots",
+                      marchers.positions,
+                      view,
+                      shownPoint,
+                  )
                 : marchers.positions;
+            const offCaret = offCarets
+                ? anchorsOffCarets(caretSizes(zoom), size, spots, view)
+                : spots;
+            const shownAnchors = figurePictures
+                ? clearOfFigures(offCaret, figurePictures, size, spots, view)
+                : offCaret;
+            const anchors = turned
+                ? movedInto(
+                      scratch.current,
+                      "fieldAnchors",
+                      shownAnchors,
+                      view,
+                      fieldPointAt,
+                  )
+                : shownAnchors;
             text.setAnchors(anchors);
             // In place of a dot an icon stays on the spot
             iconBatch?.setAnchors(onDots ? marchers.positions : anchors);
@@ -456,19 +567,67 @@ export default function LabelsLayer({
             offCarets,
             caretZoom: zoom,
             caretSelection: marchers.selectionVersion,
+            figurePictures,
+            turnBeat: marchers.drawnBeat,
+            turn,
         };
     });
 
-    /** Each label's anchor: its marcher's spot, moved off its facing caret (#1316). */
-    function anchorsOffCarets(caret: CaretSizes, size: number): Float64Array {
+    /** Each label's anchor moved out past its performer's figure (#1369), on the side it sits. */
+    function clearOfFigures(
+        anchors: Float64Array,
+        pictures: FigurePictures,
+        size: number,
+        spots: Float64Array,
+        view: MaybeTurnedView,
+    ): Float64Array {
+        const buffers = scratch.current;
         const beat = marchers.drawnBeat;
-        if (!facing || beat === null) return marchers.positions;
+        const n = marchers.positions.length;
+        if (buffers.clear.length !== n) buffers.clear = new Float64Array(n);
+        const turns =
+            beat === null
+                ? null
+                : (figures?.turns?.(marchers.ids, beat) ?? null);
+        return anchorsClearOfFigures({
+            ids: marchers.ids,
+            positions: spots,
+            anchors,
+            pictures,
+            label: {
+                beside: style.beside,
+                offset: style.beside ? LABEL_BESIDE : LABEL_LIFT,
+                inkAbove: CENTER_CAP_TOP * size,
+                inkBelow: CENTER_BASELINE * size,
+            },
+            turns:
+                viewAngle(view) !== 0 && turns
+                    ? shownDirections(buffers, turns, view)
+                    : turns,
+            skip: marchers.isItem,
+            out: buffers.clear,
+        });
+    }
+
+    /** Each label's anchor: its marcher's spot, moved off its facing caret (#1316). */
+    function anchorsOffCarets(
+        caret: CaretSizes,
+        size: number,
+        spots: Float64Array,
+        view: MaybeTurnedView,
+    ): Float64Array {
+        const beat = marchers.drawnBeat;
+        if (!facing || beat === null) return spots;
         const n = marchers.positions.length;
         const buffers = scratch.current;
         if (buffers.anchors.length !== n) buffers.anchors = new Float64Array(n);
+        const directions = facing.directions(marchers.ids, beat);
         return anchorsClearOfCarets({
-            positions: marchers.positions,
-            directions: facing.directions(marchers.ids, beat),
+            positions: spots,
+            directions:
+                viewAngle(view) !== 0
+                    ? shownDirections(buffers, directions, view)
+                    : directions,
             widths: buffers.widths,
             reach: buffers.reach,
             selected: marchers.selected,

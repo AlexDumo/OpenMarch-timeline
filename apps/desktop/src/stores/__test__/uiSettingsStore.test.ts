@@ -5,7 +5,7 @@ import {
     parseSettings,
     useUiSettingsStore,
 } from "../UiSettingsStore";
-import { ElectronApi } from "electron/preload";
+import type { ElectronApi } from "electron/preload";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 
 window.electron = {
@@ -310,6 +310,16 @@ describe("Show facing setting (fork #1316)", () => {
             JSON.stringify({ facingMarks: "everyone", facingArrows: false }),
         );
         expect(parsed.facingArrows).toBe(false);
+    });
+});
+
+describe("Follow-the-leader switch, removed", () => {
+    it("drops a saved followTheLeader, on or off", () => {
+        for (const followTheLeader of [true, false])
+            expect(
+                "followTheLeader" in
+                    parseSettings(JSON.stringify({ followTheLeader })),
+            ).toBe(false);
     });
 });
 

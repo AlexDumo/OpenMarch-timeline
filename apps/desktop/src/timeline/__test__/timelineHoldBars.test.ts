@@ -76,66 +76,69 @@ describe("marcherHoldPieces", () => {
 
     it("is Not defined where no mark is, and Held over the marks", () => {
         expect(
-            marcherHoldPieces({ holds, marks: [{ start: 16, end: 24 }] }),
-        ).toEqual([
-            { start: 8, end: 16, kind: "notDefined", shape: false, lit: false },
-            { start: 16, end: 24, kind: "held", shape: false, lit: false },
-            {
-                start: 24,
-                end: 32,
-                kind: "notDefined",
-                shape: false,
-                lit: false,
-            },
-        ]);
-    });
-
-    it("draws Held where a shape carries the marcher (`carriedStretches`), Not defined around it", () => {
-        expect(
-            marcherHoldPieces({
-                holds,
-                marks: [],
-                carried: [{ start: 12, end: 24 }],
-            }),
-        ).toEqual([
-            { start: 8, end: 12, kind: "notDefined", shape: false, lit: false },
-            { start: 12, end: 24, kind: "held", shape: true, lit: false },
-            {
-                start: 24,
-                end: 32,
-                kind: "notDefined",
-                shape: false,
-                lit: false,
-            },
-        ]);
-    });
-
-    it("a Held mark wins over a shape carried over the same counts", () => {
-        expect(
             marcherHoldPieces({
                 holds,
                 marks: [{ start: 16, end: 24 }],
-                carried: [{ start: 8, end: 32 }],
-            }).map((p) => [p.start, p.end, p.kind, p.shape]),
+                held: [{ start: 16, end: 24 }],
+            }),
         ).toEqual([
-            [8, 16, "held", true],
-            [16, 24, "held", false],
-            [24, 32, "held", true],
+            { start: 8, end: 16, kind: "notDefined", lit: false },
+            { start: 16, end: 24, kind: "held", lit: false },
+            {
+                start: 24,
+                end: 32,
+                kind: "notDefined",
+
+                lit: false,
+            },
         ]);
     });
 
-    it("cuts a Held mark to the holds: a mark read before an undo reached the resolver draws nothing over a move", () => {
+    it("is Held only where the marcher's state is: a mark read before an undo reached the resolver draws nothing over a move", () => {
         expect(
             marcherHoldPieces({
                 holds: [{ start: 8, end: 16, departs: true }],
                 marks: [{ start: 8, end: 24 }],
+                held: [{ start: 8, end: 16 }],
             }),
-        ).toEqual([
-            { start: 8, end: 16, kind: "held", shape: false, lit: false },
-        ]);
+        ).toEqual([{ start: 8, end: 16, kind: "held", lit: false }]);
         expect(
-            marcherHoldPieces({ holds: [], marks: [{ start: 8, end: 24 }] }),
+            marcherHoldPieces({
+                holds: [],
+                marks: [{ start: 8, end: 24 }],
+                held: [],
+            }),
         ).toEqual([]);
+        // The state decides, not the mark: no Held piece where the state isn't Held (#1507)
+        expect(
+            marcherHoldPieces({
+                holds,
+                marks: [{ start: 8, end: 24 }],
+                held: [
+                    { start: 8, end: 12 },
+                    { start: 20, end: 24 },
+                ],
+            }).filter((p) => p.kind === "held"),
+        ).toEqual([
+            { start: 8, end: 12, kind: "held", lit: false },
+            { start: 20, end: 24, kind: "held", lit: false },
+        ]);
+    });
+
+    it("keeps one piece per mark where two marks touch", () => {
+        expect(
+            marcherHoldPieces({
+                holds,
+                marks: [
+                    { start: 8, end: 16 },
+                    { start: 16, end: 24 },
+                ],
+                held: [{ start: 8, end: 24 }],
+            }).filter((p) => p.kind === "held"),
+        ).toEqual([
+            { start: 8, end: 16, kind: "held", lit: false },
+            { start: 16, end: 24, kind: "held", lit: false },
+        ]);
     });
 
     it("splits where an edit would carry, and marks those parts lit", () => {
@@ -143,13 +146,14 @@ describe("marcherHoldPieces", () => {
             marcherHoldPieces({
                 holds,
                 marks: [{ start: 24, end: 32 }],
+                held: [{ start: 24, end: 32 }],
                 lit: [{ start: 12, end: 28 }],
             }),
         ).toEqual([
-            { start: 8, end: 12, kind: "notDefined", shape: false, lit: false },
-            { start: 12, end: 24, kind: "notDefined", shape: false, lit: true },
-            { start: 24, end: 28, kind: "held", shape: false, lit: true },
-            { start: 28, end: 32, kind: "held", shape: false, lit: false },
+            { start: 8, end: 12, kind: "notDefined", lit: false },
+            { start: 12, end: 24, kind: "notDefined", lit: true },
+            { start: 24, end: 28, kind: "held", lit: true },
+            { start: 28, end: 32, kind: "held", lit: false },
         ]);
     });
 });
@@ -310,7 +314,7 @@ describe("selectionHolds", () => {
                     start: 8,
                     end: 16,
                     kind: "held",
-                    shape: false,
+
                     lit: false,
                     marcherIds: [1],
                     total: 3,
@@ -319,7 +323,7 @@ describe("selectionHolds", () => {
                     start: 8,
                     end: 24,
                     kind: "notDefined",
-                    shape: false,
+
                     lit: false,
                     marcherIds: [2],
                     total: 3,
@@ -328,7 +332,7 @@ describe("selectionHolds", () => {
                     start: 16,
                     end: 24,
                     kind: "notDefined",
-                    shape: false,
+
                     lit: false,
                     marcherIds: [1],
                     total: 3,
@@ -337,7 +341,7 @@ describe("selectionHolds", () => {
                     start: 28,
                     end: 32,
                     kind: "notDefined",
-                    shape: false,
+
                     lit: false,
                     marcherIds: [2, 1],
                     total: 3,
@@ -429,7 +433,7 @@ describe("notDefinedOver", () => {
         start,
         end,
         kind,
-        shape: false,
+
         lit: false,
         marcherIds: [1],
         total: 2,

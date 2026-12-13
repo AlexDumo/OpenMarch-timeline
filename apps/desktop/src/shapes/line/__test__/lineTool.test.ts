@@ -133,7 +133,7 @@ describe("Line in the pickers", () => {
             ["Circle", "shapeCircle"],
             ["Line", "shapeLine"],
             // Its preset with smooth points (#525)
-            ["Curve", "shapeCurve"],
+            ["Curve / Draw", "shapeCurve"],
             // A Line of two points bent as an arc, its own kind (#634)
             ["Arc", "shapeArc"],
         ]);
@@ -774,6 +774,24 @@ describe("a placed line", () => {
         expect(boxLabel(readBack(recipeOf(keptLine())), STEP)).toBe(
             "Line · 2 steps",
         );
+    });
+
+    it("labels a saved smooth line as a curve", () => {
+        const line = keptLine();
+        const t = edit(
+            line,
+            {
+                ...paramsOf(line),
+                points: [
+                    { x: 100, y: 100, tension: 0 },
+                    { x: 150, y: 125, tension: 1 },
+                    { x: 200, y: 100, tension: 0 },
+                ],
+            },
+            ctx,
+        );
+        const placed = readBack(recipeOf(t));
+        expect(boxLabel(placed, STEP)).toBe("Curve · 2 steps");
     });
 
     describe("a line saved by a newer build reads as plain positions", () => {

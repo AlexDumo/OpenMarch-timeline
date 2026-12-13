@@ -29,6 +29,7 @@ import {
 import {
     bakeChannels,
     type ChannelBake,
+    type ChannelBakeOptions,
     type HornRowSpec,
 } from "@/view3d/render/channelBake";
 import {
@@ -61,6 +62,7 @@ import type { LoadedBody } from "./marcherAssets";
 import { instrumentMaterial } from "./instrumentGeometry";
 import { HornSet, heldLooks } from "./hornSet";
 import { SilkSet, silkMaterial, type SilkMotionFrame } from "./silkSet";
+import { NO_FLAG_TILES, type FlagTiles } from "./flagDesigns";
 import {
     PlumeSet,
     plumeMaterial,
@@ -319,6 +321,8 @@ export function bakeForBodies(
     horn: readonly HornRowSpec[] = [],
     /** When given, only these Feet rows are baked: the ones marchers play. */
     only?: ReadonlySet<string>,
+    /** The device's limits and what the CPU keeps (`bakeChannels`). */
+    opts: ChannelBakeOptions = {},
 ): ChannelBake {
     const first = bodies.values().next().value;
     if (!first) throw new Error("3D View: no bodies to bake on");
@@ -328,7 +332,7 @@ export function bakeForBodies(
         if (only && !only.has(name)) continue;
         feet[name] = clipForBake(name, clips, foot, rig);
     }
-    return bakeChannels(first.scene, { feet, horn });
+    return bakeChannels(first.scene, { feet, horn }, opts);
 }
 
 export class MarcherBodies {
@@ -375,6 +379,8 @@ export class MarcherBodies {
         quality: MarcherQuality,
         /** Flats art for the looks that wear it; without an entry they show their palette. */
         flats: FlatsResources = new Map(),
+        /** Each show flag design's tile in the flags' texture (`flagDesigns.ts`) */
+        flagTiles: FlagTiles = NO_FLAG_TILES,
     ) {
         this.bake = bake;
         const anyBody = bodies.values().next().value!;
@@ -470,7 +476,12 @@ export class MarcherBodies {
             this.group.add(mesh);
         }
         this.plumes = this.buildPlumes(bodies, looks, quality);
-        [this.horns, this.silks] = this.buildCarried(bodies, looks, quality);
+        [this.horns, this.silks] = this.buildCarried(
+            bodies,
+            looks,
+            quality,
+            flagTiles,
+        );
     }
 
     /**
@@ -481,6 +492,7 @@ export class MarcherBodies {
         bodies: ReadonlyMap<BodyType, LoadedBody>,
         looks: readonly MarcherSlotLook[],
         quality: MarcherQuality,
+        flagTiles: FlagTiles,
     ): [HornSet | null, SilkSet | null] {
         if (!looks.some((l) => heldLooks(l).some((u) => u.options.carry)))
             return [null, null];
@@ -491,7 +503,7 @@ export class MarcherBodies {
         for (const m of horns.meshes) this.group.add(m);
         const skeleton = bodies.values().next().value!.mesh.skeleton;
         const cloth = silkMaterial(this.composer);
-        const silks = new SilkSet(skeleton, looks, quality, cloth);
+        const silks = new SilkSet(skeleton, looks, quality, cloth, flagTiles);
         if (silks.count === 0) {
             cloth.dispose();
             return [horns, null];
@@ -613,6 +625,15 @@ export class MarcherBodies {
         this.composer.writeHeadYaw(slot, yaw);
     }
 
+    /**
+     * Moves slot `slot`'s chest and everything on it (arms, head, instrument)
+     * by `x`, `y`, `z` metres in its own space, over the legs: a drummer's
+     * glide (`upperBodySway.ts`). 0, 0, 0 for none.
+     */
+    setUpperShift(slot: number, x: number, y: number, z: number): void {
+        this.composer.writeUpperShift(slot, x, y, z);
+    }
+
     /** How far slot `slot`'s head is turned from its chest (radians, `setHeadYaw`). */
     headYaw(slot: number): number {
         return this.headYawOf[slot] ?? 0;
@@ -665,7 +686,8 @@ export class MarcherBodies {
         const head = this.headBone;
         if (head < 0) return false;
         const m = (this.eyeScratch ??= new Float32Array(this.bake.bones * 16));
-        this.composer.composeSlotCpu(slot, this.count, m);
+        // the head alone: what a bake keeping an excerpt can compose
+        this.composer.composeSlotCpu(slot, this.count, m, [head]);
         const o = head * 16;
         const [ex, ey, ez] = EYE_AT_REST;
         const px = m[o] * ex + m[o + 4] * ey + m[o + 8] * ez + m[o + 12];

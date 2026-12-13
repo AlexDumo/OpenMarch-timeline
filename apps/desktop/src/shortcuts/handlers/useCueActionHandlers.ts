@@ -33,7 +33,25 @@ import {
     useTurnPopoverStore,
 } from "@/cues/turnPopoverStore";
 import { useEffect } from "react";
+import type { DatabaseCue } from "@/db-functions/cues";
+import {
+    cuesToMove,
+    keyTargetIn,
+    nudgedCount,
+    useFacingKeyStore,
+} from "@/cues/facingKeys";
 import { setEquipmentIcons } from "@/field/fieldShow";
+
+/** The Facing cues of the lane's keyframe (`useFacingKeyStore`) still in the show */
+function keyCuesIn(
+    show: CueCommands["show"],
+    cueIds: readonly number[] | null,
+): readonly DatabaseCue[] {
+    if (!show || !cueIds || cueIds.length === 0) return [];
+    return show.cues.filter(
+        (c) => c.type === "facing" && cueIds.includes(c.id),
+    );
+}
 
 /** The Facing quick picks' actions (fork #993), by pick */
 export const FACING_ACTIONS: Readonly<Record<FacingPick, ActionId>> = {
@@ -58,14 +76,49 @@ function useSetFacing(
     const choice: FacingChoice = { kind: pick };
     const checked = commands.facingAlready(choice);
     useActionHandler(FACING_ACTIONS[pick], () => commands.setFacing(choice), {
-        enabled: !isPlaying && commands.canSet("usual") && !checked,
+        enabled: !isPlaying && commands.canSetFacing() && !checked,
         checked,
         disabledReason: checked
             ? undefined
-            : setReason(commands, isPlaying, false, "cues.reason.pausedFacing"),
+            : setReason(
+                  commands,
+                  isPlaying,
+                  false,
+                  "cues.reason.pausedFacing",
+                  commands.facingIds,
+              ),
         label: sideName
             ? () => tolgee.t("actions.cues.setFacing", { item: sideName })
             : undefined,
+    });
+}
+
+/**
+ * Hide from playhead or Show from playhead (fork #1245): on with performers or props selected at
+ * a count, greyed out with why when they're all off (or on) there already.
+ */
+function useSetVisible(
+    action: "hideFromPlayhead" | "showFromPlayhead",
+    on: boolean,
+    commands: CueCommands,
+    isPlaying: boolean,
+) {
+    const already = commands.visibleAlready(on);
+    useActionHandler(action, () => commands.setVisible(on), {
+        enabled: !isPlaying && commands.canSetFacing() && !already,
+        disabledReason:
+            setReason(
+                commands,
+                isPlaying,
+                false,
+                "cues.reason.pausedVisible",
+                commands.facingIds,
+            ) ??
+            (already
+                ? tolgee.t(
+                      on ? "cues.reason.alreadyOn" : "cues.reason.alreadyOff",
+                  )
+                : undefined),
     });
 }
 
@@ -102,11 +155,13 @@ function setReason(
     isPlaying: boolean,
     select = false,
     pausedKey = "cues.reason.paused",
+    /** Who it would reach: the selected performers, or for Facing, props too */
+    reached: readonly number[] = commands.selectedIds,
 ): string | undefined {
     if (isPlaying)
         return tolgee.t(select ? "cues.reason.pausedSelect" : pausedKey);
     const needsSelection = !select;
-    if (needsSelection && commands.selectedIds.length === 0)
+    if (needsSelection && reached.length === 0)
         return tolgee.t("actions.shape.noMarchersSelected");
     if (commands.count === null) return tolgee.t("cues.reason.noCount");
     return undefined;
@@ -255,6 +310,21 @@ export function useCueActionHandlers() {
             disabledReason: setReason(commands, isPlaying, true),
         },
     );
+    // Everyone holding what the selection holds (#1382): Select same section's twin, from one of
+    // them; `add` (Shift, or Add on a tablet) adds them to the selection
+    const noneSelected = commands.selectedIds.length === 0;
+    useActionHandler(
+        "selectSameEquipment",
+        (args) => commands.selectSameHolding(args?.add === true),
+        {
+            enabled: !isPlaying && commands.count !== null && !noneSelected,
+            disabledReason:
+                setReason(commands, isPlaying, true) ??
+                (noneSelected
+                    ? tolgee.t("actions.select.sameSectionNone")
+                    : undefined),
+        },
+    );
     const cueWhy = cueReason(commands, isPlaying);
 
     // The show's own flags (fork #985): set or select by the flag the menu names (`args.value`)
@@ -320,15 +390,18 @@ export function useCueActionHandlers() {
             commands.setFacing({ kind: "angle", degrees });
         },
         {
-            enabled: !isPlaying && commands.canSet("usual"),
+            enabled: !isPlaying && commands.canSetFacing(),
             disabledReason: setReason(
                 commands,
                 isPlaying,
                 false,
                 "cues.reason.pausedFacing",
+                commands.facingIds,
             ),
         },
     );
+    useSetVisible("hideFromPlayhead", false, commands, isPlaying);
+    useSetVisible("showFromPlayhead", true, commands, isPlaying);
     const facingCue = commands.cue?.type === "facing";
     useActionHandler(
         "cueEditTurn",
@@ -344,11 +417,15 @@ export function useCueActionHandlers() {
     );
 
     const editable = !isPlaying && commands.cue !== null;
+    const visibleCue = commands.cue?.type === "visible";
+    // Who the picked cue's Add/Remove selected reaches: Facing and Visible cues take props too
+    const reachedIds =
+        facingCue || visibleCue ? commands.facingIds : commands.selectedIds;
     useActionHandler("cueAddSelected", () => commands.editPerformers("add"), {
         enabled: editable && commands.edited("add") !== null,
         disabledReason:
             cueWhy ??
-            (commands.selectedIds.length === 0
+            (reachedIds.length === 0
                 ? tolgee.t("actions.shape.noMarchersSelected")
                 : commands.edited("add") === null
                   ? tolgee.t("cues.reason.allIn")
@@ -361,7 +438,7 @@ export function useCueActionHandlers() {
             enabled: editable && commands.edited("remove") !== null,
             disabledReason:
                 cueWhy ??
-                (commands.selectedIds.length === 0
+                (reachedIds.length === 0
                     ? tolgee.t("actions.shape.noMarchersSelected")
                     : commands.edited("remove") === null
                       ? tolgee.t("cues.reason.noneIn")
@@ -369,10 +446,12 @@ export function useCueActionHandlers() {
         },
     );
     const lasting = commands.cue?.length === null;
-    // Facing cues are lasting only (#993)
+    // Facing cues are lasting only (#993), and Visible cues (#1245)
     const lastingOnly = facingCue
         ? tolgee.t("cues.reason.facingLasting")
-        : undefined;
+        : visibleCue
+          ? tolgee.t("cues.reason.visibleLasting")
+          : undefined;
     useActionHandler("cueMakeLasting", () => commands.setLength(null), {
         enabled: editable && !lasting,
         checked: editable && lasting,
@@ -386,7 +465,7 @@ export function useCueActionHandlers() {
                 commands.setLength(length);
         },
         {
-            enabled: editable && !facingCue,
+            enabled: editable && !facingCue && !visibleCue,
             disabledReason: cueWhy ?? lastingOnly,
         },
     );
@@ -403,6 +482,86 @@ export function useCueActionHandlers() {
                   ? tolgee.t("cues.reason.atPlayhead")
                   : undefined),
     });
+    // A Facing keyframe (the lane's diamond last focused, clicked or opened), else the picked
+    // Facing cue, to another count without a drag (fork #1381). Without a count, Move to count…
+    // asks it in the lane, showing the lane first if it was hidden
+    const keyRefs = useFacingKeyStore((s) => s.refs);
+    const keyIds = keyTargetIn(commands.show?.cues, keyRefs);
+    const facingLaneShown = useLaneShown("facing");
+    const keyCues = keyCuesIn(commands.show, keyIds);
+    const moveFrom = keyCues[0] ?? (facingCue ? commands.cue : null);
+    const fromCount =
+        moveFrom && commands.show
+            ? (commands.show.countOfBeat.get(moveFrom.beatId) ?? null)
+            : null;
+    const lastCount = Math.max(1, (commands.show?.beatIds.length ?? 1) - 1);
+    const moveToCount = (count: number) => {
+        const show = commands.show;
+        const beatId = show?.beatIds[count];
+        if (!show || beatId === undefined || count < 1) return;
+        // The store as it is now: the lane names its diamond just before it runs these
+        // Only the groups selected whole, when some of the diamond's are (#1381)
+        const onKey = cuesToMove(
+            keyCuesIn(
+                show,
+                keyTargetIn(show.cues, useFacingKeyStore.getState().refs),
+            ),
+            new Set(commands.facingIds),
+        );
+        if (onKey.length > 0)
+            commands.moveCues(
+                onKey.map((c) => c.id),
+                beatId,
+            );
+        else commands.moveTo(beatId);
+    };
+    const canMove = !isPlaying && fromCount !== null;
+    const moveWhy = isPlaying
+        ? tolgee.t("cues.reason.pausedFacing")
+        : tolgee.t("cues.reason.notFacing");
+    useActionHandler(
+        "cueMoveToCount",
+        (args) => {
+            const count = Number(args?.count);
+            const by = Number(args?.by);
+            if (args?.count !== undefined && Number.isInteger(count)) {
+                if (count >= 1 && count <= lastCount) moveToCount(count);
+                return;
+            }
+            if (args?.by !== undefined && Number.isInteger(by)) {
+                if (fromCount !== null)
+                    moveToCount(nudgedCount(fromCount, by, lastCount));
+                return;
+            }
+            if (!facingLaneShown) setLaneShown("facing", true);
+            useFacingKeyStore.getState().openMove();
+        },
+        { enabled: canMove, disabledReason: canMove ? undefined : moveWhy },
+    );
+    useActionHandler(
+        "cueMoveEarlier",
+        () => fromCount !== null && moveToCount(fromCount - 1),
+        {
+            enabled: canMove && fromCount > 1,
+            disabledReason: !canMove
+                ? moveWhy
+                : fromCount > 1
+                  ? undefined
+                  : tolgee.t("cues.reason.firstCount"),
+        },
+    );
+    useActionHandler(
+        "cueMoveLater",
+        () => fromCount !== null && moveToCount(fromCount + 1),
+        {
+            enabled: canMove && fromCount < lastCount,
+            disabledReason: !canMove
+                ? moveWhy
+                : fromCount < lastCount
+                  ? undefined
+                  : tolgee.t("cues.reason.lastCount"),
+        },
+    );
     // The end edge's rule: refused before the start, or past the next cue that would stop it
     const toPlayhead = commands.endToPlayhead();
     const endRefused =
@@ -413,7 +572,9 @@ export function useCueActionHandlers() {
             cueWhy ??
             (endRefused === null
                 ? undefined
-                : tolgee.t(END_REASONS[endRefused])),
+                : endRefused === "lastingOnly" && visibleCue
+                  ? tolgee.t("cues.reason.visibleLasting")
+                  : tolgee.t(END_REASONS[endRefused])),
     });
     useActionHandler("cueDelete", () => commands.deleteCue(), {
         enabled: editable,

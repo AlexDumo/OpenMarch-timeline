@@ -27,7 +27,6 @@ import {
     setFollowPreview,
 } from "./followDrag";
 import { isTrailLineAt, openFollowTool } from "./followTool";
-import { trailOffReason, useFollowTheLeader } from "./followTheLeader";
 import {
     closeShapeTool,
     useShapeToolStore,
@@ -40,6 +39,7 @@ import {
     findTrailDrawTarget,
     findTrailTarget,
     groupMoveAt,
+    PathReads,
     pathObjectsAt,
     refitNeeded,
     readPathObjectIndex,
@@ -137,14 +137,6 @@ export function usePathPenActions(): void {
     );
     const selectedIds = performers.map((m) => m.id).sort((a, b) => a - b);
     const selectionKey = selectedIds.join(",");
-    // Follow-the-leader off (#1095): a trail shown stays quiet, and nothing draws or opens it
-    const followTheLeader = useFollowTheLeader();
-    const trailLocked = trailShown && !followTheLeader;
-    // Switched off with a trail open or being drawn: it closes, as Escape does
-    useEffect(() => {
-        if (followTheLeader) return;
-        if (usePathPenStore.getState().session?.target.trail) closePath();
-    }, [followTheLeader]);
 
     // The marchers selected when P drew the open path again (AP-O8): the drawing goes when they
     // change, as a personal drawing does
@@ -154,11 +146,6 @@ export function usePathPenActions(): void {
         // path again: a path edit by its route, keeping its id, never refused for who holds its
         // spots (AP-O8, J.8 AP-R1, 07 N3)
         const now = usePathPenStore.getState().session;
-        // A trail can't be drawn again with Follow-the-leader off (#1095): said, not ignored
-        if (now?.target.trail && now.target.routeId !== null && trailLocked) {
-            toast.error(trailOffReason(), { id: "path-pen" });
-            return;
-        }
         if (
             now &&
             now.target.routeId !== null &&
@@ -447,9 +434,8 @@ export function usePathPenActions(): void {
     // On a group path it's named for what it edits: the line every member follows (round 3)
     const editLabel = slots.group ? editGroupPathLabel() : undefined;
     useActionHandler("editPath", () => void openPath(), {
-        enabled: (phase === "closed" || lineEdited) && !trailLocked,
+        enabled: phase === "closed" || lineEdited,
         label: editLabel,
-        disabledReason: trailLocked ? trailOffReason() : undefined,
     });
     // Edit <name>'s line (interaction round 3, was Adjust): the one selected member's line alone,
     // its handles shown at once
@@ -474,7 +460,7 @@ export function usePathPenActions(): void {
         "applyShape",
         () => void openPath(),
         { label: editLabel ?? tolgee.t("actions.path.edit", "Edit path") },
-        quietShown && !shapeToolOpen && !isPlaying && !trailLocked,
+        quietShown && !shapeToolOpen && !isPlaying,
     );
     // Remove path (AP-R2), open or closed, not while a new one is drawn
     useActionHandler("removePath", () => void removePath(), {
@@ -617,6 +603,8 @@ export function usePathPenActions(): void {
         const ask = ++asked.current;
         const beat = playheadBeat;
         void (async () => {
+            // Every target below is at this beat: their rows are read once, for all of them
+            const reads = new PathReads(db, beat);
             // A trail when the selected marchers are all in one follow move's line (step 4)
             const trail = await findTrailTarget(
                 db,
@@ -624,6 +612,7 @@ export function usePathPenActions(): void {
                 selectedIds,
                 drills,
                 beat,
+                reads,
             );
             if (trail) {
                 if (ask !== asked.current) return;
@@ -641,16 +630,17 @@ export function usePathPenActions(): void {
                 selectedIds,
                 drills,
                 beat,
+                reads,
             );
             const own =
                 group === null && one
-                    ? await findPathTarget(db, resolver, one.id, beat)
+                    ? await findPathTarget(db, resolver, one.id, beat, reads)
                     : null;
             // Where Rejoin goes (AP-R10): read the move's group paths unless a group path that
             // isn't a copy is shown (its outside marchers are the only ones it takes)
             const move =
                 group === null || group.lane?.detachedFrom != null
-                    ? await groupMoveAt(db, selectedIds, beat)
+                    ? await groupMoveAt(db, selectedIds, beat, reads)
                     : null;
             const rejoinTarget: RejoinTarget | null =
                 move === null
@@ -699,7 +689,13 @@ export function usePathPenActions(): void {
             // Several marchers, each on their own path: each one's line, faint (round 8)
             const lines =
                 one === null && selectedIds.length > 1
-                    ? await ownLinesOf(resolver, selectedIds, beat, drills)
+                    ? await ownLinesOf(
+                          resolver,
+                          selectedIds,
+                          beat,
+                          drills,
+                          reads,
+                      )
                     : [];
             if (ask !== asked.current) return;
             if (usePathPenStore.getState().session?.phase === "drawing") return;
@@ -725,17 +721,27 @@ async function ownLinesOf(
     marcherIds: readonly number[],
     beat: number,
     drills: ReadonlyMap<number, string>,
+    reads: PathReads,
 ): Promise<OwnLine[]> {
     const lines: OwnLine[] = [];
+    // Each marcher's move and lane, read for all of them at once (#1119)
+    await reads.preloadLanes(marcherIds);
     for (const id of [...marcherIds].sort((a, b) => a - b)) {
         const drill = drills.get(id) ?? `${id}`;
-        const copy = await findGroupTarget(db, resolver, [id], drills, beat);
+        const copy = await findGroupTarget(
+            db,
+            resolver,
+            [id],
+            drills,
+            beat,
+            reads,
+        );
         if (copy) {
             if (copy.lane && copy.routeId !== null)
                 lines.push({ target: copy, drill });
             continue;
         }
-        const own = await findPathTarget(db, resolver, id, beat);
+        const own = await findPathTarget(db, resolver, id, beat, reads);
         if (own && own.routeId !== null) lines.push({ target: own, drill });
     }
     return lines;

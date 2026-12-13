@@ -12,7 +12,7 @@ import { useUiSettingsStore } from "@/stores/UiSettingsStore";
 import { setLaneShown, type TimelineLaneId } from "@/timeline/timelineLanes";
 import { requestLaneReveal } from "@/timeline/laneReveal";
 import { activeFieldEditor } from "@/field/editor/activeFieldEditor";
-import { useShowCues, type EditorCues } from "./useShowCues";
+import { takesFacing, useShowCues, type EditorCues } from "./useShowCues";
 import { pickedCueIn, useCueSelectionStore } from "./cueSelectionStore";
 import {
     describePerformers,
@@ -26,6 +26,7 @@ import {
     heldValueAt,
     planAddToCue,
     planCueChange,
+    planCuesMove,
     planEquipmentSet,
     equipmentSetIsEmpty,
     type CueChange,
@@ -33,6 +34,7 @@ import {
     type EquipmentChoice,
 } from "./equipment";
 import { itemKeyOf } from "./equipmentItems";
+import { planVisibleSet, visibleAlready } from "./visible";
 import { endAtCount, type EndRefusal } from "./cueEdges";
 import {
     facingAlready,
@@ -42,18 +44,9 @@ import {
 } from "./facing";
 import { partOf, planFacingEdit, useFacingSplitStore } from "./facingSplit";
 
-/**
- * The beat a cue made at the paused playhead sits on: the beat whose click is the playhead. Spec
- * beat 0 (home) and 1 are both show time 0, so home is the first count; past the last beat there
- * is none.
- */
-export function playheadCueBeat<B extends { id: number }>(
-    beats: readonly B[],
-    playheadBeat: number,
-): B | null {
-    const index = Math.max(1, Math.round(playheadBeat));
-    return beats[index] ?? null;
-}
+import { playheadCueBeat, playheadCueCount } from "./cueBeat";
+
+export { playheadCueBeat, playheadCueCount };
 
 /** Shows lane `id` when the user had hidden it (saved with the UI settings). */
 function revealLane(id: TimelineLaneId) {
@@ -71,9 +64,19 @@ function rememberChoice(choice: EquipmentChoice) {
 
 export interface CueCommands {
     readonly show: EditorCues | null;
-    /** The selected performers' ids, items left out. */
+    /** The selected performers' ids, items left out: who Equipment cues reach. */
     readonly selectedIds: readonly number[];
-    /** The beat a cue made now sits on, or null (no beats, or past the end). */
+    /**
+     * The selected performers' and props' ids (`takesFacing`): who Facing cues reach, since a
+     * prop's turn is its Facing (ADR 0015, 2026-12-05 amendment). Equipment items left out.
+     */
+    readonly facingIds: readonly number[];
+    /** Whether a Facing cue can be set now: someone who turns is selected, at a count. */
+    readonly canSetFacing: () => boolean;
+    /**
+     * The beat a cue made now sits on, or null without beats. Past the stored counts it is an
+     * endless id, which the write stores first (`playheadCueBeat`).
+     */
     readonly beatId: number | null;
     /** The compile's count at the playhead, or null. */
     readonly count: number | null;
@@ -85,9 +88,13 @@ export interface CueCommands {
     readonly setEquipment: (choice: EquipmentChoice) => void;
     /** Who holds any of the Equipment `values` at the playhead. */
     readonly holders: (values: readonly string[]) => readonly number[];
-    /** Selects who holds any of the Equipment `values` at the playhead, whatever their section. */
     /** Selects whoever holds one of `values`; with `add`, keeps the selection and adds them */
     readonly selectHolding: (values: readonly string[], add?: boolean) => void;
+    /**
+     * Selects everyone holding what someone selected holds at the playhead (their own instrument,
+     * an item, a show flag or nothing), as Select same section does for sections (#1382)
+     */
+    readonly selectSameHolding: (add?: boolean) => void;
     /** The cue the cue commands act on (`useCueSelectionStore`), or null. */
     readonly cue: DatabaseCue | null;
     /** The cue's performers after adding or removing the selection; null when nothing changes. */
@@ -106,6 +113,17 @@ export interface CueCommands {
      */
     readonly moveToPlayhead: () => void;
     /**
+     * Moves the cue to beat `beatId` (Move to count…, fork #1381), as Move cue to playhead moves
+     * it: one undo step, and a Facing cue only some of whose performers are selected moves only
+     * them.
+     */
+    readonly moveTo: (beatId: number) => void;
+    /**
+     * Moves every cue in `cueIds` to beat `beatId`, each keeping its turn, as one undo step: a
+     * Facing keyframe's cues, as dragging its diamond moves them (`planCuesMove`).
+     */
+    readonly moveCues: (cueIds: readonly number[], beatId: number) => void;
+    /**
      * What ending the cue at the playhead's count would do, by the end edge's rule
      * (`endAtCount`): its new length (null: lasting), or why it can't: no count at the playhead,
      * the playhead not after its start, past the next cue that stops it, or it ends there already.
@@ -122,6 +140,16 @@ export interface CueCommands {
     readonly facingAlready: (choice: FacingChoice) => boolean;
     /** Turns the selection from the paused playhead (one instant, lasting cue), as one undo step. */
     readonly setFacing: (choice: FacingChoice) => void;
+    /**
+     * Whether every selected performer and prop is already on the field (`on`), or off it, at the
+     * playhead (fork #1245).
+     */
+    readonly visibleAlready: (on: boolean) => boolean;
+    /**
+     * Puts the selected performers and props on the field (`on`) or off it from the paused
+     * playhead (one instant, lasting Visible cue), as one undo step (fork #1245).
+     */
+    readonly setVisible: (on: boolean) => void;
     /**
      * Changes the picked Facing cue's turn, as one undo step: where it turns to (`choice`) and how
      * many counts it takes (`transition`, null for instant). Fields left out are kept. With only
@@ -189,12 +217,25 @@ export function useCueCommands(): CueCommands {
         [selected],
     );
     const idsKey = marchers.map((m) => m.id).join(",");
+    const facingKey = (selected ?? [])
+        .filter((m) => (show ? takesFacing(show, m) : isPerformer(m)))
+        .map((m) => m.id)
+        .join(",");
 
     return useMemo((): CueCommands => {
         const selectedIds = idsKey === "" ? [] : idsKey.split(",").map(Number);
+        const facingIds =
+            facingKey === "" ? [] : facingKey.split(",").map(Number);
+        /** Who an edit to `target` reaches: Facing and Visible reach props too */
+        const idsFor = (target: DatabaseCue | null) =>
+            target?.type === "facing" || target?.type === "visible"
+                ? facingIds
+                : selectedIds;
         const beat = beats ? playheadCueBeat(beats, playheadBeat) : null;
         const count =
-            beat && show ? (show.countOfBeat.get(beat.id) ?? null) : null;
+            beat && show && beats
+                ? playheadCueCount(beat, beats.length, show)
+                : null;
         const holders = (values: readonly string[]): readonly number[] =>
             show && count !== null
                 ? [
@@ -209,6 +250,14 @@ export function useCueCommands(): CueCommands {
             show && count !== null
                 ? heldValueAt(show.compiled, id, count)
                 : undefined;
+        const selectHolding = (values: readonly string[], add?: boolean) => {
+            const editor = activeFieldEditor();
+            editor?.select(
+                add
+                    ? [...editor.selected(), ...holders(values)]
+                    : holders(values),
+            );
+        };
         const words: LabelWords = {
             performers: (n) => t("cues.label.performers", { count: n }),
         };
@@ -231,12 +280,13 @@ export function useCueCommands(): CueCommands {
             : null;
         const cue = picked ?? (onBeat.length === 1 ? onBeat[0] : null);
         const edited = (edit: "add" | "remove") =>
-            cue ? editedPerformers(cue, selectedIds, edit) : null;
+            cue ? editedPerformers(cue, idsFor(cue), edit) : null;
         const endToPlayhead = () => {
             if (!cue || !show) return null;
             if (count === null) return { refused: "noCount" as const };
-            // A Facing cue lasts until the next one; its turn leads into it (#993)
-            if (cue.type === "facing")
+            // A Facing cue lasts until the next one; its turn leads into it (#993). So does a
+            // Visible cue (#1245)
+            if (cue.type === "facing" || cue.type === "visible")
                 return { refused: "lastingOnly" as const };
             return endAtCount({
                 cues: show.cues,
@@ -269,7 +319,7 @@ export function useCueCommands(): CueCommands {
             popover: boolean,
         ) => {
             if (!show) return;
-            const part = partOf(target, selectedIds);
+            const part = partOf(target, facingIds);
             const plan = planFacingEdit({
                 cues: show.cues,
                 cueId: target.id,
@@ -285,15 +335,28 @@ export function useCueCommands(): CueCommands {
                 rest: part
                     ? target.marcherIds.filter((id) => !part.includes(id))
                     : null,
-                selectedIds,
+                selectedIds: facingIds,
                 popover,
             });
             edit(plan);
         };
 
+        const moveTo = (beatId: number) => {
+            if (!cue || !show) return;
+            if (cue.type === "facing" && partOf(cue, facingIds)) {
+                facingEdit(cue, { beatId }, undefined, false);
+                return;
+            }
+            const plan = cueChangeEdit(show, cue.id, { beatId }, words);
+            if (plan) edit(plan);
+        };
+
         return {
             show,
             selectedIds,
+            facingIds,
+            canSetFacing: () =>
+                beat !== null && count !== null && facingIds.length > 0,
             beatId: beat?.id ?? null,
             count,
             holdsAlready,
@@ -328,14 +391,9 @@ export function useCueCommands(): CueCommands {
                 });
             },
             holders,
-            selectHolding: (values, add) => {
-                const editor = activeFieldEditor();
-                editor?.select(
-                    add
-                        ? [...editor.selected(), ...holders(values)]
-                        : holders(values),
-                );
-            },
+            selectHolding,
+            selectSameHolding: (add) =>
+                selectHolding(sameHoldingValues(selectedIds, heldBy), add),
             cue,
             edited,
             editPerformers: (change) => {
@@ -345,7 +403,7 @@ export function useCueCommands(): CueCommands {
                     const plan = planAddToCue({
                         cues: show.cues,
                         cueId: cue.id,
-                        marcherIds: selectedIds,
+                        marcherIds: idsFor(cue),
                         countOf: (beatId) => show.countOfBeat.get(beatId),
                         relabelFor: relabelIn(show, words),
                     });
@@ -381,18 +439,18 @@ export function useCueCommands(): CueCommands {
                 if (plan) edit(plan);
             },
             moveToPlayhead: () => {
-                if (!cue || !beat || !show) return;
-                if (cue.type === "facing" && partOf(cue, selectedIds)) {
-                    facingEdit(cue, { beatId: beat.id }, undefined, false);
-                    return;
-                }
-                const plan = cueChangeEdit(
-                    show,
-                    cue.id,
-                    { beatId: beat.id },
-                    words,
-                );
-                if (plan) edit(plan);
+                if (beat) moveTo(beat.id);
+            },
+            moveTo,
+            moveCues: (cueIds, beatId) => {
+                if (!show || cueIds.length === 0) return;
+                const plan = planCuesMove({
+                    cues: show.cues,
+                    cueIds,
+                    beatId,
+                    relabelFor: relabelIn(show, words),
+                });
+                if (!equipmentSetIsEmpty(plan)) edit(plan);
             },
             endToPlayhead,
             endAtPlayhead: () => {
@@ -412,7 +470,7 @@ export function useCueCommands(): CueCommands {
                 facingAlready({
                     compiled: show.compiled,
                     choice,
-                    marcherIds: selectedIds,
+                    marcherIds: facingIds,
                     count,
                 }),
             setFacing: (choice) => {
@@ -420,7 +478,7 @@ export function useCueCommands(): CueCommands {
                 const plan = planFacingSet({
                     cues: show.cues,
                     choice,
-                    marcherIds: selectedIds,
+                    marcherIds: facingIds,
                     beatId: beat.id,
                     labelFor: (ids) =>
                         describePerformers({
@@ -435,6 +493,36 @@ export function useCueCommands(): CueCommands {
                 if (!show.cues.some((c) => c.type === "facing"))
                     revealLane("facing");
                 edit(plan, { onSuccess: () => requestLaneReveal("facing") });
+            },
+            visibleAlready: (on) =>
+                show !== null &&
+                count !== null &&
+                visibleAlready({
+                    compiled: show.compiled,
+                    on,
+                    marcherIds: facingIds,
+                    count,
+                }),
+            setVisible: (on) => {
+                if (!beat || !show) return;
+                const plan = planVisibleSet({
+                    cues: show.cues,
+                    on,
+                    marcherIds: facingIds,
+                    beatId: beat.id,
+                    labelFor: (ids) =>
+                        describePerformers({
+                            ids,
+                            marchers: show.marchers,
+                            words,
+                        }),
+                    relabelFor: relabelIn(show, words),
+                });
+                if (equipmentSetIsEmpty(plan)) return;
+                // A first Visible cue makes its lane appear, even one hidden before
+                if (!show.cues.some((c) => c.type === "visible"))
+                    revealLane("visible");
+                edit(plan, { onSuccess: () => requestLaneReveal("visible") });
             },
             editTurn: ({ choice, transition }) => {
                 if (!cue || !show || cue.type !== "facing") return;
@@ -455,5 +543,33 @@ export function useCueCommands(): CueCommands {
                 });
             },
         };
-    }, [show, idsKey, beats, playheadBeat, pickedId, pickedAt, edit, t]);
+    }, [
+        show,
+        idsKey,
+        facingKey,
+        beats,
+        playheadBeat,
+        pickedId,
+        pickedAt,
+        edit,
+        t,
+    ]);
+}
+
+/**
+ * What `ids` hold, each value once, from `heldBy` (what one performer holds at the playhead):
+ * the values Select same equipment selects by (#1382)
+ */
+export function sameHoldingValues(
+    ids: readonly number[],
+    heldBy: (id: number) => string | null | undefined,
+): string[] {
+    return [
+        ...new Set(
+            ids.flatMap((id) => {
+                const held = heldBy(id);
+                return held == null ? [] : [held];
+            }),
+        ),
+    ];
 }

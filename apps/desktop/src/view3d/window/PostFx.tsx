@@ -1,14 +1,19 @@
+// cspell:ignore multisampling
 /**
  * Mounts the post pass (`core/post/pipeline.ts`) on the canvas: bloom and
  * lens ghosts for a venue whose lighting asks for them, at high quality,
- * depth of field while the view focuses (`cameraStore.focus`), and ambient
- * occlusion once the view holds still, at high quality (`idleAo.ts`).
+ * depth of field while the view focuses (`cameraStore.focus`), and the Human
+ * eye lens (`SeatView.tsx`) at any venue, and ambient occlusion once the
+ * view holds still, at high quality (`idleAo.ts`). They are one pipeline:
+ * each takes the canvas's drawing over, so only one thing may draw.
  *
  * While this is mounted it draws every frame itself (a `useFrame` with a
  * priority takes rendering over from the canvas), so the scene is drawn
  * once, into the pipeline. It only draws when the canvas would have: the
  * draw-when-needed policy (`DrawWhenNeeded.tsx`) is unchanged, except that
- * occlusion asks for its few settling frames after the view stops.
+ * occlusion asks for its few settling frames after the view stops. With no
+ * bloom, no focus, no occlusion and the Human eye lens out, it isn't mounted
+ * and the canvas draws as before.
  *
  * Mounted for occlusion alone (no bloom, no focus), a frame without
  * occlusion (the camera moving, the show playing) draws straight to the
@@ -21,13 +26,18 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { PerspectiveCamera, type WebGLRenderTarget } from "three";
 import { focalLengthFromFov } from "@/view3d/core/cameraSettings";
 import { useCameraStore } from "./camera/cameraStore";
+import { useDirectorStore } from "./cinema/directorStore";
+import { cameraLens } from "@/view3d/core/cameraList";
 import {
     createPostPipeline,
     type BloomSettings,
+    type FocusFrame,
+    type PostLens,
     type PostPipeline,
 } from "@/view3d/core/post";
 import { castersSettling, requestDraw } from "./drawWake";
 import { useView3dSceneStore } from "./sceneStore";
+import { useSeatView, useSeatViewLens, type SeatViewState } from "./SeatView";
 import { useView3dSyncStore } from "@/view3d/sync/view3dSyncStore";
 import {
     AO_FRAMES,
@@ -38,6 +48,17 @@ import {
 
 /** The widest focus blur in low quality, px: a narrower blur gathers fewer samples. */
 const LOW_QUALITY_MAX_BLUR_PX = 16;
+
+/** The post pass without bloom: depth of field or the Human eye lens alone. */
+export const NO_BLOOM: BloomSettings = Object.freeze({
+    strength: 0,
+    radius: 0,
+    threshold: 1,
+    knee: 0,
+    ghost: 0,
+    ghostThreshold: 8,
+    ghostTint: 0,
+}) as BloomSettings;
 
 let active: PostPipeline | null = null;
 
@@ -79,14 +100,90 @@ export function activePostPipeline(): PostPipeline | null {
 const VIEW_KEY_LENGTH = 34;
 
 export default function PostFx({
-    settings,
+    bloom,
+    focusing,
     ambientOcclusion = false,
 }: {
-    settings: BloomSettings;
+    /** The venue's bloom, or none. */
+    bloom?: BloomSettings;
+    /** The view focuses (and the renderer can draw the pass). */
+    focusing: boolean;
     /** Occlusion once the view holds still (`idleAoAllowed`). */
     ambientOcclusion?: boolean;
 }) {
+    const seat = useSeatView();
+    const eyeCutAhead = useEyeCutAhead();
+    if (
+        !bloom &&
+        !focusing &&
+        !ambientOcclusion &&
+        !seat.mounted &&
+        !eyeCutAhead
+    )
+        return null;
+    return (
+        <PostDraw
+            bloom={bloom}
+            seat={seat}
+            ambientOcclusion={ambientOcclusion}
+        />
+    );
+}
+
+/**
+ * Whether Director Mode's lane cuts to a Human eye camera (fork #1524). The pass then stays
+ * mounted, drawing the plain view, so a cut to that camera doesn't wait while it starts up.
+ */
+function useEyeCutAhead(): boolean {
+    const cameras = useView3dSceneStore((s) => s.cameras);
+    const drawable = useCameraStore((s) => s.eyeLensDrawable);
+    // A video export may cut to one at any frame, with no React commit in between (#1522)
+    const exporting = useView3dSceneStore((s) => s.exporting);
+    const lane = useDirectorStore(
+        (s) =>
+            drawable &&
+            s.mode &&
+            s.cuts.some((cut) => {
+                const camera = cameras.find((c) => c.id === cut.cameraId);
+                return !!camera && cameraLens(camera) === "eye";
+            }),
+    );
+    return lane || (drawable && exporting);
+}
+
+/**
+ * This frame's depth of field, or null when the view doesn't focus. With the
+ * Human eye lens the scene is drawn by the lens's wide source camera, so it
+ * blurs as that camera's lens would.
+ */
+function focusFrame(camera: unknown, lens: PostLens | null): FocusFrame | null {
+    const store = useCameraStore.getState();
+    const focusM = store.focus ? store.focusDistance() : null;
+    if (!store.focus || focusM === null) return null;
+    if (!(camera instanceof PerspectiveCamera)) return null;
+    return {
+        focusM,
+        fStop: store.focus.fStop,
+        focalMm: lens ? lens.focalMm : focalLengthFromFov(camera.fov),
+        // Low quality keeps the blur narrower, so cheaper
+        maxRadiusPx:
+            useView3dSceneStore.getState().tier === "high"
+                ? undefined
+                : LOW_QUALITY_MAX_BLUR_PX,
+    };
+}
+
+function PostDraw({
+    bloom,
+    seat,
+    ambientOcclusion,
+}: {
+    bloom: BloomSettings | undefined;
+    seat: SeatViewState;
+    ambientOcclusion: boolean;
+}) {
     const gl = useThree((s) => s.gl);
+    const settings = bloom ?? NO_BLOOM;
     const pipeline = useMemo(
         () => createPostPipeline(gl, { ...settings }),
         // The settings are applied live below; only a new renderer rebuilds.
@@ -118,6 +215,8 @@ export default function PostFx({
             }),
         [],
     );
+
+    const lens = useSeatViewLens(seat);
     const ao = useRef(createIdleAoState());
     const view = useRef({
         last: new Float64Array(VIEW_KEY_LENGTH),
@@ -137,23 +236,8 @@ export default function PostFx({
         };
     }, [ambientOcclusion]);
     useFrame(({ scene, camera, size }) => {
-        const store = useCameraStore.getState();
-        const focusM = store.focus ? store.focusDistance() : null;
-        const focus =
-            store.focus &&
-            focusM !== null &&
-            camera instanceof PerspectiveCamera
-                ? {
-                      focusM,
-                      fStop: store.focus.fStop,
-                      focalMm: focalLengthFromFov(camera.fov),
-                      // Low quality keeps the blur narrower, so cheaper
-                      maxRadiusPx:
-                          useView3dSceneStore.getState().tier === "high"
-                              ? undefined
-                              : LOW_QUALITY_MAX_BLUR_PX,
-                  }
-                : null;
+        const l = lens.step(camera);
+        const focus = focusFrame(camera, l);
 
         // Has the view moved since the last frame?
         camera.updateMatrixWorld();
@@ -168,6 +252,7 @@ export default function PostFx({
             enabled:
                 ambientOcclusion &&
                 !focus &&
+                !l &&
                 camera instanceof PerspectiveCamera,
             viewChanged,
             sceneMoving:
@@ -180,13 +265,21 @@ export default function PostFx({
         if (step.wantsFrame) requestDraw(0);
 
         const aoFrame = step.strength > 0 ? step : null;
-        if (!pipeline.needed(focus, aoFrame)) {
-            // Nothing for the post pass to do: draw as the canvas would.
+        if (!l && !pipeline.needed(focus, aoFrame)) {
+            // Nothing for the post pass to do (no bloom, focus, occlusion or
+            // lens, as when the Human eye lens blends out of a venue without
+            // bloom): draw as the canvas would.
             gl.setRenderTarget(null);
             gl.render(scene, camera);
             return;
         }
-        pipeline.render(scene, camera, focus, aoFrame);
+        pipeline.render(scene, camera, {
+            focus,
+            lens: l,
+            // Low quality draws the lens's big source without multisampling.
+            samples: l && useView3dSceneStore.getState().tier === "low" ? 0 : 4,
+            ao: aoFrame,
+        });
     }, 1);
     return null;
 }
