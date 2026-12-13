@@ -25,11 +25,12 @@ import { sectionDisplayName } from "@/components/marcher/sectionDisplayName";
 import { getItems } from "@/db-functions/items";
 import { getMarchers } from "@/db-functions/marcher";
 import { compare, dbMarcherToMarcher } from "@/global/classes/Marcher";
+import { isolationRefusal } from "@/commands/when";
 import { isBasicMode } from "@/stores/EditorModeStore";
 import { getIsPlaying } from "@/stores/IsPlayingStore";
 import { isPreviewMode } from "@/stores/PreviewModeStore";
 import { pitFamily } from "@/view3d/core/pit/catalog";
-import { idSchema, type IdKind } from "../agentIds";
+import { idSchema } from "../agentIds";
 import { createAgentRequest } from "../agentRequestStore";
 import { agentRefusal, agentResult } from "../agentResults";
 import {
@@ -61,13 +62,9 @@ interface CardCopy {
     readonly confirmLabelKey: string;
 }
 
-export const idsFieldSchema = (
-    uniqueMessage: string,
-    description: string,
-    kind: IdKind = "m",
-) =>
+const idsFieldSchema = (uniqueMessage: string, description: string) =>
     z
-        .array(idSchema(kind))
+        .array(idSchema("m"))
         .min(1)
         .max(500)
         .refine((ids) => new Set(ids).size === ids.length, {
@@ -164,8 +161,40 @@ async function recheckRemoveSnapshots<
             personMessage: tolgee.t(config.blockedChangedKey),
         };
     }
-    return null;
+    // Then the write's own checks, as a dry run: Expert only, isolation, a locked prop
+    const dry = await runCommand(
+        config.command,
+        commandParams(config, snapshots, input),
+        { surface: "agent", db, dryRun: true },
+    );
+    if (dry.result.ok) return null;
+    return {
+        refusal: agentRefusal(dry.result, config.params),
+        personMessage: tolgee.t(
+            isolationRefusal()
+                ? "agents.request.blocked.isolated"
+                : (BLOCKED_BY_CODE[dry.result.code] ??
+                      config.blockedChangedKey),
+        ),
+    };
 }
+
+/** What the person reads when approving can't run, by the write's refusal */
+const BLOCKED_BY_CODE: Partial<Record<string, string>> = {
+    expert_only: "agents.request.blocked.expertOnly",
+    locked: "agents.request.blocked.locked",
+};
+
+/** The command's parameters for the card's list: exactly the listed ids, checked as listed */
+const commandParams = <K extends string, TSnapshot extends { id: number }>(
+    config: RemoveConfirmConfig<K, TSnapshot>,
+    snapshots: readonly TSnapshot[],
+    input: Record<K, number[]>,
+) => ({
+    ...input,
+    [config.paramKey]: snapshots.map((s) => s.id),
+    expected: snapshots,
+});
 
 async function runRemoveConfirm<
     K extends string,
@@ -213,11 +242,7 @@ async function runRemoveConfirm<
         execute: async () => {
             const outcome = await runCommand(
                 config.command,
-                {
-                    ...input,
-                    [config.paramKey]: snapshots.map((s) => s.id),
-                    expected: snapshots,
-                },
+                commandParams(config, snapshots, input),
                 { surface: "agent", agent, db },
             );
             return agentResult(outcome.result, config.command.params);

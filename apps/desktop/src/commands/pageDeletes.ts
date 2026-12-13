@@ -29,7 +29,7 @@ import type { CommandDefinition } from "./types";
  * and checks): the page box menu's two deletes, each one undo step, running the same writes the
  * person's menu runs (`deletePageFlagsInTransaction`, `deletePagesWithMovesInTransaction`). An
  * agent reaches them only through `delete_pages`' request card (#357), which lists each page and
- * who loses the motion its own moves held; the write deletes only what the card listed.
+ * who loses the motion its own moves or a hold on it held; the write deletes only what it listed.
  *
  * The app has no separate "merge pages": deleting a page's flag is how a page joins the next one
  * (the next page takes its counts, and motion is unchanged), so `delete_pages` with `moves: "keep"`
@@ -43,12 +43,15 @@ export const pageSnapshotSchema = z
         counts: z.number().int(),
         /** Who loses the motion the page's own moves held (`pageMovesOf`), with moves "delete" */
         performers: z.array(marcherSnapshotSchema),
+        /** And who loses a hold over some of its counts */
+        held: z.array(marcherSnapshotSchema),
     })
     .strict();
 
 export type PageSnapshot = z.infer<typeof pageSnapshotSchema>;
 
-const params = z
+/** What `delete_pages` takes, its card and the command alike */
+export const deletePagesInput = z
     .object({
         pages: z
             .array(
@@ -59,14 +62,20 @@ const params = z
             )
             .min(1)
             .max(100)
+            .refine((list) => new Set(list).size === list.length, {
+                message: "each page once",
+            })
             .describe("The pages to delete, by id."),
         moves: z
             .enum(["keep", "delete"])
             .describe(
                 '"keep" is the person\'s Delete page: only the page goes, the page after it takes its counts, and motion doesn\'t change (this is how to merge a page into the next one). "delete" is Delete page and its moves: the page\'s own moves go with it, the page before takes its counts, and later pages can look different (the result lists them).',
             ),
-        expected: z.array(pageSnapshotSchema).optional(),
     })
+    .strict();
+
+const params = deletePagesInput
+    .extend({ expected: z.array(pageSnapshotSchema).optional() })
     .strict()
     // The card lists `expected`; deleting a page it didn't list would skip the person's check
     .refine(
@@ -91,7 +100,7 @@ export async function pageDeleteSnapshots(
     const rows =
         moves === "delete"
             ? await readRippleRows(db as DbTransaction)
-            : { transitions: [], assignments: [] };
+            : { transitions: [], assignments: [], marks: [] };
     const going = flags.map((f) => {
         const gone = new Set(
             pageMovesOf([{ id: f.page.id, ...f.range! }], rows).map(
@@ -102,16 +111,26 @@ export async function pageDeleteSnapshots(
             .filter((a) => gone.has(a.transition_id))
             .map((a) => a.marcher_id);
     });
-    const listed = await readListedPerformers(db, going.flat());
+    // A hold over the page's counts goes or gets shorter: the page before stretches over them
+    const held = flags.map((f) =>
+        (rows.marks ?? [])
+            .filter((m) => m.start < f.range!.end && f.range!.start < m.end)
+            .map((m) => m.marcherId),
+    );
+    const listed = await readListedPerformers(db, [
+        ...going.flat(),
+        ...held.flat(),
+    ]);
     return flags.map((f, i) => ({
         id: f.page.id,
         name: f.page.name,
         counts: f.page.counts,
         performers: listed.filter((p) => going[i]!.includes(p.id)),
+        held: listed.filter((p) => held[i]!.includes(p.id)),
     }));
 }
 
-/** Whether the pages the card listed still are, and lose the same performers' motion */
+/** Whether the pages the card listed still are, and lose the same performers' motion and holds */
 export async function verifyListedPages(
     db: DbConnection | DbTransaction,
     expected: readonly PageSnapshot[],
@@ -127,8 +146,20 @@ export async function verifyListedPages(
         (now, listed) =>
             now.name === listed.name &&
             now.counts === listed.counts &&
-            sameListedPerformers(now.performers, listed.performers),
+            sameListedPerformers(now.performers, listed.performers) &&
+            sameListedPerformers(now.held, listed.held),
     );
+}
+
+/** The card's list for deleting `pages`, or why they can't go */
+export async function pageDeletePlan(
+    db: DbConnection | DbTransaction,
+    pages: readonly number[],
+    moves: DeletePagesParams["moves"],
+): Promise<{ snapshots: PageSnapshot[] } | { refusal: CommandRefusal }> {
+    const refusal = pagesRefusal(pages, await pageCounts(db));
+    if (refusal) return { refusal };
+    return { snapshots: await pageDeleteSnapshots(db, pages, moves) };
 }
 
 /** Each page's counts, in show order */

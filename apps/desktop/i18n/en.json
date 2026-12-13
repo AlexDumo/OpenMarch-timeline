@@ -566,6 +566,7 @@
             "notFound": "Some ids in “{param}” aren't in the open show. Read the show again for the current ids.",
             "playing": "The show is playing. Try again once playback stops.",
             "readOnlyView": "The show is in Preview, which changes nothing. Ask the person to leave Preview.",
+            "timelineRefused": "The timeline won't take this edit: it clashes with other moves or holds of the performers in it. Read them with get_motion, then try a different edit.",
             "unknownContext": "That `context` token isn't known: it is from before the show was opened, or too old. Call get_context again."
         },
         "results": {
@@ -761,7 +762,8 @@
         },
         "deleteMoves": {
             "step": "{count, plural, one {Delete a move} other {Delete # moves}}",
-            "summary": "{count, plural, one {Deleted the move.} other {Deleted # moves.}} {pages, plural, =0 {No page's motion changed.} one {Motion changed on # page.} other {Motion changed on # pages.}}"
+            "summary": "{count, plural, one {Deleted the move.} other {Deleted # moves.}} {pages, plural, =0 {No page's motion changed.} one {Motion changed on # page.} other {Motion changed on # pages.}}",
+            "summaryDryRun": "{count, plural, one {Would delete the move.} other {Would delete # moves.}}"
         },
         "setTempo": {
             "description": "Sets the tempo of a range of pages or measures, as one undo step: every count in the range plays at `bpm`, or changes gradually from `bpm` to `to_bpm` across the range. Counts outside the range keep their timing; held counts (fermatas) keep their length. Measures are named by the numbers the music shows. With audio attached, the counts move against the recording; check them with playback.",
@@ -976,19 +978,6 @@
             "summary": "{count, plural, one {Unset # marcher's position at that count.} other {Unset # marchers' positions at that count.}}",
             "summaryDryRun": "{count, plural, one {Would unset # marcher's position at that count.} other {Would unset # marchers' positions at that count.}}",
             "title": "Unset keyframes"
-        },
-        "setHoldEnd": {
-            "description": "Shortens or extends existing holds for the named `performers` by moving the end of each hold that ends at `from` to `to`, as one undo step (like dragging a hold's end on the timeline). Moving `to` earlier leaves the counts after it Not defined (down to 1 count minimum); moving `to` later extends the hold up to the performer's next move or the show's end, merging touching holds. Performers without a hold ending at `from` are left alone and reported in `warnings`.",
-            "step": "Change {hold} end",
-            "summary": "{count, plural, one {Changed the end of # marcher's {hold}.} other {Changed the end of # marchers' {hold}s.}}",
-            "summaryDryRun": "{count, plural, one {Would change the end of # marcher's {hold}.} other {Would change the end of # marchers' {hold}s.}}",
-            "title": "Change hold end"
-        },
-        "splitHold": {
-            "description": "Ends existing holds for the named `performers` at `at` (strictly inside each hold, after its start and before its end), as one undo step (the timeline's Split hold here). What follows `at` becomes Not defined so a later edit can start a new move there. Performers without a hold strictly covering `at` are left alone and reported in `warnings`.",
-            "summary": "{count, plural, one {Split # marcher's {hold}.} other {Split # marchers' {hold}s.}}",
-            "summaryDryRun": "{count, plural, one {Would split # marcher's {hold}.} other {Would split # marchers' {hold}s.}}",
-            "title": "Split hold"
         },
         "editProps": {
             "description": "Changes props or front ensemble equipment as the Inspector does, as one undo step: their name, their lock, a prop's color and surface (floor, platform or obstacle), and their Outline from a moment on: width, depth and height in meters, how many counts the change takes, and a Floor prop's roll-out. Give the props by id (list_props). A prop's turn is its facing: use set_facing. To add props or pit equipment use add_props, add_pit_equipment, or apply_pit_preset; to delete them use remove_props. Running it again with the same parameters changes nothing.",
@@ -7154,6 +7143,9 @@
             "askedByUnnamed": "An agent asks",
             "blocked": {
                 "desktopUnavailable": "This setting is only available in the desktop app.",
+                "expertOnly": "Switch to Expert mode first.",
+                "isolated": "Leave isolation first.",
+                "locked": "Unlock the locked props first.",
                 "marchersChanged": "One or more of those marchers changed or were already removed.",
                 "mobileNotLinked": "Link this show to an OpenMarch Mobile production first.",
                 "mobileNotSignedIn": "Sign in to OpenMarch first.",
@@ -7182,8 +7174,9 @@
                 "confirm": "Delete",
                 "detail": "{count, plural, one {Deletes this page. The page after it takes its counts, and motion doesn't change. This can be undone.} other {Deletes these pages. The page after each takes its counts, and motion doesn't change. This can be undone.}}",
                 "detailWithMoves": "{count, plural, one {Deletes this page and its own moves: the performers listed lose that motion, the page before takes its counts, and later pages may change. This can be undone.} other {Deletes these pages and their own moves: the performers listed lose that motion, the page before each takes its counts, and later pages may change. This can be undone.}}",
+                "heldLine": "{performer} · their hold",
                 "line": "Page {page} · {counts, plural, one {# count} other {# counts}}",
-                "lineWithMoves": "Page {page} · {counts, plural, one {# count} other {# counts}} · its moves for {count, plural, one {# performer} other {# performers}}",
+                "lineWithMoves": "Page {page} · {counts, plural, one {# count} other {# counts}} · its moves and holds for {count, plural, one {# performer} other {# performers}}",
                 "title": "Delete {count, plural, one {# page} other {# pages}}"
             },
             "dismissNotice": "Dismiss",

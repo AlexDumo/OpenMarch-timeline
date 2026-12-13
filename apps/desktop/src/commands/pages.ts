@@ -26,6 +26,7 @@ import {
     NothingChanged,
     planAndWrite,
     RefusedInWrite,
+    summaryOf,
     writeStep,
 } from "./writeStep";
 import type { CommandRefusal, CommandResult } from "./result";
@@ -337,15 +338,15 @@ export const editPagesCommand: CommandDefinition<EditPagesParams> = {
         if (out.committed) await refreshPages();
         const changed = out.written ?? out.planned.modified.map((m) => m.id);
         return succeed(
-            changed.length === 0
-                ? tolgee.t("commands.results.unchanged")
-                : ctx.dryRun
-                  ? tolgee.t("commands.editPages.summaryDryRun", {
-                        count: changed.length,
-                    })
-                  : tolgee.t("commands.editPages.summary", {
-                        count: changed.length,
-                    }),
+            summaryOf(
+                ctx,
+                changed.length > 0,
+                [
+                    "commands.editPages.summary",
+                    "commands.editPages.summaryDryRun",
+                ],
+                { count: changed.length },
+            ),
             { changed: { pages: changed }, dryRun: ctx.dryRun || undefined },
         );
     },
@@ -470,11 +471,15 @@ export const movePageFlagCommand: CommandDefinition<MovePageFlagParams> = {
             direction: by > 0 ? "later" : "earlier",
         };
         return succeed(
-            by === 0
-                ? tolgee.t("commands.results.unchanged")
-                : ctx.dryRun
-                  ? tolgee.t("commands.movePageFlag.summaryDryRun", moved)
-                  : tolgee.t("commands.movePageFlag.summary", moved),
+            summaryOf(
+                ctx,
+                by !== 0,
+                [
+                    "commands.movePageFlag.summary",
+                    "commands.movePageFlag.summaryDryRun",
+                ],
+                moved,
+            ),
             {
                 target: { page: params.page, beat },
                 changed: { pages: by === 0 ? [] : pages },

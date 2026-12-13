@@ -38,9 +38,7 @@ import { clearPositionsCommand, copyPositionsCommand } from "./neighborPages";
 import {
     defineAsShownCommand,
     setHoldCommand,
-    setHoldEndCommand,
     setHoldStyleCommand,
-    splitHoldCommand,
     unsetKeyframesCommand,
 } from "./holds";
 import { agentIdOverride } from "@/agents/agentIds";
@@ -104,8 +102,6 @@ export const COMMANDS: readonly AnyCommand[] = [
     retimeMoveCommand,
     renameMoveCommand,
     deleteMovesCommand,
-    setHoldEndCommand,
-    splitHoldCommand,
 ];
 
 /** The commands agents may call: only those flagged `forAgents` */

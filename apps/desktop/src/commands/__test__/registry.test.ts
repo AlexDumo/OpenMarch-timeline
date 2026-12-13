@@ -750,26 +750,6 @@ const EXAMPLES: Record<string, { valid: unknown[]; invalid: unknown[] }> = {
             { move: 1, name: "Opener", extra: true },
         ],
     },
-    set_hold_end: {
-        valid: [],
-        invalid: [
-            {},
-            { performers: [1], from: { beat: 9 } },
-            { performers: [], from: { beat: 9 }, to: { beat: 5 } },
-            { performers: [1, 1], from: { beat: 9 }, to: { beat: 5 } },
-            { performers: [1], from: { beat: -1 }, to: { beat: 5 } },
-        ],
-    },
-    split_hold: {
-        valid: [],
-        invalid: [
-            {},
-            { performers: [1] },
-            { performers: [], at: { beat: 5 } },
-            { performers: [1, 1], at: { beat: 5 } },
-            { performers: [1], at: { beat: -1 } },
-        ],
-    },
 };
 
 describe("the command registry", () => {
@@ -831,8 +811,6 @@ describe("the command registry", () => {
             "split_marchers_out",
             "retime_move",
             "rename_move",
-            "set_hold_end",
-            "split_hold",
         ]);
         // Swap says where with `when`, a page or the person's time selection as read (#1600)
         // Ids as agents give them, and `when` required for agents (council plan 2026-12-11)

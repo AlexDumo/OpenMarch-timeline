@@ -4,6 +4,7 @@ import { db } from "@/global/database/db";
 import { withTimelineWriteLock } from "@/db-functions/history";
 import {
     deleteMovesCommand,
+    deleteMovesInput,
     moveDeletePlan,
     moveLabel,
     pageOfMove,
@@ -13,13 +14,13 @@ import {
 } from "@/commands/moveEdits";
 import {
     deletePagesCommand,
-    pageDeleteSnapshots,
+    deletePagesInput,
+    pageDeletePlan,
     verifyListedPages,
     type PageSnapshot,
 } from "@/commands/pageDeletes";
-import { FIRST_PAGE_ID } from "@/db-functions/page";
-import { notFound, refused } from "@/commands/runCommand";
-import { readShowTiming } from "@/timeline/showTiming";
+import type { CommandRefusal } from "@/commands/result";
+import { notFound } from "@/commands/runCommand";
 import { encodeId, encodeIds, idSchema } from "../agentIds";
 import { agentRefusal } from "../agentResults";
 import {
@@ -32,7 +33,6 @@ import {
 import {
     createRemoveConfirmTool,
     formatRemoveMarcherLine,
-    idsFieldSchema,
 } from "./marcherRequestTools";
 
 /**
@@ -134,7 +134,18 @@ export function listMovesTool(): AgentToolSpec {
 }
 
 // ---------------------------------------------------------------------------------------------
-// delete_moves
+// delete_moves and delete_pages
+
+/** A card's list from the command's own plan, or its refusal as the agent gets it */
+async function cardList<S>(
+    plan: Promise<{ snapshots: S[] } | { refusal: CommandRefusal }>,
+    schema: z.ZodType,
+) {
+    const planned = await plan;
+    return "refusal" in planned
+        ? { refusal: agentRefusal(planned.refusal, schema) }
+        : planned;
+}
 
 /** The card's lines for one move: its name and counts, then everyone whose motion goes */
 export const formatDeleteMoveLines = (move: MoveSnapshot): string[] => [
@@ -149,27 +160,15 @@ export function deleteMovesTool(): AgentToolSpec {
     return createRemoveConfirmTool<"moves", MoveSnapshot>({
         toolName: "delete_moves",
         paramKey: "moves",
-        params: z
-            .object({
-                moves: idsFieldSchema(
-                    "each move once",
-                    "The moves to delete, by id like mv_5 (list_moves gives them): moves of their own, not a page's.",
-                    "mv",
-                ),
-            })
-            .strict(),
+        params: deleteMovesInput,
         titleKey: "agents.tools.deleteMoves.title",
         descriptionKey: "agents.tools.deleteMoves.description",
         waitingSummaryKey: "agents.tools.deleteMoves.waiting",
         listChangedKey: "agents.tools.deleteMoves.listChanged",
         blockedChangedKey: "agents.request.blocked.movesChanged",
         command: deleteMovesCommand,
-        loadSnapshots: async (ids, schema) => {
-            const planned = await moveDeletePlan(db, ids);
-            return "refusal" in planned
-                ? { refusal: agentRefusal(planned.refusal, schema) }
-                : planned;
-        },
+        loadSnapshots: (ids, schema) =>
+            cardList(moveDeletePlan(db, ids), schema),
         verifySnapshots: (snapshots) => verifyListedMoves(db, snapshots),
         formatLine: formatDeleteMoveLines,
         cardCopy: () => ({
@@ -180,67 +179,44 @@ export function deleteMovesTool(): AgentToolSpec {
     });
 }
 
-// ---------------------------------------------------------------------------------------------
-// delete_pages
+type DeletePagesInput = z.infer<typeof deletePagesInput>;
 
-const deletePagesParams = z
-    .object({
-        pages: idsFieldSchema(
-            "each page once",
-            "The pages to delete, by id like pg_31 (not their numbers). The first page (Home) can't be deleted.",
-            "pg",
-        ),
-        moves: z
-            .enum(["keep", "delete"])
-            .describe(
-                '"keep" is the person\'s Delete page: only the page goes, the page after it takes its counts, and motion doesn\'t change (this is how to merge a page into the next one). "delete" is Delete page and its moves: the page\'s own moves go with it, the page before takes its counts, and later pages can look different (the result lists them).',
-            ),
-    })
-    .strict();
-
-type DeletePagesInput = z.infer<typeof deletePagesParams>;
-
-/** The card's lines for one page: the page, then everyone whose motion on it goes */
+/** The card's lines for one page: the page, then everyone whose motion or hold on it goes */
 const formatDeletePageLines = (page: PageSnapshot): string[] => [
     tolgee.t(
-        page.performers.length > 0
+        page.performers.length + page.held.length > 0
             ? "agents.request.deletePages.lineWithMoves"
             : "agents.request.deletePages.line",
         {
             page: page.name,
             counts: page.counts,
-            count: page.performers.length,
+            count: page.performers.length + page.held.length,
         },
     ),
     ...page.performers.map(formatRemoveMarcherLine),
+    ...page.held.map((p) =>
+        tolgee.t("agents.request.deletePages.heldLine", {
+            performer: formatRemoveMarcherLine(p),
+        }),
+    ),
 ];
 
 export function deletePagesTool(): AgentToolSpec {
     return createRemoveConfirmTool<"pages", PageSnapshot>({
         toolName: "delete_pages",
         paramKey: "pages",
-        params: deletePagesParams,
+        params: deletePagesInput,
         titleKey: "commands.deletePages.title",
         descriptionKey: "commands.deletePages.description",
         waitingSummaryKey: "agents.tools.deletePages.waiting",
         listChangedKey: "agents.tools.deletePages.listChanged",
         blockedChangedKey: "agents.request.blocked.pagesChanged",
         command: deletePagesCommand,
-        loadSnapshots: async (ids, schema, input) => {
-            const { pages } = await readShowTiming(db);
-            const missing = ids.filter((id) => !pages.some((p) => p.id === id));
-            const refusal = missing.length
-                ? notFound("pages", missing)
-                : ids.includes(FIRST_PAGE_ID) &&
-                  refused("edit_refused", "commands.deletePages.refusedHome", {
-                      param: "pages",
-                      ids: [FIRST_PAGE_ID],
-                  });
-            if (refusal)
-                return { refusal: agentRefusal(refusal.refusal, schema) };
-            const { moves } = input as DeletePagesInput;
-            return { snapshots: await pageDeleteSnapshots(db, ids, moves) };
-        },
+        loadSnapshots: (ids, schema, input) =>
+            cardList(
+                pageDeletePlan(db, ids, (input as DeletePagesInput).moves),
+                schema,
+            ),
         verifySnapshots: (snapshots, input) =>
             verifyListedPages(db, snapshots, (input as DeletePagesInput).moves),
         formatLine: formatDeletePageLines,

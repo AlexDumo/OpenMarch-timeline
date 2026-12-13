@@ -51,6 +51,7 @@ import {
     NothingChanged,
     planAndWrite,
     RefusedInWrite,
+    summaryOf,
     writeStep,
 } from "./writeStep";
 import type { CommandRefusal, CommandResult, CommandWarning } from "./result";
@@ -157,6 +158,8 @@ export async function readMoves(db: DbConnection | DbTransaction) {
         moves,
         pageMoveIds: pageTimelineIds(moves, boxes),
         labels: moveLabels(moves, boxes),
+        /** Each transition's move */
+        timelineOf,
     };
 }
 
@@ -182,50 +185,6 @@ export function moveLabel(show: Show, move: Move): string {
     return translateTimelineText(
         where ? text.t("timeline.where.movesAt", { names: name, where }) : name,
     );
-}
-
-/** `at` as a beat, or why it can't be one */
-function beatOf(
-    at: { page: number; count: number },
-    show: Show,
-): { beat: number } | { refusal: CommandRefusal } {
-    const flag = show.flags.find((f) => f.page.id === at.page);
-    if (!flag)
-        return {
-            refusal: refuse(
-                "not_found",
-                tolgee.t("commands.refusals.notFound", { param: "at.page" }),
-                { param: "at.page", ids: [at.page] },
-            ),
-        };
-    if (!flag.range)
-        return {
-            refusal: refuse(
-                "invalid_params",
-                tolgee.t("commands.refusals.invalidParams", {
-                    param: "at.page",
-                }),
-                {
-                    param: "at.page",
-                    expected: "a page after the first one (Home has no moves)",
-                },
-            ),
-        };
-    const counts = flag.range.end - flag.range.start;
-    if (at.count > counts)
-        return {
-            refusal: refuse(
-                "invalid_params",
-                tolgee.t("commands.refusals.invalidParams", {
-                    param: "at.count",
-                }),
-                {
-                    param: "at.count",
-                    expected: `1 to ${counts}, the counts of that page`,
-                },
-            ),
-        };
-    return { beat: flag.range.start + at.count };
 }
 
 /** The performer exists and is a performer or prop of the show, or the refusal */
@@ -319,9 +278,22 @@ async function checked(
     if (missing) return { refusal: missing };
     const show = await readMoves(db);
     if (!at) return { show };
-    const beat = beatOf(at, show);
-    if ("refusal" in beat) return beat;
-    return { show, beat: beat.beat };
+    if (show.flags.some((f) => f.page.id === at.page && !f.range))
+        return {
+            refusal: refuse(
+                "invalid_params",
+                tolgee.t("commands.refusals.invalidParams", {
+                    param: "at.page",
+                }),
+                {
+                    param: "at.page",
+                    expected: "a page after the first one (Home has no moves)",
+                },
+            ),
+        };
+    const head = playheadOfAt(at, show.flags);
+    if ("refusal" in head) return head;
+    return { show, beat: head.playhead };
 }
 
 const ids = (set: ReadonlySet<number>) => [...set].sort((a, b) => a - b);
@@ -404,15 +376,30 @@ export const splitMoveCommand: CommandDefinition<SplitMoveParams> = {
     stepPage: ({ at }) => at.page,
     run: async (params, ctx): Promise<CommandResult> => {
         const member = params.move === undefined ? "performer" : "move";
-        const out = await planAndWrite(
+        const planned = await splitPlan(ctx.db, params);
+        if ("refusal" in planned) return planned.refusal;
+        const target = {
+            page: params.at.page,
+            count: params.at.count,
+            beat: planned.beat,
+        };
+        if (ctx.dryRun)
+            return succeed(tolgee.t("commands.splitMove.summaryDryRun"), {
+                target,
+                changed: { marchers: ids(planned.move.marcherIds) },
+                dryRun: true,
+            });
+        const written = await writeStep(
             ctx,
             "splitMove",
-            (db) => splitPlan(db, params),
-            async (tx, { move, beat }) => {
+            async (tx) => {
+                // Again inside the write: a change while it waited for the lock could have moved it
+                const now = await splitPlan(tx, params);
+                if ("refusal" in now) throw new RefusedInWrite(now.refusal);
                 const split = await splitTimelineAtBeatInTransaction({
                     tx,
-                    timelineId: move.id,
-                    beat,
+                    timelineId: now.move.id,
+                    beat: now.beat,
                 });
                 // Positions at the split stay; a locked item whose motion around it changed is refused
                 const locked = await lockedRefusal(
@@ -421,32 +408,32 @@ export const splitMoveCommand: CommandDefinition<SplitMoveParams> = {
                     member,
                 );
                 if (locked) throw new RefusedInWrite(locked);
-                return split;
+                return { move: now.move, ...split };
             },
             { marcherParam: member },
         );
-        if ("refusal" in out) return out.refusal;
-        const { move, beat } = out.planned;
-        const target = { page: params.at.page, count: params.at.count, beat };
-        const marchers = ids(move.marcherIds);
-        if (!out.written)
-            return succeed(tolgee.t("commands.splitMove.summaryDryRun"), {
-                target,
-                changed: { marchers },
-                dryRun: true,
-            });
-        const motionChanged = out.written.motionChanged.map((m) => m.marcherId);
-        const warning: CommandWarning = {
-            code: "motion_changed",
-            message: tolgee.t("commands.splitMove.warnings.motionChanged", {
-                count: motionChanged.length,
-            }),
-            ids: motionChanged,
-        };
+        if ("refusal" in written) return written.refusal;
+        const { move, motionChanged, before } = written.result;
+        const warnings: CommandWarning[] =
+            motionChanged.length === 0
+                ? []
+                : [
+                      {
+                          code: "motion_changed",
+                          message: tolgee.t(
+                              "commands.splitMove.warnings.motionChanged",
+                              { count: motionChanged.length },
+                          ),
+                          ids: motionChanged.map((m) => m.marcherId),
+                      },
+                  ];
         return succeed(tolgee.t("commands.splitMove.summary"), {
             target,
-            changed: { moves: [out.written.before.id, move.id], marchers },
-            warnings: motionChanged.length > 0 ? [warning] : undefined,
+            changed: {
+                moves: [before.id, move.id],
+                marchers: ids(move.marcherIds),
+            },
+            ...(warnings.length > 0 ? { warnings } : {}),
         });
     },
 };
@@ -559,6 +546,7 @@ export const mergeMoveCommand: CommandDefinition<MergeMoveParams> = {
     stepLabel: () => tolgee.t("commands.mergeMove.step"),
     stepPage: ({ at }) => at?.page ?? null,
     run: async (params, ctx): Promise<CommandResult> => {
+        // The plan runs the merge's own checks, which throw as the write would
         const out = await planAndWrite(
             ctx,
             "mergeMoveIntoPage",
@@ -569,7 +557,10 @@ export const mergeMoveCommand: CommandDefinition<MergeMoveParams> = {
                     sourceId: move.id,
                     targetId: into.id,
                 }),
-            { marcherParam: params.move === undefined ? "performer" : "move" },
+            {
+                marcherParam: params.move === undefined ? "performer" : "move",
+                param: params.move === undefined ? "at" : "into",
+            },
         );
         if ("refusal" in out) return out.refusal;
         const { move, into, intoPage, pageId } = out.planned;
@@ -583,7 +574,8 @@ export const mergeMoveCommand: CommandDefinition<MergeMoveParams> = {
               : tolgee.t("commands.mergeMove.summaryMove", { fit });
         return succeed(summary, {
             target: {
-                page: pageId,
+                // Only when `at` named it: a result has no undefined values
+                ...(pageId === undefined ? {} : { page: pageId }),
                 start_beat: into.start,
                 end_beat: into.end,
             },
@@ -708,13 +700,15 @@ export const splitMarchersOutCommand: CommandDefinition<SplitMarchersOutParams> 
             const { move, chosen } = out.planned;
             const left = params.performers.filter((m) => !chosen.includes(m));
             return succeed(
-                ctx.dryRun
-                    ? tolgee.t("commands.splitMarchersOut.summaryDryRun", {
-                          count: chosen.length,
-                      })
-                    : tolgee.t("commands.splitMarchersOut.summary", {
-                          count: chosen.length,
-                      }),
+                summaryOf(
+                    ctx,
+                    true,
+                    [
+                        "commands.splitMarchersOut.summary",
+                        "commands.splitMarchersOut.summaryDryRun",
+                    ],
+                    { count: chosen.length },
+                ),
                 {
                     target: { start_beat: move.start, end_beat: move.end },
                     changed: {
@@ -847,18 +841,26 @@ export const retimeMoveCommand: CommandDefinition<RetimeMoveParams> = {
                     });
                 return true;
             },
-            { marcherParam: "move" },
+            {
+                marcherParam: "move",
+                // The timeline's own reason says which limit; this says which value to change
+                param:
+                    params.by_counts !== undefined
+                        ? "by_counts"
+                        : params.start !== undefined
+                          ? "start"
+                          : "end",
+            },
         );
         if ("refusal" in out) return out.refusal;
         const { move, start, end } = out.planned;
         const changed =
             out.written ?? (start !== move.start || end !== move.end);
         return succeed(
-            !changed
-                ? tolgee.t("commands.results.unchanged")
-                : ctx.dryRun
-                  ? tolgee.t("commands.retimeMove.summaryDryRun")
-                  : tolgee.t("commands.retimeMove.summary"),
+            summaryOf(ctx, changed, [
+                "commands.retimeMove.summary",
+                "commands.retimeMove.summaryDryRun",
+            ]),
             {
                 target: { start_beat: start, end_beat: end },
                 changed: changed
@@ -936,11 +938,10 @@ export const renameMoveCommand: CommandDefinition<RenameMoveParams> = {
         if ("refusal" in out) return out.refusal;
         const changed = out.written ?? !out.planned.same;
         return succeed(
-            !changed
-                ? tolgee.t("commands.results.unchanged")
-                : ctx.dryRun
-                  ? tolgee.t("commands.renameMove.summaryDryRun")
-                  : tolgee.t("commands.renameMove.summary"),
+            summaryOf(ctx, changed, [
+                "commands.renameMove.summary",
+                "commands.renameMove.summaryDryRun",
+            ]),
             {
                 changed: { moves: changed ? [out.planned.move.id] : [] },
                 dryRun: ctx.dryRun || undefined,
@@ -1025,11 +1026,24 @@ export async function verifyListedMoves(
     );
 }
 
-const deleteMovesParams = z
+/** What `delete_moves` takes, its card and the command alike */
+export const deleteMovesInput = z
     .object({
-        moves: z.array(moveSchema("A move the card listed.")).min(1).max(100),
-        expected: z.array(moveSnapshotSchema),
+        moves: z
+            .array(moveSchema("A move of its own, not a page's."))
+            .min(1)
+            .max(100)
+            .refine((list) => new Set(list).size === list.length, {
+                message: "each move once",
+            })
+            .describe(
+                "The moves to delete, by id like mv_5 (list_moves gives them): moves of their own, not a page's.",
+            ),
     })
+    .strict();
+
+const deleteMovesParams = deleteMovesInput
+    .extend({ expected: z.array(moveSnapshotSchema) })
     .strict()
     // The card lists `expected`; deleting a move it didn't list would skip the person's check
     .refine(
@@ -1043,7 +1057,8 @@ export type DeleteMovesParams = z.infer<typeof deleteMovesParams>;
 
 /**
  * Deletes moves of their own, one undo step. Not `forAgents`: an agent reaches it only through
- * `delete_moves`' request card, and it deletes only what the card listed, checked inside the write.
+ * `delete_moves`' request card, and it deletes only what the card listed, checked again inside
+ * the write (and in a dry run, which the card runs when the person approves).
  */
 export const deleteMovesCommand: CommandDefinition<DeleteMovesParams> = {
     id: "deleteMoves",
@@ -1053,17 +1068,20 @@ export const deleteMovesCommand: CommandDefinition<DeleteMovesParams> = {
     stepLabel: ({ moves }) =>
         tolgee.t("commands.deleteMoves.step", { count: moves.length }),
     run: async ({ moves, expected }, ctx): Promise<CommandResult> => {
-        const written = await writeStep(
+        const out = await planAndWrite(
             ctx,
             "deleteMoves",
+            async (db) => {
+                const now = await moveDeletePlan(db, moves);
+                if (!("refusal" in now))
+                    refuseIfListChanged(
+                        await verifyListedMoves(db, expected),
+                        "agents.tools.deleteMoves.listChanged",
+                        "moves",
+                    );
+                return now;
+            },
             async (tx) => {
-                const now = await moveDeletePlan(tx, moves);
-                if ("refusal" in now) throw new RefusedInWrite(now.refusal);
-                refuseIfListChanged(
-                    await verifyListedMoves(tx, expected),
-                    "agents.tools.deleteMoves.listChanged",
-                    "moves",
-                );
                 const pages = new Set<number>();
                 for (const timelineId of moves) {
                     const { changedPages } =
@@ -1077,13 +1095,18 @@ export const deleteMovesCommand: CommandDefinition<DeleteMovesParams> = {
             },
             { marcherParam: "moves" },
         );
-        if ("refusal" in written) return written.refusal;
-        const pages = written.result;
+        if ("refusal" in out) return out.refusal;
+        const pages = out.written ?? [];
         return succeed(
-            tolgee.t("commands.deleteMoves.summary", {
-                count: moves.length,
-                pages: pages.length,
-            }),
+            summaryOf(
+                ctx,
+                true,
+                [
+                    "commands.deleteMoves.summary",
+                    "commands.deleteMoves.summaryDryRun",
+                ],
+                { count: moves.length, pages: pages.length },
+            ),
             {
                 changed: {
                     removed_moves: [...moves],
@@ -1094,8 +1117,9 @@ export const deleteMovesCommand: CommandDefinition<DeleteMovesParams> = {
                             ),
                         ),
                     ),
-                    pages,
+                    ...(out.written ? { pages } : {}),
                 },
+                dryRun: ctx.dryRun || undefined,
             },
         );
     },

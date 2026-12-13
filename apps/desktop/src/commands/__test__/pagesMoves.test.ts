@@ -1,14 +1,20 @@
 /* eslint-disable max-lines-per-function */
 import { afterEach, beforeAll, beforeEach, expect, vi } from "vitest";
 import tolgee from "@/global/singletons/Tolgee";
-import { describeDbTests, schema, type DbConnection } from "@/test/base";
-import { callAgentTool, readFirstBeatId } from "@/test/agentHarness";
+import { describeDbTests, type DbConnection } from "@/test/base";
 import {
-    getCurrentUndoGroup,
-    performRedo,
-    performUndo,
-} from "@/db-functions/history";
-import { readStepReport } from "@/db-functions/historyReport";
+    approveCard as approve,
+    callAgentTool,
+    expectSameEdit,
+    expectSameRefusal,
+    flagsOf,
+    moveOver,
+    openCard,
+    openShowForTools as openShow,
+    pageStarting,
+    readFirstBeatId,
+} from "@/test/agentHarness";
+import { getCurrentUndoGroup, performUndo } from "@/db-functions/history";
 import { resetHistorySteps } from "@/db-functions/historySteps";
 import { appendPageOfCounts } from "@/db-functions/appendPages";
 import { createItems } from "@/db-functions/items";
@@ -24,41 +30,33 @@ import {
     renameTimeline,
     shiftTimeline,
 } from "@/db-functions/timelineCommands";
-import { readHeldMarks } from "@/db-functions/timelineHeldMarks";
-import { setHoldEdge, splitHoldAt } from "@/db-functions/timelineHoldExtent";
 import { resizeTimeline } from "@/db-functions/timelineResize";
 import {
     mergeMoves,
     splitMarchersIntoNewMove,
 } from "@/db-functions/timelineSplitMoves";
 import {
-    CLICK_GUARD_MS,
     resetAgentRequests,
     useAgentRequestStore,
 } from "@/agents/agentRequestStore";
-import { showClosed, showOpened } from "@/agents/openShow";
+import { showClosed } from "@/agents/openShow";
 import { showRevision } from "@/agents/showRevision";
 import { useEditorModeStore } from "@/stores/EditorModeStore";
 import { useIsPlayingStore } from "@/stores/IsPlayingStore";
 import { usePreviewModeStore } from "@/stores/PreviewModeStore";
 import { useTimelineSelectionStore } from "@/stores/TimelineSelectionStore";
-import { readShowTiming } from "@/timeline/showTiming";
-import { pageFlags } from "@/timeline/timelinePlayhead";
 import {
-    startTimelineResolver,
     stopTimelineResolver,
     timelineResolverSettled,
-    useTimelineResolverStore,
 } from "@/timeline/timelineStore";
 import * as moveEdits from "../moveEdits";
 import { agentCommands } from "../registry";
-import { setHoldCommand, setHoldEndCommand } from "../holds";
+import { setHoldCommand } from "../holds";
 import { editPagesCommand, movePageFlagCommand } from "../pages";
 import { runCommand } from "../runCommand";
-import type { AnyCommand } from "../types";
 
 /**
- * Agent tools for pages, moves and holds (#357 wave 3): each matches the person's edit and its
+ * Agent tools for pages and moves (#357 wave 3): each matches the person's edit and its
  * undo step, a dry run refuses what the write refuses, and `delete_moves` and `delete_pages`
  * go only through the person's request card, checked again inside the write.
  */
@@ -81,154 +79,6 @@ afterEach(() => {
     useIsPlayingStore.setState({ isPlaying: false });
     usePreviewModeStore.setState({ isPreview: false });
 });
-
-const MARCHERS = [1, 2, 3, 4];
-
-const flagsOf = async (db: DbConnection) =>
-    pageFlags((await readShowTiming(db)).pages);
-
-const pageStarting = async (db: DbConnection, start: number) =>
-    (await flagsOf(db)).find((f) => f.range?.start === start)!.page.id;
-
-/** The move over exactly `start`–`end` */
-const moveOver = async (db: DbConnection, start: number, end: number) =>
-    (await moveEdits.readMoves(db)).moves.find(
-        (m) => m.start === start && m.end === end,
-    )!.id;
-
-type Result = Record<string, unknown> & { ok: boolean };
-
-/** Opens a show and returns a caller for its agent tools, plus page ids by first beat */
-async function openShow(db: DbConnection) {
-    await startTimelineResolver(db);
-    const show = showOpened("Show");
-    const call = (tool: string, args: Record<string, unknown>) =>
-        callAgentTool(tool, { show: show.id, ...args }) as Promise<Result>;
-    const pg = async (start: number) => `pg_${await pageStarting(db, start)}`;
-    return { call, pg };
-}
-
-/** Pages, moves, assignments, holds and positions at every page end */
-async function showSnapshot(db: DbConnection) {
-    await timelineResolverSettled();
-    const flags = await flagsOf(db);
-    const pages = flags.map((f) => ({
-        id: f.page.id,
-        name: f.page.name,
-        isSubset: f.page.isSubset,
-        notes: f.page.notes ?? null,
-        range: f.range,
-    }));
-    const timelines = (await db.select().from(schema.timelines).all())
-        .map((t) => `${t.name ?? ""}:${t.start_beat}-${t.end_beat}`)
-        .sort();
-    const assignments = (
-        await db.select().from(schema.timeline_assignments).all()
-    )
-        .map((a) => `${a.marcher_id}:${a.start_beat}-${a.end_beat}:L${a.layer}`)
-        .sort();
-    const holds = (await readHeldMarks(db))
-        .map((h) => `${h.marcherId}:${h.start}-${h.end}:${h.style ?? ""}`)
-        .sort();
-    const resolver = useTimelineResolverStore.getState().resolver!;
-    const positions = MARCHERS.map((id) =>
-        flags.map((f) => resolver.positionAt(id, f.range?.end ?? 0)),
-    );
-    return { pages, timelines, assignments, holds, positions };
-}
-
-/**
- * The person's edit and the agent's make the same show and the same undo step, and the agent's
- * undoes, redoes and undoes cleanly. Leaves the agent's edit applied.
- */
-async function expectSameEdit(
-    db: DbConnection,
-    person: () => Promise<unknown>,
-    byAgent: () => Promise<Result>,
-) {
-    const initial = await showSnapshot(db);
-    const g0 = await getCurrentUndoGroup(db);
-    await person();
-    expect(await getCurrentUndoGroup(db)).toBe(g0 + 1);
-    const personReport = await readStepReport(db, "undo", g0 + 1);
-    const personState = await showSnapshot(db);
-    await performUndo(db);
-    expect(await showSnapshot(db)).toEqual(initial);
-
-    const g1 = await getCurrentUndoGroup(db);
-    const res = await byAgent();
-    expect(res.ok, JSON.stringify(res)).toBe(true);
-    expect(await getCurrentUndoGroup(db)).toBe(g1 + 1);
-    expect(await readStepReport(db, "undo", g1 + 1)).toEqual(personReport);
-    expect(await showSnapshot(db)).toEqual(personState);
-    for (const [step, state] of [
-        [performUndo, initial],
-        [performRedo, personState],
-        [performUndo, initial],
-        [performRedo, personState],
-    ] as const) {
-        await step(db);
-        expect(await showSnapshot(db)).toEqual(state);
-    }
-    return res;
-}
-
-/** A dry run refuses exactly as the write does, and neither writes */
-async function expectSameRefusal(
-    db: DbConnection,
-    command: AnyCommand,
-    params: unknown,
-    write: () => Promise<Result>,
-    expected: Record<string, unknown>,
-) {
-    const group = await getCurrentUndoGroup(db);
-    const dry = await runCommand(command, params, {
-        surface: "agent",
-        db,
-        dryRun: true,
-    });
-    const wrote = await write();
-    expect(wrote).toMatchObject({ ok: false, ...expected });
-    expect(dry.result).toMatchObject({
-        ok: false,
-        code: wrote.code,
-        reason: wrote.reason,
-    });
-    expect(await getCurrentUndoGroup(db)).toBe(group);
-}
-
-/** Opens a request card and returns its id and lines */
-async function openCard(
-    call: (tool: string, args: Record<string, unknown>) => Promise<Result>,
-    tool: string,
-    args: Record<string, unknown>,
-) {
-    const req = await call(tool, args);
-    expect(req, JSON.stringify(req)).toMatchObject({
-        ok: true,
-        status: "waiting_for_person",
-    });
-    const active = useAgentRequestStore.getState().active!;
-    expect(active.destructive).toBe(true);
-    return { id: req.request_id as string, lines: active.detailItems ?? [] };
-}
-
-/** The person approves the card; returns what the waiting agent gets */
-async function approve(requestId: string) {
-    const waited = callAgentTool("wait_for_request", {
-        request_id: requestId,
-        timeout_ms: 5000,
-    });
-    await useAgentRequestStore.getState().approve(requestId, {
-        trusted: true,
-        now: Date.now() + CLICK_GUARD_MS + 50,
-    });
-    return (await waited) as {
-        ok: boolean;
-        status: string;
-        result: Result;
-    };
-}
 
 describeDbTests("edit_pages, and subset on split_page and add_pages", (it) => {
     it("match the person's page edits", async ({ db, marchersAndPages: _ }) => {
@@ -377,10 +227,6 @@ describeDbTests("list_moves and the move tools", (it) => {
                 () => renameTimeline({ db, timelineId: ownId, name }),
                 () => call("rename_move", { move: own, name }),
             );
-        expect(
-            await call("rename_move", { move: `mv_${page2Move}`, name: "No" }),
-        ).toMatchObject({ ok: false, code: "edit_refused", param: "move" });
-
         // Page 2 count 2 is beat 11
         await expectSameEdit(
             db,
@@ -396,19 +242,31 @@ describeDbTests("list_moves and the move tools", (it) => {
             () => shiftTimeline({ db, timelineId: ownId, delta: -1 }),
             () => call("retime_move", { move: own, by_counts: -1 }),
         );
-        await expectSameRefusal(
-            db,
-            moveEdits.retimeMoveCommand,
-            { move: ownId, by_counts: -20 },
-            () => call("retime_move", { move: own, by_counts: -20 }),
-            { code: "edit_refused" },
-        );
-        expect(
-            await call("retime_move", {
-                move: `mv_${page3Move}`,
-                by_counts: 2,
-            }),
-        ).toMatchObject({ ok: false, code: "edit_refused", param: "move" });
+        // The timeline's own reason, naming the argument; a dry run refuses the same way
+        for (const [args, param, reason] of [
+            [{ by_counts: -20 }, "by_counts", undefined],
+            [
+                { start: { beat: 12 }, end: { beat: 12 } },
+                "start",
+                "A move is at least 1 count long.",
+            ],
+        ] as const)
+            await expectSameRefusal(
+                db,
+                moveEdits.retimeMoveCommand,
+                { move: ownId, ...args },
+                () => call("retime_move", { move: own, ...args }),
+                { code: "edit_refused", param, ...(reason && { reason }) },
+            );
+        // Tools that act only on a move of its own, never a page's move
+        for (const [tool, args] of [
+            ["retime_move", { by_counts: 2 }],
+            ["rename_move", { name: "No" }],
+        ] as const)
+            expect(
+                await call(tool, { move: `mv_${page3Move}`, ...args }),
+                tool,
+            ).toMatchObject({ ok: false, code: "edit_refused", param: "move" });
 
         const second = (
             (await call("split_marchers_out", {
@@ -570,6 +428,47 @@ describeDbTests("delete_moves", (it) => {
             (await moveEdits.readMoves(db)).moves.some((m) => m.id === own),
         ).toBe(true);
     });
+
+    it("tells the person why when they approve after switching to Basic or isolating a move", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { call } = await openShow(db);
+        const own = await ownMove(db);
+        const isolate = async () =>
+            useTimelineSelectionStore.setState({
+                isolation: {
+                    timelineId: await moveOver(db, 17, 25),
+                    start: 17,
+                    end: 25,
+                    restore: { startBeat: 17, playheadBeat: 25 },
+                },
+            });
+        for (const [change, code, message] of [
+            [
+                () => useEditorModeStore.setState({ mode: "basic" }),
+                "expert_only",
+                "Switch to Expert mode first.",
+            ],
+            [isolate, "edit_refused", "Leave isolation first."],
+        ] as const) {
+            const card = await openCard(call, "delete_moves", {
+                moves: [`mv_${own}`],
+            });
+            await change();
+            const group = await getCurrentUndoGroup(db);
+            expect(await approve(card.id)).toMatchObject({
+                status: "failed",
+                result: { ok: false, code },
+            });
+            expect(useAgentRequestStore.getState().lastNotice?.message).toBe(
+                message,
+            );
+            expect(await getCurrentUndoGroup(db)).toBe(group);
+            useEditorModeStore.setState({ mode: "expert" });
+            useTimelineSelectionStore.getState().reset();
+        }
+    });
 });
 
 describeDbTests("delete_pages", (it) => {
@@ -610,10 +509,10 @@ describeDbTests("delete_pages", (it) => {
                 );
                 expect(pageLines).toEqual([
                     expect.stringMatching(
-                        /^Page 2 · 8 counts · its moves for \d+ performers$/,
+                        /^Page 2 · 8 counts · its moves and holds for \d+ performers$/,
                     ),
                     expect.stringMatching(
-                        /^Page 4 · 8 counts · its moves for \d+ performers$/,
+                        /^Page 4 · 8 counts · its moves and holds for \d+ performers$/,
                     ),
                 ]);
                 expect(card.lines[1]).toBe("B1 · Baritone");
@@ -640,63 +539,36 @@ describeDbTests("delete_pages", (it) => {
         });
         expect(await getCurrentUndoGroup(db)).toBe(group);
     });
-});
 
-describeDbTests("set_hold_end and split_hold", (it) => {
-    it("change holds like the person, in Basic too", async ({
+    it("lists the holds that go with a page's moves, and refuses when one is added while the card is open", async ({
         db,
         marchersAndPages: _,
     }) => {
-        const { call, pg } = await openShow(db);
-        const page2 = await pageStarting(db, 9);
+        const { call } = await openShow(db);
         const page3 = await pageStarting(db, 17);
-        await runCommand(
-            setHoldCommand,
-            { performers: [1, 2], when: { pages: [page2, page3] } },
-            { surface: "agent", db },
-        );
+        const hold = (performers: number[]) =>
+            runCommand(
+                setHoldCommand,
+                { performers, when: { pages: [page3] } },
+                { surface: "agent", db },
+            );
+        await hold([1]);
         await timelineResolverSettled();
+        const card = await openCard(call, "delete_pages", {
+            pages: [`pg_${page3}`],
+            moves: "delete",
+        });
+        expect(card.lines).toContain("T1 · Trumpet · their hold");
+        expect(card.lines).not.toContain("T2 · Trumpet · their hold");
 
-        // Held over beats 9–25; page 3 count 4 is beat 21. Basic has them too
-        useEditorModeStore.setState({ mode: "basic" });
-        await expectSameEdit(
-            db,
-            () => setHoldEdge({ db, marcherIds: [1, 2], from: 25, to: 21 }),
-            async () =>
-                call("set_hold_end", {
-                    performers: ["m_1", "m_2"],
-                    from: { page: await pg(17), count: 8 },
-                    to: { page: await pg(17), count: 4 },
-                }),
-        );
-        // A hold keeps at least one count, in the dry run too
-        await expectSameRefusal(
-            db,
-            setHoldEndCommand,
-            { performers: [1], from: { beat: 21 }, to: { beat: 9 } },
-            () =>
-                call("set_hold_end", {
-                    performers: ["m_1"],
-                    from: { beat: 21 },
-                    to: { beat: 9 },
-                }),
-            { code: "edit_refused", param: "to", ids: ["m_1"] },
-        );
-
-        await expectSameEdit(
-            db,
-            () => splitHoldAt({ db, marcherIds: [1], beat: 15 }),
-            () => call("split_hold", { performers: ["m_1"], at: { beat: 15 } }),
-        );
+        await hold([2]);
         const group = await getCurrentUndoGroup(db);
-        expect(
-            await call("split_hold", { performers: ["m_3"], at: { beat: 15 } }),
-        ).toMatchObject({
-            ok: true,
-            changed: { marchers: [] },
-            warnings: [{ code: "not_held", ids: ["m_3"] }],
+        expect(await approve(card.id)).toMatchObject({
+            status: "failed",
+            result: { ok: false, code: "stale_revision" },
         });
         expect(await getCurrentUndoGroup(db)).toBe(group);
+        expect(await pageStarting(db, 17)).toBe(page3);
     });
 });
 
@@ -715,11 +587,6 @@ describeDbTests("every new tool", (it) => {
             ["rename_move", { move, name: "A" }],
             ["delete_moves", { moves: [move] }],
             ["delete_pages", { pages: [await pg(9)], moves: "keep" }],
-            [
-                "set_hold_end",
-                { performers: ["m_1"], from: { beat: 9 }, to: { beat: 10 } },
-            ],
-            ["split_hold", { performers: ["m_1"], at: { beat: 13 } }],
         ];
         const group = await getCurrentUndoGroup(db);
         for (const [tool, args] of calls) {

@@ -6,12 +6,13 @@ import {
     type TimelineSnapshot,
 } from "@openmarch/core";
 import tolgee from "@/global/singletons/Tolgee";
-import { db, schema } from "@/global/database/db";
+import { db } from "@/global/database/db";
 import { ReadableCoords } from "@/global/classes/ReadableCoords";
 import { refuse } from "@/commands/runCommand";
 import { atSchema, momentOfIndex, playheadOfAt } from "@/commands/cueAt";
 import { AGENT_HOLD_STYLES } from "@/commands/holds";
 import { performerIds } from "@/commands/paths";
+import { readMoves } from "@/commands/moveEdits";
 import { placedShapesFromSnapshot } from "@/commands/shapeHelpers";
 import { withTimelineWriteLock } from "@/db-functions/history";
 import { readAllShapeRecipes } from "@/db-functions/shapeRecipes";
@@ -196,21 +197,15 @@ async function runGetMotion(args: Record<string, unknown>) {
     const field = await fieldProperties();
     // One moment: every write started before this has committed. Only the reads hold the lock;
     // the resolver and the shapes are worked out after, so the person's writes wait less.
-    const { pages, host, marks, recipes, ends, timelineByTransition } =
+    const { pages, host, marks, recipes, ends, timelineOf } =
         await withTimelineWriteLock(async () => {
-            const [{ pages }, { snapshot: host }, marks, recipes, transitions] =
+            const [{ pages }, { snapshot: host }, marks, recipes, moves] =
                 await Promise.all([
                     readShowTiming(db),
                     readTimelineTablesSnapshot(db),
                     readHeldMarks(db, parsed.data.performers),
                     readAllShapeRecipes(db),
-                    db
-                        .select({
-                            id: schema.timeline_transitions.id,
-                            timeline: schema.timeline_transitions.timeline_id,
-                        })
-                        .from(schema.timeline_transitions)
-                        .all(),
+                    readMoves(db),
                 ]);
             const ends =
                 recipes.length === 0
@@ -227,9 +222,7 @@ async function runGetMotion(args: Record<string, unknown>) {
                 marks,
                 recipes,
                 ends,
-                timelineByTransition: new Map(
-                    transitions.map((t) => [t.id, t.timeline]),
-                ),
+                timelineOf: moves.timelineOf,
             };
         });
     const flags = pageFlags(pages);
@@ -298,7 +291,7 @@ async function runGetMotion(args: Record<string, unknown>) {
         );
         const move =
             (state === "defined" || state === "moving") && moving
-                ? moveOf(host, lanes, moving, timelineByTransition)
+                ? moveOf(host, lanes, moving, timelineOf)
                 : undefined;
         const mark =
             state === "held"
