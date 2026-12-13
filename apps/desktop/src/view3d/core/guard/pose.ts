@@ -486,12 +486,21 @@ function regripReach(
                 : { handTurn: turn.handTurn + lean },
     };
 }
-/** How far from the piece's line a wrist is when its hand is away from the piece, not just open beside it, meters. */
-const AWAY = 0.3;
-/** Whether a reach's wrist is far from the piece at `frame`: an arm at the side, not a hand waiting by the piece. */
-function awayFrom(r: Reach, frame: Frame): boolean {
+/**
+ * How far from the piece's line a wrist is, meters, when its hand begins
+ * to count as away from the piece, not just open beside it, and when it is
+ * wholly away: an arm at the side.
+ */
+const AWAY: readonly [number, number] = [0.2, 0.4];
+/**
+ * How far away from the piece at `frame` a reach's hand is, 0 (beside the
+ * piece) to 1 (an arm at the side). It goes steadily from the one to the
+ * other, so a hand on its way out to the side, or back, changes how it
+ * travels without a step.
+ */
+function awayFrom(r: Reach, frame: Frame): number {
     const [x, y] = toFrame(frame, r.wrist);
-    return Math.hypot(x, y) > AWAY;
+    return eased((Math.hypot(x, y) - AWAY[0]) / (AWAY[1] - AWAY[0]));
 }
 /**
  * The pose `u` of the way from `a` to `b` with the hands carried by the
@@ -526,11 +535,26 @@ export function changePose(a: Pose, b: Pose, u: number, regrip?: Regrip): Pose {
         // the side) is not the piece's to carry: it goes straight through
         // the body's space. Carried in the piece's frame, it would swing
         // with the piece, and through the chest when the piece turns over.
-        if (
-            (!a.on[side] && b.on[side] && awayFrom(a[side], a.frame)) ||
-            (a.on[side] && !b.on[side] && awayFrom(b[side], b.frame))
-        )
-            return mixReach(a[side], b[side], side, u);
+        const away =
+            !a.on[side] && b.on[side]
+                ? awayFrom(a[side], a.frame)
+                : a.on[side] && !b.on[side]
+                  ? awayFrom(b[side], b.frame)
+                  : 0;
+        if (away > 0) {
+            const straight = mixReach(a[side], b[side], side, u);
+            if (away >= 1) return straight;
+            const carried = carriedReach(...ends, frame, side, u);
+            return {
+                ...straight,
+                wrist: lerp(carried.wrist, straight.wrist, away),
+                fingers: directionBetween(
+                    carried.fingers,
+                    straight.fingers,
+                    away,
+                ),
+            };
+        }
         const window = windows[side];
         if (!window || !regrip) return carriedReach(...ends, frame, side, u);
         const v = (regrip.at - window[0]) / (window[1] - window[0]);
@@ -632,6 +656,32 @@ export const READY_ARMS: Record<Side, HandKey> = {
         out: [-1, 0, 0],
         // toward the thigh
         palm: [1, 0, 0],
+    },
+};
+
+/**
+ * An arm by the performer's side: straight down from the shoulder outside
+ * the leg, the hand flat and in line with the forearm (a relaxed blade
+ * hand), the palm in toward the thigh. Where the free arm is in a drop
+ * spin (owner, 2026-12-12; docs/3d/technique.md). The elbow's little bend
+ * is back, as a hanging arm's is: the palm then faces the thigh a quarter
+ * turn from where the arm's bend leaves the hand, and not half a turn, as
+ * it would with the elbow out to the side.
+ */
+export const SIDE_ARMS: Record<Side, HandKey> = {
+    right: {
+        wrist: add(SHOULDER_R, [0, -READY_REACH, 0]),
+        fingers: [0, -1, 0],
+        out: [-0.3, 0, -1],
+        // toward the thigh
+        palm: [1, 0, 0],
+    },
+    left: {
+        wrist: add(SHOULDER_L, [0, -READY_REACH, 0]),
+        fingers: [0, -1, 0],
+        out: [0.3, 0, -1],
+        // toward the thigh
+        palm: [-1, 0, 0],
     },
 };
 

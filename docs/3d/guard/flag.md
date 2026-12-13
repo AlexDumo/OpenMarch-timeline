@@ -87,6 +87,20 @@ Built in box A; checked here against the written technique.
   to the choke in that quarter count, the right hand carrying it and the
   left letting go. A two-count way in needs the move format to take keys
   before a spin's loop, which is the sampler's file, not the flag's.
+- **The free arm is by the performer's side** (owner, 2026-12-12: "the
+  drop spin for flag and rifle, the free arm should be by their side").
+  The hand that is off the pole (the left on the way down, the right on
+  the way up) no longer waits open at the belly button. Its arm drops as
+  it lets go, hangs straight down outside the leg, a relaxed blade hand
+  with the palm to the thigh, and comes back only to take the pole again.
+  It is down three eighths of a count after it lets go, not a quarter: all
+  the way down in a quarter count, out of left shoulder (the left hand
+  starts at mouth height), the wrist went 0.088 m in a sample (the checks
+  allow 0.085) and the left arm turned 44 to 70 degrees in one (limit 40).
+  So it is by the side for the eighth of a count up to the half count, and
+  the quarter count after that brings it back to the pole. No limit was
+  changed. The toss, the pop and the other flag moves do not use this arm
+  and are as they were.
 - An odd length spins one count fewer and stands upright on the last.
 
 ## Toss, thrown by its number (`flag.toss`)

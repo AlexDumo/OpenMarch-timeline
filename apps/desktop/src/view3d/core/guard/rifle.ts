@@ -9,7 +9,7 @@ import type { Hold, HoldState } from "../instruments/holds";
 import type { Vec3 } from "../instruments/mesh";
 import type { GuardFamily, HoldRef } from "./index";
 import type { GuardMove, MoveKey } from "./move";
-import { PALM, holdOfPose, poseOfKey } from "./pose";
+import { PALM, SIDE_ARMS, holdOfPose, poseOfKey } from "./pose";
 
 /**
  * Where a hand goes on the rifle, meters up its +Z from the wrist of the
@@ -447,9 +447,13 @@ const SPIN_SUNK = { neck: 0, thirdFromTip: 0.015 } as const;
  * still. That hand stays under the grip and the rifle rolls over it: its
  * palm turns with the rifle from flat to on its edge over the first
  * quarter turn and comes back flat for the next turn. The other hand is on
- * top of its end of the rifle on the count, pushes it down, lets it go and
- * waits close to the body, out of the rifle's way, until the end comes
- * round again.
+ * top of its end of the rifle on the count and pushes it down. As it lets
+ * go its arm drops to the performer's side, straight down outside the leg
+ * (owner, 2026-12-12: "the drop spin for flag and rifle, the free arm
+ * should be by their side"; for the left spin, the same rule mirrored, is
+ * this file's reading). It comes back only to take the end again: up
+ * beside the end's circle as the end comes over, and onto it for the last
+ * sixteenth of the turn.
  */
 function spinKeys(
     sign: 1 | -1,
@@ -474,29 +478,37 @@ function spinKeys(
         add(pushedAt, [0, pushed.lift ?? 0, 0]),
         mul(unit(pushed.fingers ?? [0, 0, 1]), PALM),
     );
+    type Free = Extract<MoveKey["right"], { wrist: Vec3 }>;
     /** The pushing hand off the rifle, its wrist `[out, up, forward]` from where it pushes. */
-    const free = (by: Vec3, fingers: Vec3): MoveKey["right"] => ({
+    const free = (by: Vec3): Free => ({
         wrist: add(pushWrist, [by[0] * outward, by[1], by[2]]),
-        fingers,
+        fingers: FINGERS_OVER,
         palm: PALM_DOWN,
         out: elbow(other),
     });
-    // the push carried through, a little below where it began
-    const through = free([0, -0.025, 0], FINGERS_OVER);
-    // Where it waits: just outside the circle the rifle's end goes round
-    // and a little above the flat's line, the elbow where it was.
-    const up: Vec3 = [0.07, 0.09, 0];
-    const waits = free(up, FINGERS_OVER);
+    // By the performer's side while it is off the rifle (owner,
+    // 2026-12-12): straight down outside the leg, a relaxed blade hand.
+    const side = SIDE_ARMS[other] as Free;
     // Lifted beside the end's circle as the end comes over, an eighth of
     // a turn before the count: from here the hand comes in on top of the
     // end and rides it down the last sixteenth.
-    const over = free([0.005, 0.26, 0], FINGERS_OVER);
-    /** The pushing hand `u` of its way up from the push to where it waits. */
-    const rising = (u: number) =>
-        free(
-            [up[0] * u, -0.025 + (up[1] + 0.025) * u, up[2] * u],
-            FINGERS_OVER,
-        );
+    const over = free([0.005, 0.26, 0]);
+    // the pushing hand just off its grip, the push begun
+    const lets = free([0, -0.008, 0]);
+    /** A free hand `u` of the way from `a` to `b`, eased. */
+    const between = (a: Free, b: Free, u: number): Free => {
+        const e = eased(u);
+        const mix = (x: Vec3 | undefined, y: Vec3 | undefined): Vec3 =>
+            add(mul(x ?? [0, 0, 0], 1 - e), mul(y ?? [0, 0, 0], e));
+        return {
+            wrist: mix(a.wrist, b.wrist),
+            fingers: mix(a.fingers, b.fingers),
+            palm: mix(a.palm, b.palm),
+            out: mix(a.out, b.out),
+        };
+    };
+    /** Keys (sixteenths of the turn) by which the arm is down at the side, and from which it comes back up. */
+    const [DOWN_BY, UP_FROM] = [5, 9];
     /** The spinning hand `t` of the way through the turn. */
     const spinningAt = (t: number): MoveKey["right"] => {
         const turned = palmTurns ? (palmTurned(t) * Math.PI) / 2 : 0;
@@ -510,24 +522,24 @@ function spinKeys(
             out: elbow(spins),
         };
     };
-    // the pushing hand just off its grip, the push begun
-    const lets = free([0, -0.008, 0], FINGERS_OVER);
     const first = rifleSpun(pivot, held.on, 0);
     const keys: MoveKey[] = [];
     for (let k = 0; k <= SPIN_KEYS; k++) {
         const t = k / SPIN_KEYS;
         const spinning = spinningAt(t);
-        // on its end on the count, through after it, out to wait, and up over the end as it comes round
+        // on its end on the count, down to the side as it lets go, there for the middle of the turn, and back up over the end as it comes round
         const pusher =
             k === 0 || k >= SPIN_KEYS - 1
                 ? pushing
-                : k === 1
-                  ? through
-                  : k < 4
-                    ? rising(eased((k - 1) / 3))
-                    : k === SPIN_KEYS - 2
-                      ? over
-                      : waits;
+                : k < DOWN_BY
+                  ? between(lets, side, k / DOWN_BY)
+                  : k <= UP_FROM
+                    ? side
+                    : between(
+                          side,
+                          over,
+                          (k - UP_FROM) / (SPIN_KEYS - 2 - UP_FROM),
+                      );
         // Off the rifle from the first instant after the count: the end
         // drops away faster than the arm can follow, and a hand still
         // counted on it would be dragged after it.

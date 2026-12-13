@@ -11,7 +11,7 @@ import type { Vec3 } from "../instruments/mesh";
 import type { GuardFamily, HoldRef } from "./index";
 import type { GuardMove, MoveKey } from "./move";
 import { frameOf, instrumentOf } from "./frame";
-import { holdOfPose, poseOfKey } from "./pose";
+import { SIDE_ARMS, holdOfPose, poseOfKey } from "./pose";
 
 /**
  * Where a hand goes on the 6 ft flag's pole, meters up its +Z from the
@@ -343,9 +343,13 @@ const SPIN_PLANE = 0.25;
  */
 function poleAboutTab(turns: number): Hold["instrument"] {
     const a = 2 * Math.PI * turns;
-    const toTip = round3([Math.sin(a), Math.cos(a), 0]);
+    // rounded at the eighth turns the spin was first keyed on, where rounding keeps the angle; exact between them
+    const eighth = Number.isInteger(turns * 8);
+    const exact: Vec3 = [Math.sin(a), Math.cos(a), 0];
+    const toTip = eighth ? round3(exact) : exact;
+    const at = sub([0, SPIN_HEIGHT, SPIN_PLANE], mul(toTip, ON.tab));
     return {
-        origin: round3(sub([0, SPIN_HEIGHT, SPIN_PLANE], mul(toTip, ON.tab))),
+        origin: eighth ? round3(at) : at,
         bellAxis: toTip,
         capsAxis: [0, 0, 1],
     };
@@ -358,22 +362,51 @@ function poleAboutTab(turns: number): Hold["instrument"] {
  */
 const RIGHT_HOLDS: MoveKey["right"] = { on: ON.underTab };
 const LEFT_HOLDS: MoveKey["left"] = { on: ON.tab };
-/** A hand off the pole, open just behind it at the belly button for the pole to come round to it. */
-const RIGHT_WAITS: MoveKey["right"] = {
-    wrist: [-0.06, 1.12, 0.14],
-    fingers: [0.4, 0.2, 1],
-};
-const LEFT_WAITS: MoveKey["left"] = {
-    wrist: [0.06, 1.08, 0.14],
-    fingers: [-0.4, 0.2, 1],
-};
-
 /** A drop spin's key at count `at`: the pole half a turn on for every count, and what each hand does. */
 const dropSpinKey = (
     at: number,
     right: MoveKey["right"],
     left: MoveKey["left"],
 ): MoveKey => ({ at, piece: poleAboutTab(at / 2), right, left });
+
+/**
+ * A hand off the pole: its arm by the performer's side (owner, 2026-12-12:
+ * "the drop spin for flag and rifle, the free arm should be by their
+ * side"). It starts down as it lets go, is there three eighths of a count
+ * later, and comes back only to take the pole again.
+ */
+const RIGHT_WAITS: MoveKey["right"] = SIDE_ARMS.right;
+const LEFT_WAITS: MoveKey["left"] = SIDE_ARMS.left;
+/**
+ * A hand a quarter count after it let go at count `at`: two thirds of its
+ * way down to the side, its elbow still out where the choke had it, and
+ * its hand not yet turned to the thigh. The trip takes three eighths of a
+ * count and the hand turns over the last eighth. All the way down in a
+ * quarter count, turning as it went, failed out of left shoulder, whose
+ * left hand starts at mouth height: the wrist went 0.088 m in a sample
+ * (the checks allow 0.085) and the left hand turned 44 to 49 degrees in
+ * one, or the upper arm 58 to 70 (the arms' limit is 40).
+ */
+const lowering = (side: "right" | "left", at: number): MoveKey["right"] => {
+    const waits = side === "right" ? RIGHT_WAITS : LEFT_WAITS;
+    // the hand at the choke as it lets go
+    const choke = holdOfPose(
+        poseOfKey(dropSpinKey(at, RIGHT_HOLDS, LEFT_HOLDS)),
+        { family: "flag", state: "up" },
+    )[side];
+    if ("on" in waits) return waits;
+    const mix = (a: Vec3, b: Vec3): Vec3 => [
+        a[0] + ((b[0] - a[0]) * 2) / 3,
+        a[1] + ((b[1] - a[1]) * 2) / 3,
+        a[2] + ((b[2] - a[2]) * 2) / 3,
+    ];
+    return {
+        wrist: mix(choke.wrist, waits.wrist),
+        fingers: mix(choke.fingers, waits.fingers),
+        // out to the hand's own side and down, as a hand on the pole bends
+        out: [side === "left" ? 1 : -1, -0.5, 0],
+    };
+};
 
 /**
  * The drop spin: half a turn a count in the plane across the body,
@@ -401,16 +434,20 @@ const DROP_SPIN: GuardMove = {
     keys: [
         // upright, both hands at the tab
         dropSpinKey(0, RIGHT_HOLDS, LEFT_HOLDS),
-        // the left hand lets go; the right wrist turns the tip over to the performer's left
-        dropSpinKey(0.25, RIGHT_HOLDS, LEFT_WAITS),
+        // the left hand lets go and its arm drops toward the side; the right wrist turns the tip over to the performer's left
+        dropSpinKey(0.25, RIGHT_HOLDS, lowering("left", 0)),
+        // the left arm is down by the side
+        dropSpinKey(0.375, RIGHT_HOLDS, LEFT_WAITS),
         // level, the tip to the performer's left
         dropSpinKey(0.5, RIGHT_HOLDS, LEFT_WAITS),
         // the tip swings down on the performer's left, the bottom cap up past the right shoulder; the left hand takes the pole next to the right
         dropSpinKey(0.75, RIGHT_HOLDS, LEFT_HOLDS),
         // silk down, both hands at the tab
         dropSpinKey(1, RIGHT_HOLDS, LEFT_HOLDS),
-        // the right hand lets go; the left wrist turns the tip up on the performer's right
-        dropSpinKey(1.25, RIGHT_WAITS, LEFT_HOLDS),
+        // the right hand lets go and its arm drops toward the side; the left wrist turns the tip up on the performer's right
+        dropSpinKey(1.25, lowering("right", 1), LEFT_HOLDS),
+        // the right arm is down by the side
+        dropSpinKey(1.375, RIGHT_WAITS, LEFT_HOLDS),
         // level, the tip to the performer's right
         dropSpinKey(1.5, RIGHT_WAITS, LEFT_HOLDS),
         // the tip swings up on the performer's right, the bottom cap down past the left hip; the right hand takes the pole back

@@ -752,17 +752,61 @@ describe.each([
         }
     });
 
-    it("keeps the elbows still: the spinning arm's within 5 cm, the pushing arm's within 8", () => {
-        for (const side of ["right", "left"] as const) {
-            const start = spin.flat[side].elbow;
-            for (let i = 0; i <= 120; i++) {
-                const elbow = at(i / 60).hold[side].elbow;
-                expect(
-                    Math.hypot(...sub(elbow, start)),
-                    `${side} t=${i / 60}`,
-                ).toBeLessThan(side === spin.spins ? 0.05 : 0.08);
-            }
+    it("keeps the spinning arm's elbow still, within 5 cm", () => {
+        const start = spin.flat[spin.spins].elbow;
+        for (let i = 0; i <= 120; i++) {
+            const elbow = at(i / 60).hold[spin.spins].elbow;
+            expect(
+                Math.hypot(...sub(elbow, start)),
+                `t=${i / 60}`,
+            ).toBeLessThan(0.05);
         }
+    });
+
+    it("has the free arm by the performer's side while its hand is off the rifle (owner, 2026-12-12)", () => {
+        const shoulder = spin.pushes === "left" ? SHOULDER_L : SHOULDER_R;
+        const REACH = UPPER_ARM + FOREARM;
+        const below: Vec3 = [shoulder[0], shoulder[1] - REACH, shoulder[2]];
+        // down by a third of the way round, and there until it comes back up for the end
+        for (const turn of [0, 1])
+            for (let i = 0; i <= 15; i++) {
+                const t = turn + 5 / 16 + (i / 15) * (4 / 16);
+                const s = at(t);
+                const arm = s.hold[spin.pushes];
+                const where = `t=${t.toFixed(3)}`;
+                expect(s.on[spin.pushes], where).toBe(false);
+                expect(
+                    Math.hypot(...sub(arm.wrist, below)),
+                    where,
+                ).toBeLessThan(0.01);
+                // straight, outside the leg, the hand in line with the forearm and its palm to the thigh
+                const upper = unit(sub(arm.elbow, shoulder));
+                const fore = unit(sub(arm.wrist, arm.elbow));
+                expect(
+                    upper[0] * fore[0] +
+                        upper[1] * fore[1] +
+                        upper[2] * fore[2],
+                    where,
+                ).toBeGreaterThan(Math.cos((5 * Math.PI) / 180));
+                expect(Math.abs(arm.wrist[0]), where).toBeGreaterThanOrEqual(
+                    Math.abs(shoulder[0]) - 1e-9,
+                );
+                expect(arm.fingers[1], where).toBeLessThan(-0.99);
+                expect(
+                    palmOf(spin.pushes, arm)[0] * Math.sign(shoulder[0]),
+                    where,
+                ).toBeLessThan(-0.9);
+            }
+        // it leaves for the side as soon as it lets go: lower at every step until it is down
+        let last = at(0).hold[spin.pushes].wrist[1];
+        for (let i = 1; i <= 18; i++) {
+            const y = at(i / 60).hold[spin.pushes].wrist[1];
+            expect(y, `t=${i / 60}`).toBeLessThan(last + 1e-9);
+            last = y;
+        }
+        // and it is back on the end only for the last sixteenth of the turn
+        expect(at(0.9).on[spin.pushes]).toBe(false);
+        expect(at(0.95).on[spin.pushes]).toBe(true);
     });
 
     it("has the other hand push its end down on the count and let go for the rest of the turn", () => {
