@@ -1,4 +1,11 @@
-import { and, eq, inArray, notInArray, sql } from "drizzle-orm";
+import {
+    and,
+    eq,
+    inArray,
+    notInArray,
+    sql,
+    type SQLWrapper,
+} from "drizzle-orm";
 import * as schema from "@om-electron/database/migrations/schema";
 import { markOrderModelInTransaction } from "./timelineLanes";
 import {
@@ -792,30 +799,62 @@ export async function readShapeRecipesOf({
     );
 }
 
+/** Ids per statement: SQLite binds at most 32,766 values in one */
+const BIND_CHUNK = 500;
+
+const inChunks = <T>(xs: readonly T[]): T[][] => {
+    const out: T[][] = [];
+    for (let i = 0; i < xs.length; i += BIND_CHUNK)
+        out.push(xs.slice(i, i + BIND_CHUNK));
+    return out;
+};
+
 /**
- * Every recipe that any of `marcherIds` is in, and every other mark of those recipes' shapes (their
- * `shapeKey`), so a shape's later marks are there to say which of its marks is in force
+ * Every recipe of the shapes (by `shapeKey`, every mark) that any of `marcherIds` is in, and of
+ * every shape listing a member of those: what says which shapes they stand in and who else does,
+ * so a member a later shape took counts as taken. Read in SQL by shape key, binding only
+ * `marcherIds`, a chunk at a time.
  */
-export async function readShapeRecipesWithMarksOf({
+export async function readShapeRecipesAround({
     db,
     marcherIds,
 }: {
     db: DbConnection | DbTransaction;
     marcherIds: readonly number[];
 }): Promise<StoredShapeRecipe[]> {
-    const found = await readShapeRecipesOf({ db, marcherIds });
-    if (found.length === 0) return found;
-    const keys = [...new Set(found.map((r) => r.shapeKey))];
-    const have = new Set(found.map((r) => r.id));
-    const more = await db
-        .select({ id: recipes.id })
-        .from(recipes)
-        .where(inArray(recipes.shape_key, keys))
-        .all();
-    const extra = more.map((r) => r.id).filter((id) => !have.has(id));
-    return extra.length === 0
-        ? found
-        : [...found, ...(await recipesById(db, extra))];
+    const ids = [...new Set(marcherIds)];
+    const found = new Set<number>();
+    for (const chunk of inChunks(ids)) {
+        // Their shapes' marks, everyone in those, every shape listing any of them, all its marks
+        const listing = (who: SQLWrapper | number[]) =>
+            db
+                .select({ id: members.recipe_id })
+                .from(members)
+                .where(inArray(members.marcher_id, who));
+        const marksOf = (recipeIds: SQLWrapper) =>
+            db
+                .select({ id: recipes.id })
+                .from(recipes)
+                .where(
+                    inArray(
+                        recipes.shape_key,
+                        db
+                            .select({ key: recipes.shape_key })
+                            .from(recipes)
+                            .where(inArray(recipes.id, recipeIds)),
+                    ),
+                );
+        const marchersIn = (recipeIds: SQLWrapper) =>
+            db
+                .select({ id: members.marcher_id })
+                .from(members)
+                .where(inArray(members.recipe_id, recipeIds));
+        const rows = await marksOf(
+            listing(marchersIn(marksOf(listing(chunk)))),
+        ).all();
+        for (const row of rows) found.add(row.id);
+    }
+    return recipesById(db, [...found]);
 }
 
 /** Every recipe in the show */
@@ -835,16 +874,24 @@ async function recipesById(
     ids: readonly number[],
 ): Promise<StoredShapeRecipe[]> {
     if (ids.length === 0) return [];
-    const rows = await db
-        .select()
-        .from(recipes)
-        .where(inArray(recipes.id, [...ids]))
-        .all();
-    const memberRows = await db
-        .select()
-        .from(members)
-        .where(inArray(members.recipe_id, [...ids]))
-        .all();
+    const rows: (typeof recipes.$inferSelect)[] = [];
+    const memberRows: (typeof members.$inferSelect)[] = [];
+    for (const chunk of inChunks(ids)) {
+        rows.push(
+            ...(await db
+                .select()
+                .from(recipes)
+                .where(inArray(recipes.id, chunk))
+                .all()),
+        );
+        memberRows.push(
+            ...(await db
+                .select()
+                .from(members)
+                .where(inArray(members.recipe_id, chunk))
+                .all()),
+        );
+    }
     return rows
         .sort((a, b) => a.id - b.id)
         .map((row) => ({
