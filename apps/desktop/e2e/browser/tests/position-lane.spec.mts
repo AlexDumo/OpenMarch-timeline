@@ -179,7 +179,6 @@ test.describe("with a single toss on beat 9", () => {
         show,
     }) => {
         const { page } = show;
-        // Zoomed so a count is wide enough to grab an edge of a one-count pill
         const cue = page.getByTestId("position-lane-cue").first();
         await expect(cue).toBeVisible();
         await waitForIdle(page);
@@ -187,10 +186,7 @@ test.describe("with a single toss on beat 9", () => {
         const perCount = box.width;
         await cue.hover();
         const end = cue.getByTestId("position-lane-cue-end");
-        test.skip(
-            (await end.count()) === 0,
-            "the pill is too narrow for an edge at this zoom",
-        );
+        await expect(end).toBeAttached();
         const grip = (await end.boundingBox())!;
         const from = {
             x: grip.x + grip.width / 2,

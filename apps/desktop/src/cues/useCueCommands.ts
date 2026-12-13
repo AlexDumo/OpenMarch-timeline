@@ -729,7 +729,12 @@ export function useCueCommands(): CueCommands {
                     length,
                     marcherId: ids[0]!,
                 };
-                edit(plan, { onSuccess: () => requestLaneReveal("position") });
+                edit(plan, {
+                    onSuccess: () => requestLaneReveal("position"),
+                    onError: () => {
+                        setJustNow = null;
+                    },
+                });
             },
             naturalLength: () =>
                 positionCue

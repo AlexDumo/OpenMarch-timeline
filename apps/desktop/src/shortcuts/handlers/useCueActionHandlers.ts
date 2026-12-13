@@ -509,9 +509,11 @@ export function useCueActionHandlers() {
     // The picked Position cue (fork #1297): its toss's number and natural length, and how long
     // its change takes
     const positionCue = commands.cue?.type === "position" ? commands.cue : null;
-    const positionWhy =
-        cueWhy ??
-        (positionCue ? undefined : tolgee.t("cues.reason.notPosition"));
+    const positionWhy = isPlaying
+        ? tolgee.t("cues.reason.pausedPosition")
+        : positionCue
+          ? undefined
+          : tolgee.t("cues.reason.notPosition");
     const tossField = positionCue ? tossTurnsField(positionCue.value) : null;
     useActionHandler(
         "cueTossNumber",
