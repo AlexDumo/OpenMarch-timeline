@@ -119,6 +119,8 @@ function resultSchemasWith<Id extends z.ZodType>(id: Id) {
             changed: idLists.optional(),
             new_pages: newPagesSchema(id).optional(),
             new_marchers: newMarchersSchema(id).optional(),
+            /** The marchers a step edited, with their drill number and section after it */
+            edited_marchers: newMarchersSchema(id).optional(),
             warnings: z.array(warning).optional(),
             /** True when nothing was written: the result is what the command would do (`dryRun`) */
             dryRun: z.literal(true).optional(),
