@@ -582,6 +582,28 @@ export const deleteTimeline = async ({
         return deleted;
     });
 
+/** `deleteTimelineAndCompare` inside an open `transactionWithHistory`. */
+export const deleteTimelineAndCompareInTransaction = async ({
+    tx,
+    timelineId,
+}: {
+    tx: DbTransaction;
+    timelineId: number;
+}): Promise<{ deleted: DatabaseTimeline; changedPages: NamedPage[] }> => {
+    const { value: deleted, changedPages } = await changedPagesAround(
+        tx,
+        async () =>
+            (
+                await deleteTimelinesInTransaction({
+                    tx,
+                    timelineIds: new Set([timelineId]),
+                })
+            )[0],
+    );
+    if (!deleted) refuse(`timeline ${timelineId} does not exist`);
+    return { deleted, changedPages };
+};
+
 /**
  * `deleteTimeline`, also saying which pages now look different (UI-14 with defined coordinates):
  * marchers that held after the move fall back to where they were before it, so later pages can
@@ -594,20 +616,44 @@ export const deleteTimelineAndCompare = async ({
     db: DbConnection;
     timelineId: number;
 }): Promise<{ deleted: DatabaseTimeline; changedPages: NamedPage[] }> =>
-    await transactionWithHistory(db, "deleteTimeline", async (tx) => {
-        const { value: deleted, changedPages } = await changedPagesAround(
-            tx,
-            async () =>
-                (
-                    await deleteTimelinesInTransaction({
-                        tx,
-                        timelineIds: new Set([timelineId]),
-                    })
-                )[0],
-        );
-        if (!deleted) refuse(`timeline ${timelineId} does not exist`);
-        return { deleted, changedPages };
+    await transactionWithHistory(db, "deleteTimeline", (tx) =>
+        deleteTimelineAndCompareInTransaction({ tx, timelineId }),
+    );
+
+/**
+ * Renames a move inside an open `transactionWithHistory` (`renameTimeline`). Returns `null` when
+ * the move is missing, already has that name, or clearing an automatic `"Move N"` leaves it as is.
+ */
+export const renameTimelineInTransaction = async ({
+    tx,
+    timelineId,
+    name,
+}: {
+    tx: DbTransaction;
+    timelineId: number;
+    name: string | null;
+}): Promise<DatabaseTimeline | null> => {
+    const next = normalizeMoveName(name);
+    // Read in the edit, so a rename sent twice (or after an undo) compares with what is
+    // stored now
+    const stored = await tx
+        .select({ name: schema.timelines.name })
+        .from(schema.timelines)
+        .where(eq(schema.timelines.id, timelineId))
+        .get();
+    if (!stored || stored.name === next) return null;
+    if (next === null && autoMoveNumber(stored.name) !== null) return null;
+    const [renamed] = await updateTimelinesInTransaction({
+        tx,
+        modifiedTimelines: [
+            {
+                id: timelineId,
+                name: next ?? (await nextMoveNameInTransaction(tx)),
+            },
+        ],
     });
+    return renamed!;
+};
 
 /**
  * Renames a move (UI-14) as one undoable edit; `normalizeMoveName` decides what is stored. A move
@@ -629,32 +675,12 @@ export const renameTimeline = async ({
     timelineId: number;
     name: string | null;
 }): Promise<DatabaseTimeline | null> => {
-    const next = normalizeMoveName(name);
     return await transactionWithHistoryUnlessUnchanged(
         db,
         "renameTimeline",
-        async (tx) => {
-            // Read in the edit, so a rename sent twice (or after an undo) compares with what is
-            // stored now
-            const stored = await tx
-                .select({ name: schema.timelines.name })
-                .from(schema.timelines)
-                .where(eq(schema.timelines.id, timelineId))
-                .get();
-            if (!stored || stored.name === next) return NO_EDIT;
-            if (next === null && autoMoveNumber(stored.name) !== null)
-                return NO_EDIT;
-            const [renamed] = await updateTimelinesInTransaction({
-                tx,
-                modifiedTimelines: [
-                    {
-                        id: timelineId,
-                        name: next ?? (await nextMoveNameInTransaction(tx)),
-                    },
-                ],
-            });
-            return renamed!;
-        },
+        async (tx) =>
+            (await renameTimelineInTransaction({ tx, timelineId, name })) ??
+            NO_EDIT,
     );
 };
 

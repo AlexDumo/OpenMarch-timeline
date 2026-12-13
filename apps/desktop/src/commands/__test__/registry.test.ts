@@ -705,6 +705,80 @@ const EXAMPLES: Record<string, { valid: unknown[]; invalid: unknown[] }> = {
         valid: [],
         invalid: [{}, { cues: [] }, { cues: [1, 1] }, { cues: ["1"] }],
     },
+    edit_pages: {
+        valid: [],
+        invalid: [
+            {},
+            { pages: [] },
+            { pages: [2] },
+            { pages: [2, 2], subset: true },
+            { pages: [2], subset: "yes" },
+            { pages: [2], notes: 123 },
+            { pages: [2], subset: true, extra: true },
+        ],
+    },
+    move_page_flag: {
+        valid: [],
+        invalid: [
+            {},
+            { page: 2 },
+            { page: 2, by_counts: 2, to_count: 10 },
+            { page: 2, to_count: 0 },
+            { page: 2, by_counts: 1.5 },
+            { page: "2", by_counts: 2 },
+        ],
+    },
+    split_marchers_out: {
+        valid: [],
+        invalid: [
+            {},
+            { move: 1 },
+            { move: 1, performers: [] },
+            { move: 1, performers: [1, 1] },
+            { move: 0, performers: [1] },
+        ],
+    },
+    retime_move: {
+        valid: [],
+        invalid: [
+            {},
+            { move: 1 },
+            { move: 1, shift_counts: 2, start_beat: 5 },
+            { move: 1, shift_counts: 1.5 },
+            { move: 1, end_beat: 0 },
+            { move: 0, shift_counts: 2 },
+        ],
+    },
+    rename_move: {
+        valid: [],
+        invalid: [
+            {},
+            { move: 1 },
+            { move: 0, name: "Opener" },
+            { move: 1, name: 42 },
+            { move: 1, name: "Opener", extra: true },
+        ],
+    },
+    set_hold_end: {
+        valid: [],
+        invalid: [
+            {},
+            { performers: [1], from: { beat: 9 } },
+            { performers: [], from: { beat: 9 }, to: { beat: 5 } },
+            { performers: [1, 1], from: { beat: 9 }, to: { beat: 5 } },
+            { performers: [1], from: { beat: -1 }, to: { beat: 5 } },
+        ],
+    },
+    split_hold: {
+        valid: [],
+        invalid: [
+            {},
+            { performers: [1] },
+            { performers: [], at: { beat: 5 } },
+            { performers: [1, 1], at: { beat: 5 } },
+            { performers: [1], at: { beat: -1 } },
+        ],
+    },
 };
 
 describe("the command registry", () => {
@@ -762,6 +836,13 @@ describe("the command registry", () => {
             "remove_path",
             "set_follow",
             "set_marcher_order",
+            "edit_pages",
+            "move_page_flag",
+            "split_marchers_out",
+            "retime_move",
+            "rename_move",
+            "set_hold_end",
+            "split_hold",
         ]);
         // Swap says where with `when`, a page or the person's time selection as read (#1600)
         // Ids as agents give them, and `when` required for agents (council plan 2026-12-11)

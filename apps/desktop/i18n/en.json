@@ -633,11 +633,31 @@
             "summaryDryRun": "{count, plural, one {Would remove # marcher.} other {Would remove # marchers.}}"
         },
         "addPages": {
-            "description": "Adds pages after the last page, as one undo step: one page per entry in `counts`, each with that many counts. New pages start with everyone where they stand at the end of the last page. Pages can't be inserted between existing ones yet; to make room inside a page, split it. The result's `new_pages` gives each new page's id and name.",
+            "description": "Adds pages after the last page, as one undo step: one page per entry in `counts`, each with that many counts. Pass `subset: true` to make them subset pages (numbered with letters after the previous page, like 6A, 6B). New pages start with everyone where they stand at the end of the last page. Pages can't be inserted between existing ones yet; to make room inside a page, split it. The result's `new_pages` gives each new page's id and name.",
             "step": "{count, plural, one {Add a page} other {Add # pages}}",
             "summary": "{count, plural, one {Added page {first}.} other {Added pages {first} to {last}.}}",
             "summaryDryRun": "{count, plural, one {Would add a page.} other {Would add # pages.}}",
             "title": "Add pages"
+        },
+        "editPages": {
+            "description": "Edits page properties for one or more pages, as one undo step: toggle `subset` (subset pages like 3A that don't shift later page numbers; not allowed on the first page, Home) and set or clear `notes` (HTML or plain text; pass \"\" or null to clear). Only pages whose values change are written; repeating the same values changes nothing.",
+            "refusedHomeSubset": "The first page (Home) can't be a subset page.",
+            "step": "{count, plural, one {Edit a page} other {Edit # pages}}",
+            "summary": "{count, plural, one {Edited # page.} other {Edited # pages.}}",
+            "summaryDryRun": "{count, plural, one {Would edit # page.} other {Would edit # pages.}}",
+            "title": "Edit pages"
+        },
+        "movePageFlag": {
+            "description": "Moves a page's ending flag as a roll edit, as one undo step (like dragging a page flag on the timeline): this page gains what the next page loses, or extends the last page. Give `by_counts` (positive later, negative earlier) or `to_count` (the page's new length in counts). Every page keeps at least one count, moves anchored on the flag follow it, and the edit stops at neighboring flags or moves in the way. Refused on Home or while a move is isolated.",
+            "refusedHome": "The first page (Home) has no ending flag to move.",
+            "refusedLeftBehind": "Moving that flag would leave a move anchored to it behind.",
+            "refusedMoveInWay": "A move is in the way of moving that page flag there.",
+            "refusedNeighborFlag": "A page flag can't reach or pass a neighboring page flag; every page needs at least one count.",
+            "refusedSharesRange": "Moving that flag there would make two moves share the same counts.",
+            "step": "Move a page flag",
+            "summary": "{direction, select, later {Moved the page flag {counts, plural, one {# count} other {# counts}} later.} other {Moved the page flag {counts, plural, one {# count} other {# counts}} earlier.}}",
+            "summaryDryRun": "{direction, select, later {Would move the page flag {counts, plural, one {# count} other {# counts}} later.} other {Would move the page flag {counts, plural, one {# count} other {# counts}} earlier.}}",
+            "title": "Move a page flag"
         },
         "addPitEquipment": {
             "description": "Adds front ensemble equipment or podiums from OpenMarch's built-in 3D catalog, as one undo step, the way the Front ensemble panel's Add view does. Each entry names a built-in `model` (e.g. `pit/marimba-4.3`, `pit/conductor-podium`) and `position` in steps from center front (negative `y_steps` is in front of the front sideline), plus optional `name` (defaults to the next numbered family name), `rotation_degrees` (defaults to 0°, or 180° for a podium behind the field's center line), and `locked` (default true). Optional `at` sets the beat the first Outline starts (default beat 0 / Home). Returns typed `m_` ids in `changed.props` and each new item in `new_props`.",
@@ -668,7 +688,7 @@
             "summaryDryRun": "{count, plural, one {Would remove # prop or piece of equipment.} other {Would remove # props and equipment.}}"
         },
         "splitPage": {
-            "description": "Splits a page in two at a count, as one undo step: counts 1 to `at_count` become a new page before it, and the rest stay in the page, which keeps its id. Later pages are numbered one higher. Marchers' motion doesn't change; the new page holds where they are at that count. The result's `new_pages` gives the new page's id and name.",
+            "description": "Splits a page in two at a count, as one undo step: counts 1 to `at_count` become a new page before it, and the rest stay in the page, which keeps its id. Pass `subset: true` to make the new page a subset page (like 2A) so later pages keep their numbers; otherwise later pages are numbered one higher. Marchers' motion doesn't change; the new page holds where they are at that count. The result's `new_pages` gives the new page's id and name.",
             "refusedCount": "That count isn't inside the page. Split at a count from 1 to the page's counts minus 1; the first page (Home) can't be split.",
             "step": "Split a page at count {count}",
             "summary": "Split the page in two: new page {made}, then page {kept}.",
@@ -687,7 +707,7 @@
             "title": "Delete pages"
         },
         "splitMove": {
-            "description": "Expert only. Splits a move in two at a count, as one undo step: the performer's move (the one that covers `at`) ends there and a new move with the same members starts there. Name the move by one of its performers and a page and count inside it. Positions at the split count stay where they are; motion that eased or curved across that count may change, and the result warns about those performers. Refused when that would change a locked prop's motion.",
+            "description": "Expert only. Splits a move in two at a count, as one undo step: the move ends at `at` and a new move with the same members starts there. Name the move either by its `move` id (mv_ from list_moves or get_motion) or by one of its `performer` ids and a page and count (`at`) inside it. Positions at the split count stay where they are; motion that eased or curved across that count may change, and the result warns about those performers. Refused when that would change a locked prop's motion.",
             "step": "Split a move at count {count}",
             "summary": "Split the move in two.",
             "summaryDryRun": "Would split the move in two.",
@@ -697,17 +717,63 @@
             }
         },
         "mergeMove": {
-            "description": "Expert only. Merges a move that isn't a page's own move into a page it overlaps, as one undo step: its performers join that page's move and the separate move is gone. Name the move by one of its performers and a count it covers (`at`), in the page to merge it into. If the move's counts differ from the page's, its performers are fitted to the page's counts: they reach the same spots at the page's end. Refused when a performer is in both moves, or when fitting would retime a locked prop.",
+            "description": "Expert only. Merges a custom move (not a page's own move) into another move or into a page's own move, as one undo step: its performers join the destination move and the source move is gone. Pass `move` and `into` (mv_ ids from list_moves), `move` and `into_page` (a page id), or `performer` and `at` (a performer in the move and a count in the page to merge into). If the source move's counts differ from the destination's, its performers are fitted to the destination's counts. Refused when a performer is in both moves, or when fitting would retime a locked prop.",
             "refusedInBoth": "{count, plural, one {A performer is in both the move and the page's move; take them out of one first.} other {# performers are in both the move and the page's move; take them out of one first.}}",
             "refusedNoPage": "That move doesn't overlap a page it can merge into.",
-            "step": "Merge a move into its page",
+            "refusedPageSource": "A page's own move can't be merged away; merge the other move into the page instead.",
+            "refusedSameMove": "Pick two different moves to merge.",
+            "step": "Merge a move",
             "summary": "{fit, select, yes {Merged the move into the page, fitted to the page's counts.} other {Merged the move into the page.}}",
             "summaryDryRun": "{fit, select, yes {Would merge the move into the page, fitted to the page's counts.} other {Would merge the move into the page.}}",
-            "title": "Merge a move into its page"
+            "summaryMove": "{fit, select, yes {Merged the move into the destination move, fitted to its counts.} other {Merged the move into the destination move.}}",
+            "summaryMoveDryRun": "{fit, select, yes {Would merge the move into the destination move, fitted to its counts.} other {Would merge the move into the destination move.}}",
+            "title": "Merge a move"
         },
         "moves": {
             "refusedNoMove": "That performer has no move covering that count.",
-            "refusedSeveral": "That performer has more than one move at that count. Name a count where only one of its moves runs."
+            "refusedPageMove": "That is a page's own move, not a separate custom move.",
+            "refusedSeveral": "That performer has more than one move at that count. Name a count where only one of its moves runs.",
+            "refusedSplitOutside": "That count isn't strictly inside the move. Pick a count after the move's start and before its end."
+        },
+        "splitMarchersOut": {
+            "description": "Expert only. Splits the given `performers` out of a `move` (a page's own move or a custom move, by mv_ id from list_moves) into a new move over the same counts, as one undo step. Positions and motion don't change (except leaving a follow-the-leader trail walks straight). Performers not in the move are left alone and reported in `warnings`. Returns the new move's id first in `changed.moves`. Refused if none of the performers are in the move, if all members of a non-page move are chosen, or if splitting would break a shared shape or follow-the-leader order.",
+            "refusedFollow": "Those performers share a follow-the-leader move with others who stay, so they can't be split out alone.",
+            "refusedShape": "Those performers share a shape move with others who stay, so they can't be split out alone.",
+            "step": "{count, plural, one {Split # performer into a new move} other {Split # performers into a new move}}",
+            "summary": "{count, plural, one {Split # performer into a new move.} other {Split # performers into a new move.}}",
+            "summaryDryRun": "{count, plural, one {Would split # performer into a new move.} other {Would split # performers into a new move.}}",
+            "title": "Split performers into a new move",
+            "warnings": {
+                "notInMove": "{count, plural, one {# performer wasn't in that move and was left alone.} other {# performers weren't in that move and were left alone.}}"
+            }
+        },
+        "retimeMove": {
+            "description": "Expert only. Retimes a custom move (by `move` mv_ id from list_moves), as one undo step: either shift the whole move in time with `shift_counts` (positive later, negative earlier) or resize its start and/or end edges with `start_beat` and/or `end_beat`. Enforces the same limits as dragging on the timeline (show start, minimum 1 count, other moves on the same performers, partway members, and locked props). For a page's own move, use move_page_flag instead.",
+            "refusedBeforeStart": "A move can't start before the show's first count.",
+            "refusedOverlap": "Shifting the move there would overlap another move for one or more of its performers.",
+            "refusedPageMove": "A page's own move follows its page flags; use move_page_flag to retime it.",
+            "refusedPageTakeover": "Moving there would take over a page's own counts. Merge it into that page instead.",
+            "stepResize": "Resize a move",
+            "stepShift": "Shift a move",
+            "summaryResize": "Resized the move.",
+            "summaryResizeDryRun": "Would resize the move.",
+            "summaryShift": "{direction, select, later {Shifted the move {counts, plural, one {# count} other {# counts}} later.} other {Shifted the move {counts, plural, one {# count} other {# counts}} earlier.}}",
+            "summaryShiftDryRun": "{direction, select, later {Would shift the move {counts, plural, one {# count} other {# counts}} later.} other {Would shift the move {counts, plural, one {# count} other {# counts}} earlier.}}",
+            "title": "Retime a move"
+        },
+        "renameMove": {
+            "description": "Expert only. Renames a custom move (by `move` mv_ id from list_moves), as one undo step. Pass \"\" or null to reset a custom name to an automatic \"Move N\" label. Page moves take their page's name and cannot be renamed.",
+            "refusedPageMove": "A page's own move takes its page's name and can't be renamed.",
+            "step": "Rename a move",
+            "summary": "Renamed the move.",
+            "summaryDryRun": "Would rename the move.",
+            "title": "Rename a move"
+        },
+        "deleteMove": {
+            "refusedPageMove": "A page's own move can't be deleted with delete_move; use delete_pages instead.",
+            "step": "Delete a move",
+            "summary": "{pages, plural, =0 {Deleted the move.} one {Deleted the move; # page changed.} other {Deleted the move; # pages changed.}}",
+            "summaryDryRun": "Would delete the move."
         },
         "setTempo": {
             "description": "Sets the tempo of a range of pages or measures, as one undo step: every count in the range plays at `bpm`, or changes gradually from `bpm` to `to_bpm` across the range. Counts outside the range keep their timing; held counts (fermatas) keep their length. Measures are named by the numbers the music shows. With audio attached, the counts move against the recording; check them with playback.",
@@ -922,6 +988,19 @@
             "summary": "{count, plural, one {Unset # marcher's position at that count.} other {Unset # marchers' positions at that count.}}",
             "summaryDryRun": "{count, plural, one {Would unset # marcher's position at that count.} other {Would unset # marchers' positions at that count.}}",
             "title": "Unset keyframes"
+        },
+        "setHoldEnd": {
+            "description": "Shortens or extends existing holds for the named `performers` by moving the end of each hold that ends at `from` to `to`, as one undo step (like dragging a hold's end on the timeline). Moving `to` earlier leaves the counts after it Not defined (down to 1 count minimum); moving `to` later extends the hold up to the performer's next move or the show's end, merging touching holds. Performers without a hold ending at `from` are left alone and reported in `warnings`.",
+            "step": "Change {hold} end",
+            "summary": "{count, plural, one {Changed the end of # marcher's {hold}.} other {Changed the end of # marchers' {hold}s.}}",
+            "summaryDryRun": "{count, plural, one {Would change the end of # marcher's {hold}.} other {Would change the end of # marchers' {hold}s.}}",
+            "title": "Change hold end"
+        },
+        "splitHold": {
+            "description": "Ends existing holds for the named `performers` at `at` (strictly inside each hold, after its start and before its end), as one undo step (the timeline's Split hold here). What follows `at` becomes Not defined so a later edit can start a new move there. Performers without a hold strictly covering `at` are left alone and reported in `warnings`.",
+            "summary": "{count, plural, one {Split # marcher's {hold}.} other {Split # marchers' {hold}s.}}",
+            "summaryDryRun": "{count, plural, one {Would split # marcher's {hold}.} other {Would split # marchers' {hold}s.}}",
+            "title": "Split hold"
         },
         "editProps": {
             "description": "Changes props or front ensemble equipment as the Inspector does, as one undo step: their name, their lock, a prop's color and surface (floor, platform or obstacle), and their Outline from a moment on: width, depth and height in meters, how many counts the change takes, and a Floor prop's roll-out. Give the props by id (list_props). A prop's turn is its facing: use set_facing. To add props or pit equipment use add_props, add_pit_equipment, or apply_pit_preset; to delete them use remove_props. Running it again with the same parameters changes nothing.",
@@ -6869,8 +6948,19 @@
                 "summary": "{count, plural, one {# placed shape.} other {# placed shapes.}}",
                 "title": "List placed shapes"
             },
+            "listMoves": {
+                "description": "Lists the show's moves with their typed `mv_` ids (for retime_move, rename_move, delete_move, split_marchers_out, split_move, and merge_move_into_page), name, whether each is a page's own move (`is_page_move`, with its `page_id`), `start_beat`, `end_beat`, `counts`, and member `m_` ids. Pass `page` to list only moves overlapping that page's counts. Read only.",
+                "summary": "{count, plural, one {# move.} other {# moves.}}",
+                "title": "List moves"
+            },
+            "deleteMove": {
+                "description": "Expert only. Asks the person to confirm deleting a custom move (by `move` mv_ id from list_moves). Deleting a move removes its transitions and motion for its performers (moves underneath may come back, and later pages can change), so it shows a destructive request card naming the move, its beat span, and performer count, returning `status: \"waiting_for_person\"` with a `request_id` (call `wait_for_request` for the outcome; refused if the move changes before approval). One undo step once confirmed. Page moves can't be deleted here (use delete_pages).",
+                "moveChanged": "That move changed or was already deleted before you confirmed, so nothing was deleted. Read list_moves before trying again.",
+                "title": "Delete a move",
+                "waiting": "Asked the person to confirm deleting a move ({count, plural, one {# performer} other {# performers}}). Call wait_for_request with this request_id."
+            },
             "motion": {
-                "description": "Reads where marchers and props stand at any count, and what the timeline says about each there. `state` is `defined` (a move of its own lands on this count), `moving` (on its way to a later spot), `held` (a hold keeps it still) or `not_defined` (nothing set there, so it shows its last spot). `move` is the move it walks or that lands here, from start_beat to end_beat, and how it walks: `straight`, `arc`, a `drawn` path of its own, a `group` path, an `exact` recorded path, or `follow` the leader. `hold` is the hold it is in, with its `style`. `shape` is the placed shape it stands in (an sh_ id, as list_shapes gives). `step_size` is its step size for the page's move, as drill's N to 5 (8 is 8 to 5; a bigger number is a smaller step), left out when it doesn't move. Say when with `at`: a page and the count in it, as get_context's playhead reports it (a page's last count is where get_page_positions reads), or a beat. Give `performers` to read only some, all of them in one call; left out, everyone in id order, at most 300 a call (`more` says how many were left out: name them in `performers` to read them). Positions are in steps from the field's center front (x toward side 2, y toward the back) and as a written coordinate.",
+                "description": "Reads where marchers and props stand at any count, and what the timeline says about each there. `state` is `defined` (a move of its own lands on this count), `moving` (on its way to a later spot), `held` (a hold keeps it still) or `not_defined` (nothing set there, so it shows its last spot). `move` is the move it walks or that lands here, with its `mv_` id (as list_moves gives), from start_beat to end_beat, and how it walks: `straight`, `arc`, a `drawn` path of its own, a `group` path, an `exact` recorded path, or `follow` the leader. `hold` is the hold it is in, with its `style`. `shape` is the placed shape it stands in (an sh_ id, as list_shapes gives). `step_size` is its step size for the page's move, as drill's N to 5 (8 is 8 to 5; a bigger number is a smaller step), left out when it doesn't move. Say when with `at`: a page and the count in it, as get_context's playhead reports it (a page's last count is where get_page_positions reads), or a beat. Give `performers` to read only some, all of them in one call; left out, everyone in id order, at most 300 a call (`more` says how many were left out: name them in `performers` to read them). Positions are in steps from the field's center front (x toward side 2, y toward the back) and as a written coordinate.",
                 "summary": "{count, plural, one {# marcher or prop.} other {# marchers and props.}}",
                 "summaryCapped": "{count, plural, one {# marcher or prop} other {# marchers and props}}, and {more} more: name them in `performers` to read them.",
                 "title": "Read motion at a count"
@@ -7071,10 +7161,12 @@
             "askedBySelfNamed": "An agent calling itself “{agent}” asks",
             "askedByUnnamed": "An agent asks",
             "blocked": {
+                "basicMode": "Switch to Expert mode first.",
                 "desktopUnavailable": "This setting is only available in the desktop app.",
                 "marchersChanged": "One or more of those marchers changed or were already removed.",
                 "mobileNotLinked": "Link this show to an OpenMarch Mobile production first.",
                 "mobileNotSignedIn": "Sign in to OpenMarch first.",
+                "moveChanged": "That move changed or was already deleted.",
                 "noShowOpen": "No show is open anymore.",
                 "presetChanged": "The equipment or performers affected by this preset changed while the card was open.",
                 "preview": "Exit Preview first.",
@@ -7088,6 +7180,12 @@
             },
             "blockedNotice": "Could not run {agent}'s request: {reason}",
             "decline": "Decline",
+            "deleteMove": {
+                "confirm": "Delete move",
+                "detail": "Removes this move and its motion for {count, plural, one {# performer} other {# performers}}. Moves underneath may come back, and later pages may change. This can be undone.",
+                "line": "{label} · beats {start}–{end} · {count, plural, one {# performer} other {# performers}}",
+                "title": "Delete a move"
+            },
             "dismissNotice": "Dismiss",
             "editorMode": {
                 "confirmBasic": "Switch to Basic",
