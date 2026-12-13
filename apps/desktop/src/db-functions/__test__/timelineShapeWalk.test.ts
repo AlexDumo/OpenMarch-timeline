@@ -17,6 +17,7 @@ import {
     deleteShapeRecipeInTransaction,
     saveShapeRecipeInTransaction,
 } from "../shapeRecipes";
+import { moveMarchersInTarget } from "../timelineMoves";
 import { drawRoute } from "../timelineRoutes";
 import { resizeTimeline } from "../timelineResize";
 import { splitTimelineAtBeat } from "../timelineSplitAtBeat";
@@ -27,9 +28,11 @@ import {
     circle,
     links,
     moves,
+    firstMove,
     N,
     pathOf,
     placeCircle,
+    placeCircleAtHome,
     playback,
     resolverOf,
     spots,
@@ -265,6 +268,36 @@ describeDbTests("Walk round a shape: the data", (it) => {
             (await walksAreTrue(db)).map((u) => [u.marcherId, u.problem]),
         ).toEqual([[two!.marcherId, "stale"]]);
         expect(members).toContain(one!.marcherId);
+    });
+
+    it("a walk from page 1 stays true when two members swap starting spots there", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const { shapeKey, members } = await placeCircleAtHome(db);
+        const first = await firstMove(db);
+        const done = await walkShapeRound({
+            db,
+            target: {
+                kind: "range",
+                start: first.start_beat,
+                end: first.end_beat,
+            },
+            shapeKey,
+            spots: 3,
+        });
+        expect(done.walking).toHaveLength(N);
+        expect(await walksAreTrue(db)).toEqual([]);
+        // A plain page-1 edit: the first two members trade starting spots
+        await moveMarchersInTarget({
+            db,
+            target: { kind: "home" },
+            moves: [
+                { marcherId: members[0]!, x: spots[1]!.x, y: spots[1]!.y },
+                { marcherId: members[1]!, x: spots[0]!.x, y: spots[0]!.y },
+            ],
+        });
+        expect(await walksAreTrue(db)).toEqual([]);
     });
 
     it("walksAreTrue finds a deliberately stale path", async ({

@@ -134,3 +134,47 @@ export async function playback(db: DbConnection, members: readonly number[]) {
             );
     return out;
 }
+
+/** The show's first move, from page 1 */
+export async function firstMove(db: DbConnection) {
+    return (await db
+        .select()
+        .from(schema.timelines)
+        .orderBy(asc(schema.timelines.start_beat))
+        .get())!;
+}
+
+/** Twelve marchers placed in the circle on page 1 (their starting spots); the shape's key */
+export async function placeCircleAtHome(db: DbConnection) {
+    const members = (await resolverOf(db)).marcherIds().slice(0, N);
+    let shapeKey = -1;
+    await moveMarchersInTarget({
+        db,
+        target: { kind: "home" },
+        moves: members.map((marcherId, i) => ({
+            marcherId,
+            x: spots[i]!.x,
+            y: spots[i]!.y,
+        })),
+        afterWrite: async (tx, beat) => {
+            shapeKey = await saveShapeRecipeInTransaction({
+                tx,
+                beat,
+                recipe: {
+                    kind: "circle",
+                    kindVersion: 2,
+                    params: { ...circle, spots: N },
+                    orderMode: "keep",
+                    reverse: false,
+                },
+                members: members.map((marcherId, i) => ({
+                    marcherId,
+                    slot: i,
+                    x: spots[i]!.x,
+                    y: spots[i]!.y,
+                })),
+            });
+        },
+    });
+    return { shapeKey, members };
+}
