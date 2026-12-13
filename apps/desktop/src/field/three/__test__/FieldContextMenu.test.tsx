@@ -459,6 +459,8 @@ describe("FieldContextMenu", () => {
             // under Select ›); the picked cue's performers while they can change
             [
                 "equipment",
+                // Position (#1297): the values that fit what the selection holds
+                "position",
                 // Facing (#993)
                 "facing",
                 // Visible (#1245): the selection off the field from the playhead, or back on

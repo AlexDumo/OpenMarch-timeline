@@ -90,6 +90,23 @@ export function whoFits({
     );
 }
 
+/**
+ * The Position value a performer is in under any spin or toss on `count`: their last lasting
+ * position at or before it, or their equipment's default. What a toss there is thrown from.
+ */
+export function positionUnder(
+    compiled: CompiledCues,
+    marcherId: number,
+    count: number,
+): string | null {
+    let under: string | null = null;
+    for (const seg of compiled.segments(marcherId, "position")) {
+        if (seg.from > count) break;
+        if (seg.kind === "lasting" || seg.kind === "default") under = seg.value;
+    }
+    return under;
+}
+
 type NumberField = Extract<CueSettingField, { kind: "number" }>;
 
 /** A toss's number field (`turns`, with its least, most and whole), or null for other values. */

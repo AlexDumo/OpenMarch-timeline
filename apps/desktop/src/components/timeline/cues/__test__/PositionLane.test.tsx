@@ -1,0 +1,323 @@
+import { act, cleanup, fireEvent, render } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { TolgeeProvider } from "@tolgee/react";
+import {
+    afterEach,
+    beforeAll,
+    beforeEach,
+    describe,
+    expect,
+    it,
+    vi,
+} from "vitest";
+import tolgee from "@/global/singletons/Tolgee";
+import type { DatabaseCue } from "@/db-functions/cues";
+import type { CueEdit } from "@/hooks/queries/useCues";
+import type Marcher from "@/global/classes/Marcher";
+import { compileShowCues } from "@/cues/showCues";
+import { positionLane } from "@/cues/equipmentLane";
+import { useCueSelectionStore } from "@/cues/cueSelectionStore";
+import { publishCueCommands } from "@/cues/latestCueCommands";
+import type { CueCommands } from "@/cues/useCueCommands";
+import { useTimelineSelectionStore } from "@/stores/TimelineSelectionStore";
+import { EquipmentLaneView } from "../EquipmentLane";
+
+// The edits a drag writes, instead of the database
+const written: CueEdit[] = [];
+vi.mock("@/hooks/queries/useCues", async (original) => ({
+    ...(await original<typeof import("@/hooks/queries/useCues")>()),
+    editCuesMutationOptions: () => ({
+        mutationFn: async (edit: CueEdit) => {
+            written.push(edit);
+        },
+    }),
+}));
+
+/**
+ * Two rifles over 48 counts at 16 px a count. Beat ids are 100 + count; spec beat 0 is home, so
+ * count c is spec beat c + 1.
+ */
+const PPB = 16;
+const COUNTS = 48;
+const beats = [
+    { id: 1, position: 0, duration: 0 },
+    ...Array.from({ length: COUNTS }, (_, c) => ({
+        id: 100 + c,
+        position: c + 1,
+        duration: 0.5,
+    })),
+];
+const marchers = [1, 2].map(
+    (id) =>
+        ({
+            id,
+            section: "Rifle",
+            drill_prefix: "R",
+            drill_order: id,
+            name: "",
+            type: "marcher",
+        }) as unknown as Marcher,
+);
+const cue = (
+    id: number,
+    count: number,
+    value: string,
+    extra: Partial<DatabaseCue> = {},
+): DatabaseCue => ({
+    id,
+    type: "position",
+    beatId: 100 + count,
+    value: `builtin:rifle.${value}`,
+    settings: {},
+    length: null,
+    transition: null,
+    marcherIds: [1, 2],
+    label: null,
+    notes: null,
+    createdAt: `2026-12-12 10:00:0${id}`,
+    updatedAt: "",
+    ...extra,
+});
+const toss = (id: number, count: number, turns: number, length: number) =>
+    cue(id, count, "toss", { length, settings: { turns } });
+
+function renderLane(cues: DatabaseCue[]) {
+    const compiled = compileShowCues(marchers, beats, cues);
+    const show = {
+        ...compiled,
+        cues,
+        marchers,
+        flags: [],
+        values: [],
+        propIds: new Set<number>(),
+    };
+    const lane = positionLane({
+        compiled: compiled.compiled,
+        cues,
+        usual: compiled.usual,
+    });
+    return render(
+        <TolgeeProvider tolgee={tolgee}>
+            <QueryClientProvider client={new QueryClient()}>
+                <EquipmentLaneView
+                    kind="position"
+                    geometry={{
+                        top: 0,
+                        width: 2000,
+                        pixelsPerBeat: PPB,
+                        beatCount: beats.length,
+                        snapBeats: [],
+                        pageBeats: [],
+                        downbeats: [],
+                        leadingInset: 0,
+                    }}
+                    lane={lane}
+                    show={show}
+                    beats={beats}
+                    folded={false}
+                />
+            </QueryClientProvider>
+        </TolgeeProvider>,
+    );
+}
+
+const pointer = { pointerId: 1, pointerType: "mouse", button: 0 };
+const bar = (container: HTMLElement, cueId: number) =>
+    container.querySelector<HTMLElement>(
+        `[data-testid="position-lane-cue"][data-cue-id="${cueId}"]`,
+    )!;
+const endOf = (container: HTMLElement, cueId: number) =>
+    bar(container, cueId).querySelector(
+        '[data-testid="position-lane-cue-end"]',
+    )!;
+
+beforeAll(async () => {
+    await tolgee.run();
+    HTMLElement.prototype.setPointerCapture ??= () => {};
+    // jsdom has no PointerEvent: without it a pointer event carries no button or clientX
+    if (!("PointerEvent" in window)) {
+        class PointerEventShim extends MouseEvent {
+            readonly pointerId: number;
+            readonly pointerType: string;
+            constructor(type: string, init: PointerEventInit = {}) {
+                super(type, init);
+                this.pointerId = init.pointerId ?? 0;
+                this.pointerType = init.pointerType ?? "mouse";
+            }
+        }
+        Object.assign(window, { PointerEvent: PointerEventShim });
+    }
+});
+beforeEach(() => {
+    written.length = 0;
+    useCueSelectionStore.getState().pick(null);
+    useTimelineSelectionStore.setState({ playheadBeat: 1 });
+});
+afterEach(() => {
+    publishCueCommands(null);
+    cleanup();
+});
+
+describe("the Position lane (fork #1297)", () => {
+    it("draws a position as a bar and a toss as a pill named with its number", () => {
+        const { container, getByTestId } = renderLane([
+            cue(1, 4, "vertical"),
+            toss(2, 12, 6, 3),
+        ]);
+        expect(getByTestId("position-lane")).toBeTruthy();
+        expect(bar(container, 2).textContent).toBe("Toss 6");
+        expect(bar(container, 2).className).toContain("rounded-full");
+        expect(bar(container, 2).style.width).toBe(`${3 * PPB - 1}px`);
+        // the position shows before the toss and again after it
+        const vertical = container.querySelectorAll(
+            '[data-testid="position-lane-cue"][data-cue-id="1"]',
+        );
+        expect([...vertical].map((el) => el.textContent)).toEqual([
+            "Vertical",
+            "Vertical",
+        ]);
+        expect(
+            container.querySelector('[data-testid="position-lane-default"]')
+                ?.textContent,
+        ).toBe("Right flat");
+    });
+
+    it("draws the counts a change takes faint, before the cue's count", () => {
+        // a transition of 3 starts two counts before the cue's count (the compile's rule)
+        const { container } = renderLane([
+            cue(1, 8, "vertical", { transition: 3 }),
+        ]);
+        const lead = container.querySelector<HTMLElement>(
+            '[data-testid="position-lane-lead"]',
+        )!;
+        // the view starts at count 0: home isn't drawn
+        expect(lead.style.left).toBe(`${6 * PPB}px`);
+        expect(lead.style.width).toBe(`${2 * PPB - 1}px`);
+        expect(bar(container, 1).style.left).toBe(`${8 * PPB}px`);
+    });
+
+    it("writes a toss's new length when the drag is let go, not while it moves", async () => {
+        const { container } = renderLane([toss(2, 12, 6, 3)]);
+        await act(async () => {
+            fireEvent.pointerDown(endOf(container, 2), {
+                ...pointer,
+                clientX: 500,
+            });
+        });
+        await act(async () => {
+            for (const x of [516, 532])
+                fireEvent.pointerMove(window, { ...pointer, clientX: x });
+        });
+        // Each length is a new row in the 3D bake, so nothing is written mid-drag
+        expect(written).toEqual([]);
+        // The lane's own preview shows where it would land
+        expect(bar(container, 2).style.width).toBe(`${5 * PPB - 1}px`);
+        await act(async () => {
+            fireEvent.pointerUp(window, { ...pointer, clientX: 532 });
+        });
+        expect(written).toHaveLength(1);
+        expect(written[0].modifiedCues).toEqual([{ id: 2, length: 5 }]);
+    });
+
+    it("a toss dragged past the next position stops there and keeps a length", async () => {
+        const { container } = renderLane([
+            toss(2, 12, 6, 3),
+            cue(3, 20, "vertical"),
+        ]);
+        await act(async () => {
+            fireEvent.pointerDown(endOf(container, 2), {
+                ...pointer,
+                clientX: 500,
+            });
+        });
+        await act(async () => {
+            fireEvent.pointerMove(window, { ...pointer, clientX: 900 });
+            fireEvent.pointerUp(window, { ...pointer, clientX: 900 });
+        });
+        expect(written.at(-1)?.modifiedCues).toEqual([{ id: 2, length: 8 }]);
+    });
+
+    it("dragging a toss sideways moves it, keeping its length and number", async () => {
+        const { container } = renderLane([toss(2, 12, 6, 3)]);
+        await act(async () => {
+            fireEvent.pointerDown(bar(container, 2), {
+                ...pointer,
+                clientX: 500,
+            });
+        });
+        await act(async () => {
+            fireEvent.pointerMove(window, { ...pointer, clientX: 564 });
+            fireEvent.pointerUp(window, { ...pointer, clientX: 564 });
+        });
+        expect(written.at(-1)?.modifiedCues).toEqual([
+            { id: 2, beatId: 100 + 16 },
+        ]);
+    });
+
+    it("a toss's menu has its number field, kept whole and inside the toss's range", async () => {
+        const setTossNumber = vi.fn();
+        publishCueCommands({
+            naturalLength: () => 3,
+            setTossNumber,
+        } as unknown as CueCommands);
+        const { container, getByTestId, queryByTestId } = renderLane([
+            cue(1, 4, "vertical"),
+            toss(2, 12, 6, 3),
+        ]);
+        await act(async () => {
+            fireEvent.contextMenu(bar(container, 2), {
+                clientX: 300,
+                clientY: 30,
+            });
+        });
+        expect(useCueSelectionStore.getState().cueId).toBe(2);
+        expect(getByTestId("cue-menu-heading").textContent).toContain("Toss 6");
+        expect(getByTestId("cue-menu-change-to")).toBeTruthy();
+        // ticked: it's at the length a six takes there
+        expect(getByTestId("cue-menu-cueNaturalLength").textContent).toContain(
+            "3 counts",
+        );
+        // a toss starts on its count: no change to time
+        expect(queryByTestId("cue-menu-change-0")).toBeNull();
+        const field = getByTestId("cue-menu-toss-number") as HTMLInputElement;
+        expect(field.value).toBe("6");
+        expect(field.min).toBe("1");
+        expect(field.max).toBe("10");
+        await act(async () => {
+            fireEvent.change(field, { target: { value: "14" } });
+            fireEvent.keyDown(field, { key: "Enter" });
+        });
+        expect(setTossNumber).toHaveBeenLastCalledWith(10);
+        await act(async () => {
+            fireEvent.change(field, { target: { value: "3.6" } });
+            fireEvent.blur(field);
+        });
+        expect(setTossNumber).toHaveBeenLastCalledWith(4);
+        setTossNumber.mockClear();
+        await act(async () => {
+            fireEvent.change(field, { target: { value: "" } });
+            fireEvent.blur(field);
+        });
+        expect(setTossNumber).not.toHaveBeenCalled();
+        expect(field.value).toBe("6");
+    });
+
+    it("a position's menu offers how long its change takes, and no number", async () => {
+        const { container, getByTestId, queryByTestId } = renderLane([
+            cue(1, 8, "vertical", { transition: 3 }),
+        ]);
+        await act(async () => {
+            fireEvent.contextMenu(bar(container, 1), {
+                clientX: 300,
+                clientY: 30,
+            });
+        });
+        expect(queryByTestId("cue-menu-toss-number")).toBeNull();
+        expect(queryByTestId("cue-menu-cueNaturalLength")).toBeNull();
+        expect(
+            getByTestId("cue-menu-change-2").getAttribute("aria-checked") ??
+                getByTestId("cue-menu-change-2").getAttribute("data-state"),
+        ).toMatch(/true|checked/);
+        expect(getByTestId("cue-menu-change-0").textContent).toBe("No time");
+    });
+});

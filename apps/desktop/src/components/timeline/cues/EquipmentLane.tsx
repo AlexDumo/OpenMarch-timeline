@@ -23,6 +23,14 @@
  * performers and props, a "Hidden" bar while they're hidden and "Visible" once
  * they're back. Visible cues are lasting only, so their bars have no end edge and their menu no
  * momentary lengths.
+ *
+ * The Position lane (fork #1297) is this lane drawn from Position cues (`kind` "position"): a bar
+ * for a position, a pill for a spin or a toss, named with a toss's number ("Toss 6"). A toss or
+ * spin always has a length, so its end edge stops at the next position and it stays momentary. A
+ * length is written when the drag is let go: the preview is the lane's own, and the 3D View
+ * bakes a row per length only then. The counts a change takes are drawn faint before its cue's
+ * count, where the compile puts them. Its cue menu also changes the value, a toss's number and
+ * how long a change takes (`PositionCueMenu.tsx`).
  */
 import {
     useMemo,
@@ -42,7 +50,7 @@ import {
 import { useTranslate } from "@tolgee/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
-import { VISIBLE_OFF } from "@openmarch/core";
+import { VISIBLE_OFF, cueLibraryValue } from "@openmarch/core";
 import {
     LANE_LABEL_INSET,
     LANE_LABEL_STICKY_CLASS,
@@ -65,7 +73,15 @@ import {
     clipEdgeHitInside,
     TOUCH_HIT_SIZE,
 } from "@/components/timeline/touchTargets";
-import { cueEdgeDrag, cueNeighbours } from "@/cues/cueEdges";
+import { cueEdgeDrag, cueNeighbours, turnCounts } from "@/cues/cueEdges";
+import { isMomentaryOnly, positionKeyOf, tossNumberOf } from "@/cues/position";
+import { latestCueCommands } from "@/cues/latestCueCommands";
+import type { DatabaseCue } from "@/db-functions/cues";
+import {
+    MenuTick,
+    PositionValueMenu,
+    TossNumberField,
+} from "./PositionCueMenu";
 import { withEquipmentSet } from "@/cues/equipment";
 import { compileShowCues } from "@/cues/showCues";
 import type { CueEdit } from "@/hooks/queries/useCues";
@@ -125,6 +141,7 @@ import {
 import {
     countToSpecBeat,
     equipmentLane,
+    positionLane,
     visibleLane,
     type EquipmentLane as LaneData,
     type LanePiece,
@@ -132,8 +149,11 @@ import {
     type LaneTone,
 } from "@/cues/equipmentLane";
 
-/** Which cue lane this is: Equipment, or Visible (fork #1245), drawn the same way */
-export type ValueLaneKind = "equipment" | "visible";
+/**
+ * Which cue lane this is: Equipment, Position (fork #1297) or Visible (fork #1245), drawn the same
+ * way
+ */
+export type ValueLaneKind = "equipment" | "position" | "visible";
 
 /** Each thing held, or on or off the field, as a lane color. */
 const FILL: Readonly<Record<LaneTone, string>> = {
@@ -156,6 +176,12 @@ const KIND = {
         emptyKey: "cues.lane.empty",
         toggle: "toggleEquipmentLane",
     },
+    position: {
+        testId: "position-lane",
+        labelKey: "cues.lane.position",
+        emptyKey: "cues.lane.positionEmpty",
+        toggle: "togglePositionLane",
+    },
     visible: {
         testId: "visible-lane",
         labelKey: "cues.lane.visible",
@@ -173,6 +199,12 @@ function laneOf(
     show: Pick<EditorCues, "compiled" | "cues" | "usual">,
     takers: () => readonly number[],
 ): LaneData {
+    if (kind === "position")
+        return positionLane({
+            compiled: show.compiled,
+            cues: show.cues,
+            usual: show.usual,
+        });
     return kind === "equipment"
         ? equipmentLane({
               compiled: show.compiled,
@@ -187,6 +219,8 @@ function laneOf(
 }
 
 const MOMENTARY_LENGTHS = [1, 2, 4, 8, 16] as const;
+/** The counts a position's change can take from its cue's menu: at once, or over these */
+const CHANGE_COUNTS = [0, 1, 2, 4] as const;
 /** A bar's padding inside each end, in px (`px-4`) */
 const BAR_PADDING = 4;
 
@@ -206,6 +240,8 @@ export function equipmentLaneHeight(
 export function useEquipmentLaneBand(): TimelineBand | undefined {
     const shown = useLaneShown("equipment");
     const folded = useLaneFolded("equipment");
+    const positionShown = useLaneShown("position");
+    const positionFolded = useLaneFolded("position");
     const visibleShown = useLaneShown("visible");
     const visibleFolded = useLaneFolded("visible");
     const facing = useFacingLaneParts();
@@ -213,6 +249,10 @@ export function useEquipmentLaneBand(): TimelineBand | undefined {
     const beats = useTimingObjects()?.beats;
     const lane = useMemo(
         () => (show ? laneOf("equipment", show, () => []) : null),
+        [show],
+    );
+    const position = useMemo(
+        () => (show ? laneOf("position", show, () => []) : null),
         [show],
     );
     const visible = useMemo(
@@ -225,15 +265,21 @@ export function useEquipmentLaneBand(): TimelineBand | undefined {
         // The lanes area: the cue lanes that show. The Lanes button isn't in it: it sits in the
         // timeline's bottom-left corner (`corner`), where it's in view however the timeline scrolls
         const equipmentHeight = shown ? equipmentLaneHeight(lane, folded) : 0;
+        // Position sits under Equipment: how they hold what the lane above gives them
+        const positionHeight = positionShown
+            ? equipmentLaneHeight(position, positionFolded)
+            : 0;
+        const facingTop = equipmentHeight + positionHeight;
         const facingHeight = facing.height;
         const visibleHeight = visibleShown
             ? equipmentLaneHeight(visible, visibleFolded)
             : 0;
-        const lanesHeight = equipmentHeight + facingHeight + visibleHeight;
+        const lanesHeight = facingTop + facingHeight + visibleHeight;
         return {
             height: lanesHeight,
             // Only a shown cue lane keeps the playhead and start flag above it
-            takesPresses: shown || facingHeight > 0 || visibleShown,
+            takesPresses:
+                shown || positionShown || facingHeight > 0 || visibleShown,
             render: (geometry) => (
                 <>
                     {shown && (
@@ -246,19 +292,29 @@ export function useEquipmentLaneBand(): TimelineBand | undefined {
                             folded={folded}
                         />
                     )}
+                    {positionShown && (
+                        <EquipmentLaneView
+                            kind="position"
+                            geometry={{
+                                ...geometry,
+                                top: geometry.top + equipmentHeight,
+                            }}
+                            lane={position}
+                            show={show}
+                            beats={beats}
+                            folded={positionFolded}
+                        />
+                    )}
                     {facing.render({
                         ...geometry,
-                        top: geometry.top + equipmentHeight,
+                        top: geometry.top + facingTop,
                     })}
                     {visibleShown && (
                         <EquipmentLaneView
                             kind="visible"
                             geometry={{
                                 ...geometry,
-                                top:
-                                    geometry.top +
-                                    equipmentHeight +
-                                    facingHeight,
+                                top: geometry.top + facingTop + facingHeight,
                             }}
                             lane={visible}
                             show={show}
@@ -274,6 +330,9 @@ export function useEquipmentLaneBand(): TimelineBand | undefined {
         shown,
         folded,
         lane,
+        positionShown,
+        positionFolded,
+        position,
         visibleShown,
         visibleFolded,
         visible,
@@ -381,6 +440,10 @@ export function EquipmentLaneView({
                     ? "cues.value.visibleOff"
                     : "cues.value.visibleOn",
             );
+        if (kind === "position") {
+            const key = positionKeyOf(value);
+            return key ? t(`cues.position.${key}`) : (value ?? "");
+        }
         // one of the show's flags (fork #985): its own name
         const flag = flagOf(value);
         if (flag) return flag.name;
@@ -389,6 +452,21 @@ export function EquipmentLaneView({
             return t(`cues.value.${key}`);
         return key ? t(`cues.item.${key}`) : (value ?? "");
     };
+    /** What a cue sets, a toss with its number ("Toss 6") */
+    const cueValueName = (
+        cue: DatabaseCue | undefined,
+        value: string | null,
+    ) => {
+        const number =
+            kind === "position" && cue && cue.value === value
+                ? tossNumberOf(cue)
+                : null;
+        return number === null
+            ? valueName(value)
+            : t("cues.lane.tossName", { name: valueName(value), number });
+    };
+    const cueOf = (cueId: number | null) =>
+        cueId === null ? undefined : show?.cues.find((c) => c.id === cueId);
     const words = {
         performers: (n: number) => t("cues.label.performers", { count: n }),
     };
@@ -400,7 +478,7 @@ export function EquipmentLaneView({
         const cue = show?.cues.find((c) => c.id === cueId);
         if (!cue) return "";
         return t("cues.lane.menuHeading", {
-            value: valueName(cue.value),
+            value: cueValueName(cue, cue.value),
             name: rowName(cue.marcherIds, cue.label),
         });
     };
@@ -416,7 +494,7 @@ export function EquipmentLaneView({
         const where = beatWhere(specOf.get(cue.beatId) ?? 0, pageBoxes);
         return t("cues.lane.markLabel", {
             name: rowName(cue.marcherIds, cue.label),
-            value: valueName(cue.value),
+            value: cueValueName(cue, cue.value),
             where: where ? translateTimelineText(where) : "",
         });
     };
@@ -464,6 +542,8 @@ export function EquipmentLaneView({
         const until = specAt(near.nextLasting ?? show.beatIds.length);
         const pieceEnd = specAt(piece.to);
         const span = { start: at, length: cue.length };
+        // A toss or spin keeps a length: its end stops at the next position (#1297)
+        const momentaryOnly = kind === "position" && isMomentaryOnly(cue.value);
         let dragging = false;
         let result = { ...span, end: pieceEnd };
         /**
@@ -519,6 +599,7 @@ export function EquipmentLaneView({
                         : specAt(near.nextMomentary),
                 previous: near.previous === null ? null : specAt(near.previous),
                 delta: landAt(ev, axis.toView(edgeAt), offset),
+                momentaryOnly,
             });
             return {
                 ...edged,
@@ -708,7 +789,10 @@ export function EquipmentLaneView({
                                         left={xOf(piece.from)}
                                         width={xOf(piece.to) - xOf(piece.from)}
                                         dragging={dragged}
-                                        name={valueName(piece.value)}
+                                        name={cueValueName(
+                                            cueOf(piece.cueId),
+                                            piece.value,
+                                        )}
                                         picture={flagOf(piece.value)}
                                         nameInset={nameInset}
                                         // A start edge only where the cue starts (not a later row's
@@ -746,6 +830,7 @@ export function EquipmentLaneView({
             )}
             {menu && show && (
                 <CueMenuView
+                    kind={kind}
                     lastingOnly={lastingOnly}
                     menu={menu}
                     show={show}
@@ -847,11 +932,14 @@ function Piece({
     const { t } = useTranslate();
     const isCue = piece.cueId !== null;
     const momentary = piece.kind === "momentary";
+    // The counts a change takes before its cue's count (the Position lane): faint, unnamed, and
+    // without edges of its own. A press on it is a press on its cue
+    const lead = piece.kind === "transition";
     const longPress = useLongPressMenu(onMenu);
     const drawnWidth = Math.max(width - 1, 4);
     // As a move's clip: up to 6 px handles inside each edge, none on a very short bar
     const handleWidth = clipHandleWidth(drawnWidth);
-    const edges = isCue && !lockedReason && handleWidth > 0;
+    const edges = isCue && !lead && !lockedReason && handleWidth > 0;
     /** One edge's handle: an ew-resize cursor, a bar on hover, and a finger's 44 px while picked */
     const edge = (side: "start" | "end") => {
         const label = t(
@@ -906,7 +994,13 @@ function Piece({
     };
     return (
         <div
-            data-testid={isCue ? `${testId}-cue` : `${testId}-default`}
+            data-testid={
+                lead
+                    ? `${testId}-lead`
+                    : isCue
+                      ? `${testId}-cue`
+                      : `${testId}-default`
+            }
             data-cue-id={piece.cueId ?? undefined}
             data-holds={piece.holds}
             data-value={piece.value ?? undefined}
@@ -922,7 +1016,8 @@ function Piece({
                           !lockedReason && "cursor-grab",
                       )
                     : "border-stroke text-text-subtitle border border-dashed",
-                picked && "ring-accent ring-2",
+                picked && !lead && "ring-accent ring-2",
+                lead && "opacity-40",
                 dragging && "z-[6] cursor-grabbing opacity-90 shadow-lg",
             )}
             style={{
@@ -950,7 +1045,10 @@ function Piece({
                 pinned past it once the bar's start scrolls away; it never leaves the bar */}
             <span
                 data-testid={`${testId}-cue-name`}
-                className="sticky flex min-w-0 items-center gap-4"
+                className={clsx(
+                    "sticky flex min-w-0 items-center gap-4",
+                    lead && "hidden",
+                )}
                 style={{
                     left: `calc(${LANE_LABEL_INSET} + ${nameInset + ROW_NAME_GAP}px)`,
                     marginLeft: Math.max(
@@ -1085,6 +1183,9 @@ function SummaryMarkButton({
 
 /** The commands a cue's menu offers */
 const CUE_MENU_ACTIONS: readonly ActionId[] = [
+    "cueTossNumber",
+    "cueNaturalLength",
+    "cueChangeOver",
     "cueAddSelected",
     "cueRemoveSelected",
     "cueMoveToPlayhead",
@@ -1103,12 +1204,15 @@ const cueMenuSnapshot = () =>
 
 /** A cue's menu: the cue commands, which act on the picked cue, and selecting its performers. */
 function CueMenuView({
+    kind,
     lastingOnly,
     menu,
     show,
     heading,
     onClose,
 }: {
+    /** The lane it opened in: a Position cue's menu also changes its value, number and change */
+    kind: ValueLaneKind;
     /** A Visible cue's menu: no end, lasting or momentary choices, as it lasts until the next */
     lastingOnly: boolean;
     menu: CueMenu;
@@ -1146,6 +1250,12 @@ function CueMenuView({
             </MenuItemWithReason>
         );
     };
+    const position = kind === "position" && cue ? cue : null;
+    // A position's change takes counts; a toss or spin cuts in (the library's rule)
+    const changeDefault = position
+        ? cueLibraryValue(position.value)?.defaultTransition
+        : undefined;
+    const natural = position ? latestCueCommands()?.naturalLength() : null;
     return (
         <DropdownMenu.Root
             open
@@ -1189,9 +1299,37 @@ function CueMenuView({
                         {t("cues.lane.selectPerformers")}
                     </DropdownMenu.Item>
                     <DropdownMenu.Separator className={MENU_SEPARATOR_CLASS} />
+                    {position && (
+                        <>
+                            <PositionValueMenu cue={position} show={show} />
+                            <TossNumberField
+                                // Typed text starts over from the number once it's written
+                                key={`${position.id}:${tossNumberOf(position)}`}
+                                cue={position}
+                            />
+                            <DropdownMenu.Separator
+                                className={MENU_SEPARATOR_CLASS}
+                            />
+                        </>
+                    )}
                     {item("cueMoveToPlayhead")}
                     {!lastingOnly && item("cueEndAtPlayhead")}
                     {!lastingOnly && item("cueMakeLasting")}
+                    {position && natural != null && (
+                        <MenuItemWithReason
+                            testId="cue-menu-cueNaturalLength"
+                            reason={null}
+                            reasonTestId="cue-menu-cueNaturalLength-reason"
+                            checked={position.length === natural}
+                            onSelect={() =>
+                                position.length !== natural &&
+                                runAction("cueNaturalLength")
+                            }
+                        >
+                            {t("cues.lane.naturalFor", { count: natural })}
+                            {position.length === natural && <MenuTick />}
+                        </MenuItemWithReason>
+                    )}
                     {!lastingOnly && (
                         <DropdownMenu.Label className={MENU_LABEL_CLASS}>
                             {label("cueMakeMomentary")}
@@ -1219,6 +1357,47 @@ function CueMenuView({
                             {t("cues.lane.forCounts", { count: length })}
                         </MenuItemWithReason>
                     ))}
+                    {position && changeDefault !== undefined && (
+                        <>
+                            <DropdownMenu.Label className={MENU_LABEL_CLASS}>
+                                {t("cues.lane.changeTakes")}
+                            </DropdownMenu.Label>
+                            {CHANGE_COUNTS.map((counts) => {
+                                const now =
+                                    turnCounts(
+                                        position.transition ?? changeDefault,
+                                    ) === counts;
+                                return (
+                                    <MenuItemWithReason
+                                        key={counts}
+                                        testId={`cue-menu-change-${counts}`}
+                                        reason={
+                                            isActionEnabled("cueChangeOver")
+                                                ? null
+                                                : (actionDisabledReason(
+                                                      "cueChangeOver",
+                                                  ) ?? null)
+                                        }
+                                        reasonTestId={`cue-menu-change-${counts}-reason`}
+                                        checked={now}
+                                        onSelect={() =>
+                                            !now &&
+                                            runAction("cueChangeOver", {
+                                                counts,
+                                            })
+                                        }
+                                    >
+                                        {counts === 0
+                                            ? t("cues.lane.changeAtOnce")
+                                            : t("cues.lane.changeOver", {
+                                                  count: counts,
+                                              })}
+                                        {now && <MenuTick />}
+                                    </MenuItemWithReason>
+                                );
+                            })}
+                        </>
+                    )}
                     <DropdownMenu.Separator className={MENU_SEPARATOR_CLASS} />
                     {item("cueDelete")}
                 </DropdownMenu.Content>

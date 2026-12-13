@@ -44,6 +44,22 @@ import {
     type FacingChoice,
 } from "./facing";
 import { partOf, planFacingEdit, useFacingSplitStore } from "./facingSplit";
+import {
+    isMomentaryOnly,
+    naturalTossLength,
+    newPositionLength,
+    planPositionSet,
+    planPositionValue,
+    planTossNumber,
+    positionAlready,
+    positionUnder,
+    tossNumberOf,
+    tossTurnsField,
+    whoFits,
+    type NaturalLength,
+} from "./position";
+import { transitionForTurn } from "./cueEdges";
+import { cueSettingNumber, currentCueValueId } from "@openmarch/core";
 
 /**
  * The beat a cue made at the paused playhead sits on: the beat whose click is the playhead, by its
@@ -188,8 +204,47 @@ export interface CueCommands {
         readonly choice?: FacingChoice;
         readonly transition?: number | null;
     }) => void;
+    /**
+     * Which selected performers the Position value fits at the playhead: those holding the
+     * equipment it names there (fork #1297). Empty without a count.
+     */
+    readonly positionFits: (valueId: string) => readonly number[];
+    /** Whether everyone it fits is in that lasting position at the playhead already. */
+    readonly positionAlready: (valueId: string) => boolean;
+    /**
+     * Sets the Position value for the selected performers it fits, from the paused playhead, as
+     * one undo step: a lasting cue for a position, a momentary one for a spin or a toss. `turns`
+     * is a toss's number; a toss starts at its natural length at the tempo there
+     * (`naturalTossLength`). The lane then picks the new cue.
+     */
+    readonly setPosition: (valueId: string, turns?: number) => void;
+    /**
+     * The picked cue's toss's natural length at the tempo on its count, or null when it isn't a
+     * toss with one.
+     */
+    readonly naturalLength: () => number | null;
+    /** Changes what the picked Position cue sets, as one undo step (`planPositionValue`). */
+    readonly setCueValue: (valueId: string) => void;
+    /** Throws the picked cue's toss by another number, as one undo step (`planTossNumber`). */
+    readonly setTossNumber: (turns: number) => void;
+    /**
+     * How many counts the picked cue's change takes, leading into its count (0 is at once), as
+     * one undo step.
+     */
+    readonly setChangeCounts: (counts: number) => void;
     readonly deleteCue: () => void;
 }
+
+/**
+ * A Position cue just set, for the lane to pick once the cues reload (the write gives no id back):
+ * where it is and what it does. Cleared when picked, or when the show has no such cue.
+ */
+let setJustNow: {
+    beatId: number;
+    valueId: string;
+    length: number | null;
+    marcherId: number;
+} | null = null;
 
 /** A cue's name for these performers, after its performers change: who they are. */
 export const relabelIn =
@@ -241,6 +296,22 @@ export function useCueCommands(): CueCommands {
     useEffect(() => {
         if (stalePick) useCueSelectionStore.getState().pick(null);
     }, [stalePick]);
+    // A Position cue just set is picked once it's in the show, so its commands act on it
+    useEffect(() => {
+        const made = setJustNow;
+        if (!made || !show) return;
+        const cue = show.cues.find(
+            (c) =>
+                c.type === "position" &&
+                c.beatId === made.beatId &&
+                currentCueValueId(c.value) === made.valueId &&
+                c.length === made.length &&
+                c.marcherIds.includes(made.marcherId),
+        );
+        if (!cue) return;
+        setJustNow = null;
+        useCueSelectionStore.getState().pick(cue);
+    }, [show]);
     const marchers = useMemo(
         () => (selected ?? []).filter(isPerformer),
         [selected],
@@ -323,8 +394,59 @@ export function useCueCommands(): CueCommands {
                 countOf: (beatId) => show.countOfBeat.get(beatId),
                 count,
                 showEnd: show.beatIds.length,
+                // A toss or spin keeps a length (#1297)
+                momentaryOnly:
+                    cue.type === "position" && isMomentaryOnly(cue.value),
             });
         };
+        /** A count's length in seconds on beat `beatId`; past the stored counts, the last one's */
+        const secondsOn = (beatId: number): number => {
+            const timed = (beats ?? []).filter((b) => b.duration > 0);
+            return (
+                timed.find((b) => b.id === beatId)?.duration ??
+                timed[timed.length - 1]?.duration ??
+                0
+            );
+        };
+        /**
+         * A toss's natural length on beat `beatId` (compile count `at`), thrown by `marcherId`
+         * from the position they're in there
+         */
+        const naturalOn =
+            (
+                beatId: number,
+                at: number | null,
+                marcherId: number,
+            ): NaturalLength =>
+            (valueId, turns) =>
+                naturalTossLength({
+                    valueId,
+                    turns: turns ?? undefined,
+                    secondsPerCount: secondsOn(beatId),
+                    from:
+                        show && at !== null
+                            ? positionUnder(show.compiled, marcherId, at)
+                            : null,
+                });
+        /** The picked cue, when it's a Position cue, and its toss's natural length there */
+        const positionCue = cue?.type === "position" ? cue : null;
+        const naturalOfCue: NaturalLength = (valueId, turns) =>
+            positionCue && show
+                ? naturalOn(
+                      positionCue.beatId,
+                      show.countOfBeat.get(positionCue.beatId) ?? null,
+                      positionCue.marcherIds[0]!,
+                  )(valueId, turns)
+                : null;
+        const positionFits = (valueId: string): readonly number[] =>
+            show && count !== null
+                ? whoFits({
+                      compiled: show.compiled,
+                      valueId,
+                      marcherIds: selectedIds,
+                      count,
+                  })
+                : [];
         const holdsAlready = (choice: EquipmentChoice) =>
             selectedIds.length > 0 &&
             selectedIds.every((id) => {
@@ -561,6 +683,92 @@ export function useCueCommands(): CueCommands {
                     choice ? facingValueOf(choice) : undefined,
                     true,
                 );
+            },
+            positionFits,
+            positionAlready: (valueId) =>
+                show !== null &&
+                count !== null &&
+                positionAlready({
+                    compiled: show.compiled,
+                    valueId,
+                    marcherIds: positionFits(valueId),
+                    count,
+                }),
+            setPosition: (valueId, turns) => {
+                const ids = positionFits(valueId);
+                if (!beat || !show || ids.length === 0) return;
+                const field = tossTurnsField(valueId);
+                const number = field ? cueSettingNumber(field, turns) : null;
+                const length = newPositionLength(
+                    valueId,
+                    naturalOn(beat.id, count, ids[0]!)(valueId, number),
+                );
+                const plan = planPositionSet({
+                    cues: show.cues,
+                    valueId,
+                    turns: number ?? undefined,
+                    marcherIds: ids,
+                    beatId: beat.id,
+                    length,
+                    labelFor: (who) =>
+                        describePerformers({
+                            ids: who,
+                            marchers: show.marchers,
+                            words,
+                            holders: labelHolders(),
+                        }),
+                    relabelFor: relabelIn(show, words),
+                });
+                if (equipmentSetIsEmpty(plan)) return;
+                // A first Position cue makes its lane appear, even one hidden before
+                if (!show.cues.some((c) => c.type === "position"))
+                    revealLane("position");
+                setJustNow = {
+                    beatId: beat.id,
+                    valueId,
+                    length,
+                    marcherId: ids[0]!,
+                };
+                edit(plan, { onSuccess: () => requestLaneReveal("position") });
+            },
+            naturalLength: () =>
+                positionCue
+                    ? naturalOfCue(positionCue.value, tossNumberOf(positionCue))
+                    : null,
+            setCueValue: (valueId) => {
+                if (!positionCue || !show) return;
+                const plan = planPositionValue({
+                    cues: show.cues,
+                    cueId: positionCue.id,
+                    valueId,
+                    natural: naturalOfCue,
+                    relabelFor: relabelIn(show, words),
+                });
+                if (!equipmentSetIsEmpty(plan)) edit(plan);
+            },
+            setTossNumber: (turns) => {
+                if (!positionCue || !show) return;
+                const plan = planTossNumber({
+                    cues: show.cues,
+                    cueId: positionCue.id,
+                    turns,
+                    natural: naturalOfCue,
+                });
+                if (!equipmentSetIsEmpty(plan)) edit(plan);
+            },
+            setChangeCounts: (counts) => {
+                if (!positionCue || !show) return;
+                const plan = cueChangeEdit(
+                    show,
+                    positionCue.id,
+                    {
+                        transition: transitionForTurn(
+                            Math.max(0, Math.round(counts)),
+                        ),
+                    },
+                    words,
+                );
+                if (plan) edit(plan);
             },
             deleteCue: () => {
                 if (!cue) return;

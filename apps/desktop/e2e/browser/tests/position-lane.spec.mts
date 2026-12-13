@@ -1,0 +1,211 @@
+import type { Page } from "@playwright/test";
+import { test, expect, type Show } from "../fixtures.mjs";
+import { clickMarcher, drawnMarchers, goTo, waitForIdle } from "../app.mjs";
+import { seedShowSql, type SeedPosition } from "../seed.mjs";
+
+// The Position lane (fork #1297): how performers hold what they hold, set for the selection from
+// the playhead. A position lasts until the next; a toss is thrown by its number and starts at the
+// length that number takes at the tempo there.
+//
+// Two rifles and a trumpet at 120 bpm. Measures start every 4 beats: measure 3 starts on beat 9.
+const SHOW = seedShowSql({
+    beats: 32,
+    measureStarts: [1, 5, 9, 13, 17, 21, 25, 29],
+    pageStarts: [1, 9, 17],
+    marchers: [
+        { id: 1, section: "Rifle", prefix: "R", order: 1 },
+        { id: 2, section: "Rifle", prefix: "R", order: 2 },
+        { id: 3, section: "Trumpet", prefix: "T", order: 1 },
+    ],
+    positions: Array.from({ length: 4 }, (): SeedPosition[] => [
+        [1, 400, 300],
+        [2, 500, 300],
+        [3, 600, 300],
+    ]),
+});
+test.use({ seedSql: SHOW });
+
+type SavedCue = {
+    beat_id: number;
+    value: string;
+    settings_json: string;
+    length: number | null;
+    transition: number | null;
+    who: string;
+};
+
+const positionCues = (show: Show) =>
+    show.query<SavedCue>(
+        `SELECT c.beat_id, c.value, c.settings_json, c.length, c.transition,
+                (SELECT group_concat(marcher_id) FROM
+                    (SELECT marcher_id FROM cue_marchers WHERE cue_id = c.id ORDER BY marcher_id)) AS who
+         FROM cues c WHERE c.type = 'position' ORDER BY c.id`,
+    );
+
+const selectRifles = async (page: Page) => {
+    await clickMarcher(page, "R1");
+    await clickMarcher(page, "R2", { add: true });
+};
+
+const palette = async (page: Page, search: string) => {
+    await page.keyboard.press("ControlOrMeta+k");
+    await page.getByRole("combobox").fill(search);
+};
+
+test("a toss placed from the command bar asks its number and starts at its natural length", async ({
+    show,
+}) => {
+    const { page } = show;
+    await goTo(page, "m3");
+    await waitForIdle(page);
+    await selectRifles(page);
+
+    // Only what the selection's equipment takes is offered: no horn positions for rifles
+    await palette(page, "Position: Horns up");
+    await expect(
+        page.getByRole("option", { name: /^Position: Horns up/ }),
+    ).toHaveCount(0);
+    await page.getByRole("combobox").fill("Position: Rifle toss");
+    await expect(page.getByRole("option").first()).toHaveText(
+        /^Position: Rifle toss/,
+    );
+    await page.keyboard.press("Enter");
+    const bar = page.getByTestId("docked-command-bar");
+    await expect(bar.locator("label")).toHaveText(/^Toss number/);
+    await page.getByTestId("docked-command-input").fill("6");
+    await page.keyboard.press("Enter");
+    await waitForIdle(page);
+
+    // A six at 120 bpm is in the air for 3 counts: released on beat 9, caught on beat 12
+    await expect
+        .poll(() => positionCues(show))
+        .toEqual([
+            {
+                beat_id: 9,
+                value: "builtin:rifle.toss",
+                settings_json: '{"turns":6}',
+                length: 3,
+                transition: null,
+                who: "1,2",
+            },
+        ]);
+    // The first Position cue makes its lane appear, with the new cue picked
+    const cue = page.getByTestId("position-lane-cue").first();
+    await expect(cue).toHaveText("Toss 6");
+    await expect(cue).toHaveClass(/ring-accent/);
+
+    // One undo step
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect.poll(() => positionCues(show)).toEqual([]);
+});
+
+test("the field menu's Position submenu lists what fits the selection, and sets a lasting position", async ({
+    show,
+}) => {
+    const { page } = show;
+    await goTo(page, "m3");
+    await waitForIdle(page);
+    await selectRifles(page);
+    const r1 = (await drawnMarchers(page)).find((m) => m.drillNumber === "R1")!;
+    await page.mouse.click(r1.screen.x, r1.screen.y, { button: "right" });
+    await page.getByTestId("field-menu-position").click();
+    const menu = page.getByTestId("field-menu-position-content");
+    await expect(menu).toBeVisible();
+    await expect(
+        menu.getByTestId("field-menu-positionRifleToss"),
+    ).toBeVisible();
+    await expect(menu.getByTestId("field-menu-positionHornUp")).toHaveCount(0);
+    await expect(menu.getByTestId("field-menu-positionFlagToss")).toHaveCount(
+        0,
+    );
+    await menu.getByTestId("field-menu-positionRifleVertical").click();
+    await waitForIdle(page);
+    await expect
+        .poll(() => positionCues(show))
+        .toEqual([
+            {
+                beat_id: 9,
+                value: "builtin:rifle.vertical",
+                settings_json: "{}",
+                length: null,
+                transition: null,
+                who: "1,2",
+            },
+        ]);
+    await expect(page.getByTestId("position-lane-cue").first()).toHaveText(
+        "Vertical",
+    );
+});
+
+test.describe("with a single toss on beat 9", () => {
+    test.use({
+        seedSql: [
+            ...SHOW,
+            `INSERT INTO cues (id, type, beat_id, value, settings_json, length, transition, label)
+             VALUES (900, 'position', 9, 'builtin:rifle.toss', '{"turns":1}', 1, NULL, 'Rifles')`,
+            "INSERT INTO cue_marchers (cue_id, marcher_id) VALUES (900, 1), (900, 2)",
+        ],
+    });
+
+    const saved = async (show: Show) => {
+        const [cue] = await positionCues(show);
+        return cue && { turns: cue.settings_json, length: cue.length };
+    };
+
+    test("its number is typed in its menu, and its natural length follows", async ({
+        show,
+    }) => {
+        const { page } = show;
+        const cue = page.getByTestId("position-lane-cue").first();
+        await expect(cue).toHaveText("Toss 1");
+        await waitForIdle(page);
+        await cue.click({ button: "right" });
+        const field = page.getByTestId("cue-menu-toss-number");
+        await expect(field).toHaveValue("1");
+        // Past the rifle's range: kept at its most, a ten, which takes 5 counts at 120 bpm
+        await field.fill("12");
+        await field.press("Enter");
+        await expect
+            .poll(() => saved(show))
+            .toEqual({ turns: '{"turns":10}', length: 5 });
+        await expect(page.getByTestId("cue-menu-toss-number")).toHaveValue(
+            "10",
+        );
+        await page.keyboard.press("Escape");
+        await expect(cue).toHaveText("Toss 10");
+    });
+
+    test("dragging its end writes the length once, when it's let go", async ({
+        show,
+    }) => {
+        const { page } = show;
+        // Zoomed so a count is wide enough to grab an edge of a one-count pill
+        const cue = page.getByTestId("position-lane-cue").first();
+        await expect(cue).toBeVisible();
+        await waitForIdle(page);
+        const box = (await cue.boundingBox())!;
+        const perCount = box.width;
+        await cue.hover();
+        const end = cue.getByTestId("position-lane-cue-end");
+        test.skip(
+            (await end.count()) === 0,
+            "the pill is too narrow for an edge at this zoom",
+        );
+        const grip = (await end.boundingBox())!;
+        const from = {
+            x: grip.x + grip.width / 2,
+            y: grip.y + grip.height / 2,
+        };
+        await page.mouse.move(from.x, from.y);
+        await page.mouse.down();
+        await page.mouse.move(from.x + perCount * 2.5, from.y, { steps: 10 });
+        // Mid-drag the show is unchanged: each length is a row in the 3D View's bake
+        expect((await saved(show))?.length).toBe(1);
+        await page.mouse.move(from.x + perCount * 3, from.y, { steps: 4 });
+        await page.mouse.up();
+        await expect.poll(async () => (await saved(show))?.length).toBe(4);
+        await waitForIdle(page);
+        await page.keyboard.press("ControlOrMeta+z");
+        await expect.poll(async () => (await saved(show))?.length).toBe(1);
+    });
+});
