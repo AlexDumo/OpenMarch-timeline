@@ -270,6 +270,15 @@ describeDbTests("insert_counts and delete_counts", (it) => {
             },
         });
         expect(await dump(db)).toEqual(before);
+        // Edit music's fix only shifts: keep is refused
+        expect(
+            await result(db, deleteCountsCommand, {
+                range,
+                drill: "keep",
+                end_hidden_moves_early: true,
+            }),
+        ).toMatchObject({ ok: false, param: "drill" });
+        expect(await dump(db)).toEqual(before);
         const params = {
             range,
             drill: "shift",
@@ -355,6 +364,8 @@ describeDbTests("edit_measure", (it) => {
             const group = await getCurrentUndoGroup(db);
             const got = await agent("edit_measure", { show, ...params });
             expect(got).toMatchObject({ ok: true, summary });
+            // Clearing or setting a mark nobody else has warns of nothing
+            expect(got.warnings).toBeUndefined();
             expect(await marks()).toEqual(after);
             await expectOneStep(db, before, group);
         }

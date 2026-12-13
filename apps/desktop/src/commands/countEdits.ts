@@ -151,7 +151,7 @@ async function planInsert(
     if (p.drill === "hold" && !one)
         return invalidMusicParam(
             "drill",
-            '"shift" or "keep" ("hold" adds one count)',
+            '"shift" or "keep" ("hold" is for a single count, not several or a measure)',
         );
     if (p.drill === "hold" && plan.breath.length === 0)
         return {
@@ -373,6 +373,12 @@ async function planDelete(
             ),
         };
     }
+    // Edit music ends hidden moves early only with Shift everything after
+    if (p.drill === "keep" && plan.hidden.length > 0)
+        return invalidMusicParam(
+            "drill",
+            '"shift" when ending hidden moves early, as Edit music does',
+        );
     if (p.drill === "keep" && !plan.keepRespaced)
         return invalidMusicParam(
             "drill",

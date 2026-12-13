@@ -236,14 +236,15 @@ function planEditMeasure(
         (p.number === null
             ? measure.overridden
             : !measure.overridden || measure.number !== p.number);
-    const duplicate = mark
-        ? tempo.data.measures.find(
-              (o) =>
-                  o.mark === p.rehearsal_mark &&
-                  o.id !== null &&
-                  o.start !== measure.start,
-          )
-        : undefined;
+    const duplicate =
+        mark && p.rehearsal_mark
+            ? tempo.data.measures.find(
+                  (o) =>
+                      o.mark === p.rehearsal_mark &&
+                      o.id !== null &&
+                      o.start !== measure.start,
+              )
+            : undefined;
     return { measure, moveTo, mark, number, duplicateOn: duplicate?.number };
 }
 
