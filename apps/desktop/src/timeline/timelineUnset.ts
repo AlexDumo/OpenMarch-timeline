@@ -150,6 +150,38 @@ export function unsetTargets({
     return unsetReader(reads).targets(beat);
 }
 
+/** Who an Unset acts on (`planUnset`) */
+export interface UnsetPlan {
+    /** The marchers to unset: Defined at the count, and not locked there, ascending */
+    readonly targets: number[];
+    /** Those Defined there that Basic leaves alone (their moves there need Expert), ascending */
+    readonly locked: number[];
+}
+
+/**
+ * Who **Unset here** acts on at `beat`, from explicit reads rather than the app's stores, so the
+ * person's actions (`unsetHere`) and an agent's `unset_keyframes` choose the same marchers: of
+ * `marcherIds`, those with a keyframe there (`unsetTargets`), less the ones `locked` there (Basic's
+ * locks on the page holding the count; empty in Expert).
+ */
+export function planUnset({
+    resolver,
+    marcherIds,
+    beat,
+    locked,
+}: {
+    resolver: Resolver | null;
+    marcherIds: readonly number[];
+    beat: number;
+    locked: ReadonlySet<number>;
+}): UnsetPlan {
+    const defined = unsetTargets({ resolver, marcherIds, beat });
+    return {
+        targets: defined.filter((id) => !locked.has(id)),
+        locked: defined.filter((id) => locked.has(id)),
+    };
+}
+
 /** `unsetReader` for `marcherIds` and the page boxes, new when the show or selection changes. */
 function useUnsetReader(marcherIds: readonly number[]) {
     const resolver = useTimelineResolverStore((s) => s.resolver);
@@ -324,21 +356,17 @@ async function unsetSetMarchers(
         database = db,
     }: UnsetOptions,
 ): Promise<UnsetResult> {
-    let targets = unsetTargets({
+    const basic = isBasicMode();
+    const box = basic ? boxHolding(beat) : undefined;
+    const { targets, locked } = planUnset({
         resolver: useTimelineResolverStore.getState().resolver,
         marcherIds,
         beat,
+        locked: basic
+            ? new Set(box ? lockedOnBox(box).keys() : [])
+            : new Set<number>(),
     });
-    const basic = isBasicMode();
-    if (basic) {
-        const box = boxHolding(beat);
-        const locked = box ? lockedOnBox(box) : new Map<number, unknown>();
-        const skipped = targets.filter((id) => locked.has(id));
-        if (skipped.length > 0) {
-            targets = targets.filter((id) => !locked.has(id));
-            toastLockedUnset(skipped.length, targets.length > 0);
-        }
-    }
+    if (locked.length > 0) toastLockedUnset(locked.length, targets.length > 0);
     if (targets.length === 0) return NOTHING;
     try {
         const result = await unsetMarchersAt({

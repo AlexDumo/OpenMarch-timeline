@@ -1,4 +1,5 @@
 import { readDrillFile } from "@/drillImport/importDrill";
+import { fieldWithDrill } from "@/drillImport/drillShowAssets";
 import { isIndoorFloorActivity } from "@/global/classes/Activities";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -43,7 +44,7 @@ import {
 import { invalidateDatabaseReadyQueries } from "@/hooks/useDatabaseReady";
 import { completeNewShow, NewShowError } from "./newShowCompletion";
 import { conToastError } from "@/utilities/utils";
-import { withDrillImportHelp } from "@/drillImport/DrillImportPreview";
+import { drillImportFailed } from "@/drillImport/DrillImportNotices";
 import FieldPropertiesTemplates from "@/global/classes/FieldProperties.templates";
 import { DEFAULT_ACTIVITY } from "@/global/classes/Activities";
 import { FieldProperties } from "@openmarch/core";
@@ -357,9 +358,11 @@ export default function NewShowDialog({
 
     const handleImportDrill = useCallback(async () => {
         setIsCreatingDraft(true);
+        let fileName: string | null = null;
         try {
             const file = await window.electron.chooseDrillFile();
             if (!file) return;
+            fileName = file.path.split(/[\\/]/).pop() ?? file.path;
             const show = await readDrillFile(file.path, file.bytes);
             setWizardState((prev) => ({
                 ...prev,
@@ -371,6 +374,11 @@ export default function NewShowDialog({
                     designer: prev.project?.designer,
                     client: prev.project?.client,
                 },
+                // Known before the Field step opens, so its activity picker doesn't reset the
+                // drill's field to the default activity's
+                ensemble: prev.ensemble ?? { activity: DEFAULT_ACTIVITY },
+                // Preset from the drill's grid; the field step can still change it
+                field: fieldWithDrill(prev.field, show.grid),
                 // The drill brings the cast and the counts
                 performers: { method: "skip", marchers: [] },
                 tempo: { method: "skip" },
@@ -383,16 +391,21 @@ export default function NewShowDialog({
                 return next;
             });
         } catch (error) {
-            conToastError(
-                withDrillImportHelp(
+            console.error("Drill import failed", error);
+            drillImportFailed({
+                message: [
                     t("launchpage.newShow.errors.drillImportFailed"),
-                ),
-                error,
-            );
+                    error instanceof Error ? error.message : String(error),
+                ].join(" "),
+                fileName,
+                source: "new show",
+                // The report drawer can't be used under the wizard; nothing's been made yet
+                beforeReport: () => void closeAndReset(),
+            });
         } finally {
             setIsCreatingDraft(false);
         }
-    }, [t]);
+    }, [t, closeAndReset]);
 
     const handleComplete = useCallback(async () => {
         if (isCompleting) return;

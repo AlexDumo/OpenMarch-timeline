@@ -23,9 +23,16 @@ describe("itemGeometryAt", () => {
         expect(itemGeometryAt([], 4)).toBeNull();
     });
 
-    it("is Off field before the first change, and on field from its count", () => {
+    it("is on the field before its first change, as that change has it (#1242)", () => {
         const changes = [change(8, { transitionLength: 4 })];
-        expect(itemGeometryAt(changes, 7.99)).toBeNull();
+        expect(itemGeometryAt(changes, 0)).toMatchObject({
+            width: 2,
+            progress: 1,
+        });
+        expect(itemGeometryAt(changes, 7.99)).toMatchObject({
+            width: 2,
+            progress: 1,
+        });
         // The first change has nothing to ease from: it is in place on its count
         expect(itemGeometryAt(changes, 8)).toMatchObject({
             width: 2,

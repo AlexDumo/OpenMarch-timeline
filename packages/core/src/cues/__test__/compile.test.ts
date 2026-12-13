@@ -158,11 +158,16 @@ describe("defaults (ADR 0015 D-2)", () => {
         expect(own.segments(4, "look")[0]!.value).toBe("show:look.3");
     });
 
-    it("gives a prop Facing only", () => {
-        for (const type of CUE_TYPES.filter((t) => t !== "facing"))
+    it("gives a prop Facing and Visible only", () => {
+        for (const type of CUE_TYPES.filter(
+            (t) => t !== "facing" && t !== "visible",
+        ))
             expect(compiled.segments(prop.id, type)).toEqual([]);
         expect(valueAt(compiled.segments(prop.id, "facing"), 0)).toBe(
             "builtin:facing.front",
+        );
+        expect(valueAt(compiled.segments(prop.id, "visible"), 0)).toBe(
+            "builtin:visible.on",
         );
     });
 });

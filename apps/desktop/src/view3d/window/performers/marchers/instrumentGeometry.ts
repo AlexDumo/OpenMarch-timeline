@@ -98,10 +98,15 @@ export function gripMatrix(
         .multiply(placement(hold));
 }
 
-const BONE_NAMES: Record<InstrumentBone, string> = {
+/**
+ * The skeleton bone each instrument bone is. A carrier rides the chest, which
+ * the arms hang from: the drum stays square to the shoulders and the mallets
+ * while the waist twists under it with the march.
+ */
+export const INSTRUMENT_BONE_NAMES: Record<InstrumentBone, string> = {
     handR: "DEF-handR",
     handL: "DEF-handL",
-    spine002: "DEF-spine002",
+    chest: "DEF-spine003",
     head: "DEF-spine006",
 };
 
@@ -139,10 +144,12 @@ export function instrumentFrames(
             return f;
         }
         const index = skeleton.bones.findIndex(
-            (b) => b.name === BONE_NAMES[bone],
+            (b) => b.name === INSTRUMENT_BONE_NAMES[bone],
         );
         if (index < 0)
-            throw new Error(`instrumentGeometry: no ${BONE_NAMES[bone]} bone`);
+            throw new Error(
+                `instrumentGeometry: no ${INSTRUMENT_BONE_NAMES[bone]} bone`,
+            );
         const bind = skeleton.boneInverses[index].clone().invert();
         if (bone === "head") {
             // head pieces are built in the body's frame at bind already

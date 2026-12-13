@@ -697,8 +697,11 @@ are, in `order_mode`, as `inside`, `zipper` and `sections` (`reverse` false). `o
 check constraint, so no migration is needed.
 
 - **Placed shapes keep their members' order.** The three answers are worked out from where the
-  marchers come from while the shape is open. Once placed, reshaping the shape keeps everyone's
-  slot, as Keep order does (`liveTargets`), and the placed shape's menu greys the three out.
+  marchers come from. Once placed, reshaping the shape keeps everyone's slot, as Keep order does
+  (`liveTargets`). Revised 2026-12-10 (owner: "make the options the same"): the placed shape's menu
+  no longer greys the three out. Picking an answer again, or Recalculate, works it out from where
+  the members stand at the start flag and the placed Line they stand on there (`placedSources`),
+  onto the slots they hold, so holes stay. Nothing about storage changes.
 - **By hand is saved as `hand`** (owner, 2026-12-01; replaces "hand picks aren't saved as such").
   Picking by hand makes who goes where an answer of its own, saved in `order_mode` as `hand`, with
   the members' slots holding who stands where. Recalculate keeps every member's slot. A new count

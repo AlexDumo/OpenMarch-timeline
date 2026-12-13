@@ -14,6 +14,7 @@ export {
     facingAt,
     heldAt,
     traceCue,
+    visibleAt,
     whoHasValue,
     whoHolds,
     type RecompileOptions,

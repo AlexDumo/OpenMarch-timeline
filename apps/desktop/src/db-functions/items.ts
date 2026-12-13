@@ -53,14 +53,17 @@ export interface NewItemArgs {
     fromPreset?: boolean;
     /** Where it was drawn: its home, `[x, y]` in canvas coordinates like a marcher's */
     home: XY;
-    /** The beat it was created on: Off field before it, on field from it */
+    /** The beat its first Outline change goes on; it stands so from the start of the show (#1242) */
     beatId: number;
     geometry: ItemGeometryArgs;
 }
 
+/** The drill prefix a new prop is numbered with: PROP1, PROP2, ... */
+export const PROP_DRILL_PREFIX = "PROP";
+
 /** Each kind has its own section and drill prefix, apart from every performer's */
 const KIND_NUMBERING: Record<ItemKind, { section: string; prefix: string }> = {
-    prop: { section: "Prop", prefix: "PROP" },
+    prop: { section: "Prop", prefix: PROP_DRILL_PREFIX },
     equipment: { section: "Equipment", prefix: "EQUIP" },
 };
 
