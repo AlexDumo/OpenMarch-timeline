@@ -151,7 +151,7 @@ const atPages2And3 = async (db: DbConnection, id: number) => {
 };
 
 describeDbTests("a box Held from an earlier page, changed there", (it) => {
-    it("moving it moves page 2's box, members and recipe, with no copy on page 3, in one undo step", async ({
+    it("moving it on page 3 walks them there: page 2's box stays and page 3 gets its own, in one undo step (#1460)", async ({
         db,
         marchersAndPages: _,
     }) => {
@@ -162,17 +162,20 @@ describeDbTests("a box Held from an earlier page, changed there", (it) => {
         expect(await change(placed, { center: "moved" }, moved)).toBe(true);
         await timelineResolverSettled();
 
-        expect(await page3Rows(db)).toEqual([]);
+        expect(await page3Rows(db)).toHaveLength(moved.length);
         const after = await recipes(db);
-        expect(after).toHaveLength(1);
-        expect(after[0]!.id).toBe(placed.recipeId);
-        expect(after[0]!.beat).toBe(placed.beat);
-        expect(after[0]!.params).toMatchObject({ center: "moved" });
-        for (const m of moved)
+        expect(after.map((r) => r.beat)).toEqual([placed.beat, PAGE3.end]);
+        expect(after[0]).toEqual(before[0]);
+        expect(after[1]!.params).toMatchObject({ center: "moved" });
+        for (const m of moved) {
+            const old = placed.members.find(
+                (o) => o.marcherId === m.marcherId,
+            )!;
             expect(await atPages2And3(db, m.marcherId)).toEqual([
-                [m.x, m.y],
+                [old.x, old.y],
                 [m.x, m.y],
             ]);
+        }
         expect(await undoSteps(db)).toBe(steps + 1);
 
         expect((await performUndo(db)).success).toBe(true);
@@ -203,7 +206,7 @@ describeDbTests("a box Held from an earlier page, changed there", (it) => {
         });
     });
 
-    it("partly Held, it's edited in one undo step: the Held member's hold moves, the others walk (ADR 0012 §8.4, #1460)", async ({
+    it("partly Held, it's edited in one undo step: everyone walks on page 3 (ADR 0012 §8.4, #1460)", async ({
         db,
         marchersAndPages: _,
     }) => {
@@ -217,23 +220,17 @@ describeDbTests("a box Held from an earlier page, changed there", (it) => {
         expect(await change(placed, { center: "moved" }, moved)).toBe(true);
         await timelineResolverSettled();
         expect(await undoSteps(db)).toBe(steps + 1);
-        const [held0, held1, free] = moved;
-        // Held: page 2 changed too; the one not Held walks on page 3
-        expect(await atPages2And3(db, held0!.marcherId)).toEqual([
-            [held0!.x, held0!.y],
-            [held0!.x, held0!.y],
-        ]);
-        expect(await atPages2And3(db, held1!.marcherId)).toEqual([
-            [held1!.x, held1!.y],
-            [held1!.x, held1!.y],
-        ]);
-        expect(await atPages2And3(db, free!.marcherId)).toEqual([
-            [placed.members[2]!.x, placed.members[2]!.y],
-            [free!.x, free!.y],
-        ]);
-        expect((await page3Rows(db)).map((r) => r.marcher_id)).toEqual([
-            free!.marcherId,
-        ]);
+        // Page 2 untouched; Held or not, they walk on page 3
+        for (const [i, m] of moved.entries())
+            expect(await atPages2And3(db, m.marcherId)).toEqual([
+                [placed.members[i]!.x, placed.members[i]!.y],
+                [m.x, m.y],
+            ]);
+        expect(
+            (await page3Rows(db))
+                .map((r) => r.marcher_id)
+                .sort((x, y) => x - y),
+        ).toEqual(moved.map((m) => m.marcherId).sort((x, y) => x - y));
         // Page 2's shape keeps its spots; page 3 gets its own, listing all three
         const after = await recipes(db);
         expect(after.map((r) => r.beat)).toEqual([placed.beat, PAGE3.end]);

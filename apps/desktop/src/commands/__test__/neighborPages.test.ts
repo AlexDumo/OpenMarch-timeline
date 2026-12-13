@@ -543,7 +543,7 @@ describeDbTests("neighbor page commands", (it) => {
         });
     });
 
-    it("Next page spots leaves a marcher held from a follow-the-leader move and names it", async ({
+    it("Next page spots walks a marcher held from a follow-the-leader move out of its hold, the move untouched (#1460)", async ({
         db,
         marchersAndPages: _,
     }) => {
@@ -562,21 +562,18 @@ describeDbTests("neighbor page commands", (it) => {
             { performer: 2, x_steps: 4, y_steps: 20 },
             { performer: 8, x_steps: 8, y_steps: 20 },
         ]);
-        const before2 = positionAt(2, 17);
+        const at9 = positionAt(2, 9);
 
         const outcome = await asAgentSees(db, copyPositionsCommand, {
             performers: [2, 8],
             page: page2,
             from: "next_page",
         });
-        expect(outcome).toMatchObject({
-            ok: true,
-            summary: "Moved 1 marcher to its spot on the next page.",
-            changed: { marchers: ["m_8"] },
-            warnings: [{ code: "kept_in_move", ids: ["m_2"] }],
-        });
+        expect(outcome).toMatchObject({ ok: true });
         await timelineResolverSettled();
         expect(positionAt(8, 17)).toEqual(positionAt(8, 25));
-        expect(positionAt(2, 17)).toEqual(before2);
+        // Page 2 starts at the hold's start, so 2 walks there; page 1's move is untouched
+        expect(positionAt(2, 17)).toEqual(positionAt(2, 25));
+        expect(positionAt(2, 9)).toEqual(at9);
     });
 });

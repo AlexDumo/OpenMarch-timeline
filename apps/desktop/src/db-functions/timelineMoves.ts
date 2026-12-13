@@ -22,7 +22,6 @@ import { deleteTimelinesInTransaction, timelinesWithRange } from "./timelines";
 import { readPageGrid, type PageGrid } from "./timelineRipple";
 import { readBasicRows } from "./basicRows";
 import { heldArrivalLock } from "@/timeline/basicSimple";
-import { basicEditWindowStart } from "@/timeline/heldRules";
 import {
     basicLockedRefusal,
     TimelineEditRefusedError,
@@ -196,6 +195,22 @@ export const SAME_POSITION_TOLERANCE = 1e-6;
 export const samePosition = (a: XY, b: XY): boolean =>
     Math.abs(a[0] - b[0]) <= SAME_POSITION_TOLERANCE &&
     Math.abs(a[1] - b[1]) <= SAME_POSITION_TOLERANCE;
+
+/**
+ * Whether a move leaves its marcher where it stands at a count, read from `tx`'s tables before the
+ * edit writes anything; for `splitHeldEditsInTransaction`, which keeps such a Held marcher's hold
+ * whole (#1460). The tables are read once, at the first question.
+ */
+const staysIn = (tx: DbTransaction) => {
+    let resolver: ReturnType<typeof createResolver> | undefined;
+    return async (move: TimelineMarcherMove, beat: number) => {
+        resolver ??= createResolver((await readTimelineTables(tx)).snapshot);
+        return samePosition(
+            [move.x, move.y],
+            resolver.positionAt(move.marcherId, beat),
+        );
+    };
+};
 
 const pageLabel = (page: TimelineMovePage) =>
     page.name !== undefined
@@ -1164,9 +1179,9 @@ async function editAtCountInTransaction({
         tx,
         beat,
         moves,
-        { windowStart: window.start },
+        { windowStart: window.start, stays: staysIn(tx) },
     );
-    // Rule B walks the rest out of holds the window wins over, keeping what's after the count
+    // The rest walk out of holds the window wins over, keeping what's after the count (#1460)
     const walks = await walkOutOfHoldsInTransaction(
         tx,
         beat,
@@ -1532,24 +1547,21 @@ export const moveMarchersInTarget = async ({
                     : null;
             const editedBeat =
                 target.kind === "range" ? target.end : target.beat;
-            // The window over holds: Expert's start flag; Basic's per rule (`basicEditWindowStart`)
+            // The window over holds: Expert's start flag; Basic's page start (#1460)
             const windowStart =
-                target.kind === "range"
-                    ? target.start
-                    : basicEditWindowStart(target.box.start);
-            // A marcher Held at the edited count edits the move arriving at its hold
-            // instead, so the whole hold moves (holds decision 4); one whose arrival is a
-            // shape's or follow-the-leader move is skipped and named. A window that wins over
-            // the hold (R2, #476; `windowWinsOverHold`) makes the edit a move instead
+                target.kind === "range" ? target.start : target.box.start;
+            // A marcher Held at the edited count whose hold starts after the window's start
+            // edits the move arriving at its hold instead, so the whole hold moves (holds
+            // decision 4); one whose arrival is a shape's or follow-the-leader move is skipped
+            // and named. A window that wins over the hold (R2, #476, #1460;
+            // `windowWinsOverHold`) makes the edit a move instead
             const { held, homes, skipped, rest } = clearPage
                 ? { held: [], homes: [], skipped: [], rest: [...moves] }
-                : await splitHeldEditsInTransaction(
-                      tx,
-                      editedBeat,
-                      moves,
-                      windowStart === undefined ? {} : { windowStart },
-                  );
-            // Rule B walks the rest out of holds the window wins over, keeping what's after
+                : await splitHeldEditsInTransaction(tx, editedBeat, moves, {
+                      windowStart,
+                      stays: staysIn(tx),
+                  });
+            // The rest walk out of holds the window wins over, keeping what's after (#1460)
             const walks = clearPage
                 ? []
                 : await walkOutOfHoldsInTransaction(

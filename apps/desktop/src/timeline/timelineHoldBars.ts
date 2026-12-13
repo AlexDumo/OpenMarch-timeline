@@ -1,6 +1,6 @@
 import type { HeldMark } from "@/db-functions/timelineHeldArrival";
 import type { CarrySpan } from "./timelineCarryForward";
-import { windowWinsOverHold, type HeldEditRule } from "./heldRules";
+import { windowWinsOverHold } from "./heldRules";
 import {
     marksByMarcher,
     readMarcherState,
@@ -205,33 +205,28 @@ function splitLit(
 /**
  * What a drag at `beat` would change for one marcher, for the bars to light (holds decision 4,
  * and the carry forward of UI-18). Inside a Held mark (`start < beat <= end`), the whole hold the
- * mark is in, from its arrival on, since the drag moves where it arrives. In any other hold that
- * `beat` starts or is inside, the rest of that hold. Partway through a move, nothing: the move
- * goes on from the new spot.
+ * mark is in, from its arrival on, since the drag moves where it arrives (a window starting
+ * before the hold: its first page). In any other hold that `beat` starts or is inside, the rest of
+ * that hold. Partway through a move, nothing: the move goes on from the new spot.
  *
- * In Expert, `windowStart` is the window's start flag, and a window that starts inside the mark
- * wins (`windowWinsOverHold`): the drag becomes the window's move instead, as it does for a
- * marcher Held at no count of the window. That lights the marks the move ends or replaces, from
- * the start flag on (the part of a hold before it stays, unlit), and the rest of the stretch after
- * `beat`.
- *
- * Under rule B (`walks`, #1460) a Basic edit has the page's start as its window
- * (`basicEditWindowStart`), so it lights only from the edited page on.
+ * `windowStart` is the window's start (Expert's start flag, a Basic edit's page start), and a
+ * window that starts at or after the mark's start wins (`windowWinsOverHold`, #1460): the drag
+ * becomes the window's move instead, as it does for a marcher Held at no count of the window.
+ * That lights the marks the move ends or replaces, from the start flag on (the part of a hold
+ * before it stays, unlit), and the rest of the stretch after `beat`.
  *
  * @param marks this marcher's Held marks
- * @param windowStart the window's start flag; undefined for a Basic edit under A, which has none
- * @param rule the hold rule (`heldEditRule`)
+ * @param windowStart the edit's window start: Expert's start flag, a Basic edit's page start (#1460)
  */
 export function dragLitRanges(
     holds: readonly MarcherHold[],
     marks: readonly BeatRange[],
     beat: number,
     windowStart?: number | null,
-    rule?: HeldEditRule,
 ): BeatRange[] {
     const mark = marks.find((m) => m.start < beat && beat <= m.end);
     const hasWindow = windowStart !== undefined && windowStart !== null;
-    if (mark && !(hasWindow && windowWinsOverHold(windowStart, mark, rule))) {
+    if (mark && !(hasWindow && windowWinsOverHold(windowStart, mark))) {
         const hold = holds.find(
             (h) => h.start <= mark.start && mark.start < h.end,
         );
@@ -295,9 +290,7 @@ export interface HoldLight {
  * @param marks every Held mark
  * @param showEnd the last page flag
  * @param dragBeat the count a field drag edits, while one runs; lights what it changes
- * @param dragWindowStart the start flag of the window that drag edits; null for a Basic edit
- *   under A (`basicEditWindowStart`)
- * @param rule the hold rule (`heldEditRule`)
+ * @param dragWindowStart the start of the window that drag edits (Basic: its page's start)
  * @param light other lit ranges (a hovered follow-back)
  */
 export function selectionHolds({
@@ -307,7 +300,6 @@ export function selectionHolds({
     showEnd,
     dragBeat = null,
     dragWindowStart = null,
-    rule,
     light = null,
 }: {
     marcherIds: readonly number[];
@@ -316,7 +308,6 @@ export function selectionHolds({
     showEnd: number;
     dragBeat?: number | null;
     dragWindowStart?: number | null;
-    rule?: HeldEditRule;
     light?: HoldLight | null;
 }): SelectionHolds {
     if (marcherIds.length === 0) return NO_HOLDS;
@@ -335,7 +326,7 @@ export function selectionHolds({
         const lit = [
             ...(dragBeat === null
                 ? []
-                : dragLitRanges(holds, own, dragBeat, dragWindowStart, rule)),
+                : dragLitRanges(holds, own, dragBeat, dragWindowStart)),
             ...(light?.wouldHold ? [] : lightRanges),
         ];
         const pieces = marcherHoldPieces({

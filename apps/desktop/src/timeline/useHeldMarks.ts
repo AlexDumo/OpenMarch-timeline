@@ -3,7 +3,6 @@ import { create } from "zustand";
 import type { DbConnection } from "@/db-functions/types";
 import { useTimelineDisplayStore } from "@/db-functions/timelineDisplay";
 import { readHeldMarks, type HeldMark } from "@/db-functions/timelineHeldMarks";
-import { useIsBasicMode } from "@/stores/EditorModeStore";
 import { useTimelineSelectionStore } from "@/stores/TimelineSelectionStore";
 import {
     NO_HOLDS,
@@ -14,7 +13,6 @@ import { useDraggedHoldMarks } from "./holdEdgeDragStore";
 import { readMarcherStates, type MarcherStateRead } from "./marcherState";
 import { useHoldLightStore } from "./holdLight";
 import { useFieldEditing } from "./useFieldEditing";
-import { basicEditWindowStart, useHeldEditRule } from "./heldRules";
 import { resolverSpans, useTimelineResolverStore } from "./timelineStore";
 
 /**
@@ -132,15 +130,11 @@ export function useSelectionHolds(
                 ? s.selection.end
                 : null,
     );
-    const basic = useIsBasicMode();
-    const rule = useHeldEditRule();
-    // The write's rule (`planCanvasEdit`): Basic edits a point, whose window over holds is the
-    // hold rule's (`basicEditWindowStart`), Expert the window
+    // The write's window over holds (`windowWinsOverHold`): Expert's start flag, and Basic's page
+    // start, since a Basic edit never changes anything at or before its page's start (#1460)
     const dragWindowStart = useTimelineSelectionStore((s) =>
         editing && !s.isolation && s.selection.kind === "range"
-            ? basic
-                ? (basicEditWindowStart(s.selection.start, rule) ?? null)
-                : s.selection.start
+            ? s.selection.start
             : null,
     );
     const hoverLight = useHoldLightStore((s) => s.light);
@@ -156,7 +150,6 @@ export function useSelectionHolds(
             showEnd,
             dragBeat,
             dragWindowStart,
-            rule,
             light,
         });
     }, [
@@ -167,7 +160,6 @@ export function useSelectionHolds(
         showEnd,
         dragBeat,
         dragWindowStart,
-        rule,
         light,
     ]);
 }

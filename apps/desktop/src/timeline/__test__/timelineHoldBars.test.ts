@@ -194,9 +194,10 @@ describe("dragLitRanges", () => {
             ]);
         });
 
-        it("at the hold's start moves the whole hold", () => {
+        it("at the hold's start wins too: the drag walks out of it (#1460)", () => {
             expect(dragLitRanges(holds, mark, 20, 8)).toEqual([
                 { start: 8, end: 24 },
+                { start: 20, end: 24 },
             ]);
         });
 
@@ -230,7 +231,7 @@ describe("dragLitRanges", () => {
             ]);
         });
 
-        it("without a window (Basic), a drag inside the hold moves all of it", () => {
+        it("without a window, a drag inside the hold moves all of it", () => {
             expect(dragLitRanges(holds, mark, 20, null)).toEqual([
                 { start: 8, end: 24 },
             ]);
@@ -238,27 +239,26 @@ describe("dragLitRanges", () => {
     });
 });
 
-describe("dragLitRanges under rule B, walks (#1460)", () => {
+describe("dragLitRanges: an edit walks out of a hold (#1460)", () => {
     const long = [{ start: 8, end: 32, departs: true }];
     const mark = [{ start: 8, end: 32 }];
 
     it("a Basic edit on a later page of the hold lights only from that page's start", () => {
-        expect(dragLitRanges(long, mark, 24, 16, "walks")).toEqual([
+        expect(dragLitRanges(long, mark, 24, 16)).toEqual([
             { start: 16, end: 32 },
             { start: 24, end: 32 },
-        ]);
-        // A: the whole hold, from its arrival
-        expect(dragLitRanges(long, mark, 24, null, "holdMoves")).toEqual([
-            { start: 8, end: 32 },
         ]);
     });
 
     it("a window starting at the hold's start walks too", () => {
-        expect(dragLitRanges(long, mark, 24, 8, "walks")).toEqual([
+        expect(dragLitRanges(long, mark, 24, 8)).toEqual([
             { start: 8, end: 32 },
             { start: 24, end: 32 },
         ]);
-        expect(dragLitRanges(long, mark, 24, 8, "holdMoves")).toEqual([
+    });
+
+    it("only a window starting before the hold (its first page) lights the whole hold", () => {
+        expect(dragLitRanges(long, mark, 24, 4)).toEqual([
             { start: 8, end: 32 },
         ]);
     });

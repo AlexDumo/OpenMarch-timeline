@@ -270,7 +270,7 @@ describeDbTests(
             return { a, b, members, recipeId };
         };
 
-        it("moves the shape where they're held from, positions and recipe in one undo step", async ({
+        it("walks them to the moved shape on the page edited, the earlier count untouched, in one undo step (#1460)", async ({
             db,
             marchersAndPages: _,
         }) => {
@@ -297,20 +297,25 @@ describeDbTests(
             ).toBe(true);
             await timelineResolverSettled();
 
-            // The whole hold moved: they stand on the new spots at the shape's count and on page 3
-            for (const beat of [PAGE2.end, PAGE3.end])
-                expect(
-                    [a, b].map((id) => resolver().positionAt(id, beat)),
-                ).toEqual([
-                    [100, 70],
-                    [120, 70],
-                ]);
-            // The shape's own recipe changed, at its own count; no copy on page 3
-            const after = await readAllShapeRecipes(db);
-            expect(after.map((r) => [r.id, r.beat])).toEqual([
-                [recipeId, PAGE2.end],
+            // They walk on page 3: the shape's count keeps the old spots
+            expect(
+                [a, b].map((id) => resolver().positionAt(id, PAGE2.end)),
+            ).toEqual([
+                [100, 50],
+                [120, 50],
             ]);
-            expect(after[0]!.members.map((m) => m.y)).toEqual([70, 70]);
+            expect(
+                [a, b].map((id) => resolver().positionAt(id, PAGE3.end)),
+            ).toEqual([
+                [100, 70],
+                [120, 70],
+            ]);
+            // The shape's own recipe stays; page 3 gets its own copy
+            const after = await readAllShapeRecipes(db);
+            expect(after.map((r) => r.beat)).toEqual([PAGE2.end, PAGE3.end]);
+            expect(after[0]!.id).toBe(recipeId);
+            expect(after[0]!.members.map((m) => m.y)).toEqual([50, 50]);
+            expect(after[1]!.members.map((m) => m.y)).toEqual([70, 70]);
             expect(await undoSteps(db)).toBe(steps + 1);
 
             // One undo puts both back

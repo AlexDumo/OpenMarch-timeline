@@ -9,7 +9,6 @@ import {
 } from "@/stores/TimelineSelectionStore";
 import { useBasicRows } from "@/hooks/queries/useBasicRows";
 import { useHeldMarksStore } from "./useHeldMarks";
-import { useHeldEditRule } from "./heldRules";
 import type { TimelineEditTarget } from "@/db-functions/timelineMoves";
 import type { TimelineMarcherMove } from "@/db-functions/timelineMoves";
 import {
@@ -110,13 +109,11 @@ export function useBasicLocksHost(enabled: boolean): void {
     const boxes = useTimelineSelectionStore((s) => s.pageBoxes);
     // Read after every edit, undo or redo that may change them (`useHeldMarksHost`)
     const holds = useHeldMarksStore((s) => s.marks);
-    // The locks follow the hold rule (`basicEditMovesHold`), so they're worked out again with it
-    const rule = useHeldEditRule();
     useEffect(() => {
         useBasicLocksStore
             .getState()
             .set(on ? (rows ?? null) : null, boxes, holds);
-    }, [on, rows, boxes, holds, rule]);
+    }, [on, rows, boxes, holds]);
 }
 
 /** The index of `box` in the store's boxes, or -1 */
@@ -154,7 +151,7 @@ export function withoutLockedMarchers<
     if (target.kind !== "point") return { moves: [...moves], locked: [] };
     const locked = new Set(lockedOnBox(target.box, state).keys());
     // A count inside a hold edits the move arriving at its start (`isInsideHeldMark`), unless
-    // the edit walks out of the hold (rule B, `basicEditMovesHold`)
+    // the edit walks out of the hold (#1460, `basicEditMovesHold`)
     for (const hold of state.heldLocks ?? [])
         if (
             hold.start < target.beat &&

@@ -41,9 +41,10 @@ export const UNGROUPED_RECIPE = {
  * - On a later page it's only shown on, the change is that page's: its members are set there,
  *   as an edit that moves no one sets them, and an ungrouped mark on that move ends the shape from
  *   there on. Earlier pages keep it, and later pages holding the form follow.
- * - On a later page where it's Held, the members' edits go to the move the hold grows out of, as
- *   any edit inside a hold does (owner, 2026-11-15): the ungrouped mark lands there, so the shape
- *   ends over the whole hold. Partly Held, it's refused (`oneMoveForShape`).
+ * - On a later page where it's Held, partly or wholly, the members' edits follow the rule for any
+ *   edit inside a hold (`windowWinsOverHold`, #1460): on a page after the hold's first, they're
+ *   set on this page and the ungrouped mark lands here; on the hold's first page it lands on the
+ *   move the hold grows out of, so the shape ends over the whole hold.
  *
  * Where no edit can be made (past the last page in Basic, the timeline not ready) it's refused as
  * an edit is. Isolating a move, a shape with marchers in other moves can't be ungrouped

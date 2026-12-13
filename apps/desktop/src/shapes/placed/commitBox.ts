@@ -85,7 +85,7 @@ export const recipeOrderFields = (
  * shape shown from an earlier move gets its own copy on this one, and the earlier one stays; a
  * shape Held there is edited where its hold grows out of, recipe and all, as dragging any Held
  * marcher does (owner, 2026-11-15). A shape only partly Held there is edited too (fork #1460):
- * what its Held members do follows the hold rule (`heldEditRule`), and the recipe is saved once.
+ * its Held members walk like the rest (`windowWinsOverHold`), and the recipe is saved once.
  *
  * The shape is shown as saved at once (`useSavingBoxStore`), and saves run one at a time: each
  * starts from the shape as the last one read it back, so quick edits add up. Each goes to the edit

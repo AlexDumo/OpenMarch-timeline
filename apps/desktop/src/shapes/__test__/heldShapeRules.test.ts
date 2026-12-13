@@ -9,8 +9,6 @@ import {
     useTimelineResolverStore,
 } from "@/timeline/timelineStore";
 import type { CanvasEditPlan } from "@/timeline/timelineCoordinateWrites";
-import { useLabVariantStore } from "@/lab/labVariant";
-import type { HeldEditRule } from "@/timeline/heldRules";
 import { performUndo } from "@/db-functions/history";
 import { createLastPage, deletePages } from "@/db-functions/page";
 import { moveMarchersInTarget } from "@/db-functions/timelineMoves";
@@ -26,23 +24,17 @@ import {
 import { writePlacement } from "../tool/shapePlacement";
 
 /**
- * Fork #1460: a shape edited where some or all of its members are Held, under both hold rules the
- * lab build compares (`heldEditRule`). A: the edit moves each Held member's whole hold. B: it
- * never changes anything at or before its start (Basic: the page's start); Held members walk to
- * their new spots and the rest of the hold goes on from there. Never refused, one undo step, and
- * a lone drag does what the shape edit does to the same marcher. The council's scenarios
+ * Fork #1460: a shape edited where some or all of its members are Held (walks, ADR 0012 §8.4,
+ * owner decided 2026-12-13). An edit never changes anything at or before its start (Basic: the
+ * page's start); Held members walk to their new spots and the rest of the hold goes on from there.
+ * Editing the hold's first page (a window starting before the hold) moves the whole hold. Never
+ * refused, one undo step, and a lone drag does what the shape edit does to the same marcher. The council's scenarios
  * (/mnt/ssd/om-capture/shape-held-1460/council/).
  */
 
 afterEach(() => {
     stopTimelineResolver();
-    useLabVariantStore.setState({ variant: null });
 });
-
-const useRule = (rule: HeldEditRule) =>
-    useLabVariantStore.setState({
-        variant: rule === "walks" ? "walks" : "hold-moves",
-    });
 
 /** Page `n`'s box: page 2 is [9, 17], every page 8 counts */
 const PAGE = (n: number) => ({ start: 8 * n - 7, end: 8 * n + 1 });
@@ -258,304 +250,275 @@ const oneUndoStep = async (
     };
 };
 
-for (const rule of ["holdMoves", "walks"] as const) {
-    const A = rule === "holdMoves";
-    describeDbTests(
-        `#1460 ${A ? "A, the hold moves" : "B, held members walk"}`,
-        (it) => {
-            it("mixed: 3 of 8 Held, the box turned on page 5 (Basic)", async ({
-                db,
-                marchersAndPages: _,
-            }) => {
-                useRule(rule);
-                const placed = await show(db);
-                const held = placed.ids.slice(0, 3);
-                const free = placed.ids.slice(3);
-                await hold(db, held, 5, 5);
-                // Turned a quarter: a column
-                const turned = placed.members.map((m, i) => ({
-                    ...m,
-                    x: 300,
-                    y: 50 + 20 * i,
-                }));
-                const { undo } = await oneUndoStep(db, placed.ids, () =>
-                    change(placed, turned, basicPlan(5)),
-                );
-                const spot = (id: number) =>
-                    turned.find((m) => m.marcherId === id)!;
-                const old = (id: number) =>
-                    placed.members.find((m) => m.marcherId === id)!;
-                for (const id of placed.ids)
-                    expect(at(id, P5)).toEqual(xy(spot(id)));
-                for (const id of free) {
-                    expect(at(id, P4)).toEqual(xy(old(id)));
-                    expect(await rowsOf(db, id)).toContainEqual([P4, P5]);
-                }
-                for (const id of held)
-                    if (A) {
-                        // Page 4 changed too: the hold moved, nobody of them walks
-                        expect(at(id, P4)).toEqual(xy(spot(id)));
-                        expect(await marksOf(db, id)).toEqual([[P4, P5, null]]);
-                        expect(await rowsOf(db, id)).not.toContainEqual([
-                            P4,
-                            P5,
-                        ]);
-                    } else {
-                        // Page 4 untouched; they walk on page 5 and the hold is gone
-                        expect(at(id, P4)).toEqual(xy(old(id)));
-                        expect(await marksOf(db, id)).toEqual([]);
-                        expect(await rowsOf(db, id)).toContainEqual([P4, P5]);
-                    }
-                // Page 4's shape still lists all 8 (A: three are off their spots there); page 5
-                // gets its own, with everyone
-                const saved = await recipes(db);
-                expect(saved.map((r) => [r.beat, r.edited])).toEqual([
-                    [P4, false],
-                    [P5, true],
+describeDbTests("#1460 a shape edit with Held members: they walk", (it) => {
+    it("mixed: 3 of 8 Held, the box turned on page 5 (Basic)", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const placed = await show(db);
+        const held = placed.ids.slice(0, 3);
+        const free = placed.ids.slice(3);
+        await hold(db, held, 5, 5);
+        // Turned a quarter: a column
+        const turned = placed.members.map((m, i) => ({
+            ...m,
+            x: 300,
+            y: 50 + 20 * i,
+        }));
+        const { undo } = await oneUndoStep(db, placed.ids, () =>
+            change(placed, turned, basicPlan(5)),
+        );
+        const spot = (id: number) => turned.find((m) => m.marcherId === id)!;
+        const old = (id: number) =>
+            placed.members.find((m) => m.marcherId === id)!;
+        for (const id of placed.ids) expect(at(id, P5)).toEqual(xy(spot(id)));
+        for (const id of free) {
+            expect(at(id, P4)).toEqual(xy(old(id)));
+            expect(await rowsOf(db, id)).toContainEqual([P4, P5]);
+        }
+        // Page 4 untouched; the Held ones walk on page 5 and the hold is gone
+        for (const id of held) {
+            expect(at(id, P4)).toEqual(xy(old(id)));
+            expect(await marksOf(db, id)).toEqual([]);
+            expect(await rowsOf(db, id)).toContainEqual([P4, P5]);
+        }
+        // Page 4's shape still lists all 8, on their spots; page 5 gets its own
+        const saved = await recipes(db);
+        expect(saved.map((r) => [r.beat, r.edited])).toEqual([
+            [P4, false],
+            [P5, true],
+        ]);
+        expect(saved[0]!.members).toHaveLength(8);
+        expect(saved[1]!.members).toHaveLength(8);
+        await undo();
+    });
+
+    it("all Held over pages 4–6 with Mark time, nudged on page 5 (Basic)", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const placed = await show(db);
+        await hold(db, placed.ids, 5, 6);
+        await setHoldStyle({
+            db,
+            marcherIds: placed.ids,
+            beat: P5,
+            style: "markTime",
+        });
+        for (const id of placed.ids)
+            expect(await marksOf(db, id)).toEqual([[P4, P6, "markTime"]]);
+        const nudged = placed.members.map((m) => ({
+            ...m,
+            y: m.y + 10,
+        }));
+        const { undo } = await oneUndoStep(db, placed.ids, () =>
+            change(placed, nudged, basicPlan(5)),
+        );
+        for (const m of nudged) {
+            const old = placed.members.find(
+                (o) => o.marcherId === m.marcherId,
+            )!;
+            expect(at(m.marcherId, P5)).toEqual(xy(m));
+            expect(at(m.marcherId, P6)).toEqual(xy(m));
+            // A short walk on page 5; page 6 holds the new spot, Mark time kept
+            expect(at(m.marcherId, P4)).toEqual(xy(old));
+            expect(await rowsOf(db, m.marcherId)).toContainEqual([P4, P5]);
+            expect(await marksOf(db, m.marcherId)).toEqual([
+                [P5, P6, "markTime"],
+            ]);
+        }
+        // Page 5 gets its own shape; page 4's stays
+        const saved = await recipes(db);
+        expect(saved.map((r) => [r.beat, r.edited])).toEqual([
+            [P4, false],
+            [P5, true],
+        ]);
+        await undo();
+    });
+
+    it("staggered: half arrive on page 3, half on page 4, all Held to page 6, widened on page 5", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const placed = await show(db, true);
+        const first = placed.ids.slice(0, 4);
+        const late = placed.ids.slice(4);
+        await hold(db, placed.ids, 5, 6);
+        for (const id of first)
+            expect(await marksOf(db, id)).toEqual([[P3, P6, null]]);
+        for (const id of late)
+            expect(await marksOf(db, id)).toEqual([[P4, P6, null]]);
+        const wide = placed.members.map((m, i) => ({
+            ...m,
+            x: 100 + 30 * i,
+        }));
+        const { undo } = await oneUndoStep(db, placed.ids, () =>
+            change(placed, wide, basicPlan(5)),
+        );
+        for (const m of wide) {
+            const old = placed.members.find(
+                (o) => o.marcherId === m.marcherId,
+            )!;
+            const arrives = first.includes(m.marcherId) ? P3 : P4;
+            expect(at(m.marcherId, P5)).toEqual(xy(m));
+            expect(at(m.marcherId, P6)).toEqual(xy(m));
+            // Pages 3–4 untouched: the early ones still Held on page 4
+            expect(at(m.marcherId, arrives)).toEqual(xy(old));
+            expect(at(m.marcherId, P4)).toEqual(xy(old));
+            if (m.x === old.x) {
+                // The side the box widens from: it doesn't walk, and keeps its hold whole
+                expect(await marksOf(db, m.marcherId)).toEqual([
+                    [arrives, P6, null],
                 ]);
-                expect(saved[0]!.members).toHaveLength(8);
-                expect(saved[1]!.members).toHaveLength(8);
-                await undo();
-            });
+                continue;
+            }
+            expect(await rowsOf(db, m.marcherId)).toContainEqual([P4, P5]);
+            expect(await marksOf(db, m.marcherId)).toEqual(
+                arrives === P3
+                    ? [
+                          [P3, P4, null],
+                          [P5, P6, null],
+                      ]
+                    : [[P5, P6, null]],
+            );
+        }
+        const saved = await recipes(db);
+        expect(saved.map((r) => [r.beat, r.edited])).toEqual([
+            [P4, false],
+            [P5, true],
+        ]);
+        await undo();
+    });
 
-            it("all Held over pages 4–6 with Mark time, nudged on page 5 (Basic)", async ({
+    it("Expert: the start flag decides, mid-page or at the hold's start", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const placed = await show(db);
+        await hold(db, placed.ids, 5, 6);
+        const moved = placed.members.map((m) => ({
+            ...m,
+            y: m.y + 20,
+        }));
+        const mid = PAGE(5).start + 4; // 37
+
+        // Start flag partway through page 5: they walk from it, page 5's start kept
+        const midEdit = await oneUndoStep(db, placed.ids, () =>
+            change(placed, moved, expertPlan(mid, P5)),
+        );
+        for (const m of moved) {
+            const old = placed.members.find(
+                (o) => o.marcherId === m.marcherId,
+            )!;
+            expect(at(m.marcherId, P4)).toEqual(xy(old));
+            expect(at(m.marcherId, mid)).toEqual(xy(old));
+            expect(at(m.marcherId, P5)).toEqual(xy(m));
+            expect(await rowsOf(db, m.marcherId)).toContainEqual([mid, P5]);
+            // The hold ends at the start flag and goes on from the new spot
+            expect(await marksOf(db, m.marcherId)).toEqual([
+                [P4, mid, null],
+                [P5, P6, null],
+            ]);
+        }
+        await midEdit.undo();
+
+        // Start flag on the hold's start: they walk from it, page 4 untouched
+        const atStart = await oneUndoStep(db, placed.ids, () =>
+            change(placed, moved, expertPlan(P4, P5)),
+        );
+        for (const m of moved) {
+            const old = placed.members.find(
+                (o) => o.marcherId === m.marcherId,
+            )!;
+            expect(at(m.marcherId, P5)).toEqual(xy(m));
+            expect(at(m.marcherId, P6)).toEqual(xy(m));
+            expect(at(m.marcherId, P4)).toEqual(xy(old));
+            expect(await marksOf(db, m.marcherId)).toEqual([[P5, P6, null]]);
+        }
+        await atStart.undo();
+
+        // Start flag before the hold's start (on page 3's flag): the whole hold moves
+        const before = await oneUndoStep(db, placed.ids, () =>
+            change(placed, moved, expertPlan(P3, P5)),
+        );
+        for (const m of moved) {
+            expect(at(m.marcherId, P4)).toEqual(xy(m));
+            expect(at(m.marcherId, P6)).toEqual(xy(m));
+            expect(await marksOf(db, m.marcherId)).toEqual([[P4, P6, null]]);
+        }
+        await before.undo();
+    });
+
+    it("editing the hold's first page moves the whole hold (Basic)", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const placed = await show(db);
+        await hold(db, placed.ids, 5, 6);
+        const moved = placed.members.map((m) => ({
+            ...m,
+            y: m.y + 20,
+        }));
+        const { undo } = await oneUndoStep(db, placed.ids, () =>
+            change(placed, moved, basicPlan(4)),
+        );
+        for (const m of moved) {
+            expect(at(m.marcherId, P4)).toEqual(xy(m));
+            expect(at(m.marcherId, P5)).toEqual(xy(m));
+            expect(at(m.marcherId, P6)).toEqual(xy(m));
+            expect(await marksOf(db, m.marcherId)).toEqual([[P4, P6, null]]);
+        }
+        await undo();
+    });
+
+    it("a lone drag of a Held member does what the shape edit does to it, each one undo step", async ({
+        db,
+        marchersAndPages: _,
+    }) => {
+        const placed = await show(db);
+        const held = placed.ids.slice(0, 3);
+        await hold(db, held, 5, 6);
+        const h = held[0]!;
+        const to = { x: 300, y: 80 };
+
+        const lone = await oneUndoStep(db, placed.ids, async () => {
+            await moveMarchersInTarget({
                 db,
-                marchersAndPages: _,
-            }) => {
-                useRule(rule);
-                const placed = await show(db);
-                await hold(db, placed.ids, 5, 6);
-                await setHoldStyle({
-                    db,
-                    marcherIds: placed.ids,
-                    beat: P5,
-                    style: "markTime",
-                });
-                for (const id of placed.ids)
-                    expect(await marksOf(db, id)).toEqual([
-                        [P4, P6, "markTime"],
-                    ]);
-                const nudged = placed.members.map((m) => ({
-                    ...m,
-                    y: m.y + 10,
-                }));
-                const { undo } = await oneUndoStep(db, placed.ids, () =>
-                    change(placed, nudged, basicPlan(5)),
-                );
-                for (const m of nudged) {
-                    const old = placed.members.find(
-                        (o) => o.marcherId === m.marcherId,
-                    )!;
-                    expect(at(m.marcherId, P5)).toEqual(xy(m));
-                    expect(at(m.marcherId, P6)).toEqual(xy(m));
-                    if (A) {
-                        // Nobody walks; every page of the hold moved
-                        expect(at(m.marcherId, P4)).toEqual(xy(m));
-                        expect(
-                            await rowsOf(db, m.marcherId),
-                        ).not.toContainEqual([P4, P5]);
-                        expect(await marksOf(db, m.marcherId)).toEqual([
-                            [P4, P6, "markTime"],
-                        ]);
-                    } else {
-                        // A short walk on page 5; page 6 holds the new spot, Mark time kept
-                        expect(at(m.marcherId, P4)).toEqual(xy(old));
-                        expect(await rowsOf(db, m.marcherId)).toContainEqual([
-                            P4,
-                            P5,
-                        ]);
-                        expect(await marksOf(db, m.marcherId)).toEqual([
-                            [P5, P6, "markTime"],
-                        ]);
-                    }
-                }
-                const saved = await recipes(db);
-                // A: the mark the hold grows out of changes, no new diamond. B: page 5's own
-                expect(saved.map((r) => [r.beat, r.edited])).toEqual(
-                    A
-                        ? [[P4, true]]
-                        : [
-                              [P4, false],
-                              [P5, true],
-                          ],
-                );
-                await undo();
+                target: basicTarget(5),
+                moves: [{ marcherId: h, ...to }],
             });
+            return true;
+        });
+        const alone = await snapshot(db, h);
+        await lone.undo();
 
-            it("staggered: half arrive on page 3, half on page 4, all Held to page 6, widened on page 5", async ({
+        const moved = placed.members.map((m) =>
+            m.marcherId === h ? { ...m, ...to } : { ...m, x: m.x + 5 },
+        );
+        const shaped = await oneUndoStep(db, placed.ids, () =>
+            change(placed, moved, basicPlan(5)),
+        );
+        expect(await snapshot(db, h)).toEqual(alone);
+        expect(alone.spots[2]).toEqual([to.x, to.y]);
+        expect(alone.spots[1]).toEqual(
+            xy(placed.members.find((m) => m.marcherId === h)!),
+        );
+        await shaped.undo();
+
+        // Dragged as a plain group (no shape), the same again
+        const group = await oneUndoStep(db, placed.ids, async () => {
+            await moveMarchersInTarget({
                 db,
-                marchersAndPages: _,
-            }) => {
-                useRule(rule);
-                const placed = await show(db, true);
-                const first = placed.ids.slice(0, 4);
-                const late = placed.ids.slice(4);
-                await hold(db, placed.ids, 5, 6);
-                for (const id of first)
-                    expect(await marksOf(db, id)).toEqual([[P3, P6, null]]);
-                for (const id of late)
-                    expect(await marksOf(db, id)).toEqual([[P4, P6, null]]);
-                const wide = placed.members.map((m, i) => ({
-                    ...m,
-                    x: 100 + 30 * i,
-                }));
-                const { undo } = await oneUndoStep(db, placed.ids, () =>
-                    change(placed, wide, basicPlan(5)),
-                );
-                for (const m of wide) {
-                    const old = placed.members.find(
-                        (o) => o.marcherId === m.marcherId,
-                    )!;
-                    const arrives = first.includes(m.marcherId) ? P3 : P4;
-                    expect(at(m.marcherId, P5)).toEqual(xy(m));
-                    expect(at(m.marcherId, P6)).toEqual(xy(m));
-                    if (A) {
-                        // Each hold moved from its own arrival; nobody walks
-                        expect(at(m.marcherId, arrives)).toEqual(xy(m));
-                        expect(await marksOf(db, m.marcherId)).toEqual([
-                            [arrives, P6, null],
-                        ]);
-                    } else {
-                        // Pages 3–4 untouched: the early ones still Held on page 4
-                        expect(at(m.marcherId, arrives)).toEqual(xy(old));
-                        expect(at(m.marcherId, P4)).toEqual(xy(old));
-                        expect(await rowsOf(db, m.marcherId)).toContainEqual([
-                            P4,
-                            P5,
-                        ]);
-                        expect(await marksOf(db, m.marcherId)).toEqual(
-                            arrives === P3
-                                ? [
-                                      [P3, P4, null],
-                                      [P5, P6, null],
-                                  ]
-                                : [[P5, P6, null]],
-                        );
-                    }
-                }
-                const saved = await recipes(db);
-                expect(saved.map((r) => [r.beat, r.edited])).toEqual(
-                    A
-                        ? [[P4, true]]
-                        : [
-                              [P4, false],
-                              [P5, true],
-                          ],
-                );
-                await undo();
+                target: basicTarget(5),
+                moves: moved.map(({ marcherId, x, y }) => ({
+                    marcherId,
+                    x,
+                    y,
+                })),
             });
-
-            it("Expert: the start flag decides, mid-page or at the hold's start", async ({
-                db,
-                marchersAndPages: _,
-            }) => {
-                useRule(rule);
-                const placed = await show(db);
-                await hold(db, placed.ids, 5, 6);
-                const moved = placed.members.map((m) => ({
-                    ...m,
-                    y: m.y + 20,
-                }));
-                const mid = PAGE(5).start + 4; // 37
-
-                // Start flag partway through page 5: both walk from it, page 5's start kept
-                const midEdit = await oneUndoStep(db, placed.ids, () =>
-                    change(placed, moved, expertPlan(mid, P5)),
-                );
-                for (const m of moved) {
-                    const old = placed.members.find(
-                        (o) => o.marcherId === m.marcherId,
-                    )!;
-                    expect(at(m.marcherId, P4)).toEqual(xy(old));
-                    expect(at(m.marcherId, mid)).toEqual(xy(old));
-                    expect(at(m.marcherId, P5)).toEqual(xy(m));
-                    expect(await rowsOf(db, m.marcherId)).toContainEqual([
-                        mid,
-                        P5,
-                    ]);
-                    // A ends the hold at the start flag (as before); B keeps page 6 held
-                    expect(await marksOf(db, m.marcherId)).toEqual(
-                        A
-                            ? [[P4, mid, null]]
-                            : [
-                                  [P4, mid, null],
-                                  [P5, P6, null],
-                              ],
-                    );
-                }
-                await midEdit.undo();
-
-                // Start flag on the hold's start: A moves the whole hold, B walks from it
-                const atStart = await oneUndoStep(db, placed.ids, () =>
-                    change(placed, moved, expertPlan(P4, P5)),
-                );
-                for (const m of moved) {
-                    const old = placed.members.find(
-                        (o) => o.marcherId === m.marcherId,
-                    )!;
-                    expect(at(m.marcherId, P5)).toEqual(xy(m));
-                    expect(at(m.marcherId, P6)).toEqual(xy(m));
-                    expect(at(m.marcherId, P4)).toEqual(xy(A ? m : old));
-                    expect(await marksOf(db, m.marcherId)).toEqual(
-                        A ? [[P4, P6, null]] : [[P5, P6, null]],
-                    );
-                }
-                await atStart.undo();
-            });
-
-            it("a lone drag of a Held member does what the shape edit does to it, each one undo step", async ({
-                db,
-                marchersAndPages: _,
-            }) => {
-                useRule(rule);
-                const placed = await show(db);
-                const held = placed.ids.slice(0, 3);
-                await hold(db, held, 5, 6);
-                const h = held[0]!;
-                const to = { x: 300, y: 80 };
-
-                const lone = await oneUndoStep(db, placed.ids, async () => {
-                    await moveMarchersInTarget({
-                        db,
-                        target: basicTarget(5),
-                        moves: [{ marcherId: h, ...to }],
-                    });
-                    return true;
-                });
-                const alone = await snapshot(db, h);
-                await lone.undo();
-
-                const moved = placed.members.map((m) =>
-                    m.marcherId === h ? { ...m, ...to } : { ...m, x: m.x + 5 },
-                );
-                const shaped = await oneUndoStep(db, placed.ids, () =>
-                    change(placed, moved, basicPlan(5)),
-                );
-                expect(await snapshot(db, h)).toEqual(alone);
-                expect(alone.spots[2]).toEqual([to.x, to.y]);
-                expect(alone.spots[1]).toEqual(
-                    A
-                        ? [to.x, to.y]
-                        : xy(placed.members.find((m) => m.marcherId === h)!),
-                );
-                await shaped.undo();
-
-                // Dragged as a plain group (no shape), the same again
-                const group = await oneUndoStep(db, placed.ids, async () => {
-                    await moveMarchersInTarget({
-                        db,
-                        target: basicTarget(5),
-                        moves: moved.map(({ marcherId, x, y }) => ({
-                            marcherId,
-                            x,
-                            y,
-                        })),
-                    });
-                    return true;
-                });
-                expect(await snapshot(db, h)).toEqual(alone);
-                await group.undo();
-            });
-        },
-    );
-}
+            return true;
+        });
+        expect(await snapshot(db, h)).toEqual(alone);
+        await group.undo();
+    });
+});

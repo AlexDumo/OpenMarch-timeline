@@ -12,32 +12,20 @@
  * A marcher Held over a box (a stored Held mark, holds decision 4) is locked there too when its
  * hold grows out of a move Basic can't edit (`heldArrivalLock`): an edit inside a hold edits its
  * arrival, which the writer refuses then (`refuseLockedArrivals`, `timelineMoves.ts`). Under hold
- * rule B (`heldEditRule`, #1460) a page whose start is at or after the hold's start walks out of
- * it instead (`basicEditMovesHold`), so the arrival doesn't lock it.
+ * #1460 a page whose start is at or after the hold's start walks out of it instead
+ * (`basicEditMovesHold`), so the arrival doesn't lock it.
  */
-import {
-    basicEditWindowStart,
-    heldEditRule,
-    windowWinsOverHold,
-    type HeldEditRule,
-} from "./heldRules";
+import { windowWinsOverHold } from "./heldRules";
 
 /**
  * Whether a Basic edit on the page box starting at `boxStart`, at a count inside `hold`, edits the
- * move the hold grows out of (moving the whole hold) rather than walking out of it: always under
- * A, and under B only when the hold starts after the page's start.
+ * move the hold grows out of (moving the whole hold) rather than walking out of it: only when the
+ * hold starts after the page's start, so editing the hold's first page moves it whole (#1460).
  */
 export const basicEditMovesHold = (
     hold: { readonly start: number },
     boxStart: number,
-    rule: HeldEditRule = heldEditRule(),
-): boolean => {
-    const windowStart = basicEditWindowStart(boxStart, rule);
-    return (
-        windowStart === undefined ||
-        !windowWinsOverHold(windowStart, hold, rule)
-    );
-};
+): boolean => !windowWinsOverHold(boxStart, hold);
 
 /** One assignment row with what the predicate needs from its transition. */
 export interface BasicRow {
@@ -166,14 +154,13 @@ export function heldArrivalLock(
  * locked by it: its flag edit is after the hold.
  *
  * @param rows every row of the show (`readBasicRows`)
- * @param holds every Held hold of the show (`readHeldMarks`)
- * @param rule the hold rule (`heldEditRule`): under B a page the marcher walks out of isn't locked
+ * @param holds every Held hold of the show (`readHeldMarks`); a page the marcher walks out of
+ *   isn't locked by its hold (`basicEditMovesHold`)
  */
 export function lockedMarchersByPage(
     rows: readonly BasicRow[],
     boxes: readonly Box[],
     holds: readonly BasicHold[] = [],
-    rule: HeldEditRule = heldEditRule(),
 ): Map<number, Map<number, Reason>> {
     const out = new Map<number, Map<number, Reason>>();
     boxes.forEach((_, i) => out.set(i, new Map()));
@@ -242,7 +229,7 @@ export function lockedMarchersByPage(
                 // the hold ends partway through is edited at a flag after it
                 const flag = boxes[b]!.end;
                 if (!(hold.start < flag && flag <= hold.end)) continue;
-                if (!basicEditMovesHold(hold, boxes[b]!.start, rule)) continue;
+                if (!basicEditMovesHold(hold, boxes[b]!.start)) continue;
                 const locked = out.get(b)!;
                 if (!locked.has(marcherId)) locked.set(marcherId, reason);
             }
