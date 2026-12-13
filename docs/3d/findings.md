@@ -1187,6 +1187,55 @@ college-day,hs-day,hs-night,pro-dome`, 3 rounds, M1 Pro (14-core GPU), AC
   pole spots still reach trees and land past the far side (no cutoff
   distance), which this pass left alone.
 
+### 2026-12-13 · view3d/high-end-effects · Extra effects (opt-in), cost and look
+
+- What: one opt-in switch (fidelity.md §4) adds light in the air under lit
+  lamps, drifting dust (insects at outdoor lamp heads), screen-space contact
+  shading, a light vignette, and a glint-only glow where the venue has none.
+- Machine: RTX 3060 Ti, Chromium on ANGLE Vulkan under Xvfb, 1920×1080 at 1×,
+  high quality, bench page. 300 performers outdoors, 95 in the arena. The box
+  was busy (load average 11–13), so wall-clock frame times moved by ±3 ms
+  between runs and can't separate the effects. GPU time below is from
+  `EXT_disjoint_timer_query_webgl2` around 20 still frames, nine rounds with
+  the configurations interleaved; minimum / median, ms per frame.
+
+| Venue                    | Off         | On          | No contact shading | No haze     | Dust and glints only |
+| ------------------------ | ----------- | ----------- | ------------------ | ----------- | -------------------- |
+| Mark Diesel, night       | 4.31 / 4.52 | 4.35 / 4.76 | 4.23 / 4.41        | 4.31 / 4.49 | 4.33 / 4.42          |
+| Taydon (nightpound) show | 2.57 / 2.78 | 2.70 / 2.76 | 2.58 / 2.61        | 2.58 / 3.11 | 2.51 / 2.62          |
+| College, day             | 2.10 / 2.27 | 2.10 / 2.94 | 2.09 / 2.67        | 2.18 / 3.02 | 2.04 / 2.43          |
+
+- Read: everything on costs about 0.1–0.5 ms a frame. Contact shading is
+  about 0.15–0.35 ms, the haze about 0.1–0.25 ms where lamps are lit (none
+  by day), and the vignette, the dust (one draw of 2,320 points) and the
+  glints are inside the noise. Wall-clock frames with gl.finish stayed at
+  4–7 ms on and off in the same session, well over 60 fps.
+- Idle: 0 draws in 2 s with the effects on, in all three venues. The effects
+  ask for no frames.
+- Bug found on the way: a `sampler2D` for the depth texture is `lowp` <!-- cspell:ignore lowp highp --> unless
+  declared, and the Vulkan backend honors that, so depth came back in
+  centimeter steps and the contact shading drew contour bands on flat
+  ground. The new passes declare `highp`. The depth-of-field pass
+  (`DOF_COMMON` in `core/post/pipeline.ts`) still has the undeclared sampler;
+  its blur hides the steps, but it is the same fault and was left alone.
+- Taydon's spot lights stand in for a grid of cans and hang where no fitting
+  does, so their haze was one stray diagonal shaft. The kit now names eight
+  real cans over the floor (`KitResult.hazeLamps`) and the haze hangs under
+  those.
+- Look, judged on stills and 12 s clips: shafts read well looking up or
+  across a dark background (both indoor venues) and stay out of the band
+  from the stands; contact shading grounds feet and separates bodies in
+  every venue; by day the change is small (contact shading and vignette
+  only). Dust reads as specks against dark drapes, not snow.
+- Tried and dropped: temporal anti-aliasing and motion blur (need a history
+  buffer, which fights drawing only when needed), floor reflections (a
+  second scene pass; the arena tarp is matte), film grain and chromatic
+  aberration (fidelity.md §3), weather, percentage-closer soft shadows, and
+  sun shafts by day (need the shadow map in the haze pass).
+- Unverified: the Settings row in the real Electron window, a video export
+  with the switch on, other venues than these three, 4K and 2× displays, a
+  quiet machine, and any other graphics card.
+
 ## Packaging
 
 ### 2026-10-11 · 3d-worker (3d/c1-sharp) · C1.5 sharp, macOS arm64

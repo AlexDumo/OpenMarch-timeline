@@ -212,6 +212,32 @@ but records an override and the header reads "Custom (based on Medium)";
 clicking a preset clears overrides. This is the Unreal scalability model
 ([Looman](https://tomlooman.com/unreal-engine-optimal-graphics-settings/)).
 
+**Extra effects (owner decision, 2026-12-13).** The owner reversed "no Ultra"
+for one case: a single **Extra effects** switch for computers with a strong
+graphics card. It is not a fourth tier and no preset includes it:
+
+- Off by default, and nothing turns it on but the viewer. Automatic never
+  chooses it.
+- It rides on High. At Low (chosen, or after Automatic lowered it) and on
+  software WebGL the effects are off and the switch is disabled with the
+  reason under it. The saved choice is kept and comes back with High.
+- Off costs nothing: no shader, render target or scene object exists until
+  it is turned on.
+- It holds to §3: the effects sit in the air and in the contact shading
+  around the performers, never over them. Light in the air under lit lamps,
+  drifting dust (insects at outdoor lamp heads), screen-space contact shading,
+  a light vignette, and glints where a venue has no glow of its own. No film
+  grain, lens dirt, chromatic aberration or motion blur.
+- It asks for no frames: a paused show with a still camera still draws
+  nothing. Dust moves only in frames drawn for another reason.
+- Video export draws what the window draws, so an export made with the
+  switch on has the effects.
+
+It lives with Quality in 3D View settings › Preferences and is saved in the
+window's local storage (`window/extraEffectsPreference.ts`). The passes are
+in `core/post/extraEffects.ts`, the dust in `core/environment/airMotes.ts`.
+Measured costs are in [findings](findings.md) (2026-12-13).
+
 Low is the SwiftShader path and must still look acceptable: baked turf grain,
 blob shadows, sky-baked environment lighting and baked venue occlusion are
 all free per frame and belong on every tier.
@@ -621,6 +647,9 @@ Each with the recommended answer.
    light the field (P6.5); `hs` stays on day until then.
 3. _How many tiers?_ Low, Medium, High plus Automatic, with an Advanced
    disclosure. Presentation and export force High. No Ultra preset.
+   _Changed 2026-12-13:_ still no Ultra tier, but the owner asked for one
+   opt-in **Extra effects** switch for strong graphics cards (§4): off by
+   default, never automatic, High only.
 4. _Where do fidelity settings live?_ Decided in review: the window's local
    storage, per ADR 0010 as written. Looks stay with the show, as lighting
    does today.
