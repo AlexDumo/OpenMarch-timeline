@@ -1,3 +1,4 @@
+import tolgee from "@/global/singletons/Tolgee";
 import type { FieldCursor, FieldModeDrawing } from "@/field/editor/fieldEditor";
 import { ReadableCoords } from "@/global/classes/ReadableCoords";
 import type { XY } from "../types";
@@ -10,11 +11,35 @@ import {
 } from "../frame/gestures";
 import { edgeGuides } from "../frame/edgeGuides";
 import { lineCoordinate } from "./lineCoordinate";
-import { pivotPoint, rotationDegrees } from "../frame/frame";
+import { DEGREE, pivotPoint, rotationDegrees } from "../frame/frame";
+import { turnSwept } from "../frame/drawnTurn";
 import { useShapePointerStore } from "./shapePointer";
 import { lengthReadout } from "../frame/scale";
 import type { AnyToolKind, ToolEnv } from "../tool/toolKind";
 import type { ShapeField } from "./shapeField";
+
+/**
+ * What the pointer reads while a turn is dragged: the way the shape faces, and once the drag has
+ * gone half a turn or more round, how far it has turned it as drawn (`drawnTurn.ts`), so the
+ * way round shows ("90° · turned −270°")
+ */
+function turnReadout(
+    degrees: number,
+    gesture: ShapeGesture,
+    params: unknown,
+): string {
+    const swept = turnSwept(gesture.base, params) / DEGREE;
+    if (Math.abs(swept) < 180 - 1e-6) return `${degrees}°`;
+    const whole = Math.round(Math.abs(swept) * 10) / 10;
+    return tolgee.t(
+        "shapes.frame.turnedAsDrawn",
+        "{degrees}° · turned {turn}°",
+        {
+            degrees,
+            turn: `${swept > 0 ? "+" : "−"}${whole}`,
+        },
+    );
+}
 
 /** A handle's cursor from a shape kind, as the field shows it */
 export const asCursor = (cursor: string): FieldCursor => cursor as FieldCursor;
@@ -132,7 +157,7 @@ export function frameDrawing(
         return {
             ...out,
             pivot: { at: gesture.pivot, to: pointer },
-            tip: { at: pointer, text: `${degrees}°` },
+            tip: { at: pointer, text: turnReadout(degrees, gesture, params) },
         };
     }
     if (gesture.type === "handle") {

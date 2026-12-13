@@ -1,3 +1,4 @@
+import { isDrawnTurn } from "../frame/drawnTurn";
 import {
     DEGREE,
     fieldToFrame,
@@ -257,8 +258,10 @@ const isGroupList = (groups: unknown): groups is LineGroup[] =>
     groups.length > 0 &&
     groups.every(isGroup) &&
     (groups as LineGroup[]).filter((g) => g.count === undefined).length <= 1;
-// `pivot` is the host's (ADR 0006, amendment of 2026-10-20), stored beside the kind's own numbers
+// `pivot` is the host's (ADR 0006, amendment of 2026-10-20), stored beside the kind's own numbers,
+// and so is `drawnTurn`, the turn as drawn from the shape's mark before (`frame/drawnTurn.ts`)
 const KEYS = new Set([
+    "drawnTurn",
     "points",
     "closed",
     "spacing",
@@ -293,6 +296,8 @@ export function isLineParams(params: unknown): params is LineParams {
     if ((p.measured === "offset") !== (p.offset !== undefined)) return false;
     if (p.offset !== undefined && !isOffset(p.offset)) return false;
     if (p.turn !== undefined && !isTurn(p.turn)) return false;
+    const drawn = (params as { drawnTurn?: unknown }).drawnTurn;
+    if (drawn !== undefined && !isDrawnTurn(drawn)) return false;
     // Rows only on an open line (#1190)
     if (!isRows(p.rows) || (p.rows !== undefined && p.closed === true))
         return false;

@@ -9,6 +9,7 @@ import {
 import { changeFiles, type BoxParams } from "../box/boxGeometry";
 import { samePivot, type ShapeFrame } from "../frame/frame";
 import { pivotOf } from "../frame/pivot";
+import { drawnTurnOf } from "../frame/drawnTurn";
 import {
     centerPivot,
     dragShape,
@@ -17,7 +18,7 @@ import {
     startShapeGesture,
     type ShapeGesture,
 } from "../frame/gestures";
-import type { AnyToolKind, ToolEnv } from "../tool/toolKind";
+import type { AnyToolKind, ToolEnv, ToolParam } from "../tool/toolKind";
 import type { ShapeContext, Slot, XY } from "../types";
 import type { PlacedBox } from "./placedBox";
 import { sameParams } from "./commitBox";
@@ -74,7 +75,14 @@ export function pressLive(live: LiveBox, at: XY, env: ToolEnv): LiveBox | null {
 export function moveLive(live: LiveBox, at: XY, env: ToolEnv): LiveBox {
     const g = live.gesture;
     if (!g) return live;
-    const params = dragShape(live.box.kind, live.box.spots, g, at, env);
+    const params = dragShape(
+        live.box.kind,
+        live.box.spots,
+        g,
+        at,
+        env,
+        live.params,
+    );
     return { ...live, params, pointer: at };
 }
 
@@ -87,14 +95,64 @@ const sameFrame = (a: ShapeFrame, b: ShapeFrame) =>
     a.flipX === b.flipX &&
     a.flipY === b.flipY;
 
+/** A number as {@link layoutOf} compares it: to a millionth, so float noise from a turn is no change */
+const settledNumber = (v: number): number => Math.round(v * 1e6) / 1e6;
+
 /**
- * How a closed shape is filled, as text to compare; empty for an open kind. The box's file count
- * is in it, so a change of count across reads as a new layout.
+ * The kind's numbers that can't change smoothly over a move (`ToolParam.blends` false: a box's
+ * size, a group's interval, a Line's rows), as the shape reads them turned back square with
+ * no flip, so a turn or flip leaves them as they are (a box's size reads across the field)
  */
-const layoutOf = (kind: AnyToolKind, params: unknown, spots: number) => {
-    const d = distributionOf(kind, params, spots);
-    return d ? JSON.stringify(d) : "";
-};
+function fixedNumbers(
+    kind: AnyToolKind,
+    params: unknown,
+    spots: number,
+): (number | string | null)[] {
+    const fixed = kind.params.filter((p) => !p.blends);
+    const rows = kind.rows;
+    if (fixed.length === 0 && !rows) return [];
+    const frame = kind.frameOf(params, spots);
+    const square =
+        frame.rotation === 0 && !frame.flipX && !frame.flipY
+            ? params
+            : kind.withFrame(params, spots, {
+                  ...frame,
+                  rotation: 0,
+                  flipX: false,
+                  flipY: false,
+              });
+    const read = (p: ToolParam<unknown>) =>
+        p.shown?.(square, spots) === false
+            ? null
+            : p.value
+              ? settledNumber(p.value(square, spots, 1))
+              : p.display(square, spots, 1);
+    const numbers = fixed.map(read);
+    const view = rows?.view(square, spots);
+    if (rows && view)
+        numbers.push(
+            ...view.rows.map((r) => r.count),
+            read(rows.apart),
+            read(rows.slant),
+        );
+    return numbers;
+}
+
+/**
+ * How a shape is laid out, as text to compare: how a closed shape is filled (the box's file count
+ * is in it, so a change of count across reads as a new layout), and every number of the kind's
+ * that doesn't blend over a move ({@link fixedNumbers}). Two marks of a shape with the same
+ * layout are one form turned or moved (bean council D5); a turn or flip doesn't change it.
+ */
+export const layoutOf = (
+    kind: AnyToolKind,
+    params: unknown,
+    spots: number,
+): string =>
+    JSON.stringify([
+        distributionOf(kind, params, spots),
+        fixedNumbers(kind, params, spots),
+    ]);
 
 /**
  * Whether `a` and `b` are the same shape as far as anyone can see: the same frame, pivot, fill
@@ -105,6 +163,8 @@ function sameShape(kind: AnyToolKind, spots: number, a: unknown, b: unknown) {
     return (
         sameFrame(kind.frameOf(a, spots), kind.frameOf(b, spots)) &&
         samePivot(pivotOf(a), pivotOf(b)) &&
+        // Turned a whole turn round is the same frame, but a move to it wheels (#355)
+        drawnTurnOf(a) === drawnTurnOf(b) &&
         layoutOf(kind, a, spots) === layoutOf(kind, b, spots) &&
         // A line's corner moves inside the same frame (#524)
         JSON.stringify(kind.outline?.(a, spots)) ===

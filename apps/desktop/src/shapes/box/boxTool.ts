@@ -5,7 +5,7 @@ import { layoutCatalogue, resolveLayout } from "../distribute/layouts";
 import { nearestSides, OUTLINE_MIN } from "../distribute/outline";
 import { BOX_PARAMS } from "./boxParams";
 import { leftAs, readMemory, sameSize, type ModeMemory } from "./modeMemory";
-import { boxRegion, boxShape } from "./boxShape";
+import { boxLoop, boxRegion, boxShape } from "./boxShape";
 import {
     boxBlock,
     filesAtCount,
@@ -92,6 +92,7 @@ export const boxTool: ToolKind<BoxParams> = {
     ],
     contains: insideBox,
     move: moveBox,
+    loop: boxLoop,
     frameOf: boxFrame,
     withFrame: (params, _n, frame) => withBoxFrame(params, frame),
     fromFrame: boxInFrame,

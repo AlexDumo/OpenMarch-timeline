@@ -3023,7 +3023,8 @@
             "scale": {
                 "apart": "{spacings} apart",
                 "size": "{count, plural, one {{sizes} step} other {{sizes} steps}}"
-            }
+            },
+            "turnedAsDrawn": "{degrees}° · turned {turn}°"
         },
         "kinds": {
             "arc": {
