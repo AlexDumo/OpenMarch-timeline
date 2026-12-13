@@ -131,6 +131,33 @@ describeDbTests("timeline fixture loader", (it) => {
         expectStoreMatchesFixture(fixture, loaded);
     });
 
+    it("writes the Turning box's routes and lanes, frames included, as part of the one edit", async ({
+        db,
+    }) => {
+        const fixture = buildTimelineFixture("Turning box");
+        const loaded = await loadTimelineFixture(db, fixture);
+        expect(loaded.routes.size).toBe(48);
+        expect(loaded.lanes.size).toBe(48);
+        const routes = await db.select().from(schema.timeline_routes).all();
+        expect(routes).toHaveLength(48);
+        expect(
+            routes.every(
+                (r) =>
+                    (JSON.parse(r.geometry) as { frame?: unknown }).frame !==
+                    undefined,
+            ),
+        ).toBe(true);
+        await performUndo(db);
+        expect(await db.select().from(schema.timeline_lanes).all()).toEqual([]);
+        expect(await db.select().from(schema.timeline_routes).all()).toEqual(
+            [],
+        );
+        await performRedo(db);
+        expect(
+            await db.select().from(schema.timeline_lanes).all(),
+        ).toHaveLength(48);
+    });
+
     it("loads as one undoable edit, which the running store follows", async ({
         db,
     }) => {
