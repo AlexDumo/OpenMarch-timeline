@@ -28,6 +28,13 @@ export const MAX_ROUTE_TENSION = 2;
 /** The largest bulge of an arc leg (R-14″, R-8's minor arc: a half circle) */
 export const MAX_ROUTE_BULGE = 0.5;
 
+/** The largest |turn| of a frame (R-21): two whole turns either way, 720°. */
+export const MAX_FRAME_TURN = 4 * Math.PI;
+/** The largest stretch of a frame (R-21); the smallest is its inverse. */
+export const MAX_FRAME_SCALE = 64;
+/** The largest |axis| of a frame (R-21): a whole turn either way. */
+export const MAX_FRAME_AXIS = 2 * Math.PI;
+
 /** Whether `k` is a stored leg bulge: a finite number with `0 < |k| <= 1/2` (R-14″). */
 export const isRouteBulge = (k: unknown): k is number =>
     typeof k === "number" &&
@@ -313,16 +320,77 @@ export function validateAdjustProfile(profile: unknown): ValidationResult {
 }
 
 // ---------------------------------------------------------------------------
+// Frames (R-21)
+// ---------------------------------------------------------------------------
+
+/**
+ * Report the problems of a route's frame (R-21) under `path`: `at` and `to` points within the
+ * bound, `turn` finite with |turn| <= 4π, `scale` (optional) two factors each in [1/64, 64], and
+ * `axis` (optional) finite with |axis| <= 2π.
+ */
+function checkFrame(frame: unknown, path: string, push: Push): void {
+    if (!isRecord(frame)) {
+        push(path, `${path} must be an object {at, to, turn}`);
+        return;
+    }
+    for (const key of Object.keys(frame))
+        if (!["at", "to", "turn", "scale", "axis"].includes(key))
+            push(`${path}.${key}`, `unexpected field "${key}"`);
+    pointOf(frame.at, `${path}.at`, push);
+    pointOf(frame.to, `${path}.to`, push);
+    if (
+        finiteNumber(frame.turn, `${path}.turn`, push) &&
+        Math.abs(frame.turn) > MAX_FRAME_TURN
+    )
+        push(`${path}.turn`, `${path}.turn must be at most 4π either way`);
+    if ("scale" in frame) {
+        const k = frame.scale;
+        if (!Array.isArray(k) || k.length !== 2)
+            push(`${path}.scale`, `${path}.scale must be a [kx, ky] pair`);
+        else
+            k.forEach((n: unknown, i) => {
+                const at = `${path}.scale[${i}]`;
+                if (
+                    finiteNumber(n, at, push) &&
+                    !(n >= 1 / MAX_FRAME_SCALE && n <= MAX_FRAME_SCALE)
+                )
+                    push(at, `${at} must be between 1/64 and 64`);
+            });
+    }
+    if (
+        "axis" in frame &&
+        finiteNumber(frame.axis, `${path}.axis`, push) &&
+        Math.abs(frame.axis) > MAX_FRAME_AXIS
+    )
+        push(`${path}.axis`, `${path}.axis must be at most 2π either way`);
+}
+
+/** Validate a route's frame (R-21) on its own. Errors are `E-R1`. */
+export function validateRouteFrame(frame: unknown): ValidationResult {
+    const { push, result } = collector("E-R1");
+    checkFrame(frame, "frame", push);
+    return result();
+}
+
+// ---------------------------------------------------------------------------
 // Routes (I-R1, v0.9 step 1)
 // ---------------------------------------------------------------------------
+
+const GEOMETRY_KEYS = ["v", "from", "to", "points", "toBulge", "frame"];
+
+/** A route geometry's keys, and its frame when it has one (R-21). */
+function checkGeometryKeys(geometry: Record<string, unknown>, push: Push) {
+    noExtraKeys(geometry, GEOMETRY_KEYS, push);
+    if ("frame" in geometry) checkFrame(geometry.frame, "frame", push);
+}
 
 /**
  * Validate a route's `geometry` (spec 5.2, I-R1): version 1, `from`, `to` and every point
  * finite and within the bound, point ids non-empty strings of at most 16 characters and unique,
  * and every point `{id, at}` with an optional `tension` in (0, 2] (a smooth point, step 2) and
  * an optional `bulge` with `0 < |bulge| <= 1/2` (its arriving leg is an arc, step 10a), and an
- * optional `toBulge` likewise for the last leg; a point beside an arc leg is a corner (R-14″).
- * Errors are `E-R1`.
+ * optional `toBulge` likewise for the last leg; a point beside an arc leg is a corner (R-14″);
+ * and an optional `frame` (R-21, {@link validateRouteFrame}). Errors are `E-R1`.
  */
 export function validateRouteGeometry(geometry: unknown): ValidationResult {
     const { push, result } = collector("E-R1");
@@ -330,7 +398,7 @@ export function validateRouteGeometry(geometry: unknown): ValidationResult {
         push("", "route geometry must be an object {v, from, to, points}");
         return result();
     }
-    noExtraKeys(geometry, ["v", "from", "to", "points", "toBulge"], push);
+    checkGeometryKeys(geometry, push);
     const bulgeMessage = (where: string) =>
         `${where} must be a number other than 0, at most ${MAX_ROUTE_BULGE} either way`;
     if ("toBulge" in geometry && !isRouteBulge(geometry.toBulge))

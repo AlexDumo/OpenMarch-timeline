@@ -30,6 +30,7 @@ export type {
     AssignmentRow,
     RoutePoint,
     RouteGeometry,
+    RouteFrame,
     RouteRow,
     LaneRow,
     AdjustAnchor,
@@ -104,6 +105,7 @@ export {
     validateDestination,
     validateHome,
     validateRouteGeometry,
+    validateRouteFrame,
     validateLaneOffset,
     validateAdjustProfile,
     MAX_ROUTE_POINT_ID_LENGTH,
@@ -114,7 +116,12 @@ export {
     MAX_ROUTE_OFFSET,
     COORD_BOUND,
     MAX_ABS_BULGE,
+    MAX_FRAME_TURN,
+    MAX_FRAME_SCALE,
+    MAX_FRAME_AXIS,
 } from "./validate";
+export { frameMotion, splitFrame, frameCircle } from "./frame";
+export type { FrameMotion } from "./frame";
 export type {
     ValidationResult,
     ValidationError,

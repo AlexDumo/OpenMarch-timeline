@@ -200,6 +200,29 @@ export interface RoutePoint {
     bulge?: number;
 }
 
+/**
+ * A frame (R-21, spec Appendix N): saved motion that a walk rides. The pivot goes straight from
+ * `at` (the move's start) to `to` (its end) while the form around it turns by `turn` and, with
+ * `scale`, stretches along `axis` and across it, all at an even rate over the move. In field
+ * coordinates as the move starts, so it changes nothing at the start; both ends of the walk stay
+ * the stored spots.
+ */
+export interface RouteFrame {
+    /** The pivot at the move's start */
+    at: XY;
+    /** The pivot at the move's end */
+    to: XY;
+    /**
+     * Radians, not wrapped (450° is 5π/2). Positive turns +x toward +y, which is clockwise on
+     * screen, where the field's y points down
+     */
+    turn: number;
+    /** The stretch `[kx, ky]` reached at the move's end, along `axis` and across it; absent for none */
+    scale?: XY;
+    /** The direction `kx` stretches along, in radians; absent for 0 */
+    axis?: number;
+}
+
 /** A route's `geometry` (spec 5.2, I-R1). `from` and `to` are R-14's tangent neighbors F and G. */
 export interface RouteGeometry {
     v: 1;
@@ -211,6 +234,12 @@ export interface RouteGeometry {
     points: RoutePoint[];
     /** The last leg's bulge, the leg arriving at `to` (R-14″, step 10a); absent for none */
     toBulge?: number;
+    /**
+     * R-21: the frame the route is walked in. A lane on the route walks its own path (or exact
+     * path, or group schedule) inside it, and a follow-the-leader move's trail route carries its
+     * trail in it. Absent for none, which walks exactly as before frames.
+     */
+    frame?: RouteFrame;
 }
 
 /** A row of the routes table (spec 5.1, D-19). */
