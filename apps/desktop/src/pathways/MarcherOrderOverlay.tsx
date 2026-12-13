@@ -35,11 +35,12 @@ import {
     useState,
     useSyncExternalStore,
 } from "react";
+import { useFieldLayerRef } from "@/components/canvas/fieldLayers";
 import { useShallow } from "zustand/react/shallow";
-import { CheckIcon, XIcon } from "@phosphor-icons/react";
+import { BackspaceIcon, XIcon } from "@phosphor-icons/react";
 import { T } from "@tolgee/react";
+import { toast } from "sonner";
 import tolgee from "@/global/singletons/Tolgee";
-import Shortcut from "@/components/ui/Shortcut";
 import { useUnlockedOnly } from "@/items/lockedItems";
 import { useSelectedMarchers } from "@/context/SelectedMarchersContext";
 import { useIsPlaying } from "@/context/IsPlayingContext";
@@ -52,7 +53,12 @@ import { runAction } from "@/shortcuts/registry";
 import { readShortcutContext } from "@/shortcuts/context";
 import type { FieldMarchers } from "@/field/three/fieldMarchers";
 import type { FieldTheme } from "@openmarch/core";
-import { useFieldViewStore, type FieldView } from "@/field/three/fieldView";
+import {
+    fieldPointAt,
+    shownPoint,
+    useFieldViewStore,
+    type MaybeTurnedView,
+} from "@/field/three/fieldView";
 import { ordersInForce } from "@/db-functions/rememberedOrder";
 import { DOT_RADIUS } from "@/field/editor/hitTest";
 import { setSelectionCover } from "@/field/editor/selectionCoverStore";
@@ -75,6 +81,7 @@ import {
 import {
     followOrderForms,
     formsCover,
+    showJustSet,
     shownOrderOf,
     useMarcherOrderStore,
     withOwnOrder,
@@ -110,6 +117,7 @@ import {
     type PlacedBadge,
 } from "./orderLane";
 import { usePathPenStore } from "./pathPenStore";
+import { followWindowNow } from "./followTool";
 import OrderCometRings from "./OrderCometRings";
 import { prefersReducedMotion } from "@/components/timeline/reducedMotion";
 import { useFieldQuality } from "@/field/three/useFieldQuality";
@@ -121,6 +129,8 @@ import { resolveMarcherLook } from "@/entity-components/appearance";
 const LANE_INK = "#1c1f26";
 /** How far the selection box stands clear of the selection's lane and names, in CSS px (step 4j) */
 const SELECTION_CLEARANCE = 5;
+/** A view with no pan or zoom, for turning field points (`turnedPoint`) */
+const NO_PAN = { width: 0, height: 0, zoom: 1, panX: 0, panY: 0 };
 /**
  * Whether known orders run their comet (`OrderCometRings`): not for someone who turned motion down,
  * nor while the field doesn't animate (Performance mode, a slow machine). Follows either changing.
@@ -529,8 +539,15 @@ export default function MarcherOrderOverlay({
     const clear = !isPlaying && !shapeOpen && !followOpen;
     // Alt peeks at the selection's order (with its numbers) whatever the display bar says
     const alt = useAltHeld(clear && (always || ids.length >= 2));
+    // Just kept by Set order: shown while they stay the selection (fork #1189)
+    const key = ids.join(",");
+    const justSet = useMarcherOrderStore((s) => s.justSet);
+    const afterSet = justSet !== null && justSet === key;
+    useEffect(() => {
+        if (justSet !== null && justSet !== key) showJustSet(null);
+    }, [justSet, key]);
     // Shown for a moment, not by the display bar: the selection's order only
-    const peek = ids.length >= 2 && (orderHover !== null || alt);
+    const peek = ids.length >= 2 && (orderHover !== null || alt || afterSet);
     // The display bar's choice, which the selection box stands clear of (step 4j)
     const atRest = setting !== "off" && (always || ids.length >= 2);
     // Set order on has the field, so it shows over either (opening it closes them)
@@ -538,9 +555,16 @@ export default function MarcherOrderOverlay({
         !isPlaying && (sweep !== null || (clear && (atRest || peek)));
     // Follow's look: no tip and no comet, since the end you drag from leads
     const leaderless = orderHover === "follow";
+    // Pointing at Follow peeks at the order Follow will use over its move (fork #1409)
+    const selection = useTimelineSelectionStore((s) => s.selection);
+    const followSpan = useMemo(
+        () => (leaderless ? followWindowNow() : null),
+        // `selection` is what the window is read from
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        [leaderless, selection],
+    );
 
     // The forms, read while anything shows the order: the selection's, or everyone's for Always
-    const key = ids.join(",");
     useEffect(
         () => (showing ? followOrderForms(always ? "all" : ids) : undefined),
         // `key` is `ids`
@@ -558,12 +582,15 @@ export default function MarcherOrderOverlay({
     );
     const view = useFieldViewStore(
         useShallow(
-            (s): FieldView => ({
+            (s): MaybeTurnedView => ({
                 width: s.width,
                 height: s.height,
                 zoom: s.zoom,
                 panX: s.panX,
                 panY: s.panY,
+                turn: s.turn,
+                angle: s.angle,
+                field: s.field,
             }),
         ),
     );
@@ -584,8 +611,8 @@ export default function MarcherOrderOverlay({
         (): ShownOrder | null =>
             !showing || sweep || !ready
                 ? null
-                : shownOrderOf(forms, ids, beat, ownAt),
-        [showing, sweep, ready, forms, ids, beat, ownAt],
+                : shownOrderOf(forms, ids, beat, ownAt, followSpan),
+        [showing, sweep, ready, forms, ids, beat, ownAt, followSpan],
     );
     const lines = useMemo((): ShownOrder[] => {
         if (!showing || sweep || !ready) return [];
@@ -603,9 +630,32 @@ export default function MarcherOrderOverlay({
     // Worked out on screen but with the pan left out (the field scaled by the zoom, then moved by
     // the pan), so panning only moves what's drawn (the SVG group below) and works nothing out again
     const zoom = view.zoom;
+    // The field may be turned on screen (`fieldViewTurns.ts`): points are turned before they're
+    // scaled, so what's worked out on screen reads as drawn
+    const turn = view.turn;
+    const angle = view.angle;
+    const area = view.field;
+    const asDrawn = useCallback(
+        (p: XY): XY =>
+            shownPoint({ ...NO_PAN, turn, angle, field: area }, p.x, p.y),
+        [turn, angle, area],
+    );
+    /** The field point drawn at `p`, in drawn units: the inverse of `asDrawn` */
+    const onField = useCallback(
+        (p: XY): XY =>
+            fieldPointAt({ ...NO_PAN, turn, angle, field: area }, p.x, p.y),
+        [turn, angle, area],
+    );
+    const scaled = useCallback(
+        (p: XY): XY => {
+            const t = asDrawn(p);
+            return { x: t.x * zoom, y: t.y * zoom };
+        },
+        [asDrawn, zoom],
+    );
     const everyone = useMemo(
-        () => everyoneAt.map((p) => ({ x: p.x * zoom, y: p.y * zoom })),
-        [everyoneAt, zoom],
+        () => everyoneAt.map(scaled),
+        [everyoneAt, scaled],
     );
     // The size the labels are drawn at: Auto's for where everyone stands, else the style's
     const labelSize = useMemo(
@@ -637,9 +687,11 @@ export default function MarcherOrderOverlay({
                     labelSize * zoom <= labels.fadeFrom
                 )
                     return null;
+                // Drawn upright above (or beside) its turned spot
+                const at = asDrawn(p);
                 const box = labelBoxAt(
-                    p.x,
-                    p.y,
+                    at.x,
+                    at.y,
                     labels.atlas.measure(text),
                     labelSize,
                     labels.style.beside,
@@ -652,7 +704,7 @@ export default function MarcherOrderOverlay({
                     maxY: (box.y + box.height / 2) * zoom,
                 };
             },
-        [labels, labelSize, zoom],
+        [labels, labelSize, zoom, asDrawn],
     );
     const selectedSet = useMemo(() => new Set(ids), [ids]);
     // A guessed order isn't drawn at rest. Alt shows every one showing, hollow and dashed; the
@@ -664,8 +716,11 @@ export default function MarcherOrderOverlay({
         [alt, orderHover, selectedSet],
     );
     const drawn = useMemo((): DrawnLine[] => {
-        const onScreen = (p: XY): XY => ({ x: p.x * zoom, y: p.y * zoom });
-        const floorAt = (p: XY) => floor.brightnessAt(p.x / zoom, p.y / zoom);
+        const onScreen = scaled;
+        const floorAt = (p: XY) => {
+            const at = onField({ x: p.x / zoom, y: p.y / zoom });
+            return floor.brightnessAt(at.x, at.y);
+        };
         const busyOf = (
             order: readonly number[],
             at: ReadonlyMap<number, XY>,
@@ -690,6 +745,30 @@ export default function MarcherOrderOverlay({
             }
         }
         if (sweep) {
+            // Nothing picked yet: the order it starts from, remembered or guessed (dashed), which
+            // Done keeps as it is (fork #1189)
+            const start = sweep.picked.length === 0 ? sweep.before : null;
+            if (start) {
+                const points = start.flatMap((id) => {
+                    const p = sweep.at.get(id);
+                    return p ? [onScreen(p)] : [];
+                });
+                return [
+                    drawLine({
+                        points,
+                        marchers: points.length,
+                        // At full strength even when guessed: it's the order Done keeps
+                        guessed: false,
+                        numbered: true,
+                        halfWidth: laneHalfWidth(dotRadius, reach, true),
+                        dotRadius,
+                        busy: busyOf(sweep.ids, sweep.at),
+                        dots: everyone,
+                        floorAt,
+                        labels: allLabels,
+                    }),
+                ];
+            }
             const points = sweep.picked.flatMap((id) => {
                 const p = sweep.at.get(id);
                 return p ? [onScreen(p)] : [];
@@ -765,6 +844,8 @@ export default function MarcherOrderOverlay({
         lineIds,
         linesAt,
         zoom,
+        scaled,
+        onField,
         dotRadius,
         reach,
         alt,
@@ -815,11 +896,20 @@ export default function MarcherOrderOverlay({
             const label = p && labelBox(id, p);
             if (label) add(label);
         }
+        // Back on the field from what's drawn: turned, its corners swap
+        const a = onField({
+            x: (b.minX - SELECTION_CLEARANCE) / zoom,
+            y: (b.minY - SELECTION_CLEARANCE) / zoom,
+        });
+        const c = onField({
+            x: (b.maxX + SELECTION_CLEARANCE) / zoom,
+            y: (b.maxY + SELECTION_CLEARANCE) / zoom,
+        });
         const rect = {
-            left: (b.minX - SELECTION_CLEARANCE) / zoom,
-            top: (b.minY - SELECTION_CLEARANCE) / zoom,
-            right: (b.maxX + SELECTION_CLEARANCE) / zoom,
-            bottom: (b.maxY + SELECTION_CLEARANCE) / zoom,
+            left: Math.min(a.x, c.x),
+            top: Math.min(a.y, c.y),
+            right: Math.max(a.x, c.x),
+            bottom: Math.max(a.y, c.y),
         };
         return Object.values(rect).every(Number.isFinite) ? rect : null;
     }, [
@@ -834,6 +924,7 @@ export default function MarcherOrderOverlay({
         linesAt,
         labelBox,
         zoom,
+        onField,
     ]);
     // Before paint, so the box drawn this frame stands round this frame's lane
     useLayoutEffect(() => setSelectionCover(cover), [cover]);
@@ -843,16 +934,14 @@ export default function MarcherOrderOverlay({
         const selectedAt = [
             ...(sweep ? sweep.ids : ids).flatMap((id) => {
                 const p = (sweep ? sweep.at : linesAt).get(id);
-                return p
-                    ? [{ at: { x: p.x * zoom, y: p.y * zoom }, r: reach }]
-                    : [];
+                return p ? [{ at: scaled(p), r: reach }] : [];
             }),
         ];
         return [
             ...everyone.map((at) => ({ at, r: dotRadius + 0.5 })),
             ...selectedAt,
         ];
-    }, [sweep, ids, linesAt, everyone, zoom, dotRadius, reach]);
+    }, [sweep, ids, linesAt, everyone, scaled, dotRadius, reach]);
     const fieldBackground = theme.background;
     const ink = useMemo(
         () => orderInk(isDarkField(fieldBackground)),
@@ -863,7 +952,9 @@ export default function MarcherOrderOverlay({
     const haloIds = useMemo(
         () =>
             sweep
-                ? sweep.picked
+                ? sweep.picked.length === 0
+                    ? (sweep.before ?? [])
+                    : sweep.picked
                 : // A guess is only a hollow dashed outline: no halos
                   lines.filter((l) => !l.guessed).flatMap((l) => l.order),
         [sweep, lines],
@@ -895,7 +986,7 @@ export default function MarcherOrderOverlay({
                 selectedSet.has(id) || sweep ? reach : dotRadius + 0.5;
             return [
                 {
-                    at: { x: p.x * zoom, y: p.y * zoom },
+                    at: scaled(p),
                     r: inner + width / 2,
                     width,
                     tone: haloTone(fill),
@@ -913,7 +1004,7 @@ export default function MarcherOrderOverlay({
         dotRadius,
         reach,
         selectedSet,
-        zoom,
+        scaled,
     ]);
 
     // The names the halos are cut away from, as the lanes are: a selected dot's halo reaches out to
@@ -1087,6 +1178,8 @@ export default function MarcherOrderOverlay({
                 <OrderSweepBar
                     picked={sweep.picked.length}
                     of={sweep.ids.length}
+                    following={sweep.following}
+                    shown={sweep.picked.length === 0 && sweep.before !== null}
                 />
             )}
         </>
@@ -1464,20 +1557,75 @@ function ZoomNote({ box }: { box: Box }) {
  * Set order's bar, over the field's top: how to go on, how many are picked, and Cancel and Done,
  * which touch reaches without Escape or Enter
  */
-function OrderSweepBar({ picked, of }: { picked: number; of: number }) {
+function OrderSweepBar({
+    picked,
+    of,
+    following,
+    shown,
+}: {
+    picked: number;
+    of: number;
+    /** Following the pointer with no button held (fork #1189) */
+    following: boolean;
+    /** Nothing picked yet, and the order it starts from is on the field */
+    shown: boolean;
+}) {
+    const layerRef = useFieldLayerRef<HTMLDivElement>();
     return (
         <div
             className={`${EDITOR_BAR} text-body text-text pointer-events-auto absolute top-12 left-1/2 z-10 -translate-x-1/2 gap-6 whitespace-nowrap`}
+            ref={layerRef}
             data-testid="order-sweep-bar"
+            data-field-layer="task"
         >
             <span className="px-4">
-                <T
-                    keyName="pathways.order.banner"
-                    defaultValue="Set order: drag through the marchers from the leader, or click them one by one · {picked} of {count}"
-                    params={{ picked, count: of }}
-                />
+                {following ? (
+                    <T
+                        keyName="pathways.order.bannerFollowing"
+                        defaultValue="Move over the marchers in order, then click to finish · {picked} of {count}"
+                        params={{ picked, count: of }}
+                    />
+                ) : shown ? (
+                    <T
+                        keyName="pathways.order.bannerStart"
+                        defaultValue="Set order: Done keeps the order shown, or drag or click from the leader to change it"
+                    />
+                ) : (
+                    <T
+                        keyName="pathways.order.banner"
+                        defaultValue="Set order: drag through the marchers from the leader, or click the leader and move over the rest · {picked} of {count}"
+                        params={{ picked, count: of }}
+                    />
+                )}
             </span>
             <Divider />
+            <IconButton
+                label={
+                    picked > 0
+                        ? tolgee.t(
+                              "pathways.order.removeLast",
+                              "Remove last pick",
+                          )
+                        : tolgee.t(
+                              "pathways.order.removeLastNone",
+                              "Nothing picked yet to remove",
+                          )
+                }
+                action="shapeRemoveLastPoint"
+                disabled={picked === 0}
+                onClick={() => runAction("shapeRemoveLastPoint")}
+                onDisabledClick={() =>
+                    toast(
+                        tolgee.t(
+                            "pathways.order.removeLastNone",
+                            "Nothing picked yet to remove",
+                        ),
+                    )
+                }
+                testId="order-sweep-remove-last"
+            >
+                <BackspaceIcon size={14} />
+            </IconButton>
             <IconButton
                 label={tolgee.t("pathways.order.cancel", "Cancel Set order")}
                 action="cancelAlignmentUpdates"
@@ -1489,10 +1637,12 @@ function OrderSweepBar({ picked, of }: { picked: number; of: number }) {
             <EditorButton
                 onClick={() => runAction("applyShape")}
                 testId="order-sweep-done"
+                tip={{
+                    label: tolgee.t("pathways.order.done", "Keep this order"),
+                    action: "applyShape",
+                }}
             >
-                <CheckIcon size={14} />
                 {tolgee.t("pathways.order.doneButton", "Done")}
-                <Shortcut action="applyShape" />
             </EditorButton>
         </div>
     );

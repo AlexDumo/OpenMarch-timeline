@@ -24,6 +24,17 @@
  * - in pick-a-seat mode, raycasts the kit's `pickTargets`, snaps to the
  *   nearest seat row and flies to a seated eye looking at the focus; Esc
  *   cancels;
+ * - draws through the Human eye lens (`../SeatView.tsx`) when the camera
+ *   chosen has that lens type or the eye button turned it on
+ *   (`cameraStore.eyeLens`), at the camera's eye width; `seatLens.ts` gives
+ *   the ray each pixel shows, so picking matches the wide picture;
+ * - at a camera whose type is Human eye, holds the eye still there: a drag,
+ *   or a trackpad scroll, turns the head, the wheel or a pinch narrows or
+ *   widens the eye (and saves that width to the camera), and a double-click
+ *   turns the head to face that spot. Turning the eye button off, or
+ *   choosing another camera, leaves the spot, and drags orbit, pan and zoom
+ *   again. Human eye turned on with the button, or at a picked seat, only
+ *   changes the picture;
  * - clears the crowd within `CROWD_CLEAR_RADIUS` of the camera on arrival;
  * - in pick-a-performer mode (`followStore.ts`, key P), follows the clicked
  *   performer: from behind (third person), or out of their eyes (point of
@@ -40,7 +51,7 @@
  *
  * Camera state the overlay reads lives in `cameraStore.ts`.
  */
-// cspell:ignore raycaster
+// cspell:ignore raycaster hfov
 import { useEffect, useMemo, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import {
@@ -51,32 +62,70 @@ import {
     type Camera,
     type Vector3Tuple,
 } from "three";
-import type { CameraSeat, KitResult } from "@/view3d/core/types";
+import type {
+    CameraSeat,
+    FieldFootprint,
+    KitResult,
+    VenueKitId,
+} from "@/view3d/core/types";
+import type { TimedCut, TransitionNow } from "@/cameraLane/cameraLaneModel";
+import { cameraLens, clampEyeWidth } from "@/view3d/core/cameraList";
+import {
+    isEnclosedKit,
+    previewCameraFor,
+} from "@/view3d/core/kits/previewCamera";
 import { CROWD_CLEAR_RADIUS, useView3dSceneStore } from "../sceneStore";
 import { useCameraStore } from "./cameraStore";
 import { RigController } from "./rigController";
 import { canHold, groundHit, levelHit, wheelPixels } from "./inputMath";
+import {
+    projectToScreen,
+    radiansPerPixel,
+    seatLens,
+    setRayFromScreen,
+} from "./seatLens";
 import { dragAction, wheelAction } from "./controlScheme";
+import { viewAfterEdit } from "./viewAfterEdit";
+import {
+    povEyeZooms,
+    seatZoomEcho,
+    seatZoomSaved,
+    seatZoomStarted,
+    type SeatZoomSaves,
+} from "./seatZoom";
 import { requestDraw } from "../drawWake";
 import { pickAlong } from "../scenePick";
 import {
     cameraIndexForKey,
+    easeInOutCubic,
     FLY_IN_OFFSET,
     MIN_EYE_Y,
     openingCamera,
     SEAT_FOV_DEG,
     SEATED_EYE,
     seatAim,
+    lookLimits,
+    ZOOM_PER_WHEEL,
 } from "./rigMath";
+import { seatViewLook } from "@/view3d/core/post/seatViewSource";
 import { snapToSeatRows } from "./seatSnap";
 import { useTimingObjects } from "@/hooks/useTimingObjects";
 import { useView3dSyncStore } from "@/view3d/sync/view3dSyncStore";
-import { demoTrack } from "../cinema/demoTrack";
+import { useQuery } from "@tanstack/react-query";
+import { cameraCutsQueryOptions } from "@/hooks/queries/useCameraCuts";
+import { timedCuts } from "@/cameraLane/cameraLaneModel";
 import {
-    directedPose,
-    toggleDirector,
+    isLaneCutting,
+    laneCutAt,
+    laneTransitionAt,
+    previewTransitionAt,
+    backToCameras,
     useDirectorStore,
+    whileLaneCuts,
+    wideShotPose,
 } from "../cinema/directorStore";
+import { blendPoses, transitionPose } from "../cinema/transitionPose";
+import { setPictureTransition } from "../cinema/pictureTransition";
 import { useCinemaContext } from "../cinema/subjectPoints";
 import { FOLLOW_KEY, framingOf, POV_KEY, useFollowStore } from "./followStore";
 import { FollowController } from "./followController";
@@ -107,6 +156,8 @@ const PINCH_MAX_STEP = 0.3;
 const MAX_GRAB_DISTANCE = 250;
 /** A wheel event at the same pointer position within this long (ms) zooms toward the same point. */
 const ZOOM_POINT_REUSE_MS = 300;
+/** A seat zoom saves the camera's eye width once the wheel or pinch has rested this long (ms). */
+const EYE_WIDTH_SAVE_MS = 400;
 
 function prefersReducedMotion(): boolean {
     return (
@@ -131,7 +182,7 @@ const scratch = new Vector3();
  * frame. Reads the scene store on arrival, so a venue change mid-flight
  * uses the new kit and crowd.
  */
-function clearCrowdAround(position: Vector3Tuple) {
+export function clearCrowdAround(position: Vector3Tuple) {
     const { kit, crowd } = useView3dSceneStore.getState();
     if (!kit || !crowd) return;
     kit.root.updateMatrixWorld();
@@ -152,7 +203,7 @@ export function pickSeatEye(
 ): Vector3Tuple | null {
     if (kit.pickTargets.length === 0 || kit.seatRows.length === 0) return null;
     kit.root.updateMatrixWorld(true);
-    raycaster.setFromCamera(ndc, camera);
+    setRayFromScreen(raycaster, ndc, camera);
     const hit = raycaster.intersectObjects(kit.pickTargets, true)[0];
     if (!hit) return null;
     const local = kit.root.worldToLocal(hit.point.clone());
@@ -172,14 +223,72 @@ export function pickSeatEye(
     return [seat.x, treadY + SEATED_EYE, seat.z];
 }
 
+/**
+ * The Human eye lens at a camera: how wide the eye sees (the camera's own
+ * width, else the venue's, `KitResult.seatView`) and how far the head turns
+ * there (`CameraSeat.look`). A picked seat has neither of its own.
+ */
+export function sitOptions(seat?: CameraSeat): {
+    widthDeg: number;
+    limits: ReturnType<typeof lookLimits>;
+} {
+    const kit = useView3dSceneStore.getState().kit;
+    return {
+        widthDeg: clampEyeWidth(
+            seat?.eyeWidthDeg ?? seatViewLook(kit?.seatView).hfovDeg,
+        ),
+        limits: lookLimits(seat?.look),
+    };
+}
+
+export interface CameraRigProps {
+    /** Field footprint for immediate Frame-0 framing before the venue kit builds. */
+    previewFootprint?: FieldFootprint;
+    /** Target venue kit id before the kit finishes loading. */
+    previewKitId?: VenueKitId | null;
+}
+
+/** Elevated press-box vantage computed from the target kit (or footprint fallback). */
+function previewPoseFor(
+    footprint: FieldFootprint,
+    kitId?: VenueKitId | null,
+): {
+    position: Vector3Tuple;
+    target: Vector3Tuple;
+} {
+    if (kitId) return previewCameraFor(kitId, footprint);
+    const cx = (footprint.minX + footprint.maxX) / 2;
+    const cz = (footprint.minZ + footprint.maxZ) / 2;
+    const span = Math.max(
+        footprint.maxX - footprint.minX,
+        footprint.maxZ - footprint.minZ,
+        30,
+    );
+    return {
+        position: [
+            cx,
+            Math.max(18, span * 0.25),
+            footprint.maxZ + Math.max(28, span * 0.48),
+        ],
+        target: [cx, 0, cz],
+    };
+}
+
 // eslint-disable-next-line max-lines-per-function
-export default function CameraRig() {
+export default function CameraRig({
+    previewFootprint,
+    previewKitId,
+}: CameraRigProps = {}) {
     const camera = useThree((s) => s.camera);
     const gl = useThree((s) => s.gl);
     const kit = useView3dSceneStore((s) => s.kit);
     const kitId = useView3dSceneStore((s) => s.kitId);
     const pickMode = useCameraStore((s) => s.pickMode);
     const pickingPerformer = useFollowStore((s) => s.picking);
+    /** True once the viewer has moved the camera manually before the first kit arrived. */
+    const movedBeforeKitRef = useRef(false);
+    /** True once the preview vantage has been placed on Frame 0. */
+    const previewPlacedRef = useRef(false);
 
     const rig = useMemo(() => new RigController(camera), [camera]);
     const follow = useMemo(
@@ -188,7 +297,8 @@ export default function CameraRig() {
                 poseInto: performerPoseInto,
                 setHidden: (id) => useFollowStore.getState()._setHidden(id),
                 setHeadless: (id) => useFollowStore.getState()._setHeadless(id),
-                instant: prefersReducedMotion,
+                // The camera lane cuts: a follow camera starts on its performer at once
+                instant: () => prefersReducedMotion() || isLaneCutting(),
                 turnWithPerformer: () =>
                     useFollowStore.getState().turnWithPerformer,
                 showOwnBody: () => useFollowStore.getState().showOwnBody,
@@ -216,26 +326,34 @@ export default function CameraRig() {
     const cinema = useCinemaContext(aspect);
     const cinemaRef = useRef(cinema);
     cinemaRef.current = cinema;
-    const directing = useDirectorStore((s) => s.directing);
-    const hasTrack = useDirectorStore((s) => s.track.length > 0);
-    const { countGrid } = useTimingObjects();
-
-    // Until shots are stored in the show, the Director plays a demo track.
+    // The camera lane's cuts in show time, read from the show (the editor writes them)
+    const { beats } = useTimingObjects();
+    const { data: storedCuts } = useQuery(cameraCutsQueryOptions());
     useEffect(() => {
-        if (!directing || hasTrack || countGrid.storedCount === 0) return;
         useDirectorStore
             .getState()
-            .setTrack(
-                demoTrack(
-                    countGrid.storedCount,
-                    (count) => countGrid.timeAtBeat(count) * 1000,
-                ),
-            );
-    }, [directing, hasTrack, countGrid]);
+            .setCuts(timedCuts(storedCuts ?? [], beats ?? []));
+    }, [storedCuts, beats]);
+    /**
+     * The cut the view was last put on, and the camera list it was found in: a new cut, or the
+     * camera edited, puts the view on it again. Cleared when the lane stops.
+     */
+    const laneShownRef = useRef<{
+        cutId: number;
+        cameraId: string | null;
+        cameras: readonly CameraSeat[];
+        missing: boolean;
+    } | null>(null);
 
     /** True while a camera starts following, so the follow doesn't clear the active camera. */
     const cameraFollowRef = useRef(false);
-    const flyToSeat = (seat: CameraSeat) => {
+    const flyToSeat = (seat: CameraSeat, instantOverride?: boolean) => {
+        // The picture's lens is the camera's type, wherever it is. It blends
+        // in over the flight, so the flag and the width are set now.
+        const eye = cameraLens(seat) === "eye";
+        const sitAt = sitOptions(seat);
+        useCameraStore.getState()._setEyeLens(eye);
+        seatLens.hfovDeg = sitAt.widthDeg;
         if (seat.follow) {
             cameraFollowRef.current = true;
             try {
@@ -264,16 +382,77 @@ export default function CameraRig() {
         const aim = seatAim(seat);
         rig.flyTo(aim.position, aim.target, {
             nowMs: performance.now(),
-            instant: prefersReducedMotion(),
+            instant: instantOverride ?? prefersReducedMotion(),
             fovDeg: seat.fovDeg ?? SEAT_FOV_DEG,
             rollDeg: seat.rollDeg,
-            onArrive: clearCrowdAround,
+            onArrive: (position) => {
+                clearCrowdAround(position);
+                // At a Human eye camera the view stays at its spot and a
+                // drag turns the head. A width typed, scrubbed or saved
+                // during the flight was drawn there (`setEyeWidth`): the
+                // head keeps it.
+                if (eye)
+                    rig.sit(aim.position, aim.target, {
+                        ...sitAt,
+                        widthDeg: seatLens.hfovDeg,
+                    });
+            },
         });
     };
     const flyToSeatRef = useRef(flyToSeat);
     flyToSeatRef.current = flyToSeat;
+    /** Puts the Human eye lens at `widthDeg`: the head eases there at a seat; elsewhere it is drawn so. */
+    const setEyeWidth = (widthDeg: number) => {
+        const width = clampEyeWidth(widthDeg);
+        if (!rig.setSeatFov(width)) seatLens.hfovDeg = width;
+        requestDraw(INPUT_WAKE_MS);
+    };
+    const setEyeWidthRef = useRef(setEyeWidth);
+    setEyeWidthRef.current = setEyeWidth;
+    /**
+     * Seat zooms at a listed camera not yet back from the show: the camera,
+     * whether the wheel or pinch is still going (the save waits for it to
+     * rest), and the widths saved, oldest first. The list's copy of a saved
+     * width arrives after the eye may have moved on, so it mustn't pull the
+     * eye back (`seatZoomEcho`).
+     */
+    const seatZoomRef = useRef<SeatZoomSaves | null>(null);
 
-    // A new venue opens on its default camera with a fly-in.
+    const savedCameras = useView3dSceneStore((s) => s.savedCameras);
+
+    // Frame the field immediately on Frame 0 before the venue kit finishes
+    // building, starting at the target venue's exact opening seat (or saved
+    // camera) so the stadium materializes cleanly around the view without
+    // clipping through bleachers or upper decks. If a saved `view` camera
+    // arrives before the kit mounts and the user hasn't moved, update to it.
+    useEffect(() => {
+        if (kit || !previewFootprint || movedBeforeKitRef.current) return;
+        const saved = previewKitId
+            ? savedCameras?.[previewKitId]?.list
+            : undefined;
+        const first = saved?.[0];
+        if (first?.kind === "view") {
+            previewPlacedRef.current = true;
+            rig.jumpTo(
+                first.position,
+                first.target,
+                first.fovDeg ?? SEAT_FOV_DEG,
+                first.rollDeg,
+            );
+            requestDraw(250);
+            return;
+        }
+        if (previewPlacedRef.current) return;
+        previewPlacedRef.current = true;
+        const pose = previewPoseFor(previewFootprint, previewKitId);
+        rig.jumpTo(pose.position, pose.target);
+        requestDraw(250);
+    }, [kit, previewFootprint, previewKitId, savedCameras, rig]);
+
+    // A new venue opens on its default camera. On initial launch, the preview
+    // already sits at the opening seat (or keeps the viewer's own view if they
+    // moved before the kit arrived). Enclosed venues settle directly at the
+    // seat instead of flying in through exterior walls/roofs/bleachers.
     useEffect(() => {
         if (!kit || !kitId) return;
         const store = useCameraStore.getState();
@@ -287,25 +466,49 @@ export default function CameraRig() {
                 store._setActive(null);
             return;
         }
+        const firstKit = shownKitIdRef.current === null;
         shownKitIdRef.current = kitId;
+        if (firstKit && movedBeforeKitRef.current) {
+            // The viewer already moved the camera while the venue was loading:
+            // keep their view and just clear the crowd around them.
+            const p = camera.position;
+            clearCrowdAround([p.x, p.y, p.z]);
+            return;
+        }
         store.setPickMode(false);
         useFollowStore.getState().setPicking(false);
-        endFollowRef.current();
+        whileLaneCuts(() => endFollowRef.current());
+        // In Director Mode the cameras have the view: the frame puts the lane's camera on
+        if (useDirectorStore.getState().directing) {
+            laneShownRef.current = null;
+            return;
+        }
         const opening = openingCamera(cameras, camerasCustomized, kit.cameras);
         if (!opening) {
             store._setActive(null);
             return;
         }
         const { seat } = opening;
-        const start: Vector3Tuple = [
-            seat.position[0] + FLY_IN_OFFSET[0],
-            seat.position[1] + FLY_IN_OFFSET[1],
-            seat.position[2] + FLY_IN_OFFSET[2],
-        ];
-        rig.jumpTo(start, kit.focus);
-        flyToSeatRef.current(seat);
+        const aim = seatAim(seat);
+        const enclosed = isEnclosedKit(kitId);
+        const alreadyAtSeat =
+            firstKit &&
+            previewPlacedRef.current &&
+            camera.position.distanceTo(scratch.set(...aim.position)) < 2;
+        if (!enclosed && (!firstKit || !previewPlacedRef.current)) {
+            const start: Vector3Tuple = [
+                seat.position[0] + FLY_IN_OFFSET[0],
+                seat.position[1] + FLY_IN_OFFSET[1],
+                seat.position[2] + FLY_IN_OFFSET[2],
+            ];
+            rig.jumpTo(start, kit.focus);
+        }
+        flyToSeatRef.current(
+            seat,
+            alreadyAtSeat || enclosed ? true : undefined,
+        );
         store._setActive(opening.listed ? seat.id : null);
-    }, [kit, kitId, rig]);
+    }, [camera, kit, kitId, rig]);
 
     // An edit to the list that removes the active camera leaves a free view.
     useEffect(
@@ -315,13 +518,46 @@ export default function CameraRig() {
                 if (state.cameras === prev.cameras || state.kit !== prev.kit)
                     return;
                 const store = useCameraStore.getState();
-                if (
-                    store.activeCameraId &&
-                    !state.cameras.some((c) => c.id === store.activeCameraId)
-                )
+                if (!store.activeCameraId) return;
+                const seat = state.cameras.find(
+                    (c) => c.id === store.activeCameraId,
+                );
+                if (!seat) {
                     store._setActive(null);
+                    return;
+                }
+                // What the edit means for the view (`viewAfterEdit.ts`).
+                const before = prev.cameras.find((c) => c.id === seat.id);
+                const after = viewAfterEdit(before, seat);
+                if (after === "keep") return;
+                if (after === "chooseAgain") {
+                    flyToSeatRef.current(seat);
+                    return;
+                }
+                const eye = cameraLens(seat) === "eye";
+                if (after === "becameOther" && store.eyeLens !== eye) {
+                    store._setEyeLens(eye);
+                    if (eye) setEyeWidthRef.current(sitOptions(seat).widthDeg);
+                }
+                if (rig.seated && !eye) {
+                    rig.standUp();
+                    requestDraw(INPUT_WAKE_MS);
+                }
+                // A new eye width: the eye eases to it where it is, unless
+                // it is a seat zoom's own save coming back.
+                if (
+                    before &&
+                    eye &&
+                    before.eyeWidthDeg !== seat.eyeWidthDeg &&
+                    !seatZoomEcho(
+                        seatZoomRef.current,
+                        seat.id,
+                        sitOptions(seat).widthDeg,
+                    )
+                )
+                    setEyeWidthRef.current(sitOptions(seat).widthDeg);
             }),
-        [],
+        [rig],
     );
 
     // Where the view is, for saving it as a camera.
@@ -405,11 +641,15 @@ export default function CameraRig() {
                 requestDraw(INPUT_WAKE_MS);
                 const cameraStore = useCameraStore.getState();
                 if (state.follow) {
-                    useDirectorStore.getState().setDirecting(false);
-                    // Following from a camera keeps it the active camera and its focus.
+                    // The lane's own cut to a follow camera keeps it playing
+                    if (!isLaneCutting())
+                        useDirectorStore.getState().setDirecting(false);
+                    // Following from a camera keeps it the active camera,
+                    // its focus and its lens type; P picks a plain camera.
                     if (!cameraFollowRef.current) {
                         cameraStore._setActive(null);
                         cameraStore._setFocus(null);
+                        cameraStore._setEyeLens(false);
                     }
                 } else if (cameraStore.activeCameraId !== null) {
                     // Stopping a follow camera leaves a free view.
@@ -479,6 +719,38 @@ export default function CameraRig() {
         [rig],
     );
 
+    // showEyeWidth() from the overlay: a typed or scrubbed eye width, shown
+    // at its camera.
+    useEffect(
+        () =>
+            useCameraStore.subscribe((state, prev) => {
+                const shown = state._eyeShown;
+                if (!shown || shown === prev._eyeShown) return;
+                const seat = useView3dSceneStore
+                    .getState()
+                    .cameras.find((c) => c.id === shown.id);
+                if (!seat) return;
+                if (state.activeCameraId === seat.id && state.eyeLens) {
+                    setEyeWidthRef.current(shown.widthDeg);
+                    return;
+                }
+                useCameraStore.getState()._setActive(seat.id);
+                flyToSeatRef.current({ ...seat, eyeWidthDeg: shown.widthDeg });
+            }),
+        [],
+    );
+
+    // The eye button turned Human eye off: leave the spot, so drags orbit,
+    // pan and zoom again from where the head looks.
+    useEffect(
+        () =>
+            useCameraStore.subscribe((state, prev) => {
+                if (state.eyeLens || !prev.eyeLens) return;
+                if (rig.standUp()) requestDraw(INPUT_WAKE_MS);
+            }),
+        [rig],
+    );
+
     // selectCamera() from the overlay.
     useEffect(
         () =>
@@ -510,13 +782,72 @@ export default function CameraRig() {
         const raycaster = new Raycaster();
 
         const manualMove = () => {
+            if (shownKitIdRef.current === null)
+                movedBeforeKitRef.current = true;
             requestDraw(INPUT_WAKE_MS);
             // The camera is already where the Director had it, so the move
             // carries on from there.
             useDirectorStore.getState().setDirecting(false);
+            // A free view keeps the lens it had.
             const store = useCameraStore.getState();
             if (store.activeCameraId !== null) store._setActive(null);
         };
+        /** True while drags turn the head: the view sits at a Human eye camera and the lens is drawn. */
+        const seatLook = () =>
+            rig.seated &&
+            !follow.active &&
+            useCameraStore.getState().eyeLensShown();
+        /** A head turn or a seat zoom: the view stays at its camera. */
+        const lookMove = () => requestDraw(INPUT_WAKE_MS);
+        /**
+         * After a seat zoom: once the wheel or pinch rests, the listed
+         * camera in view keeps the eye's new width (the same number as its
+         * settings' Field of view). A picked seat isn't a camera.
+         */
+        let saveTimer: ReturnType<typeof setTimeout> | null = null;
+        const seatZoomed = () => {
+            lookMove();
+            const id = useCameraStore.getState().activeCameraId;
+            if (id === null) return;
+            seatZoomRef.current = seatZoomStarted(seatZoomRef.current, id);
+            if (saveTimer) clearTimeout(saveTimer);
+            saveTimer = setTimeout(() => {
+                saveTimer = null;
+                const store = useCameraStore.getState();
+                const width = rig.seatGoalFovDeg;
+                if (store.activeCameraId !== id || width === null) {
+                    seatZoomRef.current = null;
+                    return;
+                }
+                const saved = clampEyeWidth(width);
+                seatZoomRef.current = seatZoomSaved(
+                    seatZoomRef.current,
+                    id,
+                    saved,
+                );
+                store._eyeWidthZoomed(id, saved);
+            }, EYE_WIDTH_SAVE_MS);
+        };
+        /**
+         * Out of a performer's eyes with Human eye, scroll and pinch narrow
+         * or widen the eye. From behind them they move the camera in and
+         * out as usual.
+         */
+        const povEyeZoom = (ratio: number): boolean => {
+            if (
+                !povEyeZooms(
+                    useFollowStore.getState().follow?.mode,
+                    useCameraStore.getState().eyeLensShown(),
+                )
+            )
+                return false;
+            seatLens.hfovDeg = clampEyeWidth(seatLens.hfovDeg * ratio);
+            requestDraw(INPUT_WAKE_MS);
+            return true;
+        };
+        /** Radians a pixel of drag turns the head: the scene follows the pointer. */
+        const lookPerPx = () =>
+            radiansPerPixel(el.getBoundingClientRect().width, camera);
         const focus = () => useView3dSceneStore.getState().focus;
         const scheme = () => useView3dSceneStore.getState().controlScheme;
 
@@ -531,7 +862,7 @@ export default function CameraRig() {
                 -((clientY - rect.top) / rect.height) * 2 + 1,
             );
             rig.sync();
-            raycaster.setFromCamera(ndc, camera);
+            setRayFromScreen(raycaster, ndc, camera);
             const { origin, direction } = raycaster.ray;
             return {
                 o: [origin.x, origin.y, origin.z],
@@ -591,9 +922,10 @@ export default function CameraRig() {
         ): boolean => {
             rig.sync();
             const rect = el.getBoundingClientRect();
-            const v = new Vector3(...point).project(camera);
-            const x = rect.left + ((v.x + 1) / 2) * rect.width;
-            const y = rect.top + ((1 - v.y) / 2) * rect.height;
+            const v = projectToScreen(point, camera);
+            if (!v) return false;
+            const x = rect.left + ((v[0] + 1) / 2) * rect.width;
+            const y = rect.top + ((1 - v[1]) / 2) * rect.height;
             return Math.hypot(x - clientX, y - clientY) <= 1;
         };
         /**
@@ -676,6 +1008,7 @@ export default function CameraRig() {
             grab =
                 dragAction(scheme(), e) === "pan" &&
                 !rig.flying &&
+                !seatLook() &&
                 !follow.active
                     ? grabAt(e.clientX, e.clientY)
                     : null;
@@ -695,15 +1028,36 @@ export default function CameraRig() {
             moved += Math.abs(dx) + Math.abs(dy);
             if (dx === 0 && dy === 0) return;
             let changed: boolean;
+            // Looking around (a performer's eyes, a seat) takes the view from the camera lane too
+            if (follow.pov || seatLook())
+                useDirectorStore.getState().setDirecting(false);
             if (follow.pov) {
                 // Out of a performer's eyes: drag looks around, pinch zooms.
                 if (pointers.size >= 2) {
                     const [a, b] = [...pointers.values()];
                     const d = Math.hypot(a.x - b.x, a.y - b.y);
-                    changed = pinch > 0 && d > 0 && follow.zoomRatio(pinch / d);
+                    changed =
+                        pinch > 0 &&
+                        d > 0 &&
+                        (povEyeZoom(pinch / d) || follow.zoomRatio(pinch / d));
                     pinch = d;
                 } else changed = follow.lookDrag(dx, dy);
                 if (changed) requestDraw(INPUT_WAKE_MS);
+                return;
+            }
+            if (seatLook()) {
+                // At a seat every drag turns the head, and a pinch zooms the eye.
+                if (pointers.size >= 2) {
+                    const [a, b] = [...pointers.values()];
+                    const d = Math.hypot(a.x - b.x, a.y - b.y);
+                    const zoomed =
+                        pinch > 0 && d > 0 && rig.seatZoom(pinch / d);
+                    pinch = d;
+                    if (zoomed) seatZoomed();
+                    return;
+                }
+                const k = lookPerPx();
+                if (rig.lookBy(dx * k, dy * k)) lookMove();
                 return;
             }
             if (pointers.size >= 2) {
@@ -760,12 +1114,15 @@ export default function CameraRig() {
                 ((e.clientX - rect.left) / rect.width) * 2 - 1,
                 -((e.clientY - rect.top) / rect.height) * 2 + 1,
             );
+            rig.sync();
             const eye = pickSeatEye(current, camera, ndc, raycaster);
             if (!eye) return;
             endFollowRef.current();
             store.setPickMode(false);
             store._setActive(null);
             useDirectorStore.getState().setDirecting(false);
+            // A picked seat keeps the lens the view had, at the venue's width.
+            seatLens.hfovDeg = sitOptions().widthDeg;
             rig.flyTo(eye, [...current.focus], {
                 nowMs: performance.now(),
                 instant: prefersReducedMotion(),
@@ -782,29 +1139,58 @@ export default function CameraRig() {
             e.preventDefault();
             const action = wheelAction(scheme(), e);
             let changed: boolean;
+            if (follow.pov || seatLook())
+                useDirectorStore.getState().setDirecting(false);
             if (follow.pov) {
                 // Out of a performer's eyes: scroll zooms or looks around.
                 if (action === "pinch") {
                     const step =
                         wheelPixels(e.deltaY, e.deltaMode) * PINCH_ZOOM;
-                    changed = follow.zoomRatio(
-                        Math.exp(
-                            Math.max(
-                                -PINCH_MAX_STEP,
-                                Math.min(PINCH_MAX_STEP, step),
-                            ),
+                    const ratio = Math.exp(
+                        Math.max(
+                            -PINCH_MAX_STEP,
+                            Math.min(PINCH_MAX_STEP, step),
                         ),
                     );
-                } else if (action === "zoom")
-                    changed = follow.zoomWheel(
-                        wheelPixels(e.deltaY, e.deltaMode),
-                    );
-                else
+                    changed = povEyeZoom(ratio) || follow.zoomRatio(ratio);
+                } else if (action === "zoom") {
+                    const pixels = wheelPixels(e.deltaY, e.deltaMode);
+                    changed =
+                        povEyeZoom(Math.exp(pixels * ZOOM_PER_WHEEL)) ||
+                        follow.zoomWheel(pixels);
+                } else
                     changed = follow.lookDrag(
                         -wheelPixels(e.deltaX, e.deltaMode),
                         -wheelPixels(e.deltaY, e.deltaMode),
                     );
                 if (changed) requestDraw(INPUT_WAKE_MS);
+                return;
+            }
+            if (seatLook()) {
+                lastZoom = null;
+                if (action === "pinch" || action === "zoom") {
+                    const step =
+                        action === "pinch"
+                            ? Math.max(
+                                  -PINCH_MAX_STEP,
+                                  Math.min(
+                                      PINCH_MAX_STEP,
+                                      wheelPixels(e.deltaY, e.deltaMode) *
+                                          PINCH_ZOOM,
+                                  ),
+                              )
+                            : wheelPixels(e.deltaY, e.deltaMode) *
+                              ZOOM_PER_WHEEL;
+                    if (rig.seatZoom(Math.exp(step))) seatZoomed();
+                    return;
+                }
+                // A trackpad scroll turns the head as a drag would.
+                const k = lookPerPx();
+                changed = rig.lookBy(
+                    -wheelPixels(e.deltaX, e.deltaMode) * k,
+                    -wheelPixels(e.deltaY, e.deltaMode) * k,
+                );
+                if (changed) lookMove();
                 return;
             }
             // Following, zoom closes in on the performer, not the cursor.
@@ -851,6 +1237,11 @@ export default function CameraRig() {
             if (!hit || rig.flying) return;
             // A new center ends following.
             endFollowRef.current();
+            // At a seat, look at the spot instead of moving there.
+            if (seatLook()) {
+                if (rig.turnHeadTo(hit)) lookMove();
+                return;
+            }
             // The spot itself becomes the center, at its own height (a seat
             // up in the stands too), and the camera shifts with it, keeping
             // its angle and distance, above the ground.
@@ -901,10 +1292,12 @@ export default function CameraRig() {
                 followStore.toggleMode();
                 return;
             }
+            // Director Mode's Free view: back to the cameras
             if (e.key === "d" || e.key === "D") {
                 if (e.repeat || e.shiftKey) return;
+                if (!useDirectorStore.getState().free) return;
                 e.preventDefault();
-                toggleDirector();
+                backToCameras();
                 return;
             }
             const index = cameraIndexForKey(e.key);
@@ -932,24 +1325,172 @@ export default function CameraRig() {
             el.removeEventListener("contextmenu", onContextMenu);
             el.removeEventListener("dblclick", onDoubleClick);
             window.removeEventListener("keydown", onKeyDown);
+            if (saveTimer) clearTimeout(saveTimer);
         };
     }, [gl, camera, rig, follow]);
+
+    /** The smooth move being played, so its start is set up once. */
+    const smoothRef = useRef<number | null>(null);
+    /** The crossfade whose incoming camera's seat was cleared of crowd. */
+    const crowdClearedForRef = useRef<number | null>(null);
+    /**
+     * Plays a smooth move this frame: the rig glides from the outgoing camera's pose to the
+     * incoming one's, roll included. At its start the lens and its width go to the incoming
+     * camera's, blending in over the move. False when either camera can't be placed now; the cut
+     * then plays as a cut.
+     */
+    const smoothMove = (
+        transition: TransitionNow,
+        cameras: readonly CameraSeat[],
+        showMs: number,
+        playing: boolean,
+    ): boolean => {
+        const ctx = cinemaRef.current;
+        const from = transitionPose(
+            transition.from.cameraId,
+            cameras,
+            showMs,
+            ctx,
+        );
+        const to = transitionPose(transition.to.cameraId, cameras, showMs, ctx);
+        if (!from || !to) return false;
+        setPictureTransition(null);
+        if (smoothRef.current !== transition.to.cutId) {
+            smoothRef.current = transition.to.cutId;
+            const incoming = cameras.find(
+                (c) => c.id === transition.to.cameraId,
+            );
+            whileLaneCuts(() => {
+                endFollowRef.current();
+                const store = useCameraStore.getState();
+                store._setEyeLens(!!incoming && cameraLens(incoming) === "eye");
+                if (incoming) seatLens.hfovDeg = sitOptions(incoming).widthDeg;
+                store._setFocus(incoming?.focus ?? null);
+            });
+        }
+        const shown = blendPoses(from, to, easeInOutCubic(transition.t));
+        rig.jumpTo(shown.position, shown.target, shown.fovDeg, shown.rollDeg);
+        // The cut is put on again, as a cut, when the move ends
+        laneShownRef.current = null;
+        if (playing) requestDraw(100);
+        return true;
+    };
 
     // Runs before the scene's own frame work, so `kit.onFrame` (roof
     // hiding) sees this frame's camera.
     useFrame(() => {
         const now = performance.now();
-        const ctx = cinemaRef.current;
-        const pose = ctx
-            ? directedPose(useView3dSyncStore.getState().showMs(), ctx)
-            : null;
-        if (pose) {
-            // Also ends a fly-to or a coast the Director interrupted.
-            rig.jumpTo(pose.position, pose.target, pose.fovDeg);
-            return;
+        const showMs = useView3dSyncStore.getState().showMs();
+        // A transition between two cuts (fork #1524). A crossfade keeps the outgoing cut on and
+        // draws the incoming camera over it (`TransitionDraw`); a dip shows the outgoing cut, then
+        // the incoming one from the black midpoint, lens and all, under the black; a smooth move
+        // glides the rig from one to the other
+        // A transition pointed at in Preview's cut menu plays on a loop instead (`previewLoop.ts`)
+        const preview = previewTransitionAt(now);
+        const transition: TransitionNow | null = preview
+            ? preview.transition === "cut"
+                ? null
+                : (preview as TransitionNow)
+            : laneTransitionAt(showMs);
+        const cameras = useView3dSceneStore.getState().cameras;
+        const playing =
+            !!preview || useView3dSyncStore.getState().clock?.playing === true;
+        let onCut: TimedCut | null =
+            preview?.transition === "cut"
+                ? preview.t >= 0.5
+                    ? preview.to
+                    : preview.from
+                : null;
+        if (preview?.transition === "cut") requestDraw(100);
+        if (transition?.transition === "smooth") {
+            if (smoothMove(transition, cameras, showMs, playing)) return;
+        } else if (transition?.transition === "dip") {
+            const t = transition.t;
+            onCut = t >= 0.5 ? transition.to : transition.from;
+            setPictureTransition({
+                kind: "dip",
+                amount: 1 - Math.abs(2 * t - 1),
+            });
+            if (playing) requestDraw(100);
+        } else if (transition?.transition === "crossfade") {
+            onCut = transition.from;
+            const pose = transitionPose(
+                transition.to.cameraId,
+                cameras,
+                showMs,
+                cinemaRef.current,
+            );
+            const incoming = cameras.find(
+                (camera) => camera.id === transition.to.cameraId,
+            );
+            setPictureTransition(
+                pose && {
+                    kind: "crossfade",
+                    amount: transition.t,
+                    pose,
+                    eyeWidthDeg:
+                        incoming &&
+                        cameraLens(incoming) === "eye" &&
+                        useCameraStore.getState().eyeLensDrawable
+                            ? sitOptions(incoming).widthDeg
+                            : null,
+                },
+            );
+            // A camera in the stands fades in from a clear seat, as it does once on
+            if (pose && crowdClearedForRef.current !== transition.to.cutId) {
+                crowdClearedForRef.current = transition.to.cutId;
+                clearCrowdAround(pose.position);
+            }
+            if (playing) requestDraw(100);
+        } else setPictureTransition(null);
+        if (transition?.transition !== "smooth") smoothRef.current = null;
+        const cut = onCut ?? laneCutAt(showMs);
+        if (!cut) {
+            laneShownRef.current = null;
+            seatLens.snap = false;
+        } else {
+            const cameras = useView3dSceneStore.getState().cameras;
+            const shown = laneShownRef.current;
+            if (
+                !shown ||
+                shown.cutId !== cut.cutId ||
+                shown.cameraId !== cut.cameraId ||
+                shown.cameras !== cameras
+            ) {
+                const seat = cameras.find((c) => c.id === cut.cameraId);
+                // The picture changes at once at a cut, its lens too
+                const eye = !!seat && cameraLens(seat) === "eye";
+                if (eye !== useCameraStore.getState().eyeLens)
+                    seatLens.snap = true;
+                whileLaneCuts(() => {
+                    endFollowRef.current();
+                    if (seat) flyToSeatRef.current(seat, true);
+                    else {
+                        // A missing camera: a wide shot, as a free view
+                        const store = useCameraStore.getState();
+                        store._setActive(null);
+                        store._setFocus(null);
+                        store._setEyeLens(false);
+                    }
+                });
+                laneShownRef.current = {
+                    cutId: cut.cutId,
+                    cameraId: cut.cameraId,
+                    cameras,
+                    missing: !seat,
+                };
+            }
+            const ctx = cinemaRef.current;
+            if (laneShownRef.current?.missing && ctx) {
+                const pose = wideShotPose(showMs, ctx);
+                // Also ends a fly-to or a coast the lane interrupted.
+                rig.jumpTo(pose.position, pose.target, pose.fovDeg);
+                return;
+            }
         }
         follow.apply(now);
         rig.update(now);
+        if (rig.seated) seatLens.hfovDeg = rig.seatFovDeg;
         if (rig.moving || follow.easing) requestDraw(100);
     }, -1);
 
@@ -959,6 +1500,7 @@ export default function CameraRig() {
             const store = useCameraStore.getState();
             store._setActive(null);
             store.setPickMode(false);
+            store._setEyeLens(false);
             useDirectorStore.getState().setDirecting(false);
             const followStore = useFollowStore.getState();
             followStore.setPicking(false);

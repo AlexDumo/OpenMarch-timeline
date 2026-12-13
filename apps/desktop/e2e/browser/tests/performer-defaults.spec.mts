@@ -25,10 +25,10 @@ test("Show settings set how marchers move by default", async ({
     await expect(foot).toHaveText("Left foot");
     await expect(
         section.getByRole("combobox", { name: "Direction changes" }),
-    ).toHaveText("Round the corner");
+    ).toHaveText("Straight across");
     await expect(
         section.getByRole("combobox", { name: "Holding while others move" }),
-    ).toHaveText("Mark time");
+    ).toHaveText("Stand");
 
     await dot.click();
     await page.getByRole("option", { name: "Body center" }).click();

@@ -13,6 +13,7 @@ import {
     overlapArea,
     overlaps,
     rowsAround,
+    slideClear,
     type Rect,
 } from "../fieldLayers";
 import {
@@ -505,5 +506,36 @@ describe("keepOrSlide", () => {
     it("gives up (a new spot) when no slide clears them", () => {
         const all = { left: 0, top: 0, width: 747, height: 556 };
         expect(keepOrSlide(PILL, AREA, [all])).toBeNull();
+    });
+});
+
+describe("slideClear", () => {
+    const bounds = { left: 0, top: 0, width: 1000, height: 600 };
+    const chip = { left: 450, top: 8, width: 100, height: 28 };
+    const across = { x: 1, y: 0 };
+
+    it("stays where it is with nothing in the way", () => {
+        expect(slideClear(chip, across, [], bounds)).toEqual(chip);
+    });
+
+    it("slides along its edge, the nearer way, off a bar in the way", () => {
+        // A bar at the top's middle, reaching further right than left
+        const bar = { left: 420, top: 8, width: 300, height: 36 };
+        const at = slideClear(chip, across, [bar], bounds)!;
+        expect(at.top).toBe(chip.top);
+        expect(at.left + at.width + LAYER_GAP).toBeLessThanOrEqual(bar.left);
+    });
+
+    it("slides down a side edge", () => {
+        const side = { left: 8, top: 286, width: 100, height: 28 };
+        const bar = { left: 0, top: 270, width: 200, height: 60 };
+        const at = slideClear(side, { x: 0, y: 1 }, [bar], bounds)!;
+        expect(at.left).toBe(side.left);
+        expect(overlaps(at, bar)).toBe(false);
+    });
+
+    it("has no spot when the whole edge is taken", () => {
+        const wall = { left: 0, top: 0, width: 1000, height: 50 };
+        expect(slideClear(chip, across, [wall], bounds)).toBeNull();
     });
 });

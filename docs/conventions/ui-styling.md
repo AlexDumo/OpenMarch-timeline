@@ -76,10 +76,13 @@ hand:
   in toolbars and floating bars.
 - Don't build a button out of `bg-accent text-text-invert rounded-6 px-10`. Add
   extra classes through `className` so `twMerge` resolves conflicts.
-- `twMerge` doesn't know this theme's font sizes: it reads `text-body` and `text-sub`
-  as text colors. So the Button's own `text-body` loses to its variant's color and the
-  button inherits its parent's size, and a size passed through `className` removes
-  the variant's color. Append the size after the merge instead:
+- The stock `twMerge` from `tailwind-merge` doesn't know this theme's font sizes: it
+  reads `text-body` and `text-sub` as text colors. `Input`, `Select`, `UnitInput` and
+  `DragInput` merge with `packages/ui/src/components/base/twMerge.ts`, which knows them, so
+  they render at `text-body` and a size passed through `className` replaces it. `Button`
+  still uses the stock one: its own `text-body` loses to its variant's color and the
+  button inherits its parent's size, and a size passed through `className` removes the
+  variant's color. Append the size after the merge instead:
   `` `${getButtonClassName({ ... })} text-body` ``.
 - Inputs use `Input`/`Select` from `@openmarch/ui`, or their look:
   `rounded-6 border-stroke bg-fg-2 text-body`, 26 px tall when compact.
@@ -90,6 +93,10 @@ hand:
   look: `bg-fg-2 border border-stroke` when not selected, `border-accent` when
   selected.
 - Keyboard shortcuts always render through `components/ui/Shortcut.tsx`.
+- **Never put a shortcut cap inside a button** (Done, Place, Apply…): the button shows only its
+  name or icon, and its tooltip shows the shortcut (`tip={{ label, action }}` on
+  `EditorButton`, `action` on `IconButton`, `Tip` or `ShortcutTooltip`). Caps belong in
+  tooltips, menus, running text and shortcut lists (owner, 2026-11-30).
 
 ## Colors
 

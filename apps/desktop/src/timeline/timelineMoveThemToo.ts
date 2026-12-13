@@ -8,11 +8,12 @@ import {
     shapeBackedTransitionIds,
     shiftSlotDestinations,
     type SlotShift,
+    type TimelineAfterWrite,
     type TimelineEditTarget,
     type TimelineMarcherMove,
     type TimelineMoveResult,
 } from "@/db-functions/timelineMoves";
-import type { DbConnection, DbTransaction } from "@/db-functions/types";
+import type { DbConnection } from "@/db-functions/types";
 import {
     useTimelineSelectionStore,
     type PageBox,
@@ -306,6 +307,8 @@ export async function moveMarchersAndOfferFollowUp({
     afterWrite,
     writesShapes = false,
     setAll = false,
+    quiet = false,
+    beforeWrite,
 }: {
     database?: DbConnection;
     target: TimelineEditTarget;
@@ -328,16 +331,24 @@ export async function moveMarchersAndOfferFollowUp({
      * them out (a copy of a shape without them would drop them from it)
      */
     setAll?: boolean;
-    /** App data written in the same edit (`moveMarchersInTarget`) */
-    afterWrite?: (
-        tx: DbTransaction,
-        timelineId: number | null,
-    ) => Promise<void | boolean>;
+    /** App data written in the same edit (`moveMarchersInTarget`), once per move written */
+    afterWrite?: TimelineAfterWrite;
     /**
      * The edit saves shape recipes itself (the Shape tool's Place, filling a box), so placed
      * boxes aren't kept up to date around it
      */
     writesShapes?: boolean;
+    /**
+     * An agent's edit (ADR 0022): nothing is toasted or offered to the person afterwards (no
+     * Move them too, no Only Page N, no left-the-box toast). Its result says what happened.
+     */
+    quiet?: boolean;
+    /**
+     * Called inside the edit before it reads or writes anything, under the history lock; a throw
+     * rolls the edit back. Agent commands check here that the show hasn't changed since they read
+     * the positions they computed from.
+     */
+    beforeWrite?: () => void;
 }): Promise<TimelineMoveResult> {
     let start: EditStart | null = null;
     let owned: Set<number> = new Set();
@@ -365,19 +376,28 @@ export async function moveMarchersAndOfferFollowUp({
         keepLaterPages,
         keepUnchanged,
         afterWrite: membership
-            ? async (tx, timelineId) => {
+            ? async (tx, timelineId, written) => {
                   const own = afterWrite
-                      ? (await afterWrite(tx, timelineId)) !== false
+                      ? (await afterWrite(tx, timelineId, written)) !== false
                       : false;
-                  const boxes = await membership.afterWrite(tx, timelineId);
+                  const boxes = await membership.afterWrite(
+                      tx,
+                      timelineId,
+                      written,
+                  );
                   return own || boxes;
               }
             : afterWrite,
         onStart: () => {
+            beforeWrite?.();
             start = readEditStart(target, marcherIds);
             owned = ownMovers(target, marcherIds);
         },
     });
+    // The resolver's change re-reads them (`PlacedBoxesOverlay`), except where nobody moves (#455)
+    if (writesShapes) invalidatePlacedBoxes();
+    // An agent's edit says what happened in its result, never to the person
+    if (quiet) return result;
     const mark = editHistoryMark();
     toastLockedMarchers(editable.locked.length, true);
     // Clear this page's caller says who it skipped, quietly, and it offers nothing after
@@ -388,8 +408,6 @@ export async function moveMarchersAndOfferFollowUp({
     // A mid-page position that left members of the flag's shape in another move
     if (result.droppedFromShapes)
         showDroppedAtFlagToast(result.droppedFromShapes);
-    // The resolver's change re-reads them (`PlacedBoxesOverlay`), except where nobody moves (#455)
-    if (writesShapes) invalidatePlacedBoxes();
     if (membership && membership.leaves.length > 0)
         showLeftBoxToast(membership.leaves, (refill, save) =>
             moveMarchersAndOfferFollowUp({
