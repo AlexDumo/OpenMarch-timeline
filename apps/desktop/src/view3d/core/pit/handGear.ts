@@ -1,9 +1,10 @@
 /**
- * The mallets a front ensemble player holds while playing (owner, 2026-12-13): one keyboard
- * mallet in each hand, a birch shaft and a round yarn head, leaving the fist forward and a little
- * in and down so the heads rest just above the bars. Built in the body's frame (class 1.00) at
- * the playing pose (`PIT_PLAYING` in `instruments/holds.ts`), each riding its own hand, so they
- * follow the hands wherever the arms are. Pure: no three.js.
+ * What a front ensemble player holds while playing (owner, 2026-12-13), by the instrument's gear
+ * (`PitGear` in `catalog.ts`): a keyboard mallet in each hand, a birch shaft and a round yarn
+ * head, or a hickory drum stick in each hand, tapering to a bead tip. Each leaves the fist
+ * forward and a little in and down, so a mallet's head rests just above the bars. Built in the
+ * body's frame (class 1.00) at the playing pose (`PIT_PLAYING` in `instruments/holds.ts`), each
+ * riding its own hand, so they follow the hands wherever the arms are. Pure: no three.js.
  */
 import { PIT_PLAYING, type ArmTargets } from "../instruments/holds";
 import {
@@ -21,6 +22,8 @@ import {
 /** sRGB: the birch shaft and the dark yarn head. */
 export const MALLET_SHAFT_COLOR = 0xd8b98c;
 export const MALLET_HEAD_COLOR = 0x2c2f3a;
+/** sRGB: a drum stick's hickory. */
+export const STICK_COLOR = 0xe2c596;
 
 /** Where the shaft passes through the fist: this far up the fingers from the wrist. */
 const GRIP = 0.065;
@@ -90,4 +93,44 @@ function mallet(side: "left" | "right", segments: number): Piece[] {
 /** Both mallets, each riding its hand. */
 export function pitMallets(): Piece[] {
     return [...mallet("right", 8), ...mallet("left", 8)];
+}
+
+/** A drum stick's length (a 5A: 16 inches), and how much of it is behind the fist. */
+export const STICK_LENGTH = 0.406;
+const STICK_BUTT = 0.11;
+
+/**
+ * One hand's drum stick, along the mallet's line: a hickory 5A, round at the butt, tapering
+ * from about two thirds of the way along to a small bead tip.
+ */
+function stick(side: "left" | "right", segments: number): Piece[] {
+    const { grip, along } = malletLine(side);
+    const r = 0.0073;
+    // (radius, distance along from the butt)
+    const profile: [number, number][] = [
+        [0.0001, 0],
+        [r * 0.85, 0.0005],
+        [r, 0.004],
+        [r, STICK_LENGTH * 0.66],
+        [0.0035, STICK_LENGTH - 0.022],
+        [0.0026, STICK_LENGTH - 0.012],
+        [0.0045, STICK_LENGTH - 0.007],
+        [0.0035, STICK_LENGTH - 0.0015],
+        [0.0001, STICK_LENGTH],
+    ];
+    const butt = at(grip, along, -STICK_BUTT);
+    const piece = transformPiece(
+        smoothLathe(profile, segments, PART_WOOD),
+        frameAt(butt, along, [0, 1, 0]),
+    );
+    const bone = side === "right" ? "handR" : "handL";
+    return colorPieces([piece], () => STICK_COLOR).map((p) => ({
+        ...p,
+        bone,
+    }));
+}
+
+/** Both drum sticks, each riding its hand. */
+export function pitSticks(): Piece[] {
+    return [...stick("right", 8), ...stick("left", 8)];
 }

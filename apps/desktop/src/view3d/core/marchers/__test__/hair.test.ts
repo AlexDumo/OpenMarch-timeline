@@ -1,15 +1,18 @@
 import { describe, expect, it } from "vitest";
 import {
     HAIR_COLORS,
+    HAIR_STYLES,
+    WORN_HAIR_STYLES,
     hairColor,
-    hairPiece,
+    hairPieces,
+    hairStyleFor,
     hairlineAt,
     wearsHair,
 } from "../hair";
 import { SKIN_TONES, sectionUniform } from "../looks";
 
-describe("hairPiece", () => {
-    const hair = hairPiece();
+describe("hairPieces", () => {
+    const [hair] = hairPieces();
     const points: [number, number, number][] = [];
     for (let i = 0; i < hair.positions.length; i += 3)
         points.push([
@@ -49,6 +52,56 @@ describe("hairPiece", () => {
                 (hair.positions[i + 2] + 0.004) * hair.normals[i + 2];
             expect(out).toBeGreaterThan(-1e-9);
         }
+    });
+});
+
+describe("hair styles", () => {
+    it.each(HAIR_STYLES)(
+        "%s rides the head, over the skull, faces out",
+        (style) => {
+            const pieces = hairPieces(style);
+            for (const p of pieces) {
+                expect(p.bone).toBe("head");
+                expect(p.indices.length).toBeGreaterThan(0);
+                const ys: number[] = [];
+                for (let i = 1; i < p.positions.length; i += 3)
+                    ys.push(p.positions[i]);
+                // never above a hand's breadth over the crown (1.80), never below the jaw
+                expect(Math.max(...ys)).toBeLessThan(1.86);
+                expect(Math.min(...ys)).toBeGreaterThan(1.55);
+            }
+            // the shell's normals face out from the skull
+            const [shell] = pieces;
+            for (let i = 0; i < shell.positions.length; i += 3) {
+                const out =
+                    shell.positions[i] * shell.normals[i] +
+                    (shell.positions[i + 1] - 1.7) * shell.normals[i + 1] +
+                    (shell.positions[i + 2] + 0.004) * shell.normals[i + 2];
+                expect(out).toBeGreaterThan(-1e-9);
+            }
+        },
+    );
+
+    it("keeps every style's hair off the eyes", () => {
+        // the eyes span y 1.659–1.697 at the face's front
+        for (const style of HAIR_STYLES)
+            for (const p of hairPieces(style))
+                for (let i = 0; i < p.positions.length; i += 3) {
+                    const [x, y, z] = p.positions.slice(i, i + 3);
+                    if (z > 0.07 && Math.abs(x) < 0.05)
+                        expect(y, style).toBeGreaterThan(1.7);
+                }
+    });
+
+    it("draws a performer's style the same every time, from the styles worn", () => {
+        for (let seed = 0; seed < 50; seed++) {
+            expect(hairStyleFor(seed)).toBe(hairStyleFor(seed));
+            expect(WORN_HAIR_STYLES).toContain(hairStyleFor(seed));
+        }
+        const drawn = new Set(
+            Array.from({ length: 200 }, (_, s) => hairStyleFor(s, HAIR_STYLES)),
+        );
+        expect(drawn.size).toBe(HAIR_STYLES.length);
     });
 });
 

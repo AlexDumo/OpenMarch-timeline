@@ -1,6 +1,6 @@
 /**
  * Small pieces some performers wear or hold, apart from their instruments: the
- * front ensemble's mallets while they play (`core/pit/mallets.ts`) and short
+ * front ensemble's mallets and sticks while they play (`core/pit/handGear.ts`) and short
  * hair on a bare head (`core/marchers/hair.ts`). One instanced mesh per piece
  * for the whole band, skinned from the composer's bones like the
  * instruments, each instance riding its slot. A slot draws its piece only

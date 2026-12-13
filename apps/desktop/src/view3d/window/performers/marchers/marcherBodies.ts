@@ -58,8 +58,16 @@ import type { BlobLight } from "@/view3d/core/environment";
 import { BlobShadows } from "./blobShadows";
 import { STAND_Y } from "../performerData";
 import { PIT_PLAYING, holdId } from "@/view3d/core/instruments/holds";
-import { pitMallets } from "@/view3d/core/pit/mallets";
-import { hairColor, hairPiece, wearsHair } from "@/view3d/core/marchers/hair";
+import { pitMallets, pitSticks } from "@/view3d/core/pit/handGear";
+import type { PitGear } from "@/view3d/core/pit/catalog";
+import type { Piece } from "@/view3d/core/instruments/mesh";
+import {
+    hairColor,
+    hairPieces,
+    hairStyleFor,
+    wearsHair,
+    type HairStyle,
+} from "@/view3d/core/marchers/hair";
 import type { LoadedBody } from "./marcherAssets";
 import {
     bodyFrames,
@@ -359,12 +367,18 @@ export class MarcherBodies {
     private readonly silks: SilkSet | null;
     /** The shakos' plumes, one mesh for the band (`plumeSet.ts`). */
     private readonly plumes: PlumeSet | null = null;
-    /** The pit's mallets, in the hands of the slots playing (`setPlaying`). */
+    /** The pit's mallets and sticks, in the hands of the slots playing what they play (`setPlaying`, `setGear`). */
     private readonly mallets: WornSet;
-    /** Short hair on the bare heads, at high quality (`core/marchers/hair.ts`). */
-    private readonly hair: WornSet | null;
-    /** Per slot: 1 while it plays a pit instrument (`setPlaying`). */
+    private readonly sticks: WornSet;
+    /** Short hair on the bare heads, one set per style, at high quality (`core/marchers/hair.ts`). */
+    private readonly hair: WornSet[];
+    /** Per slot: 1 while it holds the pit's playing pose (`setPlaying`). */
     private readonly playingOf: Uint8Array;
+    /** Per slot: what its hands hold at the instrument it stands at (`setGear`): 0 nothing, 1 mallets, 2 sticks. */
+    private readonly gearOf: Uint8Array;
+    /** Per slot, this frame: whether it draws mallets, and sticks. */
+    private readonly malletsShown: Uint8Array;
+    private readonly sticksShown: Uint8Array;
     private readonly blockSource: THREE.BufferGeometry | null = null;
     /** Blob shadows at the feet (`blobShadows.ts`). */
     private readonly contact: BlobShadows;
@@ -500,47 +514,69 @@ export class MarcherBodies {
             flagTiles,
         );
         this.playingOf = new Uint8Array(looks.length);
+        this.gearOf = new Uint8Array(looks.length);
+        this.malletsShown = new Uint8Array(looks.length);
+        this.sticksShown = new Uint8Array(looks.length);
         // pieces built in the body's frame at the playing pose: the mallets in its hands, hair at bind
         const skeleton = anyBody.mesh.skeleton;
         const onBody = bodyFrames(skeleton, poseArms(skeleton, PIT_PLAYING));
-        this.mallets = this.buildMallets(onBody, looks.length);
-        this.hair = quality === "high" ? this.buildHair(onBody, looks) : null;
+        [this.mallets, this.sticks] = this.buildGear(onBody, looks.length);
+        this.hair = quality === "high" ? this.buildHair(onBody, looks) : [];
     }
 
-    /** The mallets, one per hand, for any slot that may play: drawn only while it does. */
-    private buildMallets(onBody: BodyFrames, count: number): WornSet {
+    /** The mallets and the sticks, one per hand, for any slot that may play: drawn only while it does. */
+    private buildGear(onBody: BodyFrames, count: number): [WornSet, WornSet] {
         const material = instrumentMaterial(this.composer);
         this.materials.push(material);
-        const source = piecesGeometry(pitMallets(), onBody);
         const slots = Array.from({ length: count }, (_, i) => i);
-        const set = new WornSet(source, slots, material, "view3d-mallets");
-        this.group.add(set.mesh);
-        return set;
+        const set = (pieces: Piece[], name: string) => {
+            const source = piecesGeometry(pieces, onBody);
+            const worn = new WornSet(source, slots, material, name);
+            this.group.add(worn.mesh);
+            return worn;
+        };
+        return [
+            set(pitMallets(), "view3d-mallets"),
+            set(pitSticks(), "view3d-sticks"),
+        ];
     }
 
     /**
      * Short hair on every slot whose look wears no hat (`wearsHair`), each
-     * in its own color; null when every head is covered. Not on the block
+     * in its own style and color: one set per style worn. Not on the block
      * bodies, whose head is a box.
      */
     private buildHair(
         onBody: BodyFrames,
         looks: readonly MarcherSlotLook[],
-    ): WornSet | null {
-        const slots: number[] = [];
-        const colors: number[] = [];
+    ): WornSet[] {
+        const byStyle = new Map<
+            HairStyle,
+            { slots: number[]; colors: number[] }
+        >();
         looks.forEach((l, slot) => {
             if (!wearsHair(l.uniform)) return;
-            slots.push(slot);
-            colors.push(hairColor(l.body.skinTone, slot));
+            const style = hairStyleFor(slot);
+            let worn = byStyle.get(style);
+            if (!worn) byStyle.set(style, (worn = { slots: [], colors: [] }));
+            worn.slots.push(slot);
+            worn.colors.push(hairColor(l.body.skinTone, slot));
         });
-        if (slots.length === 0) return null;
+        if (byStyle.size === 0) return [];
         const material = hairMaterial(this.composer);
         this.materials.push(material);
-        const source = piecesGeometry([hairPiece()], onBody);
-        const set = new WornSet(source, slots, material, "view3d-hair", colors);
-        this.group.add(set.mesh);
-        return set;
+        return [...byStyle].map(([style, { slots, colors }]) => {
+            const source = piecesGeometry(hairPieces(style), onBody);
+            const set = new WornSet(
+                source,
+                slots,
+                material,
+                `view3d-hair-${style}`,
+                colors,
+            );
+            this.group.add(set.mesh);
+            return set;
+        });
     }
 
     /**
@@ -656,8 +692,9 @@ export class MarcherBodies {
         return (
             this.entries.length +
             (this.plumes?.drawCalls ?? 0) +
-            (this.hair ? 1 : 0) +
+            this.hair.length +
             (this.mallets.mesh.count > 0 ? 1 : 0) +
+            (this.sticks.mesh.count > 0 ? 1 : 0) +
             (this.horns?.drawCalls ?? 0) +
             (this.silks?.drawCalls ?? 0)
         );
@@ -673,9 +710,20 @@ export class MarcherBodies {
         this.composer.writeFeet(slot, clip);
     }
 
-    /** Whether slot `slot` plays a pit instrument now: its hands hold the mallets. */
+    /** Whether slot `slot` holds the pit's playing pose now: its hands hold what its instrument is played with (`setGear`). */
     setPlaying(slot: number, playing: boolean): void {
         this.playingOf[slot] = playing ? 1 : 0;
+    }
+
+    /**
+     * What each slot's hands would hold at the instrument it stands at:
+     * `players[slot]`, from `assignPlayers`, indexes `spots` (−1 none).
+     */
+    setGear(spots: readonly { gear: PitGear }[], players: Int32Array): void {
+        for (let i = 0; i < this.gearOf.length; i++) {
+            const gear = players[i] >= 0 ? spots[players[i]]?.gear : null;
+            this.gearOf[i] = gear === "mallets" ? 1 : gear === "sticks" ? 2 : 0;
+        }
     }
 
     /** Sets what slot `slot`'s Horn/Equipment channel plays; null follows the Feet. */
@@ -804,14 +852,28 @@ export class MarcherBodies {
             mesh.instanceMatrix.needsUpdate = true;
         }
         this.plumes?.writeFrame(xz, heading, placed, this.scaleOf, lift);
-        this.hair?.writeFrame(xz, heading, placed, this.scaleOf, lift, null);
+        for (const set of this.hair)
+            set.writeFrame(xz, heading, placed, this.scaleOf, lift, null);
+        for (let i = 0; i < this.playingOf.length; i++) {
+            const gear = this.playingOf[i] ? this.gearOf[i] : 0;
+            this.malletsShown[i] = gear === 1 ? 1 : 0;
+            this.sticksShown[i] = gear === 2 ? 1 : 0;
+        }
         this.mallets.writeFrame(
             xz,
             heading,
             placed,
             this.scaleOf,
             lift,
-            this.playingOf,
+            this.malletsShown,
+        );
+        this.sticks.writeFrame(
+            xz,
+            heading,
+            placed,
+            this.scaleOf,
+            lift,
+            this.sticksShown,
         );
         this.horns?.writeFrame(
             xz,
@@ -842,8 +904,9 @@ export class MarcherBodies {
             mesh.dispose();
         }
         this.plumes?.dispose();
-        this.hair?.dispose();
+        for (const set of this.hair) set.dispose();
         this.mallets.dispose();
+        this.sticks.dispose();
         this.horns?.dispose();
         this.silks?.dispose();
         for (const m of this.materials) m.dispose();

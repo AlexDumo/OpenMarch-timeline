@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { MALLET_HEAD_RADIUS, malletLine, pitMallets } from "../mallets";
+import {
+    MALLET_HEAD_RADIUS,
+    STICK_LENGTH,
+    malletLine,
+    pitMallets,
+    pitSticks,
+} from "../handGear";
 import { PLAYING_SPOT_STANDOFF_M } from "../playingSpot";
 import { bounds } from "@/view3d/core/instruments/mesh";
 
@@ -37,5 +43,24 @@ describe("pitMallets", () => {
         expect(bounds(left).min[0]).toBeGreaterThan(0);
         for (const p of pieces)
             expect(p.colors).toHaveLength(p.positions.length);
+    });
+});
+
+describe("pitSticks", () => {
+    it("puts a 16-inch stick in each hand, ahead of the fist, mirrored", () => {
+        const pieces = pitSticks();
+        expect(pieces.map((p) => p.bone)).toEqual(["handR", "handL"]);
+        const [r, l] = pieces.map((p) => bounds([p]));
+        expect(r.max[0]).toBeLessThan(0);
+        expect(l.min[0]).toBeGreaterThan(0);
+        expect(r.max[0]).toBeCloseTo(-l.min[0], 5);
+        const span = Math.hypot(
+            r.max[0] - r.min[0],
+            r.max[1] - r.min[1],
+            r.max[2] - r.min[2],
+        );
+        expect(span).toBeGreaterThan(STICK_LENGTH * 0.95);
+        // most of it ahead of the grip
+        expect(r.max[2]).toBeGreaterThan(malletLine("right").grip[2] + 0.25);
     });
 });
