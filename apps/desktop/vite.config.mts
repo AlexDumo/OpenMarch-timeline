@@ -101,9 +101,6 @@ export default defineConfig(({ command }) => {
                     entry: [
                         "electron/database/convertOnOpenWorker.ts",
                         "electron/database/reportCopyWorker.ts",
-                        // The agents relay as a plain Node script, for Claude Desktop's
-                        // `.mcpb` bundle (ADR 0022)
-                        "electron/main/agents/relayNode.ts",
                     ],
                     onstart() {
                         // Each conversion starts a fresh worker, so a rebuild needs no restart.
@@ -128,6 +125,41 @@ export default defineConfig(({ command }) => {
                                             : {},
                                     ),
                                 ),
+                            },
+                        },
+                    },
+                },
+                {
+                    // The agents relay as a plain Node script, for Claude Desktop's `.mcpb`
+                    // bundle (ADR 0022). `writeMcpbBundle` packs only `relayNode.js`, so it is
+                    // built alone and must be one self-contained file: built with the workers,
+                    // it imported a shared `rolldown-runtime-*.js` chunk the bundle left out.
+                    entry: "electron/main/agents/relayNode.ts",
+                    onstart() {
+                        // Claude Desktop starts the relay itself, so a rebuild needs no restart.
+                    },
+                    vite: {
+                        resolve: {
+                            alias: electronAlias,
+                        },
+                        build: {
+                            sourcemap,
+                            minify: isBuild,
+                            outDir: "dist-electron/relay",
+                            rollupOptions: {
+                                external: [
+                                    "electron",
+                                    "node",
+                                    "node:sqlite",
+                                ].concat(
+                                    Object.keys(
+                                        "dependencies" in pkg
+                                            ? pkg.dependencies
+                                            : {},
+                                    ),
+                                ),
+                                // One file, never a chunk beside it
+                                output: { codeSplitting: false },
                             },
                         },
                     },
