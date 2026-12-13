@@ -116,6 +116,7 @@ let members = membersOf(box);
 const editorSays = (reaches: boolean): FieldModePress => ({
     reachesInside: () => reaches,
     isMac: false,
+    onDot: () => false,
 });
 
 beforeEach(() => {
@@ -243,6 +244,7 @@ describe("the selected box's field mode and reach inside", () => {
         const onMac: FieldModePress = {
             reachesInside: () => false,
             isMac: true,
+            onDot: () => false,
         };
         const pulling = mode();
         const keys = { meta: true };

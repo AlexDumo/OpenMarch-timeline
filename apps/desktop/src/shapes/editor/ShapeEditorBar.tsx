@@ -683,6 +683,7 @@ function ShapeEditorBar({
                                     live={live}
                                     canRecalculate={target.recalculate !== null}
                                     byHand={target.byHand !== undefined}
+                                    fit={target.order?.current === "fit"}
                                 />
                             )}
                         </span>
@@ -893,9 +894,11 @@ function ShapeEditorBar({
                                 byHand={target.byHand !== undefined}
                                 inOrder={
                                     target.order !== undefined &&
+                                    target.order.current !== "fit" &&
                                     target.order.current !== "nearest" &&
                                     target.order.current !== "hand"
                                 }
+                                fit={target.order?.current === "fit"}
                                 empty={target.empty}
                                 asIs={kind.asIs === true}
                                 hidden={picking}
@@ -904,9 +907,9 @@ function ShapeEditorBar({
                     </>
                 )}
             </div>
-            {/* Picking who goes where by hand, in place of the rows above: the option, which
-                shape, what waits, Done (09-who-goes-where.md) */}
-            {picking && <PickBar />}
+            {/* Picking who goes where by hand, in place of the rows above: the Who goes where
+                menu, Preview, Undo, Done (09-who-goes-where.md) */}
+            {picking && <PickBar target={target} />}
             {/* Why it can't be edited now, under its greyed-out controls */}
             {locked && <ShapeLockedNote reason={locked} />}
             {/* An open paste that doesn't fit says so here, beside Place (#961) */}
@@ -1324,16 +1327,43 @@ const RatioLockButton = memo(function RatioLockButton({
     );
 });
 
+/** What Recalculate does where no order along a line is followed: by Best fit, or by least travel */
+const recalculateTitle = (fit: boolean): string =>
+    fit
+        ? tolgee.t(
+              "shapes.edit.recalculate.titleFit",
+              "Recalculate who goes where, by best fit",
+          )
+        : tolgee.t(
+              "shapes.edit.recalculate.title",
+              "Recalculate who goes where, by least travel",
+          );
+
+/** Why Recalculate has nothing to do there: who goes where is that answer already */
+const recalculateAlready = (fit: boolean): string =>
+    fit
+        ? tolgee.t(
+              "shapes.edit.recalculate.alreadyFit",
+              "Who goes where is already the best fit",
+          )
+        : tolgee.t(
+              "shapes.edit.recalculate.already",
+              "Who goes where is already least travel",
+          );
+
 /** Recalculate on a mirrored paste's editor, as on any shape's (Paste mirrored) */
 const MirrorRecalculate = memo(function MirrorRecalculate({
     live: target,
     canRecalculate,
     byHand,
+    fit,
 }: {
     live: ShapeEditTarget;
     canRecalculate: boolean;
     /** Who goes where is By hand: Recalculate keeps it, and says so */
     byHand: boolean;
+    /** Who goes where is Best fit, not least travel */
+    fit: boolean;
 }) {
     const look = useActionLook(canRecalculate);
     return (
@@ -1341,19 +1371,13 @@ const MirrorRecalculate = memo(function MirrorRecalculate({
             <IconButton
                 label={
                     canRecalculate
-                        ? tolgee.t(
-                              "shapes.edit.recalculate.title",
-                              "Recalculate who goes where, by least travel",
-                          )
+                        ? recalculateTitle(fit)
                         : byHand
                           ? tolgee.t(
                                 "shapes.edit.recalculate.byHand",
                                 "Who goes where is set by hand, so Recalculate keeps it. Change it in the Who goes where menu.",
                             )
-                          : tolgee.t(
-                                "shapes.edit.recalculate.already",
-                                "Who goes where is already least travel",
-                            )
+                          : recalculateAlready(fit)
                 }
                 disabled={!canRecalculate}
                 action="shapeRecalculate"
@@ -1526,6 +1550,7 @@ const RecalculateControl = memo(function RecalculateControl({
     canRecalculate,
     byHand,
     inOrder,
+    fit,
     empty,
 }: {
     live: ShapeEditTarget;
@@ -1534,6 +1559,8 @@ const RecalculateControl = memo(function RecalculateControl({
     byHand: boolean;
     /** Who goes where follows a Line's order (Keep order or Reverse, #528), not least travel */
     inOrder: boolean;
+    /** Who goes where is Best fit, not least travel */
+    fit: boolean;
     empty: number;
 }) {
     const recalculateLook = useActionLook(canRecalculate);
@@ -1547,10 +1574,7 @@ const RecalculateControl = memo(function RecalculateControl({
                                   "shapes.edit.recalculate.titleInOrder",
                                   "Recalculate who goes where, in order along the line",
                               )
-                            : tolgee.t(
-                                  "shapes.edit.recalculate.title",
-                                  "Recalculate who goes where, by least travel",
-                              )
+                            : recalculateTitle(fit)
                         : byHand
                           ? tolgee.t(
                                 "shapes.edit.recalculate.byHand",
@@ -1566,10 +1590,7 @@ const RecalculateControl = memo(function RecalculateControl({
                                     "shapes.edit.recalculate.alreadyInOrder",
                                     "Who goes where is already in order along the line",
                                 )
-                              : tolgee.t(
-                                    "shapes.edit.recalculate.already",
-                                    "Who goes where is already least travel",
-                                )
+                              : recalculateAlready(fit)
                 }
                 disabled={!canRecalculate}
                 action="shapeRecalculate"
@@ -1901,6 +1922,7 @@ const MoveControls = memo(function MoveControls({
     canRecalculate,
     byHand,
     inOrder,
+    fit,
     empty,
     asIs,
     hidden,
@@ -1912,6 +1934,7 @@ const MoveControls = memo(function MoveControls({
     canRecalculate: boolean;
     byHand: boolean;
     inOrder: boolean;
+    fit: boolean;
     empty: number;
     /** Who stands where is part of the shape (a group, #603): no Recalculate */
     asIs: boolean;
@@ -1930,6 +1953,7 @@ const MoveControls = memo(function MoveControls({
                         canRecalculate={canRecalculate}
                         byHand={byHand}
                         inOrder={inOrder}
+                        fit={fit}
                         empty={empty}
                     />
                 )}
