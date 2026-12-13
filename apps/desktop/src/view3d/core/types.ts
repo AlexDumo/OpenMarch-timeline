@@ -302,6 +302,14 @@ export interface KitResult {
      * night (`field/lightPools.ts`). Absent: the field is lit evenly.
      */
     lamps?: readonly FieldLamp[];
+    /**
+     * The lamp heads whose beams show in the air with Extra effects on
+     * (`post/extraEffects.ts`), kit-root space, for a kit whose spot lights
+     * stand in for a grid of fittings and so hang where no fitting does.
+     * They glow while any of the kit's spots is lit. Absent: the lit spots
+     * themselves.
+     */
+    hazeLamps?: readonly FieldLamp[];
     /** Applies a preset; ignores ones not in `lightingPresets`. */
     setLighting(preset: LightingPreset): void;
     /**

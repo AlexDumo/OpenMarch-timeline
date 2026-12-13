@@ -40,6 +40,7 @@ import {
     ROOF,
     ROOF_WALL_FOOT,
     canLayout,
+    hazeCans,
     flagLeft,
     roofDeckY,
     speakerLayout,
@@ -456,5 +457,24 @@ describe("nightpound overhead budget", () => {
     it("disposes cleanly", () => {
         const { parts } = overhead("high");
         expect(() => parts.forEach((part) => part.dispose())).not.toThrow();
+    });
+});
+
+describe("hazeCans", () => {
+    it("names eight cans over the floor, each a real fitting, none twice", () => {
+        const cans = hazeCans();
+        const all = canLayout().map((can) => can.position.join());
+        expect(cans).toHaveLength(8);
+        expect(new Set(cans.map((can) => can.position.join())).size).toBe(8);
+        for (const can of cans) {
+            expect(can.floor).toBe(true);
+            expect(all).toContain(can.position.join());
+        }
+    });
+
+    it("spreads them over both halves of the floor", () => {
+        const cans = hazeCans();
+        expect(cans.filter((can) => can.position[0] < 0)).toHaveLength(4);
+        expect(cans.filter((can) => can.position[0] > 0)).toHaveLength(4);
     });
 });

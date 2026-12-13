@@ -183,3 +183,27 @@ export const OVERHEAD_CLEARANCE = 9.75;
 export function underNightpoundRoof(y: number): boolean {
     return y < ROOF.chordY;
 }
+
+/**
+ * The cans whose beams the air shows with Extra effects on: the ones over
+ * the floor nearest a 4 by 2 grid of spots on it, each aimed straight down.
+ * Eight, because the haze pass draws no more (`post/extraEffects.ts`). Pure.
+ */
+export function hazeCans(): CanLight[] {
+    const cans = canLayout().filter((can) => can.floor);
+    const picked = new Set<CanLight>();
+    for (const fx of [-0.75, -0.25, 0.25, 0.75])
+        for (const fz of [-0.5, 0.5]) {
+            const x = fx * AREA.halfX;
+            const z = fz * AREA.halfZ;
+            let best: CanLight | undefined;
+            let bestD = Infinity;
+            for (const can of cans) {
+                if (picked.has(can)) continue;
+                const d = Math.hypot(can.position[0] - x, can.position[2] - z);
+                if (d < bestD) [best, bestD] = [can, d];
+            }
+            if (best) picked.add(best);
+        }
+    return [...picked];
+}

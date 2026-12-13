@@ -11,6 +11,7 @@ import { buildDrape } from "./nightpound/drape";
 import { buildFloor } from "./nightpound/floor";
 import { buildLighting } from "./nightpound/lighting";
 import { buildRoof } from "./nightpound/roof";
+import { hazeCans } from "./nightpound/roofPlan";
 import { buildScoreboard } from "./nightpound/scoreboard";
 import {
     SEAT_PITCH,
@@ -122,6 +123,11 @@ export const buildNightpound: KitBuilder = ({ footprint, params, quality }) => {
         lightingPresets: [...NIGHTPOUND_PRESETS],
         defaultLighting,
         lightingVenue: "nightpound",
+        hazeLamps: hazeCans().map(({ position: [x, y, z] }) => ({
+            position: toWorld([x, y, z]),
+            target: toWorld([x, 0, z]),
+            power: 1,
+        })),
         setLighting,
         setShowCredits(credits) {
             parts.filter(showsCredits).forEach((p) => p.setCredits(credits));
