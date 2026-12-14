@@ -331,7 +331,8 @@ export type WalkEndReason =
     /**
      * The member doesn't stand on its spot where the walk starts, or its end spot was moved off
      * where the walk ends (or, where the designer's mark there owns the end spots, off its spot
-     * in that mark): dragged off at either end
+     * in that mark): dragged off at either end. A member of a line rippled onto a shape whose end
+     * spot is moved off the shape leaves its trail for the same reason (`shapeOntoUpkeep.ts`)
      */
     | "offSpot"
     /**
