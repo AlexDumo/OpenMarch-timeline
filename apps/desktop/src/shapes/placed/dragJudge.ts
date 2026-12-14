@@ -5,6 +5,7 @@ import {
     PLACED_KINDS,
     boxesAt,
     isUngrouped,
+    membersHere,
     membershipAfter,
     movedBox,
     onSpot,
@@ -175,8 +176,9 @@ export function judgeDrag({
 /**
  * Rule 1 on one shape. At its own count, a spot is filled only by its member or by a member moved
  * with it: the spots of members the drag didn't move are kept for them. Basic's refused moves
- * count when the shape moves whole with them (the refused members then leave it); otherwise the
- * shape is judged on the moves written.
+ * count when more than half of the members standing in the shape moved and the shape moves whole
+ * with them (the refused members then leave it); otherwise the shape is judged on the moves
+ * written, so members Basic didn't move stay in it.
  */
 function verdictOn(box: PlacedBox, drag: DragReading): DragVerdict {
     const reserved =
@@ -190,7 +192,9 @@ function verdictOn(box: PlacedBox, drag: DragReading): DragVerdict {
     const asked = box.recipe.members.filter((m) =>
         drag.refused.has(m.marcherId),
     );
-    if (asked.length > 0) {
+    const standing = membersHere(box);
+    const movers = standing.filter((m) => drag.moved.has(m.marcherId)).length;
+    if (asked.length > 0 && movers * 2 > standing.length) {
         const change = membershipAfter(
             box,
             new Map([...drag.moved, ...drag.refused]),

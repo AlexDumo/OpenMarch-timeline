@@ -1173,10 +1173,12 @@ showed rings for them, or vanished when nobody was on their own spot (`boxesAt`,
      kept as holes); or some stand on each other's spots (they **traded**, which reads whole). At
      the shape's own count only marchers moved together trade: one dragged onto the spot of a
      member the drag didn't move, an away member's included, is pulled out, as before. A mark its
-     shape has since replaced gets no verdict. Basic's locked members aren't moved: the shape is
-     judged on where they were asked to go, so when everyone standing in it was asked to move
-     the same way it moves, and the locked members leave it (they stay where they stand, as
-     Basic's toast says).
+     shape has since replaced gets no verdict. Basic's locked members aren't moved. When more
+     than half of the members standing in the shape were moved, it is judged on where the locked
+     members were asked to go: if everyone standing in it was asked to move the same way, it
+     moves, and the locked members leave it (they stay where they stand, as Basic's toast says).
+     Otherwise it is judged on the moves written, so the members who didn't move, locked ones
+     included, keep the shape.
   2. **Every mark the drag reached is re-fitted at its own count.** A dragged marcher **lands** at
      the count its new spot starts at: the playhead; its hold's start, when the start flag is
      before the hold and the whole hold moves; 0 for a starting spot. It stands there until the
@@ -1240,9 +1242,10 @@ showed rings for them, or vanished when nobody was on their own spot (`boxesAt`,
   none.
 - `membershipRule.test.ts` (§9.3, Drags): every row of `membership-rule.md`'s matrix by its model
   id, on the database through the drag write, each checking one mark per shape per count and that
-  one undo and one redo restore the marks exactly; the review's cases R1–R7 (trades with only
-  some members Held, a group over members of a shape dragged whole, a drag onto an away member's
-  spot at the shape's own and a carried count, a whole drag with a member away); then a move
+  one undo and one redo restore the marks exactly; rows R1–R7 and N1–N1b for cases the model
+  leaves out (trades with only some members Held, a group over members of a shape dragged whole,
+  a drag onto an away member's spot at the shape's own and a carried count, a whole drag with a
+  member away, Basic whole drags with seven and with four of eight members locked); then a move
   cutting into a standing span, a higher layer's move at the playhead, a higher layer's move
   inside the hold before the playhead, an isolated move's edit and Basic's locks.
   `membershipRuleFuzz.test.ts`: the rule's ten invariants over random shows, for both options of
@@ -1250,8 +1253,8 @@ showed rings for them, or vanished when nobody was on their own spot (`boxesAt`,
   on its spot, but in a mark that moved with more than half of those standing in it, and for
   Basic's locked members), plus who may leave a mark,
   rule 1's move and own-count verdicts, groups over standing members, walks written with no
-  upkeep and Basic's locks. `timelineE2eFuzz.test.ts` runs the rule on half of its Basic edits
-  inside a turn. `membershipRuleCost.test.ts`: 200 members by 20 marks, all Held, dragged whole
+  upkeep and Basic's locks on one or most of the dragged marchers. `timelineE2eFuzz.test.ts` runs
+  the rule on half of its Basic edits inside a turn. `membershipRuleCost.test.ts`: 200 members by 20 marks, all Held, dragged whole
   from before the hold, moves every mark in place and adds none.
 - Browser scenarios: Basic mid-page position then a shape at the flag lists everyone; in Expert,
   a shape whose members arrive in two moves is selected from its mark, edited, and refused while

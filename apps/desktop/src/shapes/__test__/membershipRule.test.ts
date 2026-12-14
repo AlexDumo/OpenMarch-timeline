@@ -47,10 +47,10 @@ import type { ShapeContext, XY } from "../types";
  * the show's marchers in order. Every row also checks that no shape has two marks at one count,
  * and that one undo of its last drag gives back the recipes exactly, and one redo the result.
  *
- * Rows R1 to R7 are the cases the review of the first build found (not in the model): marchers
- * trading spots in one edit while only some of them are Held, a shape over marchers standing in
- * another shape that is dragged whole, a drag onto an away member's spot at the shape's own count,
- * and a whole drag with a member away.
+ * Rows R1 to R7 and N1 to N1b are cases the model leaves out: marchers trading spots in one edit
+ * while only some of them are Held, a shape over marchers standing in another shape that is
+ * dragged whole, a drag onto an away member's spot at the shape's own count and at a carried one,
+ * a whole drag with a member away, and Basic whole drags with most or half the members locked.
  *
  * Then what the model leaves out: a move cutting into a standing span (any layer), an isolated
  * move's edit, Basic's locks, and the cost case (G1).
@@ -1014,7 +1014,8 @@ const ROWS: Row[] = [
             expect(await w.counts(k)).toEqual([9, 17, 33]);
         },
     },
-    // ---- R. The review's cases (not in the model) ----
+    // ---- R, N. Cases the model leaves out: trades with some members Held, other shapes, away
+    // members, Basic's locks ----
     {
         id: "R1",
         title: "two members trade spots in one edit at 25, flag 9, one of them Held on page 3: neither leaves the mark at 17",
@@ -1150,7 +1151,63 @@ const ROWS: Row[] = [
                 ).toEqual([w.M(0)]);
         },
     },
+    {
+        id: "N1",
+        title: "Basic, a whole drag with seven of eight members locked on the page: the one who moved leaves, and the seven keep the shape",
+        run: async (w) => {
+            const p = await w.place(ids8, 17);
+            const k = p.shapeKey;
+            await w.hold(ids8, 17, 33);
+            lockOnPage3(w, seven);
+            await w.drag(25, 17, w.by(ids8, 25), {
+                target: {
+                    kind: "point",
+                    beat: 25,
+                    box: { start: 17, end: 25 },
+                },
+            });
+            expect(close(w.pos(0, 25), plus(spotIn(w, p, 0), D))).toBe(true);
+            expect(await w.listedAt(k, 17)).toEqual(ids8);
+            expect(await w.listedAt(k, 25)).toEqual(seven);
+            expect(await w.everyoneOn(k, 25, seven)).toBe(true);
+        },
+    },
+    {
+        id: "N1b",
+        title: "Basic, a whole drag with half the members locked on the page: a tie keeps the locked members, who didn't move",
+        run: async (w) => {
+            const p = await w.place(ids8, 17);
+            const k = p.shapeKey;
+            await w.hold(ids8, 17, 33);
+            const locked = [0, 1, 2, 3];
+            lockOnPage3(w, locked);
+            await w.drag(25, 17, w.by(ids8, 25), {
+                target: {
+                    kind: "point",
+                    beat: 25,
+                    box: { start: 17, end: 25 },
+                },
+            });
+            for (const i of [4, 5, 6, 7])
+                expect(close(w.pos(i, 25), plus(spotIn(w, p, i), D))).toBe(
+                    true,
+                );
+            expect(await w.listedAt(k, 17)).toEqual(ids8);
+            expect(await w.listedAt(k, 25)).toEqual(locked);
+            expect(await w.everyoneOn(k, 25, locked)).toBe(true);
+        },
+    },
 ];
+
+/** Basic's locks: `ids` use Expert moves on page 3 (17–25), so Basic doesn't move them there */
+function lockOnPage3(w: World, ids: readonly number[]) {
+    useBasicLocksStore.setState({
+        boxes: [{ start: 17, end: 25 } as PageBox],
+        locked: new Map([
+            [0, new Map(ids.map((i) => [w.M(i), "crossesFlag" as const]))],
+        ]),
+    });
+}
 
 describeDbTests(
     "The membership rule's matrix (membership-rule.md §3)",

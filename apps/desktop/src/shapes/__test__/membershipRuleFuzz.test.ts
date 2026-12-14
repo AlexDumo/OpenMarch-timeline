@@ -32,8 +32,9 @@ import type { ShapeContext, XY } from "../types";
  * `boxMembershipEdit` writes it. `MEMBERSHIP_FUZZ_RUNS` sets the number of shows (500 by default).
  *
  * Besides the two circles, a show may have a group placed over some circle members where they
- * stand, with others walking in, and a drag may have a marcher Basic doesn't move (locked on the
- * page: its move is refused, and it leaves a shape the rest move whole).
+ * stand, with others walking in, and a drag may have marchers Basic doesn't move (locked on the
+ * page: their moves are refused, and they leave a shape that more than half of those standing in
+ * it move whole).
  */
 
 const RUNS = Number(process.env.MEMBERSHIP_FUZZ_RUNS ?? 500);
@@ -248,6 +249,8 @@ function fuzz(runs: number, ride: MarkRide) {
         saved: 0,
         /** Drags where a shape moved whole without a member Basic didn't move */
         refused: 0,
+        /** Drags where a shape with members Basic didn't move was judged on the moves written */
+        kept: 0,
         /** Drags that reached a mark of the group over standing members */
         grouped: 0,
     };
@@ -449,12 +452,17 @@ function fuzz(runs: number, ride: MarkRide) {
                 moves = who.map((id) => to(id, plus(show.pos(id, B), d)));
             }
             moves = moves.filter((m) => free(m.marcherId));
-            // A marcher Basic doesn't move (locked on the page): its move is refused
+            // Marchers Basic doesn't move (locked on the page): their moves are refused. Usually
+            // one, sometimes most of them; one move is always written
             const refused = new Map<number, XY>();
-            if (moves.length > 1 && rnd() < 0.2) {
-                const locked = pick(moves);
-                refused.set(locked.marcherId, { x: locked.x, y: locked.y });
-                moves = moves.filter((m) => m !== locked);
+            if (moves.length > 1 && rnd() < 0.25) {
+                const locked =
+                    rnd() < 0.5
+                        ? [pick(moves)]
+                        : some(moves, 0.75).slice(0, moves.length - 1);
+                for (const m of locked)
+                    refused.set(m.marcherId, { x: m.x, y: m.y });
+                moves = moves.filter((m) => !locked.includes(m));
             }
             // A bystander, in no shape
             if (rnd() < 0.3) moves.push(to(15, { x: 700 + step, y: 700 }));
@@ -479,6 +487,16 @@ function fuzz(runs: number, ride: MarkRide) {
             }
             seen.saved += res.saves.length;
             if (res.verdicts.some((v) => v.refused.length > 0)) seen.refused++;
+            if (
+                res.verdicts.some(
+                    (v) =>
+                        v.refused.length === 0 &&
+                        v.box.recipe.members.some((m) =>
+                            refused.has(m.marcherId),
+                        ),
+                )
+            )
+                seen.kept++;
             if (
                 g.length > 0 &&
                 res.refits.some((r) => r.recipe.kind === "block")
@@ -758,20 +776,25 @@ function fuzz(runs: number, ride: MarkRide) {
                     );
             }
             // 12. Rule 1: a shape moves whole exactly when every member standing in it at the
-            // playhead was dragged (or asked to be, for a marcher Basic didn't move) the same way.
-            // At its own count, a member dragged onto the spot of a member the drag didn't move
-            // is pulled out
-            const asked = new Map<number, XY>([
-                ...[...landings].map(([id, l]) => [id, l.to] as const),
-                ...refused,
-            ]);
+            // playhead was dragged the same way. Marchers Basic didn't move count where they were
+            // asked to go when more than half of those standing in it were dragged; otherwise
+            // they count as staying. At its own count, a member dragged onto the spot of a member
+            // the drag didn't move is pulled out
+            const written = new Map<number, XY>(
+                [...landings].map(([id, l]) => [id, l.to] as const),
+            );
+            const asked = new Map<number, XY>([...written, ...refused]);
             for (const { box, change } of res.verdicts) {
                 const away = new Set(box.open.map((o) => o.marcherId));
                 const here = box.recipe.members.filter(
                     (m) => !away.has(m.marcherId),
                 );
+                const movers = here.filter((m) =>
+                    landings.has(m.marcherId),
+                ).length;
+                const to = movers * 2 > here.length ? asked : written;
                 const deltas = here.map((m) => {
-                    const p = asked.get(m.marcherId);
+                    const p = to.get(m.marcherId);
                     return p && minus(p, m);
                 });
                 const together =
