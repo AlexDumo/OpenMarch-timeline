@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, max, sql } from "drizzle-orm";
 import {
     createResolver,
     validateDestination,
@@ -35,6 +35,7 @@ import {
 import { writeRouteGeometryInTransaction } from "./timelineRouteGeometry";
 import { assertNoTimelineCommitViolationsInTransaction } from "./timelineChanges";
 import { updateTimelineSlotDestinationInTransaction } from "./timelineTransitionsInTransaction";
+import { walkSlotsOf } from "./shapeWalkUpkeep";
 
 /**
  * **Keeping turning shapes true after an edit** (#355, bean council D1 and D5). When the move
@@ -266,13 +267,18 @@ export function stopsWrittenAmong(
 }
 
 /**
- * The moves whose end spot the edit wrote (`stopsWrittenAmong`), from the change log. A stop off
- * the turn's walk that the edit wrote is the member's own.
+ * The moves whose end spot the edit wrote (`stopsWrittenAmong`), from the change log, up to its
+ * row `upTo` when given (what the edit itself wrote, not the upkeeps after it). A stop off the
+ * turn's walk that the edit wrote is the member's own.
  */
-async function stopsWrittenIn(tx: DbTransaction): Promise<Set<string>> {
+async function stopsWrittenIn(
+    tx: DbTransaction,
+    upTo: number | null = null,
+): Promise<Set<string>> {
     const rows = (await tx.all(sql`
         SELECT "before" AS b, "after" AS a FROM timeline_change_log
          WHERE tbl = 'slot_destinations'
+           AND (${upTo} IS NULL OR seq <= ${upTo})
     `)) as unknown[];
     return stopsWrittenAmong(
         rows.map((row) => {
@@ -522,6 +528,9 @@ async function planTurns(
         ),
     );
     const marchers = new Set(resolver.marcherIds());
+    // A walk's end spot is the walk's (written as it's walked again, or moved with it), not a stop
+    // the member set: a turn after the walk rides on from wherever it ends
+    const walked = written.size > 0 ? await walkSlotsOf(tx) : new Set<string>();
     const want = new Map<string, { key: number; part: RiderPart }>();
     for (const pair of pairs) {
         const only = whole(pair) ? undefined : turning.get(pairId(pair));
@@ -560,8 +569,10 @@ async function planTurns(
                 linked: (transitionId, slot) =>
                     ours.get(slotKey(transitionId, slot))?.shapeKey ===
                     pair.key,
-                wrote: (transitionId, slot) =>
-                    written.has(slotKey(transitionId, slot)),
+                wrote: (transitionId, slot) => {
+                    const k = slotKey(transitionId, slot);
+                    return written.has(k) && !walked.has(k);
+                },
             });
             for (const part of run ?? []) {
                 const k = slotKey(part.transitionId, part.slot);
@@ -785,11 +796,11 @@ export async function readTurnLinksBefore(
 async function linksTheEditEnded(
     tx: DbTransaction,
     before: readonly TurnLinkBefore[],
-    endedIds: readonly number[],
-): Promise<EndedTurnLink[]> {
+    endedIds: ReadonlySet<number>,
+): Promise<(EndedTurnLink & { readonly linkId: number })[]> {
     const now = await turnLinksNow(tx);
     const kept = new Set(now.map((link) => link.linkId));
-    const endedByPass = new Set(endedIds);
+    const endedByPass = endedIds;
     const gone = before.filter(
         (link) =>
             !kept.has(link.linkId) &&
@@ -822,11 +833,33 @@ async function linksTheEditEnded(
         ).map((row) => row.route),
     );
     return gone.map((link) => ({
+        linkId: link.linkId,
         shapeKey: link.shapeKey,
         marcherId: link.marcherId,
         reason: laned.has(link.routeId) ? "unlinked" : "removed",
     }));
 }
+
+/**
+ * What the turn pass did so far in an edit, which runs it twice (`transactionWithHistory`): the
+ * last change-log row before the first pass (what the edit itself wrote), and the links it
+ * reported ended
+ */
+interface PassesSoFar {
+    editUpTo: number | null;
+    readonly ended: Set<number>;
+}
+
+const passes = new WeakMap<DbTransaction, PassesSoFar>();
+
+const passesIn = (tx: DbTransaction): PassesSoFar => {
+    let done = passes.get(tx);
+    if (!done) {
+        done = { editUpTo: null, ended: new Set() };
+        passes.set(tx, done);
+    }
+    return done;
+};
 
 /**
  * Keeps every turning move true after an edit (see the module comment). Returns what it did, or
@@ -837,7 +870,48 @@ export async function keepShapeTurnsTrueInTransaction(
     /** The riders' links before the edit (`readTurnLinksBefore`), to report those it took away */
     before: readonly TurnLinkBefore[] | null = null,
 ): Promise<ShapeTurnReport | null> {
-    const pass = await keepTurnsTrue(tx);
+    return await reportedPass(tx, before, false);
+}
+
+/**
+ * **The turn pass again, after the walk upkeep** (`transactionWithHistory`; bean council D3,
+ * #1208). The walk upkeep runs after the turns, and what it writes is what turns ride from: a
+ * walk's end spots moved with it, and the walk's own end mark saved again as the shape it goes
+ * round now (`followEndMarksInTransaction`). So when it wrote anything the pass runs once more,
+ * from the rows as they now stand, and its report joins `first`'s.
+ *
+ * Inserted marks already took their share of a turn in the first pass, so they aren't shared
+ * again, and only the stops the edit itself wrote are its own: not those the first pass carried
+ * onto turns, nor the end spots the walks moved. It runs once: it writes
+ * only riders' routes, lanes and links and the stops between two of a turn's rides, none of which
+ * a walk reads (a walk's move has a lane of its own, which no turn rides, and it starts from its
+ * shape's spots), so the walks stay true and nothing asks for a third pass.
+ */
+export async function keepShapeTurnsTrueAfterWalksInTransaction(
+    tx: DbTransaction,
+    first: ShapeTurnReport | null,
+    before: readonly TurnLinkBefore[] | null = null,
+): Promise<ShapeTurnReport | null> {
+    const again = await reportedPass(tx, before, true);
+    if (!first || !again) return first ?? again;
+    return {
+        shapes: [...new Set([...first.shapes, ...again.shapes])],
+        written: first.written + again.written,
+        removed: first.removed + again.removed,
+        unlinked: first.unlinked + again.unlinked,
+        ended: [...first.ended, ...again.ended],
+    };
+}
+
+/** One turn pass, reported (see `keepShapeTurnsTrueInTransaction`); `again` after the walks */
+async function reportedPass(
+    tx: DbTransaction,
+    before: readonly TurnLinkBefore[] | null,
+    again: boolean,
+): Promise<ShapeTurnReport | null> {
+    const done = passesIn(tx);
+    const pass = await keepTurnsTrue(tx, again);
+    for (const id of pass?.endedIds ?? []) done.ended.add(id);
     if (!before?.length) return pass?.report ?? null;
     // A link the pass ended with no walker on its lane is whoever walked it before the edit
     // (the commit check refuses a rider's route nobody walks, so this is only a backstop)
@@ -855,7 +929,13 @@ export async function keepShapeTurnsTrueInTransaction(
                   },
         ),
     };
-    const ended = await linksTheEditEnded(tx, before, pass?.endedIds ?? []);
+    // Each link the edit's writes took away, once over both passes
+    const ended = (await linksTheEditEnded(tx, before, done.ended)).map(
+        ({ linkId, ...link }) => {
+            done.ended.add(linkId);
+            return link;
+        },
+    );
     if (ended.length === 0) return report;
     return report
         ? { ...report, ended: [...report.ended, ...ended] }
@@ -868,12 +948,26 @@ export async function keepShapeTurnsTrueInTransaction(
           };
 }
 
-/** The pass itself (see `keepShapeTurnsTrueInTransaction`), with the ids of the links it ended */
+/**
+ * The pass itself (see `keepShapeTurnsTrueInTransaction`), with the ids of the links it ended.
+ * `again`: run again after the walks, where inserted marks aren't shared again and only the stops
+ * the edit wrote before the first pass are its own.
+ */
 async function keepTurnsTrue(
     tx: DbTransaction,
+    again: boolean,
 ): Promise<{ report: ShapeTurnReport; endedIds: number[] } | null> {
     // A show with no shape marks reads nothing more
     if (!(await anyShapeMark(tx))) return null;
+    const done = passesIn(tx);
+    if (!again) {
+        const log = schema.timeline_change_log;
+        const last = await tx
+            .select({ seq: max(log.seq) })
+            .from(log)
+            .get();
+        done.editUpTo = last?.seq ?? null;
+    }
     const edited = shapeMarksEditedIn(tx);
     const changed = await marchersWithChangedMoves(tx);
     const keys = [
@@ -888,7 +982,7 @@ async function keepTurnsTrue(
     // past its slot count): an edit that breaks them is refused here as the commit would refuse it
     await assertNoTimelineCommitViolationsInTransaction(tx);
     const marks = await marksOf(tx, scope);
-    await shareTurnsWithInsertedMarks(tx, marks);
+    if (!again) await shareTurnsWithInsertedMarks(tx, marks);
     const plan = await planTurns(
         tx,
         scope,
@@ -896,7 +990,7 @@ async function keepTurnsTrue(
         marks,
         links,
         undefined,
-        await stopsWrittenIn(tx),
+        await stopsWrittenIn(tx, again ? done.editUpTo : null),
     );
     return {
         report: await applyTurns(tx, plan),
