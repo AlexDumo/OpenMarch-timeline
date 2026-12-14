@@ -34,6 +34,7 @@ import {
 import { closedOf } from "../distribute/modes";
 import { spotlightOpacity } from "@/field/fieldSpotlight";
 import { useFieldSpotlight } from "@/field/useFieldSpotlight";
+import { turningShapeAt, type TurningShape } from "./turnSight";
 
 /** One placed shape as the field outlines it, in field units */
 export interface PlacedBoxDrawing {
@@ -110,7 +111,7 @@ export function boxLabel(box: PlacedBox, stepPx: number): string {
  * are outlined half a step out (`pad`).
  */
 export function placedOutline(
-    box: PlacedBox,
+    box: Pick<PlacedBox, "kind" | "params" | "spots">,
     pad: number,
     stepPx: number,
 ): Pick<PlacedBoxDrawing, "corners" | "open" | "rows"> {
@@ -128,7 +129,10 @@ export function placedOutline(
  * The shape's outline `pad` further out. A shape with corners (or none of its own) grows its
  * frame, so every edge moves out the same; a round one grows from its center.
  */
-function outlineOut(box: PlacedBox, pad: number): XY[] {
+function outlineOut(
+    box: Pick<PlacedBox, "kind" | "params" | "spots">,
+    pad: number,
+): XY[] {
     const { kind, params, spots } = box;
     const frame = kind.frameOf(params, spots);
     const round =
@@ -165,10 +169,52 @@ function boundsOf(box: PlacedBox, rows: readonly (readonly XY[])[]) {
     };
 }
 
+/**
+ * The selected shape part way through a move that turns it (#355, bean council P9): its outline
+ * as it stands at the playhead, drawn as the selected shape's is but with no handles, in field units
+ */
+export interface InBetweenDrawing {
+    /** The shape's key: the id of its first mark */
+    readonly shapeKey: number;
+    /** `turn`: turning between two marks; `walk`: walked round, standing still (#1208) */
+    readonly role: "turn" | "walk";
+    /** The marks it turns between, by recipe id; a walk's mark in force, and no `to` */
+    readonly from: number;
+    readonly to: number | null;
+    /** How far through its riders' walk, or the walk round it, the playhead is, 0 to 1 */
+    readonly p: number;
+    readonly corners: readonly XY[];
+    readonly open: boolean;
+    readonly rows: readonly (readonly XY[])[];
+}
+
+/** `turning`'s outline where it stands, half a step out as a placed shape's is */
+export function inBetweenDrawing(
+    turning: TurningShape,
+    stepPx: number,
+): InBetweenDrawing {
+    const { between } = turning;
+    const outline = placedOutline(between, stepPx / 2, stepPx);
+    return {
+        role: turning.role,
+        shapeKey: turning.shapeKey,
+        from: turning.from.id,
+        to: turning.to?.id ?? null,
+        p: between.p,
+        corners: outline.corners.map(between.place),
+        open: outline.open,
+        rows: outline.rows.map((row) => row.map(between.place)),
+    };
+}
+
 let drawn: readonly PlacedBoxDrawing[] = [];
+let drawnBetween: InBetweenDrawing | null = null;
 
 /** The placed boxes outlined on the field now, for the field test API */
 export const drawnPlacedBoxes = (): readonly PlacedBoxDrawing[] => drawn;
+
+/** The in-between outline drawn on the field now, if any, for the field test API */
+export const drawnInBetween = (): InBetweenDrawing | null => drawnBetween;
 
 /**
  * The marcher whose open spot drawn now is nearest `point`, within `radius` (field units): what a
@@ -269,6 +315,7 @@ export function PlacedBoxesOverlay({
 }) {
     const mode = useUiSettingsStore((s) => s.uiSettings.shapes ?? "selected");
     const recipes = usePlacedBoxStore((s) => s.recipes);
+    const walks = usePlacedBoxStore((s) => s.walks);
     const version = useTimelineResolverStore((s) => s.version);
     const beat = usePlacedBoxBeat();
     const toolOpen = useShapeToolStore((s) => s.tool !== null);
@@ -286,38 +333,69 @@ export function PlacedBoxesOverlay({
     }, [version]);
     useEffect(() => followPlacedBoxChanges(), []);
 
+    // The selected shape part way through a turn, or a walk round it: its outline where it stands,
+    // with no handles (taste call 7: only while it's selected). At a mark it's selected as ever,
+    // with its handles
+    const between = useMemo(() => {
+        if (mode === "off" || isPlaying || toolOpen || editing !== null)
+            return null;
+        const turning = turningShapeAt({
+            beat,
+            recipes,
+            selected: new Set((selected ?? []).map((m) => m.id)),
+        });
+        return turning && inBetweenDrawing(turning, stepPx);
+        // turningShapeAt reads the resolver, which `version` stands for, and the walks' links
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [
+        mode,
+        isPlaying,
+        toolOpen,
+        editing,
+        selected,
+        recipes,
+        walks,
+        beat,
+        version,
+        stepPx,
+    ]);
+
     const drawings = useMemo(() => {
         if (mode === "off" || isPlaying || toolOpen) return [];
         const ids = new Set((selected ?? []).map((m) => m.id));
         const pad = stepPx / 2;
-        return placedBoxesAt(beat, recipes)
-            .filter(
-                (box) =>
-                    box.recipe.id === editing ||
-                    mode === "always" ||
-                    box.recipe.members.some((m) => ids.has(m.marcherId)),
-            )
-            .map((box): PlacedBoxDrawing => {
-                const outline = placedOutline(box, pad, stepPx);
-                const f = boundsOf(box, outline.rows);
-                return {
-                    id: box.recipe.id,
-                    rect: {
-                        left: f.left - pad,
-                        top: f.top - pad,
-                        right: f.right + pad,
-                        bottom: f.bottom + pad,
-                    },
-                    ...outline,
-                    label: boxLabel(box, stepPx),
-                    outlined: box.recipe.id !== editing,
-                    openSpots: openSpotsOf(
-                        box,
-                        beat,
-                        box.recipe.id === editing,
-                    ),
-                };
-            });
+        return (
+            placedBoxesAt(beat, recipes)
+                .filter(
+                    (box) =>
+                        box.recipe.id === editing ||
+                        mode === "always" ||
+                        box.recipe.members.some((m) => ids.has(m.marcherId)),
+                )
+                // Part way through its turn it's drawn where it stands, not where it started
+                .filter((box) => box.recipe.shapeKey !== between?.shapeKey)
+                .map((box): PlacedBoxDrawing => {
+                    const outline = placedOutline(box, pad, stepPx);
+                    const f = boundsOf(box, outline.rows);
+                    return {
+                        id: box.recipe.id,
+                        rect: {
+                            left: f.left - pad,
+                            top: f.top - pad,
+                            right: f.right + pad,
+                            bottom: f.bottom + pad,
+                        },
+                        ...outline,
+                        label: boxLabel(box, stepPx),
+                        outlined: box.recipe.id !== editing,
+                        openSpots: openSpotsOf(
+                            box,
+                            beat,
+                            box.recipe.id === editing,
+                        ),
+                    };
+                })
+        );
         // placedBoxesAt reads the resolver and the move end beats, which these stand for
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [
@@ -331,6 +409,7 @@ export function PlacedBoxesOverlay({
         editing,
         stepPx,
         pageBoxes,
+        between,
     ]);
     useEffect(() => {
         drawn = drawings;
@@ -338,8 +417,14 @@ export function PlacedBoxesOverlay({
             drawn = [];
         };
     }, [drawings]);
+    useEffect(() => {
+        drawnBetween = between;
+        return () => {
+            drawnBetween = null;
+        };
+    }, [between]);
 
-    if (drawings.length === 0) return null;
+    if (drawings.length === 0 && !between) return null;
     const color = rgbaToString(theme.shape);
     const halo = rgbaToString(theme.background);
     // An open spot's ring is as big as a marcher's dot, and never smaller than a finger's target
@@ -350,6 +435,13 @@ export function PlacedBoxesOverlay({
             data-testid="placedBoxes"
             style={{ opacity: spotlightOpacity(spotlight) }}
         >
+            {between && (
+                <InBetweenOutline
+                    between={between}
+                    color={color}
+                    toPoint={(p) => fieldToElement(view, p.x, p.y)}
+                />
+            )}
             {drawings.map(
                 ({ id, corners, open, rows, label, outlined, openSpots }) => {
                     const toPoints = (line: readonly XY[]) =>
@@ -459,5 +551,58 @@ export function PlacedBoxesOverlay({
                 },
             )}
         </svg>
+    );
+}
+
+/**
+ * The selected shape's outline part way through a turn: drawn as the selected shape's outline is
+ * (`FieldOverlay`, solid, 1 px, the theme's shape color), with no handles and no label, and
+ * nothing to press
+ */
+function InBetweenOutline({
+    between,
+    color,
+    toPoint,
+}: {
+    between: InBetweenDrawing;
+    color: string;
+    toPoint: (p: XY) => XY;
+}) {
+    const attr = (line: readonly XY[]) =>
+        line
+            .map(toPoint)
+            .map((p) => `${p.x},${p.y}`)
+            .join(" ");
+    return (
+        <g data-testid="placedInBetween" data-shape-key={between.shapeKey}>
+            {between.open ? (
+                <polyline
+                    points={attr(between.corners)}
+                    fill="none"
+                    stroke={color}
+                    strokeWidth={1}
+                    strokeLinejoin="round"
+                    strokeLinecap="round"
+                />
+            ) : (
+                <polygon
+                    points={attr(between.corners)}
+                    fill="none"
+                    stroke={color}
+                    strokeWidth={1}
+                />
+            )}
+            {between.rows.map((row, i) => (
+                <polyline
+                    key={i}
+                    points={attr(row)}
+                    fill="none"
+                    stroke={color}
+                    strokeWidth={1}
+                    strokeLinejoin="round"
+                    strokeLinecap="round"
+                />
+            ))}
+        </g>
     );
 }
